@@ -61,6 +61,7 @@ export interface HomeContextValue {
   loadFailed: boolean;
   handleAddToCart: (productId: string) => Promise<void>;
   handleSetQty: (productId: string, next: number) => Promise<void>;
+  handleAdjustQty: (productId: string, delta: number) => Promise<void>;
   handleRemoveFromCart: (productId: string) => Promise<void>;
   handleClearCart: () => Promise<void>;
   handleReorder: (orderId?: string) => Promise<void>;
@@ -82,7 +83,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const { mode: serviceMode, setMode: setServiceMode } = useService();
   // Serviceability's city slug: the address picker only writes LocationContext,
   // so without this Home would keep the previous city's store/catalog forever.
-  const { citySlug: locCitySlug } = useLocation();
+  const { citySlug: locCitySlug, serviceable: locServiceable } = useLocation();
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -92,7 +93,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const [cities, setCities] = useState<any[]>([]);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [lastOrder, setLastOrder] = useState<any>(null);
-  const { cart, cartCount, cartItems, addToCart, setQty, removeFromCart, clearCart, reorder } = useCart();
+  const { cart, cartCount, cartItems, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder } = useCart();
   const [feed, setFeed] = useState<any>(null);
   const [popularIds, setPopularIds] = useState<string[]>([]);
   const [promos, setPromos] = useState<PromoCode[]>([]);
@@ -117,6 +118,12 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       setCities(cityList);
       const city = cityList.find((c: any) => c.slug === citySlug) ?? cityList[0] ?? null;
       if (city) setCitySlug(city.slug);
+      // Never load a shelf for an address we cannot deliver to.
+      if (locServiceable === false) {
+        setStoreId('');
+        setLoadFailed(false);
+        return;
+      }
       const sid = (city?.defaultStoreId as string | undefined) || storeId || '';
       setStoreId(sid);
       if (sid) {
@@ -138,7 +145,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       setLoadFailed(networkDown);
       setLoading(false);
     }
-  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores]);
+  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable]);
 
   // Auth hydrates from SecureStore asynchronously — wait for it so cold start
   // fires exactly one load (mount-load + token-load used to double-fetch every
@@ -261,6 +268,17 @@ export function HomeProvider({ children }: { children: ReactNode }) {
     },
     [setQty],
   );
+  const handleAdjustQty = useCallback(
+    async (productId: string, delta: number) => {
+      try {
+        await adjustQty(productId, delta);
+      } catch (e) {
+        toast('error', 'Failed to update quantity');
+        setStatus(errorMessage(e));
+      }
+    },
+    [adjustQty],
+  );
 
   const handleRemoveFromCart = useCallback(
     async (productId: string) => {
@@ -337,7 +355,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         cart, cartCount, cartItems, api, colors, isDark, loadFailed,
         setServiceMode, setSelectedProduct, setSelectedStore, setLoading, setStatus,
         setCitySlug, setStoreId, setCategory,
-        onRefresh, handleAddToCart, handleSetQty, handleRemoveFromCart,
+        onRefresh, handleAddToCart, handleSetQty, handleAdjustQty, handleRemoveFromCart,
         handleClearCart, handleReorder, buy, addOrderItems, load,
       }}
     >

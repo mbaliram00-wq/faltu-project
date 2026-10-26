@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
 import { enqueueCartOp, dequeueCartOps } from '../infrastructure/cartQueue';
 import { runCheckoutCart } from '../domain/checkout';
+import RazorpayCheckout from 'react-native-razorpay';
 import type { CheckoutOptions } from '../domain/checkout';
 
 // P2-07: AsyncStorage cart cache key
@@ -57,6 +58,7 @@ export interface CartContextValue {
     customizations?: { name: string; value: string; pricePaisa?: number }[],
   ) => Promise<void>;
   setQty: (productId: string, next: number) => Promise<void>;
+  adjustQty: (productId: string, delta: number) => Promise<void>;
   removeFromCart: (productId: string) => Promise<void>;
   clearCart: () => Promise<void>;
   reorder: (orderId?: string) => Promise<void>;
@@ -92,7 +94,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       for (const op of ops) {
         try {
           if (op.type === 'add' && op.storeId && op.productId) {
-            const c = await api.addCartItem(op.storeId, op.productId, op.quantity ?? 1, op.customizations);
+            const c = await api.addCartItem(op.storeId, op.productId, op.quantity ?? 1, op.customizations, op.idempotencyKey);
             setCart(c);
           } else if (op.type === 'setQty' && op.productId) {
             const c = await api.setCartItemQuantity(op.productId, op.quantity ?? 0);
@@ -104,9 +106,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             const c = await api.clearCart();
             setCart(c);
           }
-        } catch {
-          // Re-queue failed replay
-          await enqueueCartOp({ type: op.type, storeId: op.storeId, productId: op.productId, quantity: op.quantity, customizations: op.customizations });
+        } catch (e) {
+          if (isNetworkError(e)) {
+            // Still offline: re-queue for next reconnect.
+            await enqueueCartOp({ type: op.type, storeId: op.storeId, productId: op.productId, quantity: op.quantity, customizations: op.customizations });
+          } else {
+            // Server rejected (stock/permission/etc.): do not retry blindly;
+            // surface and reconcile with the authoritative cart.
+            const msg = e instanceof Error ? e.message : String(e);
+            setLoadError(msg);
+            try { setCart(await api.getCart()); } catch { /* keep last */ }
+          }
         }
       }
     } finally {
@@ -271,8 +281,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   ) => {
     if (addToCartInFlight.current.has(productId)) return;
     addToCartInFlight.current.add(productId);
+    const mutationId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     try {
-      const c = await api.addCartItem(storeId, productId, 1, customizations);
+      const c = await api.addCartItem(storeId, productId, 1, customizations, mutationId);
       setCart(c);
       if (!_firstCartAddLogged) {
         _firstCartAddLogged = true;
@@ -283,7 +294,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       // Offline: queue for replay
       if (isNetworkError(e)) {
-        await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1, customizations });
+        await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1, customizations, idempotencyKey: mutationId });
         logEvent('cart.add_offline', { productId, storeId });
         // Optimistic local update
         setCart((prev) => {
@@ -349,7 +360,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       const msg = e instanceof Error ? e.message : String(e);
       logEvent('cart.qty_error', { productId, error: msg });
+      // Drop any queued targets for this product — the mutation failed, so
+      // retrying stale targets would just re-fail (e.g. stock cap).
+      delete qtyTarget.current[productId];
       setLoadError(msg);
+      // Restore a server-consistent quantity (failed update must not linger).
+      try {
+        const fresh = await api.getCart();
+        setCart(fresh);
+      } catch {
+        // keep last known; loadError already surfaces the failure
+      }
       throw e;
     } finally {
       delete qtyRunner.current[productId];
@@ -372,6 +393,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     qtyRunner.current[productId] = p;
     return p;
   }, [applyQtyLocal, runQty]);
+
+  // Delta-based quantity change: avoids stale-base lost updates on rapid taps
+  // because the pending target is advanced relative to itself, not to a
+  // possibly-stale rendered quantity.
+  const adjustQty = useCallback(async (productId: string, delta: number) => {
+    const base =
+      productId in qtyTarget.current
+        ? qtyTarget.current[productId]
+        : (cart?.items?.find((i) => String(i.productId) === productId)?.quantity ?? 0);
+    return setQty(productId, base + delta);
+  }, [setQty, cart]);
 
   const removeFromCart = useCallback(async (productId: string) => {
     if (removeFromCartRef.current) return;
@@ -449,6 +481,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           },
           createPaymentCheckout: api.createPaymentCheckout.bind(api),
           confirmPayment: api.confirmPayment.bind(api),
+          openRazorpay: async (opts) => RazorpayCheckout.open(opts),
         },
         opts,
         abort.signal,
@@ -476,7 +509,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [api, pendingOrderId]);
 
   return (
-    <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadError, hydrated, loading, loadCart, addToCart, setQty, removeFromCart, clearCart, reorder, checkout }}>
+    <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadError, hydrated, loading, loadCart, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder, checkout }}>
       {children}
     </CartCtx.Provider>
   );

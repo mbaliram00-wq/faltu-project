@@ -291,6 +291,7 @@ describe('HomeContext type exports', () => {
       onRefresh: () => {},
       handleAddToCart: async () => {},
       handleSetQty: async () => {},
+      handleAdjustQty: async () => {},
       handleRemoveFromCart: async () => {},
       handleClearCart: async () => {},
       handleReorder: async () => {},

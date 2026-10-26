@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { requireAuth } from '@faltu/utils/auth';
 import { validate } from '@faltu/utils/validate';
-import { asyncHandler, badRequest } from '@faltu/utils/error';
+import { asyncHandler, badRequest, conflict } from '@faltu/utils/error';
 import type { AuthPayload } from '@faltu/utils/auth';
 import * as service from './service.js';
+import { prisma } from '@faltu/db';
 import {
   addItemBodySchema,
   setItemQuantityBodySchema,
@@ -71,6 +72,9 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     '/stock-check',
     requireAuth,
     asyncHandler(async (req, res) => {
+      // Stock availability is volatile; never let an HTTP cache serve a stale
+      // snapshot (which could mask an out-of-stock line).
+      res.set('Cache-Control', 'no-store');
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const raw = String(req.query['shortOnly'] ?? '').toLowerCase();
       const shortOnly = raw === 'true' || raw === '1' || raw === 'yes';
@@ -333,6 +337,60 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         quantity: number;
         customizations?: { name: string; value: string; pricePaisa?: number }[];
       };
+      const idemKeyRaw =
+        (req.headers['idempotency-key'] as string | undefined) ??
+        (req.headers['x-idempotency-key'] as string | undefined);
+      const payload = { storeId, productId, quantity: quantity ?? 1, customizations };
+      if (idemKeyRaw) {
+        const payloadHash = JSON.stringify(payload);
+        let record: any;
+        try {
+          record = await prisma.cartIdempotency.create({
+            data: { userId: user.sub, key: idemKeyRaw, payloadHash, status: 'PENDING' },
+          });
+        } catch {
+          record = await prisma.cartIdempotency.findUnique({
+            where: { userId_key: { userId: user.sub, key: idemKeyRaw } },
+          });
+          if (!record) throw new Error('idempotency record missing');
+          if (record.payloadHash !== payloadHash) {
+            throw conflict('Idempotency-Key already used with a different request', {
+              code: 'IDEMPOTENCY_CONFLICT',
+            });
+          }
+          if (record.status === 'COMPLETED' && record.result) {
+            res.status(200).json(record.result);
+            return;
+          }
+          if (record.status === 'PENDING' && Date.now() - new Date((record as any).createdAt ?? Date.now()).getTime() > 30_000) {
+            await prisma.cartIdempotency.delete({ where: { id: record.id } }).catch(() => undefined);
+            record = await prisma.cartIdempotency.create({
+              data: { userId: user.sub, key: idemKeyRaw, payloadHash, status: 'PENDING' },
+            });
+          } else {
+            res.status(409).json({
+              error: { code: 'IDEMPOTENCY_IN_FLIGHT', message: 'Cart mutation already in progress' },
+            });
+            return;
+          }
+        }
+        try {
+          const cart = await service.addItem(user.sub, storeId, productId, quantity ?? 1, deps, customizations);
+          await prisma.cartIdempotency.update({
+            where: { id: record.id },
+            data: { status: 'COMPLETED', result: cart as any },
+          });
+          res.status(201).json(cart);
+          return;
+        } catch (e) {
+          await prisma.cartIdempotency.update({
+            where: { id: record.id },
+            data: { status: 'FAILED' },
+          }).catch(() => undefined);
+          throw e;
+        }
+      }
+
       res
         .status(201)
         .json(await service.addItem(user.sub, storeId, productId, quantity ?? 1, deps, customizations));

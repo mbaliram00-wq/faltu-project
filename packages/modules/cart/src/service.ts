@@ -273,12 +273,15 @@ export async function setItemQuantity(
 
   const before = await store.getCart(userId);
 
+  const storeId = before.storeId;
+  const oldQty = before.items.find((i) => i.productId === productId)?.quantity ?? 0;
+  const delta = quantity - oldQty;
+
   // Stage 41: stock cap (qty 0 always allowed — remove line)
   if (quantity > 0 && deps.getAvailableForCart) {
     const stockOn =
       !deps.isFeatureEnabled || (await deps.isFeatureEnabled('cart_stock_check'));
     if (stockOn) {
-      const storeId = before.storeId;
       if (storeId) {
         const map = await deps.getAvailableForCart(storeId, [productId]);
         const available = map[productId] ?? 0;
@@ -294,14 +297,33 @@ export async function setItemQuantity(
     }
   }
 
+  // Soft stock hold on increment (CONTEXT §4): atomically reserve the delta so
+  // concurrent carts cannot oversell. Failures propagate as a conflict.
+  if (delta > 0 && deps.softReserveStock && storeId) {
+    const holdOn =
+      !deps.isFeatureEnabled || (await deps.isFeatureEnabled('soft_stock_hold'));
+    if (holdOn) {
+      const ok = await deps.softReserveStock(storeId, [{ productId, quantity: delta }], userId);
+      if (!ok) {
+        const map = deps.getAvailableForCart ? await deps.getAvailableForCart(storeId, [productId]).catch(() => ({})) : {};
+        const available = (map as Record<string, number>)[productId] ?? 0;
+        throw conflict('Requested quantity exceeds available stock', {
+          code: 'CART_INSUFFICIENT_STOCK',
+          productId,
+          quantity,
+          available,
+        });
+      }
+    }
+  }
+
   const cart = await store.setItemQuantity(userId, productId, quantity);
   if (!cart) throw notFound('Cart item');
   if (deps.releaseSoftStock && before.storeId) {
-    const oldQty = before.items.find((i) => i.productId === productId)?.quantity ?? 0;
-    const delta = oldQty - quantity;
-    if (delta > 0) {
+    const releaseDelta = oldQty - quantity;
+    if (releaseDelta > 0) {
       try {
-        await deps.releaseSoftStock(before.storeId, [{ productId, quantity: delta }], userId);
+        await deps.releaseSoftStock(before.storeId, [{ productId, quantity: releaseDelta }], userId);
       } catch {
         // best-effort — TTL sweeps any leaked hold
       }

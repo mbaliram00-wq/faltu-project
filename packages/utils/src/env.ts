@@ -77,6 +77,21 @@ const envSchema = z.object({
         message: 'PAYMENT_WEBHOOK_SECRET must be a real secret in production (the dev default is not acceptable)',
       });
     }
+    if (env.AUTH_DEV_LOGIN === '1') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['AUTH_DEV_LOGIN'],
+        message: 'AUTH_DEV_LOGIN must be 0 in production (dev-login mints JWTs for any userId)',
+      });
+    }
+    const origins = getCorsOrigins(env);
+    if (origins.includes('*') || origins.some((o) => o.includes('*'))) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CORS_ORIGINS'],
+        message: 'CORS_ORIGINS must not contain wildcards in production',
+      });
+    }
   }
 });
 

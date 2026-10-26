@@ -435,3 +435,19 @@ describe('fleet-ops bridge (location stream → ops:fleet)', () => {
     ws.close();
   });
 });
+
+describe('subprotocol handshake', () => {
+  it('does not echo the token as the selected subprotocol', async () => {
+    const { port } = await startGateway(async (t) => (t === 'secret-token' ? { sub: 'u1', role: 'buyer' } as AuthPayload : null));
+    const WebSocket = (await import('ws')).WebSocket;
+    const ws = new WebSocket(`ws://localhost:${port}`, ['faltu-auth', 'secret-token']);
+    await new Promise<void>((resolve, reject) => {
+      ws.on('open', () => {
+        expect(ws.protocol).toBe('faltu-auth');
+        resolve();
+      });
+      ws.on('error', reject);
+    });
+    ws.close();
+  });
+});

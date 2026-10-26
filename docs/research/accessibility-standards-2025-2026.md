@@ -484,7 +484,7 @@ Instead of "dyslexia mode" (requires self-identification), offer a **Reading Pre
 const results = await axe.run(page, {
   runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag22aa'] }
 });
-const blocking = results.violations.filter(v => 
+const blocking = results.violations.filter(v =>
   ['critical', 'serious'].includes(v.impact)
 );
 process.exit(blocking.length > 0 ? 1 : 0);

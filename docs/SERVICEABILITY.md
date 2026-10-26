@@ -1,6 +1,6 @@
 # Serviceability Service
 
-**Last Updated:** 2026-08-05  
+**Last Updated:** 2026-08-05
 **Status: Partial** — runtime: `GET /config/serviceability` (config module) + GeoHash coverage index (Redis, reload endpoint) + **per-store coordinates/radius live** (`PATCH /config/stores/:storeId/geo` — overrides the city anchor for distance checks and index tiles). CDC/Redpanda pipeline remains target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)

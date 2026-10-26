@@ -24,6 +24,7 @@ import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import './style.css';
 import { escapeHtml, short, bindEvent, connStatus } from '@faltu/utils/ui';
+import { LoginOtpError, clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { createOpsSection } from './sections/ops-section.js';
 import { actionImpact, shortTarget, type AdminActionKind } from './lib/action-safety.js';
 
@@ -31,7 +32,15 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = (() => { try { return localStorage.getItem('faltu_admin_token') ?? ''; } catch { return ''; } })();
+let token = '';
+clearLegacyAuthStorage();
+let authPhone = '';
+let authCode = '';
+let authPhase: 'phone' | 'otp' = 'phone';
+let authBusy = false;
+let authError = '';
+let resendIn = 0;
+let resendTimer: ReturnType<typeof setInterval> | null = null;
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let lookupOrder: (Order & { returnWindowMsRemaining?: number }) | null = null;
@@ -137,7 +146,7 @@ function confirmModal(kind: AdminActionKind, target: string): Promise<boolean> {
 function client() {
   return createApiClient({
     baseUrl: API_BASE,
-    getToken: () => token || null,
+    getToken: () => null,
   });
 }
 
@@ -151,6 +160,75 @@ const opsSection = createOpsSection({
 function setStatus(msg: string) {
   statusMsg = msg;
   render();
+}
+
+function startResend(seconds: number) {
+  if (resendTimer) window.clearInterval(resendTimer);
+  resendIn = seconds;
+  resendTimer = window.setInterval(() => {
+    resendIn = Math.max(0, resendIn - 1);
+    const btn = document.querySelector('#auth-resend');
+    if (btn) {
+      btn.textContent = resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code';
+      (btn as HTMLButtonElement).disabled = resendIn > 0;
+    }
+    if (resendIn <= 0 && resendTimer) {
+      window.clearInterval(resendTimer);
+      resendTimer = null;
+    }
+  }, 1000);
+}
+
+async function sendAdminOtp() {
+  authPhone = (document.querySelector('#auth-phone') as HTMLInputElement | null)?.value.replace(/\D/g, '').slice(0, 10) ?? authPhone;
+  authBusy = true;
+  authError = '';
+  render();
+  try {
+    const policy = await sendLoginOtp(API_BASE, authPhone, { role: 'admin' });
+    authPhase = 'otp';
+    startResend(policy.resendAfter);
+  } catch (e) {
+    authError = e instanceof LoginOtpError ? e.message : 'Could not send OTP';
+  } finally {
+    authBusy = false;
+    render();
+  }
+}
+
+async function verifyAdminOtp() {
+  authCode = (document.querySelector('#auth-code') as HTMLInputElement | null)?.value.replace(/\D/g, '').slice(0, 6) ?? authCode;
+  authBusy = true;
+  authError = '';
+  render();
+  try {
+    const session = await verifyLoginOtp(API_BASE, authPhone, authCode, { role: 'admin' });
+    if (session.role !== 'admin') throw new LoginOtpError(403, 'ROLE_MISMATCH', 'This phone is not an admin account');
+    token = session.token;
+    authCode = '';
+    authPhase = 'phone';
+    authBusy = false;
+    await refresh();
+    setStatus('Signed in');
+  } catch (e) {
+    authError = e instanceof LoginOtpError ? e.message : 'Verification failed';
+    authBusy = false;
+    render();
+  }
+}
+
+async function adminLogout() {
+  try {
+    await fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...readCsrfHeader() },
+      body: '{}',
+    });
+  } catch { /* still clear local */ }
+  token = '';
+  me = null;
+  setStatus('Signed out');
 }
 
 async function refresh() {
@@ -302,17 +380,39 @@ function render() {
   root!.innerHTML = `
     <main class="wrap">
       <h1>Faltu Admin Ops</h1>
-      <p class="muted">Stage 1 · ${escapeHtml(API_BASE)} · use <code>pnpm mint-token admin</code></p>
+      <p class="muted">Privileged access. No public registration.</p>
       <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
 
       <section class="card">
-        <label>Admin JWT</label>
-        <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
-        <div class="row">
-          <button type="button" id="save">Save & load</button>
-          <button type="button" id="reload" class="ghost">Reload</button>
-        </div>
-        ${me ? `<p class="muted">Signed in as <span class="badge">${escapeHtml(me.role)}</span> ${escapeHtml(me.sub)}</p>` : ''}
+        <h2 style="margin:0 0 .4rem;font-size:1rem">Admin sign-in</h2>
+        <p class="muted">We text a code to a provisioned admin number. A customer phone cannot become an admin here.</p>
+        ${authError ? `<p role="alert" class="badge status-error">${escapeHtml(authError)}</p>` : ''}
+        ${authPhase === 'phone' ? `
+          <label for="auth-phone">Mobile number</label>
+          <div class="row">
+            <span aria-hidden="true">+91</span>
+            <input id="auth-phone" inputmode="numeric" autocomplete="tel" maxlength="10" value="${escapeHtml(authPhone)}" placeholder="9999999999" ${authBusy ? 'disabled' : ''} />
+          </div>
+          <button type="button" id="auth-send" ${authBusy ? 'disabled' : ''}>${authBusy ? 'Sending…' : 'Continue'}</button>
+        ` : `
+          <label for="auth-code">Code sent to +91 ${escapeHtml(authPhone)}</label>
+          <input id="auth-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="${escapeHtml(authCode)}" ${authBusy ? 'disabled' : ''} />
+          <div class="row">
+            <button type="button" id="auth-verify" ${authBusy ? 'disabled' : ''}>${authBusy ? 'Checking…' : 'Verify'}</button>
+            <button type="button" id="auth-resend" class="ghost" ${resendIn > 0 || authBusy ? 'disabled' : ''}>${resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}</button>
+            <button type="button" id="auth-back" class="ghost">Change number</button>
+          </div>
+        `}
+        ${me ? `<p class="muted">Signed in as <span class="badge">${escapeHtml(me.role)}</span> ${escapeHtml(me.sub)}</p><button type="button" id="signout" class="ghost">Sign out</button>` : ''}
+        <details>
+          <summary>Paste a token (dev)</summary>
+          <label for="token">Admin JWT</label>
+          <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
+          <div class="row">
+            <button type="button" id="save">Save & load</button>
+            <button type="button" id="reload" class="ghost">Reload</button>
+          </div>
+        </details>
       </section>
 
       <section class="card">
@@ -353,7 +453,6 @@ function render() {
           }
         </p>
         <div class="row">
-          ${String(lookupOrder.status) in NEXT ? `<button type="button" data-advance="${lookupOrder.id}">→ Delivered</button>` : ''}
           <button type="button" class="ghost" id="lookupClear">Clear</button>
         </div>
       </section>`
@@ -391,7 +490,6 @@ function render() {
                       ? `<button type="button" class="danger" data-cancel="${o.id}">Cancel</button>`
                       : ''
                   }
-                  ${String(o.status) in NEXT ? `<button type="button" data-advance="${o.id}">→ Delivered</button>` : ''}
                   ${
                     String(o.status) === 'RETURN_REQUESTED'
                       ? `${evidenceThumb(returnsById.get(String(o.id)))}
@@ -836,9 +934,19 @@ function render() {
   `;
   if (modalHtml) root!.insertAdjacentHTML('beforeend', modalHtml);
 
+  bindEvent(document.querySelector('#auth-phone'), 'input', () => {
+    authPhone = (document.querySelector('#auth-phone') as HTMLInputElement).value.replace(/\D/g, '').slice(0, 10);
+  });
+  bindEvent(document.querySelector('#auth-code'), 'input', () => {
+    authCode = (document.querySelector('#auth-code') as HTMLInputElement).value.replace(/\D/g, '').slice(0, 6);
+  });
+  bindEvent(document.querySelector('#auth-send'), 'click', () => { void sendAdminOtp(); });
+  bindEvent(document.querySelector('#auth-verify'), 'click', () => { void verifyAdminOtp(); });
+  bindEvent(document.querySelector('#auth-resend'), 'click', () => { if (resendIn <= 0) void sendAdminOtp(); });
+  bindEvent(document.querySelector('#auth-back'), 'click', () => { authPhase = 'phone'; authCode = ''; authError = ''; render(); });
+  bindEvent(document.querySelector('#signout'), 'click', () => { void adminLogout(); });
 bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('faltu_admin_token', token);
     setStatus('Loading…');
     void refresh()
       .then(() => setStatus('Loaded'))
@@ -953,18 +1061,6 @@ bindEvent(document.querySelector('#lookupBtn'), 'click', () => {
           ),
         )
         .catch((e) => setStatus(String(e)));
-    });
-  });
-  document.querySelectorAll('[data-advance]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      void (async () => {
-        const id = (btn as HTMLElement).dataset['advance']!;
-        if (!(await confirmModal('ADVANCE_DELIVERED', id))) return;
-        void advanceToDelivered(id)
-          .then(() => refresh())
-          .then(() => setStatus(`Advanced ${short(id)} toward DELIVERED`))
-          .catch((e) => setStatus(String(e)));
-      })();
     });
   });
   document.querySelectorAll('[data-refund]').forEach((btn) => {
@@ -1228,41 +1324,19 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
   });
 }
 
-const NEXT: Record<string, string> = {
-  PAYMENT_CONFIRMED: 'STORE_ACCEPTED',
-  STORE_ACCEPTED: 'PICKING',
-  PICKING: 'PACKED',
-  PACKED: 'ASSIGNED',
-  ASSIGNED: 'PICKED_UP',
-  PICKED_UP: 'IN_TRANSIT',
-  IN_TRANSIT: 'DELIVERED',
-};
-
-async function advanceToDelivered(orderId: string) {
-  const api = client();
-  let order = await api.getOrder(orderId);
-  let guard = 0;
-  while (order.status !== 'DELIVERED' && guard++ < 12) {
-    const next = NEXT[String(order.status)];
-    if (!next) throw new Error(`Cannot advance from ${String(order.status)}`);
-    order = await api.transitionOrderStatus(orderId, next);
-  }
-  return order;
-}
-
 // S2.23 — dark mode default (ops app); stored 'light' override wins.
 document.documentElement.classList.toggle(
   'dark',
   darkModeDefault({ load: () => { try { return localStorage.getItem('faltu_admin_theme'); } catch { return null; } } }) === 'dark',
 );
 
-render();
-if (token) {
-  void refresh().catch((e) => setStatus(String(e)));
-}
 // Live push via ws-gateway (order transitions mirror onto ops:orders);
 // 120s poll stays as a reconciliation safety net.
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
+void restoreBrowserSession(API_BASE).then((restored) => {
+  token = restored ?? '';
+  render();
+  if (token) void refresh().catch((e) => setStatus(String(e)));
 connectOpsSocket({
   url: WS_URL,
   getToken: () => token || null,
@@ -1301,6 +1375,7 @@ connectOpsSocket({
     });
     scheduleRender();
   },
+});
 });
 setInterval(() => {
   if (token) void refresh().catch(() => undefined);

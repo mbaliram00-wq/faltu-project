@@ -16,7 +16,6 @@ export function NavBar() {
   const citySlug = useStore((s) => s.selectedCitySlug ?? 'gurgaon');
   const selectCity = useStore((s) => s.selectCity);
   const token = useStore((s) => s.token);
-  const devLogin = useStore((s) => s.devLogin);
   const logout = useStore((s) => s.logout);
   const [q, setQ] = useState(() => new URLSearchParams(search).get('q') ?? '');
   const [locOpen, setLocOpen] = useState(false);
@@ -109,7 +108,7 @@ export function NavBar() {
           {signedIn ? (
             <button type="button" className="ghost" onClick={() => void logout?.()}>Sign out</button>
           ) : (
-            <button type="button" className="ghost" onClick={() => void devLogin?.()}>Sign in</button>
+            <button type="button" className="ghost" onClick={() => navigate(`/login?next=${encodeURIComponent(pathname + search)}`)}>Sign in</button>
           )}
           <button
             type="button"

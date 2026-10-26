@@ -55,7 +55,7 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
     case 'CANCEL_ORDER':
       return {
         title: 'Cancel order?',
-        message: `Order ${target} will be cancelled and any captured payment refunded per policy.`,
+        message: `Order ${target} will be cancelled. A refund is not confirmed until the server returns a refunded payment status.`,
         confirmLabel: 'Cancel order',
         tone: 'destructive',
         irreversible: true,
@@ -79,7 +79,7 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
     case 'REFUND_PAYMENT':
       return {
         title: 'Refund payment?',
-        message: `Payment ${target} will be refunded through the PSP. This moves real money and cannot be undone from this console.`,
+        message: `Payment ${target} will be sent for refund. Only the payment status the server returns is confirmation. This is not a provider receipt.`,
         confirmLabel: 'Refund',
         tone: 'destructive',
         irreversible: true,

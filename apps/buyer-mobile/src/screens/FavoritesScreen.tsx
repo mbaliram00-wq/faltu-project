@@ -19,7 +19,7 @@ export function FavoritesScreen() {
   const navigation = useNavigation();
   const api = useBuyerApi();
   const { products } = useCatalog();
-  const { cart, setQty, addToCart } = useCart();
+  const { cart, setQty, adjustQty, addToCart } = useCart();
   const { toggleFavorite } = useFavorites();
   const [items, setItems] = useState<any[]>([]);
   const [error, setError] = useState('');
@@ -106,8 +106,8 @@ export function FavoritesScreen() {
                 cartQty={qty}
                 isFavorite
                 onAdd={() => { if (storeId) void addToCart(storeId, id); }}
-                onDec={() => void setQty(id, Math.max(0, qty - 1))}
-                onInc={() => void setQty(id, qty + 1)}
+                onDec={() => void adjustQty(id, -1)}
+                onInc={() => void adjustQty(id, 1)}
                 onToggleFavorite={() => { void toggleFavorite(storeId, id); void load(); }}
                 onPress={() => (navigation as any).navigate('productDetail', { productId: id, storeId })}
               />

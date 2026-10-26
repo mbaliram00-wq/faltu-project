@@ -465,9 +465,9 @@ pagination, date ranges, and sparse fieldsets are not implemented.
 | `POST /payments/checkout` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same key + same request body → returns the existing `PENDING` payment (200) instead of a duplicate; key stored on the Payment row (unique — race-safe under concurrent double-tap). Same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT`. Without the header, each call creates a new payment. Optional `cardToken` (6–200 chars) → mock-PSP fingerprint stored on the Payment; same card >3 orders in 10 min escalates the order's FraudScore to REVIEW. |
 | `POST /payments/:id/confirm` | **Idempotent by `gatewayTxId`.** Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject. |
 | `GET *` | Safe and idempotent by HTTP semantics. |
-| `PATCH /orders/:id/status` | Not key-based idempotent. Repeating a transition already applied fails the state machine (currently surfaces as 404). |
+| `PATCH /orders/:id/status` | **Idempotent on a same-status replay.** Retrying a transition already applied (network timeout after the server committed) returns the committed order with **200**; no stock hook or event re-runs. Illegal machine edge → **404**; role forbidden → **403**. |
 
-Other Stage 1 mutations do not support the `Idempotency-Key` header.
+Other Stage 1 mutations do not support the `Idempotency-Key` header, except the inventory stock mutations (reserve / release / consume / promote / soft-reserve / release-soft / count / restock) — same key + same body replays the recorded response, same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT` (24h, Redis).
 
 ---
 
@@ -482,11 +482,11 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/readyz` | No | Readiness probe — DB + Redis gate, 503 when degraded |
 | `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) + profile fields (`name`, `phone`, `email`, best-effort) |
 | `PATCH` | `/me` | Yes | Update own `name` (≤60) and/or `email` (validated); empty string clears; phone not updatable |
-| `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; 409 `ALREADY_REGISTERED` |
-| `POST` | `/auth/otp/send` | No | Send OTP `{ phone, role? }` → `{ ok, otpLength, expiresIn, resendAfter, remainingAttempts }` (server-driven policy); 5/phone/hour + 10/IP/min; `role: "partner"` on a phone with no restaurant → 404 `PARTNER_NOT_REGISTERED` |
-| `POST` | `/auth/otp/verify` | No | Verify OTP `{ phone, code, role? }` → `{ token, refreshToken, userId, role, storeId }`; `role: "partner"` → partner session + `outlets[]` (completes a staged registration, adds an outlet, or signs in a known partner); 401 `OTP_INVALID`; 403 `ROLE_MISMATCH`; 404 `PARTNER_NOT_REGISTERED` |
-| `POST` | `/auth/partner/register` | No | Register a restaurant `{ name, phone, restaurantName, location?, cuisine?, state? }` → 202 `{ ok, otpLength, expiresIn, resendAfter, remainingAttempts }`; the account + first restaurant (closed, unapproved) are created on `/auth/otp/verify` with `role: "partner"`; 409 `ALREADY_REGISTERED` for a phone with a non-partner account |
-| `POST` | `/auth/refresh` | No | Exchange the single-use 7-day refresh token `{ token }` → `{ token, refreshToken, userId, role, storeId }` (same session id — logout revokes it); 401 `OTP_INVALID` |
+| `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; phone is canonicalized to `+91…` E.164 (invalid rejected 400 `BAD_REQUEST`); 409 `ALREADY_REGISTERED` |
+| `POST` | `/auth/otp/send` | No | Send OTP `{ phone, role? }` → `{ ok, otpLength, expiresIn, resendAfter, remainingAttempts }` (server-driven policy; phone canonicalized to `+91…` E.164 server-side); 5/phone/hour + 10/IP/min; `role: "partner"` on a phone with no restaurant → 404 `PARTNER_NOT_REGISTERED` |
+| `POST` | `/auth/otp/verify` | No | Verify OTP `{ phone, code, role?, acceptRoles? }` → `{ token, refreshToken, userId, role, storeId }` (phone canonicalized; atomic consume). Buyer find-or-create only when the accepted role is buyer — a staff hint does not insert a buyer. `acceptRoles` constrains; issued role is the database role. `storeId` for store-scoped roles comes from an active Staff row. `role: "partner"` → partner session + `outlets[]`. 401 `OTP_INVALID`; 403 `ROLE_MISMATCH` / `ACCOUNT_DISABLED`; 404 `PARTNER_NOT_REGISTERED` |
+| `POST` | `/auth/partner/register` | No | Register a restaurant `{ name, phone, restaurantName, location?, cuisine?, state? }` → 202 `{ ok, otpLength, expiresIn, resendAfter, remainingAttempts }` (phone canonicalized); the account + first restaurant (closed, unapproved) are created on `/auth/otp/verify` with `role: "partner"`; 409 `ALREADY_REGISTERED` for a phone with a non-partner account (legacy bare-digits rows honored on lookup) |
+| `POST` | `/auth/refresh` | No | Exchange the single-use 7-day refresh token. Native clients send `{ token }`. Browsers send the HttpOnly `faltu_refresh` cookie and may omit the body. Sets a new session cookie and refresh cookie. Same session id. 401 `OTP_INVALID` |
 | `POST` | `/auth/logout` | No | End the session — revokes the session id server-side, drops the presented refresh token `{ token? }`, clears the session+CSRF cookies; read the access token from the `Authorization` header or the session cookie |
 | `POST` | `/auth/dev-login` | No | Dev-only JWT mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
 | `GET` | `/auth/me` | Yes (bearer/cookie) | Current principal (`sub`, `role`, optional `restricted`) — ADR-024 cookie mode |
@@ -521,10 +521,12 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code?, evidence? }` (evidence requires code or reason, max 4 × 500 chars) |
 | `POST` | `/orders/:id/return/complete` | Ops roles | Complete return → `RETURNED` + restock + auto-refund meta |
 | `POST` | `/orders/:id/delivery-proof/otp` | rider/ops | Request delivery OTP challenge; code sent to buyer, only its hash stored |
-| `POST` | `/orders/:id/delivery-proof` | rider/ops | Submit proof `{ type: OTP\|PHOTO\|SIGNATURE, otp?, photoUrl? }` → `DELIVERED` |
+| `POST` | `/orders/:id/delivery-proof` | rider/ops | Submit proof `{ type: OTP\|PHOTO\|SIGNATURE, otp?, evidenceBase64? }` → `DELIVERED`. OTP requires a prior challenge; PHOTO/SIGNATURE require server-stored evidence. |
+| `POST` | `/orders/:id/delivery-proof/photo` | rider | Upload server-stored evidence bytes; returns `{ url, id }` (≤5MB). Required before a PHOTO/SIGNATURE proof. |
+| `POST` | `/orders/:id/pickup-handover` | partner/manager/kitchen | Issue a short-lived, single-use handover code for a packed order (feature-gated). |
 | `GET` | `/orders/:id/delivery-proof` | rider/ops | Current proof row (status/attempts) |
 | `GET` | `/orders/:id/cod` | rider/ops | COD status: due / collected / outstanding |
-| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; partial allowed → PARTIAL/PAID |
+| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; partial allowed → PARTIAL/PAID. **Required `Idempotency-Key`** (8–128 chars): replay adds nothing; same key + different amount → 409 `IDEMPOTENCY_CONFLICT`; PAID/FAILED/terminal → 409; overpay → 400 |
 | `POST` | `/orders/:id/cod/fail` | rider/ops | Flag collection failed → RECONCILIATION path |
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
@@ -560,11 +562,13 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/moderation/rules/:id` | admin | Update rule (any of pattern/action/reason/excludeCategories/enabled) |
 | `DELETE` | `/moderation/rules/:id` | admin | Delete rule (204) |
 | `POST` | `/moderation/sla-scan` | admin | Escalate PENDING reviews past SLA (`{ olderThanMs? }`); idempotent → `{ escalated, count }` |
-| `GET` | `/inventory/:storeId` | Yes | Stock; `?limit=` (1–500). Stage 85–485 filter zoo removed 2026-10 (zero consumers) |
+| `GET` | `/inventory/:storeId` | Yes | Stock levels; `?limit=` (1–500) and `?productIds=` (comma-separated, max 100) for bounded page reads |
 | `GET` | `/inventory/:storeId/:productId` | Yes | Get available, reserved, consumed stock |
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
 | `POST` | `/inventory/:storeId/count` | Admin or partner(store) | Cycle count: body `{ lines: [{ productId, countedQty }] }` (1–50). Absolute AVAILABLE for submitted lines only; uncounted unchanged; SOFT/HARD untouched. 403 if not store's partner; 409 on post failure |
 | `GET` | `/inventory/:storeId/adjustments` | Admin or partner(store) | Count/restock audit trail `{ adjustments: [{ id, storeId, productId, fromQty, toQty, delta, createdAt }] }` newest first; `?limit=` default 50 (max 200) |
+| `GET` | `/inventory/:storeId/reconcile` | Admin or partner/manager(store) | Read-only consistency check: negative balances, inconsistent reservation totals, and order hooks that never recorded a `StockOperation`. Returns `{ storeId, checkedAt, discrepancies[], stuckOperations[] }`; never mutates stock |
+| `GET` | `/inventory/:storeId/summary` | Admin or partner/manager(store) | Bounded counts `{ storeId, totalProducts, outCount, lowCount }` for dashboards; `?lowThreshold=` (default 5) |
 | `POST` | `/inventory/:storeId/reserve` | Yes | Conditional AVAILABLE→HARD `{ productId, quantity }`; 409 if short |
 | `POST` | `/inventory/:storeId/release` | Yes | Conditional HARD→AVAILABLE `{ productId, quantity }` |
 | `POST` | `/inventory/:storeId/consume` | Yes | Conditional HARD→CONSUMED `{ productId, quantity }` |

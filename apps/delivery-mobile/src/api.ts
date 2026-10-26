@@ -31,6 +31,8 @@ export const APP_VERSION = '0.1.0';
 
 const TOKEN_KEY = 'faltu_rider_token';
 const LOCALE_KEY = 'faltu_rider_locale';
+/** The delivery the rider was working — restored after an OS kill. */
+const ACTIVE_ORDER_KEY = 'faltu_rider_active_order';
 
 /** Seed rider + store ids (packages/db/prisma/seed-ids.ts) — dev sign-in only. */
 const SEED_RIDER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -57,16 +59,17 @@ export async function devLogin(): Promise<string> {
  * Swiggy Partner-style phone + SMS OTP sign-in (role=rider), reusing the
  * monolith's /auth/otp/* endpoints — same contract as the partner app.
  */
-export async function requestRiderOtp(phone: string): Promise<void> {
+export async function requestRiderOtp(phone: string): Promise<{ resendAfter: number; otpLength: number }> {
   const res = await fetch(`${API_BASE}/auth/otp/send`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ phone }),
+    body: JSON.stringify({ phone, role: 'rider' }),
   });
   const body = (await res.json().catch(() => null)) as
-    | { ok?: boolean; error?: { message?: string } }
+    | { ok?: boolean; resendAfter?: number; otpLength?: number; error?: { message?: string } }
     | null;
   if (!res.ok || !body?.ok) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+  return { resendAfter: body.resendAfter ?? 60, otpLength: body.otpLength ?? 6 };
 }
 
 export async function verifyRiderOtp(phone: string, otp: string): Promise<string> {
@@ -208,10 +211,73 @@ export async function saveLocalePref(locale: string): Promise<void> {
   }
 }
 
+/**
+ * Active-delivery recovery: which order the rider was working before the OS
+ * killed the app. Not a secret, but device-private — same store as the session,
+ * so signing out forgets it.
+ */
+export async function loadActiveOrder(): Promise<string | null> {
+  return readStored(ACTIVE_ORDER_KEY);
+}
+
+export async function saveActiveOrder(orderId: string | null): Promise<void> {
+  if (orderId) await writeStored(ACTIVE_ORDER_KEY, orderId);
+  else await removeStored(ACTIVE_ORDER_KEY);
+}
+
+async function readStored(key: string): Promise<string | null> {
+  const web = webStore();
+  if (web) {
+    try {
+      return web.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return (await (await nativeStore())?.getItemAsync(key)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeStored(key: string, value: string): Promise<void> {
+  const web = webStore();
+  if (web) {
+    try {
+      web.setItem(key, value);
+    } catch {
+      /* storage unavailable — state stays in memory only */
+    }
+    return;
+  }
+  try {
+    await (await nativeStore())?.setItemAsync(key, value);
+  } catch {
+    /* keychain unavailable — state stays in memory only */
+  }
+}
+
+async function removeStored(key: string): Promise<void> {
+  const web = webStore();
+  if (web) {
+    try {
+      web.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  try {
+    await (await nativeStore())?.deleteItemAsync(key);
+  } catch {
+    /* ignore */
+  }
+}
+
 export function createClient(getToken: () => string | null): FaltuApiClient {
   return createApiClient({ baseUrl: API_BASE, getToken });
 }
-
 export function errorCode(e: unknown): string | undefined {
   if (e instanceof ApiError) return e.code;
   // fetch() network failure surfaces as TypeError — map to the NETWORK copy.

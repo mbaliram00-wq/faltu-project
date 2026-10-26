@@ -725,3 +725,28 @@
   prevents production from running the mock, but it does not make the mock a substitute for a real
   PSP in tests. Mock tests prove the code path; they do not prove the PSP's behaviour. **Rule:**
   label mock tests as mock tests, and never let a green mock test stand in for a live PSP run.
+
+## 2026-10-23 — Android real-device Expo push needs BOTH credential halves; the app half fails silently
+
+- **The device-side half was missing: `google-services.json`.** The rebuilt debug APK (EAS project id
+  embedded, verified by grepping `assets/app.config` inside the APK) booted, reported
+  `POST_NOTIFICATIONS granted`, resolved the project id (no "missing EAS project ID" warning), and then
+  `getExpoPushTokenAsync()` threw — caught and swallowed by `registerToken`'s non-fatal style, so nothing
+  ever reached `PUT /notifications/devices`. Probed with temporary `PUSHDBG` logs (reverted afterwards):
+  `ERROR [Error: ... Default FirebaseApp is not initialized in this process app.faltu.buyer]`.
+  Expo push tokens on Android are minted via FCM, which requires a Firebase app config matching the
+  package (`app.faltu.buyer`). Config does not exist anywhere in the repo (only `faltu-dev` project ids in
+  docs). This is a user-supplied secret, not something code can fix. **Rule: an Expo push debug build
+  needs google-services.json (app half) AND an FCM v1 service account uploaded to the EAS project
+  (server half); the missing app half fails silently today — before coding around it, one device run
+  with a probe log beats an afternoon of guessing.**
+- **`expo run:android --device` takes the device NAME, not the adb serial.** `ZA22347M3M` failed the
+  lookup; plain `npx expo run:android` targets the only attached USB device.
+- **Stale APKs lie about app config.** `gradlew assembleDebug` reuses the merged assets task; without
+  `npx expo prebuild` + a forced rebuild (`--rerun-tasks`) after an `app.config.ts` change, the APK keeps
+  the old `extra.eas` (or none) and `Constants.expoConfig` stays null at runtime. Verify embedded config
+  by reading `assets/app.config` inside the APK file, not by trusting the build's exit code.
+- **`git stash --keep-index` on a 329-file WIP tree is a footgun.** Tried it to isolate a 14-test
+  order-module failure from my own diff; it stashed the user's uncommitted work into a surprise
+  `WIP on rebuild` stash (panic-pop required). Isolate by import-closure instead (test files'
+  imports; shared-package diff ownership) — never stash a shared working tree mid-review.

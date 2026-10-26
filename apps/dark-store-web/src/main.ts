@@ -15,11 +15,14 @@ import {
   type OrderTimeline,
   type Notification,
   type Store,
+  type InventoryAdjustment,
+  type ReconciliationReport,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import { escapeHtml, short, bindEvent, paisa, paisaShort, captureFocus, restoreFocus } from '@faltu/utils/ui';
+import { LoginOtpError, clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { relativeTime } from '@faltu/utils/time';
 import { statusTone, summarizeOrders, stockAlerts, OPEN_ORDER_STATUSES, statusLabel, sortOrdersForOps, pendingAcceptance, surfaceFor, showsOpsMutations, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
 import './style.css';
@@ -28,7 +31,8 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = (() => { try { return localStorage.getItem('faltu_partner_token') ?? ''; } catch { return ''; } })();
+let token = '';
+clearLegacyAuthStorage();
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let buyerFilter = '';
@@ -36,9 +40,23 @@ let statusFilter = '';
 let returnsById = new Map<string, ReturnRequest>();
 let products: StoreProduct[] = [];
 let inventory: InventoryLevel[] = [];
+// Stock tab: server-paginated product search (not the full catalog).
+let stockProducts: StoreProduct[] = [];
+let stockQuery = '';
+let stockOffset = 0;
+let stockHasMore = false;
+let stockLoading = false;
+let stockError = '';
+let stockRequestId = 0;
+let stockDebounce: ReturnType<typeof setTimeout> | null = null;
+let stockSummary: { totalProducts: number; outCount: number; lowCount: number } | null = null;
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let tokenDraft = token;
+let authPhone = '';
+let authCode = '';
+let authPhase: 'phone' | 'otp' = 'phone';
+let authError = '';
 const LOW_STOCK_QTY = 5;
 let activeTab = 'orders';
 let todayOrders: Order[] = [];
@@ -64,6 +82,9 @@ let invScanHit: { id: string; name: string } | null = null;
 let invScanCount = '';
 let countMode = false;
 let countDraft = new Map<string, string>();
+let lastSyncAt: string | null = null;
+let adjustments: InventoryAdjustment[] = [];
+let reconcileReport: ReconciliationReport | null = null;
 
 /** Persistent live region — lives in index.html, never wiped by innerHTML renders. */
 const statusEl = document.querySelector<HTMLElement>('#status');
@@ -91,7 +112,7 @@ function setStatus(msg: string) {
 function client() {
   return createApiClient({
     baseUrl: API_BASE,
-    getToken: () => token || null,
+    getToken: () => null,
     onUnauthorized: handleUnauthorized,
   });
 }
@@ -109,7 +130,13 @@ function handleUnauthorized(msg = 'Session expired — sign in again') {
   dispatchQueue = [];
   riderLoads = [];
   notifications = [];
-  try { localStorage.removeItem('faltu_partner_token'); } catch { /* private mode */ }
+  adjustments = [];
+  reconcileReport = null;
+  lastSyncAt = null;
+  stockSummary = null;
+  inventory = [];
+  stockProducts = [];
+  clearLegacyAuthStorage();
   setStatus(msg);
 }
 
@@ -141,6 +168,68 @@ function lock(): string {
   return loading || loadFailed ? ' disabled' : '';
 }
 
+async function loadStock(reset: boolean): Promise<void> {
+  const sid = storeId();
+  if (!sid) return;
+  if (reset) {
+    stockOffset = 0;
+    stockProducts = [];
+    stockHasMore = false;
+    stockError = '';
+  }
+  const reqId = ++stockRequestId;
+  stockLoading = true;
+  render();
+  try {
+    const page = await client().listStoreProducts(sid, {
+      q: stockQuery.trim() || undefined,
+      limit: 50,
+      offset: stockOffset,
+      sort: 'name',
+    });
+    if (reqId !== stockRequestId) return; // stale
+    // Fetch inventory levels only for this page's products (bounded).
+    try {
+      const levels = await client().listStoreInventory(sid, { productIds: page.map((p) => p.id) });
+      if (reqId === stockRequestId) {
+        const merged = reset ? [] : [...inventory];
+        for (const p of page) {
+          const lvl = levels.find((l) => String(l.productId) === String(p.id));
+          const idx = merged.findIndex((x) => String(x.productId) === String(p.id));
+          if (lvl) {
+            if (idx >= 0) merged[idx] = lvl; else merged.push(lvl);
+          } else if (idx < 0) {
+            merged.push({ storeId: sid, productId: String(p.id), available: 0, reserved: 0, consumed: 0 } as InventoryLevel);
+          }
+        }
+        inventory = merged;
+      }
+    } catch { /* keep prior levels; do not fabricate */ }
+    if (reqId !== stockRequestId) return;
+    stockProducts = reset ? page : stockProducts.concat(page);
+    stockOffset = stockProducts.length;
+    stockHasMore = page.length === 50;
+    stockError = '';
+    lastSyncAt = new Date().toISOString();
+  } catch (e) {
+    if (reqId !== stockRequestId) return;
+    stockError = e instanceof Error ? e.message : String(e);
+  } finally {
+    if (reqId === stockRequestId) {
+      stockLoading = false;
+      render();
+    }
+  }
+}
+
+function scheduleStockSearch(): void {
+  if (stockDebounce) clearTimeout(stockDebounce);
+  stockDebounce = setTimeout(() => {
+    stockDebounce = null;
+    void loadStock(true);
+  }, 300);
+}
+
 async function refresh(opts: { quiet?: boolean } = {}) {
   const api = client();
   if (!opts.quiet) loading = true;
@@ -169,20 +258,30 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     store = null;
     dispatchQueue = [];
     riderLoads = [];
+    adjustments = [];
+    reconcileReport = null;
     if (!opts.quiet) loading = false;
     setStatus('Token has no storeId — mint a store-scoped partner token');
     render();
     return;
   }
-  products = await api.listStoreProducts(sid);
-  inventory = await api.listStoreInventory(sid);
+  // Bounded inventory cache: only levels for products actually viewed (Stock tab).
+  inventory = [];
+  try { stockSummary = await api.getStoreInventorySummary(sid, { lowThreshold: LOW_STOCK_QTY }); } catch { stockSummary = null; }
+  // Bounded name cache only (first 200) — Stock tab does its own server search.
+  try { products = await api.listStoreProducts(sid, { limit: 200 }); } catch { products = []; }
   try { store = await api.getStore(sid); } catch { store = null; }
   try { dispatchQueue = await api.listDispatchQueue(); } catch { dispatchQueue = []; }
   try { riderLoads = await api.listDispatchLoads(); } catch { riderLoads = []; }
   try { supplyOrders = await api.listSupplyOrders(); supplyAvailable = true; } catch { supplyOrders = []; supplyAvailable = false; }
   try { statements = await api.listSupplierStatements(); statementsAvailable = true; } catch { statements = []; statementsAvailable = false; }
   try { notifications = await api.listNotifications({ limit: 40 }); } catch { notifications = []; }
+  // Reconciliation + audit trail (manager/partner/admin only; 403 → empty, never crash refresh).
+  try { adjustments = await api.listInventoryAdjustments(sid, { limit: 50 }); } catch { adjustments = []; }
+  try { reconcileReport = await api.reconcileStore(sid); } catch { reconcileReport = null; }
   loadFailed = false;
+  lastSyncAt = new Date().toISOString();
+  if (activeTab === 'inventory') void loadStock(true);
   } catch (e) {
     loadFailed = true;
     throw e;
@@ -267,7 +366,7 @@ function renderDashboard(): string {
       : o.status === 'PICKING',
   );
   const recent = [...orders].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 6);
-  const stock = stockAlerts(products, inventory, LOW_STOCK_QTY);
+  const stock = { outCount: stockSummary?.outCount ?? 0, lowCount: stockSummary?.lowCount ?? 0 };
   const unread = notifications.filter((n) => !n.read).length;
   const queue = dispatchQueue.length;
   const freeRiders = riderLoads.filter((r) => r.active === 0).length;
@@ -282,7 +381,7 @@ function renderDashboard(): string {
             ${attentionRows.map((o) => `
               <li class="row" style="justify-content:space-between;gap:.5rem;align-items:center">
                 <span><strong>${escapeHtml(orderGlance(o.items, (id) => products.find((p) => p.id === id)?.name ?? undefined) || short(String(o.id)))}</strong> <code title="${o.id}">${short(String(o.id))}</code> <span class="badge ${statusTone(String(o.status)) ? `status-${statusTone(String(o.status))}` : ''}">${escapeHtml(statusLabel(String(o.status)))}</span> <span class="muted">${escapeHtml(paisa(o.totalPaisa ?? 0))}</span></span>
-                ${ops && o.status === 'PAYMENT_CONFIRMED' ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ''}
+                ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">awaiting manager accept</span>' : ''}
                 ${!ops && o.status === 'STORE_ACCEPTED' ? `<button type="button" data-pick="${o.id}"${lock()}>Start picking</button>` : ''}
                 ${o.status === 'PICKING' ? `<button type="button" data-pack="${o.id}"${lock()}>Mark packed</button>` : ''}
               </li>`).join('')}
@@ -290,6 +389,18 @@ function renderDashboard(): string {
       <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
         <span class="badge ${stock.outCount ? 'status-error' : stock.lowCount ? 'status-warning' : 'status-success'}">${stock.outCount ? `${stock.outCount} out of stock` : stock.lowCount ? `${stock.lowCount} low stock` : 'stock healthy'}</span>
         ${ops && summary.readyToDispatch ? `<span class="badge status-warning">${summary.readyToDispatch} packed, not assigned</span>` : ''}
+        ${(() => {
+          const pickingDelayed = orders.filter((o) => o.status === 'PICKING' && o.createdAt && (Date.now() - Date.parse(String(o.createdAt))) > 15 * 60_000).length;
+          return pickingDelayed ? `<span class="badge status-error">${pickingDelayed} picking delayed</span>` : '';
+        })()}
+        ${(() => {
+          const handoffDelayed = dispatchQueue.filter((q) => (q as { createdAt?: string }).createdAt && (Date.now() - Date.parse(String((q as { createdAt?: string }).createdAt))) > 10 * 60_000).length;
+          return handoffDelayed ? `<span class="badge status-error">${handoffDelayed} handoff delayed</span>` : '';
+        })()}
+        ${(() => {
+          const exc = (reconcileReport?.discrepancies.length ?? 0) + (reconcileReport?.stuckOperations.length ?? 0);
+          return exc ? `<span class="badge status-error">${exc} unresolved exception${exc > 1 ? 's' : ''}</span>` : '';
+        })()}
         ${unread ? `<span class="badge status-error">${unread} unread</span>` : ''}
       </div>
     </section>
@@ -350,6 +461,7 @@ function render() {
       { id: 'store', label: 'Store' },
       { id: 'supply', label: 'Supply' },
       { id: 'statements', label: 'Earnings' },
+      { id: 'audit', label: 'Audit' },
     ] : []),
     { id: 'inventory', label: 'Stock' },
     { id: 'notifications', label: activeTab === 'notifications' || !unreadNotifs ? 'Notifications' : `Notifications (${unreadNotifs})` },
@@ -366,6 +478,7 @@ function render() {
         </select>
       </label>` : ''}
       ${loadFailed ? '<p role="alert" class="badge status-error">Refresh failed. Reload before changing orders or stock.</p>' : ''}
+      ${me && !storeId() ? '<p role="alert" class="badge status-error">No store is assigned to this account. Ask an admin before changing stock or orders.</p>' : ''}
       <p class="muted">${store?.name ? escapeHtml(store.name) : 'Store ops'}${store?.intakeMode && store.intakeMode !== 'OPEN' ? ` · ${escapeHtml(store.intakeMode.toLowerCase())}` : store?.isOpen === false ? ' · Closed' : store?.openNow === false ? ' · Closed for hours' : store?.openNow === true ? ' · Open' : ''}${me ? ` · ${escapeHtml(me.role)}` : ''}
         ${ops && storeId() ? `<button type="button" id="toggle-open"${lock()}>${store?.isOpen === false ? 'Reopen store' : 'Close store'}</button>
         <label class="field" style="display:inline-flex">Intake
@@ -374,6 +487,7 @@ function render() {
           </select>
         </label>` : ''}
         <span class="badge" id="live" role="status">${wsLive ? 'LIVE' : 'SYNCING'}</span>
+        ${lastSyncAt ? `<span class="muted" style="font-size:.75rem">synced ${escapeHtml(relativeTime(lastSyncAt) || 'just now')}</span>` : ''}
         <button type="button" class="ghost" id="themeToggle">${document.documentElement.classList.contains('dark') ? 'Light mode' : 'Dark mode'}</button>
       </p>
 
@@ -392,12 +506,32 @@ function render() {
                 </details>
                 <button type="button" id="signout" class="ghost">Sign out</button>
               </div>`
-            : `<label for="token">Partner JWT</label>
-              <textarea id="token" data-focus-key="tokenField" rows="2">${escapeHtml(tokenDraft)}</textarea>
-              <div class="row">
-                <button type="button" id="save">Save & load</button>
-                <button type="button" id="reload" class="ghost">Reload</button>
-              </div>`
+            : `<h2 style="margin:0 0 .35rem;font-size:1rem">Store sign-in</h2>
+              <p class="muted">Partner or manager number. A public sign-up cannot open a store.</p>
+              ${authError ? `<p role="alert" class="badge status-error">${escapeHtml(authError)}</p>` : ''}
+              ${authPhase === 'phone' ? `
+                <label for="auth-phone">Mobile number</label>
+                <div class="row"><span aria-hidden="true">+91</span>
+                  <input id="auth-phone" data-focus-key="authPhone" inputmode="numeric" autocomplete="tel" maxlength="10" value="${escapeHtml(authPhone)}" placeholder="8888888888" ${loading ? 'disabled' : ''} />
+                </div>
+                <button type="button" id="auth-continue" ${loading ? 'disabled' : ''}>${loading ? 'Sending…' : 'Continue'}</button>
+              ` : `
+                <label for="auth-code">Code sent to +91 ${escapeHtml(authPhone)}</label>
+                <input id="auth-code" data-focus-key="authCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="${escapeHtml(authCode)}" ${loading ? 'disabled' : ''} />
+                <div class="row">
+                  <button type="button" id="auth-continue" ${loading ? 'disabled' : ''}>${loading ? 'Checking…' : 'Verify'}</button>
+                  <button type="button" id="auth-back" class="ghost">Change number</button>
+                </div>
+              `}
+              <details>
+                <summary>Paste a token (dev)</summary>
+                <label for="token">Partner JWT</label>
+                <textarea id="token" data-focus-key="tokenField" rows="2">${escapeHtml(tokenDraft)}</textarea>
+                <div class="row">
+                  <button type="button" id="save">Save & load</button>
+                  <button type="button" id="reload" class="ghost">Reload</button>
+                </div>
+              </details>`
         }
       </section>
 
@@ -412,6 +546,7 @@ function render() {
       ${activeTab === 'store' ? renderStore() : ''}
       ${activeTab === 'supply' ? renderSupply() : ''}
       ${activeTab === 'statements' ? renderStatements() : ''}
+      ${activeTab === 'audit' ? renderAudit() : ''}
       ${activeTab === 'notifications' ? renderNotifications() : ''}
     </main>
   `;
@@ -426,6 +561,16 @@ function render() {
   bindEvent(document.querySelector('#invScanBarcode'), 'input', () => {
     invScanBarcode = (document.querySelector('#invScanBarcode') as HTMLInputElement).value;
   });
+  const stockQueryInput = document.querySelector('#stockQuery') as HTMLInputElement | null;
+  if (stockQueryInput) {
+    stockQueryInput.addEventListener('input', () => {
+      stockQuery = stockQueryInput.value;
+      render();
+      const next = document.querySelector('#stockQuery') as HTMLInputElement | null;
+      if (next) { next.focus(); next.setSelectionRange(next.value.length, next.value.length); }
+      scheduleStockSearch();
+    });
+  }
   bindEvent(document.querySelector('#invScanBtn'), 'click', () => {
     const b = invScanBarcode.trim();
     if (!b) return;
@@ -461,8 +606,7 @@ function render() {
     loading = true;
     void client().switchStore(val).then((r) => {
       token = r.token;
-      tokenDraft = r.token;
-      try { localStorage.setItem('faltu_partner_token', token); } catch { /* private mode */ }
+      tokenDraft = '';
       return refresh();
     }).then(() => setStatus(`Switched store`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
   });
@@ -495,10 +639,38 @@ function render() {
     statusFilter = (document.querySelector('#statusFilter') as HTMLSelectElement).value;
     applyFilters();
   });
+  bindEvent(document.querySelector('#auth-phone'), 'input', () => {
+    authPhone = (document.querySelector('#auth-phone') as HTMLInputElement).value.replace(/\D/g, '').slice(0, 10);
+  });
+  bindEvent(document.querySelector('#auth-code'), 'input', () => {
+    authCode = (document.querySelector('#auth-code') as HTMLInputElement).value.replace(/\D/g, '').slice(0, 6);
+  });
+  bindEvent(document.querySelector('#auth-continue'), 'click', () => {
+    loading = true;
+    authError = '';
+    render();
+    const run = authPhase === 'phone'
+      ? sendLoginOtp(API_BASE, authPhone).then(() => { authPhase = 'otp'; })
+      : verifyLoginOtp(API_BASE, authPhone, authCode, { acceptRoles: ['partner', 'manager'] }).then((session) => {
+          if (session.role !== 'partner' && session.role !== 'manager') {
+            throw new LoginOtpError(403, 'ROLE_MISMATCH', 'This phone is not a store account');
+          }
+          token = session.token;
+          tokenDraft = session.token;
+          /* cookie session; token kept in memory for the socket only */
+          authCode = '';
+          authPhase = 'phone';
+          return refresh();
+        });
+    void run.then(() => setStatus(authPhase === 'otp' ? 'Code sent' : 'Signed in')).catch((e) => {
+      authError = e instanceof LoginOtpError ? e.message : friendlyError(e);
+    }).finally(() => { loading = false; render(); });
+  });
+  bindEvent(document.querySelector('#auth-back'), 'click', () => { authPhase = 'phone'; authCode = ''; authError = ''; render(); });
   bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     tokenDraft = token;
-    localStorage.setItem('faltu_partner_token', token);
+    /* pasted token is not a cookie session */
     void refresh().then(() => setStatus('Loaded')).catch((e) => setStatus(friendlyError(e)));
   });
   bindEvent(document.querySelector('#reload'), 'click', () => {
@@ -508,8 +680,13 @@ function render() {
     bindEvent(btn, 'click', () => {
       activeTab = (btn as HTMLElement).dataset['tab']!;
       render();
+      if (activeTab === 'inventory' && stockProducts.length === 0 && !stockLoading && !stockError) {
+        void loadStock(true);
+      }
     });
   });
+  bindEvent(document.querySelector('#stockMore'), 'click', () => { void loadStock(false); });
+  bindEvent(document.querySelector('#stockRetry'), 'click', () => { void loadStock(true); });
   document.querySelectorAll('[data-accept]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['accept']!;
@@ -828,7 +1005,7 @@ function renderOrders(): string {
               <td class="nowrap">${escapeHtml(paisa(o.totalPaisa ?? 0))}</td>
               <td class="muted nowrap">${escapeHtml(relativeTime(o.createdAt) || '—')}</td>
               <td class="row">
-                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
+                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
                 ${o.status === 'STORE_ACCEPTED' ? `<button type="button" data-pick="${o.id}" aria-label="Start picking ${short(oid)}"${lock()}>Start picking</button>` : ''}
                 ${o.status === 'PICKING' ? `<button type="button" data-pack="${o.id}" aria-label="Mark packed ${short(oid)}"${lock()}>Mark packed</button>` : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && CANCELLABLE.includes(String(o.status)) ? `<button type="button" class="danger" data-decline="${o.id}" aria-label="Decline order ${short(oid)}"${lock()}>Decline</button>` : ''}
@@ -921,6 +1098,11 @@ function renderInventory(): string {
       <h2 style="margin:0 0 .6rem;font-size:1rem">Stock</h2>
       <p class="muted" style="margin:0 0 .5rem">Out, then low (≤${LOW_STOCK_QTY} on this screen, not a server rule). +10/+50 is a restock, not a count. Count mode posts an absolute shelf count for the lines you type; lines you leave blank are unchanged.</p>
       <div class="row" style="gap:.35rem;align-items:end;flex-wrap:wrap;margin-bottom:.5rem">
+        <label class="field">Search
+          <input id="stockQuery" data-focus-key="stockQuery" value="${escapeHtml(stockQuery)}" placeholder="name, SKU, barcode, category" style="min-width:12rem" />
+        </label>
+      </div>
+      <div class="row" style="gap:.35rem;align-items:end;flex-wrap:wrap;margin-bottom:.5rem">
         <label class="field">Scan barcode
           <input id="invScanBarcode" data-focus-key="invScanBarcode" value="${escapeHtml(invScanBarcode)}" placeholder="GTIN" />
         </label>
@@ -932,16 +1114,21 @@ function renderInventory(): string {
         ${countMode ? `<button type="button" id="countPost"${lock()}>Post count (${[...countDraft.values()].filter((v) => v !== '').length} lines)</button>` : ''}
       </div>
       <table aria-label="Store inventory">
-        <thead><tr><th scope="col">Product</th><th scope="col">Avail</th><th scope="col">Reserved</th><th scope="col">Actions</th></tr></thead>
+        <thead><tr><th scope="col">Product</th><th scope="col">On hand</th><th scope="col">Avail</th><th scope="col">Reserved</th><th scope="col">Consumed</th><th scope="col">Actions</th></tr></thead>
         <tbody>
-          ${products.length ? [...products].sort((a, b) => stockRank(invFor(String(a.id))?.available ?? 0, LOW_STOCK_QTY) - stockRank(invFor(String(b.id))?.available ?? 0, LOW_STOCK_QTY)).map((p) => {
+          ${stockLoading && stockProducts.length === 0 ? skeletonRows(4, 6) : stockError ? `<tr><td colspan="6" class="muted">Failed to load stock — ${escapeHtml(stockError)} <button type="button" class="ghost" id="stockRetry">Retry</button></td></tr>` : stockProducts.length ? [...stockProducts].map((p) => {
             const inv = invFor(String(p.id));
             const avail = inv?.available ?? 0;
+            const reserved = inv?.reserved ?? 0;
+            const consumed = inv?.consumed ?? 0;
+            const onHand = avail + reserved;
             return `
             <tr>
               <td>${escapeHtml(p.name)}<br/><span class="muted">${escapeHtml([p.brand, p.packSize, p.pricePaisa != null ? paisa(p.pricePaisa) : '', p.location, p.barcode ? `scan:${p.barcode}` : ''].filter(Boolean).join(' · ') || 'No pack or price on file')}</span></td>
+              <td>${onHand}</td>
               <td><span class="badge${avail <= 0 ? ' status-error' : avail <= LOW_STOCK_QTY ? ' status-warning' : ''}">${avail}${avail <= 0 ? ' out' : avail <= LOW_STOCK_QTY ? ' low' : ''}</span></td>
-              <td>${inv?.reserved ?? 0}</td>
+              <td>${reserved}</td>
+              <td class="muted">${consumed}</td>
               <td>${
                 countMode
                   ? `<input type="number" min="0" step="1" inputmode="numeric" data-count="${p.id}" data-focus-key="count-${p.id}" value="${escapeHtml(countDraft.get(String(p.id)) ?? '')}" placeholder="counted" aria-label="Counted quantity for ${escapeHtml(p.name)}"${lock()}/>`
@@ -949,15 +1136,17 @@ function renderInventory(): string {
                 <button type="button" class="ghost" data-restock50="${p.id}" aria-label="+50, restock 50 units of ${escapeHtml(p.name)}"${lock()}>+50</button>`
               }</td>
             </tr>`;
-          }).join('') : loading ? skeletonRows(4, 4) : '<tr><td colspan="4" class="muted">No products</td></tr>'}
+          }).join('') : stockLoading ? '' : stockQuery.trim() ? '<tr><td colspan="6" class="muted">No products match — clear search</td></tr>' : '<tr><td colspan="6" class="muted">No products</td></tr>'}
         </tbody>
       </table>
+      ${stockHasMore ? `<div class="row" style="margin-top:.5rem"><button type="button" id="stockMore"${lock() || stockLoading ? ' disabled' : ''}>Load more</button>${stockLoading ? '<span class="muted">Loading…</span>' : ''}</div>` : ''}
+      ${stockProducts.length ? `<p class="muted" style="margin:.4rem 0 0;font-size:.75rem">Showing ${stockProducts.length} · last sync ${lastSyncAt ? escapeHtml(relativeTime(lastSyncAt) || 'just now') : 'unknown'}</p>` : ''}
     </section>`;
 }
 
 function renderStore(): string {
   const summary = summarizeOrders(orders);
-  const stock = stockAlerts(products, inventory, LOW_STOCK_QTY);
+  const stock = { outCount: stockSummary?.outCount ?? 0, lowCount: stockSummary?.lowCount ?? 0 };
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Store summary</h2>
@@ -1040,6 +1229,38 @@ function renderStatements(): string {
     </section>`;
 }
 
+function renderAudit(): string {
+  const disc = reconcileReport?.discrepancies ?? [];
+  const stuck = reconcileReport?.stuckOperations ?? [];
+  return `
+    <section class="card" aria-busy="${loading}">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Reconciliation (read-only)</h2>
+      <p class="muted" style="margin:0 0 .5rem">Never mutates stock. Stale data? Last sync ${lastSyncAt ? escapeHtml(relativeTime(lastSyncAt) || 'just now') : 'unknown'}.</p>
+      ${reconcileReport ? `<p class="muted" style="margin:0 0 .5rem;font-size:.8rem">Checked ${escapeHtml(relativeTime(reconcileReport.checkedAt) || reconcileReport.checkedAt)}</p>` : ''}
+      <h3 style="margin:.4rem 0 .3rem;font-size:.9rem">Discrepancies (${disc.length})</h3>
+      ${disc.length ? `<ul style="margin:0;padding-left:1.2rem">${disc.map((d) => `<li><span class="badge status-error">${escapeHtml(d.kind)}</span> ${escapeHtml(d.detail)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No discrepancies detected.</p>'}
+      <h3 style="margin:.6rem 0 .3rem;font-size:.9rem">Stuck operations (${stuck.length})</h3>
+      ${stuck.length ? `<ul style="margin:0;padding-left:1.2rem">${stuck.map((s) => `<li><code>${escapeHtml(s.operationKey)}</code> · ${escapeHtml(s.kind)} · ${escapeHtml(relativeTime(s.createdAt) || s.createdAt)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No stuck operations.</p>'}
+      <p class="muted" style="margin:.6rem 0 0;font-size:.8rem">Recovery is manual — the UI never silently overwrites inventory to hide a discrepancy.</p>
+    </section>
+    <section class="card" aria-busy="${loading}">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Adjustment audit (${adjustments.length})</h2>
+      <table aria-label="Inventory adjustments">
+        <thead><tr><th scope="col">When</th><th scope="col">Product</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Delta</th></tr></thead>
+        <tbody>
+          ${adjustments.length ? adjustments.map((a) => `
+            <tr>
+              <td class="muted">${escapeHtml(relativeTime(a.createdAt) || a.createdAt)}</td>
+              <td><code title="${a.productId}">${escapeHtml(short(a.productId))}</code></td>
+              <td>${a.fromQty}</td>
+              <td>${a.toQty}</td>
+              <td class="${a.delta >= 0 ? 'status-success' : 'status-error'}">${a.delta >= 0 ? '+' : ''}${a.delta}</td>
+            </tr>`).join('') : '<tr><td colspan="5" class="muted">No adjustments recorded</td></tr>'}
+        </tbody>
+      </table>
+    </section>`;
+}
+
 function renderNotifications(): string {
   const unread = notifications.filter((n) => !n.read);
   return `
@@ -1071,9 +1292,11 @@ function renderNotifications(): string {
     </section>`;
 }
 
-render();
-if (token) void refresh().catch((e) => setStatus(friendlyError(e)));
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
+void restoreBrowserSession(API_BASE).then((restored) => {
+  token = restored ?? '';
+  render();
+  if (token) void refresh().catch((e) => setStatus(friendlyError(e)));
 connectOpsSocket({
   url: WS_URL,
   getToken: () => token || null,
@@ -1087,6 +1310,7 @@ connectOpsSocket({
     const badge = document.querySelector('#live');
     if (badge) badge.textContent = wsLive ? 'LIVE' : 'SYNCING';
   },
+});
 });
 setInterval(() => {
   if (token) void refresh({ quiet: true }).catch(() => undefined);

@@ -99,8 +99,18 @@ interface Seen {
   testID?: string;
   role?: string;
   label?: string;
+  /** Concatenated raw string children (host Text content, when plain strings). */
+  text?: string;
   state?: { disabled?: boolean; selected?: boolean };
   hasOnPress: boolean;
+}
+
+/** Collect direct plain-string/number children (not nested host subtrees). */
+function collectText(node: unknown): string {
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(collectText).join('');
+  return '';
 }
 
 /** Walk an element tree, invoking non-host components, collecting nodes. */
@@ -132,6 +142,7 @@ function walk(node: unknown, out: Seen[] = []): Seen[] {
         testID: props.testID as string | undefined,
         role: props.accessibilityRole as string | undefined,
         label: props.accessibilityLabel as string | undefined,
+        text: collectText(props.children),
         state: props.accessibilityState as Seen['state'],
         hasOnPress: typeof props.onPress === 'function',
       });
@@ -267,12 +278,37 @@ describe('EmptyStateView', () => {
     expect(button?.role).toBe('button');
   });
 
+  it.each([
+    ['cart', 'Your cart is empty'],
+    ['orders', 'No orders yet'],
+  ] as const)('%s title renders as one Text with the full string (%s)', (kind, title) => {
+    const el = React.createElement(EmptyStateView, { kind, onCTA: () => undefined });
+    expect(render(el).find((n) => n.name === 'Text' && n.text === title)).toBeDefined();
+  });
+
   it('ctaLabel overrides the kind default (service-adaptive CTA)', () => {
     const override = render(
       React.createElement(EmptyStateView, { kind: 'cart', onCTA: () => undefined, ctaLabel: 'Browse Food' }),
     );
     expect(override.find((n) => n.label === 'Browse Food')?.role).toBe('button');
     expect(override.find((n) => n.label === 'Start shopping')).toBeUndefined();
+  });
+
+  it('body overrides the kind default (no-location catalog state)', () => {
+    const overridden = render(
+      React.createElement(EmptyStateView, {
+        kind: 'catalog',
+        onCTA: () => undefined,
+        body: 'Set a delivery location to see what we stock near you.',
+      }),
+    );
+    expect(overridden.find((n) => n.name === 'Text' && n.text === 'Set a delivery location to see what we stock near you.')).toBeDefined();
+    expect(overridden.find((n) => n.name === 'Text' && n.text?.includes('Refresh'))).toBeUndefined();
+  });
+
+  it('catalog body still renders the kind default when no override is passed', () => {
+    const def = render(React.createElement(EmptyStateView, { kind: 'catalog', onCTA: () => undefined }));
+    expect(def.find((n) => n.name === 'Text' && n.text === 'No products are available here right now. Refresh, or try another address.')).toBeDefined();
   });
 });
 

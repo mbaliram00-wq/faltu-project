@@ -616,6 +616,24 @@ async function main() {
   }
   console.log(`  restaurants ${RESTAURANTS.length} (${RESTAURANTS.reduce((n, r) => n + r.products.length, 0)} dishes)`);
 
+  // Staff mapping is the store boundary for OTP login and order access.
+  // Kitchen works a menu store; floor roles work the grocery dark store.
+  const staffSeed: { id: string; userId: string; storeId: string; name: string; phone: string; role: string }[] = [
+    { id: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a101', userId: SEED.pickerId, storeId: SEED.storeId, name: 'Demo picker', phone: '+917777777777', role: 'picker' },
+    { id: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a102', userId: SEED.packerId, storeId: SEED.storeId, name: 'Demo packer', phone: '+915555555551', role: 'packer' },
+    { id: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a103', userId: SEED.managerId, storeId: SEED.storeId, name: 'Demo manager', phone: '+914444444444', role: 'manager' },
+    { id: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a104', userId: SEED.supplierId, storeId: SEED.storeId, name: 'Demo supplier', phone: '+912222222222', role: 'supplier' },
+    { id: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a105', userId: SEED.kitchenId, storeId: RESTAURANTS[0]!.id, name: 'Demo kitchen', phone: '+915555555555', role: 'kitchen' },
+  ];
+  for (const member of staffSeed) {
+    await prisma.staff.upsert({
+      where: { storeId_userId: { storeId: member.storeId, userId: member.userId } },
+      update: { name: member.name, phone: member.phone, role: member.role, active: true },
+      create: member,
+    });
+  }
+  console.log(`  staff     ${staffSeed.length} active assignments`);
+
   console.log('Seeded demo data aligned with docs/API.md:');
   console.log(`  buyerId   ${SEED.buyerId}  (role=buyer)`);
   console.log(`  adminId   ${SEED.adminId}  (role=admin)`);

@@ -99,6 +99,8 @@ export interface CheckoutResult {
   payment: Payment;
   /** true when the caller's Idempotency-Key replayed an existing payment (route → 200). */
   replayed: boolean;
+  /** Razorpay checkout handle — present only when a live PSP is configured. */
+  razorpay?: { orderId: string; keyId: string };
 }
 
 /**
@@ -192,12 +194,25 @@ export async function createCheckout(
   }
 
   try {
+    // Real PSP: create the Razorpay order server-side (amount in paise, taken
+    // from the order total — never from the client). Only when a provider is
+    // configured; otherwise the mock PSP path runs (dev/test). Failures here
+    // propagate — never silently fall back to mock.
+    let razorpay: { orderId: string; keyId: string } | undefined;
+    if (deps.razorpay) {
+      const rzOrder = await deps.razorpay.createOrder(
+        amountPaisa,
+        `order_${input.orderId.slice(0, 8)}`,
+        { orderId: input.orderId },
+      );
+      razorpay = { orderId: rzOrder.id, keyId: deps.razorpay.keyId };
+    }
     const payment = await repo.create(full);
     if (full.cardFingerprint && deps.onCardUse) {
       // Card velocity input (FRAUD_DETECTION.md) — best-effort, never breaks checkout.
       await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
     }
-    return { payment, replayed: false };
+    return { payment, replayed: false, razorpay };
   } catch (err) {
     // Lost a concurrent same-key race (unique violation surfaced raw by the
     // repo) — re-fetch and return the winner, exactly one payment per key.

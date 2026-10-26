@@ -94,12 +94,13 @@ describe('SecureAuthProvider — 401 (unauthorized) path', () => {
   });
 
   it('renewed session when refresh succeeds', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
+    const fetchMock = vi.fn(async () => ({
       ok: true,
       status: 200,
       // Server contract: { token, refreshToken } — refresh is rotated on use
       json: async () => ({ token: 'renewed-jwt', refreshToken: 'renewed-refresh-jwt' }),
-    })));
+    }));
+    vi.stubGlobal('fetch', fetchMock);
     await signedIn('valid-jwt', 'refresh-jwt');
 
     await act(async () => { await hook.onUnauthorized!(); });
@@ -107,6 +108,12 @@ describe('SecureAuthProvider — 401 (unauthorized) path', () => {
     expect(ctx.token).toBe('renewed-jwt');
     expect(store.get('faltu_auth_token')).toBe('renewed-jwt');
     expect(store.get('faltu_refresh_token')).toBe('renewed-refresh-jwt');
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/auth/refresh'),
+      expect.objectContaining({
+        body: JSON.stringify({ token: 'refresh-jwt' }),
+      }),
+    );
   });
 
   it('ends the session when refresh is rejected by the server', async () => {
@@ -195,7 +202,8 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
     expect(ctx.token).toBe('');
     expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
       method: 'POST',
-      headers: { Authorization: 'Bearer valid-jwt' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-jwt' },
+      body: '{}',
     });
   });
 

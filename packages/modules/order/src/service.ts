@@ -127,6 +127,8 @@ export type StockLines = (
   lines: { productId: string; quantity: number }[],
   /** SOFT-hold owner for promote targeting (buyer userId); unused on release/consume. */
   holderKey?: string,
+  /** Durable operation key for idempotent replay (Phase 2). */
+  operationKey?: string,
 ) => Promise<boolean>;
 
 /** @deprecated use StockLines */
@@ -266,8 +268,11 @@ export interface OrderServiceDeps {
 /** Shared refund meta on cancel / return complete. */
 export interface OrderRefundMeta {
   paymentId: string;
+  /** Canonical persisted payment-row status. */
   paymentStatus: string;
   amountPaisa: number;
+  /** Persisted Refund ledger status when one was written (PENDING/FAILED/PROCESSED). */
+  ledgerStatus?: 'PENDING' | 'FAILED' | 'PROCESSED' | null;
 }
 
 export type CreateOrderDeps = OrderServiceDeps;
@@ -725,6 +730,7 @@ export async function substituteOrderItem(
       order.storeId,
       [{ productId: toProductId, quantity: item.quantity }],
       order.buyerId,
+      `${orderId}:SUBSTITUTE:${fromProductId}`,
     );
     if (!ok) {
       throw conflict('Substitute out of stock', { code: 'SUBSTITUTE_OUT_OF_STOCK' });
@@ -735,14 +741,14 @@ export async function substituteOrderItem(
   } catch (err) {
     // roll the reserved substitute stock back before surfacing
     try {
-      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: item.quantity }]);
+      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: item.quantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:rollback`);
     } catch {
       // double failure — original item untouched, reserved qty leaks to re-seed
     }
     throw err;
   }
   try {
-    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: item.quantity }]);
+    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: item.quantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
   } catch (err) {
     // item swapped; unreserved original stock is best-effort (reseed handles drift)
   }
@@ -914,7 +920,7 @@ export async function addItemsToPaidOrder(
   const reserveLines = priced.map((i) => ({ productId: i.productId, quantity: i.quantity }));
   let reserved = false;
   if (deps.reserveLines) {
-    const ok = await deps.reserveLines(order.storeId, reserveLines, order.buyerId);
+    const ok = await deps.reserveLines(order.storeId, reserveLines, order.buyerId, `${orderId}:ADD_ITEMS`);
     if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK' });
     reserved = true;
   }
@@ -1937,7 +1943,7 @@ export async function transitionOrder(
   status: string,
   actorId: string,
   deps: OrderServiceDeps = {},
-  opts: { note?: string; restockItemIds?: string[]; prepMinutes?: number } = {},
+  opts: { note?: string; restockItemIds?: string[]; prepMinutes?: number; handoverCode?: string; requirePickupHandover?: boolean } = {},
 ): Promise<Order | null> {
   const current = await repo.findOrderById(id);
   if (!current) return null;
@@ -1965,6 +1971,9 @@ export async function transitionOrder(
     ...(status === 'STORE_ACCEPTED' && opts.prepMinutes != null
       ? { prepMinutes: opts.prepMinutes }
       : {}),
+    ...(status === 'PICKED_UP'
+      ? { handoverCode: opts.handoverCode, requirePickupHandover: opts.requirePickupHandover }
+      : {}),
   });
   if (!updated) return null;
   if (status === 'STORE_ACCEPTED' && !menuStore) {
@@ -1974,8 +1983,8 @@ export async function transitionOrder(
   // CANCELLED (pre-ship) or RTO RETURNED (from FAILED_DELIVERY / RE_ATTEMPT) → HARD → AVAILABLE.
   // Post-delivery RETURNED (from RETURN_REQUESTED) uses restockLines instead (HARD already consumed).
   if (status === 'CANCELLED' && deps.releaseLines && current.items.length > 0) {
-    const ok = await deps.releaseLines(current.storeId, lineItems(current));
-    if (!ok) {
+    const ok = await deps.releaseLines(current.storeId, lineItems(current), undefined, `${id}:CANCELLED`);
+  if (!ok) {
       throw conflict('Order cancelled but stock release failed', {
         code: 'STOCK_RELEASE_FAILED',
         orderId: id,
@@ -1991,7 +2000,7 @@ export async function transitionOrder(
         const lines = restockItemIds.length > 0
           ? current.items.filter((i) => restockItemIds.includes(i.id)).map((i) => ({ productId: i.productId, quantity: i.quantity }))
           : lineItems(current);
-        const ok = await deps.restockLines(current.storeId, lines);
+        const ok = await deps.restockLines(current.storeId, lines, undefined, `${id}:RETURNED:restock`);
         if (!ok) {
           throw conflict('Order returned but stock restock failed', {
             code: 'STOCK_RESTOCK_FAILED',
@@ -2002,7 +2011,7 @@ export async function transitionOrder(
       }
     } else if (deps.releaseLines) {
       // FAILED_DELIVERY / RE_ATTEMPT — HARD still held
-      const ok = await deps.releaseLines(current.storeId, lineItems(current));
+      const ok = await deps.releaseLines(current.storeId, lineItems(current), undefined, `${id}:RETURNED`);
       if (!ok) {
         throw conflict('Order returned but stock release failed', {
           code: 'STOCK_RELEASE_FAILED',
@@ -2046,7 +2055,7 @@ export async function transitionOrder(
   }
 
   if (status === 'DELIVERED' && deps.consumeLines && current.items.length > 0) {
-    const ok = await deps.consumeLines(current.storeId, lineItems(current));
+    const ok = await deps.consumeLines(current.storeId, lineItems(current), undefined, `${id}:DELIVERED`);
     if (!ok) {
       throw conflict('Order delivered but stock consume failed', {
         code: 'STOCK_CONSUME_FAILED',

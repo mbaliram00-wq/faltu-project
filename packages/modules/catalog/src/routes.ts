@@ -163,6 +163,45 @@ export function parseProductWriteBody(body: unknown, opts: { requireName: boolea
  * Catalog routes use absolute paths so they can be mounted at `/`
  * (keeps existing public URLs `/stores…` and adds `/catalog/search`).
  */
+
+/**
+ * Only administrators may bind or change an authenticated account mapping or
+ * staff role. Store partners/managers may manage operational staff records,
+ * but cannot grant identity or elevated permissions.
+ */
+export function canManageStaffIdentity(user: AuthPayload): boolean {
+  return user.role === 'admin';
+}
+
+
+/**
+ * DB-backed authorization for catalog staff-management routes.
+ * Partner ownership is verified against Store.partnerId; manager authority is
+ * verified against an active persisted Staff-to-User mapping.
+ */
+async function canManageCatalogStore(user: AuthPayload, storeId: string | null): Promise<boolean> {
+  if (!storeId) return false;
+  if (user.role === 'admin') return true;
+  if (user.role === 'partner') {
+    const store = await prisma.store.findUnique({ where: { id: storeId }, select: { partnerId: true } });
+    return store?.partnerId === user.sub;
+  }
+  if (user.role === 'manager') {
+    const staff = await prisma.staff.findFirst({
+      where: {
+        storeId,
+        userId: user.sub,
+        active: true,
+        role: 'manager',
+        user: { is: { deletedAt: null } },
+      },
+      select: { id: true },
+    });
+    return Boolean(staff);
+  }
+  return false;
+}
+
 export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `catalogRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const catalogRoutes: ReturnType<typeof Router> = Router();
@@ -440,9 +479,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
       if (!allowed) throw forbidden('Not allowed to change this store');
       if (user.role !== 'admin' && !(await service.isStoreApproved(storeId))) {
         throw forbidden('Store is pending admin approval');
@@ -464,9 +501,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
       if (!allowed) throw forbidden('Not allowed to change this store');
       if (user.role !== 'admin' && !(await service.isStoreApproved(storeId))) {
         throw forbidden('Store is pending admin approval');
@@ -556,6 +591,8 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         },
         user.cnf ? { cnf: user.cnf } : {},
       );
+      const secure = process.env['NODE_ENV'] === 'production' ? '; Secure' : '';
+      res.append('Set-Cookie', `faltu_session=${token}; HttpOnly; Max-Age=86400; Path=/; SameSite=Strict${secure}`);
       res.json({ token, storeId: store.id, storeName: store.name });
     }),
   );
@@ -818,7 +855,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
         const allowed =
           user.role === 'admin' ||
-          ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+          (await canManageCatalogStore(user, storeId));
         if (!allowed) throw forbidden('Not allowed to view unlisted items for this store');
       }
       const pq = parseProductQueryExtras(req);
@@ -875,11 +912,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        user.role === 'support' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to view this store');
+      if (!(user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, storeId)))) throw forbidden('Not allowed to view this store');
       const limit =
         req.query['limit'] !== undefined && req.query['limit'] !== ''
           ? Number(req.query['limit'])
@@ -921,7 +954,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const allowed =
         user.role === 'admin' ||
         user.role === 'support' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+        (await canManageCatalogStore(user, storeId));
       if (!allowed) throw forbidden('Not allowed to manage this store');
       if (!deps.replyOrderRating) throw conflict('Rating replies not wired', { code: 'RATING_REPLY_NOT_CONFIGURED' });
       const b = (req.body ?? {}) as { reply?: unknown };
@@ -942,11 +975,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        user.role === 'support' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to view this store');
+      if (!(user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, storeId)))) throw forbidden('Not allowed to view this store');
       const days =
         req.query['days'] !== undefined && req.query['days'] !== ''
           ? Number(req.query['days'])
@@ -1033,11 +1062,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        user.role === 'support' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to view this store');
+      if (!(user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, storeId)))) throw forbidden('Not allowed to view this store');
       const buyerIds = String(req.query['buyerIds'] ?? '')
         .split(',')
         .map((s) => s.trim())
@@ -1059,11 +1084,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        user.role === 'support' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to view this store');
+      if (!(user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, storeId)))) throw forbidden('Not allowed to view this store');
       const limitNum = Number(req.query['limit'] ?? 10);
       const limit =
         Number.isInteger(limitNum) && limitNum >= 1 && limitNum <= 25 ? limitNum : 10;
@@ -1394,9 +1415,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
       if (!allowed) throw forbidden('Not allowed to add products for this store');
       const store = await prisma.store.findUnique({ where: { id: storeId }, select: { id: true } });
       if (!store) throw notFound('Store');
@@ -1417,7 +1436,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       if (!existing) throw notFound('Product');
       const allowed =
         user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === existing.storeId);
+        (await canManageCatalogStore(user, existing.storeId));
       if (!allowed) throw forbidden('Not allowed to edit this product');
       const data = parseProductWriteBody(req.body, { requireName: false });
       if (Object.keys(data).length === 0) throw badRequest('no updatable fields');
@@ -1431,7 +1450,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const storeId = req.params['storeId'] as string;
     if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to manage this store');
     const configs = await prisma.categoryConfig.findMany({ where: { storeId }, orderBy: { sortOrder: 'asc' } });
     res.json(configs);
@@ -1443,7 +1462,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const storeId = req.params['storeId'] as string;
     const name = req.params['name'] as string;
     if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to manage this store');
     const b = req.body as Record<string, unknown>;
     const listed = b.listed !== undefined ? Boolean(b.listed) : true;
@@ -1462,7 +1481,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const storeId = req.params['storeId'] as string;
     if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to manage this store');
     const b = req.body as Record<string, unknown>;
     const rushHourActive = b.rushHourActive !== undefined ? Boolean(b.rushHourActive) : true;
@@ -1478,7 +1497,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const productId = req.params['productId'] as string;
     if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
     if (!service.isUuid(productId)) throw badRequest('productId must be a UUID');
-    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to manage this store');
     const existing = await prisma.product.findUnique({ where: { id: productId } });
     if (!existing || existing.storeId !== storeId) throw notFound('Product');
@@ -1515,7 +1534,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       user.role === 'admin' ||
       user.role === 'buyer' ||
       user.role === 'support' ||
-      ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to view this store');
     const rows = await prisma.addon.findMany({
       where: { storeId },
@@ -1545,7 +1564,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       user.role === 'admin' ||
       user.role === 'buyer' ||
       user.role === 'support' ||
-      ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to view this store');
     const addons = await prisma.addon.findMany({ where: { productId, storeId }, orderBy: { createdAt: 'asc' } });
     // Buyers (and support) see only active add-ons; owners get inactive for editing too.
@@ -1559,7 +1578,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const productId = req.params['productId'] as string;
     if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
     if (!service.isUuid(productId)) throw badRequest('productId must be a UUID');
-    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to manage this store');
     const existing = await prisma.product.findUnique({ where: { id: productId } });
     if (!existing || existing.storeId !== storeId) throw notFound('Product');
@@ -1579,7 +1598,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!service.isUuid(id)) throw badRequest('id must be a UUID');
     const addon = await prisma.addon.findUnique({ where: { id } });
     if (!addon) throw notFound('Addon');
-    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === addon.storeId);
+    const allowed = user.role === 'admin' || (await canManageCatalogStore(user, addon.storeId));
     if (!allowed) throw forbidden('Not allowed to edit this add-on');
     const b = req.body as Record<string, unknown>;
     const data: Record<string, unknown> = {};
@@ -1601,7 +1620,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!service.isUuid(id)) throw badRequest('id must be a UUID');
     const addon = await prisma.addon.findUnique({ where: { id } });
     if (!addon) throw notFound('Addon');
-    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === addon.storeId);
+    const allowed = user.role === 'admin' || (await canManageCatalogStore(user, addon.storeId));
     if (!allowed) throw forbidden('Not allowed to delete this add-on');
     await prisma.addon.delete({ where: { id } });
     res.json({ deleted: true });
@@ -1615,10 +1634,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to manage this store');
+      if (!(await canManageCatalogStore(user, storeId))) throw forbidden('Not allowed to manage this store');
       const staff = await prisma.staff.findMany({ where: { storeId }, orderBy: { createdAt: 'asc' } });
       res.json(staff);
     }),
@@ -1632,16 +1648,39 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to manage this store');
+      if (!(await canManageCatalogStore(user, storeId))) throw forbidden('Not allowed to manage this store');
       const b = req.body as Record<string, unknown>;
       const name = String(b.name ?? '').trim().slice(0, 100);
       const phone = b.phone !== undefined ? String(b.phone).slice(0, 20) : null;
       const role = b.role !== undefined ? String(b.role).slice(0, 20) : 'kitchen';
       if (!name) throw badRequest('name must be a non-empty string');
-      const member = await prisma.staff.create({ data: { storeId, name, phone, role } });
+      let userId: string | null | undefined;
+      if (b.userId !== undefined) {
+        if (!canManageStaffIdentity(user)) throw forbidden('Only administrators can link staff accounts');
+        if (b.userId === null) userId = null;
+        else {
+          userId = String(b.userId);
+          if (!service.isUuid(userId)) throw badRequest('userId must be a UUID');
+          const account = await prisma.user.findUnique({ where: { id: userId }, select: { deletedAt: true } });
+          if (!account || account.deletedAt) throw badRequest('userId must reference an active user');
+        }
+      }
+      if (b.role !== undefined && !canManageStaffIdentity(user)) {
+        // Partners/managers cannot create or elevate privileged staff mappings.
+        // Role changes require an administrator.
+        throw forbidden('Only administrators can change staff roles');
+      }
+      let member;
+      try {
+        member = await prisma.staff.create({
+          data: { storeId, name, phone, role, ...(userId !== undefined ? { userId } : {}) },
+        });
+      } catch (err) {
+        if ((err as { code?: string })?.code === 'P2002') {
+          throw conflict('Staff account mapping already exists for this store', { code: 'STAFF_MAPPING_CONFLICT', storeId });
+        }
+        throw err;
+      }
       res.status(201).json(member);
     }),
   );
@@ -1656,19 +1695,38 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const id = req.params['id'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
       if (!service.isUuid(id)) throw badRequest('id must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to manage this store');
+      if (!(await canManageCatalogStore(user, storeId))) throw forbidden('Not allowed to manage this store');
       const member = await prisma.staff.findFirst({ where: { id, storeId } });
       if (!member) throw notFound('Staff');
       const b = req.body as Record<string, unknown>;
       const data: Record<string, unknown> = {};
       if (b.name !== undefined) data.name = String(b.name).trim().slice(0, 100);
       if (b.phone !== undefined) data.phone = String(b.phone).slice(0, 20);
-      if (b.role !== undefined) data.role = String(b.role).slice(0, 20);
+      if (b.role !== undefined) {
+        if (!canManageStaffIdentity(user)) throw forbidden('Only administrators can change staff roles');
+        data.role = String(b.role).slice(0, 20);
+      }
       if (b.active !== undefined) data.active = Boolean(b.active);
-      const updated = await prisma.staff.update({ where: { id }, data });
+      if (b.userId !== undefined) {
+        if (!canManageStaffIdentity(user)) throw forbidden('Only administrators can link staff accounts');
+        if (b.userId === null) data.userId = null;
+        else {
+          const uid = String(b.userId);
+          if (!service.isUuid(uid)) throw badRequest('userId must be a UUID');
+          const account = await prisma.user.findUnique({ where: { id: uid }, select: { deletedAt: true } });
+          if (!account || account.deletedAt) throw badRequest('userId must reference an active user');
+          data.userId = uid;
+        }
+      }
+      let updated;
+      try {
+        updated = await prisma.staff.update({ where: { id }, data });
+      } catch (err) {
+        if ((err as { code?: string })?.code === 'P2002') {
+          throw conflict('Staff account mapping already exists for this store', { code: 'STAFF_MAPPING_CONFLICT', storeId });
+        }
+        throw err;
+      }
       res.json(updated);
     }),
   );
@@ -1683,10 +1741,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const id = req.params['id'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
       if (!service.isUuid(id)) throw badRequest('id must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to manage this store');
+      if (!(await canManageCatalogStore(user, storeId))) throw forbidden('Not allowed to manage this store');
       const member = await prisma.staff.findFirst({ where: { id, storeId } });
       if (!member) throw notFound('Staff');
       await prisma.staff.delete({ where: { id } });
@@ -1702,10 +1757,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to manage this store');
+      if (!(await canManageCatalogStore(user, storeId))) throw forbidden('Not allowed to manage this store');
       const leaves = await prisma.leaveSchedule.findMany({ where: { storeId }, orderBy: { startDate: 'asc' } });
       res.json(leaves);
     }),
@@ -1719,10 +1771,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to manage this store');
+      if (!(await canManageCatalogStore(user, storeId))) throw forbidden('Not allowed to manage this store');
       const b = req.body as Record<string, unknown>;
       const label = String(b.label ?? '').trim().slice(0, 100);
       const startDate = new Date(String(b.startDate ?? ''));
@@ -1746,10 +1795,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const id = req.params['id'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
       if (!service.isUuid(id)) throw badRequest('id must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to manage this store');
+      if (!(await canManageCatalogStore(user, storeId))) throw forbidden('Not allowed to manage this store');
       const leave = await prisma.leaveSchedule.findFirst({ where: { id, storeId } });
       if (!leave) throw notFound('Leave');
       await prisma.leaveSchedule.delete({ where: { id } });
@@ -1765,11 +1811,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        user.role === 'support' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to view this store');
+      if (!(user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, storeId)))) throw forbidden('Not allowed to view this store');
       const days =
         req.query['days'] !== undefined && req.query['days'] !== ''
           ? Number(req.query['days'])
@@ -1825,10 +1867,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-      const allowed =
-        user.role === 'admin' ||
-        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-      if (!allowed) throw forbidden('Not allowed to manage this store');
+      if (!(await canManageCatalogStore(user, storeId))) throw forbidden('Not allowed to manage this store');
       const b = req.body as Record<string, unknown>;
       const data: Record<string, unknown> = {};
       if (b.fssaiNumber !== undefined) data.fssaiNumber = String(b.fssaiNumber).slice(0, 20);
@@ -1845,7 +1884,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const storeId = req.params['storeId'] as string;
     if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to manage this store');
     const cases = await prisma.supportCase.findMany({
       where: { storeId },
@@ -1859,7 +1898,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const storeId = req.params['storeId'] as string;
     if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to manage this store');
     const b = req.body as Record<string, unknown>;
     const subject = String(b.subject ?? b.title ?? '').trim().slice(0, 200);
@@ -1886,7 +1925,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!service.isUuid(id)) throw badRequest('id must be a UUID');
     const supportCase = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
     if (!supportCase) throw notFound('SupportCase');
-    const allowed = user.role === 'admin' || user.storeId === supportCase.storeId;
+    const allowed = user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, supportCase.storeId));
     if (!allowed) throw forbidden('Not allowed to view this support case');
     res.json(supportCase);
   }));
@@ -1898,7 +1937,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!service.isUuid(id)) throw badRequest('id must be a UUID');
     const supportCase = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
     if (!supportCase) throw notFound('SupportCase');
-    const allowed = user.role === 'admin' || user.storeId === supportCase.storeId;
+    const allowed = user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, supportCase.storeId));
     if (!allowed) throw forbidden('Not allowed to reply on this support case');
     const message = typeof (req.body ?? {}).message === 'string'
       ? String((req.body as Record<string, unknown>).message).trim().slice(0, 1000)
@@ -1920,7 +1959,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!service.isUuid(id)) throw badRequest('id must be a UUID');
     const supportCase = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
     if (!supportCase) throw notFound('SupportCase');
-    const allowed = user.role === 'admin' || user.storeId === supportCase.storeId;
+    const allowed = user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, supportCase.storeId));
     if (!allowed) throw forbidden('Not allowed to edit this support case');
     const b = req.body as Record<string, unknown>;
     const data: Record<string, unknown> = {};
@@ -1947,7 +1986,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!service.isUuid(id)) throw badRequest('id must be a UUID');
     const supportCase = await prisma.supportCase.findUnique({ where: { id } });
     if (!supportCase) throw notFound('SupportCase');
-    const allowed = user.role === 'admin' || user.storeId === supportCase.storeId;
+    const allowed = user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, supportCase.storeId));
     if (!allowed) throw forbidden('Not allowed to delete this support case');
     await prisma.supportCase.delete({ where: { id } });
     res.json({ deleted: true });

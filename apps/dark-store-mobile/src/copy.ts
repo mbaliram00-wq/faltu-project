@@ -7,6 +7,15 @@ export const LOCALES: { id: Locale; label: string }[] = [
 ];
 
 const en = {
+  signInTitle: 'Store sign-in',
+  signInHint: 'Partner or manager number. Login does not assign a store.',
+  continue: 'Continue',
+  verify: 'Verify',
+  phoneLabel: 'Mobile number',
+  otpLabel: 'One-time password',
+  wait: 'Please wait',
+  unassigned: 'Signed in. No store is assigned yet.',
+  notStoreAccount: 'This phone is not a store account',
   home: 'Home',
   orders: 'Orders',
   stock: 'Inventory',
@@ -45,6 +54,15 @@ const en = {
 };
 
 const hi: typeof en = {
+  signInTitle: 'स्टोर साइन-इन',
+  signInHint: 'पार्टनर या मैनेजर नंबर। लॉगिन से स्टोर असाइन नहीं होता।',
+  continue: 'आगे बढ़ें',
+  verify: 'सत्यापित करें',
+  phoneLabel: 'मोबाइल नंबर',
+  otpLabel: 'एक बार का पासवर्ड',
+  wait: 'रुकें',
+  unassigned: 'साइन-इन हो गया। अभी कोई स्टोर असाइन नहीं है।',
+  notStoreAccount: 'यह नंबर स्टोर खाता नहीं है',
   home: 'होम',
   orders: 'ऑर्डर',
   stock: 'स्टॉक',
@@ -83,6 +101,15 @@ const hi: typeof en = {
 };
 
 const bho: typeof en = {
+  signInTitle: 'स्टोर साइन-इन',
+  signInHint: 'पार्टनर भा मैनेजर नंबर। लॉगिन से स्टोर नाहीं मिलत।',
+  continue: 'आगे बढ़ीं',
+  verify: 'जाँचीं',
+  phoneLabel: 'मोबाइल नंबर',
+  otpLabel: 'एक बेर के पासवर्ड',
+  wait: 'रुकीं',
+  unassigned: 'साइन-इन हो गइल। अभिन कौनो स्टोर नाहीं बाइल।',
+  notStoreAccount: 'ई नंबर स्टोर खाता नइखे',
   home: 'होम',
   orders: 'ऑर्डर',
   stock: 'स्टॉक',

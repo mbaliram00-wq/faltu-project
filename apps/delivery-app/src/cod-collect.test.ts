@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { COD_MIN_PAISA, codCollectError, parseRupeesToPaisa } from './cod-collect.js';
+import {
+  COD_MIN_PAISA,
+  codCollectError,
+  codRetryOutcome,
+  newCodIdempotencyKey,
+  parseRupeesToPaisa,
+} from './cod-collect.js';
 
 describe('parseRupeesToPaisa', () => {
   it('parses whole rupees', () => {
@@ -39,5 +45,43 @@ describe('codCollectError', () => {
     expect(codCollectError(-100, 25_000)).not.toBeNull();
     expect(codCollectError(null, 25_000)).toMatch(/Enter an amount/);
     expect(COD_MIN_PAISA).toBe(1);
+  });
+});
+
+describe('codRetryOutcome — a timed-out collection must never be recorded twice', () => {
+  it('reports LANDED when the server total grew', () => {
+    expect(codRetryOutcome(0, 10_000)).toBe('LANDED');
+    expect(codRetryOutcome(10_000, 20_000)).toBe('LANDED');
+  });
+
+  it('reports RETRY_SAFE when the total is unchanged', () => {
+    expect(codRetryOutcome(10_000, 10_000)).toBe('RETRY_SAFE');
+    expect(codRetryOutcome(0, 0)).toBe('RETRY_SAFE');
+  });
+
+  it('reports UNKNOWN when the reconcile read also failed', () => {
+    expect(codRetryOutcome(10_000, null)).toBe('UNKNOWN');
+  });
+});
+
+describe('newCodIdempotencyKey — retry-safe key per collection attempt', () => {
+  it('matches the server key contract', () => {
+    expect(newCodIdempotencyKey(1_700_000_000_000, 0.5)).toMatch(/^[A-Za-z0-9._:-]{8,128}$/);
+    expect(newCodIdempotencyKey(1, 0)).toMatch(/^[A-Za-z0-9._:-]{8,128}$/);
+    expect(newCodIdempotencyKey(Number.MAX_SAFE_INTEGER, 0.999_999)).toMatch(
+      /^[A-Za-z0-9._:-]{8,128}$/,
+    );
+  });
+
+  it('is stable for the same inputs (retry reuses the key) and differs otherwise', () => {
+    expect(newCodIdempotencyKey(1_700_000_000_000, 0.25)).toBe(
+      newCodIdempotencyKey(1_700_000_000_000, 0.25),
+    );
+    expect(newCodIdempotencyKey(1_700_000_000_000, 0.25)).not.toBe(
+      newCodIdempotencyKey(1_700_000_000_001, 0.25),
+    );
+    expect(newCodIdempotencyKey(1_700_000_000_000, 0.25)).not.toBe(
+      newCodIdempotencyKey(1_700_000_000_000, 0.26),
+    );
   });
 });

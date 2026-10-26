@@ -44,3 +44,42 @@ describe('cartQueue', () => {
     expect(store.has('faltu:cart:queue')).toBe(false);
   });
 });
+
+describe('cartQueue coalescing', () => {
+  beforeEach(() => {
+    store.clear();
+  });
+
+  it('coalesces repeated setQty for the same product to the latest target', async () => {
+    await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 2 });
+    await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 5 });
+    const ops = await dequeueCartOps();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].quantity).toBe(5);
+  });
+
+  it('remove discards earlier mutations for the same product', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
+    await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 3 });
+    await enqueueCartOp({ type: 'remove', productId: 'p1' });
+    const ops = await dequeueCartOps();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].type).toBe('remove');
+  });
+
+  it('clear discards all pending ops', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
+    await enqueueCartOp({ type: 'clear' });
+    const ops = await dequeueCartOps();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].type).toBe('clear');
+  });
+
+  it('merges consecutive adds for the same product', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 2 });
+    const ops = await dequeueCartOps();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].quantity).toBe(3);
+  });
+});

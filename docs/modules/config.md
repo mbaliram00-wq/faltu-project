@@ -1,8 +1,8 @@
 # Config Module
 
-**Last Updated:** 2026-07-25  
-**Status: Partial** — cities + flags + Stage 7 serviceability  
-**Package:** `@faltu/modules/config` · **Mount:** `/config`  
+**Last Updated:** 2026-07-25
+**Status: Partial** — cities + flags + Stage 7 serviceability
+**Package:** `@faltu/modules/config` · **Mount:** `/config`
 **Target design:** [MULTI_CITY_CONFIG.md](../MULTI_CITY_CONFIG.md) · [FEATURE_FLAGS.md](../FEATURE_FLAGS.md) · [SERVICEABILITY.md](../SERVICEABILITY.md)
 
 ## HTTP
@@ -25,12 +25,12 @@
 
 ## Serviceability (Stage 7 lite)
 
-Haversine distance from pin to city anchor ≤ `radiusKm` **and** open hours (`openLocal`–`closeLocal` in city timezone).  
+Haversine distance from pin to city anchor ≤ `radiusKm` **and** open hours (`openLocal`–`closeLocal` in city timezone).
 Response: `{ lat, lng, serviceable, best, hits[] }` with `distanceKm`, `etaMinutes` (SLA when serviceable), `openNow`.
 
 ## Flag fields (lite)
 
-`key`, `description`, `enabled`, `killSwitch`  
+`key`, `description`, `enabled`, `killSwitch`
 If `killSwitch` is true, effective `enabled` is always false.
 
 ### Built-in keys

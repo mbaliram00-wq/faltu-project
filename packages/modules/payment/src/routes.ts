@@ -60,8 +60,8 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
       }
       input.idempotencyKey = key;
     }
-    const { payment, replayed } = await service.createCheckout(input, deps);
-    res.status(replayed ? 200 : 201).json(payment);
+    const { payment, replayed, razorpay } = await service.createCheckout(input, deps);
+    res.status(replayed ? 200 : 201).json(razorpay ? { ...payment, razorpay } : payment);
   }));
 
   // Static paths before /:id — body may be Stage 1 flat or Razorpay-like envelope

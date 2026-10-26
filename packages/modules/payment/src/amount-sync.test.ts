@@ -66,6 +66,7 @@ describe('syncAmountToOrderTotal', () => {
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
       parseWebhookEvent: vi.fn(),
+      keyId: 'rzp_test',
     };
     await expect(syncAmountToOrderTotal('ord-1', 9000, { razorpay })).rejects.toMatchObject({
       statusCode: 409,
@@ -92,6 +93,7 @@ describe('syncAmountToOrderTotal', () => {
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
       parseWebhookEvent: vi.fn(),
+      keyId: 'rzp_test',
     };
     const out = await syncAmountToOrderTotal('ord-1', 4500, { razorpay });
     expect(out?.amountPaisa).toBe(4500);

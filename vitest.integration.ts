@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { assertIsolatedTestDatabase, readRootEnv } from './scripts/test-db-guard.js';
+import { assertIsolatedTestDatabase, readRootEnv, resolveJwtSecret } from './scripts/test-db-guard.js';
 
 /**
  * Integration suite config.
@@ -25,7 +25,7 @@ assertIsolatedTestDatabase({
 export default defineConfig({
   test: {
     name: 'integration',
-    include: ['apps/**/*.integration.test.ts', 'packages/**/*.integration.test.ts'],
+    include: ['apps/**/*.integration.test.ts', 'packages/**/*.integration.test.ts', 'scripts/**/*.integration.test.ts'],
     exclude: ['**/node_modules/**', '**/dist/**'],
     testTimeout: 30_000,
     hookTimeout: 120_000,
@@ -37,6 +37,9 @@ export default defineConfig({
       DATABASE_URL: testDbUrl ?? '',
       // Isolated Redis (logical DB 1) — matches the monolith the setup spawns.
       REDIS_URL: 'redis://localhost:6379/1',
+      // Same resolver the spawned monolith uses — OTP HMAC digests and
+      // signature checks must agree on the secret.
+      JWT_SECRET: resolveJwtSecret(),
       // The spawned monolith reads the same secret the tests sign with.
       PAYMENT_WEBHOOK_SECRET: readRootEnv('PAYMENT_WEBHOOK_SECRET') ?? 'dev-webhook-secret-change-me',
       RATE_LIMIT_MAX: '100000',

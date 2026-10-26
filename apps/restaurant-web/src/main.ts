@@ -15,6 +15,7 @@ import {
   type PayoutSettlement,
   type SupportCase,
 } from '@faltu/api-client';
+import { clearLegacyAuthStorage, restoreBrowserSession } from '@faltu/utils/login-otp';
 import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import './style.css';
@@ -67,7 +68,8 @@ const ALERTS_KEY = 'faltu_restaurant_alerts';
 /** Repeat the chime this often while a paid order still waits for acceptance. */
 const CHIME_REPEAT_MS = 20_000;
 
-let token = (() => { try { return localStorage.getItem('faltu_restaurant_token') ?? ''; } catch { return ''; } })();
+let token = '';
+clearLegacyAuthStorage();
 /** Refresh token: in memory only (an OTP session does not touch localStorage). */
 let refreshToken = '';
 /** Sign-in card state: phone -> OTP -> (register) -> session. */
@@ -201,13 +203,13 @@ async function sessionExpired(): Promise<void> {
   orders = [];
   notifications = [];
   loading = false;
-  try { localStorage.removeItem('faltu_restaurant_token'); } catch { /* private mode */ }
+  clearLegacyAuthStorage();
   render();
   setStatus('Session expired — sign in again');
 }
 
 function client() {
-  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null, onUnauthorized: sessionExpired });
+  return createApiClient({ baseUrl: API_BASE, getToken: () => null, onUnauthorized: sessionExpired });
 }
 
 /** Auto-dismissing toast; #status lives outside the re-rendered subtree. */
@@ -1651,7 +1653,9 @@ function renderAuthCard(): string {
       <h2 class="auth-card-title">Get Started</h2>
       <p class="auth-helper">Enter a mobile number to continue</p>
       <label class="sr-only" for="authPhone">Registered phone number</label>
-      <input class="auth-input" id="authPhone" inputmode="tel" autocomplete="tel" placeholder="Enter registered mobile number" value="${escapeHtml(authPhone)}" />
+      <div class="row"><span aria-hidden="true">+91</span>
+        <input class="auth-input" id="authPhone" inputmode="tel" autocomplete="tel" maxlength="10" placeholder="9876543210" value="${escapeHtml(authPhone)}" />
+      </div>
       ${authError ? `<p class="auth-error" role="alert">${escapeHtml(authError)}</p>` : ''}
       <button type="button" class="auth-cta" id="authSend" ${authBusy || !canContinue ? 'disabled' : ''}>Continue</button>
       <p class="auth-terms">By logging in, I agree to Faltu's <a href="#terms" class="auth-terms-link">terms &amp; conditions</a></p>
@@ -1826,7 +1830,7 @@ function render() {
       store = null;
       orders = [];
       notifications = [];
-      try { localStorage.removeItem('faltu_restaurant_token'); } catch { /* private mode */ }
+      clearLegacyAuthStorage();
       restartOpsSocket();
       render();
       setStatus('Signed out');
@@ -1842,7 +1846,6 @@ function render() {
     tokenDraft = token;
     // A pasted dev token is its own session — drop the OTP refresh token.
     refreshToken = '';
-    localStorage.setItem('faltu_restaurant_token', token);
     restartOpsSocket();
     void refresh().then(() => setStatus('Loaded')).catch((e) => setStatus(friendlyError(e)));
   });
@@ -2213,8 +2216,7 @@ function render() {
         .switchStore(id)
         .then(async (r) => {
           token = r.token;
-          tokenDraft = token;
-          try { localStorage.setItem('faltu_restaurant_token', token); } catch { /* private mode */ }
+          tokenDraft = '';
           restartOpsSocket();
           expandedIds.clear();
           riderLines.clear();
@@ -2305,8 +2307,14 @@ document.documentElement.classList.toggle(
   darkModeDefault({ load: () => { try { return localStorage.getItem('faltu_restaurant_theme'); } catch { return null; } } }) === 'dark',
 );
 
-render();
-if (token) void refresh().catch((e) => setStatus(friendlyError(e)));
+void restoreBrowserSession(API_BASE).then((restored) => {
+  token = restored ?? '';
+  render();
+  if (token) {
+    restartOpsSocket();
+    void refresh().catch((e) => setStatus(friendlyError(e)));
+  }
+});
 startTimer();
 
 function restartOpsSocket(): void {

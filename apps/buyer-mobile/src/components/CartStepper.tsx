@@ -146,7 +146,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingVertical: 10,
-    minHeight: 44,
+    minHeight: 48,
   },
   stepper: {
     flexDirection: 'row',
@@ -154,8 +154,8 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   stepBtn: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

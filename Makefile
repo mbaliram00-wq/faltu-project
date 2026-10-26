@@ -54,8 +54,8 @@ setup:
 	@docker compose up -d
 	@echo "==> Waiting for PostgreSQL..."
 	@until docker compose exec postgres pg_isready -U faltu -d faltudb 2>/dev/null; do sleep 2; done
-	@echo "==> Pushing schema..."
-	@pnpm --filter @faltu/db db:push
+	@echo "==> Initializing database from baseline migrations..."
+	@DB_INIT_CONFIRM=yes pnpm db:init
 	@echo "==> Seeding data..."
 	@pnpm --filter @faltu/db db:seed
 	@echo "==> Done. Run 'make dev' to start the monolith."
@@ -160,7 +160,7 @@ build:
 db-reset:
 	docker compose down -v && docker compose up -d && \
 		sleep 3 && \
-		pnpm --filter @faltu/db db:push && \
+		DB_INIT_CONFIRM=yes pnpm db:init && \
 		pnpm --filter @faltu/db db:seed
 
 clean:

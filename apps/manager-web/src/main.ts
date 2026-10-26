@@ -15,6 +15,7 @@ import {
   type CityConfig,
 } from '@faltu/api-client';
 import { darkModeDefault, escapeHtml, short, bindEvent, connStatus } from '@faltu/utils/ui';
+import { clearLegacyAuthStorage, restoreBrowserSession } from '@faltu/utils/login-otp';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { deriveFacilityHealth, LOW_STOCK_QTY, type Severity } from './lib/facility-health';
 import '@faltu/web-tokens/tokens.css';
@@ -47,7 +48,8 @@ const CANCELLABLE = new Set([
 /** Data older than this is flagged stale in the header. */
 const STALE_MS = 90_000;
 
-let token = (() => { try { return localStorage.getItem('faltu_manager_token') ?? ''; } catch { return ''; } })();
+let token = '';
+clearLegacyAuthStorage();
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let products: StoreProduct[] = [];
@@ -99,7 +101,7 @@ function confirmModal(title: string, message: string, confirmLabel = 'Confirm'):
 function dis() { return loading ? ' disabled' : ''; }
 
 function client() {
-  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
+  return createApiClient({ baseUrl: API_BASE, getToken: () => null });
 }
 
 
@@ -483,7 +485,6 @@ function render() {
 
   bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('faltu_manager_token', token);
     loading = true;
     void refresh()
       .then(() => setStatus('Loaded'))
@@ -592,15 +593,18 @@ document.documentElement.classList.toggle(
   darkModeDefault({ load: () => { try { return localStorage.getItem('faltu_manager_theme'); } catch { return null; } } }) === 'dark',
 );
 
-render();
-if (token) void refresh().catch((e) => setStatus(String(e)));
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
+void restoreBrowserSession(API_BASE).then((restored) => {
+  token = restored ?? '';
+  render();
+  if (token) void refresh().catch((e) => setStatus(String(e)));
 connectOpsSocket({
   url: WS_URL,
   getToken: () => token || null,
   onEvent: () => {
     if (token) void refresh().catch(() => undefined);
   },
+});
 });
 setInterval(() => {
   if (token) void refresh().catch(() => undefined);

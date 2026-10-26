@@ -14,6 +14,7 @@ import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import './style.css';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
+import { clearLegacyAuthStorage, restoreBrowserSession } from '@faltu/utils/login-otp';
 import { connectOpsSocket } from '@faltu/utils/ws';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -32,7 +33,8 @@ const TAB_LABELS: Record<Tab, string> = {
   notifications: 'Notifications',
 };
 
-let token = (() => { try { return localStorage.getItem('faltu_supplier_token') ?? ''; } catch { return ''; } })();
+let token = '';
+clearLegacyAuthStorage();
 let me: AuthUser | null = null;
 let store: Store | null = null;
 let products: StoreProduct[] = [];
@@ -50,7 +52,7 @@ let activeTab: Tab = 'stock';
 let loading = false;
 
 function client() {
-  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
+  return createApiClient({ baseUrl: API_BASE, getToken: () => null });
 }
 
 
@@ -126,7 +128,6 @@ function render() {
   bindEvent(document.querySelector('#save'), 'click', () => {
     if (loading) return;
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('faltu_supplier_token', token);
     loading = true; render();
     void refresh()
       .then(() => loadSupply())
@@ -446,12 +447,15 @@ async function loadSupply() {
   }
 }
 
-render();
-if (token) {
-  void refresh().catch((e) => setStatus(String(e)));
-  void loadSupply();
-  void loadReplenishments();
-}
+void restoreBrowserSession(API_BASE).then((restored) => {
+  token = restored ?? '';
+  render();
+  if (token) {
+    void refresh().catch((e) => setStatus(String(e)));
+    void loadSupply();
+    void loadReplenishments();
+  }
+});
 
 // Dark mode default (ops app)
 document.documentElement.classList.toggle(

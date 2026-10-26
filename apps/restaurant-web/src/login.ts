@@ -46,6 +46,7 @@ async function post<T>(
 ): Promise<T> {
   const res = await fetch(`${baseUrl}${path}`, {
     method: 'POST',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),

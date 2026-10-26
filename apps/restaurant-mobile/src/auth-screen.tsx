@@ -10,7 +10,7 @@
  */
 import { Text, TextInput, View, ScrollView, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   SWIGGY_AUTH,
   SWIGGY_DOCUMENTS,
@@ -26,7 +26,7 @@ export interface AuthScreenProps {
   code: string;
   busy: boolean;
   error: string;
-  policy: { otpLength: number; expiresIn: number; remainingAttempts: number } | null;
+  policy: { otpLength: number; expiresIn: number; resendAfter?: number; remainingAttempts: number } | null;
   onPhone: (value: string) => void;
   onCode: (value: string) => void;
   onContinue: () => void;
@@ -40,6 +40,16 @@ export interface AuthScreenProps {
 export function AuthScreen(props: AuthScreenProps) {
   const { apiBase, stage, phone, code, busy, error, policy } = props;
   const canContinue = isValidIdentifier(phone);
+  const [resendIn, setResendIn] = useState(0);
+  useEffect(() => {
+    if (stage !== 'otp') return;
+    setResendIn(props.policy?.resendAfter ?? 60);
+  }, [stage, props.policy?.resendAfter]);
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const id = setInterval(() => setResendIn((n) => (n <= 1 ? 0 : n - 1)), 1000);
+    return () => clearInterval(id);
+  }, [resendIn]);
   const ctaLabel = stage === 'phone' ? 'Continue' : 'Verify & sign in';
   const ctaEnabled = stage === 'phone' ? canContinue : code.trim().length >= 6;
 
@@ -75,17 +85,21 @@ export function AuthScreen(props: AuthScreenProps) {
         ) : null}
 
         {stage === 'phone' ? (
-          <TextInput
-            style={styles.input}
-            keyboardType="phone-pad"
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={phone}
-            onChangeText={props.onPhone}
-            placeholder="Enter registered mobile number"
-            placeholderTextColor={SWIGGY_AUTH.placeholder}
-            accessibilityLabel="Phone number"
-          />
+          <View style={styles.phoneRow}>
+            <Text style={styles.prefix} accessibilityLabel="Country code India">+91</Text>
+            <TextInput
+              style={[styles.input, styles.phoneInput]}
+              keyboardType="phone-pad"
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={phone}
+              onChangeText={props.onPhone}
+              placeholder="9876543210"
+              placeholderTextColor={SWIGGY_AUTH.placeholder}
+              accessibilityLabel="Phone number"
+              maxLength={10}
+            />
+          </View>
         ) : (
           <TextInput
             style={styles.input}
@@ -135,8 +149,18 @@ export function AuthScreen(props: AuthScreenProps) {
 
         {stage === 'otp' ? (
           <View style={styles.row}>
-            <Pressable onPress={props.onResend} accessibilityRole="button" accessibilityLabel="Resend OTP">
-              <Text style={styles.link}>Resend OTP</Text>
+            <Pressable
+              onPress={() => {
+                if (resendIn > 0 || busy) return;
+                setResendIn(props.policy?.resendAfter ?? 60);
+                props.onResend();
+              }}
+              disabled={resendIn > 0 || busy}
+              accessibilityRole="button"
+              accessibilityLabel={resendIn > 0 ? `Resend OTP in ${resendIn} seconds` : 'Resend OTP'}
+              accessibilityState={{ disabled: resendIn > 0 || busy }}
+            >
+              <Text style={styles.link}>{resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend OTP'}</Text>
             </Pressable>
             <Pressable onPress={props.onChangeNumber} accessibilityRole="button" accessibilityLabel="Change number">
               <Text style={styles.link}>Change number</Text>
@@ -204,6 +228,9 @@ const styles = StyleSheet.create({
     color: 'rgba(2, 6, 12, 0.92)',
     backgroundColor: '#ffffff',
   },
+  phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  prefix: { fontSize: 16, fontWeight: '700', color: 'rgba(2, 6, 12, 0.75)' },
+  phoneInput: { flex: 1 },
   error: { color: '#c0392b', fontSize: 13 },
   cta: {
     height: SWIGGY_AUTH.ctaHeight,

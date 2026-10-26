@@ -13,13 +13,13 @@ tags:
 - tapOn:
     id: "cart-item-inc"
 - extendedWaitUntil:
-    visible: "₹45 × 2"
+    visible: "₹88 × 2"
     timeout: 10000
-- assertVisible: "₹90"
+- assertVisible: "₹176"
 - tapOn:
     id: "cart-item-dec"
 - extendedWaitUntil:
-    visible: "₹45 × 1"
+    visible: "₹88 × 1"
     timeout: 10000
 - tapOn:
     id: "cart-item-dec"

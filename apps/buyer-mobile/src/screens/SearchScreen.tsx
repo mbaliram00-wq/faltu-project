@@ -71,6 +71,8 @@ const SEARCH_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.9, heightPx: 16 },
   { kind: 'text', widthRatio: 0.6, heightPx: 16 },
 ];
+const SEARCH_TRENDING = ['Milk', 'Bread', 'Eggs', 'Butter', 'Rice', 'Atta', 'Biryani', 'Pizza'];
+
 export function SearchScreen() {
   const { colors, space } = useTheme();
   const navigation = useNavigation();
@@ -99,7 +101,7 @@ export function SearchScreen() {
     clearRecents,
   } = useSearch();
   const { favorites, toggleFavorite, refresh: refreshFavorites } = useFavorites();
-  const { cartItems, setQty, removeFromCart, cartCount } = useCart();
+  const { cartItems, setQty, adjustQty, removeFromCart, cartCount } = useCart();
   // Store fallback is unused — global results always pass their own storeId.
   const { handleAddToCart, dialog } = useCartConflict('');
   const [localStatus, setLocalStatus] = useState('');
@@ -165,6 +167,16 @@ export function SearchScreen() {
       }
     },
     [setQty],
+  );
+  const handleAdjustQty = useCallback(
+    async (productId: string, delta: number) => {
+      try {
+        await adjustQty(productId, delta);
+      } catch {
+        toast('error', 'Failed to update quantity');
+      }
+    },
+    [adjustQty],
   );
 
   const handleRemoveFromCart = useCallback(
@@ -502,11 +514,8 @@ export function SearchScreen() {
                   logEvent('cart.quick_add', { productId: String(p.id), source: 'search', mode });
                   void handleAddToCart(String(p.id), undefined, String(p.storeId ?? ''));
                 }}
-                onDec={() => {
-                  const qty = cartItems[String(p.id)] ?? 0;
-                  void handleSetQty(String(p.id), Math.max(0, qty - 1));
-                }}
-                onInc={() => void handleSetQty(String(p.id), (cartItems[String(p.id)] ?? 0) + 1)}
+                onDec={() => void handleAdjustQty(String(p.id), -1)}
+                onInc={() => void handleAdjustQty(String(p.id), 1)}
                 onToggleFavorite={() => void handleToggleFavorite(String(p.id), String(p.storeId ?? ''))}
                 onPress={() =>
                   (navigation as any).navigate('productDetail', {
@@ -537,6 +546,17 @@ export function SearchScreen() {
         >
           {statusText}
         </Text>
+      ) : null}
+      {showError ? (
+        <TouchableOpacity
+          onPress={() => void refresh()}
+          style={{ alignSelf: 'center', marginTop: 8, minHeight: 40, justifyContent: 'center' }}
+          accessibilityRole="button"
+          accessibilityLabel="Retry search"
+          testID="search-retry"
+        >
+          <Text style={[type.label, { color: colors.accent }]}>Retry</Text>
+        </TouchableOpacity>
       ) : null}
       {corrected ? (
         <Text
@@ -634,9 +654,22 @@ export function SearchScreen() {
           ) : buyAgain.length > 0 ? null : (
             <View style={styles.empty}>
               <Feather name="search" size={32} color={colors.textMuted} />
-              <Text style={[type.caption, { color: colors.textMuted }]}>
+              <Text style={[type.caption, { color: colors.textMuted, marginBottom: 8 }]}>
                 {loading ? 'Searching…' : config.searchPlaceholder}
               </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+                {SEARCH_TRENDING.map((term) => (
+                  <TouchableOpacity
+                    key={term}
+                    onPress={() => setQuery(term)}
+                    style={[styles.termChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Search for ${term}`}
+                  >
+                    <Text style={[type.caption, { color: colors.text }]}>{term}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
             </View>
           )
         }
@@ -655,9 +688,9 @@ export function SearchScreen() {
               }}
               onDec={() => {
                 const qty = cartItems[String(item.id)] ?? 0;
-                void handleSetQty(String(item.id), Math.max(0, qty - 1));
+                void handleAdjustQty(String(item.id), -1);
               }}
-              onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
+              onInc={() => void handleAdjustQty(String(item.id), 1)}
               onToggleFavorite={() => void handleToggleFavorite(String(item.id), String(item.storeId ?? ''))}
               onPress={() =>
                 (navigation as any).navigate('productDetail', {

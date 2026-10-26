@@ -8,7 +8,8 @@ vi.mock('./repository.js', () => ({
   incrementProofAttempts: vi.fn(),
   verifyDeliveryProof: vi.fn(),
   failDeliveryProof: vi.fn(),
-  updateCod: vi.fn(),
+  recordCodCollection: vi.fn(),
+  markCodFailed: vi.fn(),
 }));
 
 import * as repo from './repository.js';
@@ -154,9 +155,9 @@ describe('submitDeliveryProof', () => {
     await expect(submitDeliveryProof(ORDER_ID, RIDER_ID, { type: 'OTP', otp: '1234' })).rejects.toMatchObject({ details: { code: 'OTP_LOCKED' } });
   });
 
-  it('requires a photo url for PHOTO proof', async () => {
+  it('requires a server-issued photo id for PHOTO proof', async () => {
     vi.mocked(repo.findOrderById).mockResolvedValue(order());
-    await expect(submitDeliveryProof(ORDER_ID, RIDER_ID, { type: 'PHOTO' })).rejects.toThrow(/4–8 digits|photoUrl/);
+    await expect(submitDeliveryProof(ORDER_ID, RIDER_ID, { type: 'PHOTO' })).rejects.toThrow(/EVIDENCE_REQUIRED|photoId/);
   });
 
   it('verifies a correct OTP and transitions the order to DELIVERED', async () => {
@@ -175,18 +176,15 @@ describe('submitDeliveryProof', () => {
 });
 
 describe('COD collection', () => {
+  const KEY = 'cod:attempt-0001';
+
   function codOrder(collected = 0, status = 'UNPAID'): Order {
     return order({ paymentMethod: 'COD', codDuePaisa: 10_000, codCollectedPaisa: collected, codStatus: status });
   }
 
-  beforeEach(() => {
-    vi.mocked(repo.updateCod).mockImplementation(async (_id, patch) => {
-      return codOrder(
-        patch.collectedPaisa ?? 0,
-        patch.status ?? 'UNPAID',
-      );
-    });
-  });
+  function codError(code: string): Error {
+    return Object.assign(new Error(code), { details: { code } });
+  }
 
   it('computes the outstanding amount', () => {
     const view = codView(codOrder(4_000, 'PARTIAL'));
@@ -196,27 +194,84 @@ describe('COD collection', () => {
     expect(view.status).toBe('PARTIAL');
   });
 
-  it('records partial then full collection', async () => {
-    vi.mocked(repo.findOrderById).mockResolvedValue(codOrder(0));
-    const partial = await collectCod(ORDER_ID, 4_000);
-    expect(partial.status).toBe('PARTIAL');
-
-    vi.mocked(repo.findOrderById).mockResolvedValue(codOrder(4_000, 'PARTIAL'));
-    const paid = await collectCod(ORDER_ID, 6_000);
-    expect(paid.collectedPaisa).toBe(10_000);
-    expect(paid.status).toBe('PAID');
+  it('refuses a collect without an idempotency key before touching the ledger', async () => {
+    await expect(
+      collectCod(ORDER_ID, 4_000, { idempotencyKey: '', actorId: RIDER_ID }),
+    ).rejects.toThrow(/Idempotency-Key/);
+    expect(repo.recordCodCollection).not.toHaveBeenCalled();
   });
 
-  it('rejects over-collection and non-COD orders', async () => {
-    vi.mocked(repo.findOrderById).mockResolvedValue(codOrder(9_000, 'PARTIAL'));
-    await expect(collectCod(ORDER_ID, 5_000)).rejects.toMatchObject({ details: { code: 'COD_OVERPAY' } });
+  it('delegates one atomic keyed collection and maps the result', async () => {
+    vi.mocked(repo.recordCodCollection).mockResolvedValue({
+      order: codOrder(4_000, 'PARTIAL'),
+      replayed: false,
+    });
 
-    vi.mocked(repo.findOrderById).mockResolvedValue(order({ paymentMethod: 'PREPAID' }));
-    await expect(collectCod(ORDER_ID, 100)).rejects.toMatchObject({ details: { code: 'NOT_COD' } });
+    const view = await collectCod(ORDER_ID, 4_000, { idempotencyKey: KEY, actorId: RIDER_ID });
+
+    expect(repo.recordCodCollection).toHaveBeenCalledWith({
+      orderId: ORDER_ID,
+      amountPaisa: 4_000,
+      idempotencyKey: KEY,
+      actorId: RIDER_ID,
+    });
+    expect(view).toMatchObject({
+      duePaisa: 10_000,
+      collectedPaisa: 4_000,
+      outstandingPaisa: 6_000,
+      status: 'PARTIAL',
+    });
+  });
+
+  it('a same-key replay returns the committed total, not a second collection', async () => {
+    vi.mocked(repo.recordCodCollection).mockResolvedValue({
+      order: codOrder(10_000, 'PAID'),
+      replayed: true,
+    });
+
+    const view = await collectCod(ORDER_ID, 10_000, { idempotencyKey: KEY, actorId: RIDER_ID });
+
+    expect(view.collectedPaisa).toBe(10_000);
+    expect(view.outstandingPaisa).toBe(0);
+    expect(view.status).toBe('PAID');
+  });
+
+  it('surfaces ledger conflicts instead of swallowing them', async () => {
+    for (const code of ['COD_OVERPAY', 'COD_ALREADY_PAID', 'COD_FAILED', 'NOT_COD', 'COD_ORDER_TERMINAL']) {
+      vi.mocked(repo.recordCodCollection).mockRejectedValueOnce(codError(code));
+      await expect(
+        collectCod(ORDER_ID, 100, { idempotencyKey: KEY, actorId: RIDER_ID }),
+      ).rejects.toMatchObject({ details: { code } });
+    }
+  });
+
+  it('rejects the same key naming a different amount', async () => {
+    vi.mocked(repo.recordCodCollection).mockRejectedValue(codError('IDEMPOTENCY_CONFLICT'));
+    await expect(
+      collectCod(ORDER_ID, 500, { idempotencyKey: KEY, actorId: RIDER_ID }),
+    ).rejects.toMatchObject({ details: { code: 'IDEMPOTENCY_CONFLICT' } });
   });
 
   it('flags a failed collection for reconciliation', async () => {
     vi.mocked(repo.findOrderById).mockResolvedValue(codOrder(0));
+    vi.mocked(repo.markCodFailed).mockResolvedValue(codOrder(0, 'FAILED'));
+    const view = await failCod(ORDER_ID);
+    expect(view.status).toBe('FAILED');
+  });
+
+  it('never overwrites a fully paid collection with FAILED', async () => {
+    vi.mocked(repo.findOrderById)
+      .mockResolvedValueOnce(codOrder(10_000, 'PAID'))
+      .mockResolvedValueOnce(codOrder(10_000, 'PAID'));
+    vi.mocked(repo.markCodFailed).mockResolvedValue(null);
+    await expect(failCod(ORDER_ID)).rejects.toMatchObject({ details: { code: 'COD_ALREADY_PAID' } });
+  });
+
+  it('a repeated failure is idempotent', async () => {
+    vi.mocked(repo.findOrderById)
+      .mockResolvedValueOnce(codOrder(0, 'FAILED'))
+      .mockResolvedValueOnce(codOrder(0, 'FAILED'));
+    vi.mocked(repo.markCodFailed).mockResolvedValue(null);
     const view = await failCod(ORDER_ID);
     expect(view.status).toBe('FAILED');
   });
@@ -226,34 +281,18 @@ describe('COD collection', () => {
     await expect(getCod(ORDER_ID)).rejects.toThrow('Order');
   });
 
-  it('refuses collection on a cancelled order (no false financial record)', async () => {
+  it('refuses collection and failure on a cancelled order (no false financial record)', async () => {
     vi.mocked(repo.findOrderById).mockResolvedValue({ ...codOrder(0), status: 'CANCELLED' } as never);
-    await expect(collectCod(ORDER_ID, 100)).rejects.toMatchObject({ details: { code: 'COD_ORDER_TERMINAL' } });
-    expect(repo.updateCod).not.toHaveBeenCalled();
-  });
-
-  it('refuses collection on a rejected order', async () => {
-    vi.mocked(repo.findOrderById).mockResolvedValue({ ...codOrder(0), status: 'REJECTED' } as never);
-    await expect(collectCod(ORDER_ID, 100)).rejects.toMatchObject({ details: { code: 'COD_ORDER_TERMINAL' } });
-    expect(repo.updateCod).not.toHaveBeenCalled();
-  });
-
-  it('concurrent collection: a lost race returns COD_COLLECT_RACE (not a silent overwrite)', async () => {
-    vi.mocked(repo.findOrderById).mockResolvedValue(codOrder(4_000, 'PARTIAL'));
-    // updateCod returns null because codCollectedPaisa changed under us.
-    vi.mocked(repo.updateCod).mockResolvedValue(null);
-    await expect(collectCod(ORDER_ID, 2_000)).rejects.toMatchObject({ details: { code: 'COD_COLLECT_RACE' } });
-    // The optimistic guard must have been passed to updateCod.
-    expect(repo.updateCod).toHaveBeenCalledWith(
-      ORDER_ID,
-      expect.objectContaining({ collectedPaisa: 6_000 }),
-      4_000,
-    );
-  });
-
-  it('failCod also refuses collection on a cancelled order', async () => {
-    vi.mocked(repo.findOrderById).mockResolvedValue({ ...codOrder(0), status: 'CANCELLED' } as never);
+    vi.mocked(repo.recordCodCollection).mockRejectedValue(codError('COD_ORDER_TERMINAL'));
+    await expect(
+      collectCod(ORDER_ID, 100, { idempotencyKey: KEY, actorId: RIDER_ID }),
+    ).rejects.toMatchObject({ details: { code: 'COD_ORDER_TERMINAL' } });
     await expect(failCod(ORDER_ID)).rejects.toMatchObject({ details: { code: 'COD_ORDER_TERMINAL' } });
-    expect(repo.updateCod).not.toHaveBeenCalled();
+    expect(repo.markCodFailed).not.toHaveBeenCalled();
+  });
+
+  it('refuses to record cash on a prepaid order', async () => {
+    vi.mocked(repo.findOrderById).mockResolvedValue(order({ paymentMethod: 'PREPAID' }));
+    await expect(failCod(ORDER_ID)).rejects.toMatchObject({ details: { code: 'NOT_COD' } });
   });
 });

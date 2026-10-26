@@ -53,9 +53,9 @@ Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were 
 | --- | --- | --- | --- | --- | --- | --- |
 | `auth-register` | POST | `/auth/register` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `registerAccount` | Create buyer from `{ email?, phone? }`; 409 `ALREADY_REGISTERED`; passkey enrollment starts here |
 | `auth-otp-send` | POST | `/auth/otp/send` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `sendOtp` | Send OTP; code hashed in Redis (5min TTL); 5/phone/hour; server-driven policy `{ otpLength, expiresIn, resendAfter, remainingAttempts }`; `role=partner` → 404 `PARTNER_NOT_REGISTERED` when the phone has no restaurant |
-| `auth-otp-verify` | POST | `/auth/otp/verify` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `verifyOtp` | Verify OTP, find/create buyer, issue JWT; 401/403/429; `role=partner` → completes a staged registration, adds an outlet, or signs in a known partner (response carries `outlets`) |
+| `auth-otp-verify` | POST | `/auth/otp/verify` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `verifyOtp` | Verify OTP, find/create buyer only when the accepted role is buyer, issue JWT from the database role; 401/403/429; `role=partner` → staged registration / outlet / partner sign-in (`outlets`); `acceptRoles` constrains, never grants; storeId from Staff |
 | `auth-partner-register` | POST | `/auth/partner/register` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `registerPartner` | Partner onboarding: stages `{ name, phone, restaurantName, location?, cuisine? }` for 15min and sends the OTP; the account + first restaurant are created on verify (closed, unapproved); 409 `ALREADY_REGISTERED` for a non-partner phone |
-| `auth-refresh` | POST | `/auth/refresh` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `refreshSession` | Exchange the single-use 7-day refresh token for a new access token; same session id, so logout revokes it |
+| `auth-refresh` | POST | `/auth/refresh` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `refreshSession` | Exchange the single-use 7-day refresh token (JSON or HttpOnly cookie) for a new access token; same session id, so logout revokes it |
 | `auth-logout` | POST | `/auth/logout` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `logout` | Revokes the session id server-side (deny-list), drops the presented refresh token, clears session+csrf cookies |
 | `auth-dev-login` | POST | `/auth/dev-login` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `devLogin` | JWT mint for any userId; 404 dead in production or without `AUTH_DEV_LOGIN=1` (audit H1); sets session+csrf cookies |
 | `auth-me` | GET | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie | `getAuthMe` | ADR-024 principal `{ sub, role, restricted? }` |
@@ -94,9 +94,11 @@ Mount prefix: `/orders`
 | `order-proof-submit` | POST | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | rider/ops | `submitDeliveryProof` | OTP/PHOTO/SIGNATURE → order DELIVERED |
 | `order-proof-get` | GET | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | rider/ops | `getDeliveryProof` | proof status + attempts |
 | `order-cod-get` | GET | `/orders/:id/cod` | `packages/modules/order/src/routes.ts` | rider/ops | `getOrderCod` | due/collected/outstanding |
-| `order-cod-collect` | POST | `/orders/:id/cod/collect` | `packages/modules/order/src/routes.ts` | rider/ops | `collectOrderCod` | partial allowed → PARTIAL/PAID |
+| `order-cod-collect` | POST | `/orders/:id/cod/collect` | `packages/modules/order/src/routes.ts` | rider/ops | `collectOrderCod` | Required `Idempotency-Key`; durable `CodCollection` ledger → replay adds nothing, same key + different amount 409 `IDEMPOTENCY_CONFLICT`; PARTIAL/PAID |
+| `order-proof-photo` | POST | `/orders/:id/delivery-proof/photo` | `packages/modules/order/src/routes.ts` | rider | `uploadDeliveryProofPhoto` | Server-stored evidence (base64, ≤5MB) → `{ url, id }`; arbitrary URLs rejected |
+| `order-pickup-handover` | POST | `/orders/:id/pickup-handover` | `packages/modules/order/src/routes.ts` | partner/manager/kitchen | `issuePickupHandover` | Short-lived, single-use handover code (feature-gated, default off) |
 | `order-cod-fail` | POST | `/orders/:id/cod/fail` | `packages/modules/order/src/routes.ts` | rider/ops | `failOrderCod` | failed collection → reconciliation |
-| `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes |
+| `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes. Same-status replay returns the committed order (200, idempotent — no stock hook/event re-runs) |
 | `order-events` | GET | `/orders/:id/events` | `packages/modules/order/src/routes.ts` | same as get | `listOrderEvents` | OrderEvent audit trail |
 | `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA (`etaMinutes` + `etaMin`/`etaMax` window); 17 rating; 20 deliveryNote; 33 canEditNote. Adds `liveEtaMin`/`liveEtaMax` + `etaBasis` (`rider-position`\|`sla`) + `etaMode` (`road`\|`straight-line`) + `etaDistanceKm` + `etaLastFixAt` |
 | `order-eta` | GET | `/orders/:id/eta` | `packages/modules/order/src/routes.ts` | same as get | `getOrderEta` | Live customer ETA: arrival window from the rider's live fix (`basis: rider-position`) or the status estimate (`basis: sla`); `mode` says how the travel time was computed |
@@ -159,17 +161,23 @@ Mount prefix: `/inventory`
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `inventory-list-store` | GET | `/inventory/:storeId` | `packages/modules/inventory/src/routes.ts` | JWT | `listStoreInventory` | Levels for all products with slots |
+| `inventory-list-store` | GET | `/inventory/:storeId` | `packages/modules/inventory/src/routes.ts` | JWT | `listStoreInventory` | Levels for all products with slots (optional `?productIds=`) |
+| `inventory-summary` | GET | `/inventory/:storeId/summary` | `packages/modules/inventory/src/routes.ts` | JWT | `getStoreInventorySummary` | Bounded out/low/total counts for dashboards |
 | `inventory-level` | GET | `/inventory/:storeId/:productId` | `packages/modules/inventory/src/routes.ts` | JWT | `getInventoryLevel` | AVAILABLE / reserved / consumed; zeros if none |
 | `inventory-restock` | POST | `/inventory/:storeId/:productId/restock` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `restockInventory` | Increment AVAILABLE; returns level |
 | `inventory-count` | POST | `/inventory/:storeId/count` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `postInventoryCount` | Cycle count; absolute AVAILABLE, submitted lines only |
 | `inventory-adjustments` | GET | `/inventory/:storeId/adjustments` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `listStoreAdjustments` | Count/restock audit trail; `?limit=` (default 50, max 200) |
-| `inventory-reserve` | POST | `/inventory/:storeId/reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `reserveStock` | Conditional AVAILABLE→HARD; 409 if short |
-| `inventory-release` | POST | `/inventory/:storeId/release` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseStock` | Conditional HARD→AVAILABLE |
-| `inventory-consume` | POST | `/inventory/:storeId/consume` | `packages/modules/inventory/src/routes.ts` | JWT | `consumeStock` | Conditional HARD→CONSUMED |
-| `inventory-promote` | POST | `/inventory/:storeId/promote` | `packages/modules/inventory/src/routes.ts` | JWT | `promoteStock` | SOFT→HARD; fresh AVAILABLE fallback |
-| `inventory-soft-reserve` | POST | `/inventory/:storeId/soft-reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `softReserveStock` | TTL-bound AVAILABLE→SOFT hold |
-| `inventory-release-soft` | POST | `/inventory/:storeId/release-soft` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseSoftStock` | Best-effort SOFT→AVAILABLE |
+| `inventory-reserve` | POST | `/inventory/:storeId/reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `reserveStock` | Conditional AVAILABLE→HARD; 409 if short. Optional `Idempotency-Key` header: same key + same body replays the recorded response; different body → 409 `IDEMPOTENCY_KEY_CONFLICT` |
+| `inventory-release` | POST | `/inventory/:storeId/release` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseStock` | Conditional HARD→AVAILABLE. Optional `Idempotency-Key` (same replay semantics: replay 200, different body 409 `IDEMPOTENCY_KEY_CONFLICT`) |
+| `inventory-consume` | POST | `/inventory/:storeId/consume` | `packages/modules/inventory/src/routes.ts` | JWT | `consumeStock` | Conditional HARD→CONSUMED. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-promote` | POST | `/inventory/:storeId/promote` | `packages/modules/inventory/src/routes.ts` | JWT | `promoteStock` | SOFT→HARD; fresh AVAILABLE fallback. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-soft-reserve` | POST | `/inventory/:storeId/soft-reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `softReserveStock` | TTL-bound AVAILABLE→SOFT hold. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-release-soft` | POST | `/inventory/:storeId/release-soft` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseSoftStock` | Best-effort SOFT→AVAILABLE. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-reconcile` | GET | `/inventory/:storeId/reconcile` | `packages/modules/inventory/src/routes.ts` | JWT | `reconcileStoreInventory` | Read-only consistency check (negative balances, stuck order hooks); never mutates stock |
+
+### Inventory idempotency
+
+All inventory POST mutations (reserve / release / consume / promote / soft-reserve / release-soft / count / restock) accept the optional `Idempotency-Key` header (8–128 chars of `[A-Za-z0-9._:-]`, legacy alias `X-Idempotency-Key`). Same key + same body → the recorded response is replayed; same key + different body → 409 `IDEMPOTENCY_KEY_CONFLICT`; key scoped to the caller, route and store, held in Redis 24h; a failed attempt releases the claim so a genuine retry re-executes. No header → legacy behaviour.
 
 ### Inventory validators
 

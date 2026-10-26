@@ -54,6 +54,19 @@ export function readRootEnv(name: string): string | undefined {
   }
 }
 
+/**
+ * The secret integration monetizes digests against: the monolith spawned by
+ * setup-integration.ts and every test worker must derive the SAME value, so
+ * read from one place (process env, then root .env, then the same dev
+ * fallback the spawn uses).
+ */
+export function resolveJwtSecret(): string {
+  const raw = process.env['JWT_SECRET'] ?? readRootEnv('JWT_SECRET') ?? '';
+  return raw.length >= 32 && raw !== '<your-jwt-secret>'
+    ? raw
+    : 'development-secret-not-for-production';
+}
+
 /** Connection string without credentials — safe to put in a message. */
 export function maskDatabaseUrl(url: string): string {
   try {

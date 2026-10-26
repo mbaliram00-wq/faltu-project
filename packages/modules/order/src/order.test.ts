@@ -18,7 +18,8 @@ vi.mock('@faltu/db', () => {
   const addon = { findMany: vi.fn().mockResolvedValue([]) };
   const store = { findUnique: vi.fn().mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' }) };
   const picklist = { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() };
-  const tx = { order, orderEvent, orderItem };
+  const deliveryProof = { findUnique: vi.fn() };
+  const tx = { order, orderEvent, orderItem, deliveryProof };
   return {
     prisma: {
       product,
@@ -28,6 +29,7 @@ vi.mock('@faltu/db', () => {
       orderItem,
       picklist,
       addon,
+      deliveryProof,
       $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     },
   };
@@ -749,22 +751,41 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
 
     const order = await transitionOrder(orderId, 'CANCELLED', buyerId, { releaseLines });
     expect(order?.status).toBe('CANCELLED');
-    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], undefined, expect.stringContaining(':CANCELLED'));
+  });
+
+  it('refuses DELIVERED from IN_TRANSIT without verified proof', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('IN_TRANSIT') as never);
+    await expect(transitionOrder(orderId, 'DELIVERED', buyerId, {})).rejects.toMatchObject({
+      details: { code: 'PROOF_REQUIRED' },
+    });
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(prisma.orderEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses DELIVERED when the proof is still PENDING', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('IN_TRANSIT') as never);
+    vi.mocked(prisma.deliveryProof.findUnique).mockResolvedValue({ status: 'PENDING' } as never);
+    await expect(transitionOrder(orderId, 'DELIVERED', buyerId, {})).rejects.toMatchObject({
+      details: { code: 'PROOF_REQUIRED' },
+    });
   });
 
   it('consumes stock on DELIVERED', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('IN_TRANSIT') as never);
+    vi.mocked(prisma.deliveryProof.findUnique).mockResolvedValue({ status: 'VERIFIED' } as never);
     vi.mocked(prisma.order.update).mockResolvedValue(orderRow('DELIVERED') as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     const consumeLines = vi.fn().mockResolvedValue(true);
 
     const order = await transitionOrder(orderId, 'DELIVERED', buyerId, { consumeLines });
     expect(order?.status).toBe('DELIVERED');
-    expect(consumeLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+    expect(consumeLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], undefined, expect.stringContaining(':DELIVERED'));
   });
 
   it('records deliveredAt on the DELIVERED transition (weekly settlement keying)', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('IN_TRANSIT') as never);
+    vi.mocked(prisma.deliveryProof.findUnique).mockResolvedValue({ status: 'VERIFIED' } as never);
     vi.mocked(prisma.order.update).mockResolvedValue(orderRow('DELIVERED') as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
 
@@ -784,7 +805,7 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
 
     const order = await transitionOrder(orderId, 'RETURNED', buyerId, { releaseLines });
     expect(order?.status).toBe('RETURNED');
-    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], undefined, expect.stringContaining(':RETURNED'));
   });
 
   it('invokes onStatusChange after successful transition', async () => {
@@ -956,7 +977,7 @@ describe('addItemsToPaidOrder', () => {
     expect(order.addedPaisa).toBe(4500);
     expect(order.paymentAmountPaisa).toBe(9000);
     expect(order.addItemsWindowMsRemaining).toBeLessThanOrEqual(ADD_ITEMS_WINDOW_MS);
-    expect(reserveLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], buyerId);
+    expect(reserveLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], buyerId, expect.stringContaining(':ADD_ITEMS'));
     expect(onOrderTotalIncreased).toHaveBeenCalledWith(orderId, 9000);
   });
 
@@ -1165,10 +1186,10 @@ describe('substituteOrderItem', () => {
     expect(r.substitutionDeltaPaisa).toBe(400);
     expect(reserveLines).toHaveBeenCalledWith(storeId, [
       { productId: toProductId, quantity: 2 },
-    ], buyerId);
+    ], buyerId, expect.stringContaining(':SUBSTITUTE:'));
     expect(releaseLines).toHaveBeenCalledWith(storeId, [
       { productId: fromProductId, quantity: 2 },
-    ]);
+    ], undefined, expect.stringContaining(':SUBSTITUTE:'));
     expect(onSubstituted).toHaveBeenCalledTimes(1);
     // timeline annotation recorded with substitution detail
     expect(prisma.orderEvent.create).toHaveBeenCalledWith(
@@ -1369,7 +1390,7 @@ describe('requestReturn / completeReturn', () => {
     const out = await completeReturn(orderId, 'ops', { restockLines });
     expect(out.status).toBe('RETURNED');
     expect(out.refund).toBeNull();
-    expect(restockLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 2 }]);
+    expect(restockLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 2 }], undefined, expect.stringContaining(':RETURNED:restock'));
   });
 
   it('completeReturn captures auto-refund', async () => {
@@ -1752,6 +1773,99 @@ describe('cancelOrder', () => {
     expect(out.status).toBe('CANCELLED');
     expect(out.refund).toBeNull();
     expect(onOrderCancelled).not.toHaveBeenCalled();
+  });
+
+  it('keeps cancellation success when refund is pending', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(row as never) // cancelOrder load
+      .mockResolvedValueOnce(row as never) // transitionOrder load
+      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never) // update tx current
+      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never); // final re-fetch
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
+    const onOrderCancelled = vi.fn().mockResolvedValue({
+      paymentId: 'pay-p',
+      paymentStatus: 'CONFIRMED',
+      amountPaisa: 4500,
+      ledgerStatus: 'PENDING',
+    });
+    const out = await cancelOrder(orderId, buyerId, {
+      releaseLines: vi.fn().mockResolvedValue(true),
+      onOrderCancelled,
+    });
+    expect(out.status).toBe('CANCELLED');
+    expect(out.refund?.paymentId).toBe('pay-p');
+    expect(out.refund?.ledgerStatus).toBe('PENDING');
+    expect(out.refund?.paymentStatus).toBe('CONFIRMED');
+  });
+
+  it('keeps cancellation success when refund failed', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never)
+      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
+    const onOrderCancelled = vi.fn().mockResolvedValue({
+      paymentId: 'pay-f',
+      paymentStatus: 'CONFIRMED',
+      amountPaisa: 4500,
+      ledgerStatus: 'FAILED',
+    });
+    const out = await cancelOrder(orderId, buyerId, {
+      releaseLines: vi.fn().mockResolvedValue(true),
+      onOrderCancelled,
+    });
+    expect(out.status).toBe('CANCELLED');
+    expect(out.refund?.ledgerStatus).toBe('FAILED');
+  });
+
+  it('reports unknown refund when hook throws', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never)
+      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
+    const onOrderCancelled = vi.fn().mockRejectedValue(new Error('REFUND_FAILED'));
+    const out = await cancelOrder(orderId, buyerId, {
+      releaseLines: vi.fn().mockResolvedValue(true),
+      onOrderCancelled,
+    });
+    expect(out.status).toBe('CANCELLED');
+    expect(out.refund).toBeNull();
   });
 
   it('rejects cancel from DELIVERED', async () => {

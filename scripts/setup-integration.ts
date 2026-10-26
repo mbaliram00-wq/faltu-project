@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { connect } from 'node:net';
 import { join, resolve } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
-import { assertIsolatedTestDatabase, readRootEnv, type IsolatedTestDb } from './test-db-guard.js';
+import { assertIsolatedTestDatabase, readRootEnv, resolveJwtSecret, type IsolatedTestDb } from './test-db-guard.js';
 
 /**
  * Integration global setup/teardown — ISOLATED test database.
@@ -350,16 +350,11 @@ export async function setup(): Promise<void> {
       DATABASE_URL: testDb.url,
       REDIS_URL: redisUrl ?? '',
       PORT: String(SERVER_PORT),
-      // JWT_SECRET: must be a real ≥32-char secret in raw process.env —
-      // @faltu/utils/auth getSecretKey() rejects unset AND the .env
-      // placeholder `<your-jwt-secret>`; env.ts's zod default doesn't
+      // JWT_SECRET: shared resolver — must be a real ≥32-char secret in raw
+      // process.env — @faltu/utils/auth getSecretKey() rejects unset AND the
+      // .env placeholder `<your-jwt-secret>`; env.ts's zod default doesn't
       // apply at sign/verify time.
-      JWT_SECRET: (() => {
-        const fromEnv = process.env['JWT_SECRET'] ?? '';
-        return fromEnv.length >= 32 && fromEnv !== '<your-jwt-secret>'
-          ? fromEnv
-          : 'development-secret-not-for-production';
-      })(),
+      JWT_SECRET: resolveJwtSecret(),
       RATE_LIMIT_MAX: '100000',
       AUTH_DEV_LOGIN: readRootEnv('AUTH_DEV_LOGIN') ?? '1',
     },

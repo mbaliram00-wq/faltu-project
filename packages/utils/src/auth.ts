@@ -17,12 +17,23 @@ export interface AuthPayload {
   restricted?: boolean;
 }
 
-function getSecretKey(): Uint8Array {
+/**
+ * Roles whose store scope comes from an active Staff row, not from the client.
+ * Rider is dispatch-attached (no store claim). Partner uses Store.partnerId.
+ */
+export const STORE_SCOPED_ROLES = new Set(['picker', 'packer', 'kitchen', 'manager', 'supplier']);
+
+/** Validated JWT secret. Shared by token signing and OTP HMAC storage — one secret, no silent fallback. */
+export function jwtSecret(): string {
   const secret = process.env['JWT_SECRET'];
   if (!secret || secret === '<your-jwt-secret>') {
     throw new Error('JWT_SECRET must be set to a valid secret');
   }
-  return new TextEncoder().encode(secret);
+  return secret;
+}
+
+function getSecretKey(): Uint8Array {
+  return new TextEncoder().encode(jwtSecret());
 }
 
 export async function expressAuth(req: Request, res: Response, next: NextFunction): Promise<void> {

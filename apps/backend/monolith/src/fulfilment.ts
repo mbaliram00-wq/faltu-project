@@ -10,6 +10,8 @@
 export type StockLinesFn = (
   storeId: string,
   lines: { productId: string; quantity: number }[],
+  holderKey?: string,
+  operationKey?: string,
 ) => Promise<boolean>;
 
 /** Mode F predicate. */
@@ -23,5 +25,11 @@ export type IsMenuStore = (storeId: string) => Promise<boolean>;
  * would decrement a grocery store's StockSlot.
  */
 export function whenStocked(isMenu: IsMenuStore, fn: StockLinesFn): StockLinesFn {
-  return async (storeId, lines) => (await isMenu(storeId)) || fn(storeId, lines);
+  return async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string, operationKey?: string) =>
+    (await isMenu(storeId)) ||
+    (operationKey !== undefined
+      ? fn(storeId, lines, holderKey, operationKey)
+      : holderKey !== undefined
+        ? fn(storeId, lines, holderKey)
+        : fn(storeId, lines));
 }

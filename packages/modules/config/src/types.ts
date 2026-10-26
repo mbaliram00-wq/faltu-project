@@ -47,6 +47,8 @@ export interface ServiceabilityHit {
   openNow: boolean;
   openLocal: string;
   closeLocal: string;
+  /** null = grocery/quick-commerce (no cuisine); string = restaurant cuisine. */
+  cuisine?: string | null;
 }
 
 export interface ServiceabilityResult {

@@ -18,6 +18,7 @@ export {
   canReportIssue,
   isActiveDelivery,
   isTerminalStatus,
+  requiresServerConfirm,
 } from './delivery-phase.js';
 export type { DeliveryPhase, PrimaryAction, PrimaryActionId, DeliveryPosition } from './delivery-phase.js';
 export {
@@ -83,7 +84,8 @@ export type { NotificationRoute, NotificationScreen, NotificationLike } from './
 export { chromeCollapsed, CHROME_COLLAPSE_AT, CHROME_EXPAND_DELTA } from './chrome.js';
 export { FAILED_DELIVERY_REASONS, failedReasonLabel } from './exception-reasons.js';
 export type { FailedReason } from './exception-reasons.js';
-export { COD_MIN_PAISA, parseRupeesToPaisa, codCollectError } from './cod-collect.js';
+export { COD_MIN_PAISA, parseRupeesToPaisa, codCollectError, codRetryOutcome, newCodIdempotencyKey } from './cod-collect.js';
+export type { CodRetryOutcome } from './cod-collect.js';
 export { ARRIVAL_RADIUS_M, haversineMeters, isWithinArrivalRadius } from './geofence.js';
 export type { LatLng } from './geofence.js';
 export { createOfflineQueue } from './offline-queue.js';

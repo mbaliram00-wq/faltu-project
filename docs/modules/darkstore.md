@@ -1,7 +1,7 @@
 # darkstore Module
 
-**Last Updated:** 2026-10-04  
-**Status: Implemented**  
+**Last Updated:** 2026-10-04
+**Status: Implemented**
 **Package:** `@faltu/modules/darkstore`
  · **Mount:** `/darkstore`
 

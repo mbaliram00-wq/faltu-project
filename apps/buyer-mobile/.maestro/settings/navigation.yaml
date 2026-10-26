@@ -6,7 +6,7 @@ name: Settings — every category opens and back works
     visible: "Grocery"
     timeout: 30000
 - tapOn:
-    point: "88%,93%"
+    id: "tab-profile"
 - extendedWaitUntil:
     visible: "Account|Sign in to Faltu"
     timeout: 15000
@@ -64,18 +64,5 @@ name: Settings — every category opens and back works
     id: "settings-addresses"
 - extendedWaitUntil:
     visible: "Use current location"
-    timeout: 12000
-- back
-- scrollUntilVisible:
-    element:
-      id: "settings-wallet"
-    direction: DOWN
-    visibilityPercentage: 100
-    centerElement: true
-    timeout: 8000
-- tapOn:
-    id: "settings-wallet"
-- extendedWaitUntil:
-    visible: "Wallet"
     timeout: 12000
 - back

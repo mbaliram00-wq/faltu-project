@@ -121,7 +121,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
-import { getLevel, reserve, reserveLines, releaseLines, consumeLines, restock, countLines, softReserveLines, promoteLines, releaseSoftLines, expireSoftReservations } from './service.js';
+import { getLevel, listStoreLevels, reserve, reserveLines, releaseLines, consumeLines, restock, countLines, softReserveLines, promoteLines, releaseSoftLines, expireSoftReservations } from './service.js';
 
 describe('getLevel (service)', () => {
   beforeEach(() => {
@@ -147,6 +147,48 @@ describe('getLevel (service)', () => {
     vi.mocked(prisma.stockSlot.groupBy).mockResolvedValue([] as never);
     const level = await getLevel(storeId, productId);
     expect(level).toEqual({ storeId, productId, available: 0, reserved: 0, consumed: 0 });
+  });
+});
+
+describe('listStoreLevels (service)', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+  const other = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns all levels when no productIds filter', async () => {
+    vi.mocked(prisma.stockSlot.groupBy).mockResolvedValue([
+      { productId, status: 'AVAILABLE', _sum: { quantity: 5 } },
+    ] as never);
+    const levels = await listStoreLevels(storeId);
+    expect(prisma.stockSlot.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      where: { storeId },
+    }));
+    expect(levels).toHaveLength(1);
+  });
+
+  it('filters by productIds and dedupes', async () => {
+    vi.mocked(prisma.stockSlot.groupBy).mockResolvedValue([
+      { productId, status: 'AVAILABLE', _sum: { quantity: 3 } },
+    ] as never);
+    await listStoreLevels(storeId, { productIds: [productId, productId, other] });
+    const call = vi.mocked(prisma.stockSlot.groupBy).mock.calls[0]![0] as { where: { productId?: { in: string[] } } };
+    expect(call.where.productId).toEqual({ in: [productId, other] });
+  });
+
+  it('returns [] for empty productIds array filter result', async () => {
+    const levels = await listStoreLevels(storeId, { productIds: [] });
+    expect(levels).toEqual([]);
+  });
+
+  it('ignores invalid entries', async () => {
+    vi.mocked(prisma.stockSlot.groupBy).mockResolvedValue([] as never);
+    await listStoreLevels(storeId, { productIds: ['', '   '] as unknown as string[] });
+    // empty after filter → returns [] without querying
+    expect(prisma.stockSlot.groupBy).not.toHaveBeenCalled();
   });
 });
 

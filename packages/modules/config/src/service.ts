@@ -1551,12 +1551,12 @@ export async function checkServiceability(
             where: Record<string, unknown>;
             select: Record<string, unknown>;
           }) => Promise<
-            { id: string; lat: number; lng: number; radiusKm: number | null; isOpen: boolean; intakeMode: string }[]
+            { id: string; lat: number; lng: number; radiusKm: number | null; isOpen: boolean; intakeMode: string; cuisine: string | null }[]
           >;
         };
       }).store.findMany({
         where: { lat: { not: null }, lng: { not: null } },
-        select: { id: true, lat: true, lng: true, radiusKm: true, isOpen: true, intakeMode: true },
+        select: { id: true, lat: true, lng: true, radiusKm: true, isOpen: true, intakeMode: true, cuisine: true },
       });
       if (geoStores.length > 0) {
         const storeHits: ServiceabilityHit[] = [];
@@ -1577,6 +1577,7 @@ export async function checkServiceability(
             openNow,
             openLocal: city?.openLocal ?? '',
             closeLocal: city?.closeLocal ?? '',
+            cuisine: s.cuisine ?? null,
           });
         }
         storeHits.sort((a, b) => a.distanceKm - b.distanceKm);
@@ -1614,6 +1615,25 @@ export async function checkServiceability(
     // Empty index → fail open to full scan (Redis down / not yet rebuilt).
   }
 
+  // Per-store cuisine (null = grocery) so food/grocery availability stay
+  // independent even on the city-anchor path.
+  const cuisineByStore = new Map<string, string | null>();
+  const prismaForCuisine = deps.prisma as
+    | { store?: { findMany?: (a: object) => Promise<{ id: string; cuisine: string | null }[]> } }
+    | undefined;
+  const storeIdsForCuisine = cities.map((c) => c.defaultStoreId).filter((id): id is string => Boolean(id));
+  if (prismaForCuisine?.store?.findMany && storeIdsForCuisine.length > 0) {
+    try {
+      const rows = await prismaForCuisine.store.findMany({
+        where: { id: { in: storeIdsForCuisine } },
+        select: { id: true, cuisine: true },
+      });
+      for (const r of rows) cuisineByStore.set(r.id, r.cuisine ?? null);
+    } catch {
+      /* cuisine unknown — callers treat as grocery-only fallback */
+    }
+  }
+
   const hits: ServiceabilityHit[] = cities.map((c) => {
     const distanceKm = Math.round(haversineKm(point, { lat: c.lat, lng: c.lng }) * 1000) / 1000;
     const inRange = distanceKm <= c.radiusKm;
@@ -1630,6 +1650,7 @@ export async function checkServiceability(
       openNow,
       openLocal: c.openLocal,
       closeLocal: c.closeLocal,
+      cuisine: c.defaultStoreId ? (cuisineByStore.get(c.defaultStoreId) ?? null) : null,
     };
   });
 

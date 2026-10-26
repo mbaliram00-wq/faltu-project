@@ -1,35 +1,53 @@
-# REA Target Register
+# Swiggy Target Register (Phase 0–2)
 
-**Status:** Implemented
-All targets are on-device or local artifacts obtained from the user's own device. No third-party/mirror artifacts. No live-service interception.
+## Android (device ZA22347M3M, installed 2026-10-23)
 
-| # | Target | Type | Exact identity | Access | Method | Artifact |
+| Target | Package | Version (code) | Artifact source | Access | REA capability coverage | Status |
 |---|---|---|---|---|---|---|
-| 1 | moto_g85_5G | Physical device | serial `ZA22347M3M`, USB, `state=device`, product `malmo_g` | Full (user-owned) | `list_adb_devices` | ev `638fb7ae…` |
-| 2 | Swiggy consumer app | APK set (base + splits) | `in.swiggy.android` v4.120.0 (1865), base sha256 `65948848…7232` | Full | `resolve_adb_packages` + `pull_adb_package` | ev `b93cc29e…`, local `/tmp/opencode/apks/in.swiggy.android/base.apk` |
-| 3 | Swiggy Partner | APK set | `in.swiggy.partnerapp` v19.8.0 (397), sha256 `f093392f…04ca` | Full | same | ev `1a2c7752…`, `/tmp/opencode/apks/in.swiggy.partnerapp/base.apk` |
-| 4 | Swiggy Delivery | APK set | `in.swiggy.deliveryapp` v11.85.3 (118503), sha256 `64900080…248` | Full | same | ev `e2ce8c5f…`, `/tmp/opencode/apks/in.swiggy.deliveryapp/base.apk` |
-| 5 | IM Retails Tasks | APK set | `com.swiggy.swiggyvendorapp` v16.1 (346), sha256 `2ea81b7e…ded2` | Full | same | ev `d6e13b2f…`, `/tmp/opencode/apks/com.swiggy.swiggyvendorapp/base.apk` |
-| 6 | Faltu Delivery (own app!) | APK on same device | `app.faltu.delivery` | Detected, out of audit scope | package match during search | — |
-| 7 | Instamart standalone | — | `in.swiggy.android.instamart` (Play) | Not installed — not pulled; **uninspected** | Play listing only | — |
-| 8 | swiggy.com / instamart.in / partner / ride web | Web | browser + static fetch | Static fetch only | websearch/webfetch | — |
-| 9 | Browser session | — | chrome-devtools MCP | Available, not used for logged-out SPA deep-dive (kept out of scope/time) | — | — |
+| Swiggy consumer (main) | `in.swiggy.android` | 4.120.1 (1866) | Pulled from device via `pull_adb_package` (base + 2 splits) | Unauthenticated runtime only | inspect_adb_package ✅; pull ✅; manifest strings via unzip/strings ✅; jadx ❌ (not configured) | ✅ verified |
+| Swiggy Partner | `in.swiggy.partnerapp` | 19.8.0 (397) | Pulled (base + 2 splits) | Unauthenticated only | same | ✅ verified |
+| Swiggy Delivery Partner | `in.swiggy.deliveryapp` | 11.85.3 (118503) | Pulled (base + 2 splits) | Unauthenticated only | same | ✅ verified |
+| Swiggy Vendor (picker/dark-store) | `com.swiggy.swiggyvendorapp` | 16.1 (346) | Pulled (base + 3 splits) | Unauthenticated only | same | ✅ verified (new discovery) |
 
-## Toolchain notes (actuality as of run)
+## Android (Play Store only — not installed on device)
 
-- REA MCP live with 200+ tools; `inspect_android_package` blocked by missing `REA_JADX_MCP_JAR` (Dex engine) — **capability gap in environment**.
-- Fallback executed instead: `aapt2`/`aapt` from Android SDK 36.0.0 for badging, xmltree, resources; plus direct byte mining of RN bundles (`unzip` + `strings`). No dynamic/instrumented analysis performed.
-Evidence IDs are abbreviated (`ev_` + first 16 hex of the 64-char ID) at capture time. The REA in-session store does not survive tool restarts (verified: bundle empties), so the **SHA-256 digests recorded here are the stable anchors** for reproducing every observation.
-- No interceptors, no emulators, no virtualization; all runs local CLI (adb 37.0.1 from `/home/bali/Android/Sdk/platform-tools/adb`).
+| Target | Package | Play rating | Downloads | Notes |
+|---|---|---|---|---|
+| Instamart standalone | `in.swiggy.android.instamart` | 4.6 | 50M+ | Separate seller entity on iOS |
+| toing | `in.swiggy.android.toing` | 4.5 | 10M+ | Value-focused food app |
+| Choice Delivery Partner | `in.swiggy.deliveryapp.choice` | 3.8 | 500K+ | Separate rider product |
+| Dineout (Android) | `com.dineout.book` | 4.7 | — | Dining offers/reservations |
+| CREW (travel concierge) | `in.co.crew` | 4.1 | — | Outside food core |
+| Swiggy Partner (Play listing) | `in.swiggy.partnerapp` | 3.2 | — | same as above |
 
-## What each target actually yielded
+## iOS (iTunes search API)
 
-- **Manifests/badging:** all package ids/names/versions, both target/compile SDK, 28–117 activities each, exact custom schemes/deep-link hosts, all `uses-permission` sets.
-- **String pools (aapt dump strings):** resource-level feature tokens (order ringtones, self-serve ads assets, handover/MLC popups, One BLCK badges, scenes gradients, Instamart brand icons, picker QC imagery incl. expiry/quantity/special SKU).
-- **RN bundle keyword census (strings pass):** Partner: outlet/menu/payout/prep/rating/review/campaign/insight/chat/invoice/batch/voice/photo; IM Retails Tasks: pick/pack/cycle/variant/tax/dispatch/damage/inwarding/expiry/short/inventory/camera/handover/audit/shift/badge/price/leave/staging/replenish/catalog/rejection/shrink.
-- **Web:** cross-checks for Instamart standalone launch, One/One BLCK launches, Dineout scale, Scenes launch, IRCTC aggregator role, Lynk deal, closures (Genie/Minis/Pyng/SNACC), Maxxsaver launch.
+| Target | Bundle | Version | Ratings | Notes |
+|---|---|---|---|---|
+| Swiggy consumer | `bundl.swiggy` | 8.8.0 | 2.0M @ 4.44 | — |
+| Instamart | `bundl.instamart` | 8.7.5 | 259K @ 4.57 | Seller: Swiggy Instamart Pvt Ltd |
+| toing | `bundl.toing` | 7.4.0 | 79K @ 4.43 | — |
+| Swiggy Owner (partner iOS) | `bundl.swiggy.owner` | 9.6.0 | 1.0K @ 1.86 | iOS partner app; Android counterpart = Partner App |
+| Dineout / CREW / rider apps | — | — | — | Not found on iOS (Android-first) |
 
-## Explicitly excluded
+## Web properties
 
-- Logging in on any surface, intercepting request/response, emulating deliveries, scraping production systems, reverse-engineering any non-Swiggy app on the device.
-- Staged/`swig.gy` hosts looked only into their definition as App Link alternate hosts from the vendor app's manifest; no staging environment touched.
+| Target | URL | Access |
+|---|---|---|
+| Swiggy consumer web | `www.swiggy.com` | ⛔ AWS WAF challenge (HTTP 202) from this host |
+| Swiggy root redirect | `swiggy.com` | 301 → www, then WAF challenge |
+| Instamart web | `instamart.swiggy.com` | 200 but location-gated (404 without city route) |
+| Dineout web | `dineout.co.in` / `www.dineout.co.in` | ⛔ connection failed (exit 60) |
+
+## Engineering publications
+- `bytes.swiggy.com` — unreachable (timeout) this session. Retry later.
+
+## REA capability coverage summary
+- Android package metadata + pull: ✅ (adb)
+- Manifest/strings extraction: ✅ (unzip + `strings -el`)
+- Java decompilation: ❌ (jadx not configured; Ghidra can't read DEX)
+- Android resource decoding: ❌ (apktool not configured)
+- Runtime observation: ⚠️ available (adb screen/logcat) but limited to unauthenticated flows; not yet run
+- Web observation: ⛔ WAF-blocked / location-gated
+- Frida instrumentation: ❓ not yet checked (`list_frida_devices`)
+- Evidence bundles: ✅ (`export_evidence_bundle` available)

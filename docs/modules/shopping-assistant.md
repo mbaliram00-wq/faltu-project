@@ -1,7 +1,7 @@
 # shopping-assistant Module
 
-**Last Updated:** 2026-10-04  
-**Status: Deprecated** — package removed 2026-09 (08c75df); plan route re-homed 2026-10 to monolith `apps/backend/monolith/src/ai-routes.ts` (`POST /assistant/plan`, api-client `assistantPlan` unchanged).  
+**Last Updated:** 2026-10-04
+**Status: Deprecated** — package removed 2026-09 (08c75df); plan route re-homed 2026-10 to monolith `apps/backend/monolith/src/ai-routes.ts` (`POST /assistant/plan`, api-client `assistantPlan` unchanged).
 **Package:** `@faltu/modules/shopping-assistant`
  · **Mount:** `/assistant`
 

@@ -1,6 +1,11 @@
 /**
  * Cash-on-delivery collection (Phase 4). Money is integer paisa; collection can
  * be partial and the status always reflects what is still outstanding.
+ *
+ * Every collect is keyed by a caller-supplied Idempotency-Key. The durable
+ * ledger (`CodCollection`) enforces it: retries and concurrent double-taps of
+ * the same request can only ever add the cash once. The client key is
+ * required — an unkeyed request is rejected rather than guessed.
  */
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import * as repo from './repository.js';
@@ -24,6 +29,13 @@ export interface CodView {
   status: CodStatus;
 }
 
+export interface CollectCodOptions {
+  /** Client-generated, unique per collection attempt; reused only on retry. */
+  idempotencyKey: string;
+  /** Rider/ops user recording the cash. */
+  actorId: string;
+}
+
 export function codView(order: Order): CodView {
   const duePaisa = order.codDuePaisa ?? 0;
   const collectedPaisa = order.codCollectedPaisa ?? 0;
@@ -43,49 +55,36 @@ export async function getCod(orderId: string): Promise<CodView> {
   return codView(order);
 }
 
-/** Record a collection; status becomes PAID once the full amount is in. */
-export async function collectCod(orderId: string, amountPaisa: number): Promise<CodView> {
-  const order = await repo.findOrderById(orderId);
-  if (!order) throw notFound('Order');
-  if ((order.paymentMethod ?? 'PREPAID') !== 'COD') {
-    throw conflict('Order is not cash on delivery', { code: 'NOT_COD' });
+/**
+ * Record a collection; status becomes PAID once the full amount is in.
+ *
+ * All validation that depends on the current order happens inside the
+ * repository transaction, so two concurrent requests cannot both read an
+ * outstanding balance and both collect against it. A replay of an already
+ * committed key returns the committed order unchanged.
+ */
+export async function collectCod(
+  orderId: string,
+  amountPaisa: number,
+  opts: CollectCodOptions,
+): Promise<CodView> {
+  if (!opts.idempotencyKey) {
+    throw badRequest('Idempotency-Key header is required for COD collection');
   }
-  // A cancelled/rejected/returned order cannot be collected against: the cash
-  // never came in and the order is dead. Collecting would create a false
-  // financial record.
-  const terminal = new Set(['CANCELLED', 'REJECTED', 'RETURNED', 'REFUNDED']);
-  if (terminal.has(order.status)) {
-    throw conflict(`Cannot collect COD on a ${order.status} order`, {
-      code: 'COD_ORDER_TERMINAL',
-      status: order.status,
-    });
-  }
-  if (!Number.isInteger(amountPaisa) || amountPaisa <= 0) {
-    throw badRequest('amountPaisa must be a positive integer');
-  }
-  const duePaisa = order.codDuePaisa ?? 0;
-  const currentCollected = order.codCollectedPaisa ?? 0;
-  const collectedPaisa = currentCollected + amountPaisa;
-  if (collectedPaisa > duePaisa) {
-    throw badRequest('Collected exceeds amount due', {
-      code: 'COD_OVERPAY',
-      duePaisa,
-      collectedPaisa,
-    });
-  }
-  const status: CodStatus = collectedPaisa >= duePaisa ? 'PAID' : 'PARTIAL';
-  // Optimistic concurrency: the update only lands if nobody else collected
-  // in between (codCollectedPaisa still equals what we read). A lost race
-  // returns null → conflict instead of silently overwriting the other rider's
-  // collection.
-  const updated = await repo.updateCod(orderId, { collectedPaisa, status }, currentCollected);
-  if (!updated) {
-    throw conflict('COD collection raced — retry', { code: 'COD_COLLECT_RACE' });
-  }
-  return codView(updated);
+  const { order } = await repo.recordCodCollection({
+    orderId,
+    amountPaisa,
+    idempotencyKey: opts.idempotencyKey,
+    actorId: opts.actorId,
+  });
+  return codView(order);
 }
 
-/** Collection failed (customer could not pay) — order goes to failed delivery. */
+/**
+ * Collection failed (customer could not pay) — flagged for reconciliation, not
+ * silently lost. Never overwrites a PAID collection; a repeated failure is
+ * idempotent and returns the current view.
+ */
 export async function failCod(orderId: string): Promise<CodView> {
   const order = await repo.findOrderById(orderId);
   if (!order) throw notFound('Order');
@@ -99,6 +98,14 @@ export async function failCod(orderId: string): Promise<CodView> {
       status: order.status,
     });
   }
-  const updated = await repo.updateCod(orderId, { status: 'FAILED' });
-  return codView(updated ?? order);
+  const updated = await repo.markCodFailed(orderId);
+  if (updated) return codView(updated);
+  // Lost the guarded update: either already PAID (must not be masked as a
+  // failure) or already FAILED (retry is a no-op).
+  const current = await repo.findOrderById(orderId);
+  if (!current) throw notFound('Order');
+  if (current.codStatus === 'PAID') {
+    throw conflict('COD already fully collected', { code: 'COD_ALREADY_PAID' });
+  }
+  return codView(current);
 }

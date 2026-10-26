@@ -1,7 +1,7 @@
 # ads Module
 
-**Last Updated:** 2026-10-14  
-**Status: Implemented**  
+**Last Updated:** 2026-10-14
+**Status: Implemented**
 **Package:** `@faltu/modules/ads`
 · **Mount:** `/ads`
 

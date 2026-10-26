@@ -1,6 +1,6 @@
 # Changelog
 
-**Last Updated:** 2026-09-18  
+**Last Updated:** 2026-09-18
 **Status: Implemented** (release notes — spine honesty; not stage theater)
 
 Keep a Changelog style. Only real releases / honesty fixes.

@@ -10,7 +10,7 @@
 
 const API = process.env.API_URL ?? 'http://localhost:3000';
 const SEED_BUYER = '11111111-1111-4111-8111-111111111111';
-const BUTTER = '33333333-3333-4333-8333-333333333333';
+const BUTTER = '33333333-3333-4333-8333-333333333302';
 
 const expected = Number(process.argv[2] ?? '');
 if (!Number.isInteger(expected) || expected < 1) {

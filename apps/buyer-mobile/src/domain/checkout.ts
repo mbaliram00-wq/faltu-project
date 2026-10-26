@@ -47,6 +47,14 @@ export async function runCheckoutCart(
     checkoutCart: (opts: CheckoutOptions) => Promise<{ order: Order }>;
     createPaymentCheckout: (orderId: string, opts: { idempotencyKey: string }) => Promise<Payment>;
     confirmPayment: (paymentId: string, gatewayTxId: string) => Promise<Payment>;
+    /** Optional native Razorpay checkout. Present only in dev/prod native builds. */
+    openRazorpay?: (opts: {
+      key: string;
+      amount: number;
+      currency: string;
+      order_id: string;
+      name?: string;
+    }) => Promise<{ razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }>;
   },
   opts: CheckoutOptions,
   signal?: AbortSignal,
@@ -73,13 +81,32 @@ export async function runCheckoutCart(
 
   if (signal?.aborted) throw new Error('Checkout cancelled');
 
-  // G1: If confirmation fails, throw — do NOT swallow
-  try {
-    await api.confirmPayment(payment.id, `confirm_${order.id}`);
-  } catch (e) {
-    // Payment exists but confirmation failed. The webhook will eventually confirm it.
-    // Still throw so caller shows appropriate state.
-    throw new Error(`Payment confirmation failed for order ${order.id}: ${e instanceof Error ? e.message : String(e)}`);
+  const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
+  if (rz?.orderId && rz?.keyId) {
+    // Real PSP: open native Razorpay checkout. The order is marked paid only by
+    // the backend (webhook or verified signature) — never by this callback.
+    if (!api.openRazorpay) {
+      throw new Error('Razorpay checkout is unavailable in this build (native module missing)');
+    }
+    try {
+      await api.openRazorpay({
+        key: rz.keyId,
+        amount: payment.amountPaisa,
+        currency: 'INR',
+        order_id: rz.orderId,
+        name: 'Faltu',
+      });
+    } catch (e) {
+      throw new Error(`Razorpay checkout failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    // Webhook confirms the order server-side; client does not call confirmPayment.
+  } else {
+    // Mock PSP (dev/test): client-side confirm is allowed.
+    try {
+      await api.confirmPayment(payment.id, `confirm_${order.id}`);
+    } catch (e) {
+      throw new Error(`Payment confirmation failed for order ${order.id}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   return { order };

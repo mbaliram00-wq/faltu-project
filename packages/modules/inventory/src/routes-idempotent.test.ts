@@ -1,0 +1,185 @@
+/**
+ * Route-level proof: staff stock mutations honour `Idempotency-Key`.
+ *
+ * A duplicate request (double-tap, timeout-then-retry) must replay the
+ * recorded response instead of double-applying a reservation, release or
+ * restock — the concurrency-safety of `service.reserveLines` alone cannot give
+ * that guarantee across two separate HTTP calls.
+ */
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import express, { type Express } from 'express';
+import type { Server } from 'node:http';
+
+vi.mock('@faltu/db', () => {
+  const stockTx = {
+    stockSlot: {
+      upsert: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
+      findUnique: vi.fn().mockResolvedValue(null),
+      groupBy: vi.fn().mockResolvedValue([]),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    inventoryAdjustment: { create: vi.fn().mockResolvedValue({}), findMany: vi.fn().mockResolvedValue([]) },
+  };
+  return {
+    prisma: {
+      store: { findUnique: vi.fn() },
+      staff: { findFirst: vi.fn() },
+      ...stockTx,
+      $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(stockTx)),
+    },
+  };
+});
+
+import { prisma } from '@faltu/db';
+import { AppError } from '@faltu/utils/error';
+import { createInventoryRoutes } from './routes.js';
+
+const storeId = crypto.randomUUID();
+const productId = crypto.randomUUID();
+
+/** In-memory stand-in for the composition root's Redis KV. */
+function fakeKv() {
+  const map = new Map<string, string>();
+  return {
+    get: (k: string) => Promise.resolve(map.get(k) ?? null),
+    setNx: (k: string, v: string, _ttl: number) => {
+      if (map.has(k)) return Promise.resolve(false);
+      map.set(k, v);
+      return Promise.resolve(true);
+    },
+    set: (k: string, v: string, _ttl: number) => {
+      map.set(k, v);
+      return Promise.resolve();
+    },
+    del: (k: string) => {
+      map.delete(k);
+      return Promise.resolve();
+    },
+    map,
+  };
+}
+
+let actingRole = 'admin';
+
+function mount() {
+  const kv = fakeKv();
+  const app: Express = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as unknown as Record<string, unknown>).user = { sub: `${actingRole}-1`, role: actingRole, storeId } as never;
+    next();
+  });
+  app.use('/inventory', createInventoryRoutes({ idempotencyKv: kv }) as never);
+  // Parity with the composition root's AppError envelope (server.ts catch-all).
+  const errorHandler: express.ErrorRequestHandler = (err, _req, res, _next) => {
+    if (err instanceof AppError) {
+      res.status(err.statusCode).json(err.toJson());
+      return;
+    }
+    res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' } });
+  };
+  app.use(errorHandler);
+  const server: Server = app.listen(0);
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  return { kv, server, base };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 25));
+
+describe('POST /inventory/:storeId/:productId/restock — Idempotency-Key', () => {
+  let ctx: ReturnType<typeof mount>;
+
+  beforeEach(() => {
+    actingRole = 'admin';
+    ctx = mount();
+    vi.clearAllMocks();
+  });
+
+  afterAll(() => {
+    ctx.server.close();
+  });
+
+  it('a duplicate request replays the recorded response without re-applying stock', async () => {
+    const first = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'restock_test_1' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(first.status).toBe(200);
+    await settle();
+    const callsAfterFirst = vi.mocked(prisma['stockSlot']['upsert']).mock.calls.length;
+
+    const replay = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'restock_test_1' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual(await first.json());
+    // The stock layer must not run again — a replay is never a second restock.
+    expect(vi.mocked(prisma['stockSlot']['upsert']).mock.calls.length).toBe(callsAfterFirst);
+  });
+
+  it('the same key with a different body is a conflict (never silently merges)', async () => {
+    const res = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'conflict_key_1' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(res.status).toBe(200);
+    await settle();
+
+    const res2 = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'conflict_key_1' },
+      body: JSON.stringify({ quantity: 25 }),
+    });
+    expect(res2.status).toBe(409);
+    const body = (await res2.json()) as { error?: { code?: string; details?: { code?: string } } };
+    expect(body.error?.code).toBe('CONFLICT');
+    expect(body.error?.details?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+  });
+
+  it('without the key, legacy behaviour applies (each call re-applies)', async () => {
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ quantity: 10 }),
+      });
+      expect(res.status).toBe(200);
+    }
+    expect(vi.mocked(prisma['stockSlot']['upsert']).mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('malformed keys are rejected at the boundary', async () => {
+    const res = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'short' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('a failed (unauthorized) attempt releases the claim so the retry can really re-run', async () => {
+    actingRole = 'buyer';
+    const denied = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'retry_after_403' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(denied.status).toBe(403);
+    await settle();
+
+    actingRole = 'admin';
+    const retry = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'retry_after_403' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(retry.status).toBe(200);
+  });
+});

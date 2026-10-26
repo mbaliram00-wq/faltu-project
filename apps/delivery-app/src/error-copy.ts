@@ -34,6 +34,15 @@ const COPY: Record<string, ErrorCopy> = {
     safe: 'Your last confirmed step is still saved.',
     next: 'Retry the action.',
   },
+  /**
+   * Completion is never queued offline: the server must confirm DELIVERED
+   * before the rider is told the delivery is done.
+   */
+  COMPLETION_NEEDS_NETWORK: {
+    title: 'Delivery not completed',
+    safe: 'The order is still open — nothing was marked delivered.',
+    next: 'Move to signal and tap the completion step again.',
+  },
   RATE_LIMITED: {
     title: 'Too many updates',
     safe: 'Nothing was lost.',

@@ -145,7 +145,14 @@ export function HomePage() {
                 title={offline ? 'Can’t reach Faltu' : token ? 'No restaurants nearby' : 'Sign in to browse'}
                 subtitle={offline ? statusMsg : token ? 'Try another location' : 'Restaurants load after sign-in'}
                 action={
-                  <button type="button" className="primary" onClick={() => void devLogin?.()}>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => {
+                      if (!token && !offline) navigate(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+                      else void devLogin?.();
+                    }}
+                  >
                     {offline || token ? 'Retry' : 'Sign in'}
                   </button>
                 }
@@ -164,7 +171,14 @@ export function HomePage() {
                 title={offline ? 'Can’t reach Faltu' : token ? 'Nothing here yet' : 'Sign in to shop'}
                 subtitle={offline ? statusMsg : token ? 'Search or pick a category' : 'Catalog loads after sign-in'}
                 action={
-                  <button type="button" className="primary" onClick={() => void devLogin?.()}>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => {
+                      if (!token && !offline) navigate(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+                      else void devLogin?.();
+                    }}
+                  >
                     {offline || token ? 'Retry' : 'Sign in'}
                   </button>
                 }

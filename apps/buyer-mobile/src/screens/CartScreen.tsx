@@ -40,6 +40,7 @@ import { pdpDiscount } from '../utils/pdpState';
 import { useCityDelivery } from '../hooks/useCityDelivery';
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { useService } from '../state/ServiceContext';
+import { showCartClear } from '../utils/cartControls';
 import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../utils/deliveryFee';
 
 
@@ -50,7 +51,8 @@ export function CartScreen() {
   const [status, setStatus] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [priceChanges, setPriceChanges] = useState<PriceChange[]>([]);
-  const { cart, setQty, removeFromCart, clearCart, reorder, loadCart, checkoutState, loadError, hydrated, loading, addToCart, cartItems } = useCart();
+  const [stockAvailability, setStockAvailability] = useState<Record<string, number | null>>({});
+  const { cart, setQty, adjustQty, removeFromCart, clearCart, reorder, loadCart, checkoutState, loadError, hydrated, loading, addToCart, cartItems } = useCart();
   const { favorites: favIds, toggleFavorite } = useFavorites();
   const [reorderOpen, setReorderOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
@@ -109,6 +111,32 @@ export function CartScreen() {
     };
   }, [api, cart?.storeId, cart?.items]);
 
+  // Authoritative per-line stock: catalog hides zero-stock SKUs for dark stores,
+  // so cart availability must come from the server stock check, not the shelf.
+  useEffect(() => {
+    const items = cart?.items ?? [];
+    if (items.length === 0) {
+      setStockAvailability({});
+      return;
+    }
+    let cancelled = false;
+    api.raw.checkCartStock()
+      .then((res) => {
+        if (cancelled) return;
+        const next: Record<string, number | null> = {};
+        for (const line of res.lines ?? []) {
+          next[String(line.productId)] = typeof line.available === 'number' ? line.available : null;
+        }
+        setStockAvailability(next);
+      })
+      .catch(() => {
+        if (!cancelled) setStockAvailability({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, cart]);
+
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     void loadCart().finally(() => setRefreshing(false));
@@ -129,6 +157,17 @@ export function CartScreen() {
       }
     },
     [setQty],
+  );
+  const handleAdjustQty = useCallback(
+    async (productId: string, delta: number) => {
+      try {
+        await adjustQty(productId, delta);
+        setStatus(delta === 0 ? 'Updated' : delta > 0 ? 'Qty increased' : 'Qty decreased');
+      } catch (e) {
+        setStatus(errorMessage(e));
+      }
+    },
+    [adjustQty],
   );
 
   const handleRemove = useCallback(
@@ -201,11 +240,11 @@ export function CartScreen() {
           unitPricePaisa: unitPrice,
           imageUrl: line.imageUrl ?? p?.imageUrl,
           weight: line.weight ?? p?.packSize ?? p?.weight ?? null,
-          available: line.available ?? p?.available,
+          available: line.available ?? stockAvailability[String(line.productId)] ?? p?.available,
           savingsPaisa: line.savingsPaisa ?? discount?.savePaisa ?? 0,
         };
       }),
-    [cart, products, menuProducts],
+    [cart, products, menuProducts, stockAvailability],
   );
   const subtotalPaisa = cartLines.reduce((s: number, i: any) => s + (i.unitPricePaisa ?? 0) * (i.quantity ?? 0), 0);
   const savingsPaisa = cartLines.reduce((s: number, i: any) => s + (i.savingsPaisa ?? 0) * (i.quantity ?? 0), 0);
@@ -378,8 +417,8 @@ export function CartScreen() {
               key={String(item.productId)}
               item={item}
               onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.productId) })}
-              onDec={() => void handleSetQty(String(item.productId), Math.max(0, (item.quantity ?? 0) - 1))}
-              onInc={() => void handleSetQty(String(item.productId), (item.quantity ?? 0) + 1)}
+              onDec={() => void handleAdjustQty(String(item.productId), -1)}
+              onInc={() => void handleAdjustQty(String(item.productId), 1)}
               onRemove={() => void handleRemove(String(item.productId))}
             />
           ))}
@@ -401,8 +440,8 @@ export function CartScreen() {
                   cartQty={cartItems[id] ?? 0}
                   isFavorite={favIds.has(id)}
                   onAdd={() => void addToCart(storeId, id)}
-                  onDec={() => void setQty(id, Math.max(0, (cartItems[id] ?? 0) - 1))}
-                  onInc={() => void setQty(id, (cartItems[id] ?? 0) + 1)}
+                  onDec={() => void adjustQty(id, -1)}
+                  onInc={() => void adjustQty(id, 1)}
                   onToggleFavorite={() => void toggleFavorite(storeId, id)}
                   onPress={() => (navigation as any).navigate('productDetail', { productId: id, product: item, storeId })}
                 />
@@ -478,17 +517,18 @@ export function CartScreen() {
         >
           <Text style={[type.label, { color: colors.textMuted }]}>Order again</Text>
         </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.textBtn}
-          testID="cart-clear"
-          accessibilityRole="button"
-          accessibilityLabel="Clear cart"
-          onPress={() => setClearOpen(true)}
-        >
-          <Text style={[type.label, { color: colors.danger }]}>Clear</Text>
-        </TouchableOpacity>
+        {showCartClear(cartLines.length) ? (
+          <TouchableOpacity
+            style={styles.textBtn}
+            testID="cart-clear"
+            accessibilityRole="button"
+            accessibilityLabel="Clear cart"
+            onPress={() => setClearOpen(true)}
+          >
+            <Text style={[type.label, { color: colors.danger }]}>Clear</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
-
       <DialogModal
         visible={reorderOpen}
         title="Replace cart?"

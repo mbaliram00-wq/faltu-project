@@ -17,7 +17,7 @@ import { logEvent } from '../observability/logger';
 
 const TOKEN_KEY = 'faltu_auth_token';
 const REFRESH_KEY = 'faltu_refresh_token';
-const TOKEN_TTL_MS = 60 * 60 * 1000; // 1h — backend should emit actual expiry
+const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24h — matches server-issued JWT expiry
 const REFRESH_BEFORE_MS = 5 * 60 * 1000; // refresh 5 min before expiry
 
 export interface SecureAuthContextValue {
@@ -59,11 +59,12 @@ async function clearTokens(): Promise<void> {
  * Sign OUT: kill the session on the server (the ADR-024 session cookie holds
  * the same JWT as the bearer, so revoking the jti kills both).
  */
-async function revokeSessionOnServer(token: string): Promise<void> {
+async function revokeSessionOnServer(token: string, refreshToken?: string): Promise<void> {
   try {
     await fetch(`${apiBaseUrl()}/auth/logout`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ token: refreshToken }),
     });
   } catch {
     // backend unreachable — the cookie survives until the next sign-in
@@ -132,7 +133,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         const res = await fetch(`${apiBaseUrl()}/auth/refresh`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken: rt }),
+          body: JSON.stringify({ token: rt }),
         });
         if (!res.ok) throw new Error(`refresh ${res.status}`);
         const { token, refreshToken } = await res.json() as { token: string; refreshToken: string | null };
@@ -152,7 +153,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
 
   async function endSession(reason: 'logout' | 'unauthorized'): Promise<void> {
     const dying = tokenRef.current;
-    if (dying) await revokeSessionOnServer(dying);
+    if (dying) await revokeSessionOnServer(dying, refreshTokenRef.current ?? undefined);
     await clearTokens();
     refreshTokenRef.current = null;
     parentSetToken('');

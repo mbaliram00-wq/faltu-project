@@ -7,7 +7,7 @@
  * header bell. A tab that is empty 70% of a shift is dead weight.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, LogBox, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AccessibilityInfo, Animated, BackHandler, LogBox, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -142,6 +142,18 @@ export default function App() {
   useEffect(() => {
     if (overlay === 'support') void data.refreshSupportCases();
   }, [overlay, data.refreshSupportCases]);
+
+  // An offer lives for 30 seconds and its countdown is purely visual. A rider
+  // using a screen reader would otherwise never learn one arrived.
+  const announcedOffers = useRef(0);
+  useEffect(() => {
+    if (data.offers.length > announcedOffers.current) {
+      AccessibilityInfo.announceForAccessibility(
+        data.t('offers.newAnnouncement', { count: data.offers.length }),
+      );
+    }
+    announcedOffers.current = data.offers.length;
+  }, [data.offers.length, data.t]);
 
   if (!data.authed) {
     // A stored token is being validated — show that instead of flashing the

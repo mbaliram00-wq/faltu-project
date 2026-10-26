@@ -152,6 +152,100 @@ async function getAssignedRider(orderId: string, riderToken: string): Promise<st
   throw new Error(`No rider assigned to order ${orderId}`);
 }
 
+/** COD order: no PSP step — the server confirms it at creation. */
+async function createCodOrder(
+  buyerToken: string,
+  storeId: string,
+  productId: string,
+): Promise<{ order: any }> {
+  const created = await call('POST', '/orders', {
+    token: buyerToken,
+    body: {
+      storeId,
+      items: [{ productId, quantity: 1 }],
+      paymentMethod: 'COD',
+    },
+  });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  // Dark store auto-accepts on create, so the order may already be STORE_ACCEPTED.
+  expect(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED']).toContain(created.body.status);
+  return { order: created.body };
+}
+
+/** Dark store: record the pick, pack, then hand the order to a rider. */
+async function pickPackAndAssign(
+  orderId: string,
+  pickerToken: Token,
+  riderToken: Token,
+): Promise<Token> {
+  const picklist = await call('GET', `/orders/${orderId}/picklist`, { token: pickerToken });
+  expect(picklist.status).toBe(200);
+  const line = (picklist.body as { items?: { productId: string; quantity: number }[] }).items?.[0];
+  expect(line, 'picklist has no line').toBeTruthy();
+
+  const picked = await call('PATCH', `/orders/${orderId}/picklist/item`, {
+    token: pickerToken,
+    body: { productId: line!.productId, pickedQty: line!.quantity },
+  });
+  expect(picked.status, JSON.stringify(picked.body)).toBe(200);
+
+  for (const status of ['PICKING', 'PACKING', 'PACKED']) {
+    const res = await call('PATCH', `/orders/${orderId}/status`, {
+      token: pickerToken,
+      body: { status },
+    });
+    expect(res.status, `${status} → ${JSON.stringify(res.body)}`).toBe(200);
+  }
+
+  const assignedRiderId = await getAssignedRider(orderId, riderToken);
+  const deliveryToken =
+    assignedRiderId === SEED.riderId ? riderToken : await mint(assignedRiderId, 'rider');
+  expect(deliveryToken, 'no token for the assigned rider').toBeTruthy();
+  // The assignment row and the order CAS are separate writes: wait for the
+  // order itself to be ASSIGNED before the rider tries PICKED_UP.
+  for (let i = 0; i < 40; i++) {
+    const current = await call('GET', `/orders/${orderId}`, { token: pickerToken });
+    if (current.body?.status === 'ASSIGNED') return deliveryToken!;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`order ${orderId} did not reach ASSIGNED after assignment`);
+}
+
+/**
+ * Proof of delivery as the real client does it: the rider asks for a code, the
+ * BUYER receives it (notification feed), the rider submits it. The rider's
+ * response never carries the code; only the buyer's own feed does.
+ */
+async function proveDelivery(
+  orderId: string,
+  riderToken: Token,
+  buyerToken: Token,
+): Promise<void> {
+  const challenge = await call('POST', `/orders/${orderId}/delivery-proof/otp`, {
+    token: riderToken,
+    body: {},
+  });
+  expect(challenge.status, JSON.stringify(challenge.body)).toBe(201);
+
+  let otp = challenge.body?.devOtp as string | undefined;
+  if (!otp) {
+    const notes = await call('GET', '/notifications?type=ORDER&limit=50', { token: buyerToken });
+    expect(notes.status, JSON.stringify(notes.body)).toBe(200);
+    const note = (notes.body as { data?: { orderId?: string; otp?: string } }[]).find(
+      (n) => n.data?.orderId === orderId && /^\d{4,8}$/.test(String(n.data?.otp ?? '')),
+    );
+    otp = note?.data?.otp;
+  }
+  expect(otp, 'no buyer OTP delivered').toMatch(/^\d{4,8}$/);
+
+  const proof = await call('POST', `/orders/${orderId}/delivery-proof`, {
+    token: riderToken,
+    body: { type: 'OTP', otp },
+  });
+  expect(proof.status, JSON.stringify(proof.body)).toBe(200);
+  expect(proof.body.orderStatus).toBe('DELIVERED');
+}
+
 describe('E2E journeys (optional, live server)', () => {
   let live = false;
   let buyer: Token | null = null;
@@ -199,13 +293,15 @@ describe('E2E journeys (optional, live server)', () => {
       assignedRiderId === SEED.riderId ? rider : await mint(assignedRiderId, 'rider');
     expect(deliveryToken, 'no token for the assigned rider').toBeTruthy();
 
-    for (const status of ['PICKED_UP', 'IN_TRANSIT', 'DELIVERED']) {
+    for (const status of ['PICKED_UP', 'IN_TRANSIT']) {
       const res = await call('PATCH', `/orders/${order.id}/status`, {
         token: deliveryToken!,
         body: { status },
       });
       expect(res.status, `${status} → ${JSON.stringify(res.body)}`).toBe(200);
     }
+    // Delivery closes only after verified proof of delivery (server-enforced).
+    await proveDelivery(order.id, deliveryToken!, buyer);
 
     // Money: the payment stays CONFIRMED (the order is delivered, not settled —
     // SETTLED is the refund/return close-out state). The rider's money shows up
@@ -257,38 +353,16 @@ describe('E2E journeys (optional, live server)', () => {
     const accepted = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(accepted.body.status).toBe('STORE_ACCEPTED');
 
-    // Pick floor: the picklist is server-owned; the picker records what was
-    // actually picked (short pick = pickedQty < ordered).
-    const picklist = await call('GET', `/orders/${order.id}/picklist`, { token: picker });
-    expect(picklist.status).toBe(200);
-    const line = (picklist.body as { items?: { productId: string; quantity: number }[] }).items?.[0];
-    expect(line, 'picklist has no line').toBeTruthy();
-
-    const picked = await call('PATCH', `/orders/${order.id}/picklist/item`, {
-      token: picker,
-      body: { productId: line!.productId, pickedQty: line!.quantity },
-    });
-    expect(picked.status, JSON.stringify(picked.body)).toBe(200);
-
-    for (const status of ['PICKING', 'PACKING', 'PACKED']) {
+    // Pick floor → pack → rider assignment (shared with the COD integrity checks).
+    const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
+    for (const status of ['PICKED_UP', 'IN_TRANSIT']) {
       const res = await call('PATCH', `/orders/${order.id}/status`, {
-        token: picker,
+        token: deliveryToken,
         body: { status },
       });
       expect(res.status, `${status} → ${JSON.stringify(res.body)}`).toBe(200);
     }
-
-    const assignedRiderId = await getAssignedRider(order.id, rider);
-    const deliveryToken =
-      assignedRiderId === SEED.riderId ? rider : await mint(assignedRiderId, 'rider');
-    expect(deliveryToken, 'no token for the assigned rider').toBeTruthy();
-    for (const status of ['PICKED_UP', 'IN_TRANSIT', 'DELIVERED']) {
-      const res = await call('PATCH', `/orders/${order.id}/status`, {
-        token: deliveryToken!,
-        body: { status },
-      });
-      expect(res.status, `${status} → ${JSON.stringify(res.body)}`).toBe(200);
-    }
+    await proveDelivery(order.id, deliveryToken, buyer);
     const delivered = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(delivered.body.status).toBe('DELIVERED');
   });
@@ -317,5 +391,159 @@ describe('E2E journeys (optional, live server)', () => {
     expect(row, 'refund ledger row missing').toBeTruthy();
     expect(row!.status).toBe('PROCESSED');
     expect(row!.amountPaisa).toBe(order.totalPaisa);
+  });
+
+  it('J4 — proof gates DELIVERED and a verified proof closes it once', async (ctx) => {
+    if (!live || !buyer || !picker || !rider) {
+      ctx.skip();
+      return;
+    }
+    const { order } = await createCodOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
+    for (const status of ['PICKED_UP', 'IN_TRANSIT']) {
+      const res = await call('PATCH', `/orders/${order.id}/status`, {
+        token: deliveryToken,
+        body: { status },
+      });
+      expect(res.status, `${status} → ${JSON.stringify(res.body)}`).toBe(200);
+    }
+
+    // The assigned rider may move the order — except into DELIVERED without proof.
+    const rejected = await call('PATCH', `/orders/${order.id}/status`, {
+      token: deliveryToken,
+      body: { status: 'DELIVERED' },
+    });
+    expect(rejected.status, JSON.stringify(rejected.body)).toBe(409);
+    expect(rejected.body.error?.details?.code).toBe('PROOF_REQUIRED');
+    const still = await call('GET', `/orders/${order.id}`, { token: buyer });
+    expect(still.body.status).toBe('IN_TRANSIT');
+
+    await proveDelivery(order.id, deliveryToken, buyer);
+
+    // A replayed proof cannot close a second time.
+    const replay = await call('POST', `/orders/${order.id}/delivery-proof`, {
+      token: deliveryToken,
+      body: { type: 'PHOTO', photoUrl: 'https://example.test/pod.jpg' },
+    });
+    expect(replay.status).toBe(409);
+    expect(replay.body.error?.details?.code).toBe('INVALID_PROOF_STATE');
+  });
+
+  it('J5 — COD is keyed: replay is safe, a different amount on the same key is not', async (ctx) => {
+    if (!live || !buyer || !picker || !rider) {
+      ctx.skip();
+      return;
+    }
+    const { order } = await createCodOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
+    for (const status of ['PICKED_UP', 'IN_TRANSIT']) {
+      const res = await call('PATCH', `/orders/${order.id}/status`, {
+        token: deliveryToken,
+        body: { status },
+      });
+      expect(res.status, `${status} → ${JSON.stringify(res.body)}`).toBe(200);
+    }
+    await proveDelivery(order.id, deliveryToken, buyer);
+
+    const due = (await call('GET', `/orders/${order.id}/cod`, { token: deliveryToken }))
+      .body.duePaisa as number;
+    expect(due).toBe(order.totalPaisa);
+    const first = Math.floor(due / 2);
+    const key = `cod.int.${order.id.slice(0, 8)}.a`;
+    const collect = (amountPaisa: number, idempotencyKey?: string) =>
+      call('POST', `/orders/${order.id}/cod/collect`, {
+        token: deliveryToken,
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+        body: { amountPaisa },
+      });
+
+    // Required header — an unkeyed collect is refused, not guessed.
+    const unkeyed = await collect(first);
+    expect(unkeyed.status).toBe(400);
+
+    const partial = await collect(first, key);
+    expect(partial.status, JSON.stringify(partial.body)).toBe(200);
+    expect(partial.body.collectedPaisa).toBe(first);
+    expect(partial.body.status).toBe('PARTIAL');
+
+    // Same key + same amount = the committed collection, not a second one.
+    const replay = await collect(first, key);
+    expect(replay.status).toBe(200);
+    expect(replay.body.collectedPaisa).toBe(first);
+
+    // Same key naming different money is a conflict.
+    const conflict = await collect(1, key);
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.details?.code).toBe('IDEMPOTENCY_CONFLICT');
+
+    // A fresh key completes the balance.
+    const paid = await collect(due - first, `${key}.b`);
+    expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    expect(paid.body.collectedPaisa).toBe(due);
+    expect(paid.body.status).toBe('PAID');
+
+    // A failure can never mask collected cash.
+    const fail = await call('POST', `/orders/${order.id}/cod/fail`, {
+      token: deliveryToken,
+      body: {},
+    });
+    expect(fail.status).toBe(409);
+    expect(fail.body.error?.details?.code).toBe('COD_ALREADY_PAID');
+  });
+
+  it('J6 — concurrent same-key collects record the cash exactly once', async (ctx) => {
+    if (!live || !buyer || !picker || !rider) {
+      ctx.skip();
+      return;
+    }
+    const { order } = await createCodOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
+    const key = `cod.int.${order.id.slice(0, 8)}.same`;
+    const amount = 100;
+    const send = () =>
+      call('POST', `/orders/${order.id}/cod/collect`, {
+        token: deliveryToken,
+        headers: { 'Idempotency-Key': key },
+        body: { amountPaisa: amount },
+      });
+
+    const [a, b] = await Promise.all([send(), send()]);
+    expect([a.status, b.status], `${JSON.stringify(a.body)} / ${JSON.stringify(b.body)}`).toEqual([
+      200, 200,
+    ]);
+    const view = await call('GET', `/orders/${order.id}/cod`, { token: deliveryToken });
+    expect(view.body.collectedPaisa).toBe(amount);
+  });
+
+  it('J7 — concurrent different-key collects cannot double-count or lose cash', async (ctx) => {
+    if (!live || !buyer || !picker || !rider) {
+      ctx.skip();
+      return;
+    }
+    const { order } = await createCodOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
+    const base = `cod.int.${order.id.slice(0, 8)}`;
+    const amount = 100;
+    const send = (idempotencyKey: string) =>
+      call('POST', `/orders/${order.id}/cod/collect`, {
+        token: deliveryToken,
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: { amountPaisa: amount },
+      });
+
+    const [a, b] = await Promise.all([send(`${base}.x`), send(`${base}.y`)]);
+    // Different keys are different collections: both may be accepted, as long
+    // as every accepted amount is added exactly once (no lost update) and the
+    // due total is never exceeded. A loser is a clean retryable conflict.
+    for (const res of [a, b]) {
+      expect([200, 409], JSON.stringify(res.body)).toContain(res.status);
+      if (res.status === 409) expect(res.body.error?.details?.code).toBe('COD_COLLECT_RACE');
+    }
+    const accepted = [a, b].filter((res) => res.status === 200).length;
+    expect(accepted, 'neither collection landed').toBeGreaterThanOrEqual(1);
+
+    const view = await call('GET', `/orders/${order.id}/cod`, { token: deliveryToken });
+    expect(view.body.collectedPaisa).toBe(accepted * amount);
+    expect(view.body.collectedPaisa).toBeLessThanOrEqual(view.body.duePaisa);
   });
 });

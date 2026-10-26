@@ -127,3 +127,23 @@ export function promoHeroCopy(
     : `Apply ${promo.code} at checkout`;
   return { title, subtitle };
 }
+
+/**
+ * Chip-day title for the Home coupon row: a promo is a CODE the shopper has
+ * to enter, so the chip must show the code alongside its own configured
+ * condition — never a bare benefit like "Free delivery on any order", which
+ * reads as already applied.
+ */
+export function promoChipTitle(promo: PromoCode | null | undefined): string {
+  if (!promo?.code) return '';
+  const desc = String(promo.description ?? '').trim();
+  return desc ? `${promo.code} · ${desc}` : promo.code;
+}
+
+/**
+ * Time-of-day "Shop Lunch" chips are Food-only — grocery shopping has no
+ * meal slot, so the chip must not render in grocery mode.
+ */
+export function showContextualChips(serviceMode: string): boolean {
+  return serviceMode === 'food';
+}

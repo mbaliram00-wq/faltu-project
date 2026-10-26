@@ -1,7 +1,7 @@
 # Catalog Module
 
-**Last Updated:** 2026-10-03  
-**Status: Partial** — store/product read + Postgres search (store-scoped and cross-store); Typesense opt-in live when `TYPESENSE_URL` set  
+**Last Updated:** 2026-10-03
+**Status: Partial** — store/product read + Postgres search (store-scoped and cross-store); Typesense opt-in live when `TYPESENSE_URL` set
 **Package:** `@faltu/modules/catalog` · **Path:** `packages/modules/catalog`
 
 ---
@@ -30,3 +30,23 @@ make typesense-reindex
 ```
 
 Target multi-engine design: [SEARCH_ARCHITECTURE.md](../SEARCH_ARCHITECTURE.md).
+
+## Store business hours — partner contract (read-only)
+
+The `Store` profile exposes city-anchor fields only: `openLocal`, `closeLocal`, `timezone`, `openNow`, `isOpen`, `intakeMode`, `intakeResumeAt`. These are set by Faltu city operations and are **not** writable through any partner endpoint:
+
+- `PATCH /stores/:storeId/outlet-info` — FSSAI number, bank details, name, location (partner/manager/admin).
+- `PATCH /stores/:storeId/rush-hour` — rush-hour toggle (admin/ops only).
+- `PATCH /stores/:storeId/staff/:id` — staff (manager/admin).
+- `PATCH /stores/:storeId/categories/:name` — category config (partner/manager/admin).
+- **No** `PATCH /stores/:storeId/business-hours` exists. `openLocal`/`closeLocal`/`timezone` are read-only.
+
+The restaurant partner console therefore keeps the store-hours card read-only ("Set by Faltu city operations — contact support to change"). A future write surface should be:
+
+```
+PATCH /stores/:storeId/business-hours
+Body: { openLocal: "HH:MM", closeLocal: "HH:MM", timezone: "IANA" }
+Roles: partner (own store), manager, admin
+```
+
+Until then, any attempt to simulate a successful save is forbidden.

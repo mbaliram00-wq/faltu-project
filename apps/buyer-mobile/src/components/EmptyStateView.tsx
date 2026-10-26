@@ -15,6 +15,9 @@ interface EmptyStateViewProps {
   onCTA?: () => void;
   /** Override the CTA copy (e.g. "Browse Grocery" vs "Browse Food"). */
   ctaLabel?: string;
+  /** Override the body copy when the caller knows more context than the kind
+   * (e.g. no delivery location is set at all, so "this address" is wrong). */
+  body?: string;
 }
 
 const CONFIG: Record<
@@ -88,7 +91,7 @@ const CONFIG: Record<
   catalog: {
     icon: 'shopping-bag',
     title: 'No products here yet',
-    body: 'We could not stock this address with anything right now. Refresh, or pick another address.',
+    body: 'No products are available here right now. Refresh, or try another address.',
     cta: 'Retry',
   },
   returns: {
@@ -99,7 +102,7 @@ const CONFIG: Record<
   },
 };
 
-export function EmptyStateView({ kind, onCTA, ctaLabel }: EmptyStateViewProps) {
+export function EmptyStateView({ kind, onCTA, ctaLabel, body }: EmptyStateViewProps) {
   const { colors, radius, space } = useTheme();
   const c = CONFIG[kind];
   const cta = ctaLabel ?? c.cta;
@@ -111,8 +114,18 @@ export function EmptyStateView({ kind, onCTA, ctaLabel }: EmptyStateViewProps) {
           <Feather name={c.icon} size={30} color={colors.accent} />
         </View>
       </View>
-      <Text style={[type.section, styles.title, { color: colors.text }]}>{c.title}</Text>
-      <Text style={[type.body, styles.body, { color: colors.textMuted }]}>{c.body}</Text>
+      {/* Android release-build-only paint defect (px-proven on device): without a
+          line limit, this Text truncates its final word in release while the a11y
+          tree keeps the full string. Empty-state titles are single-line headings;
+          numberOfLines+tail makes the intended presentation explicit. */}
+      <Text
+        style={[type.section, styles.title, { color: colors.text }]}
+        numberOfLines={1}
+        ellipsizeMode="tail"
+      >
+        {c.title}
+      </Text>
+      <Text style={[type.body, styles.body, { color: colors.textMuted }]}>{body ?? c.body}</Text>
       {onCTA ? (
         <TouchableOpacity
           style={[styles.cta, { backgroundColor: colors.accent, borderRadius: radius.sm, paddingHorizontal: space.lg }]}

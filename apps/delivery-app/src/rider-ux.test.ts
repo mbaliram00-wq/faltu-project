@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deliveryPhase,
   nextAction,
+  requiresServerConfirm,
   secondaryActions,
   canReportIssue,
   isActiveDelivery,
@@ -71,6 +72,17 @@ describe('delivery-phase', () => {
     expect(secondaryActions({ status: 'ASSIGNED', atPickup: true })).toEqual([]);
     expect(secondaryActions({ status: 'IN_TRANSIT' }).map((a) => a.id)).toEqual(['ARRIVED_AT_CUSTOMER']);
     expect(secondaryActions({ status: 'FAILED_DELIVERY' }).map((a) => a.id)).toEqual(['RETURN_TO_STORE']);
+  });
+
+  it('never queues or optimistically shows an outcome transition', () => {
+    // Outcome transitions claim money and delivery outcome — server must confirm.
+    for (const to of ['DELIVERED', 'RETURNED', 'CANCELLED', 'REFUNDED', 'SETTLED', 'FAILED_DELIVERY']) {
+      expect(requiresServerConfirm(to)).toBe(true);
+    }
+    // Intermediate steps are re-tappable, so queuing them offline is safe.
+    for (const to of ['PICKED_UP', 'IN_TRANSIT', 'RE_ATTEMPT']) {
+      expect(requiresServerConfirm(to)).toBe(false);
+    }
   });
 
   it('classifies terminal / active / reportable statuses', () => {

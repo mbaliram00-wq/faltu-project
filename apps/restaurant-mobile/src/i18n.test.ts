@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import {
+  billLabelText,
+  ctaLateText,
+  ctaText,
+  isLang,
+  laneText,
+  orderStatusText,
+  relativeTimeText,
+  t,
+} from './i18n.js';
+
+describe('t', () => {
+  it('returns English and Hindi copy', () => {
+    expect(t('en', 'tabs.orders')).toBe('Orders');
+    expect(t('hi', 'tabs.orders')).toBe('ऑर्डर');
+  });
+
+  it('interpolates variables and leaves unknown ones visible', () => {
+    expect(t('en', 'notif.unread', { n: 3 })).toBe('3 unread');
+    expect(t('en', 'notif.unread', {})).toBe('{n} unread');
+  });
+});
+
+describe('isLang', () => {
+  it('accepts only supported languages', () => {
+    expect(isLang('en')).toBe(true);
+    expect(isLang('hi')).toBe(true);
+    expect(isLang('bho')).toBe(false);
+    expect(isLang(null)).toBe(false);
+  });
+});
+
+describe('ctaText', () => {
+  it('mirrors the primary CTA set', () => {
+    expect(ctaText('en', 'PAYMENT_CONFIRMED')).toBe('Accept');
+    expect(ctaText('hi', 'STORE_ACCEPTED')).toBe('तैयारी शुरू करें');
+    expect(ctaText('hi', 'PACKING')).toBe('तैयार करें');
+    expect(ctaText('en', 'PACKED')).toBeNull();
+  });
+});
+
+describe('orderStatusText', () => {
+  it('keeps exact English statuses and bucket-level Hindi', () => {
+    expect(orderStatusText('en', 'PICKING')).toBe('Picking');
+    expect(orderStatusText('hi', 'PICKING')).toBe('तैयार हो रहा');
+    expect(orderStatusText('hi', 'ASSIGNED')).toBe('राइडर नियुक्त');
+    expect(orderStatusText('hi', 'REFUNDED')).toBe('रद्द');
+  });
+
+  it('never mislabels an unknown status as picked or cancelled', () => {
+    expect(orderStatusText('hi', 'SEARCHING')).toBe('searching');
+    expect(orderStatusText('hi', 'SOME_NEW_STATUS')).toBe('some new status');
+  });
+});
+
+describe('laneText', () => {
+  it('translates explicit lanes', () => {
+    expect(laneText('en', 'picked')).toBe('Picked up');
+    expect(laneText('hi', 'cancelled')).toBe('रद्द');
+  });
+});
+
+describe('billLabelText', () => {
+  it('localizes known bill rows and leaves internal labels untouched', () => {
+    expect(billLabelText('en', 'Order Total')).toBe('Order Total');
+    expect(billLabelText('hi', 'Order Total')).toBe('कुल राशि');
+    expect(billLabelText('hi', 'Delivery fee')).toBe('डिलीवरी शुल्क');
+    expect(billLabelText('hi', 'Some new row')).toBe('Some new row');
+  });
+});
+
+describe('relativeTimeText', () => {
+  const now = Date.parse('2026-10-24T12:00:00.000Z');
+
+  it('uses localized buckets, not English fallbacks', () => {
+    expect(relativeTimeText('en', '2026-10-24T09:00:00.000Z', now)).toBe('3h ago');
+    expect(relativeTimeText('hi', '2026-10-24T09:00:00.000Z', now)).toBe('3 घंटे पहले');
+    expect(relativeTimeText('hi', '2026-10-22T12:00:00.000Z', now)).toBe('2 दिन पहले');
+  });
+
+  it('returns empty text for missing or invalid timestamps', () => {
+    expect(relativeTimeText('hi', null, now)).toBe('');
+    expect(relativeTimeText('hi', 'not-a-date', now)).toBe('');
+  });
+});
+
+describe('ctaLateText', () => {
+  it('localizes the multi-day late tag', () => {
+    expect(ctaLateText('en', '2d late')).toBe('2d late');
+    expect(ctaLateText('hi', '3d late')).toBe('3 दिन देरी');
+  });
+
+  it('passes through other timer formats untouched', () => {
+    expect(ctaLateText('hi', '+5:00')).toBe('+5:00');
+    expect(ctaLateText('hi', '2:30')).toBe('2:30');
+  });
+});
+
+describe('handover keys', () => {
+  it('has English and Hindi entries', () => {
+    expect(t('en', 'handover.generate')).toBe('Generate pickup code');
+    expect(t('hi', 'handover.generate')).toBe('पिकअप कोड बनाएँ');
+    expect(t('en', 'handover.issued')).toBe('Pickup code issued');
+    expect(t('hi', 'handover.instruction')).toContain('10 मिनट');
+  });
+});

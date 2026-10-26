@@ -18,6 +18,7 @@ const StoreDetailPage = lazy(() => import('./components/StoreDetailPage').then((
 const OrderHistoryPage = lazy(() => import('./components/OrderHistoryPage').then((m) => ({ default: m.OrderHistoryPage })));
 const OrderTrackingPage = lazy(() => import('./components/OrderTrackingPage').then((m) => ({ default: m.OrderTrackingPage })));
 const AddressBookPage = lazy(() => import('./components/AddressBookPage').then((m) => ({ default: m.AddressBookPage })));
+const LoginPage = lazy(() => import('./components/LoginPage').then((m) => ({ default: m.LoginPage })));
 
 const Loading = () => <div style={{ padding: '2rem', textAlign: 'center' }}>Loading…</div>;
 
@@ -39,6 +40,7 @@ export function App() {
                   <Route path="/orders/:orderId" element={<OrderTrackingPage />} />
                   <Route path="/orders" element={<OrderHistoryPage />} />
                   <Route path="/addresses" element={<AddressBookPage />} />
+                  <Route path="/login" element={<LoginPage />} />
                   <Route path="*" element={<HomePage />} />
                 </Routes>
               </Suspense>

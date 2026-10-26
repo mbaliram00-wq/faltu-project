@@ -668,6 +668,7 @@ describe('markRefunded', () => {
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
       parseWebhookEvent: vi.fn(),
+      keyId: 'rzp_test',
     };
     const onRefunded = vi.fn().mockResolvedValue(undefined);
     await markRefunded('pay-1', 'support-1', { razorpay, onRefunded });
@@ -700,6 +701,7 @@ describe('markRefunded', () => {
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
       parseWebhookEvent: vi.fn(),
+      keyId: 'rzp_test',
     };
     await expect(markRefunded('pay-1', 'support-1', { razorpay })).rejects.toMatchObject({
       statusCode: 409,
@@ -729,6 +731,7 @@ describe('markRefunded', () => {
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
       parseWebhookEvent: vi.fn(),
+      keyId: 'rzp_test',
     };
     await expect(markRefunded('pay-1', 'support-1', { razorpay })).rejects.toMatchObject({
       statusCode: 409,
@@ -760,6 +763,7 @@ describe('markRefunded', () => {
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
       parseWebhookEvent: vi.fn(),
+      keyId: 'rzp_test',
     };
     await expect(markRefunded('pay-1', 'support-1', { razorpay })).rejects.toMatchObject({
       statusCode: 409,
@@ -797,6 +801,7 @@ describe('markRefunded', () => {
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
       parseWebhookEvent: vi.fn(),
+      keyId: 'rzp_test',
     };
     // crash between PSP refund and ledger write (updateRefunded chokes on null)
     await expect(markRefunded('pay-1', 'support-1', { razorpay })).rejects.toThrow();
@@ -869,6 +874,7 @@ describe('refund ledger (Stage 1 R4)', () => {
       createOrder: vi.fn(), createPayout: vi.fn(),
       fetchOrder: vi.fn(), fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(),
+      keyId: 'rzp_test',
     };
     await expect(markRefunded('pay-1', 'admin-1', { razorpay })).rejects.toMatchObject({
       details: { code: 'REFUND_PENDING' },
@@ -892,6 +898,7 @@ describe('refund ledger (Stage 1 R4)', () => {
       createOrder: vi.fn(), createPayout: vi.fn(),
       fetchOrder: vi.fn(), fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(),
+      keyId: 'rzp_test',
     };
     await expect(markRefunded('pay-1', 'admin-1', { razorpay })).rejects.toMatchObject({
       details: { code: 'REFUND_FAILED' },

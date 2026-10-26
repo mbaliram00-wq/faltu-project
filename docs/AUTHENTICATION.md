@@ -17,7 +17,7 @@
 | Login endpoint | `POST /auth/otp/send` → `POST /auth/otp/verify` (phone + OTP) |
 | Partner login | `POST /auth/partner/register` → `POST /auth/otp/verify` with `role: "partner"` |
 | Session | `POST /auth/refresh` (single-use 7-day refresh token) · `POST /auth/logout` (server-side revoke) |
-| Browser session | ADR-024: HttpOnly `faltu_session` + non-HttpOnly `faltu_csrf` cookies, `SameSite=Strict` |
+| Browser session | ADR-024: HttpOnly `faltu_session` + non-HttpOnly `faltu_csrf` (`Path=/`) + HttpOnly `faltu_refresh` (`Path=/auth`), `SameSite=Strict`, `Secure` in production. Web consoles do not persist bearer tokens in `localStorage`. |
 | Claims | `sub` (user id), `role` (default `buyer`), optional `storeId`, `jti` (session id) |
 | TTL | 24 hours (`setExpirationTime('24h')`) |
 | Middleware | `expressAuth` (optional parse) + `attachCookieAuth` (cookie parse) + `requireAuth` (hard 401) + `revocationGuard` |
@@ -56,8 +56,8 @@ Invalid or expired Bearer tokens now return 401 directly from `expressAuth`; a m
 | Step | Endpoint | Notes |
 | --- | --- | --- |
 | 1 | `POST /auth/otp/send` `{ phone, role? }` | 6-digit code, sha256-hashed in Redis (`faltu:auth:otp:*`, 5-min TTL), timing-safe compare. 5 sends/phone/hour, 5 verifies/phone/15 min. Response carries the **server-driven policy**: `{ otpLength, expiresIn, resendAfter, remainingAttempts }` — the client renders the countdown, it never decides it. |
-| 2 | `POST /auth/otp/verify` `{ phone, code, role? }` | Buyer path: find-or-create the buyer, issue the JWT. Partner path (`role: "partner"`): complete a staged registration, add an outlet for an existing partner, or sign in a known partner — the response then carries `outlets[]`. |
-| 3 | `POST /auth/refresh` `{ token }` | Single-use 7-day refresh token → new access token **in the same session** (`jti` preserved). |
+| 2 | `POST /auth/otp/verify` `{ phone, code, role?, acceptRoles? }` | Buyer path: find-or-create the buyer, issue the JWT. Any other accepted role for an unknown phone is 403 `ROLE_MISMATCH` and does **not** create a buyer. `acceptRoles` is a constraint; the issued role is the database role. Partner path (`role: "partner"`): complete a staged registration, add an outlet for an existing partner, or sign in a known partner — the response then carries `outlets[]`. Store-scoped roles get `storeId` from an active `Staff` row. |
+| 3 | `POST /auth/refresh` `{ token }` or the HttpOnly refresh cookie | Single-use 7-day refresh token → new access token **in the same session** (`jti` preserved). |
 | 4 | `POST /auth/logout` `{ token? }` | Revokes the session id (Redis deny-list `faltu:auth:revoked:<jti>`), drops the presented refresh token, clears the session + CSRF cookies. |
 
 `role` is never trusted for authorization: the server decides the role from the database, and a phone that is not the requested role is refused (`ROLE_MISMATCH`).

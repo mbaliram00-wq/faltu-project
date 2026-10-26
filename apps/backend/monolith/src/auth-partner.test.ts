@@ -9,6 +9,7 @@ import {
   startPartnerRegistration,
   type PartnerPrisma,
 } from './auth-partner.js';
+import { normalizePhone } from './auth-otp.js';
 
 function memKv() {
   const m = new Map<string, string>();
@@ -66,10 +67,10 @@ const validBody = {
 };
 
 describe('normalizePartnerRegistration', () => {
-  it('trims and keeps the phone as typed', () => {
+  it('trims the phone and canonicalizes it to +91 E.164', () => {
     const reg = normalizePartnerRegistration({ ...validBody, name: '  Asha Rao  ' });
     expect(reg.name).toBe('Asha Rao');
-    expect(reg.phone).toBe('9876543210');
+    expect(reg.phone).toBe('+919876543210');
     expect(reg.restaurantName).toBe('Truffle Kitchen');
     expect(reg.location).toBe('Koramangala');
     expect(reg.cuisine).toBe('Italian');
@@ -87,7 +88,7 @@ describe('startPartnerRegistration', () => {
     const kv = memKv();
     const { prisma } = fakePrisma();
     const reg = await startPartnerRegistration({ prisma, kv }, validBody);
-    expect(reg.phone).toBe('9876543210');
+    expect(reg.phone).toBe('+919876543210');
     const pending = await readPendingPartner(kv, reg.phone);
     expect(pending?.restaurantName).toBe('Truffle Kitchen');
   });
@@ -104,7 +105,7 @@ describe('startPartnerRegistration', () => {
   it('lets an existing partner register another outlet', async () => {
     const kv = memKv();
     const { prisma } = fakePrisma([{ id: 'u1', role: 'partner', phone: '9876543210' }]);
-    await expect(startPartnerRegistration({ prisma, kv }, validBody)).resolves.toMatchObject({ phone: '9876543210' });
+    await expect(startPartnerRegistration({ prisma, kv }, validBody)).resolves.toMatchObject({ phone: '+919876543210' });
   });
 
   it('keeps the first staged registration when the form is submitted again', async () => {
@@ -112,7 +113,7 @@ describe('startPartnerRegistration', () => {
     const { prisma } = fakePrisma();
     await startPartnerRegistration({ prisma, kv }, validBody);
     await startPartnerRegistration({ prisma, kv }, { ...validBody, restaurantName: 'Other Kitchen' });
-    const pending = await readPendingPartner(kv, '9876543210');
+    const pending = await readPendingPartner(kv, '+919876543210');
     expect(pending?.restaurantName).toBe('Truffle Kitchen');
   });
 });
@@ -122,7 +123,7 @@ describe('createPartnerWithStore', () => {
     const kv = memKv();
     const { prisma, stores, users } = fakePrisma();
     await startPartnerRegistration({ prisma, kv }, validBody);
-    const created = await createPartnerWithStore({ prisma, kv }, '9876543210');
+    const created = await createPartnerWithStore({ prisma, kv }, '+919876543210');
     expect(users[0]?.role).toBe('partner');
     expect(stores[0]).toMatchObject({
       name: 'Truffle Kitchen',
@@ -131,13 +132,13 @@ describe('createPartnerWithStore', () => {
       partnerId: created.userId,
     });
     // The staged registration is consumed.
-    expect(await readPendingPartner(kv, '9876543210')).toBeNull();
+    expect(await readPendingPartner(kv, '+919876543210')).toBeNull();
   });
 
   it('refuses when no registration is staged', async () => {
     const kv = memKv();
     const { prisma } = fakePrisma();
-    await expect(createPartnerWithStore({ prisma, kv }, '9876543210')).rejects.toMatchObject({
+    await expect(createPartnerWithStore({ prisma, kv }, '+919876543210')).rejects.toMatchObject({
       statusCode: 403,
       code: 'PARTNER_NOT_REGISTERED',
     });
@@ -149,7 +150,7 @@ describe('partner outlets', () => {
     const kv = memKv();
     const { prisma } = fakePrisma();
     await startPartnerRegistration({ prisma, kv }, validBody);
-    const created = await createPartnerWithStore({ prisma, kv }, '9876543210');
+    const created = await createPartnerWithStore({ prisma, kv }, '+919876543210');
     const outlets = await listPartnerOutlets(prisma, created.userId);
     expect(outlets).toHaveLength(1);
     const second = await createPartnerOutlet(prisma, created.userId, {
@@ -169,5 +170,11 @@ describe('partner outlets', () => {
 describe('pendingKey', () => {
   it('namespaces the pending registration per phone', () => {
     expect(pendingKey('9876543210')).toBe('faltu:auth:partner:pending:9876543210');
+  });
+
+  it('equivalent phone formats share one pending key (canonical identity)', () => {
+    expect(pendingKey(normalizePhone('9876543210') as string)).toBe(
+      pendingKey(normalizePhone('+919876543210') as string),
+    );
   });
 });

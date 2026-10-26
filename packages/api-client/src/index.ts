@@ -64,6 +64,11 @@ export interface Order {
   prepStartedAt?: string | null;
   /** Partner-declared kitchen prep minutes (ETERNAL_SPLIT Mode F; null = not declared). */
   prepMinutes?: number | null;
+  /** Order-row payment facts; partner cannot read /payments/*. */
+  paymentMethod?: string;
+  codStatus?: string;
+  codDuePaisa?: number;
+  codCollectedPaisa?: number;
   /**
    * Merchant-agreed cancel state (ETERNAL_SPLIT Mode F). `PENDING` while a buyer
    * cancel waits on the kitchen; null otherwise. Redis, never an order status.
@@ -91,6 +96,15 @@ export interface Order {
   /** Zomato parity: buyer "don't send cutlery". */
   noCutlery?: boolean;
   [key: string]: unknown;
+}
+
+/** Store-side pickup handover code issuance response (server-issued, short-lived, single-use). */
+export interface PickupHandover {
+  orderId: string;
+  /** Plaintext code — delivered once, never persisted by the client. */
+  handoverCode: string;
+  /** ISO 8601 expiry timestamp (server-authoritative). */
+  expiresAt: string;
 }
 
 export interface CreateOrderInput {
@@ -121,6 +135,23 @@ export interface InventoryLevel {
   reserved: number;
   consumed?: number;
   [key: string]: unknown;
+}
+
+export interface InventoryAdjustment {
+  id: string;
+  storeId: string;
+  productId: string;
+  fromQty: number;
+  toQty: number;
+  delta: number;
+  createdAt: string;
+}
+
+export interface ReconciliationReport {
+  storeId: string;
+  checkedAt: string;
+  discrepancies: { kind: string; detail: string }[];
+  stuckOperations: { operationKey: string; kind: string; createdAt: string }[];
 }
 
 export interface StoreProduct {
@@ -595,8 +626,10 @@ export interface FaltuApiClient {
   transitionOrderStatus: (
     id: string,
     status: string,
-    opts?: { reason?: string; prepMinutes?: number },
+    opts?: { reason?: string; prepMinutes?: number; handoverCode?: string },
   ) => Promise<Order>;
+  /** Store-side pickup handover code issuance (partner/manager/kitchen/picker/packer/admin). */
+  issuePickupHandover: (orderId: string) => Promise<PickupHandover>;
   /**
    * Merchant refusal of a live order (ETERNAL_SPLIT Mode F). `productIds` is
    * required for `IOOS` and must name lines of the order — those items stop
@@ -616,7 +649,7 @@ export interface FaltuApiClient {
     decision: 'confirm' | 'deny',
   ) => Promise<Order>;
   getOrderPicklist: (orderId: string) => Promise<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>;
-  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => Promise<any>;
+  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => Promise<unknown>;
   /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
   substituteOrderItem: (
     orderId: string,
@@ -670,6 +703,7 @@ export interface FaltuApiClient {
         paymentId: string;
         paymentStatus: string;
         amountPaisa: number;
+        ledgerStatus?: 'PENDING' | 'FAILED' | 'PROCESSED' | null;
       } | null;
       /** Stage 29 display string */
       cancelReason?: string | null;
@@ -803,11 +837,14 @@ export interface FaltuApiClient {
     webhookSecret: string,
   ) => Promise<Payment>;
   getInventory: (storeId: string, productId: string) => Promise<InventoryLevel>;
-  listStoreInventory: (storeId: string, opts?: { limit?: number }) => Promise<InventoryLevel[]>;
-  restockInventory: (storeId: string, productId: string, quantity: number) => Promise<InventoryLevel>;
+  listStoreInventory: (storeId: string, opts?: { limit?: number; productIds?: string[] }) => Promise<InventoryLevel[]>;
+  getStoreInventorySummary: (storeId: string, opts?: { lowThreshold?: number }) => Promise<{ storeId: string; totalProducts: number; outCount: number; lowCount: number }>;  restockInventory: (storeId: string, productId: string, quantity: number, opts?: { idempotencyKey?: string }) => Promise<InventoryLevel>;
+  listInventoryAdjustments: (storeId: string, opts?: { limit?: number }) => Promise<InventoryAdjustment[]>;
+  reconcileStore: (storeId: string) => Promise<ReconciliationReport>;
   postInventoryCount: (
     storeId: string,
     lines: { productId: string; countedQty: number }[],
+    opts?: { idempotencyKey?: string },
   ) => Promise<{ counted: number }>;
   listStoreProducts: (
     storeId: string,
@@ -1328,6 +1365,7 @@ export interface FaltuApiClient {
     quantity?: number,
     /** Zomato parity: per-line add-ons/customizations (already a contract field). */
     customizations?: { name: string; value: string; pricePaisa?: number }[],
+    idempotencyKey?: string,
   ) => Promise<Cart>;
   /** Stage 22: set absolute line qty (0 removes). */
   setCartItemQuantity: (productId: string, quantity: number) => Promise<Cart>;
@@ -2164,11 +2202,16 @@ export interface FaltuApiClient {
   /** Phase 4: submit proof of delivery (OTP / photo / signature). */
   submitDeliveryProof: (
     orderId: string,
-    input: { type: 'OTP' | 'PHOTO' | 'SIGNATURE'; otp?: string; photoUrl?: string },
+    input: { type: 'OTP' | 'PHOTO' | 'SIGNATURE'; otp?: string; photoId?: string },
   ) => Promise<{ proof: DeliveryProof; orderStatus: string }>;
+  uploadDeliveryProofPhoto: (orderId: string, data: string, contentType?: string) => Promise<{ url: string; id: string }>;
   getDeliveryProof: (orderId: string) => Promise<DeliveryProof>;
   getOrderCod: (orderId: string) => Promise<CodView>;
-  collectOrderCod: (orderId: string, amountPaisa: number, method?: 'CASH' | 'UPI') => Promise<CodView>;
+  collectOrderCod: (
+    orderId: string,
+    amountPaisa: number,
+    opts: { idempotencyKey: string; method?: 'CASH' | 'UPI' },
+  ) => Promise<CodView>;
   failOrderCod: (orderId: string) => Promise<CodView>;
   markWelfareFilingDeposited: (
     state: string,
@@ -2551,6 +2594,8 @@ export interface ServiceabilityHit {
   openNow: boolean;
   openLocal: string;
   closeLocal: string;
+  /** null = grocery/quick-commerce (no cuisine); string = restaurant cuisine. */
+  cuisine?: string | null;
 }
 
 export interface ServiceabilityResult {
@@ -2666,17 +2711,20 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     }
     // CSRF: read faltu_csrf cookie and attach for state-mutating requests
     if (method !== 'GET' && method !== 'HEAD') {
-      const csrf = typeof globalThis !== 'undefined' && typeof (globalThis as any).document !== 'undefined'
-        ? (globalThis as any).document.cookie.split('; ').find((c: string) => c.startsWith('faltu_csrf='))?.split('=').slice(1).join('=')
+      const g = globalThis as { document?: { cookie: string } };
+      const csrf = typeof globalThis !== 'undefined' && typeof g.document !== 'undefined'
+        ? g.document.cookie.split('; ').find((c: string) => c.startsWith('faltu_csrf='))?.split('=').slice(1).join('=')
         : undefined;
       if (csrf) allHeaders['x-csrf-token'] = csrf;
     }
 
+    const browser = typeof globalThis !== 'undefined' && typeof (globalThis as { document?: unknown }).document !== 'undefined';
     const res = await fetchImpl(`${baseUrl}${path}`, {
       method,
       headers: allHeaders,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
+      ...(browser ? { credentials: 'include' as const } : {}),
     });
 
     const text = await res.text();
@@ -2714,7 +2762,13 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         const retryToken = options.getToken ? await options.getToken() : null;
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
-        const retryRes = await fetchImpl(`${baseUrl}${path}`, { method, headers: retryHeaders, body: body === undefined ? undefined : JSON.stringify(body), signal });
+        const retryRes = await fetchImpl(`${baseUrl}${path}`, {
+          method,
+          headers: retryHeaders,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal,
+          ...(browser ? { credentials: 'include' as const } : {}),
+        });
         if (retryRes.ok) {
           const retryText = await retryRes.text();
           return (retryText ? JSON.parse(retryText) : null) as T;
@@ -2846,7 +2900,10 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         status,
         ...(opts?.reason != null ? { reason: opts.reason } : {}),
         ...(opts?.prepMinutes != null ? { prepMinutes: opts.prepMinutes } : {}),
+        ...(opts?.handoverCode ? { handoverCode: opts.handoverCode } : {}),
       }),
+    issuePickupHandover: (id) =>
+      request<PickupHandover>('POST', `/orders/${id}/pickup-handover`, {}),
     merchantRejectOrder: (id, body) =>
       request<Order>('POST', `/orders/${id}/merchant-reject`, body),
     decideMerchantCancel: (id, decision) =>
@@ -2999,13 +3056,28 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     listStoreInventory: (storeId, opts) => {
       const params = new URLSearchParams();
       if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.productIds?.length) params.set('productIds', opts.productIds.join(','));
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<InventoryLevel[]>('GET', `/inventory/${storeId}${q}`);
     },
-    restockInventory: (storeId, productId, quantity) =>
-      request<InventoryLevel>('POST', `/inventory/${storeId}/${productId}/restock`, { quantity }),
-    postInventoryCount: (storeId, lines) =>
-      request<{ counted: number }>('POST', `/inventory/${storeId}/count`, { lines }),
+    getStoreInventorySummary: (storeId, opts) => {
+      const params = new URLSearchParams();
+      if (opts?.lowThreshold !== undefined) params.set('lowThreshold', String(opts.lowThreshold));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<{ storeId: string; totalProducts: number; outCount: number; lowCount: number }>('GET', `/inventory/${storeId}/summary${q}`);
+    },
+    restockInventory: (storeId, productId, quantity, opts) =>
+      request<InventoryLevel>('POST', `/inventory/${storeId}/${productId}/restock`, { quantity }, opts?.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : undefined),
+    postInventoryCount: (storeId, lines, opts) =>
+      request<{ counted: number }>('POST', `/inventory/${storeId}/count`, { lines }, opts?.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : undefined),
+    listInventoryAdjustments: (storeId, opts) => {
+      const params = new URLSearchParams();
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<InventoryAdjustment[]>('GET', `/inventory/${storeId}/adjustments${q}`);
+    },
+    reconcileStore: (storeId) =>
+      request<ReconciliationReport>('GET', `/inventory/${storeId}/reconcile`),
     listStoreProducts: (storeId, opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);
@@ -3164,7 +3236,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       ),
     switchStore: (storeId) => request<{ token: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
     getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>('GET', `/orders/${orderId}/picklist`),
-    setPickItemPickedQty: (orderId, productId, pickedQty, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => request<any>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty, ...(reason == null ? {} : { reason }) }),
+    setPickItemPickedQty: (orderId, productId, pickedQty, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => request<unknown>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty, ...(reason == null ? {} : { reason }) }),
     searchCatalog: (storeId, opts) => {
       const params = new URLSearchParams({ storeId });
       if (opts?.q) params.set('q', opts.q);
@@ -3409,8 +3481,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         };
       }>('POST', '/cart/trim-stock'),
     replaceCart: (storeId, items) => request<Cart>('PUT', '/cart', { storeId, items }),
-    addCartItem: (storeId, productId, quantity = 1, customizations) =>
-      request<Cart>('POST', '/cart/items', { storeId, productId, quantity, customizations }),
+    addCartItem: (storeId: string, productId: string, quantity = 1, customizations?: { name: string; value: string; pricePaisa?: number }[], idempotencyKey?: string) =>
+      request<Cart>('POST', '/cart/items', { storeId, productId, quantity, customizations }, idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined),
     setCartItemQuantity: (productId, quantity) =>
       request<Cart>('PATCH', `/cart/items/${productId}`, { quantity }),
     setCartItemQuantities: (items) =>
@@ -3994,13 +4066,24 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         `/orders/${orderId}/delivery-proof`,
         input,
       ),
+    uploadDeliveryProofPhoto: (orderId, data, contentType) =>
+      request<{ url: string; id: string }>(
+        'POST',
+        `/orders/${orderId}/delivery-proof/photo`,
+        { data, ...(contentType ? { contentType } : {}) },
+      ),
     getDeliveryProof: (orderId) => request<DeliveryProof>('GET', `/orders/${orderId}/delivery-proof`),
     getOrderCod: (orderId) => request<CodView>('GET', `/orders/${orderId}/cod`),
-    collectOrderCod: (orderId, amountPaisa, method) =>
-      request<CodView>('POST', `/orders/${orderId}/cod/collect`, {
-        amountPaisa,
-        ...(method ? { method } : {}),
-      }),
+    collectOrderCod: (orderId, amountPaisa, opts) =>
+      request<CodView>(
+        'POST',
+        `/orders/${orderId}/cod/collect`,
+        {
+          amountPaisa,
+          ...(opts.method ? { method: opts.method } : {}),
+        },
+        { 'Idempotency-Key': opts.idempotencyKey },
+      ),
     failOrderCod: (orderId) => request<CodView>('POST', `/orders/${orderId}/cod/fail`, {}),
     markWelfareFilingDeposited: (state, quarter, body) =>
       request<WelfareFiling>('POST', `/compliance/welfare/${state}/${quarter}/filing`, body),

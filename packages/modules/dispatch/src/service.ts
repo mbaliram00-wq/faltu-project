@@ -723,10 +723,16 @@ export async function assignOrder(
   if (order.status === 'PACKED' && deps.transitionOrder) {
     const updated = await deps.transitionOrder(orderId, 'ASSIGNED', actorId);
     if (!updated) {
-      throw conflict('Assignment saved but order transition to ASSIGNED failed', {
-        code: 'ORDER_TRANSITION_FAILED',
-        orderId,
-      });
+      // A concurrent assignOrder (sweeper / offer-accept / manual) may have
+      // already advanced the order to ASSIGNED between our read and this CAS.
+      // That is success, not a failure — treat it as already assigned.
+      const fresh = await prisma.order.findUnique({ where: { id: orderId }, select: { status: true } });
+      if (fresh?.status !== 'ASSIGNED') {
+        throw conflict('Assignment saved but order transition to ASSIGNED failed', {
+          code: 'ORDER_TRANSITION_FAILED',
+          orderId,
+        });
+      }
     }
   }
 

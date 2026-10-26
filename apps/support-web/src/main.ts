@@ -18,6 +18,7 @@ import {
   type WelfareAccrual,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
+import { clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import './style.css';
@@ -42,6 +43,11 @@ const TABS: { id: Tab; label: string }[] = [
 // Memory only. Drop any previously persisted token (audit: no JWT in localStorage).
 try { localStorage.removeItem('faltu_support_token'); } catch { /* private mode */ }
 let token = '';
+clearLegacyAuthStorage();
+let authPhone = '';
+let authCode = '';
+let authPhase: 'phone' | 'otp' = 'phone';
+let authError = '';
 let me: AuthUser | null = null;
 let tab: Tab = 'orders';
 let orderIdInput = '';
@@ -144,7 +150,7 @@ function confirmModal(kind: SupportActionKind, target: string): Promise<boolean>
 }
 
 function client() {
-  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
+  return createApiClient({ baseUrl: API_BASE, getToken: () => null });
 }
 
 
@@ -509,13 +515,34 @@ function render() {
       <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
 
       <section class="card">
-        <label>Support JWT</label>
-        <textarea id="token" rows="2" placeholder="paste token (not stored in the DOM)" autocomplete="off"></textarea>
-        <div class="row">
-          <button type="button" id="save" disabled="${loading}">Save & load</button>
-          <button type="button" id="reload" class="ghost" disabled="${loading}">Recent orders</button>
-        </div>
+        <h2 style="margin:0 0 .4rem;font-size:1rem">Support sign-in</h2>
+        <p class="muted">Support phone + OTP. No public registration.</p>
+        ${authError ? `<p role="alert" class="badge status-error">${escapeHtml(authError)}</p>` : ''}
+        ${authPhase === 'phone' ? `
+          <label for="auth-phone">Mobile number</label>
+          <div class="row"><span aria-hidden="true">+91</span>
+            <input id="auth-phone" inputmode="numeric" autocomplete="tel" maxlength="10" value="${escapeHtml(authPhone)}" placeholder="3333333333" ${loading ? 'disabled' : ''} />
+          </div>
+          <button type="button" id="auth-send" ${loading ? 'disabled' : ''}>${loading ? 'Sending…' : 'Continue'}</button>
+        ` : `
+          <label for="auth-code">Code sent to +91 ${escapeHtml(authPhone)}</label>
+          <input id="auth-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="${escapeHtml(authCode)}" ${loading ? 'disabled' : ''} />
+          <div class="row">
+            <button type="button" id="auth-verify" ${loading ? 'disabled' : ''}>${loading ? 'Checking…' : 'Verify'}</button>
+            <button type="button" id="auth-back" class="ghost">Change number</button>
+          </div>
+        `}
         ${me ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span></p>` : ''}
+        ${import.meta.env.DEV ? `
+        <details>
+          <summary>Paste a token (dev)</summary>
+          <textarea id="token" rows="2" placeholder="paste token (not stored in the DOM)" autocomplete="off"></textarea>
+          <div class="row">
+            <button type="button" id="save" disabled="${loading}">Save & load</button>
+            <button type="button" id="reload" class="ghost" disabled="${loading}">Recent orders</button>
+          </div>
+        </details>
+        ` : ''}
       </section>
 
       ${tabBarHtml()}
@@ -532,7 +559,45 @@ function render() {
     ${modalHtml}
   `;
 
-  bindEvent(document.querySelector('#save'), 'click', () => {
+  bindEvent(document.querySelector('#auth-phone'), 'input', () => {
+    authPhone = (document.querySelector('#auth-phone') as HTMLInputElement).value.replace(/\D/g, '').slice(0, 10);
+  });
+  bindEvent(document.querySelector('#auth-code'), 'input', () => {
+    authCode = (document.querySelector('#auth-code') as HTMLInputElement).value.replace(/\D/g, '').slice(0, 6);
+  });
+  bindEvent(document.querySelector('#auth-send'), 'click', () => {
+    loading = true;
+    authError = '';
+    render();
+    void sendLoginOtp(API_BASE, authPhone, { role: 'support' }).then(() => {
+      authPhase = 'otp';
+    }).catch((e) => {
+      authError = e instanceof Error ? e.message : 'Send failed';
+    }).finally(() => {
+      loading = false;
+      render();
+    });
+  });
+  bindEvent(document.querySelector('#auth-verify'), 'click', () => {
+    loading = true;
+    authError = '';
+    render();
+    void verifyLoginOtp(API_BASE, authPhone, authCode, { role: 'support' }).then((session) => {
+      if (session.role !== 'support') throw new Error('This phone is not a support account');
+      token = session.token;
+      authCode = '';
+      authPhase = 'phone';
+      return client().me().then((u) => { me = u; return loadRecent(); });
+    }).then(() => setStatus('Loaded')).catch((e) => {
+      authError = e instanceof Error ? e.message : 'Verify failed';
+    }).finally(() => {
+      loading = false;
+      render();
+    });
+  });
+  bindEvent(document.querySelector('#auth-back'), 'click', () => { authPhase = 'phone'; authCode = ''; authError = ''; render(); });
+  const saveBtn = document.querySelector('#save');
+  if (saveBtn) bindEvent(saveBtn, 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     // Memory only — do not persist JWT to localStorage (XSS + shared-machine risk).
     try { localStorage.removeItem('faltu_support_token'); } catch { /* private mode */ }
@@ -801,13 +866,16 @@ function render() {
   updateConnStatus();
 }
 
-render();
-if (token) {
-  void client()
-    .me()
-    .then((u) => { me = u; return loadRecent(); })
-    .catch((e) => setStatus(String(e)));
-}
+void restoreBrowserSession(API_BASE).then((restored) => {
+  token = restored ?? '';
+  render();
+  if (token) {
+    void client()
+      .me()
+      .then((u) => { me = u; return loadRecent(); })
+      .catch((e) => setStatus(String(e)));
+  }
+});
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 connectOpsSocket({
   url: WS_URL,

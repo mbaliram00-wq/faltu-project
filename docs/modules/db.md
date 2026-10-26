@@ -50,8 +50,8 @@ export type { Prisma } from './generated/prisma/client.js';
 
 | Command | Use |
 | --- | --- |
-| `pnpm --filter @faltu/db db:push` | Dev schema push |
-| `pnpm --filter @faltu/db db:migrate` | Migrate dev |
+| `pnpm --filter @faltu/db db:push` | Dev schema push (throwaway DBs only — never shared/production) |
+| `pnpm --filter @faltu/db db:migrate` | Guarded migrate dev (same as `pnpm db:dev`; refuses legacy-ledger DBs, requires `--name`) |
 | `pnpm db:seed` | Demo data |
 | `pnpm --filter @faltu/db db:studio` | GUI |
 

@@ -238,8 +238,11 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     // URL logs; the query param stays accepted for older clients. The selected
     // protocol must be echoed or browsers drop the handshake.
     handleProtocols: (protocols: Set<string>): string | false => {
-      for (const p of protocols) if (p !== 'faltu-auth' && p.length > 8) return p;
-      return false; // no token subprotocol offered → ws replies without one (query path)
+      // Select the fixed protocol name, never the token. The token is extracted
+      // from the header in authenticate(). Echoing the token back would leak it
+      // into browser ws.protocol and potentially into logs.
+      if (protocols.has('faltu-auth')) return 'faltu-auth';
+      return false; // no subprotocol offered → ws replies without one (query path)
     },
   });
 

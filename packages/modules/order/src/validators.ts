@@ -51,7 +51,16 @@ export const deliveryProofSchema = z.object({
     .trim()
     .regex(/^\d{4,8}$/, 'otp must be 4–8 digits')
     .optional(),
-  photoUrl: z.string().trim().url().max(2048).optional(),
+  photoId: z.string().uuid().optional(),
+  contentType: z.string().trim().max(128).optional(),
+});
+
+/** Store-side pickup handover code issuance (partner/manager/kitchen). */
+export const pickupHandoverIssueSchema = z.object({});
+
+/** Rider submission of a pickup handover code. */
+export const pickupHandoverSubmitSchema = z.object({
+  handoverCode: z.string().trim().min(4).max(32),
 });
 
 /** Phase 4 — COD cash collection by the rider. */
@@ -73,6 +82,7 @@ export const updateStatusSchema = z.object({
    * (Zomato KPT). Displayed, never enforced; ignored on other transitions.
    */
   prepMinutes: z.number().int().min(1).max(180).optional(),
+  handoverCode: z.string().trim().min(4).max(32).optional(),
 });
 
 /** Stage 4 lite — add lines after PAYMENT_CONFIRMED (5 min window). */

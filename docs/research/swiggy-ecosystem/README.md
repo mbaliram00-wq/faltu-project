@@ -20,10 +20,23 @@ Key numbers (all evidence-based):
 - IM Retails Tasks is a KnowNuggets-based shift-work app: attendance, shifts, barcode/inwarding, picker QC (expiry/quantity), packing, audit forms, training
 - Faltu already covers a large share of the required spine (23 modules, real order state machine, real dispatch with H3 + Hungarian batching) but has P0 correctness gaps listed in [FALTU_GAP_MATRIX.md](FALTU_GAP_MATRIX.md)
 
-## Document map
+## Document map (mission-required, 2026-10-23)
 
 | Document | Purpose |
 |---|---|
+| [ECOSYSTEM_INVENTORY.md](ECOSYSTEM_INVENTORY.md) | Verified apps, web properties, business experiences, lifecycle |
+| [TARGET_REGISTER.md](TARGET_REGISTER.md) | Target identity, version, artifact source, access, REA capability coverage |
+| [EVIDENCE_LEDGER.md](EVIDENCE_LEDGER.md) | Observations, Evidence IDs, confidence, source locations, unknowns |
+| [CUSTOMER_JOURNEYS.md](CUSTOMER_JOURNEYS.md) | End-to-end consumer workflows and edge states |
+| [PARTNER_DELIVERY_OPERATIONS.md](PARTNER_DELIVERY_OPERATIONS.md) | Merchant, delivery and verified fulfillment workflows |
+| [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) | Conceptual system diagram, observed vs inferred boundaries |
+| [UX_BENCHMARK.md](UX_BENCHMARK.md) | Evidence-backed UX and operational findings |
+| [FALTU_GAP_MATRIX.md](FALTU_GAP_MATRIX.md) | Prioritized Faltu improvement opportunities (current) |
+| [NEXT_INVESTIGATIONS.md](NEXT_INVESTIGATIONS.md) | Unanswered questions and next REA tasks |
+
+## Document map (prior research, 2026-10-21)
+
+| Document | Purpose |
 | [APPLICATION_INVENTORY.md](APPLICATION_INVENTORY.md) | Every app/portal with evidence status |
 | [PRODUCT_ECOSYSTEM_MAP.md](PRODUCT_ECOSYSTEM_MAP.md) | How the products fit together (Mermaid) |
 | [TARGET_REGISTER.md](TARGET_REGISTER.md) | REA targets: identity, digests, access status |
@@ -36,7 +49,7 @@ Key numbers (all evidence-based):
 | [ARCHITECTURE_HYPOTHESES.md](ARCHITECTURE_HYPOTHESES.md) | Observed vs Documented vs Inferred vs Unknown |
 | [REA_EVIDENCE_LEDGER.md](REA_EVIDENCE_LEDGER.md) | Evidence IDs, source, confidence |
 | [PUBLIC_ENGINEERING_SOURCES.md](PUBLIC_ENGINEERING_SOURCES.md) | Swiggy Bytes fetch register — URL, date, class, quotes, transport failures |
-| [FALTU_GAP_MATRIX.md](FALTU_GAP_MATRIX.md) | Capability gap vs actual repo state (Historical — 2026-10-21 snapshot) |
+| [FALTU_GAP_MATRIX.md](FALTU_GAP_MATRIX.md) | Capability gap vs actual repo state (see mission-required version above) |
 | [FALTU_RECOMMENDATIONS.md](FALTU_RECOMMENDATIONS.md) | P0–P3, justified, acceptance criteria |
 | [E2E_TEST_PLAN.md](E2E_TEST_PLAN.md) | Critical journeys + failure cases |
 | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | Staged plan (food + grocery only) |

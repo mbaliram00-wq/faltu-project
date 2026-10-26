@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
   },
   image: {
     width: '100%',
-    height: 104,
+    height: 120,
   },
   offerBadge: {
     position: 'absolute',

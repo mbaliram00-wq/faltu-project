@@ -193,15 +193,23 @@ model CategoryConfig {
 model Staff {
   id        String   @id @default(uuid())
   storeId   String
+  /**
+   * Authenticated account mapped to this operational staff record. Null for
+   * legacy/unmapped records; those records cannot prove identity.
+   */
+  userId    String?
   name      String
   phone     String?
-  role      String   @default("kitchen") // kitchen | manager | rider
+  role      String   @default("kitchen") // kitchen | manager | rider | supplier
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   store     Store    @relation(fields: [storeId], references: [id])
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  @@unique([storeId, userId])
   @@index([storeId, active])
+  @@index([userId])
 }
 
 /**
@@ -252,10 +260,12 @@ model User {
   /** Non-null once the account self-deletes (Play/DPDP); refresh rejects it, remaining access-token leeway ≤ signToken TTL (24h). */
   deletedAt              DateTime?
   orders                 Order[]
+  creationIdempotencies  OrderCreationIdempotency[]
   payments               Payment[]
   notifications          Notification[]
   deviceTokens           DeviceToken[]
   notificationPreference NotificationPreference?
+  staffAssignments   Staff[]
   /**
    * Stores operated by this partner (role=partner) — weekly payout leg.
    */
@@ -311,6 +321,10 @@ model Order {
    */
   deliveredAt       DateTime?
   /**
+   * First time the order reached PICKED_UP — audit stamp for the pickup handover.
+   */
+  pickedUpAt        DateTime?
+  /**
    * First time the order entered PICKING — server-authoritative prep timer.
    */
   prepStartedAt     DateTime?
@@ -362,6 +376,12 @@ model Order {
   picklist          Picklist?
   events            OrderEvent[]
   deliveryProof     DeliveryProof?
+  /** Store-side pickup handover codes — at most one ACTIVE per order. */
+  pickupHandovers   PickupHandover[]
+  /** Cash-collection ledger — one row per idempotent collect request. */
+  codCollections    CodCollection[]
+  /** Durable order-creation idempotency — one row per buyer+key. */
+  creationIdempotencies OrderCreationIdempotency[]
 
   @@index([storeId])
   @@index([status])
@@ -523,9 +543,86 @@ model DeliveryProof {
   verifiedAt DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
-  order      Order     @relation(fields: [orderId], references: [id])
+  /**
+   * Challenge lifecycle (P0). `requestedNonce` is a single-use token: a replay
+   * of the same code is rejected. `requestedAt` / `expiresAt` bound the
+   * challenge window; submitting an expired or never-requested code is refused.
+   * `attempts` is cumulative — re-requesting a code does not reset the
+   * brute-force budget.
+   */
+  requestedNonce String?
+  requestedAt    DateTime?
+  expiresAt      DateTime?
+  order          Order     @relation(fields: [orderId], references: [id])
 
   @@index([riderId])
+  @@index([expiresAt])
+}
+
+/**
+ * Store-side pickup handover (P1). The partner app issues a short-lived code
+ * when the bag is packed; the rider redeems it when moving to PICKED_UP.
+ * Only one ACTIVE handover per order — issuing a new code deletes the old
+ * unredeemed one. Gated behind the `pickup_handover_verification` flag.
+ */
+model PickupHandover {
+  id          String   @id @default(uuid())
+  orderId     String
+  code        String
+  issuedBy    String
+  riderId     String?
+  redeemedAt  DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  order       Order    @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId])
+  @@index([expiresAt])
+  @@index([code])
+}
+
+/**
+ * COD collection ledger (money-in). `Order.codCollectedPaisa` is the running
+ * total; this table is the per-request audit and the idempotency guard: a
+ * retried POST with the same key can never add the cash twice.
+ */
+model CodCollection {
+  id             String   @id @default(uuid())
+  orderId        String
+  /**
+   * Caller-supplied Idempotency-Key, scoped to the order.
+   */
+  idempotencyKey String
+  amountPaisa    Int
+  /** Rider/ops actor that recorded the cash. */
+  actorId        String
+  createdAt      DateTime @default(now())
+  order          Order    @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId, idempotencyKey])
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+/**
+ * Durable order-creation idempotency. One row per (buyer, key); the unique
+ * index is the atomic guard that survives Redis loss. `orderId` is null while
+ * the claim is in flight and is filled in once the order is committed.
+ */
+model OrderCreationIdempotency {
+  id          String   @id @default(uuid())
+  buyerId     String
+  key         String
+  payloadHash String
+  orderId     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  buyer       User     @relation(fields: [buyerId], references: [id])
+  order       Order?   @relation(fields: [orderId], references: [id])
+
+  @@unique([buyerId, key])
+  @@index([orderId])
+  @@index([createdAt])
 }
 
 /**
@@ -803,6 +900,21 @@ model InventoryAdjustment {
   createdAt DateTime @default(now())
 
   @@index([storeId, createdAt])
+}
+
+model StockOperation {
+  id            String   @id @default(uuid())
+  operationKey  String   @unique
+  storeId       String
+  kind          String
+  status        String   @default("committed")
+  requestHash   String
+  response      Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([storeId, createdAt])
+  @@index([status, createdAt])
 }
 
 /// Outbox for outbound partner webhook deliveries — survives restarts.
@@ -1138,4 +1250,18 @@ model InboundReceipt {
   request ReplenishmentRequest @relation(fields: [requestId], references: [id])
 
   @@unique([requestId, id])
+}
+
+model CartIdempotency {
+  id          String   @id @default(uuid())
+  userId      String
+  key         String
+  payloadHash String
+  status      String   @default("PENDING")
+  result      Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, key])
+  @@index([createdAt])
 }

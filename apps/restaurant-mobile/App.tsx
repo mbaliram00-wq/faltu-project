@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Alert,
   AppState,
   FlatList,
   Image,
@@ -36,6 +37,7 @@ import {
   type BusinessReport,
   type CategoryConfig,
   type LeaveSchedule,
+  type Notification,
   type Order,
   type PayoutSettlement,
   type Staff,
@@ -47,7 +49,6 @@ import {
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { EXPO_PUBLIC_API_URL, EXPO_PUBLIC_WS_URL } from './src/env';
-import { relativeTime } from '@faltu/utils/time';
 import { statusLabel } from '@faltu/utils/ops';
 import { paisa } from '@faltu/utils/ui';
 import { sortForKitchen } from '@faltu/utils/kds';
@@ -110,15 +111,54 @@ import { ring, silence } from './src/ringer';
 import { registerForPush, initialOrderPush, subscribeToOrderPush, type PushSetup } from './src/push';
 import { ticketHtml } from './src/ticket-format';
 import { printTicket, shareTicket } from './src/ticket';
+import {
+  codOutstandingPaisa,
+  handoverCodeDisplay,
+  handoverEligible,
+  imagePreviewUri,
+  inLane,
+  laneOf,
+  orderSupportDraft,
+  parsePrepMinutes,
+  paymentSummary,
+  prepDeadline,
+  settlementLines,
+  type OrderLane,
+} from './src/order-ops';
+import {
+  billLabelText,
+  ctaLateText,
+  ctaText,
+  hubTabLabel,
+  isLang,
+  LANGS,
+  laneText,
+  orderStatusText,
+  relativeTimeText,
+  t,
+  tileLabel,
+  type Lang,
+  type MessageKey,
+} from './src/i18n';
 
 // Env URLs come from src/env.js (plain JS) so Expo's babel env inliner sees the
 // exact static path process.env.EXPO_PUBLIC_* — TS casts/assertions break it.
 const API_BASE = EXPO_PUBLIC_API_URL || 'http://localhost:3000';
 const WS_URL = EXPO_PUBLIC_WS_URL || 'ws://localhost:3001';
 
+/**
+ * Dev-login card gate. Metro sets `__DEV__` false in release bundles, so the
+ * card is already absent from the shipped APK. The durable guard is server-side
+ * (`/auth/dev-login` returns 404 unless NODE_ENV !== production &&
+ * AUTH_DEV_LOGIN=1 in packages/utils/env.ts), so a bundle that somehow kept
+ * `__DEV__` true would still 404. This constant makes the intent explicit.
+ */
+const DEV_LOGIN_ENABLED = __DEV__;
+
 const TOKEN_KEY = 'faltu_restaurant_token';
 const THEME_KEY = 'faltu_restaurant_theme';
 const ALERTS_KEY = 'faltu_restaurant_alerts';
+const LANG_KEY = 'faltu_restaurant_lang';
 
 /** More-tab wording for the push registration state. */
 const PUSH_LABEL: Record<PushSetup | 'pending', string> = {
@@ -130,6 +170,17 @@ const PUSH_LABEL: Record<PushSetup | 'pending', string> = {
 };
 
 type Tab = 'home' | 'orders' | 'menu' | 'more' | 'ratings';
+type OrderFilter =
+  | 'all'
+  | 'action'
+  | 'new'
+  | 'accepted'
+  | 'preparing'
+  | 'ready'
+  | 'picked'
+  | 'cancelled'
+  | 'done'
+  | 'delayed';
 
 /**
  * Bottom bar, ordered like Swiggy's partner nav (their own bundle:
@@ -138,12 +189,12 @@ type Tab = 'home' | 'orders' | 'menu' | 'more' | 'ratings';
  * (Swiggy's "Growth Buddy"), Menu, Ratings, and an overflow that carries
  * Growth, Complaints, Finance and Manage Outlets & Staff.
  */
-const TABS: { key: Tab; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
-  { key: 'orders', label: 'Orders', icon: 'clipboard' },
-  { key: 'home', label: 'Business', icon: 'trending-up' },
-  { key: 'menu', label: 'Menu', icon: 'book' },
-  { key: 'ratings', label: 'Ratings', icon: 'star' },
-  { key: 'more', label: 'More', icon: 'more-horizontal' },
+const TABS: { key: Tab; labelKey: MessageKey; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
+  { key: 'orders', labelKey: 'tabs.orders', icon: 'clipboard' },
+  { key: 'home', labelKey: 'tabs.business', icon: 'trending-up' },
+  { key: 'menu', labelKey: 'tabs.menu', icon: 'book' },
+  { key: 'ratings', labelKey: 'tabs.ratings', icon: 'star' },
+  { key: 'more', labelKey: 'tabs.more', icon: 'more-horizontal' },
 ];
 
 const LIVE_BUCKETS: OrderBucket[] = ['NEW', 'ACCEPTED', 'PREPARING', 'READY'];
@@ -259,6 +310,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [authPolicy, setAuthPolicy] = useState<{
     otpLength: number;
     expiresIn: number;
+    resendAfter?: number;
     remainingAttempts: number;
   } | null>(null);
   const [booting, setBooting] = useState(true);
@@ -267,6 +319,35 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [live, setLive] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: Tone }>({ msg: '', tone: 'neutral' });
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [lang, setLang] = useState<Lang>('en');
+  useEffect(() => {
+    void AsyncStorage.getItem(LANG_KEY).then((v) => {
+      if (isLang(v)) setLang(v);
+    });
+  }, []);
+  const changeLang = useCallback((next: Lang) => {
+    setLang(next);
+    void AsyncStorage.setItem(LANG_KEY, next);
+  }, []);
+  /** Persistent sync failure: a toast disappears, the banner must not. */
+  const [syncIssue, setSyncIssue] = useState('');
+  const [lastLoadedAt, setLastLoadedAt] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifBusy, setNotifBusy] = useState(false);
+  const [notifError, setNotifError] = useState('');
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  /** Dispatch assignment per order: read-only rider truth, 404 = none yet. */
+  const [riderInfo, setRiderInfo] = useState<
+    Record<string, { status: string; riderId: string | null } | 'loading' | 'none' | 'error'>
+  >({});
+  /** Accept prompt: prep minutes are declared on STORE_ACCEPTED (server 1–180). */
+  const [acceptFor, setAcceptFor] = useState('');
+  const [prepDraft, setPrepDraft] = useState('');
+  /** Pickup handover code issued for the currently expanded order (in-memory only). */
+  const [handoverCode, setHandoverCode] = useState<Record<string, string>>({});
+  const [handoverBusy, setHandoverBusy] = useState('');
+  const inFlight = useRef<Set<string>>(new Set());
 
   const [me, setMe] = useState<AuthUser | null>(null);
   const [storeId, setStoreId] = useState('');
@@ -336,7 +417,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [addOutletLocation, setAddOutletLocation] = useState('');
   const [addOutletCuisine, setAddOutletCuisine] = useState('');
   const [search, setSearch] = useState('');
-  const [orderFilter, setOrderFilter] = useState<'all' | 'action' | 'preparing' | 'ready' | 'done' | 'delayed'>('all');  const [catFilter, setCatFilter] = useState('');
+  const [orderFilter, setOrderFilter] = useState<OrderFilter>('all');
+  const [catFilter, setCatFilter] = useState('');
   const [showAddDish, setShowAddDish] = useState(false);
   const [newDishName, setNewDishName] = useState('');
   const [newDishPrice, setNewDishPrice] = useState('');
@@ -464,7 +546,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         const r = await fetch(`${API_BASE}/auth/otp/send`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ phone }),
+          body: JSON.stringify({ phone, role: 'partner' }),
         });
         const j = (await r.json()) as {
           ok?: boolean;
@@ -472,6 +554,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           error?: { message?: string };
           otpLength?: number;
           expiresIn?: number;
+          resendAfter?: number;
           remainingAttempts?: number;
         };
         if (!r.ok || !j.ok) throw new Error(j.error?.message ?? j.message ?? `HTTP ${r.status}`);
@@ -479,6 +562,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setAuthPolicy({
             otpLength: j.otpLength,
             expiresIn: j.expiresIn,
+            resendAfter: j.resendAfter,
             remainingAttempts: j.remainingAttempts,
           });
         }
@@ -549,8 +633,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     say('Signed out');
   }, [say]);
 
+  const loadInFlight = useRef(false);
   const load = useCallback(
     async (opts: { quiet?: boolean } = {}) => {
+      if (loadInFlight.current) return; // drop overlapping refreshes
+      loadInFlight.current = true;
       if (!opts.quiet) setLoading(true);
       try {
         const u = await api.me();
@@ -673,10 +760,15 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             }
           }
         }
+        setSyncIssue('');
+        setLastLoadedAt(Date.now());
       } catch (e) {
-        say(friendlyError(e), 'error');
+        const msg = friendlyError(e);
+        setSyncIssue(msg);
+        say(msg, 'error');
       } finally {
         setLoading(false);
+        loadInFlight.current = false;
       }
     },
     [api, say],
@@ -696,7 +788,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       onEvent: () => void load({ quiet: true }),
       onStatus: (s) => {
         const open = s === 'open';
-        if (open && !liveRef.current) AccessibilityInfo.announceForAccessibility('Live updates connected');
+        if (open) {
+          if (!liveRef.current) AccessibilityInfo.announceForAccessibility('Live updates connected');
+          // A reconnect is a recovery signal: clear any lingering sync error and
+          // refresh so the board reflects the latest server state.
+          setSyncIssue('');
+          void load({ quiet: true });
+        }
         liveRef.current = open;
         setLive(open);
       },
@@ -774,6 +872,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const run = useCallback(
     async (key: string, fn: () => Promise<string>) => {
+      // Double-tap guard: the same action must not fire twice before render.
+      if (inFlight.current.has(key)) return;
+      inFlight.current.add(key);
       setBusy(key);
       try {
         say(await fn(), 'success');
@@ -781,18 +882,172 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         say(friendlyError(e), 'error');
         if (isStale(e)) void load({ quiet: true });
       } finally {
+        inFlight.current.delete(key);
         setBusy('');
       }
     },
     [say, load],
   );
 
-  const advance = (o: Order, to: string) =>
+  const advance = (o: Order, to: string, opts?: { prepMinutes?: number }) =>
     run(`${o.id}:${to}`, async () => {
-      await api.transitionOrderStatus(String(o.id), to);
+      await api.transitionOrderStatus(String(o.id), to, opts);
       await load({ quiet: true });
       return `${to} · ${short(String(o.id))}`;
     });
+
+  /** NEW → Accept asks for prep minutes first; blank means "not declared". */
+  const startAccept = (o: Order) => {
+    setAcceptFor(String(o.id));
+    setPrepDraft(store?.prepMinutes ? String(store.prepMinutes) : '');
+  };
+
+  const confirmAccept = (o: Order) => {
+    const parsed = parsePrepMinutes(prepDraft);
+    if (parsed.error) {
+      say(parsed.error, 'warning');
+      return;
+    }
+    setAcceptFor('');
+    void advance(o, 'STORE_ACCEPTED', parsed.minutes ? { prepMinutes: parsed.minutes } : undefined);
+  };
+
+  /** Read-only rider truth for the expanded card; 404 means no assignment yet. */
+  const loadRider = useCallback(
+    async (orderId: string) => {
+      setRiderInfo((prev) => ({ ...prev, [orderId]: 'loading' }));
+      try {
+        const a = await api.getDispatchAssignment(orderId);
+        setRiderInfo((prev) => ({
+          ...prev,
+          [orderId]: { status: String(a.status), riderId: a.riderId ?? null },
+        }));
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setRiderInfo((prev) => ({ ...prev, [orderId]: /404|not found/i.test(msg) ? 'none' : 'error' }));
+      }
+    },
+    [api],
+  );
+
+  /** MAC confirm is destructive: the buyer's order is cancelled. */
+  const confirmMac = (o: Order) => {
+    Alert.alert(t(lang, 'mac.title'), t(lang, 'mac.body'), [
+      { text: t(lang, 'mac.deny'), style: 'cancel' },
+      {
+        text: t(lang, 'mac.confirm'),
+        style: 'destructive',
+        onPress: () =>
+          void run(`mac:${String(o.id)}:confirm`, async () => {
+            await api.decideMerchantCancel(String(o.id), 'confirm');
+            await load({ quiet: true });
+            return 'Cancellation approved';
+          }),
+      },
+    ]);
+  };
+
+  const denyMac = (o: Order) =>
+    run(`mac:${String(o.id)}:deny`, async () => {
+      await api.decideMerchantCancel(String(o.id), 'deny');
+      await load({ quiet: true });
+      return 'Order kept';
+    });
+
+  /** Prefill a store support case and land on its form; the partner submits it. */
+  const escalateOrder = (o: Order) => {
+    const draft = orderSupportDraft(o);
+    setOwnerForm((f) => ({
+      ...f,
+      'case-subject': draft.subject,
+      'case-body': draft.message,
+    }));
+    setTab('more');
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        moreScrollRef.current?.scrollTo({ y: moreAnchors.current['support'] ?? 0, animated: true }),
+      ),
+    );
+    say('Support case prefilled — review and submit');
+  };
+
+  const openNotifications = useCallback(async () => {
+    setNotifOpen(true);
+    setNotifBusy(true);
+    setNotifError('');
+    try {
+      setNotifications(await api.listNotifications({ limit: 30 }));
+      void api
+        .getNotificationUnreadCount()
+        .then((r) => setUnreadCount(r.unread))
+        .catch(() => {});
+    } catch (e) {
+      setNotifications([]);
+      setNotifError(friendlyError(e));
+    } finally {
+      setNotifBusy(false);
+    }
+  }, [api]);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    try {
+      await api.markAllNotificationsRead();
+      setNotifications((rows) => rows.map((n) => ({ ...n, read: true })));
+      setUnreadCount(0);
+      say('Notifications marked read');
+    } catch (e) {
+      say(friendlyError(e), 'error');
+    }
+  }, [api, say]);
+
+  const readNotification = useCallback(
+    async (n: Notification) => {
+      if (n.read) return;
+      try {
+        await api.markNotificationRead(n.id);
+        setNotifications((rows) => rows.map((row) => (row.id === n.id ? { ...row, read: true } : row)));
+        setUnreadCount((c) => Math.max(0, c - 1));
+      } catch {
+        // Keep the row unread; the next open retries.
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    if (!token) {
+      setUnreadCount(0);
+      return;
+    }
+    let stale = false;
+    void api
+      .getNotificationUnreadCount()
+      .then((r) => {
+        if (!stale) setUnreadCount(r.unread);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [token, api]);
+
+  /** Issue a pickup handover code (explicit user action only). */
+  const issueHandover = useCallback(
+    async (orderId: string) => {
+      if (handoverBusy) return;
+      setHandoverBusy(orderId);
+      try {
+        const res = await api.issuePickupHandover(orderId);
+        setHandoverCode((prev) => ({ ...prev, [orderId]: res.handoverCode }));
+        say(t(lang, 'handover.issued'));
+      } catch (e) {
+        say(friendlyError(e), 'error');
+      } finally {
+        setHandoverBusy('');
+      }
+    },
+    [api, handoverBusy, lang, say],
+  );
 
   /** Open the merchant refusal panel (reason codes; IOOS picks items to 86). */
   const openReject = (o: Order) => {
@@ -910,6 +1165,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         servingInfo: detailFields.serving?.trim() || null,
         spiceLevel: detailFields.spice || null,
         meatType: detailFields.meat || null,
+        veg: detailFields.veg === 'veg' ? true : detailFields.veg === 'nonveg' ? false : null,
       });
       await reloadProducts();
       setEditPriceFor('');
@@ -1229,10 +1485,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     switch (orderFilter) {
       case 'action':
         return sortForKitchen(list.filter((o) => NEEDS_ACTION.includes(bucketOf(o.status))));
+      case 'new':
+      case 'accepted':
       case 'preparing':
-        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'PREPARING'));
       case 'ready':
-        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'READY'));
+      case 'picked':
+      case 'cancelled':
+        return sortForKitchen(list.filter((o) => inLane(o.status, orderFilter)));
       case 'done':
         return list.filter((o) => {
           const b = bucketOf(o.status);
@@ -1332,7 +1591,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             />
             <View style={{ marginTop: space.sm, gap: space.xs }}>
               <Btn title="Sign in" onPress={() => void signIn(tokenDraft)} accessibilityHint="Validates the token and loads the console" />
-              {__DEV__ ? (
+              {DEV_LOGIN_ENABLED ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
                   <Btn title="Dev: kitchen" variant="soft" loading={devBusy} onPress={() => void devLogin('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'kitchen', '22222222-2222-4222-8222-222222222222')} accessibilityLabel="Dev login kitchen" />
                   <Btn title="Dev: partner" variant="soft" loading={devBusy} onPress={() => void devLogin('88888888-8888-4888-8888-888888888888', 'partner', '22222222-2222-4222-8222-222222222222')} accessibilityLabel="Dev login partner" />
@@ -1357,11 +1616,44 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const cta = primaryCta(st);
     const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
     const delay = b === 'NEW' ? delayTag(o.createdAt, sla, now) : { kind: 'none' as const, label: '' };
-    const cd = cta ? ctaTimer(o, sla, now) : '';
+    const cd = cta ? ctaLateText(lang, ctaTimer(o, sla, now)) : '';
     const isExpanded = expanded === id;
     const modCount = (o.items ?? []).reduce((n, it) => n + (it.customizations?.length ?? 0), 0);
     const big = isLargeOrder(o);
     const riderLine = riderStatusLabel(st);
+    const riderText = riderLine
+      ? lang === 'hi'
+        ? st === 'PACKED'
+          ? t(lang, 'card.riderWaiting')
+          : st === 'ASSIGNED'
+            ? t(lang, 'card.riderAssigned')
+            : st === 'PICKED_UP'
+              ? t(lang, 'card.riderPicked')
+              : t(lang, 'card.onTheWay')
+        : riderLine
+      : null;
+    const pay = paymentSummary(o);
+    const payLabel =
+      pay.label === 'Cash collected'
+        ? t(lang, 'card.cashCollected')
+        : pay.label === 'Cash partially collected'
+          ? t(lang, 'card.codPartial')
+          : pay.label === 'COD needs reconciliation'
+            ? t(lang, 'card.codReconcile')
+            : pay.label === 'COD collection failed'
+              ? t(lang, 'card.codFailed')
+              : pay.label === 'Cash on delivery'
+                ? t(lang, 'card.cod')
+                : t(lang, 'card.prepaid');
+    const codOutstanding = codOutstandingPaisa(o);
+    const prep = prepDeadline(o, now);
+    const prepLabel =
+      prep.kind === 'ok'
+        ? t(lang, 'card.prepIn', { n: prep.minutes })
+        : prep.kind === 'over'
+          ? t(lang, 'card.prepLate', { n: prep.minutes })
+          : '';
+    const ctaLabel = ctaText(lang, st) ?? cta?.label ?? '';
     const ordN = typeof o.buyerId === 'string' ? (custCounts.get(String(o.buyerId)) ?? 0) : 0;
     const note = typeof o.deliveryNote === 'string' ? o.deliveryNote : '';
     // Swiggy names the outlet on every card once the board spans outlets.
@@ -1375,9 +1667,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             <Press
               onPress={() => {
                 setExpanded(isExpanded ? null : id);
-                if (!isExpanded) void loadTimeline(id);
+                if (isExpanded) {
+                  setHandoverCode({});
+                } else {
+                  void loadTimeline(id);
+                  void loadRider(id);
+                }
               }}
-              accessibilityLabel={`Order ${short(id)}, status ${statusLabel(st)}`}
+              accessibilityLabel={`Order ${short(id)}, status ${orderStatusText(lang, st)}`}
               accessibilityHint={isExpanded ? 'Collapses details' : 'Expands details and timeline'}
               accessibilityState={{ expanded: isExpanded } as never}
             >
@@ -1395,17 +1692,22 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   </Press>
                 </View>
                 <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <Pill label={statusLabel(st)} tone={bucketTone(b)} />
+                  <Pill label={orderStatusText(lang, st)} tone={bucketTone(b)} />
+                  <Pill label={pay.detail ? `${payLabel} · ${pay.detail}` : payLabel} tone={pay.tone} />
+                  {prep.kind !== 'none' ? (
+                    <Pill label={prepLabel} tone={prep.kind === 'over' ? 'error' : 'info'} />
+                  ) : null}
                   {delay.kind !== 'none' ? (
                     <Pill label={delay.label} tone={delay.kind === 'over' ? 'error' : 'warning'} />
                   ) : null}
                   {modCount > 0 ? <Pill label={`${modCount} mod`} tone="warning" /> : null}
-                  {big ? <Pill label="Large order" tone="warning" /> : null}
+                  {big ? <Pill label={t(lang, 'card.largeOrder')} tone="warning" /> : null}
                   {ordN > 1 ? <Pill label={`Order #${ordN}`} tone="warning" /> : null}
                   <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>{paisa(o.totalPaisa ?? 0)}</Text>
                   {(o.items ?? []).length > 0 ? (
                     <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                      {(o.items ?? []).length} {(o.items ?? []).length === 1 ? 'item' : 'items'}
+                      {(o.items ?? []).length}{' '}
+                      {t(lang, (o.items ?? []).length === 1 ? 'card.item' : 'card.items')}
                     </Text>
                   ) : null}
                 </View>
@@ -1421,7 +1723,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     }}
                   >
                     <Text style={{ color: colors.statusWarning, fontSize: 12, fontWeight: '600' }}>
-                      Note: {note}
+                      {t(lang, 'card.note')}: {note}
                     </Text>
                   </View>
                 ) : null}
@@ -1441,8 +1743,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     </Text>
                   </View>
                 ) : null}
-                {riderLine ? (
-                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>{riderLine}</Text>
+                {riderText ? (
+                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>{riderText}</Text>
                 ) : null}
                 {outletLine ? (
                   <Text style={{ color: colors.textMuted, fontSize: 11, letterSpacing: 0.4 }}>{outletLine}</Text>
@@ -1456,26 +1758,89 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <View style={{ alignItems: 'flex-end', gap: 6 }}>
             {cta ? (
               <Btn
-                title={cd ? `${cta.label} (${cd})` : cta.label}
+                title={cd ? `${ctaLabel} (${cd})` : ctaLabel}
                 compact
                 loading={busy === `${id}:${cta.to}`}
-                onPress={() => advance(o, cta.to)}
-                accessibilityLabel={`${cta.label} order ${short(id)}`}
+                onPress={() => (cta.to === 'STORE_ACCEPTED' ? startAccept(o) : advance(o, cta.to))}
+                accessibilityLabel={`${ctaLabel} order ${short(id)}`}
               />
             ) : null}
             {canReject(st) ? (
               <Btn
-                title="Decline"
+                title={t(lang, 'cta.decline')}
                 compact
                 variant="danger"
                 onPress={() => openReject(o)}
-                accessibilityLabel={`Decline order ${short(id)}`}
+                accessibilityLabel={`${t(lang, 'cta.decline')} order ${short(id)}`}
                 accessibilityHint="Choose a refusal reason; item-unavailable also hides the dish"
               />
             ) : null}
             {b === 'READY' ? <Pill label="Ready for pickup" tone="success" /> : null}
           </View>
         </View>
+        {acceptFor === id ? (
+          <View
+            style={{
+              marginTop: space.sm,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.border,
+              paddingTop: space.xs,
+              gap: space.xs,
+            }}
+          >
+            <Text style={{ color: colors.text, fontWeight: '600' }}>Prep time (minutes)</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {[10, 15, 20, 30].map((m) => {
+                const on = prepDraft === String(m);
+                return (
+                  <Press
+                    key={m}
+                    onPress={() => setPrepDraft(String(m))}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={`${m} minute prep time`}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: radius.full,
+                      backgroundColor: on ? colors.accent : colors.surfaceHigh,
+                      borderWidth: 1,
+                      borderColor: on ? colors.accent : colors.border,
+                    }}
+                  >
+                    <Text style={{ color: on ? colors.textOnAccentPrimary : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                      {m}m
+                    </Text>
+                  </Press>
+                );
+              })}
+            </View>
+            <TextInput
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+              value={prepDraft}
+              onChangeText={setPrepDraft}
+              placeholder="1–180 (optional)"
+              keyboardType="number-pad"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Prep minutes"
+            />
+            <View style={{ flexDirection: 'row', gap: space.xs }}>
+              <Btn
+                title={t(lang, 'cta.accept')}
+                loading={busy === `${id}:STORE_ACCEPTED`}
+                onPress={() => confirmAccept(o)}
+                style={{ flex: 1 }}
+                accessibilityLabel={`${t(lang, 'cta.accept')} order ${short(id)}`}
+              />
+              <Btn
+                title={t(lang, 'common.close')}
+                variant="ghost"
+                onPress={() => setAcceptFor('')}
+                accessibilityLabel="Close prep time prompt"
+              />
+            </View>
+          </View>
+        ) : null}
         {rejectFor === id ? (
           <View
             style={{
@@ -1597,7 +1962,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             })}
             {modCount > 0 ? (
               <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 4 }}>
-                Modifiers: {(o.items ?? [])
+                {t(lang, 'card.modifiers')}: {(o.items ?? [])
                   .flatMap((it) => (it.customizations ?? []).map((c) => {
                     const base = c.name && c.value ? `${c.name}: ${c.value}` : c.name || c.value || '';
                     return `${base}${!c.value && c.pricePaisa ? ` +${paisa(c.pricePaisa)}` : ''}`;
@@ -1611,38 +1976,132 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 const total = r.label === 'Order Total';
                 return (
                   <View key={`${r.label}:${i}`} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={{ color: total ? colors.text : colors.textMuted, fontSize: 11, fontWeight: total ? '600' : '400' }}>{r.label}</Text>
+                    <Text style={{ color: total ? colors.text : colors.textMuted, fontSize: 11, fontWeight: total ? '600' : '400' }}>{billLabelText(lang, r.label)}</Text>
                     <Text style={{ color: total ? colors.text : colors.textMuted, fontSize: 11, fontWeight: total ? '600' : '400' }}>{paisa(r.paisa)}</Text>
                   </View>
                 );
               })}
             </View>
-            <SectionTitle>Timeline</SectionTitle>
+            <View style={{ marginTop: 6, gap: 3 }}>
+              <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                {t(lang, 'card.payment')}: {payLabel}
+                {pay.detail ? ` · ${pay.detail}` : ''}
+              </Text>
+              {prepLabel ? <Text style={{ color: colors.textMuted, fontSize: 11 }}>{prepLabel}</Text> : null}
+              {codOutstanding > 0 ? (
+                <Text style={{ color: colors.statusWarning, fontSize: 11 }}>
+                  {t(lang, 'card.codOutstanding', { amount: paisa(codOutstanding) })}
+                </Text>
+              ) : null}
+              {handoverEligible(st) ? (
+                <View style={{ marginTop: 6, gap: 4 }}>
+                  {handoverCode[id] ? (
+                    <>
+                      <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 2 }}>
+                        {handoverCodeDisplay(handoverCode[id])}
+                      </Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                        {t(lang, 'handover.instruction')}
+                      </Text>
+                    </>
+                  ) : (
+                    <Btn
+                      title={t(lang, 'handover.generate')}
+                      compact
+                      loading={handoverBusy === id}
+                      onPress={() => void issueHandover(id)}
+                      accessibilityLabel={t(lang, 'handover.generate')}
+                    />
+                  )}
+                </View>
+              ) : null}
+              <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                {t(lang, 'card.rider')}:{' '}
+                {(() => {
+                  const ri = riderInfo[id];
+                  if (ri === 'loading') return t(lang, 'common.loading');
+                  if (ri === 'none') return t(lang, 'card.noRider');
+                  if (ri === 'error') return t(lang, 'card.riderUnavailable');
+                  if (ri) {
+                    return `${orderStatusText(lang, ri.status)}${ri.riderId ? ` · ${short(ri.riderId)}` : ''}`;
+                  }
+                  return '—';
+                })()}
+              </Text>
+            </View>
+            {o.mac === 'PENDING' ? (
+              <View
+                style={{
+                  marginTop: space.xs,
+                  borderWidth: 1,
+                  borderColor: colors.statusWarning,
+                  backgroundColor: colors.statusWarningSurface,
+                  borderRadius: radius.sm,
+                  padding: space.xs,
+                  gap: 4,
+                }}
+              >
+                <Text style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>
+                  {t(lang, 'mac.title')}
+                </Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 11 }}>{t(lang, 'mac.body')}</Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <Btn
+                    title={t(lang, 'mac.confirm')}
+                    compact
+                    variant="danger"
+                    loading={busy === `mac:${id}:confirm`}
+                    onPress={() => confirmMac(o)}
+                    accessibilityLabel={`${t(lang, 'mac.confirm')} order ${short(id)}`}
+                    accessibilityHint="Asks for confirmation; cancelling cannot be undone"
+                  />
+                  <Btn
+                    title={t(lang, 'mac.deny')}
+                    compact
+                    variant="soft"
+                    loading={busy === `mac:${id}:deny`}
+                    onPress={() => void denyMac(o)}
+                    accessibilityLabel={`${t(lang, 'mac.deny')} order ${short(id)}`}
+                  />
+                </View>
+              </View>
+            ) : null}
+            <SectionTitle>{t(lang, 'card.timeline')}</SectionTitle>
             {timelineFor === id ? (
               timeline.length === 0 ? (
-                <Text style={{ color: colors.textMuted, fontSize: 12 }}>No events</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'card.noEvents')}</Text>
               ) : (
                 timeline.map((ev) => (
                   <Text key={String(ev.id)} style={{ color: colors.textMuted, fontSize: 11, marginTop: 2 }}>
-                    {statusLabel(String(ev.toStatus))} · {relativeTime(ev.createdAt)}
+                    {orderStatusText(lang, String(ev.toStatus))} · {relativeTimeText(lang, ev.createdAt)}
                   </Text>
                 ))
               )
             ) : (
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>Tap to load</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'card.tapToLoad')}</Text>
             )}
             <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 4 }}>
-              Created {relativeTime(o.createdAt)}
+              {t(lang, 'card.created', { time: relativeTimeText(lang, o.createdAt) })}
             </Text>
-            <View style={{ marginTop: space.xs, flexDirection: 'row' }}>
+            <View style={{ marginTop: space.xs, flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
               <Btn
-                title="Print / share ticket"
+                title={t(lang, 'card.print')}
                 compact
                 variant="soft"
                 onPress={() => void printOrderTicket(o)}
                 accessibilityLabel={`Print ticket for order ${short(id)}`}
                 accessibilityHint="Opens the system print dialog; falls back to sharing a PDF"
               />
+              {isOwnerRole ? (
+                <Btn
+                  title={b === 'CANCELLED' ? t(lang, 'support.dispute') : t(lang, 'support.escalate')}
+                  compact
+                  variant="ghost"
+                  onPress={() => escalateOrder(o)}
+                  accessibilityLabel={`${b === 'CANCELLED' ? t(lang, 'support.dispute') : t(lang, 'support.escalate')} for order ${short(id)}`}
+                  accessibilityHint="Prefills a store support case with this order's details"
+                />
+              ) : null}
             </View>
           </View>
         ) : null}
@@ -1707,15 +2166,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </View>
           {/* Segmented control — the active pill is filled, like Swiggy's. */}
           <View style={{ flexDirection: 'row', gap: 6, marginTop: space.xs }}>
-            {BUSINESS_TABS.map((t) => {
-              const on = businessTab === t.id;
+            {BUSINESS_TABS.map((tabDef) => {
+              const on = businessTab === tabDef.id;
+              const label = tabDef.id === 'sales' ? t(lang, 'biz.sales') : tabDef.id === 'feedback' ? t(lang, 'biz.feedback') : t(lang, 'biz.customers');
               return (
                 <Press
-                  key={t.id}
-                  onPress={() => setBusinessTab(t.id)}
+                  key={tabDef.id}
+                  onPress={() => setBusinessTab(tabDef.id)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={`Business ${t.label}`}
+                  accessibilityLabel={`Business ${label}`}
                   style={{
                     paddingHorizontal: 12,
                     paddingVertical: 6,
@@ -1726,7 +2186,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   }}
                 >
                   <Text style={{ color: on ? colors.surface : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
-                    {t.label}
+                    {label}
                   </Text>
                 </Press>
               );
@@ -1735,7 +2195,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           {businessTab === 'sales' ? (
             <View style={{ flexDirection: 'row', marginTop: space.sm }}>
               <View style={{ flex: 1 }}>
-                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Sales</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'biz.sales')}</Text>
                 <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>
                   {paisa(b.salesPaisa)}
                 </Text>
@@ -1745,10 +2205,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               </View>
               <View style={{ width: 1, backgroundColor: colors.border, marginHorizontal: space.sm }} />
               <View style={{ flex: 1 }}>
-                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Cancellations</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'kpi.ordersCancelled')}</Text>
                 <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>{b.cancelled}</Text>
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                  {b.cancelled === 1 ? 'order cancelled' : 'orders cancelled'}
+                  {b.cancelled === 1 ? t(lang, 'kpi.orderCancelled') : t(lang, 'kpi.ordersCancelled')}
                 </Text>
               </View>
             </View>
@@ -2071,7 +2531,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             key={t.id}
             onPress={() => openTile(t.id)}
             accessibilityRole="button"
-            accessibilityLabel={t.label.replace('\n', ' ')}
+            accessibilityLabel={tileLabel(lang, t.id).replace('\n', ' ')}
             accessibilityHint="Opens this business surface"
             style={{
               width: '23%',
@@ -2102,7 +2562,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 </View>
               ) : null}
             </View>
-            <Text style={{ color: colors.textSecondary, fontSize: 10, textAlign: 'center' }}>{t.label}</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 10, textAlign: 'center' }}>{tileLabel(lang, t.id)}</Text>
           </Press>
         ))}
       </View>
@@ -2145,21 +2605,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       {isOwnerRole ? renderFeatureTiles() : null}
       <View style={{ paddingHorizontal: space.md, marginTop: space.xs }}>
         <View style={styles.kpiGrid}>
-          <Kpi value={String(buckets.NEW)} label="New" tone={buckets.NEW ? 'warning' : 'neutral'} />
-          <Kpi value={String(buckets.PREPARING)} label="Preparing" tone="info" />
-          <Kpi value={String(buckets.READY)} label="Ready" tone="success" />
+          <Kpi value={String(buckets.NEW)} label={t(lang, 'kpi.new')} tone={buckets.NEW ? 'warning' : 'neutral'} />
+          <Kpi value={String(buckets.PREPARING)} label={t(lang, 'kpi.preparing')} tone="info" />
+          <Kpi value={String(buckets.READY)} label={t(lang, 'kpi.ready')} tone="success" />
         </View>
         <View style={[styles.kpiGrid, { marginTop: 8 }]}>
-          <Kpi value={String(delayedCount)} label="Delayed" tone={delayedCount ? 'error' : 'neutral'} />
+          <Kpi value={String(delayedCount)} label={t(lang, 'kpi.delayed')} tone={delayedCount ? 'error' : 'neutral'} />
           <Kpi
             value={isOwnerRole && storeId ? String(hiddenCount) : '—'}
-            label="86'd items"
+            label={t(lang, 'kpi.86d')}
             tone={isOwnerRole && storeId && hiddenCount ? 'error' : 'neutral'}
           />
-          <Kpi value={String(todayStats.count)} label="Today orders" tone="neutral" />
+          <Kpi value={String(todayStats.count)} label={t(lang, 'kpi.todayOrders')} tone="neutral" />
         </View>
         <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 8 }}>
-          Today sales (completed): {report ? paisa(report.today.salesPaisa) : '—'}
+          {t(lang, 'kpi.todaySales', { amount: report ? paisa(report.today.salesPaisa) : '—' })}
         </Text>
         {report
           ? (() => {
@@ -2197,26 +2657,26 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               return (
                 <>
                   <SectionTitle>
-                    Owner's Hub · {report.windowDays === 1 ? 'today' : `last ${report.windowDays} days`}
+                    {report.windowDays === 1 ? t(lang, 'hub.title.today') : t(lang, 'hub.title.last', { n: report.windowDays })}
                   </SectionTitle>
                   <View style={{ flexDirection: 'row', gap: 6, marginBottom: space.xs, flexWrap: 'wrap' }}>
-                    {HUB_TABS.map((t) => (
+                    {HUB_TABS.map((tabDef) => (
                       <Btn
-                        key={t.id}
-                        title={t.label}
+                        key={tabDef.id}
+                        title={hubTabLabel(lang, tabDef.id)}
                         compact
-                        variant={hubTab === t.id ? 'primary' : 'soft'}
-                        onPress={() => setHubTab(t.id)}
-                        accessibilityLabel={`Hub tab ${t.label}`}
-                        accessibilityState={{ selected: hubTab === t.id }}
+                        variant={hubTab === tabDef.id ? 'primary' : 'soft'}
+                        onPress={() => setHubTab(tabDef.id)}
+                        accessibilityLabel={`Hub tab ${hubTabLabel(lang, tabDef.id)}`}
+                        accessibilityState={{ selected: hubTab === tabDef.id }}
                       />
                     ))}
                   </View>
                   <View style={{ flexDirection: 'row', gap: 6, marginBottom: space.xs }}>
                     {[
-                      { d: 1, label: 'Today' },
-                      { d: 7, label: '7 days' },
-                      { d: 30, label: '30 days' },
+                      { d: 1, label: t(lang, 'range.today') },
+                      { d: 7, label: t(lang, 'range.7days') },
+                      { d: 30, label: t(lang, 'range.30days') },
                     ].map((o) => (
                       <Btn
                         key={o.d}
@@ -2353,12 +2813,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         ) : null}
       </View>
       <View style={{ paddingHorizontal: space.md }}>
-        <SectionTitle>Priority</SectionTitle>
+        <SectionTitle>{t(lang, 'home.priority')}</SectionTitle>
         {priority ? (
           (() => {
             const cta = primaryCta(String(priority.status));
             const b = bucketOf(String(priority.status));
-            const cd = cta ? ctaTimer(priority, store?.slaMinutes ?? store?.etaMinutes ?? 0, now) : '';
+            const cd = cta ? ctaLateText(lang, ctaTimer(priority, store?.slaMinutes ?? store?.etaMinutes ?? 0, now)) : '';
             return (
               <Card style={{ borderColor: colors.statusWarning }}>
                 <View style={styles.rowBetween}>
@@ -2368,7 +2828,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       <Pill label={statusLabel(String(priority.status))} tone={bucketTone(b)} />
                       <Text style={{ color: colors.text, fontWeight: '700' }}>{paisa(priority.totalPaisa ?? 0)}</Text>
                     </View>
-                    <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 4 }}>{relativeTime(priority.createdAt)}</Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 4 }}>{relativeTimeText(lang, priority.createdAt)}</Text>
                   </View>
                   {cta ? (
                     <Btn
@@ -2384,38 +2844,43 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             );
           })()
         ) : (
-          <Empty icon="check-circle" title="No live orders" sub="New paid orders land here" />
+          <Empty icon="check-circle" title={t(lang, 'home.noLive')} sub={t(lang, 'home.noLiveSub')} />
         )}
-        <SectionTitle>Live</SectionTitle>
+        <SectionTitle>{t(lang, 'home.live')}</SectionTitle>
         <View style={styles.kpiGrid}>
-          <Kpi value={String(buckets.NEW)} label="New" tone={buckets.NEW ? 'warning' : 'neutral'} />
-          <Kpi value={String(buckets.ACCEPTED)} label="Accepted" tone="info" />
-          <Kpi value={String(buckets.PREPARING)} label="Preparing" tone="info" />
-          <Kpi value={String(buckets.READY)} label="Ready" tone="success" />
+          <Kpi value={String(buckets.NEW)} label={t(lang, 'filter.new')} tone={buckets.NEW ? 'warning' : 'neutral'} />
+          <Kpi value={String(buckets.ACCEPTED)} label={t(lang, 'filter.accepted')} tone="info" />
+          <Kpi value={String(buckets.PREPARING)} label={t(lang, 'filter.preparing')} tone="info" />
+          <Kpi value={String(buckets.READY)} label={t(lang, 'filter.ready')} tone="success" />
         </View>
       </View>
     </ScrollView>
   );
 
   const renderOrders = () => {
-    const FILTERS: { key: typeof orderFilter; label: string }[] = [
-      { key: 'all', label: 'All' },
-      { key: 'action', label: 'Needs action' },
-      { key: 'preparing', label: 'Preparing' },
-      { key: 'ready', label: 'Ready' },
-      { key: 'done', label: 'Done' },
-      { key: 'delayed', label: 'Delayed' },
+    const FILTERS: { key: OrderFilter; label: string }[] = [
+      { key: 'all', label: t(lang, 'filter.all') },
+      { key: 'action', label: t(lang, 'filter.action') },
+      ...(['new', 'accepted', 'preparing', 'ready', 'picked', 'cancelled'] as const).map((l) => ({
+        key: l,
+        label: laneText(lang, l),
+      })),
+      { key: 'done', label: t(lang, 'filter.done') },
+      { key: 'delayed', label: t(lang, 'filter.delayed') },
     ];
-    const countFor = (key: typeof orderFilter): number => {
+    const countFor = (key: OrderFilter): number => {
       switch (key) {
         case 'all':
           return orders.length;
         case 'action':
           return orders.filter((o) => NEEDS_ACTION.includes(bucketOf(o.status))).length;
+        case 'new':
+        case 'accepted':
         case 'preparing':
-          return buckets.PREPARING;
         case 'ready':
-          return buckets.READY;
+        case 'picked':
+        case 'cancelled':
+          return orders.filter((o) => inLane(o.status, key)).length;
         case 'done':
           return buckets.HANDED_OFF + buckets.COMPLETED + buckets.CANCELLED;
         case 'delayed':
@@ -2432,7 +2897,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
             value={search}
             onChangeText={setSearch}
-            placeholder="Search id or item…"
+            placeholder={t(lang, 'orders.search')}
             placeholderTextColor={colors.textMuted}
             autoCapitalize="none"
             accessibilityLabel="Search orders"
@@ -2474,7 +2939,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             loading && orders.length === 0 ? (
               <SkeletonList rows={4} />
             ) : (
-              <Empty icon="clipboard" title="No orders match" sub="Try another filter" />
+              <Empty icon="clipboard" title={t(lang, 'orders.noMatch')} sub={t(lang, 'orders.noMatchSub')} />
             )
           }
         />
@@ -2487,7 +2952,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           >
             <Feather name="bell" size={14} color={colors.statusWarning} />
             <Text style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 13 }}>
-              {buckets.NEW} new {buckets.NEW === 1 ? 'order' : 'orders'} — review
+              {t(lang, 'orders.review', { n: buckets.NEW })}
             </Text>
           </Press>
         ) : null}
@@ -2708,6 +3173,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         serving: p.servingInfo ?? '',
                         spice: p.spiceLevel ?? '',
                         meat: p.meatType ?? '',
+                        veg: p.veg === true ? 'veg' : p.veg === false ? 'nonveg' : '',
                       });
                       setProductAddons([]);
                       if (!isEditing) void fetchAddons(String(p.id));
@@ -2745,6 +3211,57 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     placeholderTextColor={colors.textMuted}
                     accessibilityLabel="Dish image URL"
                   />
+                  {editImageUrlValue.trim() ? (
+                    imagePreviewUri(editImageUrlValue) ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Image
+                          source={{ uri: imageUri(imagePreviewUri(editImageUrlValue)!) }}
+                          style={{ width: 96, height: 64, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh }}
+                          accessibilityLabel={t(lang, 'menu.photoPreview')}
+                          accessibilityIgnoresInvertColors
+                        />
+                        <Text style={{ color: colors.textMuted, fontSize: 11, flex: 1 }}>{t(lang, 'menu.photoPreview')}</Text>
+                      </View>
+                    ) : (
+                      <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t(lang, 'menu.photoInvalid')}</Text>
+                    )
+                  ) : null}
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {(['veg', 'nonveg', ''] as const).map((v) => {
+                      const on = (detailFields.veg ?? '') === v;
+                      return (
+                        <Press
+                          key={v || 'veg-unset'}
+                          onPress={() => setDetailFields((d) => ({ ...d, veg: v }))}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: on }}
+                          accessibilityLabel={
+                            v === 'veg'
+                              ? t(lang, 'menu.veg')
+                              : v === 'nonveg'
+                                ? t(lang, 'menu.nonveg')
+                                : t(lang, 'menu.vegUnset')
+                          }
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: radius.full,
+                            backgroundColor: on ? colors.accent : colors.surfaceHigh,
+                            borderWidth: 1,
+                            borderColor: on ? colors.accent : colors.border,
+                          }}
+                        >
+                          <Text style={{ color: on ? colors.textOnAccentPrimary : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                            {v === 'veg'
+                              ? t(lang, 'menu.veg')
+                              : v === 'nonveg'
+                                ? t(lang, 'menu.nonveg')
+                                : t(lang, 'menu.vegUnset')}
+                          </Text>
+                        </Press>
+                      );
+                    })}
+                  </View>
                   <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' }}>
                     {(['kcal', 'protein', 'carbs', 'fat'] as const).map((f) => (
                       <TextInput
@@ -2958,10 +3475,46 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           Role: {me?.role || 'unknown'} · Store {storeId ? short(storeId) : '—'}
         </Text>
         {store ? (
-          <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
-            {store.name} · {storeStatusLabel(store.intakeMode, store.isOpen)}
-          </Text>
+          <>
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
+              {store.name} · {storeStatusLabel(store.intakeMode, store.isOpen)}
+            </Text>
+            {store.cuisine || store.location ? (
+              <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
+                {[store.cuisine, store.location].filter(Boolean).join(' · ')}
+              </Text>
+            ) : null}
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
+              {t(lang, 'more.hours')}:{' '}
+              {store.openLocal && store.closeLocal
+                ? `${store.openLocal}–${store.closeLocal}${store.timezone ? ` (${store.timezone})` : ''}`
+                : '—'}
+            </Text>
+            <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 2 }}>
+              {t(lang, 'more.hoursReadOnly')}
+            </Text>
+          </>
         ) : null}
+      </Card>
+      <SectionTitle>{t(lang, 'more.language')}</SectionTitle>
+      <Card>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {LANGS.map((l) => (
+            <Btn
+              key={l.id}
+              title={l.label}
+              compact
+              variant={lang === l.id ? 'primary' : 'ghost'}
+              onPress={() => changeLang(l.id)}
+              accessibilityLabel={`${t(lang, 'more.language')}: ${l.label}`}
+              accessibilityState={{ selected: lang === l.id }}
+            />
+          ))}
+        </View>
+        <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 6 }}>
+          Order board, filters, CTAs and new detail surfaces are translated. Older settings copy stays
+          English until it gets message keys.
+        </Text>
       </Card>
       {isOwnerRole ? (
         <>
@@ -3121,7 +3674,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               ★ {f.stars} · {short(String(f.orderId))}
               {f.comment ? ` — ${f.comment}` : ''}
             </Text>
-            <Text style={{ color: colors.textMuted, fontSize: 11 }}>{relativeTime(f.createdAt)}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 11 }}>{relativeTimeText(lang, f.createdAt)}</Text>
             {f.reply ? (
               <Text style={{ color: colors.textMuted, fontSize: 11, fontStyle: 'italic' }}>↩ You: {f.reply}</Text>
             ) : (
@@ -3177,13 +3730,31 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </Text>
         ) : (
           settlements.slice(0, 6).map((s) => (
-            <View key={s.id} style={styles.detailRow}>
-              <Text style={{ color: colors.text, fontSize: 12, flex: 1 }}>{s.week}</Text>
-              <Text style={{ color: colors.text, fontWeight: '600' }}>{paisa(s.netPaisa)}</Text>
-              <Pill label={SETTLEMENT_LABEL[s.status] ?? s.status} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
+            <View key={s.id} style={{ paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
+              <View style={styles.rowBetween}>
+                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }}>{s.week}</Text>
+                <Pill label={SETTLEMENT_LABEL[s.status] ?? s.status} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
+              </View>
+              {settlementLines(s).map((r) => (
+                <View key={r.label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                    {r.label === 'Gross'
+                      ? t(lang, 'more.gross')
+                      : r.label === 'Deductions'
+                        ? t(lang, 'more.deductions')
+                        : t(lang, 'more.net')}
+                  </Text>
+                  <Text style={{ color: r.label === 'Net' ? colors.text : colors.textMuted, fontSize: 11, fontWeight: r.label === 'Net' ? '700' : '400' }}>
+                    {paisa(r.paisa)}
+                  </Text>
+                </View>
+              ))}
             </View>
           ))
         )}
+        {settlements.length > 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 6 }}>{t(lang, 'more.settlementNote')}</Text>
+        ) : null}
       </Card>
         </>
       ) : null}
@@ -3233,7 +3804,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 <Text style={{ color: s.active ? colors.text : colors.textMuted, fontSize: 12 }}>{s.name}</Text>
                 <Text style={{ color: colors.textMuted, fontSize: 11 }}>{s.role || 'staff'}{s.active ? '' : ' · paused'}</Text>
               </View>
-              <Btn title={s.active ? 'Pause' : 'Resume'} compact variant="soft" loading={busy === `staff-toggle:${s.id}`} onPress={() => void toggleStaff(s)} accessibilityLabel={`${s.active ? 'Pause' : 'Resume'} staff ${s.name}`} />
+              <Btn title={s.active ? t(lang, 'action.pause') : t(lang, 'action.resume')} compact variant="soft" loading={busy === `staff-toggle:${s.id}`} onPress={() => void toggleStaff(s)} accessibilityLabel={`${s.active ? t(lang, "action.pause") : t(lang, "action.resume")} staff ${s.name}`} />
               <Btn title="Remove" compact variant="ghost" loading={busy === `staff-del:${s.id}`} onPress={() => void deleteStaff(s)} accessibilityLabel={`Remove staff ${s.name}`} />
             </View>
           ))
@@ -3418,7 +3989,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     </Text>
                     <Pill label={c.status} tone={c.status === 'ACTIVE' ? 'success' : 'neutral'} />
                     <Btn
-                      title={c.status === 'ACTIVE' ? 'Pause' : 'Activate'}
+                      title={c.status === 'ACTIVE' ? t(lang, 'action.pause') : t(lang, 'action.activate')}
                       compact
                       variant="ghost"
                       loading={busy === `ad-toggle:${c.id}`}
@@ -3637,6 +4208,45 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     orders: buckets.NEW || 0,
   };
 
+  // Stale only when data is genuinely old — independent of socket state, so a
+  // closed socket with a recent successful refresh does not cry "stale".
+  const stale = lastLoadedAt > 0 && now - lastLoadedAt > 120_000;
+  const reconnecting = !live && lastLoadedAt > 0;
+  const syncBanner = syncIssue || stale ? (
+    <Press
+      onPress={onRefresh}
+      accessibilityLabel={`${t(lang, 'offline.title')}. ${t(lang, 'offline.retry')}`}
+      accessibilityHint="Reloads the order board"
+      style={{ marginHorizontal: space.md, marginTop: space.xs }}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          backgroundColor: colors.statusWarningSurface,
+          borderWidth: 1,
+          borderColor: colors.statusWarning,
+          borderRadius: radius.sm,
+          padding: 8,
+        }}
+      >
+        <Feather name="wifi-off" size={15} color={colors.statusWarning} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>
+            {t(lang, 'offline.title')}
+          </Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 11 }} numberOfLines={2}>
+            {syncIssue || (lastLoadedAt ? t(lang, 'offline.updated', { time: relativeTimeText(lang, new Date(lastLoadedAt).toISOString()) }) : t(lang, 'offline.stale'))}
+          </Text>
+        </View>
+        <Text style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>
+          {t(lang, 'offline.retry')}
+        </Text>
+      </View>
+    </Press>
+  ) : null;
+
   return (
     <View style={[styles.flex, { backgroundColor: colors.bg }, safePad]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
@@ -3663,39 +4273,65 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Faltu Partner</Text>
         )}
         <View style={{ alignItems: 'flex-end', gap: 6 }}>
-          <LiveDot live={live} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Press
+              onPress={() => void openNotifications()}
+              accessibilityLabel={
+                unreadCount > 0
+                  ? `${t(lang, 'notif.title')}, ${t(lang, 'notif.unread', { n: unreadCount })}`
+                  : t(lang, 'notif.title')
+              }
+              accessibilityHint="Opens the notification inbox"
+              style={{ padding: 4 }}
+            >
+              <View>
+                <Feather name="bell" size={18} color={colors.textSecondary} />
+                {unreadCount > 0 ? (
+                  <View style={[styles.badge, { backgroundColor: colors.danger, borderColor: colors.surface }]}>
+                    <Text style={[styles.badgeText, { color: colors.textOnError }]}>
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            </Press>
+            <LiveDot live={live} />
+          </View>
           <Btn title="Refresh" variant="ghost" compact loading={loading && !refreshing} onPress={onRefresh} accessibilityHint="Reloads the console" />
         </View>
       </View>
 
+      {syncBanner}
+
       <View style={styles.flex}>{content()}</View>
 
       <View style={[styles.tabBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]} accessibilityRole="tablist">
-        {TABS.filter((t) => t.key !== 'menu' || isOwnerRole).map((t) => {
-          const active = tab === t.key;
-          const badge = badges[t.key];
+        {TABS.filter((tabDef) => tabDef.key !== 'menu' || isOwnerRole).map((tabDef) => {
+          const active = tab === tabDef.key;
+          const badge = badges[tabDef.key];
           const showBadge = !active && badge ? badge : 0;
+          const label = t(lang, tabDef.labelKey);
           return (
-            <View key={t.key} style={styles.tab}>
+            <View key={tabDef.key} style={styles.tab}>
               <Press
                 onPress={() => {
                   setSearch('');
-                  setTab(t.key);
+                  setTab(tabDef.key);
                 }}
                 accessibilityRole="tab"
-                accessibilityLabel={showBadge ? `${t.label}, ${showBadge} new` : t.label}
+                accessibilityLabel={showBadge ? `${label}, ${showBadge} new` : label}
                 accessibilityState={{ selected: active }}
                 style={{ alignItems: 'center', gap: 2, alignSelf: 'stretch', flex: 1 }}
               >
                 <View>
-                  <Feather name={t.icon} size={20} color={active ? colors.accent : colors.textMuted} />
+                  <Feather name={tabDef.icon} size={20} color={active ? colors.accent : colors.textMuted} />
                   {showBadge ? (
                     <View style={[styles.badge, { backgroundColor: colors.danger, borderColor: colors.surface }]}>
                       <Text style={[styles.badgeText, { color: colors.textOnError }]}>{showBadge > 99 ? '99+' : showBadge}</Text>
                     </View>
                   ) : null}
                 </View>
-                <Text style={{ fontSize: 10, fontWeight: '600', color: active ? colors.accent : colors.textMuted }}>{t.label}</Text>
+                <Text style={{ fontSize: 10, fontWeight: '600', color: active ? colors.accent : colors.textMuted }}>{label}</Text>
               </Press>
             </View>
           );
@@ -3770,6 +4406,76 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             })}
             <View style={{ marginTop: space.sm }}>
               <Btn title="Close" variant="ghost" onPress={() => setOutletPicker(false)} />
+            </View>
+          </Card>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={notifOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNotifOpen(false)}
+      >
+        <View style={[styles.modalBackdrop, { backgroundColor: colors.overlay, padding: space.lg }]}>
+          <Card>
+            <View style={styles.rowBetween}>
+              <SectionTitle>{t(lang, 'notif.title')}</SectionTitle>
+              {unreadCount > 0 ? (
+                <Btn
+                  title={t(lang, 'notif.markAll')}
+                  variant="ghost"
+                  compact
+                  loading={notifBusy}
+                  onPress={() => void markAllNotificationsRead()}
+                />
+              ) : null}
+            </View>
+            {notifBusy ? (
+              <Empty icon="bell" title={t(lang, 'common.loading')} />
+            ) : notifError ? (
+              <View style={{ gap: space.sm }}>
+                <Empty icon="wifi-off" title={t(lang, 'notif.failed')} sub={notifError} />
+                <Btn title={t(lang, 'common.retry')} variant="soft" onPress={() => void openNotifications()} />
+              </View>
+            ) : notifications.length === 0 ? (
+              <Empty icon="bell" title={t(lang, 'notif.empty')} />
+            ) : (
+              <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 2 }}>
+                {notifications.map((n) => (
+                  <Press
+                    key={n.id}
+                    onPress={() => void readNotification(n)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${n.read ? '' : `${t(lang, 'notif.unread', { n: 1 })}, `}${n.title}`}
+                    style={{ paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 4,
+                          backgroundColor: n.read ? colors.border : colors.accent,
+                        }}
+                      />
+                      <Text
+                        style={{ flex: 1, color: colors.text, fontSize: 13, fontWeight: n.read ? '500' : '700' }}
+                        numberOfLines={2}
+                      >
+                        {n.title}
+                      </Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 11 }}>{relativeTimeText(lang, n.createdAt)}</Text>
+                    </View>
+                    <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 2 }} numberOfLines={3}>
+                      {n.body}
+                    </Text>
+                  </Press>
+                ))}
+              </ScrollView>
+            )}
+            <View style={{ marginTop: space.sm }}>
+              <Btn title={t(lang, 'common.close')} variant="ghost" onPress={() => setNotifOpen(false)} />
             </View>
           </Card>
         </View>

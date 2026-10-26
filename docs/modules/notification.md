@@ -1,8 +1,8 @@
 # Notification Module
 
-**Last Updated:** 2026-07-25  
-**Status: Partial** — durable in-app inbox (Prisma); no push providers  
-**Package:** `@faltu/modules/notification` · **Path:** `packages/modules/notification`  
+**Last Updated:** 2026-07-25
+**Status: Partial** — durable in-app inbox (Prisma); no push providers
+**Package:** `@faltu/modules/notification` · **Path:** `packages/modules/notification`
 **Mount:** `/notifications` on `@faltu/monolith`
 
 ---

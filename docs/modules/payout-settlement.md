@@ -1,7 +1,7 @@
 # payout-settlement Module
 
-**Last Updated:** 2026-08-19  
-**Status: Implemented**  
+**Last Updated:** 2026-08-19
+**Status: Implemented**
 **Package:** `@faltu/modules/payout-settlement`
  · **Mount:** `/payouts`
 

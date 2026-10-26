@@ -171,6 +171,9 @@ describe('ctaTimer', () => {
   it('shows +past target when over', () => {
     expect(ctaTimer({ createdAt: '2026-10-16T11:50:00.000Z' }, 5, now)).toBe('+5:00');
   });
+  it('collapses multi-day lateness to days, not four-digit minutes', () => {
+    expect(ctaTimer({ createdAt: '2026-10-12T12:00:00.000Z' }, 5, now)).toBe('3d late');
+  });
   it('prefers the declared prep target once prep has started', () => {
     expect(
       ctaTimer(

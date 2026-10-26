@@ -9,9 +9,9 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { AuthPayload } from '@faltu/utils/auth';
 
-const REVOKED_PREFIX = 'faltu:auth:revoked:';
-/** Matches the 24h access-token lifetime — a revoked id is useless after it. */
-const REVOKE_TTL_SEC = 24 * 3600;
+export const REVOKED_PREFIX = 'faltu:auth:revoked:';
+/** Matches the 7-day refresh-token lifetime — a revoked id is useless after it. */
+const REVOKE_TTL_SEC = 7 * 24 * 3600;
 
 export interface RevokeKv {
   set: (k: string, v: string, ttlSec: number) => Promise<unknown>;

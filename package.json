@@ -32,7 +32,11 @@
     "gate": "pnpm verify",
     "verify": "pnpm build:packages && pnpm typecheck && pnpm test --coverage && pnpm check:app-coverage && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:hook-order && pnpm check:docs",
     "prepare": "husky",
-    "lint-staged": "lint-staged"
+    "lint-staged": "lint-staged",
+    "db:init": "node scripts/init-database.mjs",
+    "db:deploy": "node scripts/db-deploy.mjs",
+    "db:dev": "node scripts/db-guard-dev.mjs",
+    "db:dev:new": "node scripts/db-dev-new.mjs"
   },
   "lint-staged": {
     "*.ts": [

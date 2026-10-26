@@ -65,7 +65,7 @@ export function StoreDetailScreen() {
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
-  const { cart, setQty } = useCart();
+  const { cart, setQty, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
   const { handleAddToCart, dialog } = useCartConflict(storeId);
   const { lat, lng } = useLocation();
@@ -175,6 +175,13 @@ export function StoreDetailScreen() {
       toast('error', 'Failed to update quantity');
     }
   }, [setQty]);
+  const handleAdjustQty = useCallback(async (productId: string, delta: number) => {
+    try {
+      await adjustQty(productId, delta);
+    } catch {
+      toast('error', 'Failed to update quantity');
+    }
+  }, [adjustQty]);
 
   const handleToggleFavorite = useCallback(async (productId: string) => {
     if (!storeId) return;
@@ -511,8 +518,8 @@ export function StoreDetailScreen() {
                   logEvent('cart.quick_add', { productId: String(p.id), source: 'store' });
                   void handleAddToCart(String(p.id));
                 }}
-                onDec={() => void handleSetQty(String(p.id), (cartItems[String(p.id)] ?? 0) - 1)}
-                onInc={() => void handleSetQty(String(p.id), (cartItems[String(p.id)] ?? 0) + 1)}
+                onDec={() => void handleAdjustQty(String(p.id), -1)}
+                onInc={() => void handleAdjustQty(String(p.id), 1)}
                 onToggleFavorite={() => void handleToggleFavorite(String(p.id))}
                 orderable={!closed}
                 onPress={() => (navigation as any).navigate('productDetail', { productId: String(p.id), storeId, product: p })}

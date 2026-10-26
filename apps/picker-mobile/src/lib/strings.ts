@@ -126,6 +126,10 @@ type Key =
   | 'close'
   | 'back'
   | 'tokenTab'
+  | 'phoneTab'
+  | 'phoneHint'
+  | 'sendOtp'
+  | 'verifyOtp'
   | 'devTab'
   | 'devLoginHint'
   | 'devLoginAction'
@@ -250,6 +254,10 @@ const en: Record<Key, string> = {
   close: 'Close',
   back: 'Queue',
   tokenTab: 'Token',
+  phoneTab: 'Phone',
+  phoneHint: 'Sign in with your store phone. The server decides picker or packer.',
+  sendOtp: 'Send code',
+  verifyOtp: 'Verify',
   devTab: 'Dev',
   devLoginHint: 'Mints a seed-picker token from the local monolith. Needs AUTH_DEV_LOGIN=1; always off in production.',
   devLoginAction: 'Sign in as seed picker',

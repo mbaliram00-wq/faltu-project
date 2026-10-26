@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hashOtp } from './auth-otp.js';
+import { hashOtp, normalizePhone } from './auth-otp.js';
 
 const BASE = process.env['MONOLITH_BASE_URL'] ?? 'http://localhost:3000';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -37,12 +37,16 @@ let prisma: {
 };
 
 /**
- * The OTP is only ever sent over SMS, so the test plants the same hash the
- * server would store (sha256(phone:code)) and verifies with that code.
+ * The OTP is only ever sent over SMS, so the test plants the same digest the
+ * server would store (HMAC-SHA256 keyed by JWT_SECRET, canonical phone) and
+ * verifies with that code.
  */
 async function plantOtpFor(phone: string, code = '123456'): Promise<void> {
   await plantOtp(phone, code);
 }
+
+/** Server-side identity is canonical (FALTU_AUTH_AUDIT.md Phase 2). */
+const CANONICAL_PHONE = normalizePhone(PHONE) ?? PHONE;
 
 describe('partner auth (registration -> login -> approval gate -> logout)', () => {
   let userId: string | null = null;
@@ -66,7 +70,8 @@ describe('partner auth (registration -> login -> approval gate -> logout)', () =
     const { Redis } = await import('ioredis');
     const client = new Redis(process.env['REDIS_URL']);
     plantOtp = async (phone: string, code = '123456') => {
-      await client.set(`faltu:auth:otp:${phone}`, hashOtp(phone, code), 'EX', '300');
+      const canonical = normalizePhone(phone) ?? phone;
+      await client.set(`faltu:auth:otp:${canonical}`, hashOtp(canonical, code), 'EX', '300');
     };
     delKey = async (key: string) => {
       await client.del(key);
@@ -78,6 +83,7 @@ describe('partner auth (registration -> login -> approval gate -> logout)', () =
   afterAll(async () => {
     if (storeId) await prisma.store.deleteMany({ where: { id: storeId } });
     if (userId) await prisma.user.deleteMany({ where: { id: userId } });
+    await delKey(`faltu:auth:otp:${CANONICAL_PHONE}`);
     await delKey(`faltu:auth:otp:${PHONE}`);
   });
 

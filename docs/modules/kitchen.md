@@ -1,7 +1,7 @@
 # kitchen Module
 
-**Last Updated:** 2026-10-14  
-**Status: Deprecated** — no `@faltu/modules/kitchen` package exists on disk.  
+**Last Updated:** 2026-10-14
+**Status: Deprecated** — no `@faltu/modules/kitchen` package exists on disk.
 **Package:** ~~`@faltu/modules/kitchen`~~ · **Mount:** ~~`/kitchen`~~
 
 ## Overview

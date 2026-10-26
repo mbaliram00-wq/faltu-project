@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PromoCode, StoreProduct } from '@faltu/api-client';
-import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy } from './groceryHome';
+import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy, promoChipTitle, showContextualChips } from './groceryHome';
 
 const p = (id: string, pricePaisa: number): StoreProduct =>
   ({ id, name: `P${id}`, pricePaisa }) as StoreProduct;
@@ -173,5 +173,35 @@ describe('promoHeroCopy', () => {
     expect(promoHeroCopy(promo({ code: '', description: '', discountPaisa: 0 }))).toBeNull();
     expect(promoHeroCopy(null)).toBeNull();
     expect(promoHeroCopy(undefined)).toBeNull();
+  });
+});
+
+describe('promoChipTitle', () => {
+  const promo = (over: Partial<PromoCode>): PromoCode =>
+    ({ code: 'FREEDEL', description: '', kind: 'free_delivery', discountPaisa: 0, minSubtotalPaisa: 0, enabled: true, ...over } as PromoCode);
+
+  // A chip is a code the shopper enters at checkout — it must never read
+  // as a benefit already applied to the cart.
+  it('leads with the code and keeps the condition verbatim', () => {
+    expect(promoChipTitle(promo({ description: 'Free delivery on any order' })))
+      .toBe('FREEDEL · Free delivery on any order');
+    expect(promoChipTitle(promo({ code: 'SAVE50', kind: 'fixed_discount', discountPaisa: 5000, description: '₹50 off when cart ≥ ₹100' })))
+      .toBe('SAVE50 · ₹50 off when cart ≥ ₹100');
+  });
+
+  it('falls back to the bare code when the record has no description', () => {
+    expect(promoChipTitle(promo({ description: '  ' }))).toBe('FREEDEL');
+  });
+
+  it('returns empty for a missing code, not a broken chip', () => {
+    expect(promoChipTitle(null)).toBe('');
+    expect(promoChipTitle(undefined)).toBe('');
+  });
+});
+
+describe('showContextualChips', () => {
+  it('is food-only — grocery has no meal slot', () => {
+    expect(showContextualChips('food')).toBe(true);
+    expect(showContextualChips('grocery')).toBe(false);
   });
 });

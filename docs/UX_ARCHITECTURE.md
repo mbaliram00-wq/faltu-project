@@ -62,32 +62,32 @@ FOOTER (legal, help, app download)
   --brand-primary-hover: #E55A2B;
   --brand-primary-soft: rgba(255, 107, 53, 0.1);
   --brand-secondary: #0f766e;      /* Teal — existing Faltu accent */
-  
+
   /* === SURFACES === */
   --surface-bg: #f8fafc;           /* Page background */
   --surface-card: #ffffff;         /* Card backgrounds */
   --surface-elevated: #ffffff;     /* Elevated panels, sheets */
   --surface-overlay: rgba(0,0,0,0.5); /* Modals, sheets backdrop */
-  
+
   /* === TEXT === */
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #94a3b8;
   --text-inverse: #ffffff;
   --text-on-brand: #ffffff;
-  
+
   /* === STATUS === */
   --status-success: #047857;
   --status-warning: #b45309;
   --status-error: #dc2626;
   --status-info: #2563eb;
-  
+
   /* === SERVICE MODE === */
   --food-primary: #FF6B35;
   --food-surface: #FFF7ED;
   --grocery-primary: #16a34a;
   --grocery-surface: #f0fdf4;
-  
+
   /* === ELEVATION === */
   --shadow-sm: 0 1px 2px rgba(0,0,0,0.05);
   --shadow-md: 0 4px 6px rgba(0,0,0,0.07);
@@ -101,7 +101,7 @@ FOOTER (legal, help, app download)
 ```css
 :root {
   --font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  
+
   --text-2xs: 0.625rem;    /* 10px — fine print */
   --text-xs: 0.75rem;      /* 12px — captions, badges */
   --text-sm: 0.8125rem;    /* 13px — compact labels */
@@ -111,12 +111,12 @@ FOOTER (legal, help, app download)
   --text-xl: 1.25rem;      /* 20px — section titles */
   --text-2xl: 1.5rem;      /* 24px — page titles */
   --text-3xl: 1.875rem;    /* 30px — hero */
-  
+
   --font-normal: 400;
   --font-medium: 500;
   --font-semibold: 600;
   --font-bold: 700;
-  
+
   --leading-tight: 1.2;
   --leading-normal: 1.5;
   --leading-relaxed: 1.625;
@@ -163,7 +163,7 @@ FOOTER (legal, help, app download)
   --ease-default: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275);
-  
+
   --duration-fast: 120ms;
   --duration-normal: 200ms;
   --duration-slow: 300ms;

@@ -50,6 +50,7 @@ import { connectOpsSocket } from '@faltu/utils/ws';
 import { statusTone, summarizeOrders, statusLabel, sortOrdersForOps, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
 import { relativeTime } from '@faltu/utils/time';
 import { paisa } from '@faltu/utils/ui';
+import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t, LOCALES, type Locale } from './src/copy';
 import { showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
 import {
@@ -174,6 +175,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const [token, setToken] = useState('');
   const [tokenDraft, setTokenDraft] = useState('');
+  const [authPhone, setAuthPhone] = useState('');
+  const [authCode, setAuthCode] = useState('');
+  const [authPhase, setAuthPhase] = useState<'phone' | 'otp'>('phone');
+  const [authBusy, setAuthBusy] = useState(false);
   const [booting, setBooting] = useState(true);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -838,6 +843,59 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               Store operations console · {API_BASE}
             </Text>
           </View>
+          <Card>
+            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>+91 {t(locale, 'signInTitle')}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
+              {t(locale, 'signInHint')}
+            </Text>
+            <TextInput
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+              value={authPhone}
+              onChangeText={(v) => { setAuthPhone(v.replace(/\D/g, '').slice(0, 10)); if (authPhase === 'otp') setAuthPhase('phone'); }}
+              keyboardType="phone-pad"
+              maxLength={10}
+              autoComplete="tel"
+              placeholder="8888888888"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel={t(locale, 'phoneLabel')}
+              testID="auth-phone"
+            />
+            {authPhase === 'otp' ? (
+              <TextInput
+                style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+                value={authCode}
+                onChangeText={(v) => setAuthCode(v.replace(/\D/g, '').slice(0, 6))}
+                keyboardType="number-pad"
+                maxLength={6}
+                autoComplete="sms-otp"
+                textContentType="oneTimeCode"
+                placeholder="6-digit code"
+                placeholderTextColor={colors.textMuted}
+                accessibilityLabel={t(locale, 'otpLabel')}
+                testID="auth-otp"
+              />
+            ) : null}
+            <View style={{ marginTop: space.sm }}>
+              <Btn
+                title={authBusy ? t(locale, 'wait') : authPhase === 'phone' ? t(locale, 'continue') : t(locale, 'verify')}
+                loading={authBusy}
+                onPress={() => {
+                  setAuthBusy(true);
+                  const run = authPhase === 'phone'
+                    ? sendLoginOtp(API_BASE, authPhone).then(() => setAuthPhase('otp'))
+                    : verifyLoginOtp(API_BASE, authPhone, authCode, { acceptRoles: ['partner', 'manager'] }).then(async (session) => {
+                        if (session.role !== 'partner' && session.role !== 'manager') {
+                          throw new LoginOtpError(403, 'ROLE_MISMATCH', t(locale, 'notStoreAccount'));
+                        }
+                        await signIn(session.token);
+                        if (!session.storeId) say(t(locale, 'unassigned'), 'warning');
+                      });
+                  void run.catch((e) => say(e instanceof LoginOtpError ? e.message : 'Sign-in failed', 'warning')).finally(() => setAuthBusy(false));
+                }}
+                accessibilityLabel={authPhase === 'phone' ? t(locale, 'continue') : t(locale, 'verify')}
+              />
+            </View>
+          </Card>
           <Card>
             <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Partner JWT</Text>
             <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>

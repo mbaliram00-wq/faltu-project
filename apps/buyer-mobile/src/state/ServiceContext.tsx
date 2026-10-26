@@ -5,15 +5,21 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ServiceMode } from '../components/ServiceSwitcher';
+import { useIsDark } from '../theme/ThemeProvider';
 import { logEvent } from '../observability/logger';
 
 export interface ServiceConfig {
   key: ServiceMode;
   label: string;
   icon: 'coffee' | 'shopping-bag';
+  /** Light-mode accent (used on light surfaces). */
   tint: string;
   tintSoft: string;
   onTint: string;
+  /** Dark-mode accent (lighter, for contrast on dark surfaces). Falls back to `tint` when unset. */
+  tintDark: string;
+  tintSoftDark: string;
+  onTintDark: string;
   searchPlaceholder: string;
   emptyMessage: string;
   homeSections: { primary: string; secondary: string };
@@ -23,9 +29,12 @@ export const FOOD_CONFIG: ServiceConfig = {
   key: 'food',
   label: 'Food',
   icon: 'coffee',
-  tint: '#ea580c',
+  tint: '#c2410c',
   tintSoft: '#fff7ed',
   onTint: '#ffffff',
+  tintDark: '#fdba74',
+  tintSoftDark: '#3a1c10',
+  onTintDark: '#111827',
   searchPlaceholder: 'Search dishes & cuisines…',
   emptyMessage: 'No restaurants nearby',
   homeSections: { primary: 'Top Restaurants', secondary: 'Cuisines Near You' },
@@ -35,9 +44,12 @@ export const GROCERY_CONFIG: ServiceConfig = {
   key: 'grocery',
   label: 'Grocery',
   icon: 'shopping-bag',
-  tint: '#16a34a',
+  tint: '#166534',
   tintSoft: '#ecfdf5',
   onTint: '#ffffff',
+  tintDark: '#4ade80',
+  tintSoftDark: '#0f2e1c',
+  onTintDark: '#111827',
   searchPlaceholder: 'Search products & brands…',
   emptyMessage: 'No stores delivering here',
   homeSections: { primary: 'Your usuals', secondary: 'Shop by category' },
@@ -47,6 +59,18 @@ const CONFIGS: Record<ServiceMode, ServiceConfig> = {
   food: FOOD_CONFIG,
   grocery: GROCERY_CONFIG,
 };
+
+/** Resolve the mode-appropriate accent for the active appearance (light/dark)
+ *  without forcing every consumer to know about dark variants. */
+function resolveConfig(base: ServiceConfig, isDark: boolean): ServiceConfig {
+  if (!isDark) return base;
+  return {
+    ...base,
+    tint: base.tintDark,
+    tintSoft: base.tintSoftDark,
+    onTint: base.onTintDark,
+  };
+}
 
 const SERVICE_PREF_KEY = 'faltu_service_mode';
 
@@ -59,6 +83,7 @@ interface ServiceContextValue {
 const ServiceCtx = createContext<ServiceContextValue | null>(null);
 
 export function ServiceProvider({ children }: { children: React.ReactNode }) {
+  const isDark = useIsDark();
   const [mode, setModeState] = useState<ServiceMode>('grocery');
   // A tap before AsyncStorage resolves must win. Late hydration used to
   // overwrite Grocery (just pinned) back to the previous Food preference —
@@ -82,8 +107,10 @@ export function ServiceProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const config = resolveConfig(CONFIGS[mode], isDark);
+
   return (
-    <ServiceCtx.Provider value={{ mode, config: CONFIGS[mode], setMode }}>
+    <ServiceCtx.Provider value={{ mode, config, setMode }}>
       {children}
     </ServiceCtx.Provider>
   );

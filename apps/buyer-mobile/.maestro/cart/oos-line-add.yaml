@@ -4,7 +4,46 @@ appId: app.faltu.buyer
 # seed cart with one butter line while stock is healthy. The wrapper then
 # drops stock to 0 and runs oos-line.yaml with E2E_NO_CLEAR=1.
 - runFlow: _prelude.yaml
-- runFlow: _add-butter.yaml
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail-back"
+    timeout: 15000
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible: "^1$"
+    timeout: 15000
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
 - tapOn:
     id: "tab-cart"
 - extendedWaitUntil:
@@ -12,4 +51,7 @@ appId: app.faltu.buyer
       id: "cart-item"
     timeout: 15000
 - assertVisible: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible: "₹45 × 1"
+    timeout: 10000
 - assertVisible: "₹45 × 1"

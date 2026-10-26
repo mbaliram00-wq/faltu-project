@@ -1,0 +1,244 @@
+/**
+ * StockOperation journal — REAL PostgreSQL proofs (disposable test DB).
+ *
+ * The unit suite mocks @faltu/db, so the durable-journal seams (replay,
+ * requestHash guard, P2002 recovery) are skipped there. These tests run the
+ * actual service against the isolated test database:
+ *
+ *   - two concurrent reserves competing for the final unit → exactly one wins
+ *   - concurrent replay of the same operationKey → applies once
+ *   - retry/restart after COMMIT replays without duplicate movement
+ *   - same key + different body never inherits the recorded outcome
+ *   - reconciliation surfaces a missing order-hook movement; never mutates
+ *
+ * Env: TEST_DATABASE_URL (see vitest.integration.ts / scripts/test-db-guard.ts).
+ * Redis is NOT involved — the DB journal is authoritative by design.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+function rootEnv(name: string): string | undefined {
+  if (process.env[name]) return process.env[name];
+  try {
+    return readFileSync(join(ROOT, '.env'), 'utf8').match(new RegExp(`^${name}=(.*)$`, 'm'))?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+const testDbUrl = rootEnv('TEST_DATABASE_URL');
+
+beforeAll(() => {
+  if (!testDbUrl || !/test/.test(new URL(testDbUrl).pathname)) {
+    throw new Error('inventory.integration requires an isolated TEST_DATABASE_URL whose name contains "test"');
+  }
+  // Dev URL straight from .env: the vitest config injects DATABASE_URL into the
+  // worker as the test DB, so process.env cannot distinguish dev from test.
+  const devUrl = readFileSync(join(ROOT, '.env'), 'utf8').match(/^DATABASE_URL=(.*)$/m)?.[1];
+  if (devUrl && new URL(devUrl).pathname === new URL(testDbUrl).pathname) {
+    throw new Error('inventory.integration refuses to run against the dev database');
+  }
+  // The @faltu/db pool reads DATABASE_URL at import time; env first, then import.
+  process.env.DATABASE_URL = testDbUrl;
+});
+
+afterAll(async () => {
+  const { prisma } = await import('@faltu/db');
+  await prisma.$disconnect();
+});
+
+// Lazy dynamic imports AFTER beforeAll has set DATABASE_URL.
+const load = async () => {
+  const [db, svc] = await Promise.all([import('@faltu/db'), import('./service.js')]);
+  return { prisma: db.prisma, svc };
+};
+
+async function seedStoreProduct(): Promise<{ storeId: string; productId: string }> {
+  const { prisma } = await load();
+  const storeId = randomUUID();
+  const productId = randomUUID();
+  await prisma.store.create({ data: { id: storeId, name: `audit-int-${storeId}` } });
+  await prisma.product.create({ data: { id: productId, storeId, name: 'Milk', pricePaisa: 10000, category: 'Dairy' } });
+  return { storeId, productId };
+}
+
+describe('StockOperation journal (real PG)', () => {
+  it('two concurrent reserve transactions compete for the final available unit — exactly one wins', async () => {
+    const { prisma } = await load();
+    const { svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    expect(await svc.restock(productId, storeId, 1)).toBe(true);
+
+    const results = await Promise.all([
+      svc.reserveLines(storeId, [{ productId, quantity: 1 }]),
+      svc.reserveLines(storeId, [{ productId, quantity: 1 }]),
+    ]);
+    expect(results.filter(Boolean).length).toBe(1);
+
+    const level = await svc.getLevel(storeId, productId);
+    expect(level).toEqual({ storeId, productId, available: 0, reserved: 1, consumed: 0 });
+    expect(await prisma.stockSlot.findMany({ where: { storeId } })).toHaveLength(2); // AVAILABLE(0) + HARD(1)
+  });
+
+  it('concurrent replay of the same operationKey applies the movement once', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 5);
+
+    const key = `journal:concurrent:${randomUUID()}`;
+    const results = await Promise.all([
+      svc.reserveLines(storeId, [{ productId, quantity: 2 }], undefined, key),
+      svc.reserveLines(storeId, [{ productId, quantity: 2 }], undefined, key),
+    ]);
+    expect(results).toEqual([true, true]);
+    expect(await svc.getLevel(storeId, productId).then((l) => l.available)).toBe(3);
+    expect(await prisma.stockOperation.count({ where: { operationKey: key } })).toBe(1);
+  });
+
+  it('retry/restart after commit converges without duplicate movement; Redis not involved', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 5);
+
+    const key = `journal:restart:${randomUUID()}`;
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }], undefined, key)).toBe(true);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }], undefined, key)).toBe(true); // replay path
+
+    const level = await svc.getLevel(storeId, productId);
+    expect(level.available).toBe(3);
+    expect(level.reserved).toBe(2);
+    expect(await prisma.stockOperation.count({ where: { operationKey: key } })).toBe(1);
+  });
+
+  it('same key with a different body never inherits the recorded outcome', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 5);
+
+    const key = `journal:hash:${randomUUID()}`;
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }], undefined, key)).toBe(true);
+    // Different body under the same key: must not replay ok, must not apply.
+    await expect(
+      svc.reserveLines(storeId, [{ productId, quantity: 3 }], undefined, key),
+    ).rejects.toMatchObject({ details: { code: 'IDEMPOTENCY_KEY_CONFLICT' } });
+    const level = await svc.getLevel(storeId, productId);
+    expect(level.available).toBe(3);
+    expect(level.reserved).toBe(2);
+    expect(await prisma.stockOperation.count({ where: { operationKey: key } })).toBe(1);
+  });
+
+  it('reconcile surfaces a missing cancelled-order movement; recorded release clears it; nothing mutated', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 2);
+
+    // Order whose release hook ran and journaled. Stock reaches HARD via the
+    // real reserve→promote path first; the cancel hook then releases it.
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const goodOrder = randomUUID();
+    await prisma.order.create({ data: { id: goodOrder, buyerId: buyer.id, storeId, status: 'CANCELLED' } });
+    expect(await svc.softReserveLines(storeId, [{ productId, quantity: 2 }], undefined, buyer.id, `${goodOrder}:PROMOTE`)).toBe(true);
+    expect(await svc.promoteLines(storeId, [{ productId, quantity: 2 }], buyer.id, `${goodOrder}:PROMOTE2`)).toBe(true);
+    expect(await svc.releaseLines(storeId, [{ productId, quantity: 2 }], undefined, `${goodOrder}:CANCELLED`)).toBe(true);
+    expect(await prisma.stockOperation.count({ where: { operationKey: `${goodOrder}:CANCELLED` } })).toBe(1);
+
+    // Order whose release hook never ran (simulated crash-before-journal).
+    const stuckOrder = randomUUID();
+    await prisma.order.create({ data: { id: stuckOrder, buyerId: buyer.id, storeId, status: 'CANCELLED' } });
+
+    const report = await svc.reconcileStore(storeId);
+    expect(report.stuckOperations.map((o) => o.operationKey)).toEqual([`${stuckOrder}:CANCELLED`]);
+    expect(report.discrepancies).toEqual([]);
+    // Read-only: the stuck order is still there and stock untouched.
+    expect((await prisma.order.findUnique({ where: { id: stuckOrder }, select: { status: true } }))?.status).toBe('CANCELLED');
+    expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 2, reserved: 0 });
+  });
+
+  it('count writes an auditable adjustment; healthy store has no discrepancies', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 5);
+    expect(await svc.countLines(storeId, [{ productId, countedQty: 2 }])).toBe(true);
+
+    const adjustments = await prisma.inventoryAdjustment.findMany({ where: { storeId, productId } });
+    expect(adjustments).toHaveLength(1);
+    expect(adjustments[0]).toMatchObject({
+      storeId,
+      productId,
+      fromQty: 5,
+      toQty: 2,
+      delta: -3,
+    });
+
+    const report = await svc.reconcileStore(storeId);
+    expect(report.discrepancies).toEqual([]);
+    expect(report.stuckOperations).toEqual([]);
+  });
+
+  it('a failed operation can be retried safely without hiding a committed mutation', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 1);
+
+    const key = `journal:failed:${randomUUID()}`;
+    // First attempt fails (insufficient stock) — no journal written, no movement.
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 3 }], undefined, key)).toBe(false);
+    expect(await prisma.stockOperation.count({ where: { operationKey: key } })).toBe(0);
+    expect(await svc.getLevel(storeId, productId).then((l) => l.available)).toBe(1);
+
+    // Replenish and retry with the SAME key — applies exactly once.
+    await svc.restock(productId, storeId, 3);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 3 }], undefined, key)).toBe(true);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 3 }], undefined, key)).toBe(true); // replay
+    expect(await svc.getLevel(storeId, productId).then((l) => l.available)).toBe(1); // 4 total - 3
+    expect(await prisma.stockOperation.count({ where: { operationKey: key } })).toBe(1);
+  });
+
+  it('reconciliation does not false-flag a RETURNED order that released (failed-delivery path)', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 1);
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const returnedOrder = randomUUID();
+    await prisma.order.create({ data: { id: returnedOrder, buyerId: buyer.id, storeId, status: 'RETURNED' } });
+    // Failed-delivery reverse path: stock was HARD, then released on RETURNED.
+    expect(await svc.softReserveLines(storeId, [{ productId, quantity: 1 }], undefined, buyer.id, `${returnedOrder}:SR`)).toBe(true);
+    expect(await svc.promoteLines(storeId, [{ productId, quantity: 1 }], buyer.id, `${returnedOrder}:PR`)).toBe(true);
+    expect(await svc.releaseLines(storeId, [{ productId, quantity: 1 }], undefined, `${returnedOrder}:RETURNED`)).toBe(true);
+
+    const report = await svc.reconcileStore(storeId);
+    expect(report.stuckOperations).toEqual([]);
+    expect(report.discrepancies).toEqual([]);
+  });
+
+  it('a committed key reused with a different body throws an explicit conflict', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 5);
+    const key = `journal:conflict:${randomUUID()}`;
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }], undefined, key)).toBe(true);
+    await expect(
+      svc.reserveLines(storeId, [{ productId, quantity: 3 }], undefined, key),
+    ).rejects.toMatchObject({ details: { code: 'IDEMPOTENCY_KEY_CONFLICT' } });
+    expect(await prisma.stockOperation.count({ where: { operationKey: key } })).toBe(1);
+  });
+
+  it('a hand-injected negative balance is surfaced as a discrepancy, never corrected', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await prisma.stockSlot.create({
+      data: { storeId, productId, quantity: -1, status: 'AVAILABLE' },
+    });
+
+    const before = await prisma.stockSlot.findMany({ where: { storeId, productId } });
+    const report = await svc.reconcileStore(storeId);
+    expect(report.discrepancies).toEqual([{ kind: 'negative_available', detail: `product ${productId}: available=-1` }]);
+    // Slot untouched by reconciliation.
+    expect(await prisma.stockSlot.findMany({ where: { storeId, productId } })).toEqual(before);
+  });
+});

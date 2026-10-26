@@ -25,9 +25,39 @@ export function codCollectError(amountPaisa: number | null, outstandingPaisa: nu
   return null;
 }
 
+/**
+ * A collection whose answer never arrived (timeout, dropped connection) may or
+ * may not have landed — the server ADDS the amount, so a blind retry records
+ * the cash twice. Compare the server's collected total before and after:
+ * LANDED ⇒ it went through, RETRY_SAFE ⇒ nothing was recorded, UNKNOWN ⇒ the
+ * re-read failed, so keep the error and let the rider decide.
+ */
+export type CodRetryOutcome = 'LANDED' | 'RETRY_SAFE' | 'UNKNOWN';
+
+export function codRetryOutcome(
+  collectedBefore: number,
+  collectedAfter: number | null,
+): CodRetryOutcome {
+  if (collectedAfter == null) return 'UNKNOWN';
+  return collectedAfter > collectedBefore ? 'LANDED' : 'RETRY_SAFE';
+}
+
 function formatPaisa(paisa: number): string {
   const abs = Math.abs(Math.round(paisa));
   const rupees = Math.floor(abs / 100);
   const paise = abs % 100;
   return paise === 0 ? `₹${rupees}` : `₹${rupees}.${String(paise).padStart(2, '0')}`;
+}
+
+/**
+ * Idempotency key for one COD attempt. A retry of the SAME amount reuses the
+ * key, so the server can recognise the replay instead of adding the cash
+ * twice. A different amount needs a new key — the server rejects a reused key
+ * that names a different amount (`IDEMPOTENCY_CONFLICT`).
+ *
+ * Charset matches the server contract: [A-Za-z0-9._:-]{8,128}.
+ */
+export function newCodIdempotencyKey(now = Date.now(), rand = Math.random()): string {
+  const suffix = Math.floor(rand * 36 ** 8).toString(36).padStart(8, '0');
+  return `cod_${now.toString(36)}_${suffix}`;
 }

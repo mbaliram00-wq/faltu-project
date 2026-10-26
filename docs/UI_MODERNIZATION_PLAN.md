@@ -171,17 +171,17 @@ Persistent bottom bar when cart has items:
   --color-bg: #000000;
   --color-bg-raised: #0a0a0a;
   --color-surface: #111111;
-  
+
   /* Text — high contrast */
   --color-text: #ffffff;
   --color-text-strong: #f5f5f5;
   --color-text-secondary: #a0a0a0;
   --color-text-muted: #666666;
-  
+
   /* Accent — brighter for dark backgrounds */
   --color-accent: #2dd4bf;
   --color-accent-strong: #5eead4;
-  
+
   /* Status */
   --color-status-success: #34d399;
   --color-status-warning: #fbbf24;

@@ -125,3 +125,41 @@ in the buyer's in-flight work area — reported, not patched here.
 ## Non-goals
 
 - No new test framework, no Playwright UI suites yet (UI shells are pre-1.0), no load-testing harness (needs a mandate), no locale/i18n test rig (P2 after accessibility pass).
+
+## Real-device Expo push delivery (audit 2026-10-23 — BLOCKED on Firebase credentials)
+
+Stage results, physical device moto g85 (`ZA22347M3M`), debug build:
+
+1. **APK contains EAS project id — PASS.** Root cause of 71 previous build failures was found by
+   reading the FULL gradle log: `expo-constants@58.0.13` (wrong major for Expo SDK 54) failed Kotlin
+   compilation (`ConstantsModule.kt:14 — Cannot infer type for this parameter`). Downgraded to
+   `~18.0.14` (SDK 54's matching major) → `assembleDebug` green. After `npx expo prebuild`,
+   `unzip -p app-debug.apk assets/app.config` contains `5d7998f3-…` (project id verified inside the
+   artifact itself, APK 52 MB, app lastUpdateTime 13:34).
+2. **App boots + signs in — PASS.** Dev-login on the device reaches the monolith via `adb reverse`
+   (orders list renders).
+3. **Notification permission — PASS.** `POST_NOTIFICATIONS: granted=true` on the device.
+4. **Token registration — FAIL (root cause identified, now observable).** Instrumented run showed:
+   `PUSHDBG perms granted` → `getExpoPushTokenAsync` throws
+   **“Default FirebaseApp is not initialized in this process app.faltu.buyer”**. Nothing reaches
+   `PUT /notifications/devices`. Root cause: `google-services.json` is absent from the repo; Expo push
+   token minting on Android requires an FCM-configured app matching the package id. The failure was
+   silently swallowed; `NotificationProvider.tsx` now warns visibly (`Push registration failed: …`)
+   on the device, confirmed on the moto g85 via Metro relay.
+5. **Expo ticket / receipt / device arrival (fg/bg/terminated) — NOT VERIFIED.** Dependent on stage 4.
+   Backend half is ready and separately verified: monolith boots with the Expo provider
+   (`Push provider initialized {expo:true, fcm:false}`), mock-level ticket/receipt/retry semantics
+   covered by 23 tests in `expo-push.test.ts`; per-token routing via `createSmartChannelProviders`.
+   Also observed: `DeviceToken` table holds only `demo-e2e-mock-*` stub tokens for the seed buyer —
+   no real Expo token has ever been stored.
+
+**To unblock (user-supplied secrets; cannot be fabricated in code):**
+- Firebase project `faltu-dev`: add an Android app `app.faltu.buyer`, download `google-services.json`,
+  place at `android/app/google-services.json` (or set `android.googleServicesFile` in app config +
+  prebuild), rebuild both device-side.
+- Upload the FCM v1 service account JSON to the EAS project `@mandal21/faltu-buyer`
+  (`eas push` / credentials flow) so Expo's relay can deliver to the device.
+- Then rerun stages 4–5 and record ticket + receipt + device screenshot evidence.
+
+Mock vs real: stages 1–3 are real evidence on a physical device. All earlier push evidence was
+mock/unit-level (71 notification tests) and remains labeled as such.

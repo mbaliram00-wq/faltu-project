@@ -38,7 +38,10 @@ tags:
 - extendedWaitUntil:
     visible: "ACCOUNT"
     timeout: 15000
-- assertVisible: "Manage availability"
 - assertVisible: "Mobile"
+- scrollUntilVisible:
+    element: "Manage availability"
+    direction: DOWN
+    timeout: 10000
 - assertNoDefectsWithAI
 - takeScreenshot: "p0-profile"

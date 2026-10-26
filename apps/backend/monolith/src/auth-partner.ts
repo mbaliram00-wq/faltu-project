@@ -11,7 +11,7 @@
  * buyer-only powers (order ratings). Support promotes those accounts.
  */
 import { AppError } from '@faltu/utils/error';
-import { normalizePhone } from './auth-otp.js';
+import { legacyPhoneVariants, normalizePhone } from './auth-otp.js';
 
 const PENDING_TTL_SEC = 900;
 const PENDING_PREFIX = 'faltu:auth:partner:pending:';
@@ -109,7 +109,10 @@ export async function startPartnerRegistration(
   raw: unknown,
 ): Promise<PartnerRegistration> {
   const reg = normalizePartnerRegistration(raw);
-  const existing = await deps.prisma.user.findFirst({ where: { phone: reg.phone } });
+  const legacy = legacyPhoneVariants(reg.phone)[0];
+  const existing =
+    (await deps.prisma.user.findFirst({ where: { phone: reg.phone } })) ??
+    (legacy ? await deps.prisma.user.findFirst({ where: { phone: legacy } }) : null);
   if (existing && existing.role !== 'partner') {
     throw new AppError(409, 'ALREADY_REGISTERED', 'Phone already has a non-partner account');
   }

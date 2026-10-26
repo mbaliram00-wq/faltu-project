@@ -135,8 +135,10 @@ export function ctaTimer(
 }
 
 /** `m:ss` left, `+m:ss` when past the target. */
+/** `m:ss` left, `+m:ss` when past the target, `Nd late` past a day. */
 function fmtRemaining(msLeft: number): string {
   const total = Math.floor(Math.abs(msLeft) / 1000);
+  if (msLeft <= 0 && total >= 86_400) return `${Math.floor(total / 86_400)}d late`;
   const text = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
   return msLeft <= 0 ? `+${text}` : text;
 }
