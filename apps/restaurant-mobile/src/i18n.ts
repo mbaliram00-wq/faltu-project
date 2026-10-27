@@ -1,0 +1,482 @@
+/**
+ * Critical-path partner copy in English and Hindi. Flat keys, explicit
+ * fallback to English, no runtime translation service. Bhojpuri/Maithili can
+ * be added by extending Lang + one dictionary; untranslated surfaces stay
+ * English until they get keys.
+ */
+import { statusLabel } from '@faltu/utils/ops';
+import { bucketOf } from './labels';
+import type { OrderLane } from './order-ops';
+
+export type Lang = 'en' | 'hi';
+
+export const LANGS: { id: Lang; label: string }[] = [
+  { id: 'en', label: 'English' },
+  { id: 'hi', label: 'हिन्दी' },
+];
+
+const EN = {
+  'tabs.orders': 'Orders',
+  'tabs.business': 'Business',
+  'tabs.menu': 'Menu',
+  'tabs.ratings': 'Ratings',
+  'tabs.more': 'More',
+
+  'filter.all': 'All',
+  'filter.action': 'Needs action',
+  'filter.new': 'New',
+  'filter.accepted': 'Accepted',
+  'filter.preparing': 'Preparing',
+  'filter.ready': 'Ready',
+  'filter.picked': 'Picked up',
+  'filter.cancelled': 'Cancelled',
+  'filter.done': 'Done',
+  'filter.delayed': 'Delayed',
+
+  'cta.accept': 'Accept',
+  'cta.startPreparing': 'Start preparing',
+  'cta.markReady': 'Mark ready',
+  'cta.decline': 'Decline',
+
+  'status.new': 'New',
+  'status.accepted': 'Accepted',
+  'status.preparing': 'Preparing',
+  'status.ready': 'Ready',
+  'status.picked': 'Picked up',
+  'status.completed': 'Completed',
+  'status.cancelled': 'Cancelled',
+
+  'card.prepaid': 'Prepaid',
+  'card.cod': 'Cash on delivery',
+  'card.codPartial': 'Cash partially collected',
+  'card.codReconcile': 'COD needs reconciliation',
+  'card.codFailed': 'COD collection failed',
+  'card.codOutstanding': 'Outstanding {amount}',
+  'card.cashCollected': 'Cash collected',
+  'card.payment': 'Payment',
+  'card.prepIn': 'Prep in {n}m',
+  'card.prepLate': 'Prep late {n}m',
+  'card.rider': 'Rider',
+  'card.riderWaiting': 'Waiting for rider',
+  'card.riderAssigned': 'Rider assigned',
+  'card.riderPicked': 'Rider picked up',
+  'card.onTheWay': 'On the way',
+  'card.noRider': 'No rider assigned yet',
+  'card.riderUnavailable': 'Rider info unavailable',
+  'card.note': 'Note',
+  'card.largeOrder': 'Large order',
+  'card.items': 'items',
+  'card.item': 'item',
+  'card.modifiers': 'Modifiers',
+  'card.timeline': 'Timeline',
+  'card.noEvents': 'No events',
+  'card.print': 'Print / share ticket',
+  'card.created': 'Created {time}',
+  'card.tapToLoad': 'Tap to load',
+
+  'bill.items': 'Items',
+  'bill.delivery': 'Delivery fee',
+  'bill.surge': 'Surge',
+  'bill.tip': 'Tip',
+  'bill.discount': 'Discount',
+  'bill.total': 'Order Total',
+
+  'time.now': 'just now',
+  'time.minutes': '{n}m ago',
+  'time.hours': '{n}h ago',
+  'time.days': '{n}d ago',
+
+  'cta.late': '{n}d late',
+
+  'home.priority': 'Priority',
+  'home.live': 'Live',
+  'home.noLive': 'No live orders',
+  'home.noLiveSub': 'New paid orders land here',
+
+  'kpi.new': 'New',
+  'kpi.preparing': 'Preparing',
+  'kpi.ready': 'Ready',
+  'kpi.delayed': 'Delayed',
+  'kpi.86d': "86'd items",
+  'kpi.todayOrders': 'Today orders',
+  'kpi.todaySales': 'Today sales (completed): {amount}',
+  'kpi.orders': 'orders',
+  'kpi.order': 'order',
+  'kpi.ordersCancelled': 'orders cancelled',
+  'kpi.orderCancelled': 'order cancelled',
+
+  'biz.sales': 'Sales',
+  'biz.feedback': 'Feedback',
+  'biz.customers': 'Customers',
+
+  'range.today': 'Today',
+  'range.7days': '7 days',
+  'range.30days': '30 days',
+
+  'action.pause': 'Pause',
+  'action.resume': 'Resume',
+  'action.activate': 'Activate',
+  'hub.title.today': "Owner's Hub · today",
+  'hub.title.last': "Owner's Hub · last {n} days",
+
+  'tile.ratings': 'Customer\nRatings',
+  'tile.growth': 'Growth\nBuddy',
+  'tile.ads': 'Ads',
+  'tile.payouts': 'Payouts &\nFinance',
+  'tile.help': 'Help\nCentre',
+  'tile.past': 'Past Orders',
+
+  'hub.overview': 'Overview',
+  'hub.sales': 'Sales',
+  'hub.funnel': 'Funnel',
+  'hub.dishes': 'Dishes',
+
+  'orders.search': 'Search id or item…',
+  'orders.noMatch': 'No orders match',
+  'orders.noMatchSub': 'Try another filter',
+  'orders.review': '{n} new — review',
+
+  'offline.title': 'Sync issue — showing last data',
+  'offline.stale': 'Could not refresh. Data may be stale.',
+  'offline.retry': 'Retry',
+  'offline.updated': 'Updated {time}',
+
+  'notif.title': 'Notifications',
+  'notif.markAll': 'Mark all read',
+  'notif.empty': 'No notifications',
+  'notif.unread': '{n} unread',
+  'notif.failed': 'Notifications unavailable',
+
+  'mac.title': 'Buyer wants to cancel',
+  'mac.body': 'Confirm only if the kitchen has not started this order.',
+  'mac.confirm': 'Approve cancel',
+  'mac.deny': 'Keep order',
+
+  'support.escalate': 'Raise support case',
+  'support.dispute': 'Dispute refund',
+
+  'menu.veg': 'Veg',
+  'menu.nonveg': 'Non-veg',
+  'menu.vegUnset': 'Not set',
+  'menu.photoPreview': 'Photo preview',
+  'menu.photoInvalid': 'Use an http(s) or /images path',
+  'menu.save': 'Save',
+
+  'handover.generate': 'Generate pickup code',
+  'handover.issued': 'Pickup code issued',
+  'handover.instruction': 'Read this code to the rider. It expires in 10 minutes and can be used once.',
+
+  'more.language': 'Language',
+  'more.hours': 'Store hours',
+  'more.hoursReadOnly': 'Set by Faltu city operations — contact support to change.',
+  'more.gross': 'Gross',
+  'more.deductions': 'Deductions',
+  'more.net': 'Net',
+  'more.settlementNote':
+    'Deductions are platform fees and adjustments. Itemised breakdown is not exposed by the current API.',
+
+  'common.retry': 'Retry',
+  'common.close': 'Close',
+  'common.loading': 'Loading…',
+} as const;
+
+export type MessageKey = keyof typeof EN;
+
+const HI: Record<MessageKey, string> = {
+  'tabs.orders': 'ऑर्डर',
+  'tabs.business': 'व्यापार',
+  'tabs.menu': 'मेन्यू',
+  'tabs.ratings': 'रेटिंग',
+  'tabs.more': 'और',
+
+  'filter.all': 'सभी',
+  'filter.action': 'कार्रवाई ज़रूरी',
+  'filter.new': 'नए',
+  'filter.accepted': 'स्वीकृत',
+  'filter.preparing': 'तैयार हो रहा',
+  'filter.ready': 'तैयार',
+  'filter.picked': 'राइडर के पास',
+  'filter.cancelled': 'रद्द',
+  'filter.done': 'पूरे',
+  'filter.delayed': 'देर से',
+
+  'cta.accept': 'स्वीकारें',
+  'cta.startPreparing': 'तैयारी शुरू करें',
+  'cta.markReady': 'तैयार करें',
+  'cta.decline': 'अस्वीकार',
+
+  'status.new': 'नया',
+  'status.accepted': 'स्वीकृत',
+  'status.preparing': 'तैयार हो रहा',
+  'status.ready': 'तैयार',
+  'status.picked': 'राइडर के पास',
+  'status.completed': 'पूरा',
+  'status.cancelled': 'रद्द',
+
+  'card.prepaid': 'ऑनलाइन भुगतान',
+  'card.cod': 'कैश ऑन डिलीवरी',
+  'card.codPartial': 'आंशिक कैश मिला',
+  'card.codReconcile': 'COD समाधान ज़रूरी',
+  'card.codFailed': 'COD वसूली विफल',
+  'card.codOutstanding': 'बकाया {amount}',
+  'card.cashCollected': 'कैश मिला',
+  'card.payment': 'भुगतान',
+  'card.prepIn': 'तैयारी {n} मिनट में',
+  'card.prepLate': 'तैयारी {n} मिनट देर',
+  'card.rider': 'राइडर',
+  'card.riderWaiting': 'राइडर का इंतज़ार',
+  'card.riderAssigned': 'राइडर नियुक्त',
+  'card.riderPicked': 'राइडर ने उठाया',
+  'card.onTheWay': 'रास्ते में',
+  'card.noRider': 'अभी कोई राइडर नहीं',
+  'card.riderUnavailable': 'राइडर जानकारी उपलब्ध नहीं',
+  'card.note': 'नोट',
+  'card.largeOrder': 'बड़ा ऑर्डर',
+  'card.items': 'आइटम',
+  'card.item': 'आइटम',
+  'card.modifiers': 'बदलाव',
+  'card.timeline': 'टाइमलाइन',
+  'card.noEvents': 'कोई इवेंट नहीं',
+  'card.print': 'टिकट प्रिंट / शेयर करें',
+  'card.created': 'बनाया गया {time}',
+  'card.tapToLoad': 'देखने के लिए टैप करें',
+
+  'bill.items': 'आइटम',
+  'bill.delivery': 'डिलीवरी शुल्क',
+  'bill.surge': 'सर्ज शुल्क',
+  'bill.tip': 'टिप',
+  'bill.discount': 'छूट',
+  'bill.total': 'कुल राशि',
+
+  'time.now': 'अभी',
+  'time.minutes': '{n} मिनट पहले',
+  'time.hours': '{n} घंटे पहले',
+  'time.days': '{n} दिन पहले',
+
+  'cta.late': '{n} दिन देरी',
+
+  'home.priority': 'प्राथमिकता',
+  'home.live': 'लाइव',
+  'home.noLive': 'कोई लाइव ऑर्डर नहीं',
+  'home.noLiveSub': 'नए भुगतान किए ऑर्डर यहाँ आएँगे',
+
+  'kpi.new': 'नए',
+  'kpi.preparing': 'तैयार हो रहा',
+  'kpi.ready': 'तैयार',
+  'kpi.delayed': 'देर से',
+  'kpi.86d': "86'd items",
+  'kpi.todayOrders': 'आज के ऑर्डर',
+  'kpi.todaySales': 'आज की बिक्री (पूरे): {amount}',
+  'kpi.orders': 'ऑर्डर',
+  'kpi.order': 'ऑर्डर',
+  'kpi.ordersCancelled': 'ऑर्डर रद्द',
+  'kpi.orderCancelled': 'ऑर्डर रद्द',
+
+  'biz.sales': 'सेल्स',
+  'biz.feedback': 'फीडबैक',
+  'biz.customers': 'ग्राहक',
+
+  'range.today': 'आज',
+  'range.7days': '7 दिन',
+  'range.30days': '30 दिन',
+
+  'action.pause': 'पॉज़',
+  'action.resume': 'रिज़्यूम',
+  'action.activate': 'एक्टिवेट',
+  'hub.title.today': "Owner's Hub · आज",
+  'hub.title.last': "Owner's Hub · आखिरी {n} दिन",
+
+  'tile.ratings': 'कस्टमर\nरेटिंग',
+  'tile.growth': 'ग्रोथ\nबडी',
+  'tile.ads': 'विज्ञापन',
+  'tile.payouts': 'पेआउट और\nफाइनेंस',
+  'tile.help': 'मदद\nकेंद्र',
+  'tile.past': 'पिछले\nऑर्डर',
+
+  'hub.overview': 'ओवरव्यू',
+  'hub.sales': 'बिक्री',
+  'hub.funnel': 'फ़नल',
+  'hub.dishes': 'व्यंजन',
+
+  'orders.search': 'आईडी या आइटम खोजें…',
+  'orders.noMatch': 'कोई ऑर्डर नहीं मिला',
+  'orders.noMatchSub': 'दूसरा फ़िल्टर आज़माएँ',
+  'orders.review': '{n} नए — देखें',
+
+  'offline.title': 'सिंक समस्या — पुराना डेटा दिख रहा है',
+  'offline.stale': 'रिफ़्रेश नहीं हुआ। डेटा पुराना हो सकता है।',
+  'offline.retry': 'फिर कोशिश करें',
+  'offline.updated': 'अपडेट {time}',
+
+  'notif.title': 'सूचनाएँ',
+  'notif.markAll': 'सभी पढ़ी हुई करें',
+  'notif.empty': 'कोई सूचना नहीं',
+  'notif.unread': '{n} अपठित',
+  'notif.failed': 'सूचनाएँ उपलब्ध नहीं',
+
+  'mac.title': 'ग्राहक रद्द करना चाहता है',
+  'mac.body': 'तभी पुष्टि करें जब रसोई ने शुरू न किया हो।',
+  'mac.confirm': 'रद्द करें',
+  'mac.deny': 'ऑर्डर रखें',
+
+  'support.escalate': 'सहायता केस बनाएँ',
+  'support.dispute': 'रिफ़ंड पर सवाल',
+
+  'menu.veg': 'वेज',
+  'menu.nonveg': 'नॉन-वेज',
+  'menu.vegUnset': 'तय नहीं',
+  'menu.photoPreview': 'फ़ोटो प्रीव्यू',
+  'menu.photoInvalid': 'http(s) या /images पथ दें',
+  'menu.save': 'सेव',
+
+  'handover.generate': 'पिकअप कोड बनाएँ',
+  'handover.issued': 'पिकअप कोड जारी',
+  'handover.instruction': 'यह कोड राइडर को बताएँ। 10 मिनट में एक्सपायर होगा और एक बार इस्तेमाल होगा।',
+
+  'more.language': 'भाषा',
+  'more.hours': 'स्टोर समय',
+  'more.hoursReadOnly': 'फाल्टू सिटी ऑप्स तय करता है — बदलने के लिए सहायता से संपर्क करें।',
+  'more.gross': 'ग्रॉस',
+  'more.deductions': 'कटौती',
+  'more.net': 'नेट',
+  'more.settlementNote':
+    'कटौती में प्लेटफ़ॉर्म फीस और समायोजन हैं। मौजूदा API पूरा ब्यौरा नहीं देता।',
+
+  'common.retry': 'फिर कोशिश करें',
+  'common.close': 'बंद करें',
+  'common.loading': 'लोड हो रहा है…',
+};
+
+export function isLang(value: unknown): value is Lang {
+  return value === 'en' || value === 'hi';
+}
+
+export function t(
+  lang: Lang,
+  key: MessageKey,
+  vars?: Record<string, string | number>,
+): string {
+  const template = (lang === 'hi' ? HI[key] : EN[key]) ?? EN[key];
+  if (!vars) return template;
+  return template.replace(/\{(\w+)\}/g, (_, name: string) =>
+    vars[name] === undefined ? `{${name}}` : String(vars[name]),
+  );
+}
+
+/** Primary CTA text; mirrors `primaryCta` without changing its contract. */
+export function ctaText(lang: Lang, status: string): string | null {
+  switch (bucketOf(status)) {
+    case 'NEW':
+      return t(lang, 'cta.accept');
+    case 'ACCEPTED':
+      return t(lang, 'cta.startPreparing');
+    case 'PREPARING':
+      return t(lang, 'cta.markReady');
+    default:
+      return null;
+  }
+}
+
+/**
+ * Bucket-level Hindi; English keeps the exact server status wording. Unknown
+ * statuses fall back to the English humanised label — `bucketOf` defaults to
+ * HANDED_OFF, so a new server status must never be shown as "picked up".
+ */
+export function orderStatusText(lang: Lang, status: string): string {
+  if (lang === 'en') return statusLabel(status);
+  const s = String(status);
+  switch (s) {
+    case 'PAYMENT_CONFIRMED':
+      return t(lang, 'status.new');
+    case 'STORE_ACCEPTED':
+      return t(lang, 'status.accepted');
+    case 'PICKING':
+    case 'PACKING':
+      return t(lang, 'status.preparing');
+    case 'PACKED':
+      return t(lang, 'status.ready');
+    case 'ASSIGNED':
+      return t(lang, 'card.riderAssigned');
+    case 'PICKED_UP':
+      return t(lang, 'card.riderPicked');
+    case 'IN_TRANSIT':
+      return t(lang, 'card.onTheWay');
+    case 'DELIVERED':
+    case 'SETTLED':
+    case 'COMPLETED':
+      return t(lang, 'status.completed');
+    case 'CANCELLED':
+    case 'REFUNDED':
+    case 'FAILED_DELIVERY':
+    case 'RETURNED':
+    case 'REJECTED':
+      return t(lang, 'status.cancelled');
+    default:
+      return statusLabel(s);
+  }
+}
+
+export function laneText(lang: Lang, lane: OrderLane): string {
+  switch (lane) {
+    case 'new':
+      return t(lang, 'filter.new');
+    case 'accepted':
+      return t(lang, 'filter.accepted');
+    case 'preparing':
+      return t(lang, 'filter.preparing');
+    case 'ready':
+      return t(lang, 'filter.ready');
+    case 'picked':
+      return t(lang, 'filter.picked');
+    case 'cancelled':
+      return t(lang, 'filter.cancelled');
+  }
+}
+
+/** Bill rows keep their English label internally; only the display is localized. */
+const BILL_KEYS: Record<string, MessageKey> = {
+  Items: 'bill.items',
+  'Delivery fee': 'bill.delivery',
+  Surge: 'bill.surge',
+  Tip: 'bill.tip',
+  Discount: 'bill.discount',
+  'Order Total': 'bill.total',
+};
+
+export function billLabelText(lang: Lang, label: string): string {
+  const key = BILL_KEYS[label];
+  return key ? t(lang, key) : label;
+}
+
+/** Same buckets as `@faltu/utils/time` relativeTime, with Hindi copy. */
+export function relativeTimeText(lang: Lang, iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return '';
+  const at = new Date(iso).getTime();
+  if (!Number.isFinite(at)) return '';
+  const sec = Math.max(0, Math.floor((now - at) / 1000));
+  if (sec < 45) return t(lang, 'time.now');
+  const min = Math.floor(sec / 60);
+  if (min < 60) return t(lang, 'time.minutes', { n: Math.max(1, min) });
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return t(lang, 'time.hours', { n: hr });
+  return t(lang, 'time.days', { n: Math.floor(hr / 24) });
+}
+
+/** `ctaTimer` emits `Nd late`; localize it before it reaches the user. */
+export function ctaLateText(lang: Lang, timer: string): string {
+  const m = /^(\d+)d late$/.exec(timer);
+  if (!m) return timer;
+  return t(lang, 'cta.late', { n: Number(m[1]) });
+}
+
+/** Localized feature-tile label; falls back to the English constant. */
+export function tileLabel(lang: Lang, id: string): string {
+  const key = `tile.${id}` as MessageKey;
+  return t(lang, key);
+}
+
+/** Localized Owner's Hub tab label. */
+export function hubTabLabel(lang: Lang, id: string): string {
+  const key = `hub.${id}` as MessageKey;
+  return t(lang, key);
+}

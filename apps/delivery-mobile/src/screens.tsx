@@ -47,8 +47,10 @@ import {
   type OperationalState,
 } from '@faltu/delivery-app';
 import type { RiderData } from './useRiderData';
-import { APP_VERSION, ENABLE_COD_PROOF } from './api';
+import { APP_VERSION, ENABLE_COD_PROOF, openLocationSettings, requestRiderOtp, verifyRiderOtp } from './api';
+import { toPhoneE164 } from './phone';
 import { GLASS, MIN_TAP, TYPE, useAppTheme } from './theme';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ActionButton,
   Big,
@@ -127,8 +129,62 @@ function phaseLabel(phase: DeliveryPhase, t: (key: string) => string): string {
 export function AuthGate({ data }: { data: RiderData }) {
   const t = useAppTheme();
   const i18n = data.t;
+  const [phone, setPhone] = useState('');
+  const [authOtp, setAuthOtp] = useState('');
+  const [authStage, setAuthStage] = useState<'phone' | 'otp'>('phone');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authNotice, setAuthNotice] = useState('');
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const id = setInterval(() => setResendIn((n) => (n <= 1 ? 0 : n - 1)), 1000);
+    return () => clearInterval(id);
+  }, [resendIn]);
+
+  const requestOtp = async () => {
+    const normalized = toPhoneE164(phone);
+    if (!normalized) {
+      setAuthNotice(i18n('auth.invalidPhone'));
+      setAuthStage('phone');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthNotice('');
+    try {
+      const policy = await requestRiderOtp(normalized);
+      setAuthStage('otp');
+      setResendIn(policy.resendAfter);
+      setAuthNotice(i18n('auth.otpSent', { phone: normalized }));
+    } catch (e) {
+      setAuthNotice(e instanceof Error ? e.message : i18n('auth.sendFailed'));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const verifyOtp = async () => {
+    const normalized = toPhoneE164(phone);
+    const code = authOtp.trim();
+    if (!normalized || code.length !== 6) {
+      setAuthNotice(i18n('auth.otpNeeded'));
+      return;
+    }
+    setAuthBusy(true);
+    setAuthNotice('');
+    try {
+      const jwt = await verifyRiderOtp(normalized, code);
+      await data.signIn(jwt);
+      setAuthStage('phone');
+      setAuthOtp('');
+      setAuthNotice('');
+    } catch (e) {
+      setAuthNotice(e instanceof Error ? e.message : i18n('auth.failed'));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
   return (
     <Screen>
       <View style={{ paddingTop: t.space.xl, alignItems: 'center', gap: t.space.sm }}>
@@ -163,9 +219,61 @@ export function AuthGate({ data }: { data: RiderData }) {
         />
       ) : null}
 
-      {/* Dev sign-in first: on a local stack this is the whole login story. */}
+      {/* Swiggy Partner-style phone + OTP is the primary rider login. */}
       <Card tone="info">
-        <SectionTitle>{i18n('auth.devHeading')}</SectionTitle>
+        <SectionTitle>{i18n('auth.phoneHeading')}</SectionTitle>
+        <Body muted>{i18n('auth.phoneHint')}</Body>
+        <Body muted>+91</Body>
+        <LabeledInput
+          id="rider-phone"
+          label={i18n('auth.phoneLabel')}
+          value={phone}
+          onChangeText={(v) => {
+            setPhone(v);
+            if (authStage === 'otp' && v.trim() !== phone) setAuthStage('phone');
+          }}
+          placeholder={i18n('auth.phoneLabel')}
+          testID="rider-phone"
+        />
+        {authStage === 'otp' ? (
+          <LabeledInput
+            id="rider-otp"
+            label={i18n('auth.otpLabel')}
+            value={authOtp}
+            onChangeText={setAuthOtp}
+            placeholder={i18n('auth.otpPlaceholder')}
+            testID="rider-otp"
+          />
+        ) : null}
+        <ActionButton
+          label={authStage === 'phone' ? i18n('auth.sendOtp') : i18n('auth.verifySignIn')}
+          loading={authBusy || data.booting}
+          onPress={() => void (authStage === 'phone' ? requestOtp() : verifyOtp())}
+          accessibilityHint={authStage === 'phone' ? i18n('auth.requestHint') : i18n('auth.verifyHint')}
+        />
+        {authStage === 'otp' ? (
+          <ActionButton
+            label={resendIn > 0 ? `${i18n('auth.resendIn')} ${resendIn}s` : i18n('auth.resend')}
+            disabled={resendIn > 0 || authBusy}
+            onPress={() => void requestOtp()}
+          />
+        ) : null}
+        {authStage === 'otp' ? (
+          <ListRow
+            icon="edit"
+            title={i18n('auth.changeNumber')}
+            onPress={() => {
+              setAuthStage('phone');
+              setAuthOtp('');
+            }}
+          />
+        ) : null}
+        {authNotice ? <Body muted>{authNotice}</Body> : null}
+      </Card>
+
+      {/* Dev sign-in fallback: local stack only. */}
+      {__DEV__ ? <Card>
+        <SectionTitle>{i18n('auth.devHeading')} (dev)</SectionTitle>
         <Body muted>{i18n('auth.devHint')}</Body>
         <ActionButton
           label={i18n('auth.devButton')}
@@ -173,8 +281,9 @@ export function AuthGate({ data }: { data: RiderData }) {
           onPress={() => void data.devSignIn()}
           accessibilityHint="Signs in with the seeded demo rider account"
         />
-      </Card>
+      </Card> : null}
 
+      {__DEV__ ? (
       <Card>
         <ListRow
           icon="key"
@@ -182,8 +291,9 @@ export function AuthGate({ data }: { data: RiderData }) {
           onPress={() => setShowToken((v) => !v)}
         />
       </Card>
+      ) : null}
 
-      {showToken ? (
+      {__DEV__ && showToken ? (
         <Card>
           <LabeledInput
             id="rider-token"
@@ -227,6 +337,7 @@ export function HomeScreen({
     now: Date.now(),
     pinging: data.location.pinging,
     permission: data.location.permission,
+    gpsEnabled: data.location.gpsEnabled,
   });
   const online = data.availability.online;
   const active = data.activeOrder;
@@ -289,7 +400,14 @@ export function HomeScreen({
           safe={data.status.copy.safe}
           next={data.status.copy.next}
           retryLabel={i18n('common.retry')}
-          onRetry={isRetryable(data.status.code) ? () => void data.refresh() : undefined}
+          onRetry={
+            data.status.code === 'GPS_TIMEOUT' || data.status.code === 'LOCATION_UNAVAILABLE'
+              ? // GPS retry re-attempts the fix, not a data reload.
+                () => void data.pingLocation()
+              : isRetryable(data.status.code)
+                ? () => void data.refresh()
+                : undefined
+          }
         />
       ) : null}
 
@@ -395,15 +513,27 @@ export function HomeScreen({
           tone={isLocationUsable(loc) ? 'success' : 'warning'}
         />
         {operationalRecovery(ops) === 'ENABLE_LOCATION' || locationRecoveryAction(loc) ? (
-          <ActionButton
-            label={i18n('home.enableLocation')}
-            // Only an online rider is blocked by a missing fix; while offline the
-            // next step is "Go online", so this stays a secondary action.
-            tone={online || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'warning' : 'neutral'}
-            loading={data.location.pinging}
-            onPress={() => void data.pingLocation(true)}
-            accessibilityHint="Opens the location permission prompt so dispatch can see you"
-          />
+          <>
+            <ActionButton
+              label={i18n('home.enableLocation')}
+              // Only an online rider is blocked by a missing fix; while offline the
+              // next step is "Go online", so this stays a secondary action.
+              tone={online || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'warning' : 'neutral'}
+              loading={data.location.pinging}
+              onPress={() => void data.pingLocation(true)}
+              accessibilityHint="Opens the location permission prompt so dispatch can see you"
+            />
+            {/* Permanently denied: the OS will never prompt again — Settings only. */}
+            {data.location.permission === 'denied' && data.location.canAskAgain === false ? (
+              <ActionButton
+                label={i18n('home.openDeviceSettings')}
+                icon="settings"
+                tone="neutral"
+                onPress={() => void openLocationSettings()}
+                accessibilityHint={i18n('home.openDeviceSettingsHint')}
+              />
+            ) : null}
+          </>
         ) : (
           <ActionButton
             label={i18n('home.sendLocation')}
@@ -565,6 +695,186 @@ export function OffersScreen({ data }: { data: RiderData }) {
   );
 }
 
+/* ── Proof of delivery ────────────────────────────────────────────────── */
+
+/**
+ * Doorstep verification. The code is generated and verified server-side (hash at
+ * rest, 5 attempts) and the transition to DELIVERED happens on that call — the
+ * rider never sees a code they could reuse. Full screen, not a bottom card:
+ * the keyboard and the modal dialog both need room on a 5" phone.
+ */
+function DeliveryProofSheet({
+  data,
+  orderId,
+  visible,
+  onClose,
+  onCompleted,
+}: {
+  data: RiderData;
+  orderId: string;
+  visible: boolean;
+  onClose: () => void;
+  onCompleted: () => void;
+}) {
+  const t = useAppTheme();
+  const i18n = data.t;
+  const [otp, setOtp] = useState('');
+  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [codeSent, setCodeSent] = useState(false);
+  const [confirmNoCode, setConfirmNoCode] = useState(false);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photoBase64, setPhotoBase64] = useState<string | null>(null);
+  const [photoId, setPhotoId] = useState<string | null>(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
+  const request = () =>
+    void data.requestOtp(orderId).then((res) => {
+      if (!res.ok) return; // the banner says why
+      setCodeSent(true);
+      setDevOtp(res.devOtp ?? null);
+    });
+
+  const submit = () =>
+    void data.submitProof(orderId, otp.trim()).then((ok) => {
+      if (ok) onCompleted();
+    });
+
+  const capturePhoto = async () => {
+    setPhotoError(null);
+    setPhotoId(null);
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        setPhotoError(i18n('verify.photoPermissionDenied'));
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 0.5,
+        base64: true,
+      });
+      if (res.canceled || !res.assets?.[0]?.base64) return;
+      setPhotoUri(res.assets[0].uri);
+      setPhotoBase64(res.assets[0].base64);
+    } catch (e) {
+      setPhotoError(String(e));
+    }
+  };
+
+  const uploadPhoto = async () => {
+    if (!photoBase64) return;
+    setPhotoUploading(true);
+    setPhotoError(null);
+    try {
+      const up = await data.uploadProofPhoto(orderId, photoBase64, 'image/jpeg');
+      if (up) setPhotoId(up.id);
+      else setPhotoError(i18n('verify.photoUploadFailed'));
+    } catch (e) {
+      setPhotoError(String(e));
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
+  const submitPhoto = () => {
+    if (!photoId) return;
+    void data.submitPhotoProof(orderId, photoId).then((ok) => {
+      if (ok) onCompleted();
+    });
+  };
+
+  const completeWithoutCode = () => {
+    setConfirmNoCode(false);
+    void data.transition(orderId, 'DELIVERED').then((ok) => {
+      if (ok) onCompleted();
+    });
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: t.colors.bg, padding: t.space.md, gap: t.space.sm }}>
+        <ScreenHeader title={i18n('verify.heading')} onBack={onClose} />
+        <Body muted>{i18n('verify.hint')}</Body>
+
+        {data.status.copy ? (
+          <ErrorBanner title={data.status.copy.title} safe={data.status.copy.safe} next={data.status.copy.next} />
+        ) : null}
+
+        <ActionButton
+          label={i18n('verify.requestCode')}
+          icon="message-square"
+          tone="neutral"
+          loading={data.pendingAction === 'proof:request'}
+          onPress={request}
+          accessibilityHint="Sends a delivery code to the customer"
+        />
+        {codeSent ? (
+          <StatusChip label={i18n('verify.codeSent')} tone="success" />
+        ) : null}
+        {devOtp ? <Body strong>{i18n('verify.devCode', { code: devOtp })}</Body> : null}
+
+        <LabeledInput
+          id="delivery-code"
+          label={i18n('verify.customerCode')}
+          value={otp}
+          onChangeText={setOtp}
+          placeholder={i18n('verify.codePlaceholder')}
+        />
+        <ActionButton
+          label={i18n('verify.complete')}
+          icon="check-circle"
+          size="lg"
+          loading={data.pendingAction === 'proof:submit'}
+          disabled={otp.trim().length < 4}
+          onPress={submit}
+          accessibilityHint="Verifies the customer code and completes the delivery"
+        />
+        <SectionTitle>{i18n('verify.photoTitle')}</SectionTitle>
+        <Body muted>{i18n('verify.photoHint')}</Body>
+        {photoUri ? <Body muted>Photo captured — ready to upload.</Body> : null}
+        {photoError ? <Body muted>{photoError}</Body> : null}
+        <Row>
+          <ActionButton label={i18n('verify.photoCapture')} icon="camera" tone="neutral" onPress={capturePhoto} />
+          <ActionButton
+            label={photoUploading ? i18n('verify.photoUploading') : i18n('verify.photoCapture')}
+            icon="upload"
+            tone="neutral"
+            loading={photoUploading}
+            disabled={!photoBase64 || photoUploading}
+            onPress={uploadPhoto}
+          />
+        </Row>
+        <ActionButton
+          label={i18n('verify.photoComplete')}
+          icon="check-circle"
+          size="lg"
+          loading={data.pendingAction === 'proof:submit'}
+          disabled={!photoId}
+          onPress={submitPhoto}
+          accessibilityHint="Verifies the uploaded photo and completes the delivery"
+        />
+
+        <ActionButton
+          label={i18n('verify.noCode')}
+          tone="neutral"
+          onPress={() => setConfirmNoCode(true)}
+        />
+
+        <ConfirmDialog
+          visible={confirmNoCode}
+          title={i18n('verify.confirmTitle')}
+          message={i18n('verify.confirmMessage')}
+          confirmLabel={i18n('verify.confirmYes')}
+          cancelLabel={i18n('common.cancel')}
+          onConfirm={completeWithoutCode}
+          onCancel={() => setConfirmNoCode(false)}
+        />
+      </View>
+    </Modal>
+  );
+}
+
 /* ── Active delivery ──────────────────────────────────────────────────── */
 
 export function ActiveDeliveryScreen({
@@ -579,8 +889,8 @@ export function ActiveDeliveryScreen({
   const t = useAppTheme();
   const i18n = data.t;
   const [showReasons, setShowReasons] = useState(false);
-  const [otp, setOtp] = useState('');
-  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [proofOpen, setProofOpen] = useState(false);
+  const [handoverCode, setHandoverCode] = useState('');
   const [codAmount, setCodAmount] = useState('');
   const order = data.activeOrder;
   const codError =
@@ -627,17 +937,30 @@ export function ActiveDeliveryScreen({
   const hasAddress = typeof address === 'string' && address.length > 0;
   const store = order.store ?? null;
   const busy = data.pendingAction?.startsWith('transition:') ?? false;
-  /** Pickup leg navigates to the store anchor; drop-off to the buyer address. */
+  /** Drop-off pin from checkout; when present maps navigates to the door, not a geocode. */
+  const dropLat = order.deliveryLat ?? null;
+  const dropLng = order.deliveryLng ?? null;
+  const hasDropPin = typeof dropLat === 'number' && typeof dropLng === 'number';
+  /** Pickup leg navigates to the store anchor; drop-off to the buyer address/pin. */
   const toStore = phase === 'ASSIGNMENT' || phase === 'TO_PICKUP' || phase === 'AT_PICKUP';
   const navUrl = mapsUrl(
     toStore
       ? { address: store?.name ?? null, lat: store?.lat ?? null, lng: store?.lng ?? null }
-      : { address: hasAddress ? String(address) : null },
+      : { address: hasAddress ? String(address) : null, lat: dropLat, lng: dropLng },
     Platform.OS,
   );
+  /**
+   * At the door, proof of delivery is the primary action — the code is the
+   * only thing that makes the server mark the order DELIVERED on the rider's
+   * behalf. A code-less completion stays available, behind a confirmation.
+   */
+  const proofDue = ENABLE_COD_PROOF && phase === 'AT_DELIVERY';
 
   const run = (a: PrimaryAction) => {
-    if (a.to) void data.transition(String(order.id), a.to);
+    if (a.to === 'PICKED_UP') {
+      void data.transition(String(order.id), a.to, handoverCode.trim() ? { handoverCode: handoverCode.trim() } : undefined);
+      setHandoverCode('');
+    } else if (a.to) void data.transition(String(order.id), a.to);
     else if (a.id === 'ARRIVED_AT_PICKUP') data.markArrived('pickup');
     else if (a.id === 'ARRIVED_AT_CUSTOMER') data.markArrived('customer');
   };
@@ -648,22 +971,44 @@ export function ActiveDeliveryScreen({
       onRefresh={() => void data.refresh()}
       header={<ScreenHeader title={i18n('deliver.title')} onBack={onBack} subtitle={`Order ${short(String(order.id))}`} />}
       footer={
-        <ActionButton
-          label={primary.label}
-          testID="primary-action"
-          size="lg"
-          icon={toStore ? 'navigation' : 'check-circle'}
-          loading={busy}
-          disabled={primary.id === 'NONE'}
-          onPress={() => run(primary)}
-          accessibilityHint="Performs the next step of this delivery"
-        />
+        proofDue ? (
+          <ActionButton
+            label={i18n('verify.promptAction')}
+            testID="primary-action"
+            size="lg"
+            icon="shield"
+            onPress={() => setProofOpen(true)}
+            accessibilityHint={i18n('verify.hint')}
+          />
+        ) : (
+          <ActionButton
+            label={primary.label}
+            testID="primary-action"
+            size="lg"
+            icon={toStore ? 'navigation' : 'check-circle'}
+            loading={busy}
+            disabled={primary.id === 'NONE'}
+            onPress={() => run(primary)}
+            accessibilityHint="Performs the next step of this delivery"
+          />
+        )
       }
     >
       <Row>
         <StatusChip label={phaseLabel(phase, i18n)} tone={phase === 'EXCEPTION' ? 'error' : 'info'} />
         <StatusChip label={orderStatusText(status)} tone="info" />
       </Row>
+      {status === 'ASSIGNED' ? (
+        <Card>
+          <LabeledInput
+            id="handover-code"
+            label="Pickup handover code (if issued)"
+            value={handoverCode}
+            onChangeText={setHandoverCode}
+            placeholder="6-char code"
+          />
+        </Card>
+      ) : null}
 
       {/* Unsent taps must be impossible to miss — a rider who thinks a step is
           done when the server never heard it is how deliveries go missing. */}
@@ -730,7 +1075,7 @@ export function ActiveDeliveryScreen({
           </View>
         </View>
         {!toStore && hasAddress ? <Body>{String(address)}</Body> : null}
-        {!toStore && !hasAddress ? (
+        {!toStore && !hasAddress && !hasDropPin ? (
           <Body muted>{i18n('deliver.noAddress')}</Body>
         ) : null}
         {typeof note === 'string' && note ? <Body muted>{i18n('deliver.note', { note })}</Body> : null}
@@ -771,6 +1116,14 @@ export function ActiveDeliveryScreen({
               });
             }}
             accessibilityHint="Shares your delivery status with someone you trust"
+          />
+          <ActionButton
+            label={i18n('safety.contactCustomer')}
+            icon="message-circle"
+            tone="neutral"
+            disabled
+            onPress={() => {}}
+            accessibilityHint={i18n('safety.contactCustomerHint')}
           />
         </Row>
       </Card>
@@ -916,33 +1269,33 @@ export function ActiveDeliveryScreen({
         <Card>
           <SectionTitle>{i18n('verify.heading')}</SectionTitle>
           <Body muted>{i18n('verify.hint')}</Body>
-          {devOtp ? <Body strong>{i18n('verify.devCode', { code: devOtp })}</Body> : null}
           <ActionButton
-            label={i18n('verify.requestCode')}
-            icon="message-square"
-            tone="neutral"
-            loading={data.pendingAction === 'proof:request'}
-            onPress={() => void data.requestOtp(String(order.id)).then(setDevOtp)}
-            accessibilityHint="Sends a delivery code to the customer"
-          />
-          <LabeledInput
-            id="delivery-code"
-            label={i18n('verify.customerCode')}
-            value={otp}
-            onChangeText={setOtp}
-            placeholder={i18n('verify.codePlaceholder')}
-          />
-          <ActionButton
-            label={i18n('verify.complete')}
-            icon="check-circle"
-            size="lg"
-            loading={data.pendingAction === 'proof:submit'}
-            disabled={otp.trim().length < 4}
-            onPress={() => void data.submitProof(String(order.id), otp.trim())}
-            accessibilityHint="Verifies the customer code and completes the delivery"
+            label={i18n('verify.promptAction')}
+            icon="shield"
+            onPress={() => setProofOpen(true)}
+            accessibilityHint={i18n('verify.hint')}
           />
         </Card>
       ) : null}
+
+      {/* Background tracking: without it dispatch loses the rider the moment
+          the maps app takes over the screen. */}
+      <Card tone={data.backgroundPermission === 'granted' ? 'success' : 'info'}>
+        <SectionTitle>{i18n('bg.heading')}</SectionTitle>
+        <Body muted>
+          {data.backgroundPermission === 'granted' ? i18n('bg.onHint') : i18n('bg.offHint')}
+        </Body>
+        {data.backgroundPermission === 'granted' ? (
+          <StatusChip label={i18n('bg.enabled')} tone="success" />
+        ) : (
+          <ActionButton
+            label={i18n('bg.enable')}
+            icon="map-pin"
+            onPress={() => void data.enableBackgroundTracking()}
+            accessibilityHint={i18n('bg.enableHint')}
+          />
+        )}
+      </Card>
 
       {showReasons ? (
         <Card tone="warning">
@@ -968,6 +1321,20 @@ export function ActiveDeliveryScreen({
           accessibilityHint="Opens a short reason picker for a failed delivery"
         />
       )}
+
+      {proofDue ? (
+        <DeliveryProofSheet
+          key={String(order.id)}
+          visible={proofOpen}
+          data={data}
+          orderId={String(order.id)}
+          onClose={() => setProofOpen(false)}
+          onCompleted={() => {
+            setProofOpen(false);
+            onBack?.();
+          }}
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -1170,6 +1537,7 @@ export function ProfileScreen({
     now: Date.now(),
     pinging: data.location.pinging,
     permission: data.location.permission,
+    gpsEnabled: data.location.gpsEnabled,
   });
   const summary = availabilitySummary({
     online: data.availability.online,

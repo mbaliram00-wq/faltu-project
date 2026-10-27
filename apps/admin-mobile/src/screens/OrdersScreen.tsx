@@ -284,20 +284,6 @@ function OrderDetail({
           />
         ) : null}
 
-        {status !== 'DELIVERED' && status !== 'CANCELLED' && status !== 'SETTLED' ? (
-          <DangerButton
-            label="Force delivered"
-            icon="alert-octagon"
-            theme={theme}
-            onPress={() =>
-              actions.request(
-                'ADVANCE_DELIVERED',
-                { label: 'Order', value: shortId(id), currentState: humanizeEnum(status), proposed: 'Delivered' },
-                () => actions.mutate.forceDelivered(id),
-              )
-            }
-          />
-        ) : null}
       </View>
     </ScrollView>
   );

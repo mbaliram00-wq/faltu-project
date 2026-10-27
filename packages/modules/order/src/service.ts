@@ -2,6 +2,7 @@ import * as repo from './repository.js';
 import { canTransition } from './state-machine.js';
 import { canAccessOrder, canRequestTransition } from './access.js';
 import { badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
+import { haversineKm } from '@faltu/utils/geo';
 import type { AuthPayload } from '@faltu/utils/auth';
 import type { Order, CreateOrderInput } from './types.js';
 import { rankCandidates } from './acceptance.js';
@@ -124,6 +125,10 @@ const SYSTEM_AUTO_ACCEPT_ACTOR = 'system:auto-accept';
 export type StockLines = (
   storeId: string,
   lines: { productId: string; quantity: number }[],
+  /** SOFT-hold owner for promote targeting (buyer userId); unused on release/consume. */
+  holderKey?: string,
+  /** Durable operation key for idempotent replay (Phase 2). */
+  operationKey?: string,
 ) => Promise<boolean>;
 
 /** @deprecated use StockLines */
@@ -155,6 +160,11 @@ export interface OrderServiceDeps {
   now?: () => Date;
   /** Fired after a successful status transition (stock hooks already applied). */
   onStatusChange?: (order: Order, fromStatus: string) => void | Promise<void>;
+  /**
+   * Fired when the state machine rejects a transition (illegal edge). The app
+   * counts it; only status names travel — no order or customer ids.
+   */
+  onInvalidTransition?: (fromStatus: string, toStatus: string) => void | Promise<void>;
   /**
    * FRAUD_DETECTION.md: Tier-1 fraud scoring runs after the durable order row
    * exists (best-effort — must never break order creation).
@@ -244,13 +254,25 @@ export interface OrderServiceDeps {
    * Injected at the composition root (order must not import dispatch).
    */
   getRiderFix?: (orderId: string) => Promise<{ lat: number; lng: number; updatedAt: string } | null>;
+  /**
+   * Live customer ETA seam (composition root): travel minutes from the rider's
+   * fix to the drop-off, plus how it was computed. Missing → the SLA estimate
+   * with basis 'sla' (the order module must not import a sibling module).
+   */
+  etaProvider?: (
+    from: { lat: number; lng: number },
+    to: { lat: number; lng: number },
+  ) => Promise<{ minutes: number; mode: 'road' | 'straight-line' }>;
 }
 
 /** Shared refund meta on cancel / return complete. */
 export interface OrderRefundMeta {
   paymentId: string;
+  /** Canonical persisted payment-row status. */
   paymentStatus: string;
   amountPaisa: number;
+  /** Persisted Refund ledger status when one was written (PENDING/FAILED/PROCESSED). */
+  ledgerStatus?: 'PENDING' | 'FAILED' | 'PROCESSED' | null;
 }
 
 export type CreateOrderDeps = OrderServiceDeps;
@@ -302,6 +324,147 @@ export function noteStore(deps: OrderServiceDeps): NoteKv | RatingKv | undefined
   return deps.noteKv ?? deps.ratingKv;
 }
 
+/** Where an ETA number came from — the customer sees this, never a mystery number. */
+export type EtaBasis = 'rider-position' | 'sla';
+/** How the travel time was computed. null when no travel computation happened. */
+export type EtaMode = 'road' | 'straight-line';
+
+/** Live customer ETA for one order. */
+export interface OrderEta {
+  orderId: string;
+  status: string;
+  /** Arrival window in minutes. */
+  etaMin: number;
+  etaMax: number;
+  /** 'rider-position' = computed from the rider's live fix; 'sla' = status estimate. */
+  basis: EtaBasis;
+  /** null when the number came from the SLA (no travel time was computed). */
+  mode: EtaMode | null;
+  /** Straight-line rider→dropoff distance (km), null when unknown. */
+  distanceKm: number | null;
+  /** When the rider's position was captured, null when there was no fix. */
+  lastFixAt: string | null;
+  /** The rider's last fix, when we have one. */
+  riderFix: { lat: number; lng: number; updatedAt: string } | null;
+}
+
+/** A fix older than this is not a position — the ETA falls back to the SLA. */
+export const MAX_ETA_FIX_AGE_MIN = 10;
+
+/**
+ * The customer's live ETA.
+ *
+ * Preferred basis is the rider's live position: travel time from the rider's
+ * last fix to the order's drop-off. When either side is missing — or the fix
+ * is stale — the SLA estimate stands, and `basis` says so. Never a fabricated
+ * number and never a silent fallback.
+ */
+export async function getOrderEta(
+  orderId: string,
+  user: AuthPayload,
+  deps: OrderServiceDeps = {},
+): Promise<OrderEta> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (!canAccessOrder(user, order)) throw forbidden('Not allowed');
+  const fix = await riderFixFor(order, deps);
+  return computeOrderEta(order, fix, deps);
+}
+
+/** The rider's live fix, only while the order is on the move. */
+async function riderFixFor(
+  order: { id: string; status: string },
+  deps: OrderServiceDeps,
+): Promise<{ lat: number; lng: number; updatedAt: string } | null> {
+  const TRACKING_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'];
+  if (!TRACKING_STATUSES.includes(order.status) || !deps.getRiderFix) return null;
+  return deps.getRiderFix(order.id).catch(() => null);
+}
+
+/**
+ * The ETA number itself, given the order and (optionally) the rider's fix.
+ * Shared by the timeline and GET /orders/:id/eta so both say the same thing.
+ */
+async function computeOrderEta(
+  order: Order,
+  fix: { lat: number; lng: number; updatedAt: string } | null,
+  deps: OrderServiceDeps,
+): Promise<OrderEta> {
+  const sla = (await deps.getSlaMinutes?.(order.storeId).catch(() => null)) ?? DEFAULT_SLA_MINUTES;
+  const point = estimateEtaMinutes(order.status, sla);
+  const window = estimateEtaWindowMinutes(order.status, sla) ?? {
+    etaMin: point ?? 0,
+    etaMax: point ?? 0,
+  };
+  const dropoff =
+    order.deliveryLat != null && order.deliveryLng != null
+      ? { lat: order.deliveryLat, lng: order.deliveryLng }
+      : null;
+  const fixAgeMin = fix ? (Date.now() - Date.parse(fix.updatedAt)) / 60_000 : null;
+  const fixFresh = fix != null && fixAgeMin != null && fixAgeMin <= MAX_ETA_FIX_AGE_MIN;
+  const slaAnswer: OrderEta = {
+    orderId: order.id,
+    status: order.status,
+    etaMin: window.etaMin,
+    etaMax: window.etaMax,
+    basis: 'sla',
+    mode: null,
+    distanceKm: null,
+    lastFixAt: fix?.updatedAt ?? null,
+    riderFix: fix ?? null,
+  };
+  if (!fix || !dropoff || !fixFresh || !deps.etaProvider) return slaAnswer;
+  try {
+    const { minutes, mode } = await deps.etaProvider(fix, dropoff);
+    const etaMin = Math.max(1, Math.round(minutes));
+    return {
+      orderId: order.id,
+      status: order.status,
+      etaMin,
+      etaMax: etaMin + 1,
+      basis: 'rider-position',
+      mode,
+      distanceKm: roundKm(haversineKm(fix, dropoff)),
+      lastFixAt: fix.updatedAt,
+      riderFix: fix,
+    };
+  } catch {
+    // Travel time unavailable → the SLA estimate, and the basis says so.
+    return slaAnswer;
+  }
+}
+
+/** Two decimals is enough for a customer-facing distance. */
+function roundKm(km: number): number {
+  return Math.round(km * 100) / 100;
+}
+
+/**
+ * Drop-off coordinates for the order. Both or neither — a half-specified
+ * destination is a bug, not a partial answer. Range-checked here as well as
+ * at the route: the service is exported and called from other packages.
+ */
+export function normalizeDropoff(
+  lat: number | undefined,
+  lng: number | undefined,
+): { lat: number; lng: number } | null {
+  if (lat === undefined || lat === null) {
+    if (lng !== undefined && lng !== null) {
+      throw badRequest('deliveryLng requires deliveryLat');
+    }
+    return null;
+  }
+  if (lng === undefined || lng === null) {
+    throw badRequest('deliveryLat requires deliveryLng');
+  }
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    throw badRequest('deliveryLat and deliveryLng must be finite numbers');
+  }
+  if (lat < -90 || lat > 90) throw badRequest('deliveryLat must be −90…90');
+  if (lng < -180 || lng > 180) throw badRequest('deliveryLng must be −180…180');
+  return { lat, lng };
+}
+
 export async function setStoreIntake(storeId: string, mode: string, resumeAt?: string | null): Promise<boolean> {
   const normalized = String(mode).toUpperCase();
   if (!['OPEN', 'BUSY', 'PAUSED', 'CLOSED', 'SCHEDULED'].includes(normalized)) {
@@ -330,6 +493,7 @@ export async function createOrder(
   }
   const deliveryNote = formatDeliveryNote(noteMeta);
   const deliveryNoteCode = noteMeta?.code ?? null;
+  const dropoff = normalizeDropoff(input.deliveryLat, input.deliveryLng);
   const items = await Promise.all(
     input.items.map(async (item) => {
       const price = await repo.lookupProductPrice(item.productId, input.storeId);
@@ -373,7 +537,7 @@ export async function createOrder(
   const lines = input.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
   let reserved = false;
   if (deps.reserveLines) {
-    const ok = await deps.reserveLines(input.storeId, lines);
+    const ok = await deps.reserveLines(input.storeId, lines, input.buyerId);
     if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK', storeId: input.storeId });
     reserved = true;
   }
@@ -419,7 +583,11 @@ export async function createOrder(
     );
     const totalPaisa = Math.max(0, priced.totalPaisa - discountPaisa) + tipPaisa;
     const order = await repo.createOrder(
-      input,
+      {
+        ...input,
+        deliveryLat: dropoff?.lat,
+        deliveryLng: dropoff?.lng,
+      },
       items,
       totalPaisa,
       priced.appliedDeliveryFeePaisa,
@@ -558,9 +726,12 @@ export async function substituteOrderItem(
     });
   }
   if (deps.reserveLines) {
-    const ok = await deps.reserveLines(order.storeId, [
-      { productId: toProductId, quantity: item.quantity },
-    ]);
+    const ok = await deps.reserveLines(
+      order.storeId,
+      [{ productId: toProductId, quantity: item.quantity }],
+      order.buyerId,
+      `${orderId}:SUBSTITUTE:${fromProductId}`,
+    );
     if (!ok) {
       throw conflict('Substitute out of stock', { code: 'SUBSTITUTE_OUT_OF_STOCK' });
     }
@@ -570,14 +741,14 @@ export async function substituteOrderItem(
   } catch (err) {
     // roll the reserved substitute stock back before surfacing
     try {
-      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: item.quantity }]);
+      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: item.quantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:rollback`);
     } catch {
       // double failure — original item untouched, reserved qty leaks to re-seed
     }
     throw err;
   }
   try {
-    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: item.quantity }]);
+    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: item.quantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
   } catch (err) {
     // item swapped; unreserved original stock is best-effort (reseed handles drift)
   }
@@ -698,7 +869,6 @@ export async function addItemsToPaidOrder(
   deps: OrderServiceDeps = {},
   now: Date = new Date(),
 ): Promise<AddItemsResult> {
-  void actorId;
   if (
     deps.isFeatureEnabled &&
     !(await deps.isFeatureEnabled('add_items_after_checkout'))
@@ -710,8 +880,16 @@ export async function addItemsToPaidOrder(
   }
   const order = await repo.findOrderById(orderId);
   if (!order) throw notFound('Order');
-  if (order.status !== 'PAYMENT_CONFIRMED') {
-    throw conflict(`Can only add items when PAYMENT_CONFIRMED (got ${order.status})`, {
+  // Ownership (W6 IDOR): the buyer's own order only. The route checks it too,
+  // but the service must fail closed on its own — every other buyer-scoped
+  // function here checks, and this one reserves stock and raises a payment.
+  if (order.buyerId !== actorId) throw notFound('Order');
+  // Mode Q auto-accepts paid orders instantly (advanceToPaymentConfirmed), so
+  // the buyer's add-items window must still work at STORE_ACCEPTED — the pick
+  // list is lazily built at PICKING time and will include the added lines.
+  // Anything at/after PICKING is on the floor and stays blocked.
+  if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
+    throw conflict(`Can only add items when PAYMENT_CONFIRMED or STORE_ACCEPTED (got ${order.status})`, {
       code: 'ADD_ITEMS_INVALID_STATUS',
       status: order.status,
     });
@@ -742,24 +920,46 @@ export async function addItemsToPaidOrder(
   const reserveLines = priced.map((i) => ({ productId: i.productId, quantity: i.quantity }));
   let reserved = false;
   if (deps.reserveLines) {
-    const ok = await deps.reserveLines(order.storeId, reserveLines);
+    const ok = await deps.reserveLines(order.storeId, reserveLines, order.buyerId, `${orderId}:ADD_ITEMS`);
     if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK' });
     reserved = true;
   }
 
   const addTotal = priced.reduce((s, i) => s + i.unitPricePaisa * i.quantity, 0);
+  // Payment BEFORE the items are committed: the money must be able to absorb
+  // the delta (a captured real-PSP payment cannot — the delta needs a second
+  // charge). If it cannot, nothing is committed: the stock is released and the
+  // order keeps its paid total.
+  const prospectiveTotalPaisa = order.totalPaisa + addTotal;
+  let paymentAmountPaisa: number | null = null;
+  if (deps.onOrderTotalIncreased) {
+    try {
+      const pay = await deps.onOrderTotalIncreased(orderId, prospectiveTotalPaisa);
+      paymentAmountPaisa = pay?.amountPaisa ?? null;
+    } catch (err) {
+      if (reserved && deps.releaseLines) {
+        try {
+          await deps.releaseLines(order.storeId, reserveLines);
+        } catch {
+          /* best-effort; surface the original error */
+        }
+      }
+      throw err;
+    }
+  }
   try {
     const updated = await repo.appendOrderItems(orderId, priced, addTotal);
-    if (!updated) throw notFound('Order');
-
-    let paymentAmountPaisa: number | null = null;
-    if (deps.onOrderTotalIncreased) {
-      try {
-        const pay = await deps.onOrderTotalIncreased(orderId, updated.totalPaisa);
-        paymentAmountPaisa = pay?.amountPaisa ?? null;
-      } catch {
-        paymentAmountPaisa = null;
+    if (!updated) {
+      // The order vanished between the read and the append — put the payment
+      // back to the amount that was actually collected.
+      if (deps.onOrderTotalIncreased) {
+        try {
+          await deps.onOrderTotalIncreased(orderId, order.totalPaisa);
+        } catch {
+          /* best-effort rollback */
+        }
       }
+      throw notFound('Order');
     }
 
     return {
@@ -950,6 +1150,32 @@ export async function rejectOrder(
   return updated;
 }
 
+/**
+ * Stage 6: buyer withdraws a pending return request → order back to DELIVERED.
+ * Without this the order sits in RETURN_REQUESTED until ops acts, and the
+ * unique ReturnRequest row blocks any re-request.
+ */
+export async function cancelReturnRequest(
+  orderId: string,
+  buyerId: string,
+  deps: OrderServiceDeps = {},
+): Promise<Order> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== buyerId) throw notFound('Order');
+  if (order.status !== 'RETURN_REQUESTED') {
+    throw conflict(`Can only cancel a return when RETURN_REQUESTED (got ${order.status})`, {
+      code: 'RETURN_CANCEL_INVALID_STATUS',
+      status: order.status,
+    });
+  }
+  const updated = await transitionOrder(orderId, 'DELIVERED', buyerId, deps, {
+    note: 'Return request withdrawn by buyer',
+  });
+  if (!updated) throw notFound('Order');
+  return updated;
+}
+
 export interface ListOrdersFilter {
   status?: string;
   limit?: number;
@@ -1040,7 +1266,28 @@ export async function listOrdersByStore(
     }
   >
 > {
-  const rows = await repo.findOrdersByStore(storeId, filter);
+  return listOrdersByStores([storeId], filter, deps);
+}
+
+/**
+ * Orders across several outlets — the partner board (Swiggy "All Outlets":
+ * one login, many restaurants, each card labelled with its outlet).
+ */
+export async function listOrdersByStores(
+  storeIds: string[],
+  filter: ListOrdersFilter = {},
+  deps: OrderServiceDeps = {},
+): Promise<
+  Array<
+    OrderWithReturnWindow & {
+      /** Live delivery instruction for the kitchen board (terminal orders: null). */
+      deliveryNote: string | null;
+      deliveryNoteCode: DeliveryNoteCode | null;
+    }
+  >
+> {
+  if (storeIds.length === 0) return [];
+  const rows = await repo.findOrdersByStores(storeIds, filter);
   // Hydrate the buyer's delivery note while the order is still in play — the
   // store board and partner cards render it. Terminal orders skip the read.
   // The v2 versioned shim (versioned-handlers) passes no deps: it shows no notes.
@@ -1063,6 +1310,21 @@ export async function listOrdersByStore(
       };
     }),
   );
+}
+
+/** Outlets a partner owns — the board scope ("All Outlets"). */
+export async function listPartnerStoreIds(partnerId: string): Promise<string[]> {
+  return repo.findPartnerStoreIds(partnerId);
+}
+
+/**
+ * Narrow the partner's own outlets to a requested selection. Never widens:
+ * an id the partner does not own is dropped, not granted.
+ */
+export function resolveOutletScope(owned: string[], requested?: string[] | null): string[] {
+  if (!requested || requested.length === 0) return owned;
+  const want = new Set(requested);
+  return owned.filter((id) => want.has(id));
 }
 
 export async function listOrderEvents(
@@ -1294,11 +1556,10 @@ export async function getOrderTimeline(
   const returnMeta = await readReturnMeta(orderId, noteStore(deps));
 
   // Live rider fix — only while the order is on the move (ASSIGNED → IN_TRANSIT).
-  const TRACKING_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'];
-  const riderFix =
-    TRACKING_STATUSES.includes(order.status) && deps.getRiderFix
-      ? await deps.getRiderFix(order.id).catch(() => null)
-      : null;
+  const riderFix = await riderFixFor(order, deps);
+  // Live ETA from that fix (rider-position) or the SLA estimate — the basis
+  // travels with the number so the customer view can say which it is.
+  const liveEta = await computeOrderEta(order, riderFix, deps).catch(() => null);
 
   // Mode Q (Blinkit shape): the buyer loses the self-serve cancel once the bag is
   // sealed and the rider is being assigned. A missing seam must not close the button.
@@ -1338,6 +1599,18 @@ export async function getOrderTimeline(
     etaMinutes: estimateEtaMinutes(order.status, sla),
     etaMin: estimateEtaWindowMinutes(order.status, sla)?.etaMin ?? null,
     etaMax: estimateEtaWindowMinutes(order.status, sla)?.etaMax ?? null,
+    // Live ETA — from the rider's position when we have a fresh fix, else the
+    // SLA estimate. `etaBasis`/`etaMode` say which, so the UI never has to guess.
+    ...(liveEta
+      ? {
+          liveEtaMin: liveEta.etaMin,
+          liveEtaMax: liveEta.etaMax,
+          etaBasis: liveEta.basis,
+          etaMode: liveEta.mode,
+          etaDistanceKm: liveEta.distanceKm,
+          etaLastFixAt: liveEta.lastFixAt,
+        }
+      : {}),
     phase: orderPhase(order.status),
     rating,
     deliveryNote: formatDeliveryNote(noteMeta),
@@ -1670,11 +1943,15 @@ export async function transitionOrder(
   status: string,
   actorId: string,
   deps: OrderServiceDeps = {},
-  opts: { note?: string; restockItemIds?: string[]; prepMinutes?: number } = {},
+  opts: { note?: string; restockItemIds?: string[]; prepMinutes?: number; handoverCode?: string; requirePickupHandover?: boolean } = {},
 ): Promise<Order | null> {
   const current = await repo.findOrderById(id);
   if (!current) return null;
-  if (!canTransition(current.status, status)) return null;
+  if (!canTransition(current.status, status)) {
+    // Illegal edge — the app counts it (no ids in the signal).
+    void deps.onInvalidTransition?.(current.status, status);
+    return null;
+  }
 
   // ETERNAL_SPLIT: a menu store has no pick floor — no picklist row, and prep
   // never claims a picker (which would also lock the kitchen out of PACKED).
@@ -1694,6 +1971,9 @@ export async function transitionOrder(
     ...(status === 'STORE_ACCEPTED' && opts.prepMinutes != null
       ? { prepMinutes: opts.prepMinutes }
       : {}),
+    ...(status === 'PICKED_UP'
+      ? { handoverCode: opts.handoverCode, requirePickupHandover: opts.requirePickupHandover }
+      : {}),
   });
   if (!updated) return null;
   if (status === 'STORE_ACCEPTED' && !menuStore) {
@@ -1703,8 +1983,8 @@ export async function transitionOrder(
   // CANCELLED (pre-ship) or RTO RETURNED (from FAILED_DELIVERY / RE_ATTEMPT) → HARD → AVAILABLE.
   // Post-delivery RETURNED (from RETURN_REQUESTED) uses restockLines instead (HARD already consumed).
   if (status === 'CANCELLED' && deps.releaseLines && current.items.length > 0) {
-    const ok = await deps.releaseLines(current.storeId, lineItems(current));
-    if (!ok) {
+    const ok = await deps.releaseLines(current.storeId, lineItems(current), undefined, `${id}:CANCELLED`);
+  if (!ok) {
       throw conflict('Order cancelled but stock release failed', {
         code: 'STOCK_RELEASE_FAILED',
         orderId: id,
@@ -1720,7 +2000,7 @@ export async function transitionOrder(
         const lines = restockItemIds.length > 0
           ? current.items.filter((i) => restockItemIds.includes(i.id)).map((i) => ({ productId: i.productId, quantity: i.quantity }))
           : lineItems(current);
-        const ok = await deps.restockLines(current.storeId, lines);
+        const ok = await deps.restockLines(current.storeId, lines, undefined, `${id}:RETURNED:restock`);
         if (!ok) {
           throw conflict('Order returned but stock restock failed', {
             code: 'STOCK_RESTOCK_FAILED',
@@ -1731,7 +2011,7 @@ export async function transitionOrder(
       }
     } else if (deps.releaseLines) {
       // FAILED_DELIVERY / RE_ATTEMPT — HARD still held
-      const ok = await deps.releaseLines(current.storeId, lineItems(current));
+      const ok = await deps.releaseLines(current.storeId, lineItems(current), undefined, `${id}:RETURNED`);
       if (!ok) {
         throw conflict('Order returned but stock release failed', {
           code: 'STOCK_RELEASE_FAILED',
@@ -1775,7 +2055,7 @@ export async function transitionOrder(
   }
 
   if (status === 'DELIVERED' && deps.consumeLines && current.items.length > 0) {
-    const ok = await deps.consumeLines(current.storeId, lineItems(current));
+    const ok = await deps.consumeLines(current.storeId, lineItems(current), undefined, `${id}:DELIVERED`);
     if (!ok) {
       throw conflict('Order delivered but stock consume failed', {
         code: 'STOCK_CONSUME_FAILED',
@@ -2152,6 +2432,20 @@ export async function cancelOrder(
   if (!updated) throw notFound('Order');
   // Refund path may have advanced CANCELLED → REFUNDED
   const final = (await repo.findOrderById(orderId)) ?? updated;
+
+  // COD reconciliation (W9): if cash was collected before cancellation, the
+  // money is already in hand but the order is dead — the rider must return it.
+  // Mark the COD status as RECONCILIATION_REQUIRED so ops can see and settle
+  // the obligation. The collected amount is preserved (never erased).
+  // Re-read the order to pick up any collection that raced with this cancel.
+  const freshOrder = await repo.findOrderById(orderId);
+  if (freshOrder && (freshOrder.codCollectedPaisa ?? 0) > 0) {
+    try {
+      await repo.updateCod(orderId, { status: 'RECONCILIATION_REQUIRED' });
+    } catch {
+      /* best-effort — the collected amount is still on the row */
+    }
+  }
 
   if (cancelMeta) {
     try {

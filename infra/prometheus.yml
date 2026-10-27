@@ -4,8 +4,21 @@ global:
 rule_files:
   - /etc/prometheus/prometheus.rules.yml
 
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
   - job_name: faltu-monolith
     metrics_path: /metrics
+    # Scrape credential lives in a protected file (never in the repo, never in
+    # the config API — bearer_token_file, not an inline bearer_token):
+    #   openssl rand -hex 32 > infra/secrets/metrics-token && chmod 600 infra/secrets/metrics-token
+    # The monolith reads the same file (METRICS_TOKEN_FILE) and accepts it as a
+    # bearer credential, because Prometheus cannot send the x-metrics-token
+    # header. Missing file => scrape fails loudly (target DOWN) instead of
+    # exposing /metrics unauthenticated.
+    bearer_token_file: /etc/prometheus/secrets/metrics-token
     static_configs:
       - targets: ['monolith:3000']

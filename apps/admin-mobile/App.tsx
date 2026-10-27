@@ -18,6 +18,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
 import { useFaltuTheme } from '@faltu/web-tokens/rn';
 import { useAdmin, type Surface } from './src/hooks/useAdmin';
+import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t } from './src/lib/strings';
 import { ConfirmSheet } from './src/components/ConfirmSheet';
 import { FreshnessBar, ScopeBadge } from './src/components/ui';
@@ -64,6 +65,12 @@ function AdminConsole() {
   const { state, actions } = useAdmin();
   const [tab, setTab] = useState<Surface | 'home'>('home');
   const [jwt, setJwt] = useState('');
+  const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpPhase, setOtpPhase] = useState<'phone' | 'otp'>('phone');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [showPaste, setShowPaste] = useState(false);
   // Set when an incident drills into a specific order, so the Orders screen
   // opens onto it instead of dropping the admin at an unfiltered list.
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
@@ -168,8 +175,56 @@ function AdminConsole() {
         <View style={[s.connectWrap, { paddingTop: insets.top }]}>
           <Feather name="shield" size={38} color={theme.colors.accent} />
           <Text style={s.connectTitle}>{t('appTitle')}</Text>
-          <Text style={s.connectHint}>{t('connectHint')}</Text>
+          <Text style={s.connectHint}>{t('phoneHint')}</Text>
           <TextInput
+            style={s.input}
+            value={phone}
+            onChangeText={(v: string) => { setPhone(v.replace(/\D/g, '').slice(0, 10)); if (otpPhase === 'otp') setOtpPhase('phone'); }}
+            placeholder="+91"
+            keyboardType="phone-pad"
+            maxLength={10}
+            autoComplete="tel"
+            placeholderTextColor={theme.colors.textMuted}
+            accessibilityLabel={t('phoneHint')}
+          />
+          {otpPhase === 'otp' ? (
+            <TextInput
+              style={s.input}
+              value={otp}
+              onChangeText={(v: string) => setOtp(v.replace(/\D/g, '').slice(0, 6))}
+              keyboardType="number-pad"
+              maxLength={6}
+              autoComplete="sms-otp"
+              textContentType="oneTimeCode"
+              placeholder="6-digit code"
+              placeholderTextColor={theme.colors.textMuted}
+              accessibilityLabel={t('verifyOtp')}
+            />
+          ) : null}
+          <TouchableOpacity
+            style={[s.primaryBtn, { opacity: authBusy ? 0.5 : 1 }]}
+            disabled={authBusy}
+            onPress={() => {
+              setAuthBusy(true);
+              setAuthError('');
+              const run = otpPhase === 'phone'
+                ? sendLoginOtp(API_BASE, phone, { role: 'admin' }).then(() => setOtpPhase('otp'))
+                : verifyLoginOtp(API_BASE, phone, otp, { role: 'admin' }).then((session) => {
+                    if (session.role !== 'admin') throw new LoginOtpError(403, 'ROLE_MISMATCH', 'This phone is not an admin account');
+                    actions.connect(session.token);
+                  });
+              void run.catch((e) => setAuthError(e instanceof LoginOtpError ? e.message : 'Sign-in failed')).finally(() => setAuthBusy(false));
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={otpPhase === 'phone' ? t('sendOtp') : t('verifyOtp')}
+          >
+            <Text style={s.primaryBtnText}>{authBusy ? t('loading') : otpPhase === 'phone' ? t('sendOtp') : t('verifyOtp')}</Text>
+          </TouchableOpacity>
+          {authError ? <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{authError}</Text> : null}
+          <TouchableOpacity onPress={() => setShowPaste((v) => !v)} accessibilityRole="button" accessibilityLabel={t('pasteToken')}>
+            <Text style={s.muted}>{t('pasteToken')}</Text>
+          </TouchableOpacity>
+          {showPaste ? <TextInput
             style={s.input}
             multiline
             value={jwt}
@@ -179,7 +234,7 @@ function AdminConsole() {
             autoCorrect={false}
             placeholderTextColor={theme.colors.textMuted}
             accessibilityLabel={t('connectHint')}
-          />
+          /> : null}
           <TouchableOpacity
             style={[s.primaryBtn, { opacity: jwt.trim() ? 1 : 0.5 }]}
             activeOpacity={0.8}

@@ -189,7 +189,7 @@ export const ProductCard = React.memo(function ProductCard({
         ) : null}
 
         <View style={styles.priceRow}>
-          <Text style={[type.bodyStrong, { color: colors.price }]}>
+          <Text style={[type.section, { color: colors.price }]}>
             {formatPaisa(product.pricePaisa)}
           </Text>
           {savings > 0 ? (
@@ -226,13 +226,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   image: {
-    width: 84,
-    height: 84,
+    width: 96,
+    height: 96,
     flexShrink: 0,
   },
   imageMenu: {
-    width: 100,
-    height: 100,
+    width: 112,
+    height: 112,
   },
   offerBadge: {
     position: 'absolute',

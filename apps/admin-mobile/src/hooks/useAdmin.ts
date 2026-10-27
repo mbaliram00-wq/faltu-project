@@ -34,6 +34,12 @@ import {
 } from '@faltu/api-client';
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { actionImpact, type AdminActionKind, type ActionImpact } from '../lib/action-safety';
+import {
+  claimInFlight,
+  describeCancel,
+  describeRefund,
+  failureOutcome,
+} from '../lib/refund-status';
 import { buildHealth, type HealthSnapshot } from '../lib/health';
 import { deriveFreshness, type Freshness } from '../lib/freshness';
 import { wsUrlFromApi } from '../lib/ws-url';
@@ -54,7 +60,7 @@ export interface PendingConfirmation {
   kind: AdminActionKind;
   impact: ActionImpact;
   target: ConfirmTarget;
-  exec: () => Promise<{ message: string; reference?: string | null }>;
+  exec: () => Promise<{ message: string; reference?: string | null; outcome?: 'success' | 'error' | 'unknown' }>;
 }
 
 export interface AdminState {
@@ -129,11 +135,12 @@ export interface AdminActions {
 export interface MutationResult {
   message: string;
   reference?: string | null;
+  /** Sheet tone. Omitted means the mutation itself succeeded. */
+  outcome?: 'success' | 'error' | 'unknown';
 }
 
 export interface AdminMutations {
   cancelOrder: (orderId: string) => Promise<MutationResult>;
-  forceDelivered: (orderId: string) => Promise<MutationResult>;
   refundPayment: (paymentId: string) => Promise<MutationResult>;
   resolveReturn: (returnId: string, type: 'REFUND' | 'REPLACEMENT' | 'COUPON' | 'REJECTED') => Promise<MutationResult>;
   setFlagEnabled: (key: string, enabled: boolean) => Promise<MutationResult>;
@@ -143,15 +150,6 @@ export interface AdminMutations {
   restock: (storeId: string, productId: string, quantity: number) => Promise<MutationResult>;
 }
 
-const FORWARD: Record<string, string> = {
-  PAYMENT_CONFIRMED: 'STORE_ACCEPTED',
-  STORE_ACCEPTED: 'PICKING',
-  PICKING: 'PACKED',
-  PACKED: 'ASSIGNED',
-  ASSIGNED: 'PICKED_UP',
-  PICKED_UP: 'IN_TRANSIT',
-  IN_TRANSIT: 'DELIVERED',
-};
 
 const NO_LOADING: Record<Surface, boolean> = {
   orders: false,
@@ -184,16 +182,6 @@ async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
   } finally {
     clearTimeout(timer);
   }
-}
-
-/**
- * A network/timeout failure on a mutation means the outcome is genuinely
- * unknown — the request may have reached the server. We must never report
- * that as a clean failure.
- */
-function isUnknownOutcome(e: unknown): boolean {
-  const m = messageOf(e).toLowerCase();
-  return /timeout|timed out|abort|network request failed|failed to fetch|socket/.test(m);
 }
 
 export function useAdmin(): { state: AdminState; actions: AdminActions } {
@@ -446,23 +434,19 @@ export function useAdmin(): { state: AdminState; actions: AdminActions } {
   }, []);
 
   const confirm = useCallback(async () => {
-    if (!confirmation || actionInFlight.current) return;
-    actionInFlight.current = true;
+    if (!confirmation || !claimInFlight(actionInFlight)) return;
     setConfirmBusy(true);
     setConfirmOutcome(null);
     try {
       const result = await confirmation.exec();
-      setConfirmOutcome({ kind: 'success', message: result.message, reference: result.reference ?? null });
+      setConfirmOutcome({
+        kind: result.outcome ?? 'success',
+        message: result.message,
+        reference: result.reference ?? null,
+      });
     } catch (e) {
-      if (isUnknownOutcome(e)) {
-        setConfirmOutcome({
-          kind: 'unknown',
-          message: 'Request timed out. Current state is being verified.',
-          reference: null,
-        });
-      } else {
-        setConfirmOutcome({ kind: 'error', message: messageOf(e), reference: null });
-      }
+      const failed = failureOutcome(e);
+      setConfirmOutcome({ kind: failed.outcome, message: failed.message, reference: null });
     } finally {
       actionInFlight.current = false;
       setConfirmBusy(false);
@@ -524,30 +508,23 @@ export function useAdmin(): { state: AdminState; actions: AdminActions } {
   const mutate = useMemo<AdminMutations>(
     () => ({
       cancelOrder: async (orderId) => {
-        await api.transitionOrderStatus(orderId, 'CANCELLED');
+        const order = await api.cancelOrder(orderId);
         markTouched(orderId);
+        const described = describeCancel(order);
         return {
-          message: 'Order cancelled. Any captured payment is refunded per policy.',
-          reference: `order ${orderId.slice(0, 8)}`,
-        };
-      },
-      forceDelivered: async (orderId) => {
-        let current = await api.getOrder(orderId);
-        let steps = 0;
-        while (String(current.status) !== 'DELIVERED' && steps++ < 12) {
-          const next = FORWARD[String(current.status)];
-          if (!next) throw new Error(`Cannot advance from ${String(current.status)}`);
-          current = await api.transitionOrderStatus(orderId, next);
-        }
-        markTouched(orderId);
-        return {
-          message: `Forced to ${String(current.status)} through ${steps} transition(s).`,
-          reference: `order ${orderId.slice(0, 8)}`,
+          message: described.message,
+          reference: described.reference ?? `order ${orderId.slice(0, 8)}`,
+          outcome: described.outcome,
         };
       },
       refundPayment: async (paymentId) => {
-        await api.refundPayment(paymentId);
-        return { message: 'Refund submitted to the PSP.', reference: `payment ${paymentId.slice(0, 8)}` };
+        const payment = await api.refundPayment(paymentId);
+        const described = describeRefund(payment);
+        return {
+          message: described.message,
+          reference: described.reference ?? `payment ${paymentId.slice(0, 8)}`,
+          outcome: described.outcome,
+        };
       },
       resolveReturn: async (returnId, type) => {
         await api.resolveReturnRequest(returnId, { type });

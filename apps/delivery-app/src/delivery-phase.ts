@@ -49,6 +49,16 @@ export function isActiveDelivery(status: string): boolean {
   return ACTIVE.has(status);
 }
 
+/**
+ * Outcome transitions close or harm a delivery (delivered, returned, failed).
+ * They are never queued offline or shown optimistically: a rider who reads
+ * "delivered" on screen while the server never heard it stops chasing the
+ * order. Intermediate steps may be queued — they are re-tappable.
+ */
+export function requiresServerConfirm(to: string): boolean {
+  return TERMINAL.has(to) || EXCEPTION.has(to);
+}
+
 export function deliveryPhase(p: DeliveryPosition): DeliveryPhase {
   const { status } = p;
   if (TERMINAL.has(status)) return 'COMPLETE';

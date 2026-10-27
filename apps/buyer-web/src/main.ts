@@ -18,6 +18,7 @@ import {
   CANCEL_REASON_CODES,
   RETURN_REASON_CODES,
 } from '@faltu/api-client';
+import { clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession } from '@faltu/utils/login-otp';
 import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import './style.css';
@@ -126,7 +127,8 @@ try {
   });
 } catch { /* jsdom: no matchMedia */ }
 
-let token = (() => { try { return localStorage.getItem('faltu_token') ?? ''; } catch { return ''; } })();
+let token = '';
+clearLegacyAuthStorage();
 /** From GET /health checks.prototypes — hide AI/passkey/B2B cards when off */
 let prototypesOn = false;
 /** True until the first boot load settles — drives skeleton rows (LEE states). */
@@ -338,7 +340,8 @@ function client() {
     baseUrl: API_BASE,
     // ADR-024: prefer HttpOnly cookie auth when session cookie is set;
     // fall back to Bearer token (localStorage) for dev-login without cookies.
-    getToken: () => hasSessionCookie() ? null : (token || null),
+    // Cookie session. A stored bearer would skip the CSRF check.
+    getToken: () => null,
   });
 }
 
@@ -408,7 +411,14 @@ async function devLogin(): Promise<void> {
   if (!res.ok) throw new Error(await res.text());
   const body = await res.json() as { token: string };
   token = body.token;
-  try { localStorage.setItem('faltu_token', token); } catch { /* noop */ }
+  connectSocket(jwtSub(token));
+  setStatus('Signed in');
+  await loadStores();
+  render();
+}
+
+async function applySession(access: string, _nextRefresh?: string): Promise<void> {
+  token = access;
   connectSocket(jwtSub(token));
   setStatus('Signed in');
   await loadStores();
@@ -417,10 +427,14 @@ async function devLogin(): Promise<void> {
 
 async function logout(): Promise<void> {
   try {
-    await fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include' });
+    await fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...readCsrfHeader() },
+      body: '{}',
+    });
   } catch { /* still clear local */ }
   token = '';
-  try { localStorage.removeItem('faltu_token'); } catch { /* noop */ }
   ws?.close();
   ws = null;
   cart = null;
@@ -670,13 +684,11 @@ async function passkeyLogin(): Promise<string> {
     });
     if (!stepRes.ok) throw new Error(`step-up verify failed: ${stepRes.status}`);
     const { token: newToken } = (await stepRes.json()) as { token: string };
-    localStorage.setItem('faltu_token', newToken);
     token = newToken;
     connectSocket(jwtSub(newToken));
     return 'Passkey login OK (OTP step-up)';
   }
   if (!body.token) throw new Error('login failed: no token returned');
-  localStorage.setItem('faltu_token', body.token);
   token = body.token;
   connectSocket(jwtSub(body.token));
   return 'Passkey login OK';
@@ -951,10 +963,17 @@ async function placeAndPay(productId: string) {
   setStatus('Creating order…');
   try {
     const api = client();
+    // Buy-now has no cart checkout, so the dropoff comes from the saved
+    // delivery pin (same source the cart path uses).
+    // Selection wins: don't let the lazy pin refetch stomp a just-picked address.
+    if (!pinLoaded && !checkoutAddress) await loadDeliveryPin();
+    const lat = Number(pinLat);
+    const lng = Number(pinLng);
     const order = await api.createOrder(
       {
         storeId: selectedStoreId,
         items: [{ productId, quantity: 1 }],
+        ...(Number.isFinite(lat) && Number.isFinite(lng) ? { deliveryLat: lat, deliveryLng: lng } : {}),
       },
       { idempotencyKey: `order_${selectedStoreId}_${productId}:1` },
     );
@@ -1170,7 +1189,8 @@ async function checkoutCartAndPay() {
   try {
     const api = client();
     // Only consumer of the saved pin — fetch lazily here, never on boot (404 noise).
-    if (!pinLoaded) await loadDeliveryPin();
+    // Selection wins: don't let the lazy pin refetch stomp a just-picked address.
+    if (!pinLoaded && !checkoutAddress) await loadDeliveryPin();
     const lat = Number(pinLat);
     const lng = Number(pinLng);
     const { order, pricing } = await api.checkoutCart({
@@ -3472,7 +3492,6 @@ bindEvent(document.querySelector('#showDevTools'), 'click', () => {
   bindEvent(document.querySelector('#saveToken'), 'click', () => {
     const el = document.querySelector('#token') as HTMLTextAreaElement;
     token = el.value.trim();
-    localStorage.setItem('faltu_token', token);
     connectSocket(jwtSub(token));
     setStatus('Token saved');
     void loadStores().catch((e) => setStatus(friendlyError(e)));
@@ -3480,6 +3499,7 @@ bindEvent(document.querySelector('#showDevTools'), 'click', () => {
 bindEvent(document.querySelector('#devLogin'), 'click', () => {
     void fetch(`${API_BASE}/auth/dev-login`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ userId: SEED_BUYER_ID, role: 'buyer' }),
     })
@@ -3489,9 +3509,6 @@ bindEvent(document.querySelector('#devLogin'), 'click', () => {
       })
       .then((body) => {
         token = body.token;
-        // ADR-024: backend always sets HttpOnly cookies; store token only as
-        // fallback for environments where cookies are blocked (cross-port dev).
-        try { localStorage.setItem('faltu_token', token); } catch { /* noop */ }
         const el = document.querySelector('#token') as HTMLTextAreaElement | null;
         if (el) el.value = token;
         connectSocket(jwtSub(token));
@@ -3566,7 +3583,7 @@ bindEvent(document.querySelector('#whoami'), 'click', () => {
     void fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include' })
       .then(() => {
         token = '';
-        try { localStorage.removeItem('faltu_token'); } catch { /* noop */ }
+        token = '';
         ws?.close();
         ws = null;
         cart = null;
@@ -5102,6 +5119,14 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
       const addr = addressBook.find((a) => a.id === id);
       if (addr) {
         checkoutAddress = addr;
+        // Sync the selected address into the pin state — the pin vars are the
+        // single source sent at checkout (cart + buy-now); without this the
+        // order carries the old pin's coordinates while the UI shows the card.
+        if (Number.isFinite(Number(addr.lat)) && Number.isFinite(Number(addr.lng))) {
+          pinLat = String(addr.lat);
+          pinLng = String(addr.lng);
+          pinLabel = String(addr.label ?? 'Saved address');
+        }
         render();
       }
     });
@@ -5401,7 +5426,9 @@ function getReactHandlers(): Partial<AppState> {
         if (line) line.quantity = qty;
         else cart.items.push({ productId, quantity: qty, unitPricePaisa: 0 });
       }
+      persistCart(cart);
       invalidateCartTotalsCache();
+      render();
       try {
         await client().setCartItemQuantity(productId, qty);
         await loadCart();
@@ -5435,11 +5462,18 @@ function getReactHandlers(): Partial<AppState> {
     switchServiceMode,
     setServiceMode,
     devLogin,
+    applySession,
     logout,
     selectCheckoutAddress: (id: string) => {
       const addr = addressBook.find((a: { id: string }) => a.id === id);
       if (addr) {
         checkoutAddress = addr;
+        // Same pin sync as the DOM handler — React-shell path must match.
+        if (Number.isFinite(Number(addr.lat)) && Number.isFinite(Number(addr.lng))) {
+          pinLat = String(addr.lat);
+          pinLng = String(addr.lng);
+          pinLabel = String(addr.label ?? 'Saved address');
+        }
         render();
       }
     },
@@ -5932,9 +5966,10 @@ export async function init(): Promise<void> {
 
   await refreshHealth();
   hydrateCart();
+  token = (await restoreBrowserSession(API_BASE)) ?? '';
   render();
   connectSocket(jwtSub(token));
-  const authed = Boolean(token) || hasSessionCookie();
+  const authed = Boolean(token);
   if (authed) {
     const boot = loadStores().catch((e) => setStatus(friendlyError(e)));
     await boot.finally(() => {
@@ -6022,6 +6057,14 @@ function connectSocket(userId: string | null) {
     getToken: () => token,
     getChannel: () => `user:${userId}`,
     onEvent: (event, data) => {
+      if (event === 'location.updated') {
+        // Live rider position for the order being tracked. The ETA is computed
+        // from this position, so refresh the timeline and let the view update.
+        const orderId = (data as { orderId?: string } | null)?.orderId;
+        if (!orderId || !orderTimeline || orderTimeline.orderId !== orderId) return;
+        void trackOrder(orderId).catch((e) => console.warn('live tracking refresh failed', e));
+        return;
+      }
       if (event !== 'order.status' && event !== 'order.substituted') return;
       const orderId = (data as { orderId?: string } | null)?.orderId;
       // P0-3: fetch the specific order to get live ETA and update countdown

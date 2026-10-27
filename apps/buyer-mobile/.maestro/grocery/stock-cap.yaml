@@ -69,5 +69,8 @@ tags:
     visible: "Bill details"
     timeout: 15000
 - assertVisible: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible: "₹45 × 1"
+    timeout: 10000
 - assertVisible: "₹45 × 1"
 - takeScreenshot: "grocery-stock-cap"

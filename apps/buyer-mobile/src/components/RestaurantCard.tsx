@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
   },
   image: {
     width: '100%',
-    height: 140,
+    height: 160,
   },
   imageRow: {
     height: '100%',

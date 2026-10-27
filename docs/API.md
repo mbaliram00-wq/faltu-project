@@ -180,7 +180,7 @@ All paths in this document are relative to the base URL (for example `POST /orde
 | Default role claim | `buyer` if `role` is absent from the token |
 | Token lifetime (when signed via `signToken`) | 24 hours |
 
-Global middleware `expressAuth` attempts to parse a Bearer token on every request. Invalid or missing tokens do not fail the request by themselves; protected routes call `requireAuth`, which returns `401` if no authenticated user is attached.
+Global middleware `expressAuth` attempts to parse a Bearer token on every request. A missing header stays anonymous; an invalid or expired Bearer token returns `401` directly. Protected routes also call `requireAuth`, which returns `401` if no authenticated user is attached.
 
 ### Obtaining a token
 
@@ -262,7 +262,7 @@ Authorization is role-based on the JWT `role` claim.
 | Operation | Rule |
 | --- | --- |
 | `GET /orders/:id` | Owner (`order.buyerId === user.sub`) or `admin` |
-| `GET /orders` | Non-admin: always scoped to `user.sub`. Admin: optional `buyerId` query |
+| `GET /orders` | Non-admin: always scoped to `user.sub`. Admin: optional `buyerId` query. Partner: every outlet they own (Swiggy "All Outlets"), narrowed by `?storeIds=a,b` (ids they do not own are dropped). Store staff: their own store |
 | `POST /orders` | `buyerId` set from `user.sub` (client cannot override) |
 | `PATCH /orders/:id/status` | Owner or `admin`; actor recorded as `user.sub` |
 
@@ -465,9 +465,9 @@ pagination, date ranges, and sparse fieldsets are not implemented.
 | `POST /payments/checkout` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same key + same request body → returns the existing `PENDING` payment (200) instead of a duplicate; key stored on the Payment row (unique — race-safe under concurrent double-tap). Same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT`. Without the header, each call creates a new payment. Optional `cardToken` (6–200 chars) → mock-PSP fingerprint stored on the Payment; same card >3 orders in 10 min escalates the order's FraudScore to REVIEW. |
 | `POST /payments/:id/confirm` | **Idempotent by `gatewayTxId`.** Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject. |
 | `GET *` | Safe and idempotent by HTTP semantics. |
-| `PATCH /orders/:id/status` | Not key-based idempotent. Repeating a transition already applied fails the state machine (currently surfaces as 404). |
+| `PATCH /orders/:id/status` | **Idempotent on a same-status replay.** Retrying a transition already applied (network timeout after the server committed) returns the committed order with **200**; no stock hook or event re-runs. Illegal machine edge → **404**; role forbidden → **403**. |
 
-Other Stage 1 mutations do not support the `Idempotency-Key` header.
+Other Stage 1 mutations do not support the `Idempotency-Key` header, except the inventory stock mutations (reserve / release / consume / promote / soft-reserve / release-soft / count / restock) — same key + same body replays the recorded response, same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT` (24h, Redis).
 
 ---
 
@@ -482,15 +482,18 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/readyz` | No | Readiness probe — DB + Redis gate, 503 when degraded |
 | `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) + profile fields (`name`, `phone`, `email`, best-effort) |
 | `PATCH` | `/me` | Yes | Update own `name` (≤60) and/or `email` (validated); empty string clears; phone not updatable |
-| `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; 409 `ALREADY_REGISTERED` |
-| `POST` | `/auth/otp/send` | No | Send buyer OTP `{ phone }` → `{ ok: true }`; 5/phone/hour + 10/IP/min |
-| `POST` | `/auth/otp/verify` | No | Verify OTP `{ phone, code }` → `{ token, userId, role: "buyer" }`; 401 `OTP_INVALID`; 403 `NOT_A_BUYER` |
+| `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; phone is canonicalized to `+91…` E.164 (invalid rejected 400 `BAD_REQUEST`); 409 `ALREADY_REGISTERED` |
+| `POST` | `/auth/otp/send` | No | Send OTP `{ phone, role? }` → `{ ok, otpLength, expiresIn, resendAfter, remainingAttempts }` (server-driven policy; phone canonicalized to `+91…` E.164 server-side); 5/phone/hour + 10/IP/min; `role: "partner"` on a phone with no restaurant → 404 `PARTNER_NOT_REGISTERED` |
+| `POST` | `/auth/otp/verify` | No | Verify OTP `{ phone, code, role?, acceptRoles? }` → `{ token, refreshToken, userId, role, storeId }` (phone canonicalized; atomic consume). Buyer find-or-create only when the accepted role is buyer — a staff hint does not insert a buyer. `acceptRoles` constrains; issued role is the database role. `storeId` for store-scoped roles comes from an active Staff row. `role: "partner"` → partner session + `outlets[]`. 401 `OTP_INVALID`; 403 `ROLE_MISMATCH` / `ACCOUNT_DISABLED`; 404 `PARTNER_NOT_REGISTERED` |
+| `POST` | `/auth/partner/register` | No | Register a restaurant `{ name, phone, restaurantName, location?, cuisine?, state? }` → 202 `{ ok, otpLength, expiresIn, resendAfter, remainingAttempts }` (phone canonicalized); the account + first restaurant (closed, unapproved) are created on `/auth/otp/verify` with `role: "partner"`; 409 `ALREADY_REGISTERED` for a phone with a non-partner account (legacy bare-digits rows honored on lookup) |
+| `POST` | `/auth/refresh` | No | Exchange the single-use 7-day refresh token. Native clients send `{ token }`. Browsers send the HttpOnly `faltu_refresh` cookie and may omit the body. Sets a new session cookie and refresh cookie. Same session id. 401 `OTP_INVALID` |
+| `POST` | `/auth/logout` | No | End the session — revokes the session id server-side, drops the presented refresh token `{ token? }`, clears the session+CSRF cookies; read the access token from the `Authorization` header or the session cookie |
 | `POST` | `/auth/dev-login` | No | Dev-only JWT mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
 | `GET` | `/auth/me` | Yes (bearer/cookie) | Current principal (`sub`, `role`, optional `restricted`) — ADR-024 cookie mode |
 | `DELETE` | `/auth/me` | Yes (bearer/cookie) | Play/DPDP account self-deletion — buyer only; anonymizes contact data + device tokens, orders/payments retained; clears session cookie |
 | `GET` | `/policy/decide` | admin | Policy enforcer probe: `?resource=&action=&role?` → `{ decision }` (internal enforcer; ROADMAP 150) |
 | `GET` | `/ops/metrics` | admin | Ops dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones, 5-minute error ring (`errors.ratio` null below the sample floor — this process only) (REALTIME_OPS_DASHBOARD.md) |
-| `GET` | `/ops/alerts` | admin | SLA breach list — open actives stuck > 45 min, worst first, cap 100 |
+| `GET` | `/ops/alerts` | admin | SLA breach list — open actives stuck > 45 min, worst first, cap 100; plus `moneyExceptions` (stuck refunds, failed payments on open orders) (W7) |
 | `GET` | `/metrics` | No | Prometheus text metrics (in-memory counters/histograms + scrape-time gauges) |
 | `GET` | `/openapi.json` | No | OpenAPI 3.1 document (JSON) |
 | `GET` | `/openapi.yaml` | No | OpenAPI 3.1 document (YAML) |
@@ -498,12 +501,13 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/images/meta/:productId` | No | Uploaded image metadata for product (404 if none) |
 | `POST` | `/images/upload` | admin/ops | Upload `{ data: base64, productId?, contentType? }` (≤5MB decoded) → 201 `{ id, url, webp }` |
 | `GET` | `/images/:id` | No | Serve uploaded image bytes (webp/png; placeholder fallback when resolvable) |
-| `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order; line `customizations[]` supported (priced add-ons fold into the line unit price) |
+| `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order; optional `deliveryLat`/`deliveryLng` (both or neither) persist the drop-off pin; line `customizations[]` supported (priced add-ons fold into the line unit price) |
 | `GET` | `/orders` | Yes | List orders; filters · Stage 149 statusPrefix · Stage 171 updated window |
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
 | `GET` | `/orders/:id/events` | Yes | Order events + annotated notes (e.g. substitution); Stage 74 `?limit=` · Stage 89 `?offset=` |
-| `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` · `etaMinutes`/`etaMin`/`etaMax` heuristic ETA (null when terminal) · `riderFix` live GPS from ASSIGNED through IN_TRANSIT (null otherwise) |
+| `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` · `etaMinutes`/`etaMin`/`etaMax` heuristic ETA (null when terminal) · `riderFix` live GPS from ASSIGNED through IN_TRANSIT (null otherwise) · `liveEtaMin`/`liveEtaMax` + `etaBasis` + `etaMode` + `etaDistanceKm` + `etaLastFixAt` (live ETA) |
+| `GET` | `/orders/:id/eta` | Yes | Live customer ETA — arrival window plus where it came from: `basis` `rider-position` (travel time from the rider's live fix to the drop-off) or `sla` (status estimate); `mode` `road`/`straight-line` (null when no travel time was computed); `distanceKm` + `lastFixAt` when known |
 | `POST` | `/orders/:id/rating` | Buyer owner | Stage 17: rate delivered order (1–5 stars, once) |
 | `GET` | `/orders/:id/rating` | Yes | Stage 17: get rating (`404` if none) |
 | `PATCH` | `/orders/:id/rating` | Buyer owner | Stage 51: edit existing rating |
@@ -517,10 +521,12 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code?, evidence? }` (evidence requires code or reason, max 4 × 500 chars) |
 | `POST` | `/orders/:id/return/complete` | Ops roles | Complete return → `RETURNED` + restock + auto-refund meta |
 | `POST` | `/orders/:id/delivery-proof/otp` | rider/ops | Request delivery OTP challenge; code sent to buyer, only its hash stored |
-| `POST` | `/orders/:id/delivery-proof` | rider/ops | Submit proof `{ type: OTP\|PHOTO\|SIGNATURE, otp?, photoUrl? }` → `DELIVERED` |
+| `POST` | `/orders/:id/delivery-proof` | rider/ops | Submit proof `{ type: OTP\|PHOTO\|SIGNATURE, otp?, evidenceBase64? }` → `DELIVERED`. OTP requires a prior challenge; PHOTO/SIGNATURE require server-stored evidence. |
+| `POST` | `/orders/:id/delivery-proof/photo` | rider | Upload server-stored evidence bytes; returns `{ url, id }` (≤5MB). Required before a PHOTO/SIGNATURE proof. |
+| `POST` | `/orders/:id/pickup-handover` | partner/manager/kitchen | Issue a short-lived, single-use handover code for a packed order (feature-gated). |
 | `GET` | `/orders/:id/delivery-proof` | rider/ops | Current proof row (status/attempts) |
 | `GET` | `/orders/:id/cod` | rider/ops | COD status: due / collected / outstanding |
-| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; partial allowed → PARTIAL/PAID |
+| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; partial allowed → PARTIAL/PAID. **Required `Idempotency-Key`** (8–128 chars): replay adds nothing; same key + different amount → 409 `IDEMPOTENCY_CONFLICT`; PAID/FAILED/terminal → 409; overpay → 400 |
 | `POST` | `/orders/:id/cod/fail` | rider/ops | Flag collection failed → RECONCILIATION path |
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
@@ -535,7 +541,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/payments/:id` | Yes | Get payment by id |
 | `POST` | `/payments/:id/confirm` | Yes | Confirm payment with gateway transaction id; 403 when client-side confirm disabled (real PSP configured — webhook-only) |
 | `GET` | `/payments/by-order/:orderId` | owner/admin/support | Payment for order |
-| `POST` | `/payments/:id/refund` | admin/support | Ledger refund (no PSP) |
+| `POST` | `/payments/:id/refund` | admin/support | Ledger refund (no PSP) + refund-ledger row (R4). Support-role refunds require `caseId` of an open refund-intent support case bound to the order (R7) |
+| `GET` | `/payments/refunds` | admin/support | Refund ledger rows (payment, order, amount, status, PSP id, actor, reason) + window rollup (R4) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
 | `POST` | `/payments/webhook` | Webhook secret | Confirm without JWT (`x-webhook-secret` or `x-razorpay-signature` HMAC) |
 | `GET` | `/webhooks` | admin | List partner webhooks; optional `?storeId=` (secrets never returned) |
@@ -555,11 +562,13 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/moderation/rules/:id` | admin | Update rule (any of pattern/action/reason/excludeCategories/enabled) |
 | `DELETE` | `/moderation/rules/:id` | admin | Delete rule (204) |
 | `POST` | `/moderation/sla-scan` | admin | Escalate PENDING reviews past SLA (`{ olderThanMs? }`); idempotent → `{ escalated, count }` |
-| `GET` | `/inventory/:storeId` | Yes | Stock; `?limit=` (1–500). Stage 85–485 filter zoo removed 2026-10 (zero consumers) |
+| `GET` | `/inventory/:storeId` | Yes | Stock levels; `?limit=` (1–500) and `?productIds=` (comma-separated, max 100) for bounded page reads |
 | `GET` | `/inventory/:storeId/:productId` | Yes | Get available, reserved, consumed stock |
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
 | `POST` | `/inventory/:storeId/count` | Admin or partner(store) | Cycle count: body `{ lines: [{ productId, countedQty }] }` (1–50). Absolute AVAILABLE for submitted lines only; uncounted unchanged; SOFT/HARD untouched. 403 if not store's partner; 409 on post failure |
 | `GET` | `/inventory/:storeId/adjustments` | Admin or partner(store) | Count/restock audit trail `{ adjustments: [{ id, storeId, productId, fromQty, toQty, delta, createdAt }] }` newest first; `?limit=` default 50 (max 200) |
+| `GET` | `/inventory/:storeId/reconcile` | Admin or partner/manager(store) | Read-only consistency check: negative balances, inconsistent reservation totals, and order hooks that never recorded a `StockOperation`. Returns `{ storeId, checkedAt, discrepancies[], stuckOperations[] }`; never mutates stock |
+| `GET` | `/inventory/:storeId/summary` | Admin or partner/manager(store) | Bounded counts `{ storeId, totalProducts, outCount, lowCount }` for dashboards; `?lowThreshold=` (default 5) |
 | `POST` | `/inventory/:storeId/reserve` | Yes | Conditional AVAILABLE→HARD `{ productId, quantity }`; 409 if short |
 | `POST` | `/inventory/:storeId/release` | Yes | Conditional HARD→AVAILABLE `{ productId, quantity }` |
 | `POST` | `/inventory/:storeId/consume` | Yes | Conditional HARD→CONSUMED `{ productId, quantity }` |
@@ -574,10 +583,11 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/feed/home` | Yes | Personalised home feed — time-of-day + order-history rails (trending, fast delivery, top rated, recently ordered); empty sections omitted |
 | `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation · `cuisine`/`imageUrl` (FOOD_HOME: null cuisine = grocery) · fulfillment from city anchor: `etaMinutes`/`openNow`/`openLocal`/`closeLocal`/`timezone`/`deliveryFeePaisa`/`freeDeliveryAbovePaisa` (all nullable — null = no city anchor, show no promise) |
 | `GET` | `/stores/:storeId` | Yes | Store profile + `rating` `{ average, count }` + `cuisine`/`imageUrl` + same fulfillment fields as `GET /stores` (server-clock `openNow`; address-dependent serviceability stays on `GET /config/serviceability?storeId=`) |
-| `PATCH` | `/stores/:storeId/open` | partner, manager, admin | Body `{ isOpen: boolean }`. Manual intake. Not Busy/Paused. |
-| `PATCH` | `/stores/:storeId/intake` | partner, manager, admin | Body `{ mode: 'OPEN'|'BUSY'|'PAUSED'|'CLOSED' }`. Non-OPEN pauses intake. |
+| `PATCH` | `/stores/:storeId/open` | partner, manager, admin | Body `{ isOpen: boolean }`. Manual intake. Not Busy/Paused. 403 while the store is unapproved. |
+| `PATCH` | `/stores/:storeId/intake` | partner, manager, admin | Body `{ mode: 'OPEN'|'BUSY'|'PAUSED'|'CLOSED' }`. Non-OPEN pauses intake. 403 while the store is unapproved. |
+| `POST` | `/stores/:storeId/approve` | admin | Stamps `Store.approvedAt` — a self-registered restaurant (via `/auth/partner/register`) can then open intake. Idempotent. |
 | `GET` | `/stores/:storeId/scan?barcode=` | JWT | Exact GTIN → product, 404 unknown. |
-| `GET` | `/me/stores` | JWT | Stores owned by this partner. |
+| `GET` | `/me/stores` | JWT | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt` — null = pending admin approval). |
 | `POST` | `/me/switch-store` | JWT | Body `{ storeId }` → new token scoped to that store. |
 | `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock · `includeUnlisted=true` also returns 86'd rows (`listed=false`) — partner/manager (own store) or admin only |
 | `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |
@@ -590,6 +600,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/stores/:storeId/categories` | partner/manager (own store), admin | Zomato category configs — timings windows (`[{days:[0-6], start, end}]`), `listed`, `sortOrder` per category |
 | `PUT` | `/stores/:storeId/categories/:name` | partner/manager (own store), admin | Zomato category timings upsert |
 | `POST` | `/stores/:storeId/products/:productId/variants` | partner, manager, admin | Zomato size-based variants — new Product row sharing `variantGroupId` |
+| `GET` | `/stores/:storeId/addons` | partner/manager (own store), admin, buyer, support | The store's add-on groups (the menu screen's "Add-ons" tab) — `{ addons: [{ name, count, pricePaisa, products }] }`; buyers/support see active add-ons only |
 | `GET` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin, support, buyer | Zomato dish add-ons list — buyers/support see active only; owners see all (for editing) |
 | `POST` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin | Create add-on `{ name, pricePaisa (int paisa ≥ 0) }` |
 | `PATCH` | `/addons/:id` | partner/manager (own store), admin | Update add-on `{ name?, pricePaisa?, active? }` |
@@ -609,6 +620,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/stores/:storeId/support-cases/:id/messages` | partner, manager, admin | Append reply — `{ body \| message }` (≤1000) |
 | `PUT` | `/stores/:storeId/categories/:name` | partner, manager, admin | Zomato category timings — `{ listed?, sortOrder?, timings? }` upsert |
 | `PATCH` | `/orders/:id/cooking-instructions` | kitchen, partner, manager, admin | Zomato cooking instructions — `{ cookingInstructions?, noCutlery? }` on the order |
+| `GET` | `/business/report` | partner (own outlets), admin/support (any), store staff (own store) | Partner business report across the scope (Swiggy "All Outlets" card) — `{ outlets[], days, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`; `?days=` 1–30 (default 7), `?storeIds=` narrows the scope (ids the partner does not own are dropped) |
 | `GET` | `/stores/:storeId/report` | partner/manager (own store), admin/support | Owner's Hub report — `{ storeId, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`. Buckets `{ salesPaisa, orders, cancelled }` count completed/cancelled orders; an order whose payment was refunded counts as cancelled even after it advances to `SETTLED` (money back is not sales); `prevWindow` is the equal-length window before (delta basis); `byHour` is today's completed sales per local hour, `byDay`/`prevByDay` are per-day series for the current and previous window (sparklines), paisa. `?days=` 1–30, default 7 |
 | `GET` | `/stores/:storeId/customer-counts` | partner/manager (own store), admin/support | Real per-buyer order counts (customer ordinals) — `{ storeId, counts: Record<buyerId, number> }` from one order groupBy; `?buyerIds=` comma list UUIDs, max 200 |
 | `GET` | `/stores/:storeId/dish-ratings` | partner/manager (own store), admin/support | Per-dish average stars (feedback drill) — dishes ranked by rated units, `{ storeId, dishes: [{ productId, name?, avg, orders }] }`; a dish inherits the stars of recent rated orders it shipped in (unit-weighted); `?limit=` 1–25, default 10 |
@@ -632,7 +644,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md); optional `paymentMethod: COD` (pay at delivery, order confirms without PSP capture); Zomato parity: forwards `cookingInstructions` (≤500) + `noCutlery` onto the order |
+| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; the resolved drop-off pin is persisted on the order as `deliveryLat`/`deliveryLng`; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md); optional `paymentMethod: COD` (pay at delivery, order confirms without PSP capture); Zomato parity: forwards `cookingInstructions` (≤500) + `noCutlery` onto the order |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
@@ -646,7 +658,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/config/stores/:storeId/geo` | admin | Per-store serviceability center: `{ lat, lng, radiusKm? }` — overrides city anchor (reload to re-index) |
 | `POST` | `/orders/:id/substitute` | picker | Swap out-of-stock item during PICKING; same category, ≤1.3× price; total unchanged (delta reported); buyer notified |
 | `GET` | `/orders/:id/picklist` | picker, partner, manager, admin | Server-owned pick list for the order; pick items with `pickedQty` |
-| `PATCH` | `/orders/:id/picklist/item` | picker, partner, manager, admin | Body `{ productId, pickedQty }` — per-line pick progress |
+| `PATCH` | `/orders/:id/picklist/item` | picker, partner, manager, admin | Body `{ productId, pickedQty, reason? }` — per-line pick progress; `reason` (`DAMAGED` \| `EXPIRED` \| `NOT_STOCKED`) only on a short pick, cleared at full qty |
 | `PATCH` | `/config/cities/:slug` | admin | Hot-update Redis overlay: `{ deliveryFeePaisa?, freeDeliveryAbovePaisa?, slaMinutes?, openLocal?, closeLocal?, radiusKm?, peakBands? }` — effective immediately; `peakBands` = per-city surge windows `[{ startHour, endHour, multiplier }]` (endHour exclusive, ≤ startHour wraps midnight) |
 | `GET` | `/config/flags` | Yes | Flags; filters · Stage 135 sort · Stage 145 keyPrefix |
 | `GET` | `/config/flags/:key` | Yes | One flag (`reorder`, `auto_dispatch`, …) |
@@ -702,6 +714,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/support` | buyer | Body `{ subject, message, orderId? }` → 201 OPEN case + initial buyer message; `intent` from deterministic ticket classifier (routing hint) |
 | `GET` | `/support` | buyer (own) / admin/support | Cases; filter `status`/`limit` |
 | `GET` | `/support/:id` | owner buyer / admin/support | One case with message thread |
+| `GET` | `/support/:id/timeline` | owner buyer / admin/support | Case timeline: messages + the order's authoritative event trail, time-ordered (W7) |
 | `POST` | `/support/:id/replies` | buyer (own, OPEN) / admin/support | Body `{ body }` → 201 message; agent replies stamp `agentId` |
 | `PATCH` | `/support/:id` | admin/support | Body `{ status?, intent? }`; `CLOSED` terminal; reopen sets `resolvedAt` null |
 | `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |
@@ -843,8 +856,11 @@ python3 -c "import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.d
 | `items` | array | Yes | Min length 1 |
 | `items[].productId` | string (UUID) | Yes | UUID |
 | `items[].quantity` | integer | Yes | Positive integer (`> 0`) |
+| `deliveryLat` | number | No | Drop-off latitude, −90…90. Send with `deliveryLng` or not at all — a half-specified destination is **400** |
+| `deliveryLng` | number | No | Drop-off longitude, −180…180 |
 
 `buyerId` is **not** accepted from the client; it is set from JWT `sub`.
+`deliveryLat`/`deliveryLng` are the buyer's drop-off pin — the travel-time input for dispatch scoring (`etaToBuyer`) and the live customer ETA. Absent ⇒ the order has no geographic destination and those consumers degrade to an address-only estimate.
 
 #### Success response `201` — `Order`
 

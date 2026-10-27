@@ -114,6 +114,20 @@ const EN: Record<string, string> = {
   'privacy.emptyHistory': 'No sign-in history.',
   'privacy.deleteAccount': 'Delete account',
   'privacy.deleteAccountBody': 'This permanently deletes your account. Past orders and payments stay on file for finance and compliance records.',
+  'auth.title': 'Welcome to Faltu',
+  'auth.subtitle': 'Sign in to order groceries and food',
+  'auth.otpSent': 'OTP sent to',
+  'auth.invalidPhone': 'Enter a valid 10-digit mobile number',
+  'auth.otpShort': 'Enter the code from the SMS',
+  'auth.sendFailed': 'Could not send OTP',
+  'auth.verifyFailed': 'Verification failed',
+  'auth.continue': 'Continue',
+  'auth.verify': 'Verify',
+  'auth.resend': 'Resend OTP',
+  'auth.resendIn': 'Resend in',
+  'auth.changeNumber': 'Change number',
+  'auth.phoneLabel': 'Phone number',
+  'auth.otpLabel': 'One-time password',
 };
 
 const HI: Record<string, string> = {
@@ -227,6 +241,20 @@ const HI: Record<string, string> = {
   'privacy.emptyHistory': 'कोई साइन-इन इतिहास नहीं।',
   'privacy.deleteAccount': 'खाता हटाएँ',
   'privacy.deleteAccountBody': 'यह आपका खाता स्थायी रूप से हटा देगा। कानूनी और वित्तीय रिकॉर्ड हेतु पिछले ऑर्डर और भुगतान फ़ाइल पर रहेंगे।',
+  'auth.title': 'फालतू में स्वागत है',
+  'auth.subtitle': 'किराना और खाना ऑर्डर करने के लिए साइन इन करें',
+  'auth.otpSent': 'OTP भेजा गया',
+  'auth.invalidPhone': 'सही 10 अंकों का मोबाइल नंबर डालें',
+  'auth.otpShort': 'SMS में आया कोड डालें',
+  'auth.sendFailed': 'OTP नहीं भेजा जा सका',
+  'auth.verifyFailed': 'सत्यापन नहीं हो सका',
+  'auth.continue': 'आगे बढ़ें',
+  'auth.verify': 'सत्यापित करें',
+  'auth.resend': 'OTP फिर भेजें',
+  'auth.resendIn': 'फिर भेजें',
+  'auth.changeNumber': 'नंबर बदलें',
+  'auth.phoneLabel': 'फ़ोन नंबर',
+  'auth.otpLabel': 'एक बार का पासवर्ड',
 };
 
 const BHO: Record<string, string> = {
@@ -342,6 +370,20 @@ const BHO: Record<string, string> = {
   'privacy.emptyHistory': 'कौनो साइन-इन इतिहास नइखे।',
   'privacy.deleteAccount': 'खाता मिटावल',
   'privacy.deleteAccountBody': 'ई आपन खाता स्थायी रूप स मिटा देही। कानूनी अउ सेही रिकॉर्ड हेतु पुरान ऑर्डर अउ भुगतान फ़ाइल पर रहत।',
+  'auth.title': 'फालतू में स्वागत बा',
+  'auth.subtitle': 'किराना आ खाना ऑर्डर करे खातिर साइन इन करीं',
+  'auth.otpSent': 'OTP भेजल गइल',
+  'auth.invalidPhone': 'सही 10 अंक के मोबाइल नंबर डालीं',
+  'auth.otpShort': 'SMS के कोड डालीं',
+  'auth.sendFailed': 'OTP नाहीं भेजल जा सकल',
+  'auth.verifyFailed': 'जाँच नाहीं हो सकल',
+  'auth.continue': 'आगे बढ़ीं',
+  'auth.verify': 'जाँचीं',
+  'auth.resend': 'OTP फेर भेजीं',
+  'auth.resendIn': 'फेर भेजीं',
+  'auth.changeNumber': 'नंबर बदलीं',
+  'auth.phoneLabel': 'फोन नंबर',
+  'auth.otpLabel': 'एक बेर के पासवर्ड',
 };
 
 /** Exported so tests can assert every locale carries the same key set. */

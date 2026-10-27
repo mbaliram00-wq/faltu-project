@@ -103,6 +103,91 @@ describe('notification providers', () => {
     expect(res.ok).toBe(false);
   });
 
+  it('fcm push prunes the device token on UNREGISTERED (v1 error body)', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'tok' }) })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { status: 'UNREGISTERED' } }),
+      });
+    const onTokenInvalid = vi.fn().mockResolvedValue(undefined);
+    const p = fcmPushProvider({ serviceAccount: SA, fetchImpl, deviceToken: 'd', onTokenInvalid });
+    const res = await p.send({ userId: 'u1', title: 'T', body: 'B', data: {} });
+    expect(res).toEqual({ channel: 'push', ok: false, error: 'unregistered_token' });
+    expect(onTokenInvalid).toHaveBeenCalledWith('u1', 'd');
+  });
+
+  it('fcm push prunes on the registration-token-not-registered detail code', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'tok' }) })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          error: {
+            status: 'INVALID_ARGUMENT',
+            details: [{ '@type': 'type.googleapis.com/google.rpc.errorinfo', errorCode: 'messaging/registration-token-not-registered' }],
+          },
+        }),
+      });
+    const onTokenInvalid = vi.fn().mockResolvedValue(undefined);
+    const p = fcmPushProvider({ serviceAccount: SA, fetchImpl, deviceToken: 'd', onTokenInvalid });
+    const res = await p.send({ userId: 'u1', title: 'T', body: 'B', data: {} });
+    expect(res.error).toBe('unregistered_token');
+    expect(onTokenInvalid).toHaveBeenCalledTimes(1);
+  });
+
+  it('fcm push keeps a token mapped when the error is not credential-shaped', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'tok' }) })
+      .mockResolvedValueOnce({ ok: false, status: 500 }); // no JSON body → sender error
+    const onTokenInvalid = vi.fn();
+    const p = fcmPushProvider({ serviceAccount: SA, fetchImpl, deviceToken: 'd', onTokenInvalid });
+    const res = await p.send({ userId: 'u1', title: 'T', body: 'B', data: {} });
+    expect(res.ok).toBe(false);
+    expect(onTokenInvalid).not.toHaveBeenCalled();
+  });
+
+  it('deliverChannels retries a transient failure once and reports attempts', async () => {
+    const kv = { setNx: async () => true };
+    const provider = {
+      channel: 'push' as const,
+      send: vi
+        .fn<(i: unknown) => Promise<{ channel: 'push'; ok: boolean; error?: string }>>()
+        .mockResolvedValueOnce({ channel: 'push', ok: false, error: 'fcm 503' })
+        .mockResolvedValueOnce({ channel: 'push', ok: true }),
+    };
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const res = await deliverChannels(
+      { userId: 'u1', title: 'T', body: 'B', data: {} },
+      [provider],
+      { key: 'n-1', kv },
+      { attempts: 1, delayMs: 500, sleep },
+    );
+    expect(res).toEqual([{ channel: 'push', ok: true, attempts: 2 }]);
+    expect(sleep).toHaveBeenCalledWith(500);
+  });
+
+  it('deliverChannels never retries permanent failures', async () => {
+    const kv = { setNx: async () => true };
+    const provider = {
+      channel: 'push' as const,
+      send: vi.fn().mockResolvedValue({ channel: 'push', ok: false, error: 'fcm 401' }),
+    };
+    const res = await deliverChannels(
+      { userId: 'u1', title: 'T', body: 'B', data: {} },
+      [provider],
+      { key: 'n-1', kv },
+      { attempts: 1, delayMs: 500, sleep: vi.fn() },
+    );
+    expect(res).toEqual([{ channel: 'push', ok: false, error: 'fcm 401' }]);
+    expect(provider.send).toHaveBeenCalledTimes(1);
+  });
+
   it('webhook channel provider POSTs and reports status', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: true });
     const p = webhookChannelProvider('sms', 'https://sms.example/send', { fetchImpl });

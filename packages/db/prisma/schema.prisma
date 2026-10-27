@@ -38,6 +38,11 @@ model Store {
    */
   isOpen               Boolean                @default(true)
   /**
+   * Admin approval stamp for self-registered partner restaurants. Null = the
+   * store is pending and must not open intake (partner cannot self-approve).
+   */
+  approvedAt           DateTime?
+  /**
    * Operator intake: OPEN accepts, BUSY/PAUSED reject new orders. Not a display-only chip.
    */
   intakeMode           String                 @default("OPEN")
@@ -188,15 +193,23 @@ model CategoryConfig {
 model Staff {
   id        String   @id @default(uuid())
   storeId   String
+  /**
+   * Authenticated account mapped to this operational staff record. Null for
+   * legacy/unmapped records; those records cannot prove identity.
+   */
+  userId    String?
   name      String
   phone     String?
-  role      String   @default("kitchen") // kitchen | manager | rider
+  role      String   @default("kitchen") // kitchen | manager | rider | supplier
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   store     Store    @relation(fields: [storeId], references: [id])
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  @@unique([storeId, userId])
   @@index([storeId, active])
+  @@index([userId])
 }
 
 /**
@@ -247,20 +260,42 @@ model User {
   /** Non-null once the account self-deletes (Play/DPDP); refresh rejects it, remaining access-token leeway ≤ signToken TTL (24h). */
   deletedAt              DateTime?
   orders                 Order[]
+  creationIdempotencies  OrderCreationIdempotency[]
   payments               Payment[]
   notifications          Notification[]
   deviceTokens           DeviceToken[]
   notificationPreference NotificationPreference?
+  staffAssignments   Staff[]
   /**
    * Stores operated by this partner (role=partner) — weekly payout leg.
    */
   stores                 Store[]                 @relation("StorePartner")
 }
 
+/** Order lifecycle statuses — mirrors packages/modules/order/src/state-machine.ts. */
+enum StockSlotStatus {
+  AVAILABLE
+  SOFT
+  HARD
+  CONSUMED
+}
+
+/** Return request lifecycle (packages/modules/returns). */
+enum ReturnStatus {
+  PENDING
+  CANCELLED
+  RESOLVED
+}
+
 model Order {
   id                String              @id @default(uuid())
   buyerId           String
   storeId           String
+  // Keep String (not Prisma enum): the documented list API supports
+  // statusPrefix/statusSuffix/statusContains LIKE filters (openapi.yml), which
+  // Postgres enums cannot express. Integrity is enforced by CHECK constraint
+  // order_status_check in migration <TS>_status_enums_and_holder + the state
+  // machine. ADR-worthy if the contract drops prefix params.
   status            String              @default("CREATED")
   totalPaisa        Int                 @default(0)
   /**
@@ -286,6 +321,10 @@ model Order {
    */
   deliveredAt       DateTime?
   /**
+   * First time the order reached PICKED_UP — audit stamp for the pickup handover.
+   */
+  pickedUpAt        DateTime?
+  /**
    * First time the order entered PICKING — server-authoritative prep timer.
    */
   prepStartedAt     DateTime?
@@ -304,6 +343,13 @@ model Order {
    */
   deviceId          String?
   deliveryAddress   String?
+  /**
+   * Drop-off coordinates (buyer-supplied at checkout, or the saved delivery
+   * pin). Enables travel-time scoring (etaToBuyer) and the live customer ETA.
+   * null = address only — every consumer must degrade honestly.
+   */
+  deliveryLat       Float?
+  deliveryLng       Float?
   /**
    * Payment method at checkout: PREPAID (PSP captured) or COD (cash on delivery).
    */
@@ -330,6 +376,12 @@ model Order {
   picklist          Picklist?
   events            OrderEvent[]
   deliveryProof     DeliveryProof?
+  /** Store-side pickup handover codes — at most one ACTIVE per order. */
+  pickupHandovers   PickupHandover[]
+  /** Cash-collection ledger — one row per idempotent collect request. */
+  codCollections    CodCollection[]
+  /** Durable order-creation idempotency — one row per buyer+key. */
+  creationIdempotencies OrderCreationIdempotency[]
 
   @@index([storeId])
   @@index([status])
@@ -407,6 +459,44 @@ model Payment {
   @@index([userId])
   @@index([status])
   @@index([createdAt])
+  refunds             Refund[]
+}
+
+/**
+ * Refund ledger (Stage 1 R4). One row per (payment, idempotency key) — i.e. one
+ * row per refund *chain* (full-refund key `refund_{paymentId}`, partial-amount
+ * key `refund_{paymentId}_{amountPaisa}`). The row's status reflects the FINAL
+ * state of that chain: PENDING while the PSP holds it, PROCESSED once money is
+ * back, FAILED when the PSP refused. Per-payment retry counts stay on
+ * Payment.refundRetryCount; the ledger is the finance-facing audit (who, why,
+ * which PSP refund id, how much) that Payment.refundedAmountPaisa alone cannot
+ * answer.
+ */
+model Refund {
+  id             String   @id @default(uuid())
+  paymentId      String
+  orderId        String
+  amountPaisa    Int
+  /**
+   * PENDING | PROCESSED | FAILED — no CHECK/enum: Payment.status is TEXT too.
+   */
+  status         String   @default("PENDING")
+  pspRefundId    String?
+  reason         String?
+  actorId        String?
+  /**
+   * Same key the PSP received (PAYMENT_ARCHITECTURE.md idempotency table) —
+   * unique, so a crash-replay of the same refund updates the row instead of
+   * creating a second one (never a second money-out).
+   */
+  idempotencyKey String   @unique
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  payment        Payment  @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@index([orderId])
+  @@index([status])
 }
 
 model ProcessedWebhook {
@@ -453,9 +543,86 @@ model DeliveryProof {
   verifiedAt DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
-  order      Order     @relation(fields: [orderId], references: [id])
+  /**
+   * Challenge lifecycle (P0). `requestedNonce` is a single-use token: a replay
+   * of the same code is rejected. `requestedAt` / `expiresAt` bound the
+   * challenge window; submitting an expired or never-requested code is refused.
+   * `attempts` is cumulative — re-requesting a code does not reset the
+   * brute-force budget.
+   */
+  requestedNonce String?
+  requestedAt    DateTime?
+  expiresAt      DateTime?
+  order          Order     @relation(fields: [orderId], references: [id])
 
   @@index([riderId])
+  @@index([expiresAt])
+}
+
+/**
+ * Store-side pickup handover (P1). The partner app issues a short-lived code
+ * when the bag is packed; the rider redeems it when moving to PICKED_UP.
+ * Only one ACTIVE handover per order — issuing a new code deletes the old
+ * unredeemed one. Gated behind the `pickup_handover_verification` flag.
+ */
+model PickupHandover {
+  id          String   @id @default(uuid())
+  orderId     String
+  code        String
+  issuedBy    String
+  riderId     String?
+  redeemedAt  DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  order       Order    @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId])
+  @@index([expiresAt])
+  @@index([code])
+}
+
+/**
+ * COD collection ledger (money-in). `Order.codCollectedPaisa` is the running
+ * total; this table is the per-request audit and the idempotency guard: a
+ * retried POST with the same key can never add the cash twice.
+ */
+model CodCollection {
+  id             String   @id @default(uuid())
+  orderId        String
+  /**
+   * Caller-supplied Idempotency-Key, scoped to the order.
+   */
+  idempotencyKey String
+  amountPaisa    Int
+  /** Rider/ops actor that recorded the cash. */
+  actorId        String
+  createdAt      DateTime @default(now())
+  order          Order    @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId, idempotencyKey])
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+/**
+ * Durable order-creation idempotency. One row per (buyer, key); the unique
+ * index is the atomic guard that survives Redis loss. `orderId` is null while
+ * the claim is in flight and is filled in once the order is committed.
+ */
+model OrderCreationIdempotency {
+  id          String   @id @default(uuid())
+  buyerId     String
+  key         String
+  payloadHash String
+  orderId     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  buyer       User     @relation(fields: [buyerId], references: [id])
+  order       Order?   @relation(fields: [orderId], references: [id])
+
+  @@unique([buyerId, key])
+  @@index([orderId])
+  @@index([createdAt])
 }
 
 /**
@@ -514,14 +681,17 @@ model StockSlot {
   quantity      Int       @default(0)
   // AVAILABLE | SOFT | HARD | CONSUMED — SOFT rows carry a TTL hold
   // (cart add → SOFT w/ reservedUntil; checkout → HARD; expiry/abandon → AVAILABLE)
-  status        String    @default("AVAILABLE")
+  status        StockSlotStatus @default(AVAILABLE)
+  // Per-holder SOFT holds: buyer userId (or AuthPayload.sub for staff HTTP
+  // holds). Shared rows (AVAILABLE/HARD/CONSUMED) always use "".
+  holderKey     String    @default("")
   reservedUntil DateTime?
   version       Int       @default(0)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   store         Store     @relation(fields: [storeId], references: [id])
 
-  @@unique([storeId, productId, status])
+  @@unique([storeId, productId, status, holderKey])
   @@index([storeId, productId])
   @@index([status, reservedUntil])
 }
@@ -551,6 +721,11 @@ model PicklistItem {
    */
   pickedQty  Int      @default(0)
   picked     Boolean  @default(false)
+  /**
+   * Why the line ended short of `quantity` (DAMAGED | EXPIRED | NOT_STOCKED),
+   * set by the picker. NULL = not started or fully picked; a full write clears it.
+   */
+  reason     String?
   picklist   Picklist @relation(fields: [picklistId], references: [id])
 
   @@index([picklistId])
@@ -630,7 +805,7 @@ model ReturnRequest {
   description           String?
   evidenceUrls          Json?
   orderItemIds          String[]  @default([])
-  status                String    @default("PENDING")
+  status                ReturnStatus @default(PENDING)
   verified              Boolean?
   inspectorNotes        String?
   fssaiFlag             Boolean   @default(false)
@@ -725,6 +900,21 @@ model InventoryAdjustment {
   createdAt DateTime @default(now())
 
   @@index([storeId, createdAt])
+}
+
+model StockOperation {
+  id            String   @id @default(uuid())
+  operationKey  String   @unique
+  storeId       String
+  kind          String
+  status        String   @default("committed")
+  requestHash   String
+  response      Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([storeId, createdAt])
+  @@index([status, createdAt])
 }
 
 /// Outbox for outbound partner webhook deliveries — survives restarts.
@@ -1060,4 +1250,18 @@ model InboundReceipt {
   request ReplenishmentRequest @relation(fields: [requestId], references: [id])
 
   @@unique([requestId, id])
+}
+
+model CartIdempotency {
+  id          String   @id @default(uuid())
+  userId      String
+  key         String
+  payloadHash String
+  status      String   @default("PENDING")
+  result      Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, key])
+  @@index([createdAt])
 }

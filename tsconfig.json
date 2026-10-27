@@ -26,24 +26,8 @@
   "exclude": [
     "node_modules",
     "dist",
-    "apps/buyer-web",
-    "apps/admin-web",
-    "apps/partner-web",
-    "apps/support-web",
-    "apps/picker-web",
-    "apps/rider-web",
-    "apps/manager-web",
-    "apps/supplier-web",
-    "apps/restaurant-web",
-    "apps/buyer-mobile",
-    "apps/delivery-mobile",
-    "apps/picker-mobile",
-    "apps/partner-mobile",
-    "apps/manager-mobile",
-    "apps/restaurant-mobile",
-    "apps/support-mobile",
-    "apps/supplier-mobile",
-    "apps/admin-mobile",
+    "apps/*",
+    "apps/backend/*",
     "ECC"
   ]
 }

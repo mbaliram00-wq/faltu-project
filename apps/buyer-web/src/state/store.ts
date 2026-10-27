@@ -82,6 +82,7 @@ export interface AppState {
   switchServiceMode?: () => void;
   setServiceMode?: (mode: ServiceMode) => Promise<void>;
   devLogin?: () => Promise<void>;
+  applySession?: (token: string, refreshToken?: string) => Promise<void>;
   logout?: () => Promise<void>;
   addToCart?: (productId: string, storeId?: string) => Promise<void>;
   updateCartItemQty?: (productId: string, qty: number) => Promise<void>;

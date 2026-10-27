@@ -34,6 +34,15 @@ const COPY: Record<string, ErrorCopy> = {
     safe: 'Your last confirmed step is still saved.',
     next: 'Retry the action.',
   },
+  /**
+   * Completion is never queued offline: the server must confirm DELIVERED
+   * before the rider is told the delivery is done.
+   */
+  COMPLETION_NEEDS_NETWORK: {
+    title: 'Delivery not completed',
+    safe: 'The order is still open — nothing was marked delivered.',
+    next: 'Move to signal and tap the completion step again.',
+  },
   RATE_LIMITED: {
     title: 'Too many updates',
     safe: 'Nothing was lost.',
@@ -74,6 +83,18 @@ const COPY: Record<string, ErrorCopy> = {
     safe: 'You are still offline — dispatch cannot see you.',
     next: 'Enable device location, then try again.',
   },
+  /** getCurrentPositionAsync has no built-in timeout; the app caps it (GPS_FIX_TIMEOUT_MS). */
+  GPS_TIMEOUT: {
+    title: 'GPS is slow to lock',
+    safe: 'Nothing was sent yet.',
+    next: 'Move under open sky and retry.',
+  },
+  /** The OS is up but has no position for us right now (expo native error). */
+  LOCATION_UNAVAILABLE: {
+    title: "Can't get a position",
+    safe: 'Nothing was sent yet.',
+    next: 'Turn on device location, step outside, and retry.',
+  },
 };
 
 const GENERIC: ErrorCopy = {
@@ -82,7 +103,13 @@ const GENERIC: ErrorCopy = {
   next: 'Retry, or contact support.',
 };
 
-const RETRYABLE = new Set(['ORDER_TRANSITION_FAILED', 'RATE_LIMITED', 'NETWORK']);
+const RETRYABLE = new Set([
+  'ORDER_TRANSITION_FAILED',
+  'RATE_LIMITED',
+  'NETWORK',
+  'GPS_TIMEOUT',
+  'LOCATION_UNAVAILABLE',
+]);
 
 export function errorCopy(code: string | undefined, message?: string): ErrorCopy {
   const key = (code ?? '').toUpperCase();

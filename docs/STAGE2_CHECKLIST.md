@@ -1,6 +1,6 @@
 # Stage 2 Lite Checklist
 
-**Last Updated:** 2026-08-03  
+**Last Updated:** 2026-08-03
 **Status: Implemented** — Stage 2 **lite** done enough (optional Typesense + dispatch load/distance); H3 nearest-rider + Hungarian solver shipped on top
 
 > Complements [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Stage 1 remains the baseline.

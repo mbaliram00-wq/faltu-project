@@ -1,4 +1,5 @@
-import type { AuthPayload } from '@faltu/utils/auth';
+import { STORE_SCOPED_ROLES, type AuthPayload } from '@faltu/utils/auth';
+import { prisma } from '@faltu/db';
 import { canTransition } from './state-machine.js';
 
 /** Store-scoped operational roles (JWT must include storeId). */
@@ -125,11 +126,19 @@ export function canRequestTransition(
   order?: { storeId: string },
 ): boolean {
   if (!canTransition(fromStatus, toStatus)) return false;
-  if (user.role === 'admin') return true;
+  // Admins may not manufacture fulfillment evidence: pickup/transit/delivery
+  // must go through the rider + delivery-proof path, not a generic status edit.
+  if (user.role === 'admin') {
+    if (toStatus === 'PICKED_UP' || toStatus === 'IN_TRANSIT' || toStatus === 'DELIVERED') return false;
+    return true;
+  }
   if (user.role === 'buyer') {
     return toStatus === 'CANCELLED' || toStatus === 'RETURN_REQUESTED';
   }
   if (user.role === 'support') return SUPPORT_TO.has(toStatus);
+  // Rider is dispatch-attached, not store-scoped (no storeId claim); ownership
+  // lives in riderOwnsAssignment + the assignment seam, not store matching.
+  if (user.role === 'rider') return RIDER_TO.has(toStatus);
 
   const storeOk = Boolean(user.storeId && order?.storeId === user.storeId);
   if (!storeOk) return false;
@@ -137,8 +146,41 @@ export function canRequestTransition(
   if (user.role === 'partner') return PARTNER_TO.has(toStatus);
   if (user.role === 'picker') return PICKER_TO.has(toStatus);
   if (user.role === 'packer') return PACKER_TO.has(toStatus);
-  if (user.role === 'rider') return RIDER_TO.has(toStatus);
   if (user.role === 'kitchen') return KITCHEN_TO.has(toStatus);
   if (user.role === 'manager') return MANAGER_TO.has(toStatus);
   return false;
+}
+
+
+/**
+ * Database-backed access check for order reads/mutations.
+ *
+ * `canAccessOrder` keeps the fast synchronous role/store/buyer checks. For
+ * partners, this additionally verifies the order's store is still owned by the
+ * authenticated partner in PostgreSQL, defeating stale or mismatched storeId
+ * claims without changing the synchronous API used by callers.
+ */
+export async function canAccessOrderSecure(
+  user: AuthPayload,
+  order: { buyerId: string; storeId: string },
+  enforce?: (resource: string, action: string) => boolean,
+): Promise<boolean> {
+  if (!canAccessOrder(user, order, enforce)) return false;
+  if (user.role === 'partner') {
+    const store = await prisma.store.findUnique({
+      where: { id: order.storeId },
+      select: { partnerId: true },
+    });
+    return store?.partnerId === user.sub;
+  }
+  // Mapped staff: an active Staff row is the boundary. No rows yet (legacy
+  // seed) keeps the JWT store match from canAccessOrder. A deactivated row
+  // denies even if the token still carries the store.
+  if (!STORE_SCOPED_ROLES.has(user.role)) return true;
+  const rows = await prisma.staff.findMany({
+    where: { userId: user.sub, role: user.role },
+    select: { storeId: true, active: true },
+  });
+  if (rows.length === 0) return true;
+  return rows.some((r) => r.active && r.storeId === order.storeId);
 }

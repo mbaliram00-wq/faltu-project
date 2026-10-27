@@ -29,7 +29,7 @@ tags:
 # clear the box: idle again, no chip row, no leftover filter
 - tapOn:
     id: "search-clear"
-- assertVisible: "Search products, brands & essentials…"
+- assertVisible: "Search products & brands…"
 - assertNotVisible: "Dairy \\(5\\)"
 - assertNotVisible:
     id: "search-result-product"

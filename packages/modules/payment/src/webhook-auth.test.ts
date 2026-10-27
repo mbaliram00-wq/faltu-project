@@ -10,14 +10,20 @@ describe('webhook-auth', () => {
     expect(authorizeWebhook(secret, { sharedSecret: 'nope' })).toBe(false);
   });
 
-  it('accepts valid HMAC signature', () => {
+  it('accepts valid HMAC signature with dedicated secret', () => {
+    const razorpaySecret = 'razorpay-dedicated-secret';
+    const sig = hmacSha256Hex(body, razorpaySecret);
+    expect(verifyHmacSignature(body, sig, razorpaySecret)).toBe(true);
+    expect(authorizeWebhook(secret, { razorpaySignature: sig, rawBody: body }, razorpaySecret)).toBe(true);
+  });
+
+  it('rejects HMAC signed with the shared secret (no fallback)', () => {
     const sig = hmacSha256Hex(body, secret);
-    expect(verifyHmacSignature(body, sig, secret)).toBe(true);
-    expect(authorizeWebhook(secret, { razorpaySignature: sig, rawBody: body })).toBe(true);
+    expect(authorizeWebhook(secret, { razorpaySignature: sig, rawBody: body })).toBe(false);
   });
 
   it('rejects bad HMAC', () => {
-    expect(authorizeWebhook(secret, { razorpaySignature: 'deadbeef', rawBody: body })).toBe(false);
+    expect(authorizeWebhook(secret, { razorpaySignature: 'deadbeef', rawBody: body }, secret)).toBe(false);
   });
 
   it('rejects missing secret config', () => {

@@ -1,16 +1,22 @@
 export { createNotificationRoutes, notificationRoutes } from './routes.js';
-export { upsertDeviceToken, deviceTokenOf, getPreference, setPreference } from './store.js';
+export { upsertDeviceToken, deviceTokenOf, deleteDeviceTokenOf, getPreference, setPreference } from './store.js';
 export type { NotificationPreference } from './store.js';
 export {
   deliverChannels,
   createChannelProviders,
+  createSmartChannelProviders,
   fcmPushProvider,
+  expoPushProvider,
+  smartPushProvider,
   webhookChannelProvider,
   consoleChannelProvider,
   isQuietHour,
   filterChannelsFor,
+  isExpoPushToken,
+  isFcmRegistrationToken,
+  validateTokenType,
 } from './providers.js';
-export type { ChannelProvider, ChannelSendResult, FcmServiceAccount } from './providers.js';
+export type { ChannelProvider, ChannelSendResult, FcmServiceAccount, ExpoPushOpts, SmartPushOpts } from './providers.js';
 export {
   recordNotification,
   listForUser,

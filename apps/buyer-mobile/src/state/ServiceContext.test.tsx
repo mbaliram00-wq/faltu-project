@@ -15,6 +15,13 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
+// ServiceContext now reads the active appearance via ThemeProvider; the
+// persistence tests don't care about tint colors, so stub it to light mode
+// (avoids pulling react-native into this jsdom test).
+vi.mock('../theme/ThemeProvider', () => ({
+  useIsDark: () => false,
+}));
+
 describe('ServiceContext', () => {
   beforeEach(() => {
     Object.keys(store).forEach((k) => delete store[k]);

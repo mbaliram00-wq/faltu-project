@@ -94,3 +94,47 @@ export function createEtaProvider(opts: {
   }
   return async (from, to) => (haversineKm(from, to) / citySpeedKmh) * 60;
 }
+
+/** How a travel-time number was produced. */
+export type EtaMode = 'road' | 'straight-line';
+
+/** A travel-time answer plus how it was produced. */
+export interface EtaAnswer {
+  minutes: number;
+  mode: EtaMode;
+}
+
+/**
+ * Detailed provider — same numbers as {@link createEtaProvider}, but each
+ * answer carries the mode it was produced with. A road ETA that failed open
+ * to haversine reports 'straight-line', so a consumer never presents a
+ * straight-line estimate as a road ETA.
+ */
+export function createDetailedEtaProvider(opts: {
+  valhallaUrl?: string;
+  citySpeedKmh?: number;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}): (from: LatLng, to: LatLng) => Promise<EtaAnswer> {
+  const citySpeedKmh = opts.citySpeedKmh ?? 24;
+  const straight = (from: LatLng, to: LatLng): EtaAnswer => ({
+    minutes: (haversineKm(from, to) / citySpeedKmh) * 60,
+    mode: 'straight-line',
+  });
+  if (!opts.valhallaUrl) {
+    return async (from, to) => straight(from, to);
+  }
+  const clientOpts: ValhallaClientOpts = {
+    baseUrl: opts.valhallaUrl,
+    fetchImpl: opts.fetchImpl,
+    timeoutMs: opts.timeoutMs,
+  };
+  return async (from, to) => {
+    try {
+      return { minutes: await valhallaEtaMin(from, to, clientOpts), mode: 'road' };
+    } catch {
+      // Fail-open: routing engine down → straight-line estimate, labelled.
+      return straight(from, to);
+    }
+  };
+}

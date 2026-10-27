@@ -225,3 +225,98 @@ describe('SearchContext mode pool flip', () => {
     );
   });
 });
+
+describe('SearchContext pull-to-refresh', () => {
+  it('refresh re-runs the current query and settles refreshing', async () => {
+    mocks.searchGlobal.mockReset().mockResolvedValue({
+      products: [{ id: 'p1', name: 'Toned Milk 1L', pricePaisa: 12500 }],
+      categories: [],
+      stores: [],
+      total: 1,
+    });
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+    await act(async () => {
+      ctx.setQuery('milk');
+    });
+    await waitFor(() => expect(mocks.searchGlobal).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+
+    const callsBefore = mocks.searchGlobal.mock.calls.length;
+    await act(async () => { ctx.refresh(); });
+    await waitFor(() => expect(mocks.searchGlobal.mock.calls.length).toBeGreaterThan(callsBefore));
+    await waitFor(() => expect(ctx.refreshing).toBe(false));
+    expect(ctx.query).toBe('milk');
+  });
+
+  it('refresh with empty query does not call searchGlobal and clears refreshing', async () => {
+    mocks.searchGlobal.mockReset().mockResolvedValue({
+      products: [],
+      categories: [],
+      stores: [],
+      total: 0,
+    });
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+    await act(async () => {});
+    await act(async () => { ctx.refresh(); });
+    await waitFor(() => expect(ctx.refreshing).toBe(false));
+    expect(mocks.searchGlobal).not.toHaveBeenCalled();
+  });
+
+  it('rapid refresh calls cancel the pending debounce (no duplicate)', async () => {
+    mocks.searchGlobal.mockReset().mockResolvedValue({
+      products: [],
+      categories: [],
+      stores: [],
+      total: 0,
+    });
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+    await act(async () => {
+      ctx.setQuery('milk');
+      // do not wait for debounce — refresh should cancel it
+      ctx.refresh();
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    // refresh ran once (the debounce was cancelled, no extra fire)
+    expect(mocks.searchGlobal.mock.calls.length).toBeLessThanOrEqual(2);
+    await waitFor(() => expect(ctx.refreshing).toBe(false));
+  });
+});
+
+describe('SearchContext stale handling', () => {
+  it('clearing the query during an in-flight request leaves no results', async () => {
+    let resolveSearch: ((v: any) => void) | null = null;
+    mocks.searchGlobal.mockReset().mockImplementation(
+      () => new Promise((resolve) => { resolveSearch = resolve; }),
+    );
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+    await act(async () => {
+      ctx.setQuery('milk');
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    await act(async () => {
+      ctx.clearQuery();
+    });
+    await act(async () => {
+      resolveSearch?.({ products: [{ id: 'p1', name: 'Milk' }], categories: [], stores: [], total: 1 });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(ctx.query).toBe('');
+    expect(ctx.products).toEqual([]);
+  });
+});

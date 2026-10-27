@@ -58,6 +58,12 @@ export interface FaltuColors {
 
   /* ── On-accent text ─────────────────────────────────────── */
   textOnAccent: string;
+  /**
+   * Text on a filled accent surface. White when the accent is dark
+   * (Swiggy orange), the deep accent when it is light (mint) — white on
+   * mint would be 1.9:1.
+   */
+  textOnAccentPrimary: string;
   textOnAccentMuted: string;
 
   /* ── Commerce ───────────────────────────────────────────── */
@@ -177,6 +183,7 @@ export const light: FaltuTheme = {
 
     /* On-accent text */
     textOnAccent: '#ffffff',
+    textOnAccentPrimary: '#ffffff',
     textOnAccentMuted: 'rgba(255, 255, 255, 0.78)',
 
     /* Commerce */
@@ -264,6 +271,7 @@ export const dark: FaltuTheme = {
        (buyer-web pairs it over dark overlays). Ops apps pick accentDeep at
        the Btn call site when isDark (mint accent + white = 1.9:1). */
     textOnAccent: '#ffffff',
+    textOnAccentPrimary: '#042f2e',
     textOnAccentMuted: 'rgba(255, 255, 255, 0.78)',
 
     /* Commerce */
@@ -296,3 +304,85 @@ export const dark: FaltuTheme = {
 
 /** Shared opacity for disabled interactive elements (§31). */
 export const DISABLED_OPACITY = 0.5;
+
+/**
+ * Partner palette — Swiggy partner app parity (restaurant console only).
+ *
+ * Swiggy's partner app runs on a navy business surface with an orange accent
+ * (#E8541F), green "online" and amber "pending" states. The buyer/dark-store
+ * apps keep the default teal — this palette is opt-in via
+ * `useFaltuTheme({ palette: 'partner' })`.
+ */
+export const partnerDark: FaltuTheme = {
+  ...dark,
+  colors: {
+    ...dark.colors,
+    /* Background — Swiggy business navy */
+    bg: '#1b2130',
+    bgRaised: '#232a3b',
+
+    /* Surface hierarchy */
+    surface: '#232a3b',
+    surfaceLow: '#1e2534',
+    surfaceHigh: '#2b3345',
+    surfaceHighest: '#333c50',
+    cardOverlay: 'rgba(27, 33, 48, 0.94)',
+
+    /* Content */
+    text: '#f2f4f8',
+    textStrong: '#ffffff',
+    textSecondary: '#c8ceda',
+    textTertiary: '#a3abbb',
+    textMuted: '#98a1b3',
+    textDisabled: '#5d6577',
+
+    /* Border */
+    border: '#333c50',
+    borderStrong: '#414c63',
+    borderSubtle: '#232a3b',
+
+    /* Brand accent — Swiggy orange */
+    accent: '#e8541f',
+    accentStrong: '#f26a3d',
+    accentSoft: '#3a1c10',
+    accentDeep: '#b23d12',
+    accentPale: '#3a1c10',
+
+    /* Status — online green, pending amber */
+    statusSuccess: '#22c55e',
+    statusWarning: '#e8a317',
+    statusError: '#ef4444',
+    statusInfo: '#60a5fa',
+    statusSuccessSurface: '#0f2e1c',
+    statusWarningSurface: '#3a2a0c',
+    statusErrorSurface: '#3a1616',
+    statusInfoSurface: '#172554',
+
+    /* On-accent text — white on Swiggy orange is 4.6:1 */
+    textOnAccent: '#ffffff',
+    textOnAccentPrimary: '#ffffff',
+    textOnAccentMuted: 'rgba(255, 255, 255, 0.82)',
+    textOnWarning: '#1a1a1a',
+
+    /* Utility */
+    focusRing: '#e8541f',
+    skeletonBase: '#2b3345',
+    skeletonGlow: '#414c63',
+  },
+};
+
+/** Partner palette, light variant (Swiggy's light surfaces: white cards, orange accent). */
+export const partnerLight: FaltuTheme = {
+  ...light,
+  colors: {
+    ...light.colors,
+    accent: '#e8541f',
+    accentStrong: '#c8461a',
+    accentSoft: '#fbe3da',
+    accentDeep: '#8f2f0e',
+    accentPale: '#fdf1ec',
+    textOnAccentPrimary: '#ffffff',
+    focusRing: '#e8541f',
+    statusWarning: '#b45309',
+  },
+};

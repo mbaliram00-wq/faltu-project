@@ -1,0 +1,2935 @@
+/**
+ * Faltu Dark Store — dark-store ops console.
+ *
+ * Home (action queue + SLA aging + today pulse) · Orders (accept / decline /
+ * timeline / returns) · Stock (restock) · Catalog (read-only browse) · More
+ * (Dispatch, Supply, Notifications, Earnings, Profile). Live via ws-gateway + 60s poll.
+ *
+ * Run: pnpm --filter @faltu/dark-store-mobile start
+ * Token: JWT from `pnpm mint-token partner` (paste once — persisted).
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Alert,
+  AppState,
+  FlatList,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  useColorScheme,
+  View,
+  Linking,
+} from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { Feather } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { makeMockClient } from './src/mock/mockClient';
+import {
+  createApiClient,
+  type AuthUser,
+  type FaltuApiClient,
+  type InventoryLevel,
+  type Notification,
+  type Order,
+  type OrderTimeline,
+  type Store,
+  type StoreProduct,
+  type DispatchQueueItem,
+  type RiderLoad,
+} from '@faltu/api-client';
+import { connectOpsSocket } from '@faltu/utils/ws';
+import { statusTone, summarizeOrders, statusLabel, sortOrdersForOps, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
+import { relativeTime } from '@faltu/utils/time';
+import { paisa } from '@faltu/utils/ui';
+import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
+import { t, LOCALES, type Locale } from './src/copy';
+import { showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
+import {
+  Btn,
+  Card,
+  Empty,
+  Kpi,
+  Pill,
+  Press,
+  SectionTitle,
+  SkeletonList,
+  ThemeProvider,
+  Toast,
+  useOpsTheme,
+  type Tone,
+} from './src/ui';
+
+const API_BASE =
+  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
+const WS_URL =
+  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_WS_URL) || 'ws://localhost:3001';
+
+const TOKEN_KEY = 'faltu_partner_token';
+// Seed partner (packages/db/prisma/seed-ids.ts). Dev login only — server 404s without AUTH_DEV_LOGIN=1.
+const SEED_PARTNER_ID = '88888888-8888-4888-8888-888888888888';
+const SEED_STORE_ID = '22222222-2222-4222-8222-222222222222';
+const THEME_KEY = 'faltu_partner_theme';
+const LOCALE_KEY = 'faltu_partner_locale';
+const APP_NAME = 'Faltu Dark Store';
+const LOW_STOCK_QTY = 5;
+const PRODUCT_PAGE = 40;
+/** Store may decline/cancel only up to PACKED (pre-dispatch). */
+const DECLINABLE_STATUSES = [
+  'CREATED',
+  'PENDING_PAYMENT',
+  'PAYMENT_CONFIRMED',
+  'STORE_ACCEPTED',
+  'PICKING',
+  'PACKED',
+];
+
+type Tab = 'dashboard' | 'orders' | 'inventory' | 'catalog' | 'statements' | 'more';
+type OrderView = '' | 'action' | 'active' | 'ready' | 'history';
+type MoreView =
+  | 'dispatch'
+  | 'supply'
+  | 'alerts'
+  | 'profile'
+  | 'statements'
+  | 'edit-profile'
+  | 'notif-prefs'
+  | 'help'
+  | 'devtools';
+type ThemeMode = 'system' | 'light' | 'dark';
+
+type SupplyOrder = Awaited<ReturnType<FaltuApiClient['listSupplyOrders']>>[number];
+type Statement = Awaited<ReturnType<FaltuApiClient['listSupplierStatements']>>[number];
+
+const TABS: { key: Tab; label: 'home' | 'orders' | 'stock' | 'catalog' | 'more'; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
+  { key: 'dashboard', label: 'home', icon: 'layout' },
+  { key: 'orders', label: 'orders', icon: 'package' },
+  { key: 'inventory', label: 'stock', icon: 'list' },
+  { key: 'catalog', label: 'catalog', icon: 'shopping-bag' },
+  { key: 'more', label: 'more', icon: 'grid' },
+];
+
+function short(id: string): string {
+  return id.slice(0, 8);
+}
+function toneOf(status: string): Tone {
+  const t = statusTone(status);
+  return t === '' ? 'neutral' : t;
+}
+function friendlyError(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/401|unauthor/i.test(msg)) return 'Session expired — sign in again';
+  if (/403|forbidden/i.test(msg)) return 'Not permitted for this role/store';
+  if (/404/.test(msg)) return 'Not available on this backend version';
+  if (/STALE_ORDER_VERSION/.test(msg)) return 'Order was already updated by someone else — reloaded';
+  return msg;
+}
+
+/** Re-render cadence for relative timestamps (display only). */
+function useNow(intervalMs = 60_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
+export default function App() {
+  const systemDark = useColorScheme() === 'dark';
+  const [themeMode, setThemeMode] = useState<ThemeMode>('system');
+  useEffect(() => {
+    void AsyncStorage.getItem(THEME_KEY).then((v) => {
+      if (v === 'dark' || v === 'light' || v === 'system') setThemeMode(v);
+    });
+  }, []);
+  const dark = themeMode === 'system' ? systemDark : themeMode === 'dark';
+  const setThemeModePersist = useCallback((mode: ThemeMode) => {
+    setThemeMode(mode);
+    void AsyncStorage.setItem(THEME_KEY, mode);
+  }, []);
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider dark={dark} floor>
+        <PartnerShell dark={dark} themeMode={themeMode} setThemeMode={setThemeModePersist} />
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}
+
+function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeMode: ThemeMode; setThemeMode: (m: ThemeMode) => void }) {
+  const theme = useOpsTheme();
+  const { colors, space, radius, isDark } = theme;
+  const now = useNow();
+  const insets = useSafeAreaInsets();
+  // ponytail: native RNCSafeAreaView doesn't pad on this build — JS insets do.
+  const safePad = { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right };
+
+  const [token, setToken] = useState('');
+  const [tokenDraft, setTokenDraft] = useState('');
+  const [authPhone, setAuthPhone] = useState('');
+  const [authCode, setAuthCode] = useState('');
+  const [authPhase, setAuthPhase] = useState<'phone' | 'otp'>('phone');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [booting, setBooting] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [live, setLive] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; tone: Tone }>({ msg: '', tone: 'neutral' });
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [me, setMe] = useState<AuthUser | null>(null);
+  const [storeId, setStoreId] = useState('');
+  const [myStores, setMyStores] = useState<{ id: string; name: string }[]>([]);
+  const [store, setStore] = useState<Store | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [products, setProducts] = useState<StoreProduct[]>([]);
+  const [inventory, setInventory] = useState<InventoryLevel[]>([]);
+  const [dispatchQueue, setDispatchQueue] = useState<DispatchQueueItem[]>([]);
+  const [riderLoads, setRiderLoads] = useState<RiderLoad[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [supplyAvailable, setSupplyAvailable] = useState<boolean | null>(null);
+  const [statementsAvailable, setStatementsAvailable] = useState<boolean | null>(null);
+  const [supplyOrders, setSupplyOrders] = useState<SupplyOrder[]>([]);
+  const [statements, setStatements] = useState<Statement[]>([]);
+
+  const [tab, setTab] = useState<Tab>('dashboard');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [orderView, setOrderView] = useState<OrderView>('');
+  const [moreView, setMoreView] = useState<MoreView | null>(null);
+  const [search, setSearch] = useState('');
+  const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
+  const [countMode, setCountMode] = useState(false);
+  const [countDraft, setCountDraft] = useState<Record<string, string>>({});
+  const [productQuery, setProductQuery] = useState('');
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogCategory, setCatalogCategory] = useState('');
+  const [catalogProducts, setCatalogProducts] = useState<StoreProduct[]>([]);
+  const [catalogSelected, setCatalogSelected] = useState<StoreProduct | null>(null);
+  const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
+  const [scanBarcode, setScanBarcode] = useState('');
+  const [scanResult, setScanResult] = useState('');
+  const [scanHit, setScanHit] = useState<StoreProduct | null>(null);
+  const [scanCount, setScanCount] = useState('');
+  const [cameraOn, setCameraOn] = useState(false);
+  const [camPermission, requestCamPermission] = useCameraPermissions();
+  const lastScannedRef = useRef('');
+  const [adjustTarget, setAdjustTarget] = useState<StoreProduct | null>(null);
+  const [adjustMode, setAdjustMode] = useState<'add' | 'remove' | 'set'>('add');
+  const [adjustQty, setAdjustQty] = useState('');
+  const [locale, setLocale] = useState<Locale>('en');
+  const [replacingId, setReplacingId] = useState('');
+  const [candidates, setCandidates] = useState<{ productId: string; name?: string | null; pricePaisa: number; score: number }[]>([]);
+  const [selected, setSelected] = useState<Order | null>(null);
+  const [timeline, setTimeline] = useState<OrderTimeline | null>(null);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [picklist, setPicklist] = useState<any>(null);
+  const [busy, setBusy] = useState('');
+  const [degraded, setDegraded] = useState(false);
+  const [notifPrefs, setNotifPrefs] = useState<{ push: boolean; sms: boolean; email: boolean } | null>(null);
+  const [notifSaving, setNotifSaving] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
+
+  const say = useCallback((msg: string, tone: Tone = 'neutral') => {
+    setToast({ msg, tone });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast({ msg: '', tone: 'neutral' }), 4200);
+    // Custom Toast is a plain View — VoiceOver/TalkBack never announces it.
+    if (msg) AccessibilityInfo.announceForAccessibility(msg);
+  }, []);
+
+  const clearSession = useCallback(() => {
+    void AsyncStorage.removeItem(TOKEN_KEY);
+    setToken('');
+    setTokenDraft('');
+    setMe(null);
+    setOrders([]);
+    setProducts([]);
+    setInventory([]);
+    setDispatchQueue([]);
+    setRiderLoads([]);
+    setNotifications([]);
+    setSupplyOrders([]);
+    setStatements([]);
+    setSelected(null);
+  }, []);
+
+  // Mock dev mode: replace the real client behind one env flag. No mock in prod.
+    const MOCK = typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_USE_MOCK === 'true';
+  const [mockScenario, setMockScenario] = useState<'normal' | 'quiet' | 'busy' | 'high-pressure' | 'no-orders-today' | 'offline' | 'error'>('normal');
+  const api = useMemo(
+    () => {
+      if (MOCK) {
+        return makeMockClient(mockScenario).client;
+      }
+      return createApiClient({
+        baseUrl: API_BASE,
+        getToken: () => token || null,
+        onUnauthorized: () => {
+          if (!token) return;
+          clearSession();
+          say('Session expired — sign in again', 'error');
+        },
+      });
+    },
+    [MOCK, mockScenario, token, clearSession, say],
+  );
+
+  useEffect(() => {
+    if (!MOCK || token) return;
+    setToken('mock-token');
+    setTokenDraft('mock-token');
+  }, [MOCK, token]);
+
+  /* ── Session persistence ─────────────────────────────────────────────── */
+
+  useEffect(() => {
+    if (!tabsFor(surfaceFor(me?.role)).includes(tab)) setTab('dashboard');
+  }, [me?.role, tab]);
+
+  useEffect(() => {
+    void AsyncStorage.getItem(LOCALE_KEY).then((v) => {
+      if (v === 'hi' || v === 'bho' || v === 'en') setLocale(v);
+    });
+  }, []);
+
+  const setLocalePersist = useCallback((next: Locale) => {
+    setLocale(next);
+    void AsyncStorage.setItem(LOCALE_KEY, next);
+  }, []);
+
+  useEffect(() => {
+    void AsyncStorage.getItem(TOKEN_KEY).then((v) => {
+      if (v) {
+        setToken(v);
+        setTokenDraft(v);
+      }
+      setBooting(false);
+    });
+  }, []);
+
+  const signIn = useCallback(async (raw: string) => {
+    const t = raw.trim();
+    if (!t) {
+      say('Paste a partner JWT first', 'warning');
+      return;
+    }
+    setToken(t);
+    setTokenDraft(t);
+    await AsyncStorage.setItem(TOKEN_KEY, t);
+  }, [say]);
+
+  const devSignIn = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/auth/dev-login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userId: SEED_PARTNER_ID, role: 'partner', storeId: SEED_STORE_ID }),
+      });
+      const body = (await res.json().catch(() => null)) as { token?: string; error?: { message?: string } } | null;
+      if (!res.ok || !body?.token) {
+        say(body?.error?.message ?? `Dev login failed (${res.status})`, 'warning');
+        return;
+      }
+      await signIn(body.token);
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'Dev login failed', 'warning');
+    }
+  }, [say, signIn]);
+
+  const signOut = useCallback(async () => {
+    clearSession();
+    say('Signed out');
+  }, [clearSession, say]);
+
+  const switchToStore = useCallback(
+    async (sid: string) => {
+      const r = await api.switchStore(sid);
+      setToken(r.token);
+      setTokenDraft(r.token);
+      await AsyncStorage.setItem(TOKEN_KEY, r.token);
+      setSelected(null);
+      say(`Switched to ${r.storeName}`, 'success');
+    },
+    [api, say],
+  );
+
+  /* ── Data loading ────────────────────────────────────────────────────── */
+
+  const load = useCallback(
+    async (opts: { quiet?: boolean } = {}) => {
+      if (!opts.quiet) setLoading(true);
+      try {
+        const u = await api.me();
+        setMe(u);
+        const sid = (u.storeId as string | undefined) || '';
+        setStoreId(sid);
+        try {
+          const mine = await api.listMyStores();
+          setMyStores(mine.stores);
+        } catch {
+          setMyStores([]);
+        }
+        if (!sid) {
+          setProducts([]);
+          setInventory([]);
+          setDegraded(false);
+          say('Token has no storeId — mint a store-scoped partner token', 'warning');
+          return;
+        }
+        const [o, inv, q, loads, st] = await Promise.all([
+          api.listOrders(),
+          api.listStoreInventory(sid),
+          api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
+          api.listDispatchLoads().catch(() => [] as RiderLoad[]),
+          api.getStore(sid).catch(() => null),
+        ]);
+        setOrders(o);
+        setInventory(inv);
+        setDispatchQueue(q);
+        setRiderLoads(loads);
+        setStore(st);
+        setDegraded(false);
+        setLastSyncAt(new Date());
+        try {
+          setSupplyOrders(await api.listSupplyOrders());
+          setSupplyAvailable(true);
+        } catch {
+          setSupplyAvailable(false);
+          setSupplyOrders([]);
+        }
+        try {
+          setStatements(await api.listSupplierStatements());
+          setStatementsAvailable(true);
+        } catch {
+          setStatementsAvailable(false);
+          setStatements([]);
+        }
+        try {
+          setNotifications(await api.listNotifications({ limit: 40 }));
+        } catch {
+          /* alerts are best-effort */
+        }
+      } catch (e) {
+        setDegraded(true);
+        say(friendlyError(e), 'error');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api, say],
+  );
+
+  useEffect(() => {
+    if (!storeId) return;
+    const q = productQuery.trim();
+    const handle = setTimeout(() => {
+      void api
+        .listStoreProducts(storeId, { q: q || undefined, limit: PRODUCT_PAGE })
+        .then(setProducts)
+        .catch((e) => say(friendlyError(e), 'error'));
+    }, q ? 300 : 0);
+    return () => clearTimeout(handle);
+  }, [api, storeId, productQuery, say]);
+
+  useEffect(() => {
+    if (!storeId) return;
+    const q = catalogQuery.trim();
+    const handle = setTimeout(() => {
+      void api
+        .listStoreProducts(storeId, { q: q || undefined, limit: PRODUCT_PAGE })
+        .then(setCatalogProducts)
+        .catch((e) => say(friendlyError(e), 'error'));
+    }, q ? 300 : 0);
+    return () => clearTimeout(handle);
+  }, [api, storeId, catalogQuery, say]);
+
+  useEffect(() => {
+    if (!selected) return;
+    void api
+      .getOrderPicklist(String(selected.id))
+      .then(setPicklist)
+      .catch(() => setPicklist(null));
+  }, [selected, api]);
+
+  useEffect(() => {
+    if (!booting && token) void load();
+  }, [booting, token, load]);
+
+  const liveRef = useRef(false);
+  const ordersRef = useRef<Order[]>([]);
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
+
+  /* ── Live updates: ws-gateway + reconciliation poll + foreground wake ── */
+
+  useEffect(() => {
+    if (!token) return;
+    if (MOCK) { setLive(true); return; } // ponytail: mock has no ws-gateway; pretend connected
+    const sock = connectOpsSocket({
+      url: WS_URL,
+      getToken: () => token || null,
+      onEvent: (event, data) => {
+        const d = (data ?? {}) as { orderId?: string; to?: string };
+        // Announce genuinely-new orders only (id unknown or not yet paid).
+        if (event === 'order.status' && d.to === 'PAYMENT_CONFIRMED') {
+          const known = ordersRef.current.find((o) => String(o.id) === String(d.orderId));
+          if (!known || String(known.status) !== 'PAYMENT_CONFIRMED') {
+            AccessibilityInfo.announceForAccessibility('New order received');
+          }
+        }
+        void load({ quiet: true });
+      },
+      onStatus: (s) => {
+        const open = s === 'open';
+        if (open && !liveRef.current) AccessibilityInfo.announceForAccessibility('Live updates connected');
+        liveRef.current = open;
+        setLive(open);
+      },
+    });
+    const poll = setInterval(() => void load({ quiet: true }), 60_000);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void load({ quiet: true });
+    });
+    return () => {
+      sock.close();
+      clearInterval(poll);
+      sub.remove();
+      liveRef.current = false;
+      setLive(false);
+    };
+  }, [MOCK, token, load]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    void load({ quiet: true }).finally(() => setRefreshing(false));
+  }, [load]);
+
+  /* ── Actions ─────────────────────────────────────────────────────────── */
+
+  const run = useCallback(
+    async (key: string, fn: () => Promise<string>) => {
+      if (degraded) {
+        say('Refresh failed — pull to retry before changing orders or stock', 'warning');
+        return;
+      }
+      setBusy(key);
+      try {
+        say(await fn(), 'success');
+      } catch (e) {
+        say(friendlyError(e), 'error');
+      } finally {
+        setBusy('');
+      }
+    },
+    [say, degraded],
+  );
+
+  const accept = (id: string) =>
+    run(`accept:${id}`, async () => {
+      await api.transitionOrderStatus(id, 'STORE_ACCEPTED');
+      await load({ quiet: true });
+      return `Accepted ${short(id)}`;
+    });
+
+  const decline = (id: string) =>
+    run(`decline:${id}`, async () => {
+      await api.cancelOrder(id, { reason: 'Declined by store' });
+      await load({ quiet: true });
+      setSelected(null);
+      return `Declined ${short(id)}`;
+    });
+
+  const completeReturn = (id: string) =>
+    run(`return:${id}`, async () => {
+      const o = await api.completeOrderReturn(id);
+      await load({ quiet: true });
+      setSelected(null);
+      return `Return complete ${short(id)} · ${o.status}`;
+    });
+
+  const openTimeline = (o: Order) =>
+    run(`timeline:${o.id}`, async () => {
+      setSelected(o);
+      setTimeline(null);
+      setTimelineLoading(true);
+      try {
+        setTimeline(await api.getOrderTimeline(String(o.id)));
+      } finally {
+        setTimelineLoading(false);
+      }
+      return '';
+    });
+
+  const dispatchOrder = (id: string) =>
+    run(`dispatch:${id}`, async () => {
+      const a = await api.assignDispatch(id);
+      await load({ quiet: true });
+      return `Dispatched ${short(id)} · rider ${short(String(a.riderId ?? '—'))}`;
+    });
+
+  const offerOrder = (id: string) =>
+    run(`offer:${id}`, async () => {
+      const r = await api.createDispatchOffers(id);
+      await load({ quiet: true });
+      return `Offered ${short(id)} to ${r.count} rider(s)`;
+    });
+
+  const advance = (id: string, to: 'PICKING' | 'PACKING' | 'PACKED') =>
+    run(`advance:${id}:${to}`, async () => {
+      const updated = await api.transitionOrderStatus(id, to);
+      setSelected(updated);
+      await load({ quiet: true });
+      return to === 'PICKING' ? t(locale, 'startPick') : to === 'PACKING' ? 'Packing' : t(locale, 'markPacked');
+    });
+
+  const loadSubs = (orderId: string, productId: string) =>
+    run(`subs:${productId}`, async () => {
+      const list = await api.suggestSubstituteCandidates(orderId, productId);
+      setReplacingId(productId);
+      setCandidates(list);
+      return list.length ? `${list.length} replacements` : 'No replacement in stock';
+    });
+
+  const applySub = (orderId: string, productId: string, substituteProductId: string) =>
+    run(`sub:${productId}:${substituteProductId}`, async () => {
+      const updated = await api.substituteOrderItem(orderId, { productId, substituteProductId });
+      setSelected(updated);
+      setReplacingId('');
+      setCandidates([]);
+      await load({ quiet: true });
+      const delta = updated.substitutionDeltaPaisa;
+      return `Replaced · ${delta > 0 ? '+' : ''}${paisa(delta)}`;
+    });
+
+  const autoAssign = () =>
+    run('auto-assign', async () => {
+      const r = await api.autoAssignDispatch();
+      await load({ quiet: true });
+      return `Auto-assigned ${r.count} order(s)`;
+    });
+
+  const resolveScan = (code: string) => {
+    const b = code.trim();
+    if (!b || !storeId) return;
+    void api.scanStoreBarcode(storeId, b).then((p) => {
+      setScanHit(p);
+      setScanCount('');
+      setScanResult(`${p.name} @ ${paisa(p.pricePaisa)}`);
+      setProductQuery(p.name);
+    }).catch(() => {
+      setScanHit(null);
+      setScanResult('Unknown barcode — type it or scan again');
+    });
+  };
+
+  const restock = (productId: string, qty: number) =>
+    run(`restock:${productId}:${qty}`, async () => {
+      await api.restockInventory(storeId, productId, qty);
+      setInventory(await api.listStoreInventory(storeId));
+      return `Restocked +${qty} · ${short(productId)}`;
+    });
+
+  const markRead = (id: string) =>
+    run(`read:${id}`, async () => {
+      await api.markNotificationRead(id);
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+      return 'Marked read';
+    });
+
+  const markAllRead = () =>
+    run('read:all', async () => {
+      const r = await api.markAllNotificationsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      return `Marked ${r.updated} read`;
+    });
+
+  /* ── Derived ─────────────────────────────────────────────────────────── */
+
+  const summary = useMemo(() => summarizeOrders(orders), [orders]);
+  const todayStart = useMemo(() => {
+    try {
+      const tz = store?.timezone || undefined;
+      const nowD = new Date();
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(nowD);
+      const y = Number(parts.find((x) => x.type === 'year')?.value);
+      const m = Number(parts.find((x) => x.type === 'month')?.value);
+      const d = Number(parts.find((x) => x.type === 'day')?.value);
+      let start = Date.UTC(y, m - 1, d);
+      const hhmm = new Intl.DateTimeFormat('en-CA', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(start));
+      const [hh, mm] = hhmm.split(':').map(Number);
+      start -= (hh * 3600 + mm * 60) * 1000;
+      return start;
+    } catch {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      return d.getTime();
+    }
+  }, [store?.timezone]);
+  const todaySummary = useMemo(
+    () => summarizeOrders(orders.filter((o) => Date.parse(String(o.createdAt ?? '')) >= todayStart)),
+    [orders, todayStart],
+  );
+  const recentOrders = useMemo(
+    () =>
+      [...orders]
+        .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))
+        .slice(0, 5),
+    [orders],
+  );
+  const inDeliveryToday = useMemo(
+    () => orders.filter((o) => ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(String(o.status))).length,
+    [orders],
+  );
+  const deliveredToday = useMemo(
+    () => orders.filter((o) => String(o.status) === 'DELIVERED' && Date.parse(String(o.createdAt ?? '')) >= todayStart).length,
+    [orders, todayStart],
+  );
+  const cancelledToday = useMemo(
+    () => orders.filter((o) => String(o.status) === 'CANCELLED' && Date.parse(String(o.createdAt ?? '')) >= todayStart).length,
+    [orders, todayStart],
+  );
+  const stock = useMemo(() => {
+    let lowCount = 0;
+    let outCount = 0;
+    for (const row of inventory) {
+      const avail = row.available ?? 0;
+      if (avail <= 0) outCount++;
+      else if (avail <= LOW_STOCK_QTY) lowCount++;
+    }
+    return { lowCount, outCount };
+  }, [inventory]);
+
+  const unread = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
+  // ponytail: no per-order due field server-side — age vs store SLA (fallback 30m).
+  // ponytail: no silent 30m. City SLA is 10–12; a missing field must not invent urgency.
+  const slaMinutes = store?.etaMinutes && store.etaMinutes > 0 ? store.etaMinutes : 0;
+  const storeLabel = store?.name?.trim() || (storeId ? `Store ${short(storeId)}` : 'No store');
+  const surface = surfaceFor(me?.role);
+  const opsMutations = showsOpsMutations(surface);
+  const visibleTabs = TABS.filter((item) => tabsFor(surface).includes(item.key));
+  const toAccept = useMemo(
+    () =>
+      orders
+        .filter((o) => String(o.status) === 'PAYMENT_CONFIRMED')
+        .sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? ''))),
+    [orders],
+  );
+  const invFor = useCallback(
+    (productId: string) => inventory.find((i) => String(i.productId) === String(productId)),
+    [inventory],
+  );
+
+  const priorityOrder = useMemo(() => {
+    const needsSub = orders.find(
+      (o) => String(o.status) === 'PICKING' && (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0),
+    );
+    if (needsSub) return needsSub;
+    const overSla = orders.find((o) => {
+      if (String(o.status) !== 'PAYMENT_CONFIRMED' || !o.createdAt || !(slaMinutes > 0)) return false;
+      const ageMin = Math.max(0, Math.round((now - Date.parse(String(o.createdAt))) / 60_000));
+      return slaUrgency(ageMin, slaMinutes).kind === 'over';
+    });
+    if (overSla) return overSla;
+    if (toAccept[0]) return toAccept[0];
+    return orders.find((o) => String(o.status) === 'STORE_ACCEPTED') ?? null;
+  }, [orders, invFor, slaMinutes, now, toAccept]);
+
+
+  const filteredOrders = useMemo(() => {
+    const VIEW_TO_STATUSES: Record<OrderView, string[]> = {
+      '': [],
+      action: ['PAYMENT_CONFIRMED', 'DELAYED', 'EXCEPTIONS'],
+      active: ['STORE_ACCEPTED', 'PICKING', 'PACKING'],
+      ready: ['PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_DELIVERY'],
+      history: ['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED'],
+    };
+    return sortOrdersForOps(
+      orders.filter((o) => {
+        const st = String(o.status);
+        if (orderView && !VIEW_TO_STATUSES[orderView].includes(st)) return false;
+        if (statusFilter === 'DELAYED') {
+          if (st !== 'PAYMENT_CONFIRMED' || !o.createdAt || !(slaMinutes > 0)) return false;
+          const ageMin = Math.max(0, Math.round((now - Date.parse(String(o.createdAt))) / 60_000));
+          return slaUrgency(ageMin, slaMinutes).kind === 'over';
+        }
+        if (statusFilter === 'EXCEPTIONS') {
+          return (
+            st === 'PICKING' &&
+            (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0)
+          );
+        }
+        if (statusFilter === 'IN_DELIVERY') {
+          return ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(st);
+        }
+        if (statusFilter && st !== statusFilter) return false;
+        if (search) {
+          const q = search.toLowerCase();
+          return String(o.id).toLowerCase().includes(q) || String(o.userId ?? '').toLowerCase().includes(q);
+        }
+        return true;
+      }),
+    );
+  }, [orders, orderView, statusFilter, search, invFor, slaMinutes, now]);
+
+  const filteredProducts = useMemo(
+    () =>
+      products
+        .filter((p) => {
+          const avail = inventory.find((i) => String(i.productId) === String(p.id))?.available ?? 0;
+          if (stockFilter === 'out') return avail <= 0;
+          if (stockFilter === 'low') return avail > 0 && avail <= LOW_STOCK_QTY;
+          return true;
+        })
+        .sort((a, b) => {
+          const aa = inventory.find((i) => String(i.productId) === String(a.id))?.available ?? 0;
+          const bb = inventory.find((i) => String(i.productId) === String(b.id))?.available ?? 0;
+          return stockRank(aa, LOW_STOCK_QTY) - stockRank(bb, LOW_STOCK_QTY);
+        }),
+    [products, stockFilter, inventory],
+  );
+
+  const catalogCategories = useMemo(
+    () => [...new Set(catalogProducts.map((p) => p.category).filter((c): c is string => Boolean(c)))].sort(),
+    [catalogProducts],
+  );
+  const catalogFiltered = useMemo(
+    () => (catalogCategory ? catalogProducts.filter((p) => p.category === catalogCategory) : catalogProducts),
+    [catalogProducts, catalogCategory],
+  );
+
+  // Load notification prefs lazily when the screen opens.
+  useEffect(() => {
+    if (moreView !== 'notif-prefs' || notifPrefs !== null) return;
+    api
+      .getNotificationPreferences()
+      .then((p) => setNotifPrefs(p))
+      .catch((e) => say(friendlyError(e), 'warning'));
+  }, [moreView, notifPrefs, api, say]);
+
+  /* ── Auth gate ───────────────────────────────────────────────────────── */
+
+  if (booting) {
+    return (
+      <View style={[styles.flex, { backgroundColor: colors.bg }, safePad]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <View style={styles.center}>
+          <ActivityIndicator color={colors.accent} />
+        </View>
+      </View>
+    );
+  }
+
+  if (!token) {
+    return (
+      <View style={[styles.flex, { backgroundColor: colors.bg }, safePad]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, flexGrow: 1, justifyContent: 'center' }}>
+          <View style={{ alignItems: 'center', gap: 6 }}>
+            <Feather name="briefcase" size={40} color={colors.accent} />
+            <Text style={{ color: colors.text, fontSize: 24, fontWeight: '700' }} accessibilityRole="header">{APP_NAME}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 13, textAlign: 'center' }}>
+              Store operations console · {API_BASE}
+            </Text>
+          </View>
+          <Card>
+            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>+91 {t(locale, 'signInTitle')}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
+              {t(locale, 'signInHint')}
+            </Text>
+            <TextInput
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+              value={authPhone}
+              onChangeText={(v) => { setAuthPhone(v.replace(/\D/g, '').slice(0, 10)); if (authPhase === 'otp') setAuthPhase('phone'); }}
+              keyboardType="phone-pad"
+              maxLength={10}
+              autoComplete="tel"
+              placeholder="8888888888"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel={t(locale, 'phoneLabel')}
+              testID="auth-phone"
+            />
+            {authPhase === 'otp' ? (
+              <TextInput
+                style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+                value={authCode}
+                onChangeText={(v) => setAuthCode(v.replace(/\D/g, '').slice(0, 6))}
+                keyboardType="number-pad"
+                maxLength={6}
+                autoComplete="sms-otp"
+                textContentType="oneTimeCode"
+                placeholder="6-digit code"
+                placeholderTextColor={colors.textMuted}
+                accessibilityLabel={t(locale, 'otpLabel')}
+                testID="auth-otp"
+              />
+            ) : null}
+            <View style={{ marginTop: space.sm }}>
+              <Btn
+                title={authBusy ? t(locale, 'wait') : authPhase === 'phone' ? t(locale, 'continue') : t(locale, 'verify')}
+                loading={authBusy}
+                onPress={() => {
+                  setAuthBusy(true);
+                  const run = authPhase === 'phone'
+                    ? sendLoginOtp(API_BASE, authPhone).then(() => setAuthPhase('otp'))
+                    : verifyLoginOtp(API_BASE, authPhone, authCode, { acceptRoles: ['partner', 'manager'] }).then(async (session) => {
+                        if (session.role !== 'partner' && session.role !== 'manager') {
+                          throw new LoginOtpError(403, 'ROLE_MISMATCH', t(locale, 'notStoreAccount'));
+                        }
+                        await signIn(session.token);
+                        if (!session.storeId) say(t(locale, 'unassigned'), 'warning');
+                      });
+                  void run.catch((e) => say(e instanceof LoginOtpError ? e.message : 'Sign-in failed', 'warning')).finally(() => setAuthBusy(false));
+                }}
+                accessibilityLabel={authPhase === 'phone' ? t(locale, 'continue') : t(locale, 'verify')}
+              />
+            </View>
+          </Card>
+          <Card>
+            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Partner JWT</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
+              Mint with <Text style={{ fontFamily: 'monospace' }}>pnpm mint-token partner</Text> and paste below. Stored on device only.
+            </Text>
+            <TextInput
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+              multiline
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={tokenDraft}
+              onChangeText={setTokenDraft}
+              placeholder="eyJ…"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Partner JWT token"
+              testID="auth-jwt"
+            />
+            <View style={{ marginTop: space.sm, gap: space.xs }}>
+              <Btn
+                title="Sign in"
+                onPress={() => void signIn(tokenDraft)}
+                accessibilityHint="Validates the token and loads store data"
+              />
+              {__DEV__ ? (
+                <Btn
+                  title="Dev sign in"
+                  variant="ghost"
+                  testID="auth-dev-login"
+                  onPress={() => void devSignIn()}
+                  accessibilityHint="Mints a seed-partner JWT. Needs AUTH_DEV_LOGIN=1. Hidden in release builds."
+                />
+              ) : null}
+            </View>
+          </Card>
+          <Toast message={toast.msg} tone={toast.tone} />
+        </ScrollView>
+      </View>
+    );
+  }
+
+  /* ── Tab content ─────────────────────────────────────────────────────── */
+
+  const refreshControl = <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />;
+
+  const orderCard = (o: Order, inDetail = false) => {
+    const st = String(o.status);
+    const lines = (o.items ?? []).length;
+    const glance = orderGlance(o.items, (id) => products.find((p) => String(p.id) === id)?.name ?? undefined);
+    const ageMin = o.createdAt ? Math.max(0, Math.round((now - Date.parse(o.createdAt)) / 60_000)) : 0;
+    const urgency = st === 'PAYMENT_CONFIRMED' && slaMinutes > 0 ? slaUrgency(ageMin, slaMinutes) : { kind: '', label: '' };
+    const overSla = urgency.kind === 'over';
+    const aging = urgency.kind === 'aging';
+    // State-aware CTA — never show Accept for every order.
+    const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
+      st === 'PAYMENT_CONFIRMED' && opsMutations
+        ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
+        : st === 'STORE_ACCEPTED'
+          ? { title: t(locale, 'startPick'), onPress: () => void advance(String(o.id), 'PICKING'), loadingKey: `advance:${o.id}:PICKING` }
+          : st === 'PICKING'
+            ? { title: 'Mark packing', onPress: () => void advance(String(o.id), 'PACKING'), loadingKey: `advance:${o.id}:PACKING` }
+            : st === 'PACKING'
+              ? { title: t(locale, 'markPacked'), onPress: () => void advance(String(o.id), 'PACKED'), loadingKey: `advance:${o.id}:PACKED` }
+              : st === 'PACKED' && opsMutations
+                ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
+                : null;
+    return (
+      <Press
+        onPress={() => void openTimeline(o)}
+        accessibilityRole="button"
+        accessibilityLabel={`Order ${short(String(o.id))}, status ${statusLabel(st)}, total ${paisa(o.totalPaisa ?? 0)}, ${lines} items`}
+        accessibilityHint="Opens the order detail and timeline"
+        testID={`order-card-${short(String(o.id))}`}
+        style={{
+          paddingVertical: 10,
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.border,
+          gap: 4,
+        }}
+      >
+        <View style={styles.rowBetween}>
+          <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14, fontFamily: 'monospace' }}>
+            #{short(String(o.id))}
+          </Text>
+          <Text style={{ color: colors.text, fontWeight: '800', fontSize: 15 }}>{paisa(o.totalPaisa ?? 0)}</Text>
+        </View>
+        <Text style={{ color: colors.textSecondary, fontSize: 13 }} numberOfLines={1}>
+          {glance || `${lines} item${lines === 1 ? '' : 's'}`}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <Pill label={statusLabel(st)} tone={toneOf(st)} />
+          {urgency.label ? (
+            <Pill label={urgency.label} tone={overSla ? 'error' : 'warning'} />
+          ) : null}
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+            {relativeTime(o.createdAt, now) || '—'}
+          </Text>
+        </View>
+        {cta && !inDetail ? (
+          <View style={{ marginTop: 4 }}>
+            <Btn
+              title={cta.title}
+              variant={cta.variant ?? 'soft'}
+              compact
+              disabled={degraded}
+              loading={cta.loadingKey ? busy === cta.loadingKey : false}
+              onPress={cta.onPress}
+              accessibilityLabel={`${cta.title} for ${glance || short(String(o.id))}`}
+            />
+          </View>
+        ) : null}
+      </Press>
+    );
+  };
+
+  const floorQueue = orders.filter((o) =>
+    surface === 'floor-pick'
+      ? String(o.status) === 'STORE_ACCEPTED' || String(o.status) === 'PICKING'
+      : String(o.status) === 'PICKING' || String(o.status) === 'PACKING',
+  );
+
+  const renderDashboard = () => {
+  const delayedCount = orders.filter((o) => {
+    if (String(o.status) !== 'PAYMENT_CONFIRMED' || !o.createdAt || !(slaMinutes > 0)) return false;
+    const ageMin = Math.max(0, Math.round((now - Date.parse(String(o.createdAt))) / 60_000));
+    return slaUrgency(ageMin, slaMinutes).kind === 'over';
+  }).length;
+  const statusExplain = store === null
+    ? 'Loading store status…'
+    : storeStatus === 'Open'
+    ? 'Accepting grocery orders'
+    : storeStatus === 'Scheduled'
+      ? `Paused — reopens at ${store?.intakeResumeAt ? new Date(String(store.intakeResumeAt)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'scheduled time'}`
+    : storeStatus === 'Busy'
+      ? 'Busy — new orders are paused'
+      : storeStatus === 'Paused'
+        ? 'Paused — new orders are paused'
+        : 'Closed — customers cannot place new orders';
+  const exceptionCount = orders.filter(
+    (o) =>
+      String(o.status) === 'PICKING' &&
+      (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0),
+  ).length;
+  type AttentionItem = { key: string; count: number; label: string; tone: 'error' | 'warning'; onPress: () => void; testID?: string };
+  const attentionItems: AttentionItem[] = [];
+  if (opsMutations && store !== null && storeStatus !== 'Open') {
+    attentionItems.push({ key: 'store', count: 1, label: `store ${storeStatus.toLowerCase()}`, tone: 'error', onPress: openIntake });
+  }
+  if (delayedCount > 0) attentionItems.push({ key: 'late', count: delayedCount, label: delayedCount === 1 ? 'delayed' : 'delayed', tone: 'error', onPress: () => { setStatusFilter('DELAYED'); setTab('orders'); } });
+  if (opsMutations && toAccept.length > 0) attentionItems.push({ key: 'wait', count: toAccept.length, label: toAccept.length === 1 ? 'new order' : 'new orders', tone: 'warning', onPress: () => { setStatusFilter('PAYMENT_CONFIRMED'); setTab('orders'); } });
+  if (exceptionCount > 0) attentionItems.push({ key: 'exc', count: exceptionCount, label: exceptionCount === 1 ? 'substitution' : 'substitutions', tone: 'warning', onPress: () => { setStatusFilter('EXCEPTIONS'); setTab('orders'); } });
+  if (stock.outCount > 0) attentionItems.push({ key: 'out', count: stock.outCount, label: 'out of stock', tone: 'error', onPress: () => { setStockFilter('out'); setTab('inventory'); }, testID: 'attention-out' });
+  if (stock.lowCount > 0) attentionItems.push({ key: 'low', count: stock.lowCount, label: 'low stock', tone: 'warning', onPress: () => { setStockFilter('low'); setTab('inventory'); } });
+  return (
+    <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}>
+      <Card style={{ marginTop: space.sm, borderColor: store === null || storeStatus === 'Open' ? colors.border : colors.statusWarning }}>
+        <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '700' }}>STORE STATUS</Text>
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}
+          accessibilityLabel={`Store status, ${storeStatus}, ${statusExplain}`}
+        >
+          <Text style={{ color: storeStatus === 'Open' ? '#0C831F' : storeStatus === 'Closed' ? colors.statusError : '#C77700', fontSize: 16 }}>●</Text>
+          <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800' }}>{storeStatus}</Text>
+        </View>
+        <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 4 }}>{statusExplain}</Text>
+        {store === null ? (
+          loading ? <SkeletonList rows={1} /> : null
+        ) : opsMutations ? (
+          <View style={{ marginTop: space.sm }}>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <Btn
+                title={storeStatus === 'Open' ? t(locale, 'closeStore') : storeStatus === 'Closed' ? t(locale, 'reopenStore') : 'Open'}
+                variant={storeStatus === 'Open' ? 'ghost' : 'soft'}
+                compact
+                disabled={degraded}
+                onPress={storeStatus === 'Busy' || storeStatus === 'Paused' ? () => void run('store-pause', async () => { const u = await api.setStoreIntake(storeId, 'OPEN'); setStore(u); return 'Intake open'; }) : confirmStoreOpen}
+              />
+              <Btn
+                title="Manage intake"
+                variant="ghost"
+                compact
+                disabled={degraded}
+                onPress={openIntake}
+              />
+            </View>
+          </View>
+        ) : null}
+      </Card>
+      {surface !== 'ops' ? (
+        <>
+          <SectionTitle>
+            {surface === 'floor-pick' ? t(locale, 'pickNext') : t(locale, 'packNext')}
+            {floorQueue.length ? ` · ${floorQueue.length}` : ''}
+          </SectionTitle>
+          <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.xs }}>{t(locale, 'noBarcode')}</Text>
+          {floorQueue.length === 0 ? (
+            <Card>
+              <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+                {surface === 'floor-pick' ? t(locale, 'pickEmpty') : t(locale, 'packEmpty')}
+              </Text>
+            </Card>
+          ) : (
+            floorQueue.slice(0, 3).map((o) => <View key={String(o.id)}>{orderCard(o)}</View>)
+          )}
+        </>
+      ) : null}
+      <SectionTitle>Needs attention</SectionTitle>
+      {loading && orders.length === 0 ? (
+        <SkeletonList rows={3} />
+      ) : attentionItems.length === 0 ? (
+        <Card>
+          <Text style={{ color: colors.text, fontWeight: '800' }}>All caught up</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 4 }}>No exceptions right now. Good run.</Text>
+        </Card>
+      ) : (
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          {attentionItems.map((a) => (
+            <Press
+              key={a.key}
+              onPress={a.onPress}
+              accessibilityLabel={`${a.count} ${a.label}`}
+              testID={a.testID}
+              style={{
+                borderRadius: radius.lg,
+                borderWidth: 1,
+                borderColor: a.tone === 'error' ? colors.statusError : colors.statusWarning,
+                backgroundColor: colors.surface,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                minHeight: 44,
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: colors.text, fontWeight: '800', fontSize: 13 }}>
+                {a.count} <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>{a.label}</Text>
+              </Text>
+            </Press>
+          ))}
+        </View>
+      )}
+      {opsMutations && priorityOrder ? (
+        <>
+          <SectionTitle>Priority order</SectionTitle>
+          {orderCard(priorityOrder)}
+          {toAccept.length > 1 ? (
+            <Btn
+              title={`${toAccept.length} waiting for acceptance`}
+              variant="ghost"
+              compact
+              onPress={() => { setStatusFilter('PAYMENT_CONFIRMED'); setTab('orders'); }}
+              accessibilityHint="Opens the orders tab filtered to unaccepted orders"
+            />
+          ) : null}
+        </>
+      ) : null}
+      <SectionTitle>Live orders</SectionTitle>
+      {(() => {
+        const chips: { label: string; count: number; filter: string }[] = [
+          { label: 'New', count: summary.unaccepted, filter: 'PAYMENT_CONFIRMED' },
+          { label: 'Accepted', count: orders.filter((o) => String(o.status) === 'STORE_ACCEPTED').length, filter: 'STORE_ACCEPTED' },
+          { label: 'Picking', count: orders.filter((o) => String(o.status) === 'PICKING').length, filter: 'PICKING' },
+          { label: 'Packing', count: orders.filter((o) => String(o.status) === 'PACKING').length, filter: 'PACKING' },
+          { label: 'Ready', count: summary.readyToDispatch, filter: 'PACKED' },
+          { label: 'In delivery', count: summary.inDelivery, filter: 'IN_DELIVERY' },
+        ].filter((c) => c.count > 0);
+        if (chips.length === 0) {
+          return (
+            <Card>
+              <Text style={{ color: colors.text, fontWeight: '800' }}>No active orders</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 4 }}>You're all caught up.</Text>
+            </Card>
+          );
+        }
+        return (
+          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+            {chips.map((c) => (
+              <Press
+                key={c.filter}
+                onPress={() => { setStatusFilter(c.filter); setTab('orders'); }}
+                accessibilityRole="button"
+                accessibilityLabel={`${c.count} ${c.label} orders`}
+                testID={`live-${c.filter}`}
+                style={{
+                  borderRadius: radius.full,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.surface,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  minHeight: 44,
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>
+                  <Text style={{ color: colors.accent, fontWeight: '800' }}>{c.count}</Text> {c.label}
+                </Text>
+              </Press>
+            ))}
+          </View>
+        );
+      })()}
+      <SectionTitle>Quick actions</SectionTitle>
+      <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' }}>
+        <Btn title="Scan" icon="camera" compact onPress={() => setTab('inventory')} accessibilityHint="Opens stock to scan a barcode" />
+      </View>
+      <SectionTitle>Created today</SectionTitle>
+      {loading && orders.length === 0 ? (
+        <SkeletonList rows={3} />
+      ) : (
+        <>
+          <View style={styles.kpiGrid}>
+            <Kpi value={todaySummary.total ? paisa(todaySummary.revenuePaisa) : '—'} label="Sales" />
+            <Kpi value={String(todaySummary.total)} label="Orders" />
+            <Kpi value={todaySummary.total ? paisa(todaySummary.avgOrderPaisa) : '—'} label="AOV" />
+          </View>
+          <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: space.xs }}>
+            {todaySummary.total === 0
+              ? `No orders created since midnight${toAccept.length > 0 ? ` · ${toAccept.length} still waiting from earlier` : ''}.`
+              : `${deliveredToday} delivered · ${cancelledToday} cancelled · ${inDeliveryToday} in delivery`}{' '}
+            · {lastSyncAt ? `updated ${relativeTime(lastSyncAt.toISOString(), now)}` : 'not synced yet'}
+          </Text>
+        </>
+      )}
+    </ScrollView>
+  );
+  };
+
+  const STATUS_CHIPS = ['', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'ASSIGNED', 'DELIVERED', 'DELAYED', 'EXCEPTIONS', 'CANCELLED'];
+
+  const renderOrders = () => {
+    // Primary views: group lifecycle states into merchant-friendly buckets.
+    const VIEW_LABELS: Record<OrderView, string> = {
+      '': 'All',
+      action: 'Needs action',
+      active: 'Active',
+      ready: 'Ready',
+      history: 'History',
+    };
+    const viewToStatuses: Record<OrderView, string[]> = {
+      '': [],
+      action: ['PAYMENT_CONFIRMED', 'DELAYED', 'EXCEPTIONS'],
+      active: ['STORE_ACCEPTED', 'PICKING', 'PACKING'],
+      ready: ['PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_DELIVERY'],
+      history: ['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED'],
+    };
+    const secondaryStatuses = ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'ASSIGNED', 'DELIVERED', 'DELAYED', 'EXCEPTIONS', 'CANCELLED'];
+    const inView = orderView === '' ? orders : orders.filter((o) => viewToStatuses[orderView].includes(String(o.status)));
+    return (
+      <View style={styles.flex}>
+        <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, gap: space.xs }}>
+          <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 }} accessibilityRole="header">
+            Orders
+          </Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+            {storeLabel} · {inView.length} order{inView.length === 1 ? '' : 's'}
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+            <TextInput
+              style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search order id or buyer id"
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="none"
+              accessibilityLabel="Search orders"
+              testID="orders-search"
+            />
+            {search ? (
+              <Btn title="Clear" variant="ghost" compact onPress={() => setSearch('')} accessibilityLabel="Clear order search" />
+            ) : null}
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginTop: 2 }}>
+            {(Object.keys(VIEW_LABELS) as OrderView[]).map((v) => (
+              <Press
+                key={v || 'all'}
+                onPress={() => { setOrderView(v); setStatusFilter(''); }}
+                accessibilityLabel={`Show ${VIEW_LABELS[v]}`}
+                accessibilityState={{ selected: orderView === v }}
+                style={{
+                  borderRadius: radius.full,
+                  borderWidth: 1,
+                  borderColor: orderView === v ? colors.accent : colors.border,
+                  backgroundColor: orderView === v ? colors.accent : colors.surface,
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  minHeight: 36,
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ color: orderView === v ? colors.textOnAccent : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                  {VIEW_LABELS[v]}
+                </Text>
+              </Press>
+            ))}
+          </ScrollView>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginTop: 2 }}>
+            {secondaryStatuses.map((s) => {
+              const selectedChip = statusFilter === s;
+              const label = s === 'DELAYED' ? 'Delayed' : s === 'EXCEPTIONS' ? 'Exceptions' : statusLabel(s);
+              return (
+                <Press
+                  key={s}
+                  onPress={() => setStatusFilter(selectedChip ? '' : s)}
+                  accessibilityLabel={`Filter ${label}`}
+                  accessibilityState={{ selected: selectedChip }}
+                  style={{
+                    borderRadius: radius.full,
+                    borderWidth: 1,
+                    borderColor: selectedChip ? colors.accent : colors.border,
+                    backgroundColor: selectedChip ? colors.accent : colors.surface,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                  }}
+                >
+                  <Text style={{ color: selectedChip ? (isDark ? colors.accentDeep : colors.textOnAccent) : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                    {label}
+                  </Text>
+                </Press>
+              );
+            })}
+          </ScrollView>
+        </View>
+        <FlatList
+          data={filteredOrders}
+          keyExtractor={(o) => String(o.id)}
+          contentContainerStyle={{ padding: space.md, paddingBottom: space.xl }}
+          refreshControl={refreshControl}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={
+            loading ? (
+              <SkeletonList rows={5} />
+            ) : degraded ? (
+              <Empty icon="package" title="Couldn't load orders" sub="Pull to refresh when you're back online" />
+            ) : search.trim() ? (
+              <Empty icon="search" title="No orders found" sub={`No matches for "${search.trim()}".`} />
+            ) : orderView || statusFilter ? (
+              <Empty icon="package" title="No orders in this view" sub="Try clearing filters or pull to refresh" />
+            ) : (
+              <Empty icon="package" title="No orders" sub="Pull to refresh" />
+            )
+          }
+          renderItem={({ item }) => orderCard(item)}
+        />
+      </View>
+    );
+  };
+
+  const renderOrderDetail = () => {
+    if (!selected) return null;
+    const o = selected;
+    const st = String(o.status);
+    const canReturn = ['admin', 'support'].includes(String(me?.role)) && st === 'RETURN_REQUESTED';
+    return (
+    <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}>
+        <Press onPress={() => setSelected(null)} accessibilityLabel="Back to orders" style={{ marginBottom: space.xs }}>
+          <Text style={{ color: colors.accent, fontWeight: '600' }}>← Back to orders</Text>
+        </Press>
+        {st === 'PICKING' ? (
+          <Text style={{ color: colors.text, fontSize: 22, fontWeight: '800', marginBottom: space.sm }}>
+            Picked {picklist?.items?.length
+              ? `${picklist.items.reduce((n: number, x: { pickedQty?: number }) => n + Number(x.pickedQty ?? 0), 0)}/${picklist.items.reduce((n: number, x: { quantity?: number }) => n + Number(x.quantity ?? 0), 0)}`
+              : '…'}
+          </Text>
+        ) : null}
+        <Card>
+          <View style={styles.rowBetween}>
+            <Text style={{ color: colors.text, fontWeight: '700', fontFamily: 'monospace' }}>{String(o.id)}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Pill label={statusLabel(st)} tone={toneOf(st)} />
+            {(() => {
+              const ageMin = st === 'PAYMENT_CONFIRMED' && o.createdAt
+                ? Math.max(0, Math.round((now - Date.parse(o.createdAt)) / 60_000))
+                : 0;
+              const urgency = slaUrgency(ageMin, slaMinutes);
+              return urgency.label ? <Pill label={urgency.label} tone={urgency.kind === 'over' ? 'error' : 'warning'} /> : null;
+            })()}
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>{relativeTime(o.createdAt, now)}</Text>
+          </View>
+          <View style={styles.detailRow}>
+            <Text style={{ color: colors.textMuted }}>Items</Text>
+            <Text style={{ color: colors.text, fontWeight: '600' }}>{(o.items ?? []).length}</Text>
+          </View>
+          <View style={styles.detailRow}>
+            <Text style={{ color: colors.textMuted }}>Total</Text>
+            <Text style={{ color: colors.text, fontWeight: '600' }}>{paisa(o.totalPaisa ?? 0)}</Text>
+          </View>
+          <View style={styles.detailRow}>
+            <Text style={{ color: colors.textMuted }}>Buyer</Text>
+            <Text style={{ color: colors.text, fontFamily: 'monospace' }}>{short(String(o.userId ?? '—'))}…</Text>
+          </View>
+          {o.deliveryNote ? (
+            <View style={styles.detailRow}>
+              <Text style={{ color: colors.textMuted }}>Note</Text>
+              <Text style={{ color: colors.text, flex: 1, textAlign: 'right' }}>{String(o.deliveryNote)}</Text>
+            </View>
+          ) : null}
+          {opsMutations && st === 'PAYMENT_CONFIRMED' ? (
+            <View style={{ marginTop: space.sm }}>
+              <Btn title={t(locale, 'acceptOrder')} disabled={degraded} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
+            </View>
+          ) : null}
+          {st === 'STORE_ACCEPTED' ? (
+            <View style={{ marginTop: space.sm }}>
+              <Btn
+                title={t(locale, 'startPick')}
+                disabled={degraded}
+                loading={busy === `advance:${o.id}:PICKING`}
+                onPress={() =>
+                  Alert.alert(t(locale, 'startPick'), t(locale, 'confirmPick'), [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: t(locale, 'startPick'), onPress: () => void advance(String(o.id), 'PICKING') },
+                  ])
+                }
+              />
+            </View>
+          ) : null}
+          {st === 'PICKING' ? (
+            <View style={{ marginTop: space.sm, gap: space.xs }}>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(locale, 'noBarcode')}</Text>
+              <Btn
+                title={t(locale, 'markPacked')}
+                disabled={degraded}
+                loading={busy === `advance:${o.id}:PACKED`}
+                onPress={() => {
+                  const short = (o.items ?? []).some((it) => (invFor(String(it.productId))?.available ?? 0) < it.quantity);
+                  Alert.alert(t(locale, 'markPacked'), short ? t(locale, 'confirmPackShort') : t(locale, 'confirmPack'), [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: t(locale, 'markPacked'), onPress: () => void advance(String(o.id), 'PACKED') },
+                  ]);
+                }}
+              />
+            </View>
+          ) : null}
+          {st === 'PACKED' ? (
+            <View style={{ marginTop: space.sm }}>
+              <Btn
+                title={t(locale, 'openDispatch')}
+                onPress={() => {
+                  setSelected(null);
+                  setTab('more');
+                  setMoreView('dispatch');
+                }}
+              />
+            </View>
+          ) : null}
+          {canReturn ? (
+            <View style={{ marginTop: space.sm }}>
+              <Btn
+                title="Complete return"
+                variant="danger"
+                loading={busy === `return:${o.id}`}
+                onPress={() =>
+                  Alert.alert('Complete return?', 'Refunds the buyer and closes the return.', [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Complete',
+                      style: 'destructive',
+                      onPress: () => void completeReturn(String(o.id)),
+                    },
+                  ])
+                }
+                accessibilityHint="Refunds the buyer and closes the return"
+              />
+            </View>
+          ) : null}
+          {opsMutations && DECLINABLE_STATUSES.includes(st) ? (
+            <View style={{ marginTop: space.sm }}>
+              <Btn
+                title={t(locale, 'decline')}
+                variant="danger"
+                loading={busy === `decline:${o.id}`}
+                onPress={() =>
+                  Alert.alert('Decline order?', 'Paid orders trigger auto-refund.', [
+                    { text: 'Keep', style: 'cancel' },
+                    {
+                      text: 'Decline',
+                      style: 'destructive',
+                      onPress: () => void decline(String(o.id)),
+                    },
+                  ])
+                }
+                accessibilityHint="Cancels the order; paid orders refund automatically"
+              />
+            </View>
+          ) : null}
+        </Card>
+        <SectionTitle>Items ({(o.items ?? []).length})</SectionTitle>
+        {(o.items ?? []).map((it, idx) => {
+          const p = products.find((x) => String(x.id) === String(it.productId));
+          const inv = invFor(String(it.productId));
+          return (
+            <Card key={idx} style={{ marginBottom: space.xs }}>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.text, fontWeight: '600' }}>{p?.name ?? it.name ?? short(String(it.productId))}</Text>
+                  <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
+                    × {it.quantity}
+                    {p?.packSize ? ` · ${p.packSize}` : ''}
+                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {inv?.available ?? 0}
+                  </Text>
+                </View>
+                {st === 'PICKING' && !it.substituteOfProductId ? (
+                  <Btn
+                    title={t(locale, 'replace')}
+                    variant="ghost"
+                    compact
+                    loading={busy === `subs:${it.productId}`}
+                    onPress={() => void loadSubs(String(o.id), String(it.productId))}
+                  />
+                ) : null}
+              </View>
+              {picklist?.items ? (() => {
+                const pi = picklist.items.find((x: any) => x.productId === it.productId);
+                if (!pi) return null;
+                return (
+                  <View style={[styles.rowBetween, { marginTop: 6 }]}>
+                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>Picked {pi.pickedQty}/{pi.quantity}</Text>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <Btn
+                        title="-"
+                        variant="ghost"
+                        compact
+                        onPress={() => void api.setPickItemPickedQty(String(o.id), String(it.productId), Math.max(0, pi.pickedQty - 1)).then(() => api.getOrderPicklist(String(o.id)).then(setPicklist))}
+                        accessibilityLabel={`Unmark 1 ${it.name ?? ''}`}
+                      />
+                      <Btn
+                        title="+"
+                        variant="soft"
+                        compact
+                        onPress={() => void api.setPickItemPickedQty(String(o.id), String(it.productId), Math.min(pi.quantity, pi.pickedQty + 1)).then(() => api.getOrderPicklist(String(o.id)).then(setPicklist))}
+                        accessibilityLabel={`Mark 1 ${it.name ?? ''}`}
+                      />
+                    </View>
+                  </View>
+                );
+              })() : null}
+              {replacingId === String(it.productId) ? (
+                <View style={{ marginTop: space.xs, gap: 6 }}>
+                  {candidates.length === 0 ? (
+                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>No replacement in stock</Text>
+                  ) : (
+                    candidates.slice(0, 5).map((c) => (
+                      <Btn
+                        key={c.productId}
+                        title={`${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}`}
+                        variant="soft"
+                        compact
+                        loading={busy === `sub:${it.productId}:${c.productId}`}
+                        onPress={() =>
+                          Alert.alert(t(locale, 'replaceTitle'), `${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}`, [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: t(locale, 'replace'),
+                              onPress: () => void applySub(String(o.id), String(it.productId), c.productId),
+                            },
+                          ])
+                        }
+                      />
+                    ))
+                  )}
+                </View>
+              ) : null}
+            </Card>
+          );
+        })}
+        <SectionTitle>Timeline</SectionTitle>
+        <Card>
+          {timelineLoading ? (
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <ActivityIndicator color={colors.accent} />
+              <Text style={{ color: colors.textMuted }}>Loading events…</Text>
+            </View>
+          ) : timeline && timeline.events.length > 0 ? (
+            timeline.events.map((ev, idx) => (
+              <View key={idx} style={styles.detailRow}>
+                <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
+                  {statusLabel(String(ev.fromStatus))} → {statusLabel(String(ev.toStatus))}
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>{relativeTime(String(ev.createdAt ?? ''), now)}</Text>
+              </View>
+            ))
+          ) : (
+            <Text style={{ color: colors.textMuted, fontSize: 13 }}>No timeline events recorded yet.</Text>
+          )}
+        </Card>
+      </ScrollView>
+    );
+  };
+
+  const renderDispatch = () => (
+    <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
+      <SectionTitle>Rider loads ({riderLoads.length})</SectionTitle>
+      {riderLoads.length === 0 ? (
+        <Empty icon="truck" title="No riders online" sub="Riders appear when they ping location" />
+      ) : (
+        riderLoads.map((r) => (
+          <Card key={r.riderId} style={{ marginBottom: space.xs }}>
+            <View style={styles.rowBetween}>
+              <Text style={{ color: colors.text, fontFamily: 'monospace', fontWeight: '600' }}>{short(r.riderId)}…</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                {r.active} active{r.distanceKm != null ? ` · ${r.distanceKm} km` : ''}
+                {r.vehicleType ? ` · ${r.vehicleType}` : ''}
+              </Text>
+            </View>
+          </Card>
+        ))
+      )}
+      <View style={styles.rowBetween}>
+        <SectionTitle>Dispatch queue ({dispatchQueue.length})</SectionTitle>
+        <Btn
+          title="Auto-assign"
+          variant="soft"
+          compact
+          loading={busy === 'auto-assign'}
+          disabled={dispatchQueue.length === 0}
+          onPress={() =>
+            Alert.alert('Auto-assign?', 'Assigns packed orders in the queue to riders.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Assign', onPress: () => void autoAssign() },
+            ])
+          }
+        />
+      </View>
+      {dispatchQueue.length === 0 ? (
+        <Empty icon="truck" title="Empty queue" sub="Pack orders first, then dispatch" />
+      ) : (
+        dispatchQueue.map((q) => {
+          const st = String(q.status);
+          const rider = q.assignment?.riderId ? short(String(q.assignment.riderId)) : null;
+          return (
+            <Card key={String(q.id)} style={{ marginBottom: space.xs }}>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={{ color: colors.text, fontFamily: 'monospace', fontWeight: '600' }}>{short(String(q.id))}…</Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <Pill label={statusLabel(st)} tone={toneOf(st)} />
+                    {rider ? <Text style={{ color: colors.textMuted, fontSize: 12 }}>rider {rider}</Text> : null}
+                  </View>
+                </View>
+          {opsMutations && st === 'PACKED' ? (
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <Btn
+                      title="Offer"
+                      variant="ghost"
+                      compact
+                      loading={busy === `offer:${q.id}`}
+                      onPress={() => void offerOrder(String(q.id))}
+                    />
+                    <Btn
+                      title="Dispatch"
+                      compact
+                      loading={busy === `dispatch:${q.id}`}
+                      onPress={() => void dispatchOrder(String(q.id))}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            </Card>
+          );
+        })
+      )}
+    </ScrollView>
+  );
+
+  const stockFilterLabel = (f: 'all' | 'low' | 'out') => (f === 'low' ? 'Low stock' : f === 'out' ? 'Out of stock' : 'All');
+  const invCount = filteredProducts.length;
+
+  const renderInventory = () => (
+    <View style={styles.flex}>
+      <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, gap: space.xs }}>
+        <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 }} accessibilityRole="header">
+          Inventory
+        </Text>
+        <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+          {storeLabel}{store?.location ? ` · ${store.location}` : ''} · {invCount} product{invCount === 1 ? '' : 's'}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+          <TextInput
+            style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={productQuery}
+            onChangeText={setProductQuery}
+            placeholder="Search products, SKU or barcode"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Search inventory"
+            testID="inv-search"
+            autoCapitalize="none"
+          />
+          {productQuery ? (
+            <Btn title="Clear" variant="ghost" compact onPress={() => setProductQuery('')} accessibilityLabel="Clear inventory search" />
+          ) : null}
+          <Press
+            onPress={() => {
+              if (camPermission?.granted) { setCameraOn(true); return; }
+              void requestCamPermission().then((granted) => {
+                if (granted) setCameraOn(true);
+                else setScanResult('Camera permission denied — type the barcode instead');
+              });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Scan barcode"
+            accessibilityHint="Opens the camera to scan a GS1 barcode"
+            testID="inv-camera"
+            style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
+          >
+            <Feather name="camera" size={18} color={colors.accent} />
+          </Press>
+        </View>
+        {scanBarcode || scanResult || scanHit ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <TextInput
+              style={[styles.input, { flex: 1, minWidth: 100, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+              value={scanBarcode}
+              onChangeText={(v) => { setScanBarcode(v); setScanResult(''); setScanHit(null); }}
+              placeholder="Barcode"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Barcode lookup"
+              testID="inv-barcode"
+              keyboardType="numeric"
+            />
+            <Btn title="Find" compact variant="soft" onPress={() => resolveScan(scanBarcode)} />
+            {scanResult ? <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>{scanResult}</Text> : null}
+            {scanHit ? (
+              <Btn
+                title="Adjust"
+                compact
+                variant="soft"
+                onPress={() => setAdjustTarget(scanHit)}
+                accessibilityLabel={`Adjust stock for ${scanHit.name}`}
+              />
+            ) : null}
+          </View>
+        ) : null}
+        <View style={{ flexDirection: 'row', gap: 6, marginTop: 2 }}>
+          {(['all', 'low', 'out'] as const).map((f) => (
+            <Press
+              key={f}
+              onPress={() => setStockFilter(f)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: stockFilter === f }}
+              accessibilityLabel={stockFilterLabel(f)}
+              style={{
+                borderRadius: radius.full,
+                borderWidth: 1,
+                borderColor: stockFilter === f ? colors.accent : colors.border,
+                backgroundColor: stockFilter === f ? colors.accent : colors.surface,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                minHeight: 36,
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: stockFilter === f ? colors.textOnAccent : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
+                {stockFilterLabel(f)}
+              </Text>
+            </Press>
+          ))}
+          <View style={{ flex: 1 }} />
+          <Btn
+            title={countMode ? 'Stock count · on' : 'Stock count'}
+            variant={countMode ? 'primary' : 'soft'}
+            compact
+            onPress={() => { setCountMode(!countMode); if (countMode) setCountDraft({}); }}
+            accessibilityHint="Type shelf counts; blank lines stay unchanged when posted"
+          />
+        </View>
+        {countMode ? (
+          <Btn
+            title={`Post count (${Object.values(countDraft).filter((v) => v !== '').length})`}
+            variant="soft"
+            compact
+            loading={busy === 'count-post'}
+            onPress={() => {
+              const lines = Object.entries(countDraft)
+                .filter(([, v]) => v !== '')
+                .map(([productId, v]) => ({ productId, countedQty: Number(v) }));
+              if (!lines.length) { say('Type a counted qty first — blank lines stay unchanged', 'warning'); return; }
+              Alert.alert('Post count?', `Updates ${lines.length} line(s). Uncounted lines stay as they are.`, [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Post',
+                  onPress: () => void run('count-post', async () => {
+                    const r = await api.postInventoryCount(storeId, lines);
+                    setCountDraft({});
+                    setCountMode(false);
+                    void load({ quiet: true });
+                    return `Count posted for ${r.counted} line(s)`;
+                  }),
+                },
+              ]);
+            }}
+          />
+        ) : null}
+      </View>
+      <FlatList
+        data={filteredProducts}
+        keyExtractor={(p) => String(p.id)}
+        contentContainerStyle={{ padding: space.md, paddingBottom: space.xl }}
+        refreshControl={refreshControl}
+        keyboardShouldPersistTaps="handled"
+        ListEmptyComponent={
+          loading ? (
+            <SkeletonList rows={4} />
+          ) : degraded ? (
+            <Empty icon="list" title="Couldn't load inventory" sub="Pull to refresh when you're back online" />
+          ) : productQuery.trim() ? (
+            <Empty icon="search" title="No products found" sub={`No matches for "${productQuery.trim()}".`} />
+          ) : stockFilter === 'low' ? (
+            <Empty icon="check-circle" title="No low-stock products" sub="Nothing currently matches this filter." />
+          ) : stockFilter === 'out' ? (
+            <Empty icon="check-circle" title="All listed products are in stock" sub="Nothing is out of stock right now." />
+          ) : (
+            <Empty icon="list" title="No inventory available" sub="Pull to refresh" />
+          )
+        }
+        renderItem={({ item }) => {
+          const inv = invFor(String(item.id));
+          const avail = inv?.available ?? 0;
+          const reserved = inv?.reserved ?? 0;
+          const stockLabel = avail <= 0 ? 'Out of stock' : avail <= LOW_STOCK_QTY ? 'Low stock' : 'In stock';
+          const tone: Tone = avail <= 0 ? 'error' : avail <= LOW_STOCK_QTY ? 'warning' : 'neutral';
+          return (
+            <Press
+              onPress={() => setAdjustTarget(item)}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.name}, ${item.brand ?? ''} ${item.packSize ?? ''}, stock ${avail} units, ${stockLabel}`}
+              accessibilityHint="Opens stock adjustment"
+              testID={`inv-row-${item.id}`}
+              style={{
+                paddingVertical: 10,
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: colors.border,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }} numberOfLines={2}>
+                  {item.name}
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }} numberOfLines={1}>
+                  {[item.brand, item.packSize].filter(Boolean).join(' · ')}
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                  {item.pricePaisa != null ? paisa(item.pricePaisa) : '—'}
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
+                  <Text style={{ color: colors.text, fontWeight: '600', fontSize: 13 }}>
+                    {avail} units{reserved > 0 ? ` · ${reserved} reserved` : ''}
+                  </Text>
+                  <Pill label={stockLabel} tone={tone} />
+                </View>
+                {countMode ? (
+                  <TextInput
+                    style={[styles.input, { width: 96, textAlign: 'right', borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: 4 }]}
+                    value={countDraft[String(item.id)] ?? ''}
+                    onChangeText={(v) => setCountDraft((d) => ({ ...d, [String(item.id)]: v.replace(/[^0-9]/g, '') }))}
+                    placeholder="counted"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="numeric"
+                    accessibilityLabel={`Counted quantity for ${item.name}`}
+                    testID={`inv-count-${item.id}`}
+                  />
+                ) : null}
+              </View>
+              {!countMode ? (
+                <Text style={{ color: colors.accent, fontWeight: '600', fontSize: 12 }}>Adjust</Text>
+              ) : null}
+            </Press>
+          );
+        }}
+      />
+      <Modal visible={adjustTarget != null} animationType="slide" transparent onRequestClose={() => setAdjustTarget(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: colors.surface, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: space.md, paddingBottom: space.xl + insets.bottom }}>
+            {adjustTarget ? (
+              <>
+                <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16 }}>{adjustTarget.name}</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 2 }}>
+                  Current: {invFor(String(adjustTarget.id))?.available ?? 0} units
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 6, marginTop: space.sm }}>
+                  {(['add', 'remove', 'set'] as const).map((m) => (
+                    <Press
+                      key={m}
+                      onPress={() => setAdjustMode(m)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: adjustMode === m }}
+                      accessibilityLabel={m === 'add' ? 'Add stock' : m === 'remove' ? 'Remove stock' : 'Set exact quantity'}
+                      style={{
+                        borderRadius: radius.full,
+                        borderWidth: 1,
+                        borderColor: adjustMode === m ? colors.accent : colors.border,
+                        backgroundColor: adjustMode === m ? colors.accent : colors.surface,
+                        paddingHorizontal: 12,
+                        paddingVertical: 6,
+                        minHeight: 36,
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ color: adjustMode === m ? colors.textOnAccent : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
+                        {m === 'add' ? 'Add' : m === 'remove' ? 'Remove' : 'Set'}
+                      </Text>
+                    </Press>
+                  ))}
+                </View>
+                <TextInput
+                  style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.sm }]}
+                  value={adjustQty}
+                  onChangeText={(v) => setAdjustQty(v.replace(/[^0-9]/g, ''))}
+                  placeholder="Quantity"
+                  placeholderTextColor={colors.textMuted}
+                  keyboardType="numeric"
+                  accessibilityLabel={`Quantity to ${adjustMode}`}
+                  testID="adjust-qty"
+                />
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: space.sm }}>
+                  <View style={{ flex: 1 }}>
+                    <Btn title="Cancel" variant="ghost" onPress={() => { setAdjustTarget(null); setAdjustQty(''); }} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Btn
+                      title="Save"
+                      loading={busy === 'adjust-stock'}
+                      disabled={adjustQty === ''}
+                      onPress={() => {
+                        const qty = Number(adjustQty);
+                        if (!qty && adjustMode !== 'set') { say('Enter a quantity', 'warning'); return; }
+                        const cur = invFor(String(adjustTarget.id))?.available ?? 0;
+                        const reserved = invFor(String(adjustTarget.id))?.reserved ?? 0;
+                        const nextQty = adjustMode === 'add' ? cur + qty : adjustMode === 'remove' ? Math.max(0, cur - qty) : qty;
+                        void run('adjust-stock', async () => {
+                          // countLines treats countedQty as physical on-hand and subtracts reserved.
+                          await api.postInventoryCount(storeId, [{ productId: String(adjustTarget.id), countedQty: nextQty + reserved }]);
+                          setInventory(await api.listStoreInventory(storeId));
+                          setAdjustTarget(null);
+                          setAdjustQty('');
+                          return `Stock updated · ${adjustTarget.name} → ${nextQty} units`;
+                        });
+                      }}
+                    />
+                  </View>
+                </View>
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={cameraOn} animationType="slide" onRequestClose={() => setCameraOn(false)}>
+        <View style={{ flex: 1, backgroundColor: '#000' }}>
+          <CameraView
+            style={{ flex: 1 }}
+            barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'qr', 'itf14'] }}
+            onBarcodeScanned={({ data }) => {
+              const code = String(data ?? '').trim();
+              if (!code || code === lastScannedRef.current) return;
+              lastScannedRef.current = code;
+              setScanBarcode(code);
+              setCameraOn(false);
+              resolveScan(code);
+            }}
+          />
+          <View style={{ position: 'absolute', bottom: 40, left: 0, right: 0, alignItems: 'center', gap: 8 }}>
+            <Text style={{ color: '#fff', fontSize: 13 }}>Point at the GS1 barcode</Text>
+            <Btn title="Close camera" variant="soft" compact onPress={() => setCameraOn(false)} />
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+
+  // Catalog is read-only this phase: browse/search/details from existing
+  // endpoints. No Add/Edit/price/availability mutation — backend has no
+  // product write API yet (SPEC "still not built").
+  const renderCatalog = () => {
+    const catalogAll = catalogProducts;
+    return (
+    <View style={styles.flex}>
+      <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, gap: space.xs }}>
+        <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 }} accessibilityRole="header">
+          Catalog
+        </Text>
+        <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+          Browse store products · {catalogAll.length} product{catalogAll.length === 1 ? '' : 's'}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+          <TextInput
+            style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={catalogQuery}
+            onChangeText={setCatalogQuery}
+            placeholder="Search products, brands or SKU"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Search catalog"
+            testID="catalog-search"
+          />
+          {catalogQuery ? (
+            <Btn title="Clear" variant="ghost" compact onPress={() => setCatalogQuery('')} accessibilityLabel="Clear catalog search" />
+          ) : null}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginTop: 2, paddingBottom: 2 }}>
+          {(['', ...catalogCategories] as string[]).map((c) => (
+            <Press
+              key={c || 'all'}
+              onPress={() => setCatalogCategory(c)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: catalogCategory === c }}
+              accessibilityLabel={c ? `Category ${c}` : 'All categories'}
+              style={{
+                borderRadius: radius.full,
+                borderWidth: 1,
+                borderColor: catalogCategory === c ? colors.accent : colors.border,
+                backgroundColor: catalogCategory === c ? colors.accent : colors.surface,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                minHeight: 36,
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: catalogCategory === c ? colors.textOnAccent : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
+                {c || 'All'}
+              </Text>
+            </Press>
+          ))}
+        </ScrollView>
+      </View>
+      <FlatList
+        data={catalogFiltered}
+        keyExtractor={(p) => String(p.id)}
+        contentContainerStyle={{ padding: space.md, paddingBottom: space.xl }}
+        refreshControl={refreshControl}
+        keyboardShouldPersistTaps="handled"
+        ListEmptyComponent={
+          loading ? (
+            <SkeletonList rows={4} />
+          ) : degraded ? (
+            <Empty icon="shopping-bag" title="Couldn't load products" sub="Pull to refresh when you're back online" />
+          ) : catalogQuery.trim() && catalogCategory ? (
+            <Empty icon="search" title="No products found" sub={`No matches for "${catalogQuery.trim()}" in ${catalogCategory}. Clear search or pick another category.`} />
+          ) : catalogQuery.trim() ? (
+            <Empty icon="search" title="No products found" sub={`No matches for "${catalogQuery.trim()}". Try a different name, brand or SKU.`} />
+          ) : catalogCategory ? (
+            <Empty icon="shopping-bag" title="No products in this category" sub={`Nothing in ${catalogCategory}. Choose another category.`} />
+          ) : (
+            <Empty icon="shopping-bag" title="No products available" sub="Pull to refresh" />
+          )
+        }
+        renderItem={({ item }) => {
+          const avail = invFor(String(item.id))?.available ?? item.available ?? null;
+          const availLabel = avail == null ? 'Not tracked' : avail <= 0 ? 'Out of stock' : 'Available';
+          const availTone: Tone = avail == null ? 'neutral' : avail <= 0 ? 'error' : 'neutral';
+          return (
+            <Press
+              onPress={() => setCatalogSelected(item)}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.name}, ${item.brand ?? ''} ${item.packSize ?? ''}, ${item.pricePaisa != null ? paisa(item.pricePaisa) : 'no price'}, ${availLabel}`}
+              accessibilityHint="Opens product details"
+              testID={`catalog-product-${item.id}`}
+              style={{
+                paddingVertical: 10,
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: colors.border,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }} numberOfLines={2}>
+                  {item.name}
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }} numberOfLines={1}>
+                  {[item.brand, item.packSize, item.category].filter(Boolean).join(' · ') || 'No details on file'}
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                  <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>
+                    {item.pricePaisa != null ? paisa(item.pricePaisa) : '—'}
+                  </Text>
+                  <Pill label={availLabel} tone={availTone} />
+                </View>
+              </View>
+              <Feather name="chevron-right" size={16} color={colors.textMuted} />
+            </Press>
+          );
+        }}
+      />
+      <Modal visible={catalogSelected != null} animationType="slide" onRequestClose={() => setCatalogSelected(null)}>
+        <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: space.md, paddingTop: 48 }}>
+          {catalogSelected
+            ? (() => {
+                const p = catalogSelected;
+                const inv = invFor(String(p.id));
+                const avail = inv?.available ?? p.available ?? null;
+                const availText = avail == null ? 'Not tracked' : avail <= 0 ? 'Out of stock' : 'Available';
+                const row = (label: string, value: string) => (
+                  <View style={styles.rowBetween} key={label}>
+                    <Text style={{ color: colors.textMuted, fontSize: 13 }}>{label}</Text>
+                    <Text style={{ color: colors.text, fontWeight: '600', fontSize: 13, flex: 1, textAlign: 'right' }}>{value}</Text>
+                  </View>
+                );
+                return (
+                  <>
+                    <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800' }}>{p.name}</Text>
+                    <Text style={{ color: colors.textMuted, marginTop: 4 }}>
+                      {[p.brand, p.packSize, p.unit].filter(Boolean).join(' · ') || 'No pack details on file'}
+                    </Text>
+                    <Card style={{ marginTop: space.md, gap: 8 }}>
+                      {row('Price', p.pricePaisa != null ? paisa(p.pricePaisa) : '—')}
+                      {row('Category', p.category ?? '—')}
+                      {row('Availability', availText)}
+                      {(() => {
+                        const barcode = (p as unknown as { barcode?: string | null }).barcode;
+                        const shelf = (p as unknown as { location?: string | null }).location;
+                        return (
+                          <>
+                            {barcode ? row('Barcode', barcode) : null}
+                            {shelf ? row('Shelf', shelf) : null}
+                          </>
+                        );
+                      })()}
+                    </Card>
+                  </>
+                );
+              })()
+            : null}
+          <Btn title="Close" variant="ghost" onPress={() => setCatalogSelected(null)} style={{ marginTop: space.sm }} />
+        </ScrollView>
+      </Modal>
+    </View>
+    );
+  };
+
+  const renderSupply = () => {
+    if (supplyAvailable === false) {
+      return (
+        <ScrollView refreshControl={refreshControl} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
+          <Empty icon="box" title="Not available" sub="Available on partner web" />
+        </ScrollView>
+      );
+    }
+    return (
+      <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ padding: space.md, paddingBottom: space.xl }}>
+        <SectionTitle>Supply orders ({supplyOrders.length})</SectionTitle>
+        {loading && supplyOrders.length === 0 ? (
+          <SkeletonList rows={3} />
+        ) : supplyOrders.length === 0 ? (
+          <Empty icon="box" title="No supply orders" sub="Pull to refresh" />
+        ) : (
+          supplyOrders.map((s) => (
+            <Card key={s.id} style={{ marginBottom: space.xs }}>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={{ color: colors.text, fontFamily: 'monospace', fontWeight: '600' }}>
+                    {short(String(s.id))}…
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                    <Pill label={statusLabel(s.status)} tone={toneOf(s.status)} />
+                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                      {new Date(s.createdAt).toLocaleDateString('en-IN')}
+                    </Text>
+                  </View>
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={{ color: colors.text, fontWeight: '700' }}>{paisa(s.netPaisa)}</Text>
+                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>net · gross {paisa(s.grossPaisa)}</Text>
+                </View>
+              </View>
+            </Card>
+          ))
+        )}
+      </ScrollView>
+    );
+  };
+
+  const renderStatements = () => {
+    if (statementsAvailable === false) {
+      return (
+        <ScrollView refreshControl={refreshControl} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
+          <Empty icon="file-text" title="Not available" sub="Available on partner web" />
+        </ScrollView>
+      );
+    }
+    return (
+      <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ padding: space.md, paddingBottom: space.xl }}>
+        <SectionTitle>Earnings ({statements.length})</SectionTitle>
+        {loading && statements.length === 0 ? (
+          <SkeletonList rows={3} />
+        ) : statements.length === 0 ? (
+          degraded ? (
+            <Empty icon="file-text" title="Couldn't load statements" sub="Pull to refresh when you're back online" />
+          ) : (
+            <Empty icon="file-text" title="No statements yet" sub="Pull to refresh" />
+          )
+        ) : (
+          statements.map((s) => (
+            <Card key={s.id} style={{ marginBottom: space.xs }}>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={{ color: colors.text, fontWeight: '600' }}>
+                    {s.cycleStart.slice(0, 10)} → {s.cycleEnd.slice(0, 10)}
+                  </Text>
+                  <Pill label={statusLabel(s.status)} tone={toneOf(s.status)} />
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={{ color: colors.text, fontWeight: '700' }}>{paisa(s.netPaisa)}</Text>
+                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                    gross {paisa(s.grossPaisa)} · comm {paisa(s.commissionPaisa)}
+                  </Text>
+                </View>
+              </View>
+            </Card>
+          ))
+        )}
+      </ScrollView>
+    );
+  };
+
+  const renderAlerts = () => (
+    <View style={styles.flex}>
+      <View style={[styles.rowBetween, { paddingHorizontal: space.md, paddingTop: space.sm }]}>
+        <Text style={{ color: colors.text, fontWeight: '700' }}>
+          Notifications{unread ? ` · ${unread} unread` : ''}
+        </Text>
+        {unread > 0 ? <Btn title="Mark all read" variant="ghost" compact loading={busy === 'read:all'} onPress={() => void markAllRead()} /> : null}
+      </View>
+      <FlatList
+        data={[...notifications].sort((a, b) => Number(a.read) - Number(b.read))}
+        keyExtractor={(n) => String(n.id)}
+        contentContainerStyle={{ padding: space.md, paddingBottom: space.xl }}
+        refreshControl={refreshControl}
+        ListEmptyComponent={<Empty icon="bell" title="No notifications" sub="Order updates appear here" />}
+        renderItem={({ item }) => (
+          <Card style={{ marginBottom: space.xs, borderColor: item.read ? colors.border : colors.accent }}>
+            <Press
+              onPress={() => {
+                if (!item.read) void markRead(String(item.id));
+                const oid = item.data?.orderId;
+                if (oid !== undefined && oid !== null) {
+                  const target = orders.find((o) => String(o.id) === String(oid));
+                  setTab('orders');
+                  if (target) void openTimeline(target);
+                }
+              }}
+              accessibilityLabel={`${item.read ? '' : 'Unread: '}${item.title}`}
+              accessibilityHint={
+                item.data?.orderId ? 'Opens the order' : item.read ? undefined : 'Marks this notification read'
+              }
+            >
+              <Text style={{ color: colors.text, fontWeight: '600' }}>
+                {item.read ? '' : '● '}
+                {item.title}
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>{item.body}</Text>
+              <Text style={{ color: colors.textSecondary, fontSize: 11, marginTop: 4 }}>
+                {item.type} · {relativeTime(item.createdAt, now) || '—'}
+              </Text>
+            </Press>
+          </Card>
+        )}
+      />
+    </View>
+  );
+
+  const isDevTools = __DEV__ || (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_USE_MOCK === 'true');
+  const roleLabel =
+    me?.role === 'partner' ? 'Dark Store' : me?.role === 'manager' ? 'Manager' : me?.role === 'admin' ? 'Owner' : me?.role ?? 'Dark Store';
+  const displayName = me?.name?.trim() || 'Dark Store';
+
+  const profileRow = (
+    icon: React.ComponentProps<typeof Feather>['name'],
+    label: string,
+    hint: string,
+    onPress: () => void,
+  ) => (
+    <Press
+      onPress={onPress}
+      accessibilityLabel={hint ? `${label}, ${hint}` : label}
+      accessibilityHint={`Opens ${label}`}
+      style={[styles.rowBetween, { paddingVertical: 10 }]}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+        <Feather name={icon} size={18} color={colors.textMuted} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{label}</Text>
+          {hint ? <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 1 }}>{hint}</Text> : null}
+        </View>
+      </View>
+      <Feather name="chevron-right" size={16} color={colors.textMuted} />
+    </Press>
+  );
+
+  const profileSection = (label: string, children: ReactNode) => (
+    <View>
+      <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase', marginTop: space.md, marginBottom: space.xs, paddingHorizontal: space.md }}>
+        {label}
+      </Text>
+      <Card style={{ marginHorizontal: space.md, marginBottom: space.xs }}>{children}</Card>
+    </View>
+  );
+
+  const renderProfile = () => (
+    <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
+      <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.xs, gap: 2 }}>
+        <Text style={{ color: colors.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 }} accessibilityRole="header">
+          {storeLabel}
+        </Text>
+        <Text style={{ color: colors.textMuted, fontSize: 12 }}>{store?.location ?? '—'}</Text>
+        <View style={{ flexDirection: 'row', gap: space.xs, marginTop: 4 }}>
+          <Pill label={roleLabel} tone="neutral" />
+        </View>
+      </View>
+
+      {profileSection('Account', (
+        <>
+          {profileRow('user', 'Profile', displayName, () => {
+            setEditName(me?.name ?? '');
+            setEditEmail(me?.email ?? '');
+            setMoreView('edit-profile');
+          })}
+          {myStores.length > 1 ? (
+            <View style={{ paddingTop: 4 }}>
+              <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14, marginBottom: 2 }}>Switch store</Text>
+              {myStores.map((s) => (
+                <Btn
+                  key={s.id}
+                  title={s.name + (s.id === storeId ? ' · current' : '')}
+                  variant={s.id === storeId ? 'primary' : 'ghost'}
+                  compact
+                  onPress={() => void switchToStore(s.id)}
+                  accessibilityLabel={`Switch to ${s.name}`}
+                />
+              ))}
+            </View>
+          ) : (
+            profileRow('home', 'Store', storeLabel, () => {})
+          )}
+        </>
+      ))}
+
+      {profileSection(t(locale, 'language'), (
+        <View accessibilityRole="radiogroup" accessibilityLabel="Language">
+          {LOCALES.map((l) => {
+            const selected = locale === l.id;
+            return (
+              <Press
+                key={l.id}
+                onPress={() => setLocalePersist(l.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`Language, ${l.label}${selected ? ', selected' : ''}`}
+                style={[styles.rowBetween, { paddingVertical: 8 }]}
+              >
+                <Text style={{ color: colors.text, fontWeight: selected ? '700' : '400', fontSize: 14 }}>{l.label}</Text>
+                {selected ? <Feather name="check" size={16} color={colors.accent} /> : null}
+              </Press>
+            );
+          })}
+        </View>
+      ))}
+
+      {profileSection('Appearance', (
+        <View accessibilityRole="radiogroup" accessibilityLabel="Appearance">
+          {(['system', 'light', 'dark'] as const).map((m) => {
+            const selected = themeMode === m;
+            const label = m === 'system' ? 'System default' : m === 'light' ? 'Light' : 'Dark';
+            return (
+              <Press
+                key={m}
+                onPress={() => setThemeMode(m)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`Appearance, ${label}${selected ? ', selected' : ''}`}
+                style={[styles.rowBetween, { paddingVertical: 8 }]}
+              >
+                <Text style={{ color: colors.text, fontWeight: selected ? '700' : '400', fontSize: 14 }}>{label}</Text>
+                {selected ? <Feather name="check" size={16} color={colors.accent} /> : null}
+              </Press>
+            );
+          })}
+        </View>
+      ))}
+
+      {profileSection('Notifications', (
+        profileRow('bell', 'Notification preferences', 'Push, SMS and email alerts', () => setMoreView('notif-prefs'))
+      ))}
+
+      {profileSection('Help & support', (
+        <>
+          {profileRow('help-circle', 'Help Center', 'How to use Faltu', () => setMoreView('help'))}
+          {profileRow('mail', 'Contact Support', 'Orders, inventory or payments', () => {
+            void Linking.openURL('mailto:support@faltu.app?subject=Faltu%20partner%20support');
+          })}
+          {profileRow('alert-circle', 'Report a Problem', 'Tell us what went wrong', () => {
+            const body = `Store: ${storeLabel}%0D%0AScreen: More%20%E2%86%92%20Profile%0D%0AApp: ${APP_NAME}%0D%0ATime: ${new Date().toISOString()}`;
+            void Linking.openURL(`mailto:support@faltu.app?subject=Problem%20report&body=${body}`);
+          })}
+        </>
+      ))}
+
+      {profileSection('Account actions', (
+        <Press
+          onPress={() =>
+            Alert.alert('Sign out?', "You'll need to sign in again to access the store.", [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+            ])
+          }
+          accessibilityLabel="Sign out"
+          accessibilityHint="Removes the session from this device"
+          style={[styles.rowBetween, { paddingVertical: 10 }]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Feather name="log-out" size={18} color={colors.danger} />
+            <Text style={{ color: colors.danger, fontWeight: '600', fontSize: 14 }}>Sign out</Text>
+          </View>
+        </Press>
+      ))}
+
+      {isDevTools ? (
+        profileSection('Developer', (
+          profileRow('tool', 'Developer tools', 'Demo scenarios, session, modules', () => setMoreView('devtools'))
+        ))
+      ) : null}
+    </ScrollView>
+  );
+
+  const renderEditProfile = () => {
+    const nameError = editName.length > 60 ? 'Name must be 60 characters or fewer' : '';
+    const emailError =
+      editEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editEmail) ? 'Enter a valid email address' : '';
+    const canSave = !nameError && !emailError && (editName !== (me?.name ?? '') || editEmail !== (me?.email ?? ''));
+    return (
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+        <Card>
+          <Text style={{ color: colors.text, fontWeight: '700', fontSize: 16, marginBottom: space.sm }}>Edit profile</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: 4 }}>Name</Text>
+          <TextInput
+            style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={editName}
+            onChangeText={setEditName}
+            placeholder="Your name"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Name"
+            maxLength={80}
+          />
+          {nameError ? <Text style={{ color: colors.danger, fontSize: 12, marginTop: 2 }}>{nameError}</Text> : null}
+          <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: space.sm, marginBottom: 4 }}>Email</Text>
+          <TextInput
+            style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={editEmail}
+            onChangeText={setEditEmail}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            placeholder="you@store.com"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Email"
+          />
+          {emailError ? <Text style={{ color: colors.danger, fontSize: 12, marginTop: 2 }}>{emailError}</Text> : null}
+          <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: space.sm }}>
+            Phone {me?.phone ? `· ${me.phone}` : 'not set'} — contact support to change it.
+          </Text>
+          <View style={{ marginTop: space.md }}>
+            <Btn
+              title={editSaving ? 'Saving…' : 'Save'}
+              disabled={!canSave || editSaving}
+              onPress={() => {
+                setEditSaving(true);
+                void api
+                  .updateMe({ name: editName, email: editEmail })
+                  .then((u) => {
+                    setMe(u);
+                    say('Profile updated', 'success');
+                    setMoreView('profile');
+                  })
+                  .catch((e) => say(friendlyError(e), 'warning'))
+                  .finally(() => setEditSaving(false));
+              }}
+            />
+          </View>
+        </Card>
+      </ScrollView>
+    );
+  };
+
+  const renderNotifPrefs = () => {
+    if (notifPrefs === null) {
+      return (
+        <View style={{ padding: space.md }}>
+          <SkeletonList rows={3} />
+        </View>
+      );
+    }
+    const toggle = (key: 'push' | 'sms' | 'email', value: boolean) => {
+      setNotifSaving(true);
+      void api
+        .updateNotificationPreferences({ channels: { [key]: value } })
+        .then((p) => setNotifPrefs(p))
+        .catch((e) => say(friendlyError(e), 'warning'))
+        .finally(() => setNotifSaving(false));
+    };
+    const row = (key: 'push' | 'sms' | 'email', label: string, hint: string) => (
+      <View style={[styles.rowBetween, { paddingVertical: 6 }]}>
+        <View style={{ flex: 1, paddingRight: 8 }}>
+          <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{label}</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 1 }}>{hint}</Text>
+        </View>
+        <Switch
+          value={notifPrefs[key]}
+          disabled={notifSaving}
+          onValueChange={(v) => toggle(key, v)}
+          trackColor={{ false: colors.borderStrong, true: colors.accent }}
+          thumbColor={colors.surface}
+          accessibilityLabel={`${label} notifications, ${notifPrefs[key] ? 'on' : 'off'}`}
+        />
+      </View>
+    );
+    return (
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md }}>
+        <Card>
+          <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15, marginBottom: space.xs }}>Channels</Text>
+          {row('push', 'Push notifications', 'New orders and status changes on this device')}
+          {row('sms', 'SMS alerts', 'Critical order alerts by text message')}
+          {row('email', 'Email alerts', 'Daily summaries and settlement notices')}
+        </Card>
+      </ScrollView>
+    );
+  };
+
+  const FAQ: { q: string; a: string }[] = [
+    { q: 'How do I accept an order?', a: 'Open the Orders tab. New paid orders appear at the top — tap Accept to start working on them.' },
+    { q: 'How do I pick and pack?', a: 'Open an accepted order, tap Start picking, collect the items, then tap Mark packed when done.' },
+    { q: 'How do I hand off to a rider?', a: 'Pack the order first, then open More → Dispatch to offer it to a rider or use auto-assign.' },
+    { q: 'How do I update stock?', a: 'Open the Inventory tab. Use +10 or +50 to restock, or turn on Count mode to correct a count.' },
+    { q: 'How do settlements work?', a: 'Open More → Earnings. Each weekly cycle appears as a statement you can review.' },
+  ];
+
+  const renderHelp = () => (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+      <Card>
+        <Text style={{ color: colors.text, fontWeight: '700', fontSize: 16, marginBottom: space.sm }}>Popular questions</Text>
+        {FAQ.map((f) => (
+          <View key={f.q} style={{ marginBottom: space.sm }}>
+            <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{f.q}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 2, lineHeight: 18 }}>{f.a}</Text>
+          </View>
+        ))}
+      </Card>
+      <Card>
+        <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15, marginBottom: 4 }}>Still stuck?</Text>
+        <Text style={{ color: colors.textMuted, fontSize: 13, marginBottom: space.sm }}>We usually reply within one business day.</Text>
+        <Btn title="Email support" variant="soft" onPress={() => void Linking.openURL('mailto:support@faltu.app?subject=Faltu%20partner%20support')} />
+      </Card>
+    </ScrollView>
+  );
+
+  const renderDevTools = () => (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+      {process?.env?.EXPO_PUBLIC_USE_MOCK === 'true' ? (
+        <Card>
+          <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15, marginBottom: space.xs }}>Demo scenario</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.sm }}>Switches mock data across Home, Orders and Inventory.</Text>
+          <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' }}>
+            {(['normal', 'quiet', 'busy', 'high-pressure', 'no-orders-today', 'offline', 'error'] as const).map((k) => (
+              <Btn key={k} title={k} compact variant={mockScenario === k ? 'primary' : 'ghost'} onPress={() => setMockScenario(k)} />
+            ))}
+          </View>
+        </Card>
+      ) : null}
+      <Card>
+        <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15, marginBottom: space.xs }}>Session</Text>
+        <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.xs }}>
+          Paste a different JWT to switch store, or sign out to clear it from this device.
+        </Text>
+        <TextInput
+          style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+          multiline
+          autoCapitalize="none"
+          autoCorrect={false}
+          value={tokenDraft}
+          onChangeText={setTokenDraft}
+          placeholder="eyJ…"
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel="Partner JWT token"
+          testID="dev-jwt"
+        />
+        <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.sm }}>
+          <Btn title="Use token" variant="soft" onPress={() => void signIn(tokenDraft)} style={{ flex: 1 }} />
+          <Btn
+            title="Sign out"
+            variant="danger"
+            onPress={() =>
+              Alert.alert('Sign out?', 'The stored token is removed from this device.', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+              ])
+            }
+            style={{ flex: 1 }}
+          />
+        </View>
+      </Card>
+      <Card>
+        <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15, marginBottom: space.xs }}>Modules</Text>
+        <View style={styles.detailRow}>
+          <Text style={{ color: colors.text }}>Supply orders</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+            {supplyAvailable === null ? 'checking…' : supplyAvailable ? 'available' : 'not on this backend'}
+          </Text>
+        </View>
+        <View style={styles.detailRow}>
+          <Text style={{ color: colors.text }}>Settlements</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+            {statementsAvailable === null ? 'checking…' : statementsAvailable ? 'available' : 'not on this backend'}
+          </Text>
+        </View>
+        <View style={styles.detailRow}>
+          <Text style={{ color: colors.text }}>API</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12, fontFamily: 'monospace' }}>{API_BASE}</Text>
+        </View>
+        <View style={styles.detailRow}>
+          <Text style={{ color: colors.text }}>Account</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12, fontFamily: 'monospace' }}>{me ? short(me.sub) : '—'}… · {roleLabel}</Text>
+        </View>
+      </Card>
+    </ScrollView>
+  );
+
+  const moreRow = (
+    icon: React.ComponentProps<typeof Feather>['name'],
+    label: string,
+    hint: string,
+    onPress: () => void,
+    badge?: number,
+  ) => (
+    <Press
+      onPress={onPress}
+      accessibilityLabel={badge ? `${label}, ${badge} unread, ${hint}` : `${label}, ${hint}`}
+      accessibilityHint={`Opens ${label}`}
+      style={[styles.rowBetween, { paddingVertical: 10, paddingHorizontal: space.md }]}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+        <Feather name={icon} size={18} color={colors.textMuted} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{label}</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 1 }}>{hint}</Text>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {badge ? <Pill label={badge > 99 ? '99+' : String(badge)} tone="error" /> : null}
+        <Feather name="chevron-right" size={16} color={colors.textMuted} />
+      </View>
+    </Press>
+  );
+
+  const moreGroup = (label: string) => (
+    <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase', marginTop: space.md, marginBottom: space.xs, paddingHorizontal: space.md }}>
+      {label}
+    </Text>
+  );
+
+  const moreSection = (label: string, children: ReactNode) => (
+    <View>
+      {moreGroup(label)}
+      <Card style={{ marginHorizontal: space.md, marginBottom: space.xs }}>{children}</Card>
+    </View>
+  );
+
+  const renderMore = () => (
+    <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
+      <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.xs, gap: 2 }}>
+        <Text style={{ color: colors.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 }} accessibilityRole="header">
+          More
+        </Text>
+        <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+          {storeLabel}
+          {store?.location ? ` · ${store.location}` : ''}
+        </Text>
+      </View>
+
+      {moreSection('Operations', (
+        <>
+          {moreRow('truck', 'Dispatch', 'Rider queue, offers, auto-assign', () => setMoreView('dispatch'))}
+          {moreRow('box', 'Supply', 'Replenishment and stock', () => setMoreView('supply'))}
+        </>
+      ))}
+      {moreSection('Business', (
+        moreRow('file-text', 'Earnings', 'Settlement and payout history', () => setMoreView('statements'))
+      ))}
+      {moreSection('Communication', (
+        moreRow('bell', 'Notifications', 'Order and system alerts', () => setMoreView('alerts'), unread || undefined)
+      ))}
+      {moreSection('Account', (
+        <>
+          {moreRow('user', 'Profile', 'Personal details and preferences', () => setMoreView('profile'))}
+          {isDevTools ? moreRow('tool', 'Developer tools', 'Demo scenarios and diagnostics', () => setMoreView('devtools')) : null}
+        </>
+      ))}
+      {moreSection('Support', (
+        moreRow('help-circle', 'Help & Support', 'Guides and contact', () => setMoreView('help'))
+      ))}
+    </ScrollView>
+  );
+
+  const moreBack = (title: string, body: ReactNode) => (
+    <View style={styles.flex}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, paddingTop: space.sm }}>
+        <Press
+          onPress={() => setMoreView(null)}
+          accessibilityLabel="Back to More"
+          testID="more-back"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6, paddingRight: 8 }}
+        >
+          <Feather name="chevron-left" size={18} color={colors.accent} />
+          <Text style={{ color: colors.accent, fontWeight: '600', fontSize: 13 }}>More</Text>
+        </Press>
+        <Text style={{ color: colors.textMuted, fontSize: 13 }}>· {title}</Text>
+      </View>
+      {body}
+    </View>
+  );
+
+  const content = () => {
+    if (tab === 'orders' && selected) return renderOrderDetail();
+    switch (tab) {
+      case 'dashboard':
+        return renderDashboard();
+      case 'orders':
+        return renderOrders();
+      case 'inventory':
+        return renderInventory();
+      case 'catalog':
+        return renderCatalog();
+      case 'more':
+        if (moreView === 'dispatch') return moreBack('Dispatch', renderDispatch());
+        if (moreView === 'supply') return moreBack('Supply', renderSupply());
+        if (moreView === 'alerts') return moreBack('Notifications', renderAlerts());
+        if (moreView === 'profile') return moreBack('Profile', renderProfile());
+        if (moreView === 'edit-profile') return moreBack('Edit profile', renderEditProfile());
+        if (moreView === 'notif-prefs') return moreBack('Notification preferences', renderNotifPrefs());
+        if (moreView === 'help') return moreBack('Help & Support', renderHelp());
+        if (moreView === 'devtools') return moreBack('Developer tools', renderDevTools());
+        if (moreView === 'statements') return moreBack('Earnings', renderStatements());
+        return renderMore();
+    }
+  };
+
+  const storeStatus = store === null
+    ? '…'
+    : store.intakeMode === 'SCHEDULED'
+      ? ((store.intakeResumeAt && Date.parse(String(store.intakeResumeAt)) > now) ? 'Scheduled' : 'Open')
+    : store.intakeMode && store.intakeMode !== 'OPEN'
+      ? store.intakeMode === 'BUSY' ? 'Busy' : store.intakeMode === 'PAUSED' ? 'Paused' : 'Closed'
+      : store.isOpen === false || store.openNow === false
+        ? 'Closed'
+        : 'Open';
+  const openIntake = () => {
+    if (!storeId || degraded) return;
+    const pick = (mode: 'OPEN' | 'BUSY' | 'PAUSED', label: string) => ({
+      text: label,
+      onPress: () => void run('store-pause', async () => {
+        const updated = await api.setStoreIntake(storeId, mode);
+        setStore(updated);
+        return `Intake ${mode.toLowerCase()}`;
+      }),
+    });
+    Alert.alert('Intake mode', 'Busy and paused both stop new orders.', [
+      { text: 'Cancel', style: 'cancel' },
+      pick('OPEN', 'Open'),
+      pick('BUSY', 'Busy'),
+      pick('PAUSED', 'Paused'),
+      { text: 'Schedule pause 30 min', onPress: () => void run('store-pause', async () => {
+        const updated = await api.setStoreIntake(storeId, 'SCHEDULED', new Date(Date.now() + 30 * 60_000).toISOString());
+        setStore(updated);
+        return 'Intake scheduled';
+      }) },
+    ]);
+  };
+  const confirmStoreOpen = () => {
+    if (!storeId || degraded) return;
+    const next = store?.isOpen === false;
+    Alert.alert(
+      next ? t(locale, 'reopenStore') : t(locale, 'closeStore'),
+      next ? 'New orders can arrive again.' : 'Stops new orders. This is closed, not a timed pause.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: next ? t(locale, 'reopenStore') : t(locale, 'closeStore'),
+          style: next ? 'default' : 'destructive',
+          onPress: () => void run('store-open', async () => {
+            const updated = await api.setStoreOpen(storeId, next);
+            setStore(updated);
+            return next ? 'Store open' : 'Store closed';
+          }),
+        },
+      ],
+    );
+  };
+
+  const badges: Partial<Record<Tab, number>> = {
+    orders: summary.unaccepted || 0,
+    inventory: stock.lowCount + stock.outCount || 0,
+    more: unread || 0,
+  };
+
+  return (
+    <View style={[styles.flex, { backgroundColor: colors.bg }, safePad]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.xs, gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Text style={{ color: colors.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 }} numberOfLines={1} accessibilityRole="header">
+              {storeLabel}
+            </Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }} accessibilityLabel={`Active store ${storeLabel}`}>
+              {store?.location ?? (me ? me.role : API_BASE)}
+            </Text>
+          </View>
+          <View style={{ alignItems: 'flex-end', gap: 6 }}>
+            {live === false || degraded ? (
+              <Text style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>{degraded ? 'OFFLINE' : 'SYNCING'}</Text>
+            ) : null}
+            <Press onPress={() => { setTab('more'); setMoreView('alerts'); }} accessibilityLabel={unread ? `${unread} notifications` : 'Notifications'} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <View>
+              <Feather name="bell" size={18} color={unread ? colors.statusError : colors.textMuted} />
+              {unread ? (
+                <View style={{ position: 'absolute', top: -6, right: -8, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, borderWidth: 1.5, borderColor: colors.surface }}>
+                  <Text style={{ color: colors.textOnError, fontSize: 9, fontWeight: '800' }}>{unread > 99 ? '99+' : unread}</Text>
+                </View>
+              ) : null}
+            </View>
+            </Press>
+            <Press onPress={() => setTab('more')} accessibilityLabel="Profile" accessibilityHint="Opens the More tab with profile" style={{ minHeight: 44, justifyContent: 'center', paddingLeft: 8 }}>
+              <Feather name="user" size={18} color={colors.textMuted} />
+            </Press>
+          </View>
+        </View>
+      </View>
+
+      {degraded ? (
+        <View accessibilityRole="alert" style={{ marginHorizontal: space.md, marginTop: space.xs, padding: space.xs, borderRadius: radius.md, backgroundColor: colors.statusWarningSurface }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={{ flex: 1, color: colors.statusWarning, fontWeight: '600' }}>
+              {t(locale, 'refreshFailed')}
+              {lastSyncAt ? ` Showing data from ${relativeTime(lastSyncAt.toISOString(), now)}.` : ''}
+            </Text>
+            <Btn title="Retry" variant="soft" compact onPress={onRefresh} accessibilityLabel="Retry refresh" />
+          </View>
+        </View>
+      ) : null}
+
+      <View style={styles.flex}>{content()}</View>
+
+      <View
+        style={[styles.tabBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]}
+        accessibilityRole="tablist"
+      >
+        {visibleTabs.map((item) => {
+          const active = tab === item.key;
+          const badge = active ? undefined : badges[item.key];
+          const label = t(locale, item.label);
+          return (
+            <View key={item.key} style={styles.tab}>
+              <Press
+                onPress={() => {
+                  setSelected(null);
+                  setSearch('');
+                  if (item.key === 'more') setMoreView(null);
+                  setTab(item.key);
+                }}
+                accessibilityRole="tab"
+                accessibilityLabel={
+                  badge
+                    ? `${label}, ${badge} ${item.key === 'orders' ? 'orders needing action' : item.key === 'inventory' ? 'stock alerts' : 'unread'}`
+                    : label
+                }
+                accessibilityState={{ selected: active }}
+                testID={`tab-${item.key}`}
+                style={{
+                  alignItems: 'center',
+                  gap: 2,
+                  alignSelf: 'stretch',
+                  flex: 1,
+                  borderRadius: 14,
+                  backgroundColor: active ? '#E7F6EA' : 'transparent',
+                  marginHorizontal: 4,
+                  paddingVertical: 4,
+                }}
+              >
+              <View>
+                <Feather name={item.icon} size={20} color={active ? colors.accent : colors.textMuted} />
+                {badge ? (
+                  <View style={[styles.badge, { backgroundColor: colors.danger, borderColor: colors.surface }]}>
+                    <Text style={[styles.badgeText, { color: colors.textOnError }]}>{badge > 99 ? '99+' : badge}</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text
+                style={{ fontSize: 10, fontWeight: '600', color: active ? colors.accent : colors.textMuted }}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
+                {label}
+              </Text>
+            </Press>
+            </View>
+          );
+        })}
+      </View>
+
+      <Toast message={toast.msg} tone={toast.tone} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  kpiGrid: { flexDirection: 'row', gap: 8 },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, gap: 8 },
+  input: { borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8, minHeight: 44, fontSize: 12 },
+  tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, height: 64, flexShrink: 0 },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, gap: 2, minHeight: 48 },
+  badge: {
+    position: 'absolute',
+    top: -5,
+    right: -10,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  badgeText: { color: '#fff', fontSize: 9, fontWeight: '700' },
+});

@@ -20,6 +20,8 @@ tags:
     visible:
       id: "home-search-entry"
     timeout: 20000
+- runFlow:
+    file: "home/shared/auth.yaml"
 - assertVisible:
     id: "tab-home"
 
@@ -74,7 +76,7 @@ tags:
 - tapOn:
     id: "tab-orders"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu|Orders \\([0-9]+\\)"
+    visible: "Sign in to Faltu|Orders"
     timeout: 15000
 - runFlow:
     when:

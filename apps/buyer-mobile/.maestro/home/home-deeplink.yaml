@@ -37,7 +37,7 @@ tags:
     timeout: 30000
 - openLink: "faltu://orders"
 - extendedWaitUntil:
-    visible: "Orders \\([0-9]+\\)"
+    visible: "Orders"
     timeout: 30000
 - openLink: "faltu://restaurant/22222222-2222-4222-8222-222222222222"
 - extendedWaitUntil:

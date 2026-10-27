@@ -1,7 +1,7 @@
 /**
  * Order status-change side effects, extracted from the monolith composition
  * root so each leg (analytics, notifier fan-out, welfare-fee compliance
- * accrual, partner-webhook outbox) is independently unit-testable.
+ * accrual, dark-store-webhook outbox) is independently unit-testable.
  *
  * Leg isolation: a failure in any one leg is logged and must not skip the
  * others — previously the compliance + webhook legs sat inside the notifier's

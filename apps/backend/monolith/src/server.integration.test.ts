@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'node:http';
 
-const BASE = 'http://localhost:3000';
+// The integration suite runs against its own monolith instance (see
+// vitest.integration.ts) — never a developer's server on :3000.
+const BASE = process.env['API_URL'] ?? process.env['MONOLITH_BASE_URL'] ?? 'http://localhost:3000';
 
 async function fetchJson(path: string, init?: RequestInit): Promise<{ status: number; body: unknown }> {
   const res = await fetch(`${BASE}${path}`, {
@@ -16,7 +18,7 @@ describe('server integration', () => {
   beforeAll(async () => {
     for (let i = 0; i < 30; i++) {
       try {
-        await fetch('http://localhost:3000/health');
+        await fetch(`${BASE}/health`);
         return;
       } catch {
         await new Promise((r) => setTimeout(r, 1000));
@@ -45,7 +47,7 @@ describe('server integration', () => {
   });
 
   it('accepts X-Correlation-ID and echoes it back', async () => {
-    const res = await fetch('http://localhost:3000/healthz', {
+    const res = await fetch(`${BASE}/healthz`, {
       headers: { 'X-Correlation-ID': 'corr-123' },
     });
     expect(res.status).toBe(200);

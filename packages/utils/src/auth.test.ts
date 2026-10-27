@@ -99,7 +99,12 @@ describe('verifyToken', () => {
 
   it('round-trips a signed token to its payload', async () => {
     const token = await signToken({ sub: 'u1', role: 'rider', storeId: 's1' });
-    await expect(verifyToken(token)).resolves.toEqual({ sub: 'u1', role: 'rider', storeId: 's1' });
+    await expect(verifyToken(token)).resolves.toEqual({
+      sub: 'u1',
+      role: 'rider',
+      storeId: 's1',
+      jti: expect.any(String),
+    });
   });
 
   it('returns null for a garbage token', async () => {
@@ -108,7 +113,24 @@ describe('verifyToken', () => {
 
   it('round-trips restricted flag in token', async () => {
     const token = await signToken({ sub: 'u1', role: 'buyer', restricted: true });
-    await expect(verifyToken(token)).resolves.toEqual({ sub: 'u1', role: 'buyer', restricted: true });
+    await expect(verifyToken(token)).resolves.toEqual({
+      sub: 'u1',
+      role: 'buyer',
+      restricted: true,
+      jti: expect.any(String),
+    });
+  });
+
+  it('keeps the session id when one is supplied (logout revokes the whole session)', async () => {
+    const token = await signToken({ sub: 'u1', role: 'partner', jti: 'session-1' });
+    const payload = await verifyToken(token);
+    expect(payload?.jti).toBe('session-1');
+  });
+
+  it('mints a fresh session id per token', async () => {
+    const a = await verifyToken(await signToken({ sub: 'u1', role: 'buyer' }));
+    const b = await verifyToken(await signToken({ sub: 'u1', role: 'buyer' }));
+    expect(a?.jti).not.toBe(b?.jti);
   });
 });
 

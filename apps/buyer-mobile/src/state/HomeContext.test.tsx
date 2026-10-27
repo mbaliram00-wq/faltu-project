@@ -235,6 +235,26 @@ describe('store popularity + live promos', () => {
   });
 });
 
+describe('pull-to-refresh', () => {
+  it('onRefresh re-runs load and settles refreshing', async () => {
+    mocks.token = 'tok';
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    const callsBefore = mocks.api.listCities.mock.calls.length;
+    await act(async () => { ctx.onRefresh(); });
+    await waitFor(() => expect(mocks.api.listCities.mock.calls.length).toBeGreaterThan(callsBefore));
+    await waitFor(() => expect(ctx.refreshing).toBe(false));
+  });
+
+  it('rapid refresh calls do not leave refreshing stuck', async () => {
+    mocks.token = 'tok';
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    await act(async () => { ctx.onRefresh(); ctx.onRefresh(); });
+    await waitFor(() => expect(ctx.refreshing).toBe(false));
+  });
+});
+
 describe('HomeContext type exports', () => {
   it('HomeContextValue includes all required fields', () => {
     const c: HomeContextValue = {
@@ -271,6 +291,7 @@ describe('HomeContext type exports', () => {
       onRefresh: () => {},
       handleAddToCart: async () => {},
       handleSetQty: async () => {},
+      handleAdjustQty: async () => {},
       handleRemoveFromCart: async () => {},
       handleClearCart: async () => {},
       handleReorder: async () => {},

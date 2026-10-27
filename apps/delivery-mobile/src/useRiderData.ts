@@ -23,6 +23,8 @@ import {
   PING_INTERVAL_MS,
   shouldPingLocation,
   COD_MIN_PAISA,
+  codRetryOutcome,
+  newCodIdempotencyKey,
   confirmAvailability,
   createOfflineQueue,
   detectLocale,
@@ -33,6 +35,7 @@ import {
   mergeOffers,
   operationalReduce,
   rejectAvailability,
+  requiresServerConfirm,
   routeNotification,
   setAvailability,
   t as translate,
@@ -53,15 +56,28 @@ import {
   devLogin,
   errorCode,
   errorMessage,
+  GPS_DISABLED_CODE,
   getDevicePosition,
+  logGps,
   loadLocalePref,
   loadToken,
+  loadActiveOrder,
+  openLocationSettings,
   saveLocalePref,
+  saveActiveOrder,
   saveToken,
   serverLogout,
   WS_BASE,
 } from './api';
 import { orderIdFromLastNotification, registerForPush, subscribeNotificationTaps } from './push';
+import {
+  getBackgroundPermission,
+  requestBackgroundPermission,
+  shouldTrackInBackground,
+  startBackgroundLocation,
+  stopBackgroundLocation,
+  type BackgroundPermission,
+} from './backgroundLocation';
 import { createRiderSocket, type SocketStatus } from './ws';
 
 export type LocationPermission = 'granted' | 'denied' | 'undetermined';
@@ -92,7 +108,16 @@ export interface RiderData {
   selectedOrderId: string | null;
   activeOrder: Order | null;
   position: DeliveryPosition;
-  location: { lastPingAt: number | null; pinging: boolean; permission: LocationPermission; deviceSupported: boolean };
+  location: {
+    lastPingAt: number | null;
+    pinging: boolean;
+    permission: LocationPermission;
+    deviceSupported: boolean;
+    /** Device GPS switch as last observed by a ping/readiness check. */
+    gpsEnabled: boolean;
+    /** false (native only) ⇒ the OS will never prompt again — open Settings. */
+    canAskAgain: boolean | null;
+  };
   pendingAction: string | null;
   unreadCount: number;
   /** Queued offline transitions awaiting replay (0 = all synced). */
@@ -109,13 +134,23 @@ export interface RiderData {
   toggleAvailability(online: boolean): Promise<void>;
   acceptOffer(orderId: string): Promise<void>;
   declineOffer(orderId: string): Promise<void>;
-  transition(orderId: string, to: string, reason?: string): Promise<boolean>;
+  transition(orderId: string, to: string, opts?: { reason?: string; handoverCode?: string }): Promise<boolean>;
   reportIssue(orderId: string, reasonCode: string): Promise<boolean>;
-  requestOtp(orderId: string): Promise<string | null>;
+  /** Ask the server to text the buyer a code. `ok` separates "sent" from
+   *  "failed" — devOtp is only present on a local stack. */
+  requestOtp(orderId: string): Promise<{ ok: boolean; devOtp?: string }>;
   submitProof(orderId: string, otp: string): Promise<boolean>;
+  /** Upload a server-stored evidence photo; returns the server-issued id or null. */
+  uploadProofPhoto(orderId: string, base64: string, contentType?: string): Promise<{ id: string; url: string } | null>;
+  /** Complete delivery using a server-issued evidence id. */
+  submitPhotoProof(orderId: string, photoId: string): Promise<boolean>;
   collectCod(orderId: string, amountPaisa?: number): Promise<boolean>;
   failCod(orderId: string): Promise<boolean>;
   pingLocation(requestIfDenied?: boolean): Promise<void>;
+  /** Android "Allow all the time" state for background tracking. */
+  backgroundPermission: BackgroundPermission;
+  /** Start the native background tracker (active delivery). */
+  enableBackgroundTracking(): Promise<boolean>;
   markArrived(kind: 'pickup' | 'customer'): void;
   selectOrder(id: string | null): void;
   markRead(id: string): Promise<void>;
@@ -223,7 +258,12 @@ export function useRiderData(): RiderData {
   /** OS-level notification permission — distinct from app preferences. */
   const [osNotificationPermission, setOsNotificationPermission] =
     useState<'granted' | 'denied' | 'undetermined'>('undetermined');
-  /** Last accepted GPS fix — drives the pickup arrival fence. */
+  /** Device GPS switch, as last observed by a ping — drives the "GPS off" chip. */
+  const [gpsEnabled, setGpsEnabled] = useState(true);
+  /** Native: false ⇒ the OS will never prompt again — rider needs Settings. */
+  const [canAskAgain, setCanAskAgain] = useState<boolean | null>(null);
+  /** Android "Allow all the time" state — gates background tracking. */
+  const [backgroundPermission, setBackgroundPermission] = useState<BackgroundPermission>('undetermined');
   const [lastFix, setLastFix] = useState<{ lat: number; lng: number } | null>(null);
   /** Offline transitions that already advanced the UI but not yet the server. */
   const [optimisticStatus, setOptimisticStatus] = useState<Record<string, string>>({});
@@ -238,10 +278,28 @@ export function useRiderData(): RiderData {
     [locale],
   );
 
+  /**
+   * One setter for "the delivery I am working": every path (accept, notification
+   * tap, explicit select, completion) goes through it so the choice survives an
+   * OS kill. Restored at boot; a stale id simply falls back to the next active
+   * assignment.
+   */
+  const chooseOrder = useCallback((id: string | null) => {
+    setSelectedOrderId(id);
+    void saveActiveOrder(id);
+  }, []);
+
   /** Mirrors the ping state for the cadence loop (state alone would be stale inside the interval). */
   const pingRef = useRef<{ pinging: boolean; lastPingAt: number | null; permission: LocationPermission }>(
     { pinging: false, lastPingAt: null, permission: 'undetermined' },
   );
+
+  /**
+   * In-flight COD attempt per order: the key is reused only for the same
+   * amount, so a retry after a timeout is a server-side replay, never a
+   * second collection. Cleared once the outcome is settled.
+   */
+  const codAttemptRef = useRef<Record<string, { key: string; amountPaisa: number }>>({});
 
   /** Every failure goes through here so the banner keeps its retry code. */
   const fail = useCallback((e: unknown) => {
@@ -324,6 +382,9 @@ export function useRiderData(): RiderData {
         setProfileEmail(me.email ?? null);
         setAuthed(true);
         void refreshOsPermission();
+        // Resume the delivery the rider was on before the OS killed the app.
+        const resumable = await loadActiveOrder();
+        if (!cancelled && resumable) chooseOrder(resumable);
         await reload();
       } catch (e) {
         if (!cancelled) fail(e);
@@ -334,7 +395,7 @@ export function useRiderData(): RiderData {
     return () => {
       cancelled = true;
     };
-  }, [client, reload]);
+  }, [client, reload, chooseOrder]);
 
   // Resume: the app may have been backgrounded for hours. Refetch rather than
   // trusting whatever the last poll left in memory.
@@ -398,6 +459,8 @@ export function useRiderData(): RiderData {
     setOperational(OPERATIONAL_INITIAL);
     operationalRef.current = OPERATIONAL_INITIAL;
     setUnreadFromServer(null);
+    setGpsEnabled(true);
+    setCanAskAgain(null);
     queue.clear();
     setOptimisticStatus({});
     setSocketStatus('closed');
@@ -416,9 +479,9 @@ export function useRiderData(): RiderData {
     setNotifications([]);
     setPayout(null);
     setHistory([]);
-    setSelectedOrderId(null);
+    chooseOrder(null);
     setStatus({ copy: null });
-  }, [queue]);
+  }, [queue, chooseOrder]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -441,6 +504,9 @@ export function useRiderData(): RiderData {
         setPendingAction('availability');
         try {
           const ready = await checkLocationReadiness();
+          setGpsEnabled(ready.gpsEnabled);
+          if (ready.permission === 'granted') setCanAskAgain(null);
+          else setCanAskAgain(ready.canAskAgain);
           dispatchOperational({ type: 'READINESS', permission: ready.permission, gpsEnabled: ready.gpsEnabled });
           // Gate requires granted permission — undetermined is not enough.
           // Explicit "Enable location" is the request path; "Go online" never
@@ -458,6 +524,7 @@ export function useRiderData(): RiderData {
             pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
             setLastPingAt(at);
             setPermission('granted');
+            if (!gpsEnabled) setGpsEnabled(true); // a real fix proves the switch is on
             setLastFix(pos);
             dispatchOperational({ type: 'FIX', ok: true, ageMs: 0 });
             await client.updateDispatchLocation(pos.lat, pos.lng);
@@ -523,7 +590,7 @@ export function useRiderData(): RiderData {
       try {
         await client.acceptDispatchOffer(orderId);
         await reload();
-        setSelectedOrderId(orderId);
+        chooseOrder(orderId);
         setStatus({ copy: null });
       } catch (e) {
         const code = errorCode(e);
@@ -538,7 +605,7 @@ export function useRiderData(): RiderData {
         setPendingAction(null);
       }
     },
-    [client, reload],
+    [client, reload, chooseOrder],
   );
 
   const declineOffer = useCallback(
@@ -565,22 +632,29 @@ export function useRiderData(): RiderData {
   );
 
   const transition = useCallback(
-    async (orderId: string, to: string, reason?: string) => {
+    async (orderId: string, to: string, opts?: { reason?: string; handoverCode?: string }) => {
       setPendingAction(`transition:${to}`);
       try {
-        await client.transitionOrderStatus(orderId, to, reason != null ? { reason } : undefined);
+        await client.transitionOrderStatus(orderId, to, opts);
         await reload();
         if (to === 'PICKED_UP') setArrivedPickup(false);
         if (to === 'DELIVERED' || to === 'RETURNED') {
           setArrivedCustomer(false);
-          setSelectedOrderId(null);
+          chooseOrder(null);
         }
         setStatus({ copy: null });
         return true;
       } catch (e) {
         const code = errorCode(e);
         // Offline: keep the tap, advance the UI optimistically, replay later.
+        // Outcome transitions are the exception — a rider told "delivered" that
+        // the server never recorded stops chasing a live order, so those fail
+        // loudly instead of being queued.
         if (code === undefined || code === 'NETWORK') {
+          if (requiresServerConfirm(to)) {
+            setStatus({ code: 'COMPLETION_NEEDS_NETWORK', copy: errorCopy('COMPLETION_NEEDS_NETWORK') });
+            return false;
+          }
           queue.enqueue({ orderId, to });
           setOptimisticStatus((prev) => ({ ...prev, [orderId]: to }));
           setStatus({ copy: null });
@@ -596,33 +670,33 @@ export function useRiderData(): RiderData {
         setPendingAction(null);
       }
     },
-    [client, queue, reload],
+    [client, queue, reload, chooseOrder],
   );
 
   const reportIssue = useCallback(
     async (orderId: string, reasonCode: string) => {
       // Reason code travels with the transition and lands on the order event
       // (PATCH /orders/:id/status { reason }) — ops can see WHY it failed.
-      return transition(orderId, 'FAILED_DELIVERY', reasonCode);
+      return transition(orderId, 'FAILED_DELIVERY', { reason: reasonCode });
     },
     [transition],
   );
 
   const requestOtp = useCallback(
-    async (orderId: string): Promise<string | null> => {
+    async (orderId: string): Promise<{ ok: boolean; devOtp?: string }> => {
       setPendingAction('proof:request');
       try {
         const res = await client.requestDeliveryOtp(orderId);
         setStatus({ copy: null });
-        return res.devOtp ?? null;
+        return res.devOtp ? { ok: true, devOtp: res.devOtp } : { ok: true };
       } catch (e) {
         fail(e);
-        return null;
+        return { ok: false };
       } finally {
         setPendingAction(null);
       }
     },
-    [client],
+    [client, fail],
   );
 
   const submitProof = useCallback(
@@ -632,7 +706,7 @@ export function useRiderData(): RiderData {
         await client.submitDeliveryProof(orderId, { type: 'OTP', otp });
         await reload();
         setArrivedCustomer(false);
-        setSelectedOrderId(null);
+        chooseOrder(null);
         setStatus({ copy: null });
         return true;
       } catch (e) {
@@ -642,25 +716,95 @@ export function useRiderData(): RiderData {
         setPendingAction(null);
       }
     },
-    [client, reload],
+    [client, reload, chooseOrder],
+  );
+
+  const uploadProofPhoto = useCallback(
+    async (orderId: string, base64: string, contentType?: string): Promise<{ id: string; url: string } | null> => {
+      setPendingAction('proof:upload');
+      try {
+        const res = await client.uploadDeliveryProofPhoto(orderId, base64, contentType);
+        setStatus({ copy: null });
+        return res;
+      } catch (e) {
+        fail(e);
+        return null;
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [client, fail],
+  );
+
+  const submitPhotoProof = useCallback(
+    async (orderId: string, photoId: string): Promise<boolean> => {
+      setPendingAction('proof:submit');
+      try {
+        await client.submitDeliveryProof(orderId, { type: 'PHOTO', photoId });
+        await reload();
+        setArrivedCustomer(false);
+        chooseOrder(null);
+        setStatus({ copy: null });
+        return true;
+      } catch (e) {
+        fail(e);
+        return false;
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [client, reload, chooseOrder],
   );
 
   const collectCod = useCallback(
     async (orderId: string, amountPaisa?: number): Promise<boolean> => {
       setPendingAction('cod:collect');
+      let collectedBefore = 0;
+      let attempted = false;
       try {
         const view = await client.getOrderCod(orderId);
+        collectedBefore = view.collectedPaisa;
         // Partial collections are allowed server-side; default to the full
         // outstanding amount so the one-tap path needs no typing.
         const amount = Math.min(
           Math.max(COD_MIN_PAISA, Math.round(amountPaisa ?? view.outstandingPaisa)),
           view.outstandingPaisa,
         );
-        const updated = await client.collectOrderCod(orderId, amount);
+        attempted = true;
+        // Reuse the in-flight key only for the same amount: a retry is then an
+        // idempotent replay on the server instead of a second collection.
+        const pending = codAttemptRef.current[orderId];
+        const attempt =
+          pending && pending.amountPaisa === amount
+            ? pending
+            : { key: newCodIdempotencyKey(), amountPaisa: amount };
+        codAttemptRef.current[orderId] = attempt;
+        const updated = await client.collectOrderCod(orderId, amount, {
+          idempotencyKey: attempt.key,
+        });
+        delete codAttemptRef.current[orderId];
         setCod(updated);
         setStatus({ copy: null });
         return true;
       } catch (e) {
+        // The server ADDS the amount. A timed-out collect may have landed, so a
+        // blind retry would record the same cash twice — re-read before
+        // deciding. Only an ambiguous transport failure is worth reconciling.
+        // `attempted` matters: if the initial read failed too, a later non-zero
+        // total is someone else's collection, not proof that this one landed.
+        const code = errorCode(e);
+        if (attempted && (code === undefined || code === 'NETWORK')) {
+          const after = await client.getOrderCod(orderId).catch(() => null);
+          if (codRetryOutcome(collectedBefore, after?.collectedPaisa ?? null) === 'LANDED' && after) {
+            delete codAttemptRef.current[orderId];
+            setCod(after);
+            setStatus({ copy: null });
+            return true;
+          }
+        }
+        // A definitive server rejection means nothing was recorded: the next
+        // attempt (possibly another amount) is a new operation, not a retry.
+        if (code !== undefined && code !== 'NETWORK') delete codAttemptRef.current[orderId];
         fail(e);
         return false;
       } finally {
@@ -698,18 +842,33 @@ export function useRiderData(): RiderData {
       pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
       setLastPingAt(at);
       setPermission('granted');
+      if (!gpsEnabled) setGpsEnabled(true); // a real fix proves the switch is on
       setLastFix(pos);
       setStatus({ copy: null });
     } catch (e) {
       const msg = errorMessage(e);
       const denied = /denied|permission/i.test(msg);
+      const eCode = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : undefined;
       pingRef.current = {
         ...pingRef.current,
         pinging: false,
         permission: denied ? 'denied' : pingRef.current.permission,
       };
-      if (denied) setPermission('denied');
-      fail({ message: msg });
+      if (denied) {
+        setPermission('denied');
+        if (typeof (e as { canAskAgain?: unknown })?.canAskAgain === 'boolean') {
+          setCanAskAgain((e as { canAskAgain: boolean }).canAskAgain);
+        }
+      }
+      // GPS switch state feeds the Home chip ("GPS off") — only the real
+      // switch can set it back to true (readiness probe on next online/retry).
+      if (eCode === GPS_DISABLED_CODE) setGpsEnabled(false);
+      // Dev telemetry: failure stage + code, no tokens (§4).
+      logGps('fix_failed', { code: eCode ?? 'UNKNOWN', message: msg.slice(0, 120) });
+      // Keep the typed code (GPS_DISABLED/GPS_TIMEOUT/LOCATION_PERMISSION)
+      // so the banner shows the right copy — fail() drops it.
+      if (eCode) fail({ code: eCode, message: msg });
+      else fail({ message: msg });
     } finally {
       setPinging(false);
     }
@@ -720,7 +879,7 @@ export function useRiderData(): RiderData {
     else setArrivedCustomer(true);
   }, []);
 
-  const selectOrder = useCallback((id: string | null) => setSelectedOrderId(id), []);
+  const selectOrder = chooseOrder;
 
   const markRead = useCallback(
     async (id: string) => {
@@ -933,6 +1092,99 @@ export function useRiderData(): RiderData {
     return () => clearInterval(timer);
   }, [authed, availability.online, activeDeliveryId, pingLocation]);
 
+  // Background tracking: a rider with a live delivery stays locatable even
+  // with the app in the background (native foreground service). Started only
+  // for active deliveries and only with the "Allow all the time" permission.
+  useEffect(() => {
+    if (!authed) return;
+    let cancelled = false;
+    void (async () => {
+      // The OS permission, not our "we have a fix" flag: indoors a fix times
+      // out, and the rider must still be tracked through the delivery.
+      const ready = await checkLocationReadiness();
+      const bg = await getBackgroundPermission();
+      if (cancelled) return;
+      setBackgroundPermission(bg);
+      const wanted = shouldTrackInBackground({
+        online: availability.online,
+        hasActiveDelivery: activeOrder != null,
+        permission: ready.permission,
+        backgroundPermission: bg,
+      });
+      logGps('background_gate', {
+        online: availability.online,
+        hasActiveDelivery: activeOrder != null,
+        permission: ready.permission,
+        backgroundPermission: bg,
+        wanted,
+      });
+      // expo refuses to start a foreground service from the background
+      // ("Foreground service cannot be started when the application is in the
+      // background"). The AppState listener starts it on the next foreground.
+      if (!wanted) {
+        await stopBackgroundLocation();
+        return;
+      }
+      if (AppState.currentState !== 'active') {
+        logGps('background_start_deferred');
+        return;
+      }
+      await startBackgroundLocation();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authed, availability.online, activeOrder?.id, backgroundPermission]);
+
+  // Coming back from Settings (the rider picked "Allow all the time") must
+  // start the service without another tap.
+  useEffect(() => {
+    if (!authed) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void (async () => {
+        const ready = await checkLocationReadiness();
+        const bg = await getBackgroundPermission();
+        setBackgroundPermission(bg);
+        if (
+          shouldTrackInBackground({
+            online: availability.online,
+            hasActiveDelivery: activeOrder != null,
+            permission: ready.permission,
+            backgroundPermission: bg,
+          })
+        ) {
+          await startBackgroundLocation();
+        }
+      })();
+    });
+    return () => sub.remove();
+  }, [authed, availability.online, activeOrder?.id]);
+
+  /** Rider-triggered "keep location on in background" (active delivery). */
+  const enableBackgroundTracking = useCallback(async (): Promise<boolean> => {
+    try {
+      let bg = await requestBackgroundPermission();
+      if (bg !== 'granted') {
+        // Android 11+ has no system dialog for "Allow all the time" — the
+        // rider picks it in Settings; the AppState listener picks it up.
+        await openLocationSettings();
+        bg = await getBackgroundPermission();
+      }
+      setBackgroundPermission(bg);
+      if (bg === 'granted') {
+        await startBackgroundLocation();
+        setStatus({ copy: null });
+        return true;
+      }
+      setStatus({ code: 'LOCATION_PERMISSION', copy: errorCopy('LOCATION_PERMISSION') });
+      return false;
+    } catch (e) {
+      fail(e);
+      return false;
+    }
+  }, [fail]);
+
   const position: DeliveryPosition = useMemo(
     () => ({
       status: String(activeOrder?.status ?? ''),
@@ -978,15 +1230,15 @@ export function useRiderData(): RiderData {
       pushTriedRef.current = true;
       void registerForPush(client).catch(() => undefined);
       void orderIdFromLastNotification().then((id) => {
-        if (id) setSelectedOrderId(id);
+        if (id) chooseOrder(id);
       });
     }
     let sub: { remove: () => void } | null = null;
-    void subscribeNotificationTaps((orderId) => setSelectedOrderId(orderId)).then((s) => {
+    void subscribeNotificationTaps((orderId) => chooseOrder(orderId)).then((s) => {
       sub = s;
     });
     return () => sub?.remove();
-  }, [authed, client]);
+  }, [authed, client, chooseOrder]);
 
   // Queue replay: on reconnect, on foreground, and on a 10s timer while items
   // remain. Success clears the optimistic overrides and reconciles from server.
@@ -1098,6 +1350,8 @@ export function useRiderData(): RiderData {
       pinging,
       permission,
       deviceSupported: canUseDeviceLocation(),
+      gpsEnabled,
+      canAskAgain,
     },
     pendingAction,
     unreadCount,
@@ -1117,9 +1371,13 @@ export function useRiderData(): RiderData {
     reportIssue,
     requestOtp,
     submitProof,
+    uploadProofPhoto,
+    submitPhotoProof,
     collectCod,
     failCod,
     pingLocation,
+    backgroundPermission,
+    enableBackgroundTracking,
     markArrived,
     selectOrder,
     markRead,

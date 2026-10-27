@@ -4,7 +4,7 @@ import { badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/
 import { assessRefund, type RefundAssessment } from './refund-engine.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import { type RazorpayProvider } from './razorpay.js';
-import type { Payment, CreateCheckoutInput } from './types.js';
+import type { Payment, CreateCheckoutInput, Refund } from './types.js';
 
 export interface OrderCheckoutView {
   id: string;
@@ -33,8 +33,15 @@ export interface PaymentServiceDeps {
   onFailed?: (orderId: string, actorId: string) => Promise<void>;
   /** Shared secret for POST /payments/webhook (Stage 1 sim / future PSP). */
   webhookSecret?: string;
+  /** Dedicated Razorpay webhook secret for HMAC verification (never reuse shared secret). */
+  razorpayWebhookSecret?: string;
   /** Razorpay provider for real refunds (A3.5). When provided, refunds call Razorpay API. */
   razorpay?: RazorpayProvider;
+  /**
+   * Support→refund case gate (Stage 1 R7). Injected by the monolith composition
+   * root (backed by the support module) so payment stays sibling-free.
+   */
+  supportRefunds?: SupportRefundGate;
   /** PSP fingerprint resolver — default {@link mockCardFingerprint}. */
   cardFingerprint?: (cardToken: string) => string;
   /**
@@ -46,6 +53,36 @@ export interface PaymentServiceDeps {
 }
 
 const CHECKOUT_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
+
+/**
+ * Order states that can still receive a payment (E2E_TEST_PLAN F3). A payment
+ * that lands for any other state arrived for an order that is already gone
+ * (cancelled by the buyer, rejected by the store, refunded, delivered …) —
+ * the money must go back, not sit on a dead order.
+ */
+const PAYABLE_ORDER_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
+
+/** Actor recorded for a system-initiated refund (late payment reconciliation). */
+const LATE_PAYMENT_ACTOR = 'system:late-payment';
+
+/**
+ * True when the order is no longer payable. Fails open (false) when the order
+ * view is unavailable — a missing lookup must never turn a good payment into a
+ * refund.
+ */
+async function isLatePaymentForClosedOrder(
+  orderId: string,
+  deps: PaymentServiceDeps,
+): Promise<boolean> {
+  if (!deps.getOrder) return false;
+  try {
+    const order = await deps.getOrder(orderId);
+    if (!order) return false;
+    return !PAYABLE_ORDER_STATUSES.has(order.status);
+  } catch {
+    return false;
+  }
+}
 
 export interface CheckoutBody {
   orderId: string;
@@ -62,6 +99,8 @@ export interface CheckoutResult {
   payment: Payment;
   /** true when the caller's Idempotency-Key replayed an existing payment (route → 200). */
   replayed: boolean;
+  /** Razorpay checkout handle — present only when a live PSP is configured. */
+  razorpay?: { orderId: string; keyId: string };
 }
 
 /**
@@ -155,12 +194,25 @@ export async function createCheckout(
   }
 
   try {
+    // Real PSP: create the Razorpay order server-side (amount in paise, taken
+    // from the order total — never from the client). Only when a provider is
+    // configured; otherwise the mock PSP path runs (dev/test). Failures here
+    // propagate — never silently fall back to mock.
+    let razorpay: { orderId: string; keyId: string } | undefined;
+    if (deps.razorpay) {
+      const rzOrder = await deps.razorpay.createOrder(
+        amountPaisa,
+        `order_${input.orderId.slice(0, 8)}`,
+        { orderId: input.orderId },
+      );
+      razorpay = { orderId: rzOrder.id, keyId: deps.razorpay.keyId };
+    }
     const payment = await repo.create(full);
     if (full.cardFingerprint && deps.onCardUse) {
       // Card velocity input (FRAUD_DETECTION.md) — best-effort, never breaks checkout.
       await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
     }
-    return { payment, replayed: false };
+    return { payment, replayed: false, razorpay };
   } catch (err) {
     // Lost a concurrent same-key race (unique violation surfaced raw by the
     // repo) — re-fetch and return the winner, exactly one payment per key.
@@ -190,13 +242,34 @@ export async function getPayment(id: string): Promise<Payment | null> {
 export async function syncAmountToOrderTotal(
   orderId: string,
   orderTotalPaisa: number,
+  deps: PaymentServiceDeps = {},
 ): Promise<Payment | null> {
   const payment = await repo.findByOrderId(orderId);
   if (!payment) return null;
+  // CONFIRMED is NOT skipped: Stage 4 lite adds items after payment (5-min
+  // window) — the charge must track the higher order total. Only terminal
+  // money states (REFUNDED/FAILED) stay frozen.
   if (payment.status === 'REFUNDED' || payment.status === 'FAILED') {
     return payment;
   }
-  if (orderTotalPaisa <= payment.amountPaisa) return payment;
+  if (orderTotalPaisa === payment.amountPaisa) return payment;
+  // A real PSP captured a FIXED amount: raising the internal row would claim
+  // money that was never collected (the delta needs a second charge, which
+  // Faltu cannot do yet). Refuse the raise — the order service keeps the
+  // order unchanged and the ledger keeps the captured amount. Lowering is
+  // allowed (a rollback to the captured truth).
+  const raisesCapturedAmount =
+    orderTotalPaisa > payment.amountPaisa &&
+    payment.status === 'CONFIRMED' &&
+    !!payment.gatewayTxId &&
+    !!deps.razorpay;
+  if (raisesCapturedAmount) {
+    throw conflict('Cannot raise a captured amount — the delta needs a new charge', {
+      code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
+      capturedPaisa: payment.amountPaisa,
+      requestedPaisa: orderTotalPaisa,
+    });
+  }
   return repo.updateAmount(payment.id, orderTotalPaisa);
 }
 
@@ -208,14 +281,25 @@ export async function confirmPayment(
 ): Promise<Payment | null> {
   const existing = await repo.findByGatewayTxId(gatewayTxId);
   if (existing) {
-    if (deps.onConfirmed && existing.status === 'CONFIRMED') {
-      await deps.onConfirmed(existing.orderId, actorId);
-    }
+    // Replay: do not re-fire onConfirmed (idempotent side effect).
     return existing;
   }
 
   const confirmed = await repo.confirmById(id, gatewayTxId);
   if (confirmed) {
+    // F3 — late payment: the money arrived for an order that is no longer
+    // payable (buyer cancelled, store rejected, …). Advancing a dead order
+    // would leave the buyer paid with no delivery and no refund, so the
+    // money goes straight back (ledger row included).
+    if (await isLatePaymentForClosedOrder(confirmed.orderId, deps)) {
+      return await markRefunded(
+        confirmed.id,
+        LATE_PAYMENT_ACTOR,
+        deps,
+        undefined,
+        'Late payment for a closed order',
+      );
+    }
     if (deps.onConfirmed) {
       await deps.onConfirmed(confirmed.orderId, actorId);
     }
@@ -244,13 +328,13 @@ export async function confirmFromWebhook(
   const authInput: WebhookAuthInput =
     typeof auth === 'string' || auth === undefined ? { sharedSecret: auth } : auth;
 
-  if (!authorizeWebhook(deps.webhookSecret, authInput)) {
+  if (!authorizeWebhook(deps.webhookSecret, authInput, deps.razorpayWebhookSecret)) {
     throw unauthorized('Invalid webhook authentication');
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
   if (payment.status === 'CONFIRMED') {
-    if (deps.onConfirmed) await deps.onConfirmed(payment.orderId, 'webhook');
+    // Replay: side effect already fired on first confirm.
     return payment;
   }
   const confirmed = await confirmPayment(paymentId, gatewayTxId, 'webhook', deps);
@@ -274,12 +358,12 @@ export async function markFailedFromWebhook(
   const authInput: WebhookAuthInput =
     typeof auth === 'string' || auth === undefined ? { sharedSecret: auth } : auth;
 
-  if (!authorizeWebhook(deps.webhookSecret, authInput)) {
+  if (!authorizeWebhook(deps.webhookSecret, authInput, deps.razorpayWebhookSecret)) {
     throw unauthorized('Invalid webhook authentication');
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
-  if (payment.status === 'FAILED') return payment; // idempotent
+  if (payment.status === 'FAILED') return payment; // idempotent (no re-fire)
   if (payment.status !== 'PENDING') {
     throw conflict(`Cannot fail payment in status ${payment.status}`, {
       code: 'PAYMENT_NOT_FAILABLE',
@@ -421,6 +505,7 @@ export async function markRefunded(
   actorId: string,
   deps: PaymentServiceDeps = {},
   refundAmountPaisa?: number,
+  reason?: string,
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
@@ -446,22 +531,41 @@ export async function markRefunded(
     });
   }
 
+  // Refund amount (full or partial) + its idempotency key. Full refunds keep
+  // the historical `refund_{paymentId}` key (PAYMENT_ARCHITECTURE.md); a
+  // partial chain gets a distinct key per amount so two partial amounts can
+  // never collide on the PSP or in the ledger. Replay = same key = same refund.
+  const refundAmountPaisa2 = refundAmountPaisa ?? payment.amountPaisa;
+  const isPartial = refundAmountPaisa2 !== payment.amountPaisa;
+  const idempotencyKey = isPartial ? `refund_${payment.id}_${refundAmountPaisa2}` : `refund_${payment.id}`;
+  const ledgerReason = reason ?? 'Customer request';
+
   // Call Razorpay refund API if provider is configured (production).
-  // PAYMENT_ARCHITECTURE.md idempotency table: key = `transactionId:attempt`.
-  // Deterministic per payment → a retry (after crash between PSP success and
-  // ledger write) replays the SAME refund, never a second money-out.
+  let pspRefundId: string | undefined;
   if (deps.razorpay && payment.gatewayTxId) {
-    const idempotencyKey = `refund_${payment.id}`;
     const razorpayRefund = await deps.razorpay.createRefund(
       payment.gatewayTxId,
-      refundAmountPaisa ?? payment.amountPaisa,
-      { reason: 'Customer request', orderId: payment.orderId },
+      refundAmountPaisa2,
+      { reason: ledgerReason, orderId: payment.orderId },
       idempotencyKey,
     );
+    // Ledger row first (upsert on the idempotency key → replay-safe), then the
+    // payment row: the audit must exist even when a later step throws.
+    pspRefundId = razorpayRefund.id;
     if (razorpayRefund.status === 'failed') {
+      await repo.upsertRefundRow({
+        idempotencyKey,
+        paymentId: payment.id,
+        orderId: payment.orderId,
+        amountPaisa: refundAmountPaisa2,
+        status: 'FAILED',
+        pspRefundId,
+        reason: ledgerReason,
+        actorId,
+      });
       throw conflict('Razorpay refund failed', {
         code: 'REFUND_FAILED',
-        razorpayRefundId: razorpayRefund.id,
+        razorpayRefundId: pspRefundId,
       });
     }
     if (razorpayRefund.status !== 'processed') {
@@ -469,25 +573,35 @@ export async function markRefunded(
       // ledger never claims REFUNDED before funds return; retry (same key →
       // same refund) until processed. After MAX_REFUND_RETRIES the same
       // idempotent retries won't help — escalate to ops instead of looping.
+      await repo.upsertRefundRow({
+        idempotencyKey,
+        paymentId: payment.id,
+        orderId: payment.orderId,
+        amountPaisa: refundAmountPaisa2,
+        status: 'PENDING',
+        pspRefundId,
+        reason: ledgerReason,
+        actorId,
+      });
       const retryCount = await repo.bumpRefundRetry(id);
       const MAX_REFUND_RETRIES = 3;
       if (retryCount !== null && retryCount > MAX_REFUND_RETRIES) {
         throw conflict('Razorpay refund stuck pending after 3 retries — manual ops required', {
           code: 'REFUND_ESCALATED',
-          razorpayRefundId: razorpayRefund.id,
+          razorpayRefundId: pspRefundId,
           retryCount,
         });
       }
       throw conflict('Razorpay refund pending, retry shortly', {
         code: 'REFUND_PENDING',
-        razorpayRefundId: razorpayRefund.id,
+        razorpayRefundId: pspRefundId,
         status: razorpayRefund.status,
         retryCount: retryCount ?? undefined,
       });
     }
   }
 
-  const updated = await repo.updateRefunded(id, refundAmountPaisa);
+  const updated = await repo.updateRefunded(id, refundAmountPaisa2);
   if (!updated) {
     // Guard lost the race (concurrent refund already flipped it) — a 404 here
     // would lie; the truth is "already refunded / no longer refundable".
@@ -495,6 +609,20 @@ export async function markRefunded(
       code: 'PAYMENT_NOT_REFUNDABLE',
     });
   }
+  // Ledger row for the non-PSP (mock/dev) path and the replayed-PSP path; for
+  // the PSP path the row already exists (PENDING/FAILED above) and the upsert
+  // finalizes it to PROCESSED. Written before onRefunded so the audit record
+  // survives a failure in the state-advance hook.
+  await repo.upsertRefundRow({
+    idempotencyKey,
+    paymentId: payment.id,
+    orderId: payment.orderId,
+    amountPaisa: refundAmountPaisa2,
+    status: 'PROCESSED',
+    pspRefundId,
+    reason: ledgerReason,
+    actorId,
+  });
   if (deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);
   return updated;
 }
@@ -508,6 +636,30 @@ export function canViewPayment(
 
 export function canRefundPayment(user: { role: string }): boolean {
   return user.role === 'admin' || user.role === 'support';
+}
+
+/** Refund role split (Stage 1 R7): support agents act only through a linked case. */
+export interface SupportRefundGate {
+  /** Throws forbidden when a support-role refund has no valid linked case. */
+  assertRefundAllowed(payment: Payment, actorId: string, caseId: string): Promise<void>;
+  /** Audit note on the linked case after a successful refund (best-effort). */
+  appendRefundNote(payment: Payment, actorId: string, caseId: string): Promise<void>;
+}
+
+/**
+ * Finance-facing refund ledger read (Stage 1 R4): list + rollup for a window.
+ * admin/support only — refund totals are not buyer-visible data.
+ */
+export async function listRefunds(
+  user: { role: string },
+  filter: { status?: string; from?: Date; to?: Date; orderId?: string; take?: number } = {},
+): Promise<{ refunds: Refund[]; summary: Awaited<ReturnType<typeof repo.refundSummary>> }> {
+  if (!canRefundPayment(user)) throw forbidden('Refund ledger is staff-only');
+  const [refunds, summary] = await Promise.all([
+    repo.listRefundRows(filter),
+    repo.refundSummary(filter.from, filter.to),
+  ]);
+  return { refunds, summary };
 }
 
 /** Stage 1 advice from pure assessRefund rules (no account history yet). */

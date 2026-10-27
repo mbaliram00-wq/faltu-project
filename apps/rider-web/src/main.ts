@@ -16,6 +16,7 @@ import '@faltu/web-tokens/components.css';
 import './style.css';
 import { urgencyBorder, thumbZoneCss, formatPaisa, type PayoutSummary } from '@faltu/delivery-app';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
+import { LoginOtpError, clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -39,7 +40,8 @@ const TABS: { id: Tab; label: string }[] = [
 
 const VEHICLES = ['bike', 'ev-bike', 'scooter', 'ev-scooter', 'car', 'ev-car'];
 
-let token = (() => { try { return localStorage.getItem('faltu_rider_token') ?? ''; } catch { return ''; } })();
+let token = '';
+clearLegacyAuthStorage();
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
@@ -54,10 +56,14 @@ let earnings: PayoutSummary | null = null;
 let notifications: Notification[] = [];
 let loading = false;
 let showPaste = false;
+let authPhone = '';
+let authCode = '';
+let authPhase: 'phone' | 'otp' = 'phone';
+let authError = '';
 let ws: OpsSocket | null = null;
 
 function client() {
-  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
+  return createApiClient({ baseUrl: API_BASE, getToken: () => null });
 }
 
 function setStatus(msg: string, tone: 'ok' | 'err' = 'ok') { statusMsg = msg; statusTone = tone; render(); }
@@ -92,7 +98,8 @@ async function refresh() {
 
 async function apiEarnings(): Promise<PayoutSummary> {
   const res = await fetch(`${API_BASE}/payouts/earnings/me`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    credentials: 'include',
+    headers: { Accept: 'application/json', ...readCsrfHeader() },
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json() as Promise<PayoutSummary>;
@@ -103,15 +110,16 @@ async function devLogin(): Promise<void> {
   try {
     const res = await fetch(`${API_BASE}/auth/dev-login`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ userId: SEED_RIDER_ID, role: 'rider', storeId: SEED_STORE_ID }),
+      body: JSON.stringify({ userId: SEED_RIDER_ID, role: 'rider' }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null) as { error?: { message?: string } } | null;
       throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
     }
     token = ((await res.json()) as { token: string }).token;
-    try { localStorage.setItem('faltu_rider_token', token); } catch { /* noop */ }
+    /* cookie session */
     await refresh();
     connectSocket();
     setStatus('Signed in');
@@ -123,10 +131,17 @@ async function devLogin(): Promise<void> {
 }
 
 async function logout(): Promise<void> {
-  try { await fetch(`${API_BASE}/auth/logout`, { method: 'POST' }); } catch { /* still clear local */ }
+  try {
+    await fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...readCsrfHeader() },
+      body: '{}',
+    });
+  } catch { /* still clear local */ }
   ws?.close(); ws = null;
   token = '';
-  try { localStorage.removeItem('faltu_rider_token'); } catch { /* noop */ }
+  clearLegacyAuthStorage();
   me = null; orders = []; dispatchQueue = []; myJobs = []; offers = [];
   welfare = null; earnings = null; notifications = [];
   setStatus('Signed out');
@@ -139,14 +154,56 @@ function tabCount(t: Tab): number {
   return 0;
 }
 
+async function riderOtpSignIn(): Promise<void> {
+  loading = true;
+  authError = '';
+  render();
+  try {
+    if (authPhase === 'phone') {
+      await sendLoginOtp(API_BASE, authPhone, { role: 'rider' });
+      authPhase = 'otp';
+    } else {
+      const session = await verifyLoginOtp(API_BASE, authPhone, authCode, { role: 'rider' });
+      if (session.role !== 'rider') throw new LoginOtpError(403, 'ROLE_MISMATCH', 'This phone is not a rider account');
+      token = session.token;
+      /* cookie session */
+      authCode = '';
+      authPhase = 'phone';
+      await refresh();
+      connectSocket();
+      setStatus('Signed in');
+    }
+  } catch (e) {
+    authError = e instanceof LoginOtpError ? e.message : errText(e);
+  } finally {
+    loading = false;
+    render();
+  }
+}
+
 function renderSignIn(): void {
   root!.innerHTML = `
     <main class="wrap">
       <section class="card signin">
         <h1>Faltu Rider</h1>
-        <p class="muted">Delivery console · <code>${escapeHtml(API_BASE)}</code></p>
-        <button type="button" id="dev-login" ${loading ? 'disabled' : ''}>${loading ? 'Signing in…' : 'Dev sign in as rider'}</button>
-        <p class="muted tiny">Needs <code>AUTH_DEV_LOGIN=1</code> on the monolith (dev/local only).</p>
+        <p class="muted">Sign in with the rider number on your account. Login does not approve you to take deliveries.</p>
+        ${authError ? `<p role="alert" class="badge badge-err">${escapeHtml(authError)}</p>` : ''}
+        ${authPhase === 'phone' ? `
+          <label for="auth-phone">Mobile number</label>
+          <div class="row"><span aria-hidden="true">+91</span>
+            <input id="auth-phone" inputmode="numeric" autocomplete="tel" maxlength="10" value="${escapeHtml(authPhone)}" placeholder="6666666666" ${loading ? 'disabled' : ''} />
+          </div>
+          <button type="button" id="auth-continue" ${loading ? 'disabled' : ''}>${loading ? 'Sending…' : 'Continue'}</button>
+        ` : `
+          <label for="auth-code">Code sent to +91 ${escapeHtml(authPhone)}</label>
+          <input id="auth-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="${escapeHtml(authCode)}" ${loading ? 'disabled' : ''} />
+          <div class="row">
+            <button type="button" id="auth-continue" ${loading ? 'disabled' : ''}>${loading ? 'Checking…' : 'Verify'}</button>
+            <button type="button" id="auth-back" class="ghost">Change number</button>
+          </div>
+        `}
+        <button type="button" id="dev-login" class="ghost" ${loading ? 'disabled' : ''}>${loading ? 'Signing in…' : 'Dev sign in as rider'}</button>
+        <p class="muted tiny">Dev sign-in needs <code>AUTH_DEV_LOGIN=1</code>. Off in production.</p>
         <button type="button" id="show-paste" class="link">${showPaste ? 'Hide JWT paste' : 'Use a JWT instead'}</button>
         ${showPaste ? `
           <label for="token">Rider JWT · <code>pnpm n rider</code></label>
@@ -156,11 +213,19 @@ function renderSignIn(): void {
       </section>
     </main>`;
 
+  bindEvent(document.querySelector('#auth-phone'), 'input', () => {
+    authPhone = (document.querySelector('#auth-phone') as HTMLInputElement).value.replace(/\D/g, '').slice(0, 10);
+  });
+  bindEvent(document.querySelector('#auth-code'), 'input', () => {
+    authCode = (document.querySelector('#auth-code') as HTMLInputElement).value.replace(/\D/g, '').slice(0, 6);
+  });
+  bindEvent(document.querySelector('#auth-continue'), 'click', () => { void riderOtpSignIn(); });
+  bindEvent(document.querySelector('#auth-back'), 'click', () => { authPhase = 'phone'; authCode = ''; authError = ''; render(); });
   bindEvent(document.querySelector('#dev-login'), 'click', () => { void devLogin(); });
   bindEvent(document.querySelector('#show-paste'), 'click', () => { showPaste = !showPaste; render(); });
   bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    try { localStorage.setItem('faltu_rider_token', token); } catch { /* noop */ }
+    /* cookie session */
     loading = true; render();
     void refresh().then(() => { connectSocket(); setStatus('Loaded'); }).catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); });
   });
@@ -236,7 +301,9 @@ function render() {
           .catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); });
       },
       (err) => { loading = false; render(); setStatus(`Location error: ${err.message}`, 'err'); },
-      { enableHighAccuracy: true, timeout: 10_000 },
+      // First indoors fix takes 30-60s (lesson from GPS_FIX_TIMEOUT_MS in
+      // delivery-mobile/src/api.ts) — 10s fails almost every time.
+      { enableHighAccuracy: true, timeout: 30_000, maximumAge: 15_000 },
     );
   });
   document.querySelectorAll('[data-tab]').forEach((btn) => {
@@ -430,8 +497,11 @@ const styleEl = document.createElement('style');
 styleEl.textContent = thumbZoneCss();
 document.head.appendChild(styleEl);
 
-render();
-if (token) void refresh().then(() => connectSocket()).catch((e) => setStatus(errText(e), 'err'));
+void restoreBrowserSession(API_BASE).then((restored) => {
+  token = restored ?? '';
+  render();
+  if (token) void refresh().then(() => connectSocket()).catch((e) => setStatus(errText(e), 'err'));
+});
 
 /** Live offer countdown — text + urgency only, no full re-render. */
 setInterval(() => {

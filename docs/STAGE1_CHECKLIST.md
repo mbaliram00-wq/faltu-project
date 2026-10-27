@@ -1,6 +1,6 @@
 # Stage 1 Completion Checklist
 
-**Last Updated:** 2026-07-25  
+**Last Updated:** 2026-07-25
 **Status: Implemented** — operator/dev sign-off for “Stage 1 done enough”
 
 > Not a release ceremony. Run when declaring Stage 1 complete or cutting a freeze.

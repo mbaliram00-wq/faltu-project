@@ -51,7 +51,7 @@ Collect: `X-Request-Id`, HTTP status, response body `error.code`, recent deploy 
 | Server throws on sign | Secret placeholder | Set real secret (≥32 chars in production) |
 | 403 FORBIDDEN | Role | Use `admin` role claim or correct buyer `sub` |
 
-**Note:** Invalid Bearer tokens are treated as anonymous by `expressAuth` (no hard fail on bad signature) — protected routes then return 401 via `requireAuth`.
+**Note:** A missing `Authorization` header stays anonymous; an invalid/expired Bearer token now returns 401 directly from `expressAuth`.
 
 ## 6. API domain errors
 

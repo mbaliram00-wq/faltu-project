@@ -1,6 +1,6 @@
 # Reverse Logistics & Returns Architecture
 
-**Last Updated:** 2026-08-07  
+**Last Updated:** 2026-08-07
 **Status: Partial** — Stage 6 lite runtime + `/returns` lifecycle (2026-07-31): buyer request with reason/evidence → ops inspect (verified → refund+restock / rejected) → admin resolve override. **Partial-line returns live (2026-08-07):** `orderItemIds` on the request (validated against the order), `UNDERWEIGHT`/`MISSING` accepted on both the module and the order route, verified partial returns refund only the returned lines' purchase value (ledger `Payment.refundedAmountPaisa`). Pickup scheduling, AI classification remain target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)

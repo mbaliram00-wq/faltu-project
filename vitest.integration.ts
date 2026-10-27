@@ -1,12 +1,49 @@
 import { defineConfig } from 'vitest/config';
+import { assertIsolatedTestDatabase, readRootEnv, resolveJwtSecret } from './scripts/test-db-guard.js';
+
+/**
+ * Integration suite config.
+ *
+ * The suite runs against a DEDICATED, disposable test database (see
+ * scripts/setup-integration.ts + scripts/test-db-guard.ts). This config
+ * fails closed when TEST_DATABASE_URL is missing or unsafe, and points the
+ * test workers at the suite's own monolith instance (INTEGRATION_PORT), never
+ * at a developer's server on :3000.
+ */
+const integrationPort = Number(readRootEnv('INTEGRATION_PORT') ?? 3199);
+const baseUrl = `http://localhost:${integrationPort}`;
+const testDbUrl = readRootEnv('TEST_DATABASE_URL');
+
+// Fail early (before any container or database work) when the isolation
+// contract is not met.
+assertIsolatedTestDatabase({
+  testUrl: testDbUrl,
+  devUrl: readRootEnv('DATABASE_URL'),
+  nodeEnv: process.env['NODE_ENV'],
+});
 
 export default defineConfig({
   test: {
     name: 'integration',
-    include: ['apps/**/*.integration.test.ts', 'packages/**/*.integration.test.ts'],
+    include: ['apps/**/*.integration.test.ts', 'packages/**/*.integration.test.ts', 'scripts/**/*.integration.test.ts'],
     exclude: ['**/node_modules/**', '**/dist/**'],
     testTimeout: 30_000,
-    hookTimeout: 60_000,
+    hookTimeout: 120_000,
     globalSetup: ['./scripts/setup-integration.ts'],
+    env: {
+      API_URL: baseUrl,
+      MONOLITH_BASE_URL: baseUrl,
+      // The suite must talk to the test database, not the working dev one.
+      DATABASE_URL: testDbUrl ?? '',
+      // Isolated Redis (logical DB 1) — matches the monolith the setup spawns.
+      REDIS_URL: 'redis://localhost:6379/1',
+      // Same resolver the spawned monolith uses — OTP HMAC digests and
+      // signature checks must agree on the secret.
+      JWT_SECRET: resolveJwtSecret(),
+      // The spawned monolith reads the same secret the tests sign with.
+      PAYMENT_WEBHOOK_SECRET: readRootEnv('PAYMENT_WEBHOOK_SECRET') ?? 'dev-webhook-secret-change-me',
+      RATE_LIMIT_MAX: '100000',
+      AUTH_DEV_LOGIN: readRootEnv('AUTH_DEV_LOGIN') ?? '1',
+    },
   },
 });

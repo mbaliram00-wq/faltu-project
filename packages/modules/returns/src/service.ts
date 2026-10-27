@@ -1,4 +1,5 @@
 import { prisma } from '@faltu/db';
+import type { ReturnStatus } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import type {
   ReturnReasonCode,
@@ -39,6 +40,15 @@ export interface ReturnsServiceDeps {
     orderId: string,
     actorId: string,
     reason?: string,
+  ) => Promise<{ id: string; status: string } | null>;
+  /**
+   * Existing order flow: buyer withdraws a PENDING return → order back to
+   * DELIVERED so it is not stuck. Optional; when absent the order stays
+   * RETURN_REQUESTED (legacy behaviour).
+   */
+  cancelReturn?: (
+    orderId: string,
+    buyerId: string,
   ) => Promise<{ id: string; status: string } | null>;
 }
 
@@ -130,7 +140,7 @@ export async function getReturnRequest(id: string): Promise<ReturnRequest | null
 
 export async function listReturnRequests(opts: {
   buyerId?: string;
-  status?: string;
+  status?: ReturnStatus;
   limit?: number;
 }): Promise<ReturnRequest[]> {
   const rows = await prisma.returnRequest.findMany({
@@ -144,10 +154,12 @@ export async function listReturnRequests(opts: {
   return rows.map(mapReturn);
 }
 
-/** Buyer cancels a PENDING return. Order stays RETURN_REQUESTED (support may still complete it). */
+/** Buyer cancels a PENDING return. Order returns to DELIVERED; the row is
+ * deleted so the unique orderId slot frees and the buyer can re-request. */
 export async function cancelReturnRequest(
   id: string,
   buyerId: string,
+  deps?: ReturnsServiceDeps,
 ): Promise<ReturnRequest> {
   const row = await prisma.returnRequest.findUnique({ where: { id } });
   if (!row) throw notFound('Return');
@@ -155,10 +167,17 @@ export async function cancelReturnRequest(
   if (row.status !== 'PENDING') {
     throw conflict(`Can only cancel a PENDING return (got ${row.status})`);
   }
+  // Restore the order first — if this throws the return stays PENDING and the
+  // buyer can retry the cancel.
+  if (deps?.cancelReturn) {
+    const order = await deps.cancelReturn(row.orderId, buyerId);
+    if (!order) throw notFound('Order');
+  }
   const updated = await prisma.returnRequest.update({
     where: { id },
     data: { status: 'CANCELLED', resolvedAt: new Date() },
   });
+  await prisma.returnRequest.delete({ where: { id } });
   return mapReturn(updated);
 }
 
@@ -228,7 +247,9 @@ export async function resolveReturn(
     throw conflict(`Can only resolve a PENDING return (got ${row.status})`);
   }
   if (body.type === 'REFUND') {
-    const order = await deps.completeReturn(row.orderId, actorId);
+    // amountPaisa is the money actually returned — pass it through so the ledger
+    // refund matches resolutionAmountPaisa (omitted = full refund).
+    const order = await deps.completeReturn(row.orderId, actorId, body.amountPaisa);
     if (!order) throw notFound('Order');
   } else if (body.type === 'REJECTED') {
     // Refused — drive the order out of RETURN_REQUESTED to terminal REJECTED.

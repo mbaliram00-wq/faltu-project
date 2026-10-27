@@ -1,8 +1,8 @@
 # Q-Commerce / Hyperlocal Delivery UI/UX Trends Report
 
 **Status:** Research
-**Date:** Sep 2026  
-**Scope:** Swiggy, Zepto, Blinkit, Instamart, Dunzo, Getir, Jokr, Gopuff, Gorillas, Instacart, Shipt, Just Eat Takeaway  
+**Date:** Sep 2026
+**Scope:** Swiggy, Zepto, Blinkit, Instamart, Dunzo, Getir, Jokr, Gopuff, Gorillas, Instacart, Shipt, Just Eat Takeaway
 **Sources:** ProductGrowth, UIStudioz, Forbes, BusinessWire, LinkedIn case studies, Medium UX analyses, Baymard Institute, Times of India, Shipt/Instacart press releases (2025–2026)
 
 ---

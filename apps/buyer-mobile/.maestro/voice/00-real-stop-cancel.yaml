@@ -42,5 +42,5 @@ tags:
       id: "voice-panel"
     timeout: 10000
 # Input untouched: empty field shows its placeholder (a commit would hide it).
-- assertVisible: "Search products, brands & essentials…"
+- assertVisible: "Search products & brands…"
 - takeScreenshot: "voice-00-real-stop"

@@ -42,7 +42,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | **Architect** | [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) → [`ARCHITECTURE.md`](ARCHITECTURE.md) → [`DECISIONS.md`](DECISIONS.md) → [`adr/`](adr/) → [`CONTEXT.md`](CONTEXT.md) |
 | **Operator / SRE** | [`ON_CALL.md`](ON_CALL.md) → [`OBSERVABILITY.md`](OBSERVABILITY.md) → [`RUNBOOK.md`](RUNBOOK.md) → [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) → [`INCIDENT_MANAGEMENT.md`](INCIDENT_MANAGEMENT.md) → [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md) |
 | **Security** | [`AUTHENTICATION.md`](AUTHENTICATION.md) → [`AUTHORIZATION.md`](AUTHORIZATION.md) → [`SECURITY.md`](SECURITY.md) → [`COMPLIANCE_MATRIX.md`](COMPLIANCE_MATRIX.md) |
-| **Mobile developer** | [`apps/APP_ARCHITECTURE.md`](apps/APP_ARCHITECTURE.md) → [`apps/APP_INTERNALS.md`](apps/APP_INTERNALS.md) → [`grocery-store-partner/SPEC.md`](grocery-store-partner/SPEC.md) for the partner console |
+| **Mobile developer** | [`apps/APP_ARCHITECTURE.md`](apps/APP_ARCHITECTURE.md) → [`apps/APP_INTERNALS.md`](apps/APP_INTERNALS.md) → [`dark-store/SPEC.md`](dark-store/SPEC.md) for the partner console |
 | **Backend developer** | [`BACKEND_CANONICAL.md`](BACKEND_CANONICAL.md) → [`modules/`](modules/) → [`API.md`](API.md) → [`DATA_MIGRATION.md`](DATA_MIGRATION.md) → [`TEST_CATALOG.md`](TEST_CATALOG.md) |
 | **Technical writer** | [`standards/`](standards/) → [`NAMING.md`](NAMING.md) → [`API.md`](API.md) → this index |
 
@@ -269,7 +269,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 
 | Document | Purpose |
 | --- | --- |
-| [`adr/`](adr/) | 44 ADRs covering every major architectural decision |
+| [`adr/`](adr/) | 45 ADRs covering every major architectural decision |
 | [`adr/TEMPLATE.md`](adr/TEMPLATE.md) | ADR template with Context/Decision/Consequences/Migration Plan |
 
 ### Audit
@@ -295,6 +295,6 @@ long-lived archive folder.
 ## Quick Links
 
 - [Root README](../README.md) — project overview, architecture, installation, API reference
-- [ADR Index](DECISIONS.md) — index of all 44 architecture decisions
+- [ADR Index](DECISIONS.md) — index of all 45 architecture decisions
 - [Backend Canonical](BACKEND_CANONICAL.md) — service conventions and layering pattern
 - [App Architecture](apps/APP_ARCHITECTURE.md) — cross-app patterns and conventions

@@ -176,3 +176,102 @@ describe('serviceability check failure ≠ out of delivery range', () => {
     expect(apiMock.checkServiceability).not.toHaveBeenCalled();
   });
 });
+
+describe('independent food/grocery serviceability', () => {
+  let ctx: ReturnType<typeof useLocation>;
+  function Probe() {
+    ctx = useLocation();
+    return null;
+  }
+  const CACHED = JSON.stringify({ lat: 28.46, lng: 77.01, label: 'Home', citySlug: 'gurgaon' });
+  const tree = () => (
+    <LocationProvider>
+      <Probe />
+    </LocationProvider>
+  );
+  const hit = (serviceable: boolean, cuisine: string | null) => ({
+    citySlug: 'gurgaon',
+    cityName: 'Gurgaon',
+    storeId: 'store-1',
+    distanceKm: 1,
+    radiusKm: 5,
+    serviceable,
+    etaMinutes: serviceable ? 10 : null,
+    openNow: serviceable,
+    openLocal: '07:00',
+    closeLocal: '23:30',
+    cuisine,
+  });
+
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    authState.token = null;
+    authState.loading = false;
+    apiMock.checkServiceability.mockReset();
+  });
+
+  it('food only when a restaurant hit is serviceable', async () => {
+    store['faltu_location'] = CACHED;
+    apiMock.checkServiceability.mockResolvedValueOnce({
+      serviceable: true,
+      hits: [hit(true, 'Biryani'), hit(false, null)],
+      best: hit(true, 'Biryani'),
+    } as any);
+    render(tree());
+    await waitFor(() => expect(ctx.serviceable).toBe(true));
+    expect(ctx.serviceModes).toEqual(['food']);
+  });
+
+  it('grocery only when a dark store hit is serviceable', async () => {
+    store['faltu_location'] = CACHED;
+    apiMock.checkServiceability.mockResolvedValueOnce({
+      serviceable: true,
+      hits: [hit(false, 'Biryani'), hit(true, null)],
+      best: hit(true, null),
+    } as any);
+    render(tree());
+    await waitFor(() => expect(ctx.serviceable).toBe(true));
+    expect(ctx.serviceModes).toEqual(['grocery']);
+  });
+
+  it('both when both hit types are serviceable', async () => {
+    store['faltu_location'] = CACHED;
+    apiMock.checkServiceability.mockResolvedValueOnce({
+      serviceable: true,
+      hits: [hit(true, 'Biryani'), hit(true, null)],
+      best: hit(true, 'Biryani'),
+    } as any);
+    render(tree());
+    await waitFor(() => expect(ctx.serviceable).toBe(true));
+    expect(ctx.serviceModes).toEqual(['food', 'grocery']);
+  });
+});
+
+describe('location permission denial', () => {
+  let ctx: ReturnType<typeof useLocation>;
+  function Probe() {
+    ctx = useLocation();
+    return null;
+  }
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    authState.token = null;
+    authState.loading = false;
+    apiMock.checkServiceability.mockReset();
+  });
+  it('keeps manual address selection available when permission is denied', async () => {
+    const Location = await import('expo-location');
+    vi.mocked(Location.requestForegroundPermissionsAsync).mockResolvedValueOnce({ status: 'denied' } as any);
+    render(
+      <LocationProvider>
+        <Probe />
+      </LocationProvider>,
+    );
+    await (async () => {
+      await ctx.requestLocation();
+    })();
+    await waitFor(() => expect(ctx.error).toBe('Location permission denied'));
+    expect(ctx.serviceable).toBeNull();
+    expect(ctx.lat).toBeNull();
+  });
+});

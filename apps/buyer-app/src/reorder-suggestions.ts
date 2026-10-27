@@ -32,7 +32,6 @@ export interface ReorderSuggestion {
 }
 
 const DAY_MS = 86_400_000;
-const WEEK_MS = 7 * DAY_MS;
 
 function daysAgo(iso: string, now: string): number {
   return Math.floor((new Date(now).getTime() - new Date(iso).getTime()) / DAY_MS);

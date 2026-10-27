@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-10-22
 **Status: Implemented** (index of decisions)
 
 > **Supersessions (2026-07-25):** [ADR-003](./adr/003-pnpm-turborepo-monorepo.md) → [ADR-033](./adr/033-pnpm-workspaces-monorepo.md);
@@ -639,6 +639,7 @@ the file-based system:
 | ADR-042 | `docs/adr/042-typescript-express-foundation.md` | TypeScript/Express as Foundational Runtime |
 | ADR-043 | `docs/adr/043-single-language-mvp.md` | Single-Language MVP (TypeScript) |
 | ADR-044 | `docs/adr/044-prisma-migrate-database-first.md` | Prisma Migrate with Database-First Strategy |
+| ADR-045 | `docs/adr/045-refund-ledger.md` | Refund ledger (`Refund` rows) as the money-out audit trail |
 
 **Note:** New ADRs are filed as individual files in `docs/adr/`. The `DECISIONS.md` file serves as the index and
 contains legacy ADRs that predate the file-based system.

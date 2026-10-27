@@ -1,6 +1,8 @@
 import { prisma } from '@faltu/db';
-import { conflict } from '@faltu/utils/error';
+import { badRequest, conflict, notFound } from '@faltu/utils/error';
+import { createHash } from 'node:crypto';
 import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
+import { requiredProofType } from './proof-policy.js';
 
 /** true = open, false = closed, null = unknown store. */
 export async function getStoreIntake(storeId: string): Promise<{ isOpen: boolean; intakeMode: string; intakeResumeAt?: Date | null } | null> {
@@ -26,22 +28,28 @@ export async function setOrderPickerLock(orderId: string, pickerId: string): Pro
 export async function createPicklistIfMissing(orderId: string, storeId: string, items: { productId: string; quantity: number }[]): Promise<void> {
   const existing = await prisma.picklist.findUnique({ where: { orderId } });
   if (existing) return;
-  await prisma.picklist.create({
-    data: {
-      orderId,
-      storeId,
-      items: { create: items.map((i) => ({ productId: i.productId, quantity: i.quantity })) },
-    },
-  });
+  try {
+    await prisma.picklist.create({
+      data: {
+        orderId,
+        storeId,
+        items: { create: items.map((i) => ({ productId: i.productId, quantity: i.quantity })) },
+      },
+    });
+  } catch (e) {
+    // Post-transition STORE_ACCEPTED race: the winner's row is the picklist.
+    if ((e as { code?: string }).code === 'P2002') return;
+    throw e;
+  }
 }
 
 export async function getPicklist(orderId: string) {
   return prisma.picklist.findUnique({ where: { orderId }, include: { items: true } });
 }
 
-export async function setPickItemPickedQty(itemId: string, pickedQty: number, quantity: number): Promise<boolean> {
+export async function setPickItemPickedQty(itemId: string, pickedQty: number, quantity: number, reason: string | null): Promise<boolean> {
   const picked = pickedQty >= quantity;
-  const updated = await prisma.picklistItem.updateMany({ where: { id: itemId }, data: { pickedQty, picked } });
+  const updated = await prisma.picklistItem.updateMany({ where: { id: itemId }, data: { pickedQty, picked, reason } });
   return updated.count === 1;
 }
 
@@ -94,6 +102,9 @@ function toOrder(row: {
   codCollectedPaisa?: number;
   codStatus?: string;
   deliveryAddress?: string | null;
+  /** Drop-off coordinates (null = address only). */
+  deliveryLat?: number | null;
+  deliveryLng?: number | null;
   cookingInstructions?: string | null;
   noCutlery?: boolean;
   store?: { name: string; lat: number | null; lng: number | null } | null;
@@ -127,6 +138,8 @@ function toOrder(row: {
     codCollectedPaisa: row.codCollectedPaisa ?? 0,
     codStatus: row.codStatus ?? 'NONE',
     deliveryAddress: row.deliveryAddress ?? null,
+    deliveryLat: (row as { deliveryLat?: number | null }).deliveryLat ?? null,
+    deliveryLng: (row as { deliveryLng?: number | null }).deliveryLng ?? null,
     cookingInstructions: row.cookingInstructions ?? null,
     noCutlery: row.noCutlery ?? false,
     store: row.store ?? null,
@@ -486,12 +499,23 @@ export async function findOrdersByStore(
   storeId: string,
   filter: OrderListFilter = {},
 ): Promise<Order[]> {
+  return findOrdersByStores([storeId], filter);
+}
+
+/**
+ * Orders for several outlets at once — the partner board ("All Outlets",
+ * Swiggy partner app): one login, many restaurants.
+ */
+export async function findOrdersByStores(
+  storeIds: string[],
+  filter: OrderListFilter = {},
+): Promise<Order[]> {
   const total = totalWhere(filter);
   const createdAt = createdWhere(filter);
   const updatedAt = updatedWhere(filter);
   const rows = await prisma.order.findMany({
     where: {
-      storeId,
+      storeId: { in: storeIds },
       ...(filter.status
         ? { status: filter.status }
         : filter.statusPrefix
@@ -517,6 +541,16 @@ export async function findOrdersByStore(
     skip: listSkip(filter),
   });
   return rows.map(toOrder);
+}
+
+/** Outlets a partner owns — the board scope ("All Outlets"). */
+export async function findPartnerStoreIds(partnerId: string): Promise<string[]> {
+  const stores = await prisma.store.findMany({
+    where: { partnerId },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  return stores.map((s) => s.id);
 }
 
 export async function findOrderEvents(
@@ -580,6 +614,9 @@ export async function createOrder(
       surgeFeePaisa: Math.min(input.surgeFeePaisa ?? 0, appliedDeliveryFeePaisa),
       deviceId: input.deviceId,
       deliveryAddress: input.deliveryAddress,
+      // Drop-off coordinates — the travel-time input for scoring + live ETA.
+      deliveryLat: input.deliveryLat ?? null,
+      deliveryLng: input.deliveryLng ?? null,
       // Zomato parity: buyer kitchen note + cutlery preference travel with the order.
       cookingInstructions: input.cookingInstructions ?? null,
       noCutlery: input.noCutlery ?? false,
@@ -593,19 +630,76 @@ export async function createOrder(
   return toOrder(row);
 }
 
+export const HIGH_VALUE_THRESHOLD_PAISA = 50_000;
+
 export async function updateOrderStatus(
   id: string,
   status: string,
   actorId: string,
-  opts: { note?: string; claimPicker?: boolean; prepMinutes?: number } = {},
+  opts: { note?: string; claimPicker?: boolean; prepMinutes?: number; handoverCode?: string; requirePickupHandover?: boolean } = {},
 ): Promise<Order | null> {
   const [row] = await prisma.$transaction(async (tx) => {
     const current = await tx.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
     if (!current) return [null];
+    // P0 security: the server — not the app — decides whether a delivery may
+    // close. Every DELIVERED path (PATCH /status, ops tooling, proof submit)
+    // goes through this transaction, so a proof-less completion is rejected
+    // even if a client skips its own guard. Proof from RETURN_REQUESTED is not
+    // required: that order was already delivered once.
+    if (status === 'DELIVERED' && current.status === 'IN_TRANSIT') {
+      const proof = await tx.deliveryProof.findUnique({ where: { orderId: id } });
+      if (!proof || proof.status !== 'VERIFIED') {
+        throw conflict('Verified delivery proof required before DELIVERED', {
+          code: 'PROOF_REQUIRED',
+        });
+      }
+      // Policy: COD and high-value orders require an OTP proof specifically.
+      // A self-attested PHOTO/SIGNATURE may not close them.
+      const required = requiredProofType(current as unknown as Order);
+      if (required === 'OTP' && proof.type !== 'OTP') {
+        throw conflict('OTP proof required before DELIVERED for this order', {
+          code: 'PROOF_TYPE_MISMATCH',
+          required: 'OTP',
+          provided: proof.type,
+        });
+      }
+    }
+    // P1: pickup handover gate (flag-gated, off by default — no order is blocked
+    // until the feature is enabled for the store).
+    if (
+      status === 'PICKED_UP' &&
+      current.status === 'ASSIGNED' &&
+      opts.requirePickupHandover
+    ) {
+      const now = new Date();
+      const redeemed = await tx.pickupHandover.updateMany({
+        where: {
+          orderId: id,
+          code: opts.handoverCode ?? '',
+          redeemedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { riderId: actorId, redeemedAt: now },
+      });
+      if (redeemed.count === 0) {
+        const any = await tx.pickupHandover.findUnique({ where: { orderId: id } });
+        if (!any) {
+          throw badRequest('Pickup handover code required', { code: 'PICKUP_HANDOVER_REQUIRED' });
+        }
+        if (any.redeemedAt) {
+          throw conflict('Pickup handover code already used', { code: 'PICKUP_HANDOVER_USED' });
+        }
+        if (any.expiresAt <= now) {
+          throw conflict('Pickup handover code expired', { code: 'PICKUP_HANDOVER_EXPIRED' });
+        }
+        throw conflict('Invalid pickup handover code', { code: 'PICKUP_HANDOVER_INVALID' });
+      }
+    }
     const expected = current.version ?? 0;
     const now = new Date();
     const stampDelivered = status === 'DELIVERED' && current.status !== 'DELIVERED';
     const stampPrep = status === 'PICKING' && !current.prepStartedAt;
+    const stampPickedUp = status === 'PICKED_UP' && !current.pickedUpAt;
     // ETERNAL_SPLIT: opted out by the caller on a menu store. Absent → claimed
     // (stocked store behaviour), so other callers are unchanged.
     const claimPick = status === 'PICKING' && !current.pickerId && opts.claimPicker !== false;
@@ -619,6 +713,7 @@ export async function updateOrderStatus(
         version: { increment: 1 },
         ...(stampDelivered ? { deliveredAt: now } : {}),
         ...(stampPrep ? { prepStartedAt: now } : {}),
+        ...(stampPickedUp ? { pickedUpAt: now } : {}),
         ...(claimPrep && opts.prepMinutes != null ? { prepMinutes: opts.prepMinutes } : {}),
         ...(claimPick ? { pickerId: actorId, pickerLockedAt: now } : {}),
       },
@@ -785,6 +880,19 @@ export async function appendOrderItems(
   return row ? toOrder(row) : null;
 }
 
+export function hashHandoverCode(orderId: string, code: string): string {
+  return createHash('sha256').update(`${orderId}:handover:${code}`).digest('hex');
+}
+
+export function generateHandoverCode(): string {
+  const bytes = createHash('sha256').update(`${Date.now()}:${Math.random()}`).digest();
+  // 6-char base32-ish, uppercase, no ambiguous chars
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 6; i++) out += alphabet[bytes[i]! % alphabet.length];
+  return out;
+}
+
 /* ── Delivery proof (Phase 4) ─────────────────────────────────────────── */
 
 export interface DeliveryProofRow {
@@ -798,6 +906,9 @@ export interface DeliveryProofRow {
   photoUrl: string | null;
   verifiedAt: string | null;
   createdAt: string;
+  requestedAt?: string | null;
+  expiresAt?: string | null;
+  requestedNonce?: string | null;
 }
 
 function toProof(row: {
@@ -811,6 +922,9 @@ function toProof(row: {
   photoUrl: string | null;
   verifiedAt: Date | null;
   createdAt: Date;
+  requestedAt?: Date | null;
+  expiresAt?: Date | null;
+  requestedNonce?: string | null;
 }): DeliveryProofRow {
   return {
     id: row.id,
@@ -823,6 +937,9 @@ function toProof(row: {
     photoUrl: row.photoUrl,
     verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
+    requestedAt: row.requestedAt ? row.requestedAt.toISOString() : null,
+    expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
+    requestedNonce: row.requestedNonce ?? null,
   };
 }
 
@@ -837,6 +954,10 @@ export async function upsertDeliveryProof(input: {
   riderId: string;
   type: string;
   otpHash?: string | null;
+  requestedNonce?: string | null;
+  expiresAt?: Date | null;
+  /** When true, reset the brute-force attempt counter (only on a fresh challenge). */
+  resetAttempts?: boolean;
 }): Promise<DeliveryProofRow> {
   const row = await prisma.deliveryProof.upsert({
     where: { orderId: input.orderId },
@@ -846,17 +967,78 @@ export async function upsertDeliveryProof(input: {
       type: input.type,
       status: 'PENDING',
       otpHash: input.otpHash ?? null,
+      requestedNonce: input.requestedNonce ?? null,
+      requestedAt: input.requestedNonce ? new Date() : null,
+      expiresAt: input.expiresAt ?? null,
+      attempts: 0,
+      verifiedAt: null,
     },
     update: {
       riderId: input.riderId,
       type: input.type,
       status: 'PENDING',
       otpHash: input.otpHash ?? null,
-      attempts: 0,
+      requestedNonce: input.requestedNonce ?? null,
+      requestedAt: input.requestedNonce ? new Date() : undefined,
+      expiresAt: input.expiresAt ?? undefined,
+      // Brute-force budget is cumulative: a re-request does NOT reset it.
+      // Only an explicit reset (e.g. ops retry) clears it.
+      attempts: input.resetAttempts ? 0 : undefined,
       verifiedAt: null,
     },
   });
   return toProof(row);
+}
+
+export async function getPickupHandover(orderId: string) {
+  return prisma.pickupHandover.findUnique({ where: { orderId } });
+}
+
+export async function createPickupHandover(input: {
+  orderId: string;
+  issuedBy: string;
+  codeHash: string;
+  expiresAt: Date;
+}): Promise<{ id: string; orderId: string; expiresAt: Date }> {
+  // One ACTIVE handover at a time: drop any unredeemed prior code first.
+  await prisma.pickupHandover.deleteMany({
+    where: { orderId: input.orderId, redeemedAt: null },
+  });
+  const row = await prisma.pickupHandover.create({
+    data: {
+      orderId: input.orderId,
+      code: input.codeHash,
+      issuedBy: input.issuedBy,
+      expiresAt: input.expiresAt,
+    },
+  });
+  return { id: row.id, orderId: row.orderId, expiresAt: row.expiresAt };
+}
+
+export async function redeemPickupHandover(input: {
+  orderId: string;
+  code: string;
+  riderId: string;
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const now = new Date();
+  const redeemed = await prisma.pickupHandover.updateMany({
+    where: {
+      orderId: input.orderId,
+      code: hashHandoverCode(input.orderId, input.code),
+      riderId: null,
+      redeemedAt: null,
+      expiresAt: { gt: now },
+    },
+    data: { riderId: input.riderId, redeemedAt: now },
+  });
+  if (redeemed.count === 0) {
+    const any = await prisma.pickupHandover.findUnique({ where: { orderId: input.orderId } });
+    if (!any) return { ok: false, reason: 'MISSING' };
+    if (any.redeemedAt) return { ok: false, reason: 'USED' };
+    if (any.expiresAt <= now) return { ok: false, reason: 'EXPIRED' };
+    return { ok: false, reason: 'INVALID' };
+  }
+  return { ok: true };
 }
 
 export async function incrementProofAttempts(orderId: string): Promise<number> {
@@ -892,7 +1074,23 @@ export async function failDeliveryProof(orderId: string): Promise<DeliveryProofR
 export async function updateCod(
   orderId: string,
   patch: { collectedPaisa?: number; status?: string },
+  /** Optimistic-concurrency guard: when set, the update only lands if the
+   *  stored `codCollectedPaisa` still equals this value (concurrent-collect
+   *  protection). Returns null on a lost race instead of overwriting. */
+  expectedCollectedPaisa?: number,
 ): Promise<Order | null> {
+  if (expectedCollectedPaisa !== undefined) {
+    const res = await prisma.order.updateMany({
+      where: { id: orderId, codCollectedPaisa: expectedCollectedPaisa },
+      data: {
+        ...(patch.collectedPaisa !== undefined ? { codCollectedPaisa: patch.collectedPaisa } : {}),
+        ...(patch.status !== undefined ? { codStatus: patch.status } : {}),
+      },
+    });
+    if ((res.count ?? 0) === 0) return null;
+    const row = await prisma.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
+    return row ? toOrder(row) : null;
+  }
   const row = await prisma.order.update({
     where: { id: orderId },
     data: {
@@ -902,4 +1100,240 @@ export async function updateCod(
     include: ORDER_INCLUDE,
   });
   return row ? toOrder(row) : null;
+}
+
+export interface CodCollectionInput {
+  orderId: string;
+  amountPaisa: number;
+  idempotencyKey: string;
+  actorId: string;
+}
+
+export interface CodCollectionOutcome {
+  order: Order;
+  replayed: boolean;
+}
+
+/**
+ * Record cash in one transaction: the (orderId, key) row is the idempotency
+ * gate, the order update is version-CAS'd. A replay returns the committed
+ * order untouched; a same-key retry after a crash therefore cannot add the
+ * amount a second time.
+ *
+ * Order of operations matters: insert the key row FIRST. Concurrent same-key
+ * requests then serialise on the unique index — the loser gets P2002 and
+ * replays the winner instead of racing the CAS.
+ */
+export async function recordCodCollection(input: CodCollectionInput): Promise<CodCollectionOutcome> {
+  const key = { orderId: input.orderId, idempotencyKey: input.idempotencyKey };
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.codCollection.findUnique({ where: { orderId_idempotencyKey: key } });
+      if (existing) {
+        if (existing.amountPaisa !== input.amountPaisa) {
+          throw conflict('Idempotency-Key reused with a different amount', {
+            code: 'IDEMPOTENCY_CONFLICT',
+            idempotencyKey: input.idempotencyKey,
+          });
+        }
+        const replayedOrder = await tx.order.findUnique({ where: { id: input.orderId }, include: ORDER_INCLUDE });
+        if (!replayedOrder) throw notFound('Order');
+        return { order: toOrder(replayedOrder), replayed: true };
+      }
+
+      if (!Number.isInteger(input.amountPaisa) || input.amountPaisa <= 0) {
+        throw badRequest('amountPaisa must be a positive integer');
+      }
+
+      await tx.codCollection.create({
+        data: {
+          ...key,
+          amountPaisa: input.amountPaisa,
+          actorId: input.actorId,
+        },
+      });
+
+      const current = await tx.order.findUnique({ where: { id: input.orderId }, include: ORDER_INCLUDE });
+      if (!current) throw notFound('Order');
+      if ((current.paymentMethod ?? 'PREPAID') !== 'COD') {
+        throw conflict('Order is not cash on delivery', { code: 'NOT_COD' });
+      }
+      const terminal = new Set(['CANCELLED', 'REJECTED', 'RETURNED', 'REFUNDED']);
+      if (terminal.has(current.status)) {
+        throw conflict(`Cannot collect COD on a ${current.status} order`, {
+          code: 'COD_ORDER_TERMINAL',
+          status: current.status,
+        });
+      }
+      if (current.codStatus === 'PAID') {
+        throw conflict('COD already fully collected', { code: 'COD_ALREADY_PAID' });
+      }
+      if (current.codStatus === 'FAILED') {
+        throw conflict('COD was marked failed — reconcile before collecting', {
+          code: 'COD_FAILED',
+          status: current.codStatus,
+        });
+      }
+
+      const duePaisa = current.codDuePaisa ?? 0;
+      const collectedPaisa = current.codCollectedPaisa ?? 0;
+      const nextCollected = collectedPaisa + input.amountPaisa;
+      if (nextCollected > duePaisa) {
+        throw badRequest('Collected exceeds amount due', {
+          code: 'COD_OVERPAY',
+          duePaisa,
+          collectedPaisa: nextCollected,
+        });
+      }
+      const status: string = nextCollected >= duePaisa ? 'PAID' : 'PARTIAL';
+
+      const cas = await tx.order.updateMany({
+        where: { id: input.orderId, version: current.version ?? 0, codCollectedPaisa: collectedPaisa },
+        data: {
+          codCollectedPaisa: nextCollected,
+          codStatus: status,
+          version: { increment: 1 },
+        },
+      });
+      if (cas.count === 0) {
+        throw conflict('COD collection raced — retry', { code: 'COD_COLLECT_RACE' });
+      }
+
+      const updated = await tx.order.findUnique({
+        where: { id: input.orderId },
+        include: ORDER_INCLUDE,
+      });
+      if (!updated) throw notFound('Order');
+      return { order: toOrder(updated), replayed: false };
+    });
+  } catch (err) {
+    if ((err as { code?: string }).code === 'P2002') {
+      const winner = await prisma.codCollection.findUnique({ where: { orderId_idempotencyKey: key } });
+      if (winner) {
+        if (winner.amountPaisa !== input.amountPaisa) {
+          throw conflict('Idempotency-Key reused with a different amount', {
+            code: 'IDEMPOTENCY_CONFLICT',
+            idempotencyKey: input.idempotencyKey,
+          });
+        }
+        const row = await prisma.order.findUnique({ where: { id: input.orderId }, include: ORDER_INCLUDE });
+        if (row) return { order: toOrder(row), replayed: true };
+      }
+    }
+    throw err;
+  }
+}
+
+/**
+ * Mark COD failed, refusing to overwrite a fully paid or already-failed
+ * collection. Returns null when the guard loses (caller reconciles).
+ */
+export async function markCodFailed(orderId: string): Promise<Order | null> {
+  const cas = await prisma.order.updateMany({
+    where: { id: orderId, codStatus: { notIn: ['PAID', 'FAILED'] } },
+    data: { codStatus: 'FAILED', version: { increment: 1 } },
+  });
+  if ((cas.count ?? 0) === 0) return null;
+  const row = await prisma.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
+  return row ? toOrder(row) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Durable order-creation idempotency (P0). Redis is no longer the authority;
+// the (buyerId, key) unique index survives cache loss.
+// ---------------------------------------------------------------------------
+
+export interface OrderCreationIdempotencyRecord {
+  id: string;
+  buyerId: string;
+  key: string;
+  payloadHash: string;
+  orderId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export async function findOrderCreationIdempotency(
+  buyerId: string,
+  key: string,
+): Promise<OrderCreationIdempotencyRecord | null> {
+  const row = await prisma.orderCreationIdempotency.findUnique({
+    where: { buyerId_key: { buyerId, key } },
+  });
+  if (!row) return null;
+  return {
+    id: row.id,
+    buyerId: row.buyerId,
+    key: row.key,
+    payloadHash: row.payloadHash,
+    orderId: row.orderId,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/**
+ * Try to claim (buyerId, key). Returns { claimed, record }. On a unique
+ * violation (P2002) the existing row is fetched and returned with claimed=false.
+ */
+export async function claimOrderCreationIdempotency(
+  buyerId: string,
+  key: string,
+  payloadHash: string,
+): Promise<{ claimed: boolean; record: OrderCreationIdempotencyRecord }> {
+  try {
+    const row = await prisma.orderCreationIdempotency.create({
+      data: { buyerId, key, payloadHash, orderId: null },
+    });
+    return {
+      claimed: true,
+      record: {
+        id: row.id,
+        buyerId: row.buyerId,
+        key: row.key,
+        payloadHash: row.payloadHash,
+        orderId: row.orderId,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      },
+    };
+  } catch (err) {
+    if ((err as { code?: string })?.code === 'P2002') {
+      const existing = await findOrderCreationIdempotency(buyerId, key);
+      if (existing) return { claimed: false, record: existing };
+    }
+    throw err;
+  }
+}
+
+export async function commitOrderCreationIdempotency(
+  buyerId: string,
+  key: string,
+  orderId: string,
+): Promise<void> {
+  await prisma.orderCreationIdempotency.updateMany({
+    where: { buyerId, key },
+    data: { orderId },
+  });
+}
+
+export async function releaseOrderCreationIdempotency(
+  buyerId: string,
+  key: string,
+): Promise<void> {
+  await prisma.orderCreationIdempotency.deleteMany({
+    where: { buyerId, key, orderId: null },
+  });
+}
+
+export async function reclaimStaleOrderCreationIdempotency(
+  buyerId: string,
+  key: string,
+  olderThanMs: number,
+): Promise<boolean> {
+  const cutoff = new Date(Date.now() - olderThanMs);
+  const res = await prisma.orderCreationIdempotency.deleteMany({
+    where: { buyerId, key, orderId: null, createdAt: { lt: cutoff } },
+  });
+  return (res.count ?? 0) > 0;
 }

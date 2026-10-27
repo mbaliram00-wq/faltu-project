@@ -17,7 +17,7 @@ import { logEvent } from '../observability/logger';
 
 const TOKEN_KEY = 'faltu_auth_token';
 const REFRESH_KEY = 'faltu_refresh_token';
-const TOKEN_TTL_MS = 60 * 60 * 1000; // 1h — backend should emit actual expiry
+const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24h — matches server-issued JWT expiry
 const REFRESH_BEFORE_MS = 5 * 60 * 1000; // refresh 5 min before expiry
 
 export interface SecureAuthContextValue {
@@ -56,19 +56,15 @@ async function clearTokens(): Promise<void> {
 }
 
 /**
- * POST /auth/dev-login (ADR-024) always drops an faltu_session cookie, and the
- * OkHttp transport shares Android's WebView cookie jar — so without this, a
- * plaintext duplicate of the session keeps every fetch authenticated even after
- * the SecureStore bearer is poisoned or cleared (signed-out UI, authenticated
- * API). This app is a bearer client (AD-02): expire the cookie whenever a
- * session becomes active so the SecureStore token is the only credential.
- * Needs the Authorization header to skip csrfGuard (cookies.ts:91).
+ * Sign OUT: kill the session on the server (the ADR-024 session cookie holds
+ * the same JWT as the bearer, so revoking the jti kills both).
  */
-async function expireSessionCookie(token: string): Promise<void> {
+async function revokeSessionOnServer(token: string, refreshToken?: string): Promise<void> {
   try {
     await fetch(`${apiBaseUrl()}/auth/logout`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ token: refreshToken }),
     });
   } catch {
     // backend unreachable — the cookie survives until the next sign-in
@@ -100,7 +96,9 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       done = true;
       if (token) {
         parentSetToken(token);
-        void expireSessionCookie(token);
+        // No cookie teardown on launch: revoking the restored token's session
+        // would kill the session we just restored (the API then answers 401
+        // and the app signs the buyer out on every cold start).
       }
       if (refreshToken) refreshTokenRef.current = refreshToken;
       setLoading(false);
@@ -135,7 +133,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         const res = await fetch(`${apiBaseUrl()}/auth/refresh`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken: rt }),
+          body: JSON.stringify({ token: rt }),
         });
         if (!res.ok) throw new Error(`refresh ${res.status}`);
         const { token, refreshToken } = await res.json() as { token: string; refreshToken: string | null };
@@ -155,7 +153,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
 
   async function endSession(reason: 'logout' | 'unauthorized'): Promise<void> {
     const dying = tokenRef.current;
-    if (dying) await expireSessionCookie(dying);
+    if (dying) await revokeSessionOnServer(dying, refreshTokenRef.current ?? undefined);
     await clearTokens();
     refreshTokenRef.current = null;
     parentSetToken('');
@@ -169,9 +167,12 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   async function setToken(t: string, refreshToken?: string): Promise<void> {
     await saveTokens(t, refreshToken);
     if (refreshToken) refreshTokenRef.current = refreshToken;
-    // await, not fire-and-forget: the sign-in must not complete while a cookie
-    // could still authenticate the next call (E2E 401 semantics depend on it)
-    await expireSessionCookie(t);
+    // No session-cookie teardown here: the server revokes the session id
+    // carried by the presented token, so calling /auth/logout with the NEW
+    // token killed the session this call just created (every API call after
+    // it answered 401 and the app signed itself out). The old cookie cannot
+    // outlive the new one anyway — the login response overwrites the jar
+    // entry with the same cookie name.
     parentSetToken(t);
   }
 

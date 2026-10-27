@@ -77,3 +77,13 @@ export function subscribeToOrderPush(onOrder: (e: OrderPushEvent) => void): () =
     tapped.remove();
   };
 }
+
+/**
+ * Cold start (app was terminated): a tap on the tray notification launched the
+ * app. Response listeners do not fire for that session — read it once here.
+ * Null when the app was opened normally.
+ */
+export async function initialOrderPush(): Promise<OrderPushEvent | null> {
+  const resp = await Notifications.getLastNotificationResponseAsync();
+  return resp ? toEvent(resp.notification, 'tapped') : null;
+}

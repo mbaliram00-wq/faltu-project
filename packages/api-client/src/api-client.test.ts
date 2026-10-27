@@ -23,6 +23,22 @@ describe('createApiClient', () => {
     expect(init.headers.Authorization).toBeUndefined();
   });
 
+  it('serves the cached body on a 304 (revalidation) instead of failing', async () => {
+    const body = JSON.stringify([{ orderId: 'o1', status: 'OFFERED' }]);
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, statusText: 'OK', text: async () => body })
+      .mockResolvedValueOnce({ ok: false, status: 304, statusText: 'Not Modified', text: async () => '' });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const first = await client.listMyDispatchOffers();
+    const second = await client.listMyDispatchOffers();
+    expect(first).toEqual([{ orderId: 'o1', status: 'OFFERED' }]);
+    expect(second).toEqual(first);
+  });
+
   it('attaches Bearer token and maps errors', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: false,

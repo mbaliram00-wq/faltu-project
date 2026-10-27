@@ -62,6 +62,18 @@ export const DEFAULT_FLAGS: FeatureFlag[] = [
     killSwitch: false,
   },
   {
+    key: 'pickup_handover_verification',
+    description: 'Require a store-issued handover code before PICKED_UP (default off — not yet deployed)',
+    enabled: false,
+    killSwitch: false,
+  },
+  {
+    key: 'photo_delivery_proof',
+    description: 'Allow PHOTO/SIGNATURE proof to close a delivery (default off — requires server-stored evidence)',
+    enabled: false,
+    killSwitch: false,
+  },
+  {
     key: 'typesense_search',
     description: 'Prefer Typesense when TYPESENSE_URL is set',
     enabled: true,

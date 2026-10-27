@@ -121,7 +121,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
-import { getLevel, reserve, reserveLines, releaseLines, consumeLines, restock, countLines, softReserveLines, promoteLines, releaseSoftLines, expireSoftReservations } from './service.js';
+import { getLevel, listStoreLevels, reserve, reserveLines, releaseLines, consumeLines, restock, countLines, softReserveLines, promoteLines, releaseSoftLines, expireSoftReservations } from './service.js';
 
 describe('getLevel (service)', () => {
   beforeEach(() => {
@@ -147,6 +147,48 @@ describe('getLevel (service)', () => {
     vi.mocked(prisma.stockSlot.groupBy).mockResolvedValue([] as never);
     const level = await getLevel(storeId, productId);
     expect(level).toEqual({ storeId, productId, available: 0, reserved: 0, consumed: 0 });
+  });
+});
+
+describe('listStoreLevels (service)', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+  const other = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns all levels when no productIds filter', async () => {
+    vi.mocked(prisma.stockSlot.groupBy).mockResolvedValue([
+      { productId, status: 'AVAILABLE', _sum: { quantity: 5 } },
+    ] as never);
+    const levels = await listStoreLevels(storeId);
+    expect(prisma.stockSlot.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      where: { storeId },
+    }));
+    expect(levels).toHaveLength(1);
+  });
+
+  it('filters by productIds and dedupes', async () => {
+    vi.mocked(prisma.stockSlot.groupBy).mockResolvedValue([
+      { productId, status: 'AVAILABLE', _sum: { quantity: 3 } },
+    ] as never);
+    await listStoreLevels(storeId, { productIds: [productId, productId, other] });
+    const call = vi.mocked(prisma.stockSlot.groupBy).mock.calls[0]![0] as { where: { productId?: { in: string[] } } };
+    expect(call.where.productId).toEqual({ in: [productId, other] });
+  });
+
+  it('returns [] for empty productIds array filter result', async () => {
+    const levels = await listStoreLevels(storeId, { productIds: [] });
+    expect(levels).toEqual([]);
+  });
+
+  it('ignores invalid entries', async () => {
+    vi.mocked(prisma.stockSlot.groupBy).mockResolvedValue([] as never);
+    await listStoreLevels(storeId, { productIds: ['', '   '] as unknown as string[] });
+    // empty after filter → returns [] without querying
+    expect(prisma.stockSlot.groupBy).not.toHaveBeenCalled();
   });
 });
 
@@ -178,8 +220,8 @@ describe('reserve (service)', () => {
       data: { quantity: { decrement: 3 } },
     });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
-      where: { storeId_productId_status: { storeId, productId, status: 'HARD' } },
-      create: { storeId, productId, quantity: 3, status: 'HARD' },
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: '' } },
+      create: { storeId, productId, quantity: 3, status: 'HARD', holderKey: '' },
       update: { quantity: { increment: 3 } },
     });
   });
@@ -266,8 +308,8 @@ describe('releaseLines (service)', () => {
       data: { quantity: { decrement: 3 } },
     });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
-      where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
-      create: { storeId, productId, quantity: 3, status: 'AVAILABLE' },
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: '' } },
+      create: { storeId, productId, quantity: 3, status: 'AVAILABLE', holderKey: '' },
       update: { quantity: { increment: 3 } },
     });
   });
@@ -303,8 +345,8 @@ describe('consumeLines (service)', () => {
 
     expect(await consumeLines(storeId, [{ productId, quantity: 2 }])).toBe(true);
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
-      where: { storeId_productId_status: { storeId, productId, status: 'CONSUMED' } },
-      create: { storeId, productId, quantity: 2, status: 'CONSUMED' },
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'CONSUMED', holderKey: '' } },
+      create: { storeId, productId, quantity: 2, status: 'CONSUMED', holderKey: '' },
       update: { quantity: { increment: 2 } },
     });
   });
@@ -322,8 +364,8 @@ describe('restock (service)', () => {
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
     expect(await restock(productId, storeId, 10)).toBe(true);
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
-      where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
-      create: { storeId, productId, quantity: 10, status: 'AVAILABLE' },
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: '' } },
+      create: { storeId, productId, quantity: 10, status: 'AVAILABLE', holderKey: '' },
       update: { quantity: { increment: 10 } },
     });
   });
@@ -347,8 +389,8 @@ describe('countLines (service)', () => {
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
     expect(await countLines(storeId, [{ productId, countedQty: 7 }])).toBe(true);
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
-      where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
-      create: { storeId, productId, quantity: 7, status: 'AVAILABLE' },
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: '' } },
+      create: { storeId, productId, quantity: 7, status: 'AVAILABLE', holderKey: '' },
       update: { quantity: 7 },
     });
   });
@@ -358,8 +400,8 @@ describe('countLines (service)', () => {
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
     expect(await countLines(storeId, [{ productId, countedQty: 10 }])).toBe(true);
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
-      where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
-      create: { storeId, productId, quantity: 6, status: 'AVAILABLE' },
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: '' } },
+      create: { storeId, productId, quantity: 6, status: 'AVAILABLE', holderKey: '' },
       update: { quantity: 6 },
     });
   });
@@ -426,12 +468,12 @@ describe('promoteLines (service)', () => {
 
     expect(await promoteLines(storeId, [{ productId: p1, quantity: 2 }])).toBe(true);
     expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
-      where: { storeId, productId: p1, status: 'SOFT', quantity: { gte: 2 } },
+      where: { storeId, productId: p1, status: 'SOFT', holderKey: '', quantity: { gte: 2 } },
       data: { quantity: { decrement: 2 }, reservedUntil: null },
     });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
-      where: { storeId_productId_status: { storeId, productId: p1, status: 'HARD' } },
-      create: { storeId, productId: p1, quantity: 2, status: 'HARD' },
+      where: { storeId_productId_status_holderKey: { storeId, productId: p1, status: 'HARD', holderKey: '' } },
+      create: { storeId, productId: p1, quantity: 2, status: 'HARD', holderKey: '' },
       update: { quantity: { increment: 2 } },
     });
   });
@@ -457,14 +499,68 @@ describe('releaseSoftLines (service)', () => {
 
     expect(await releaseSoftLines(storeId, [{ productId: p1, quantity: 2 }])).toBe(true);
     expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
-      where: { storeId, productId: p1, status: 'SOFT', quantity: { gte: 2 } },
+      where: { storeId, productId: p1, status: 'SOFT', holderKey: '', quantity: { gte: 2 } },
       data: { quantity: { decrement: 2 }, reservedUntil: null },
     });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
-      where: { storeId_productId_status: { storeId, productId: p1, status: 'AVAILABLE' } },
-      create: { storeId, productId: p1, quantity: 2, status: 'AVAILABLE' },
+      where: { storeId_productId_status_holderKey: { storeId, productId: p1, status: 'AVAILABLE', holderKey: '' } },
+      create: { storeId, productId: p1, quantity: 2, status: 'AVAILABLE', holderKey: '' },
       update: { quantity: { increment: 2 } },
     });
+  });
+});
+
+describe('per-holder SOFT holds (cart race fix)', () => {
+  const storeId = crypto.randomUUID();
+  const p1 = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('promote decrements the holder\u2019s own row, never another cart\u2019s hold', async () => {
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    await promoteLines(storeId, [{ productId: p1, quantity: 2 }], 'buyer-a');
+    // WHERE must pin holderKey — a bucket-less promote cannot drain other carts
+    const call = vi.mocked(prisma.stockSlot.updateMany).mock.calls[0]![0] as {
+      where: { holderKey?: string };
+    };
+    expect(call.where.holderKey).toBe('buyer-a');
+  });
+
+  it('another cart\u2019s promote does not match when own hold expired (count 0 \u2192 false)', async () => {
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 0 } as never);
+    expect(await promoteLines(storeId, [{ productId: p1, quantity: 2 }], 'buyer-b')).toBe(false);
+  });
+
+  it('softReserve keys the SOFT row by holder', async () => {
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    await softReserveLines(storeId, [{ productId: p1, quantity: 1 }], 60_000, 'buyer-c');
+    const up = vi.mocked(prisma.stockSlot.upsert).mock.calls[0]![0] as {
+      where: Record<string, unknown>;
+      create: { holderKey?: string };
+    };
+    expect(up.where['storeId_productId_status_holderKey']).toMatchObject({ holderKey: 'buyer-c' });
+    expect(up.create.holderKey).toBe('buyer-c');
+  });
+
+  it('expiry sweeps lapse rows per-row (no shared-row TTL), regardless of other holders', async () => {
+    // Two holders with independent rows: A lapsed, B live.
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([
+      { id: 'soft-a', storeId, productId: p1, quantity: 2 },
+    ] as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.stockSlot.deleteMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    await expireSoftReservations(new Date('2026-08-03T00:01:00Z'));
+    // only the single lapsed row is drained — B's row never fetched (reservedUntil not yet due)
+    const sweep = vi.mocked(prisma.stockSlot.findMany).mock.calls[0]![0] as { where: unknown };
+    expect(sweep.where).toEqual({ status: 'SOFT', reservedUntil: { lt: new Date('2026-08-03T00:01:00Z') } });
   });
 });
 
@@ -493,8 +589,8 @@ describe('expireSoftReservations (service)', () => {
       where: { id: 'soft-1', quantity: 0 },
     });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
-      where: { storeId_productId_status: { storeId, productId: p1, status: 'AVAILABLE' } },
-      create: { storeId, productId: p1, quantity: 3, status: 'AVAILABLE' },
+      where: { storeId_productId_status_holderKey: { storeId, productId: p1, status: 'AVAILABLE', holderKey: '' } },
+      create: { storeId, productId: p1, quantity: 3, status: 'AVAILABLE', holderKey: '' },
       update: { quantity: { increment: 3 } },
     });
     // no in-place status flip — would collide with the existing AVAILABLE row

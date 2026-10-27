@@ -19,7 +19,7 @@ const TRANSITIONS: Record<string, string[]> = {
   SETTLED: [],
   /** Stage 6 lite: buyer quality return after delivery. */
   DELIVERED: ['RETURN_REQUESTED'],
-  RETURN_REQUESTED: ['RETURNED', 'REJECTED'],
+  RETURN_REQUESTED: ['RETURNED', 'REJECTED', 'DELIVERED'],
   /** Ops rejected the return request (terminal; order stays delivered). */
   REJECTED: [],
 };

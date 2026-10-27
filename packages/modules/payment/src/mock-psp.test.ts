@@ -23,7 +23,7 @@ describe('mockPspWebhook', () => {
       authorizeWebhook(secret, {
         razorpaySignature: w.headers['x-razorpay-signature'],
         rawBody: w.rawBody,
-      }),
+      }, secret),
     ).toBe(true);
     expect(verifyHmacSignature(w.rawBody, w.headers['x-razorpay-signature']!, secret)).toBe(true);
   });

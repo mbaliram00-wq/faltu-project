@@ -1,7 +1,7 @@
 # Mobile-First UX Design Patterns for Q-Commerce (2025–2026)
 
-**Status:** Research  
-**Date:** 2026-09-09  
+**Status:** Research
+**Date:** 2026-09-09
 **Sources:** Material Design 3, Apple HIG, Baymard Institute, NN/g, Android Developers, Apple Developer Docs, academic research (JCR, PMC), industry reports (UXPin, Muzli, UXCam, Droids on Roids, Midrocket)
 
 ---

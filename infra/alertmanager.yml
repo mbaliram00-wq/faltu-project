@@ -1,0 +1,51 @@
+# Alertmanager routing for the Faltu stack.
+#
+# NO notification integration is active in this file on purpose: a receiver
+# without credentials must never send anything, and credentials must not live
+# in the repository. The owner adds exactly ONE integration below, backed by a
+# protected file mounted read-only into the container:
+#
+#   infra/secrets/alertmanager/<name>        # the secret value, mode 0600
+#   docker-compose.yml mounts ./infra/secrets/alertmanager:/run/secrets/alertmanager:ro
+#
+# Alertmanager reads the secret from the file, so the value never appears in
+# this config, in the process env, or in the Alertmanager API.
+#
+# --- PagerDuty (example) -----------------------------------------------
+#   receivers:
+#     - name: default
+#       pagerduty_configs:
+#         - routing_key_file: /run/secrets/alertmanager/pagerduty_routing_key
+#
+# --- Slack (example) ----------------------------------------------------
+#   receivers:
+#     - name: default
+#       slack_configs:
+#         - api_url_file: /run/secrets/alertmanager/slack_webhook_url
+#           channel: '#faltu-ops'
+#
+# --- Email (example) ----------------------------------------------------
+#   receivers:
+#     - name: default
+#       email_configs:
+#         - to: ops@example.com
+#           from: alerts@example.com
+#           smarthost: smtp.example.com:587
+#           auth_username: alerts@example.com
+#           auth_password_file: /run/secrets/alertmanager/smtp_password
+#
+# Until an integration is added, alerts are RECEIVED (visible at
+# /api/v2/alerts and in the Prometheus "Alerts" view) but NOT delivered to a
+# human — tracked as release gate 10 in docs/RELEASE_PROCESS.md.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default
+  group_by: [alertname]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 12h
+
+receivers:
+  - name: default

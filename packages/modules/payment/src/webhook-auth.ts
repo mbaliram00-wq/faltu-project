@@ -39,15 +39,20 @@ export interface WebhookAuthInput {
 }
 
 /**
- * Accept shared secret OR valid Razorpay HMAC using the same webhook secret.
+ * Accept shared secret OR valid Razorpay HMAC.
+ * HMAC is verified against a DEDICATED razorpay secret (never the shared
+ * secret) so a leaked shared secret cannot forge a Razorpay signature.
  * At least one valid method required.
  */
-export function authorizeWebhook(webhookSecret: string | undefined, auth: WebhookAuthInput): boolean {
+export function authorizeWebhook(
+  webhookSecret: string | undefined,
+  auth: WebhookAuthInput,
+  razorpaySecret?: string,
+): boolean {
   if (auth.preVerified) return true;
-  if (!webhookSecret) return false;
-  if (auth.sharedSecret && safeEqual(auth.sharedSecret, webhookSecret)) return true;
-  if (auth.razorpaySignature && auth.rawBody) {
-    return verifyHmacSignature(auth.rawBody, auth.razorpaySignature, webhookSecret);
+  if (auth.sharedSecret && webhookSecret && safeEqual(auth.sharedSecret, webhookSecret)) return true;
+  if (auth.razorpaySignature && auth.rawBody && razorpaySecret) {
+    return verifyHmacSignature(auth.rawBody, auth.razorpaySignature, razorpaySecret);
   }
   return false;
 }

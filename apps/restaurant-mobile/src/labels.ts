@@ -135,8 +135,10 @@ export function ctaTimer(
 }
 
 /** `m:ss` left, `+m:ss` when past the target. */
+/** `m:ss` left, `+m:ss` when past the target, `Nd late` past a day. */
 function fmtRemaining(msLeft: number): string {
   const total = Math.floor(Math.abs(msLeft) / 1000);
+  if (msLeft <= 0 && total >= 86_400) return `${Math.floor(total / 86_400)}d late`;
   const text = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
   return msLeft <= 0 ? `+${text}` : text;
 }
@@ -316,4 +318,12 @@ export function billRows(order: {
     ...optional.filter((r) => r.paisa !== 0),
     { label: 'Order Total', paisa: Math.round(order.totalPaisa ?? 0) },
   ];
+}
+
+/** Normalize a partner phone to E.164 for /auth/otp (India default +91). */
+export function toPhoneE164(raw: string): string | null {
+  const digits = raw.replace(/[\s()-]/g, '').trim();
+  if (!/^\+?\d{10,15}$/.test(digits)) return null;
+  if (digits.startsWith('+')) return digits;
+  return digits.length === 10 ? `+91${digits}` : `+${digits}`;
 }

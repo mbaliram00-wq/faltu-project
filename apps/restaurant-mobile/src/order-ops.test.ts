@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import {
+  codOutstandingPaisa,
+  handoverCodeDisplay,
+  handoverEligible,
+  imagePreviewUri,
+  inLane,
+  laneOf,
+  orderSupportDraft,
+  parsePrepMinutes,
+  paymentSummary,
+  prepDeadline,
+  settlementLines,
+} from './order-ops.js';
+
+describe('laneOf', () => {
+  it('maps each live state to one explicit lane', () => {
+    expect(laneOf('PAYMENT_CONFIRMED')).toBe('new');
+    expect(laneOf('STORE_ACCEPTED')).toBe('accepted');
+    expect(laneOf('PICKING')).toBe('preparing');
+    expect(laneOf('PACKING')).toBe('preparing');
+    expect(laneOf('PACKED')).toBe('ready');
+    expect(laneOf('ASSIGNED')).toBe('picked');
+    expect(laneOf('PICKED_UP')).toBe('picked');
+    expect(laneOf('IN_TRANSIT')).toBe('picked');
+    expect(laneOf('REFUNDED')).toBe('cancelled');
+    expect(laneOf('DELIVERED')).toBeNull();
+  });
+
+  it('inLane is exact', () => {
+    expect(inLane('PICKING', 'preparing')).toBe(true);
+    expect(inLane('PICKING', 'ready')).toBe(false);
+  });
+});
+
+describe('paymentSummary', () => {
+  it('never claims a PSP status for prepaid orders', () => {
+    expect(paymentSummary({ paymentMethod: 'PREPAID' })).toEqual({
+      label: 'Prepaid',
+      detail: '',
+      tone: 'info',
+    });
+  });
+
+  it('shows COD due until cash is collected', () => {
+    expect(paymentSummary({ paymentMethod: 'COD', codStatus: 'PENDING', codDuePaisa: 45_000 })).toEqual({
+      label: 'Cash on delivery',
+      detail: '₹450',
+      tone: 'warning',
+    });
+    expect(paymentSummary({ paymentMethod: 'COD', codStatus: 'COLLECTED' }).label).toBe('Cash collected');
+  });
+
+  it('maps every server CodStatus without guessing', () => {
+    expect(paymentSummary({ paymentMethod: 'COD', codStatus: 'PAID' })).toEqual({
+      label: 'Cash collected',
+      detail: '',
+      tone: 'success',
+    });
+    expect(
+      paymentSummary({ paymentMethod: 'COD', codStatus: 'PARTIAL', codDuePaisa: 45_000, codCollectedPaisa: 15_000 }),
+    ).toEqual({
+      label: 'Cash partially collected',
+      detail: '₹150 / ₹450',
+      tone: 'warning',
+    });
+    expect(paymentSummary({ paymentMethod: 'COD', codStatus: 'RECONCILIATION_REQUIRED' })).toEqual({
+      label: 'COD needs reconciliation',
+      detail: '',
+      tone: 'error',
+    });
+    expect(paymentSummary({ paymentMethod: 'COD', codStatus: 'FAILED' })).toEqual({
+      label: 'COD collection failed',
+      detail: '',
+      tone: 'error',
+    });
+  });
+
+  it('never assumes collected for an unknown or missing status', () => {
+    expect(paymentSummary({ paymentMethod: 'COD', codStatus: 'SOME_NEW_STATUS', codDuePaisa: 45_000 })).toEqual({
+      label: 'Cash on delivery',
+      detail: '₹450',
+      tone: 'warning',
+    });
+    expect(paymentSummary({ paymentMethod: 'COD' }).label).toBe('Cash on delivery');
+  });
+
+  it('defaults missing method to prepaid (server default)', () => {
+    expect(paymentSummary({}).label).toBe('Prepaid');
+  });
+});
+
+describe('codOutstandingPaisa', () => {
+  it('subtracts collected from due, never negative', () => {
+    expect(codOutstandingPaisa({ codDuePaisa: 45_000, codCollectedPaisa: 15_000 })).toBe(30_000);
+    expect(codOutstandingPaisa({ codDuePaisa: 45_000, codCollectedPaisa: 45_000 })).toBe(0);
+    expect(codOutstandingPaisa({ codDuePaisa: 45_000, codCollectedPaisa: 60_000 })).toBe(0);
+    expect(codOutstandingPaisa({})).toBe(0);
+  });
+});
+
+describe('prepDeadline', () => {
+  const start = '2026-10-24T10:00:00.000Z';
+  const at = (iso: string) => Date.parse(iso);
+
+  it('empty until preparation starts', () => {
+    expect(prepDeadline({}, at('2026-10-24T10:05:00.000Z')).kind).toBe('none');
+    expect(prepDeadline({ prepStartedAt: start }, at('2026-10-24T10:05:00.000Z')).kind).toBe('none');
+  });
+
+  it('counts down and then over', () => {
+    expect(prepDeadline({ prepStartedAt: start, prepMinutes: 15 }, at('2026-10-24T10:05:00.000Z'))).toEqual({
+      kind: 'ok',
+      label: 'Prep in 10m',
+      minutes: 10,
+    });
+    expect(prepDeadline({ prepStartedAt: start, prepMinutes: 15 }, at('2026-10-24T10:18:00.000Z'))).toEqual({
+      kind: 'over',
+      label: 'Prep late 3m',
+      minutes: 3,
+    });
+  });
+});
+
+describe('settlementLines', () => {
+  it('exposes only the three amounts the API returns', () => {
+    expect(settlementLines({ grossPaisa: 100_000, deductionsPaisa: 15_000, netPaisa: 85_000 })).toEqual([
+      { label: 'Gross', paisa: 100_000 },
+      { label: 'Deductions', paisa: -15_000 },
+      { label: 'Net', paisa: 85_000 },
+    ]);
+  });
+
+  it('normalizes junk to zero', () => {
+    expect(settlementLines({ grossPaisa: 'x' }).map((r) => r.paisa)).toEqual([0, -0, 0]);
+  });
+});
+
+describe('orderSupportDraft', () => {
+  it('carries the order id and status into a support case', () => {
+    const d = orderSupportDraft({ id: 'abcdef12-3456', status: 'CANCELLED', totalPaisa: 20_000 });
+    expect(d.subject).toBe('Order abcdef12 — support');
+    expect(d.message).toContain('abcdef12-3456');
+    expect(d.message).toContain('CANCELLED');
+    expect(d.message).toContain('₹200');
+  });
+});
+
+describe('imagePreviewUri', () => {
+  it('accepts http(s) and API-relative paths only', () => {
+    expect(imagePreviewUri('https://cdn.example/p.jpg')).toBe('https://cdn.example/p.jpg');
+    expect(imagePreviewUri('/images/abc')).toBe('/images/abc');
+    expect(imagePreviewUri('javascript:alert(1)')).toBeNull();
+    expect(imagePreviewUri('data:image/png;base64,x')).toBeNull();
+    expect(imagePreviewUri('   ')).toBeNull();
+  });
+});
+
+describe('parsePrepMinutes', () => {
+  it('treats blank as no declaration', () => {
+    expect(parsePrepMinutes('')).toEqual({ minutes: null, error: null });
+  });
+
+  it('accepts the server range and rejects the rest', () => {
+    expect(parsePrepMinutes('15')).toEqual({ minutes: 15, error: null });
+    expect(parsePrepMinutes('0').error).not.toBeNull();
+    expect(parsePrepMinutes('181').error).not.toBeNull();
+    expect(parsePrepMinutes('7.5').error).not.toBeNull();
+  });
+});
+
+describe('handoverEligible', () => {
+  it('only ASSIGNED orders may issue a code (server canTransition gate)', () => {
+    expect(handoverEligible('ASSIGNED')).toBe(true);
+    expect(handoverEligible('PACKED')).toBe(false);
+    expect(handoverEligible('PICKED_UP')).toBe(false);
+    expect(handoverEligible('CANCELLED')).toBe(false);
+    expect(handoverEligible(null)).toBe(false);
+  });
+});
+
+describe('handoverCodeDisplay', () => {
+  it('trims and uppercases, never logs', () => {
+    expect(handoverCodeDisplay('  ab12  ')).toBe('AB12');
+    expect(handoverCodeDisplay(null)).toBe('');
+  });
+});

@@ -2,6 +2,8 @@
 
 # Restaurant App — E2E Plan
 
+Companion world-class gap plan: `docs/audit/restaurant-partner-world-class-plan.md`.
+
 Companion to `docs/audit/zomato-partner-ux-review.md`. Covers the Zomato-partner-parity restaurant console (`apps/restaurant-web` :5182 + `apps/restaurant-mobile`) and its HTTP surface (`/orders`, `/payments`, `/dispatch`, `/catalog`, `/spark`, `/ads`, `/stores`, `/notifications`).
 
 Baseline already green: `pnpm verify` = PASS=177 FAIL=0, route smoke = 28/28.

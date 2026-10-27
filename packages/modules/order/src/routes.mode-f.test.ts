@@ -33,6 +33,8 @@ vi.mock('@faltu/db', () => {
     },
     orderEvent: { create: vi.fn().mockResolvedValue({}) },
     orderItem: {},
+    deliveryProof: { findUnique: vi.fn().mockResolvedValue(null) },
+    pickupHandover: { updateMany: vi.fn().mockResolvedValue({ count: 0 }), findUnique: vi.fn().mockResolvedValue(null) },
   };
   return {
     prisma: {
@@ -47,7 +49,8 @@ vi.mock('@faltu/db', () => {
       orderItem: { create: vi.fn(), update: vi.fn() },
       picklist: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() },
       product: { findFirst: vi.fn(), findMany: vi.fn() },
-      store: { findUnique: vi.fn().mockResolvedValue({ isOpen: true }) },
+      store: { findUnique: vi.fn().mockResolvedValue({ isOpen: true, partnerId: 'partner-1' }) },
+      staff: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
     },
   };

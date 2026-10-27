@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  toPhoneE164,
   bucketOf,
   canCancel,
   canReject,
@@ -169,6 +170,9 @@ describe('ctaTimer', () => {
   });
   it('shows +past target when over', () => {
     expect(ctaTimer({ createdAt: '2026-10-16T11:50:00.000Z' }, 5, now)).toBe('+5:00');
+  });
+  it('collapses multi-day lateness to days, not four-digit minutes', () => {
+    expect(ctaTimer({ createdAt: '2026-10-12T12:00:00.000Z' }, 5, now)).toBe('3d late');
   });
   it('prefers the declared prep target once prep has started', () => {
     expect(
@@ -340,5 +344,13 @@ describe('ticketLines priced add-ons (mobile port)', () => {
         ],
       })[0].mods,
     ).toEqual(['Extra cheese +₹2.50', 'Spice: Medium']);
+  });
+});
+
+describe('toPhoneE164 (Swiggy-style OTP login)', () => {
+  it('adds +91 to 10-digit numbers, passes E.164 through, rejects junk', () => {
+    expect(toPhoneE164(' 98765 43210 ')).toBe('+919876543210');
+    expect(toPhoneE164('+918888888888')).toBe('+918888888888');
+    expect(toPhoneE164('abcdefghijk')).toBeNull();
   });
 });

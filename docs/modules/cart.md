@@ -1,9 +1,9 @@
 # Cart Module
 
-**Last Updated:** 2026-07-25  
+**Last Updated:** 2026-07-25
 **Status: Partial** — Redis-backed cart (key `faltu:cart:{userId}`, TTL 7d) with in-process fallback
 
-**Implemented:** cart customizations (`POST /cart/items`, `PUT /cart`) — `CartItemCustomization[]` stored on cart lines and in `OrderItem.customizations` (Prisma `Json?` field). Schema validates `name` (1–64 chars), `value` (1–256 chars), `pricePaisa` (optional, nonnegative). Merge behavior: same `productId` adds quantities; customizations on new lines stored as-is.  
+**Implemented:** cart customizations (`POST /cart/items`, `PUT /cart`) — `CartItemCustomization[]` stored on cart lines and in `OrderItem.customizations` (Prisma `Json?` field). Schema validates `name` (1–64 chars), `value` (1–256 chars), `pricePaisa` (optional, nonnegative). Merge behavior: same `productId` adds quantities; customizations on new lines stored as-is.
 **Package:** `@faltu/modules/cart` · **Mount:** `/cart`
 
 ## HTTP
@@ -48,5 +48,5 @@ Reorder uses injected `getOrderLinesForReorder` (monolith → order module).
 | Redis (`REDIS_URL`) | Primary; configured at monolith via `configureCartKv` / `configureFavoritesKv` |
 | In-process Map | Fallback if Redis errors; always used in unit tests |
 
-Cart key: `faltu:cart:{userId}` (7d). Favorites: `faltu:favorites:{userId}` (90d).  
+Cart key: `faltu:cart:{userId}` (7d). Favorites: `faltu:favorites:{userId}` (90d).
 Pin: `faltu:buyer:pin:{userId}` (90d). Not durable across Redis flush / TTL expiry.

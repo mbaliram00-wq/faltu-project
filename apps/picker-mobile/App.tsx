@@ -20,6 +20,7 @@ import { useFaltuTheme } from '@faltu/web-tokens/rn';
 import { usePicker, type Surface } from './src/hooks/usePicker';
 import { floorJob } from './src/lib/picking';
 import { devLogin } from './src/lib/dev-login';
+import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t } from './src/lib/strings';
 import { ConfirmSheet } from './src/components/ConfirmSheet';
 import { FreshnessBar } from './src/components/ui';
@@ -64,7 +65,10 @@ function PickerApp() {
   const { state, actions } = usePicker();
   const [tab, setTab] = useState<Surface>('queue');
   const [jwt, setJwt] = useState('');
-  const [connectTab, setConnectTab] = useState<'token' | 'dev'>('token');
+  const [connectTab, setConnectTab] = useState<'phone' | 'token' | 'dev'>('phone');
+  const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpPhase, setOtpPhase] = useState<'phone' | 'otp'>('phone');
   const [devBusy, setDevBusy] = useState(false);
   const [devError, setDevError] = useState<string | null>(null);
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
@@ -188,7 +192,8 @@ function PickerApp() {
   };
 
   if (!state.connected) {
-    const tabs: { key: 'token' | 'dev'; label: string }[] = [
+    const tabs: { key: 'phone' | 'token' | 'dev'; label: string }[] = [
+      { key: 'phone', label: t('phoneTab') },
       { key: 'token', label: t('tokenTab') },
       { key: 'dev', label: t('devTab') },
     ];
@@ -220,7 +225,59 @@ function PickerApp() {
             })}
           </View>
 
-          {connectTab === 'token' ? (
+          {connectTab === 'phone' ? (
+            <>
+              <Text style={s.connectHint}>{t('phoneHint')}</Text>
+              <TextInput
+                style={s.input}
+                value={phone}
+                onChangeText={(v: string) => { setPhone(v.replace(/\D/g, '').slice(0, 10)); if (otpPhase === 'otp') setOtpPhase('phone'); }}
+                placeholder="+91"
+                keyboardType="phone-pad"
+                maxLength={10}
+                autoComplete="tel"
+                placeholderTextColor={theme.colors.textMuted}
+                accessibilityLabel={t('phoneHint')}
+              />
+              {otpPhase === 'otp' ? (
+                <TextInput
+                  style={s.input}
+                  value={otp}
+                  onChangeText={(v: string) => setOtp(v.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="6-digit code"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  autoComplete="sms-otp"
+                  textContentType="oneTimeCode"
+                  placeholderTextColor={theme.colors.textMuted}
+                  accessibilityLabel={t('verifyOtp')}
+                />
+              ) : null}
+              <TouchableOpacity
+                style={[s.primaryBtn, { opacity: devBusy ? 0.5 : 1 }]}
+                disabled={devBusy}
+                onPress={() => {
+                  setDevBusy(true);
+                  setDevError(null);
+                  const run = otpPhase === 'phone'
+                    ? sendLoginOtp(API_BASE, phone).then(() => setOtpPhase('otp'))
+                    : verifyLoginOtp(API_BASE, phone, otp, { acceptRoles: ['picker', 'packer'] }).then((session) => {
+                        if (session.role !== 'picker' && session.role !== 'packer') {
+                          throw new LoginOtpError(403, 'ROLE_MISMATCH', t('notFloorRole'));
+                        }
+                        if (!session.storeId) throw new LoginOtpError(403, 'UNASSIGNED_STORE', 'No store is assigned to this account');
+                        return actions.connect(session.token);
+                      });
+                  void run.catch((e) => setDevError(e instanceof LoginOtpError ? e.message : String(e))).finally(() => setDevBusy(false));
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={otpPhase === 'phone' ? t('sendOtp') : t('verifyOtp')}
+              >
+                <Text style={s.primaryBtnText}>{devBusy ? t('devSigningIn') : otpPhase === 'phone' ? t('sendOtp') : t('verifyOtp')}</Text>
+              </TouchableOpacity>
+              {devError ? <Text style={s.error} accessibilityLiveRegion="polite">{devError}</Text> : null}
+            </>
+          ) : connectTab === 'token' ? (
             <>
               <Text style={s.connectHint}>{t('connectHint')}</Text>
               <TextInput

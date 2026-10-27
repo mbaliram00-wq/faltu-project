@@ -36,6 +36,9 @@ export const createOrderSchema = z.object({
   /** Fraud velocity fingerprints — optional (missing → rule skipped). */
   deviceId: z.string().trim().max(128).optional(),
   deliveryAddress: z.string().trim().max(500).optional(),
+  /** Drop-off coordinates — both or neither; out-of-range is a 400. */
+  deliveryLat: z.number().min(-90).max(90).optional(),
+  deliveryLng: z.number().min(-180).max(180).optional(),
   /** PREPAID (default) or COD — COD sets codDuePaisa to the order total. */
   paymentMethod: z.enum(['PREPAID', 'COD']).optional(),
 });
@@ -48,7 +51,16 @@ export const deliveryProofSchema = z.object({
     .trim()
     .regex(/^\d{4,8}$/, 'otp must be 4–8 digits')
     .optional(),
-  photoUrl: z.string().trim().url().max(2048).optional(),
+  photoId: z.string().uuid().optional(),
+  contentType: z.string().trim().max(128).optional(),
+});
+
+/** Store-side pickup handover code issuance (partner/manager/kitchen). */
+export const pickupHandoverIssueSchema = z.object({});
+
+/** Rider submission of a pickup handover code. */
+export const pickupHandoverSubmitSchema = z.object({
+  handoverCode: z.string().trim().min(4).max(32),
 });
 
 /** Phase 4 — COD cash collection by the rider. */
@@ -70,6 +82,7 @@ export const updateStatusSchema = z.object({
    * (Zomato KPT). Displayed, never enforced; ignored on other transitions.
    */
   prepMinutes: z.number().int().min(1).max(180).optional(),
+  handoverCode: z.string().trim().min(4).max(32).optional(),
 });
 
 /** Stage 4 lite — add lines after PAYMENT_CONFIRMED (5 min window). */

@@ -31,6 +31,8 @@ export const APP_VERSION = '0.1.0';
 
 const TOKEN_KEY = 'faltu_rider_token';
 const LOCALE_KEY = 'faltu_rider_locale';
+/** The delivery the rider was working — restored after an OS kill. */
+const ACTIVE_ORDER_KEY = 'faltu_rider_active_order';
 
 /** Seed rider + store ids (packages/db/prisma/seed-ids.ts) — dev sign-in only. */
 const SEED_RIDER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -45,6 +47,36 @@ export async function devLogin(): Promise<string> {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ userId: SEED_RIDER_ID, role: 'rider', storeId: SEED_STORE_ID }),
+  });
+  const body = (await res.json().catch(() => null)) as
+    | { token?: string; error?: { message?: string } }
+    | null;
+  if (!res.ok || !body?.token) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+  return body.token;
+}
+
+/**
+ * Swiggy Partner-style phone + SMS OTP sign-in (role=rider), reusing the
+ * monolith's /auth/otp/* endpoints — same contract as the partner app.
+ */
+export async function requestRiderOtp(phone: string): Promise<{ resendAfter: number; otpLength: number }> {
+  const res = await fetch(`${API_BASE}/auth/otp/send`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ phone, role: 'rider' }),
+  });
+  const body = (await res.json().catch(() => null)) as
+    | { ok?: boolean; resendAfter?: number; otpLength?: number; error?: { message?: string } }
+    | null;
+  if (!res.ok || !body?.ok) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+  return { resendAfter: body.resendAfter ?? 60, otpLength: body.otpLength ?? 6 };
+}
+
+export async function verifyRiderOtp(phone: string, otp: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/auth/otp/verify`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ phone, code: otp, role: 'rider' }),
   });
   const body = (await res.json().catch(() => null)) as
     | { token?: string; error?: { message?: string } }
@@ -179,10 +211,73 @@ export async function saveLocalePref(locale: string): Promise<void> {
   }
 }
 
+/**
+ * Active-delivery recovery: which order the rider was working before the OS
+ * killed the app. Not a secret, but device-private — same store as the session,
+ * so signing out forgets it.
+ */
+export async function loadActiveOrder(): Promise<string | null> {
+  return readStored(ACTIVE_ORDER_KEY);
+}
+
+export async function saveActiveOrder(orderId: string | null): Promise<void> {
+  if (orderId) await writeStored(ACTIVE_ORDER_KEY, orderId);
+  else await removeStored(ACTIVE_ORDER_KEY);
+}
+
+async function readStored(key: string): Promise<string | null> {
+  const web = webStore();
+  if (web) {
+    try {
+      return web.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return (await (await nativeStore())?.getItemAsync(key)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeStored(key: string, value: string): Promise<void> {
+  const web = webStore();
+  if (web) {
+    try {
+      web.setItem(key, value);
+    } catch {
+      /* storage unavailable — state stays in memory only */
+    }
+    return;
+  }
+  try {
+    await (await nativeStore())?.setItemAsync(key, value);
+  } catch {
+    /* keychain unavailable — state stays in memory only */
+  }
+}
+
+async function removeStored(key: string): Promise<void> {
+  const web = webStore();
+  if (web) {
+    try {
+      web.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  try {
+    await (await nativeStore())?.deleteItemAsync(key);
+  } catch {
+    /* ignore */
+  }
+}
+
 export function createClient(getToken: () => string | null): FaltuApiClient {
   return createApiClient({ baseUrl: API_BASE, getToken });
 }
-
 export function errorCode(e: unknown): string | undefined {
   if (e instanceof ApiError) return e.code;
   // fetch() network failure surfaces as TypeError — map to the NETWORK copy.
@@ -203,24 +298,152 @@ export function canUseDeviceLocation(): boolean {
   return true;
 }
 
-export async function getDevicePosition(opts?: { requestIfDenied?: boolean }): Promise<{ lat: number; lng: number }> {
+/**
+ * One-shot fix cap. expo-location's `getCurrentPositionAsync` has no timeout:
+ * with GPS off or no fix (indoor, airplane) it can hang forever, and the hung
+ * promise is why the rider sees "Location unavailable" with nothing sent.
+ * 30s: a first fix indoors can legitimately take 30–60s (cold GPS, no AGPS
+ * network assist); steady-state fixes answer in <3s, so the cap only ever
+ * touches the pathological case. Fail loud at 30s, never hang silently.
+ */
+export const GPS_FIX_TIMEOUT_MS = 30_000;
+
+/** Typed GPS failure codes — `useRiderData.fail` maps them via errorCopy(). */
+export const GPS_DISABLED_CODE = 'GPS_DISABLED';
+export const GPS_TIMEOUT_CODE = 'GPS_TIMEOUT';
+/** The OS is up but cannot hand over a position right now (no fix / no provider). */
+export const LOCATION_UNAVAILABLE_CODE = 'LOCATION_UNAVAILABLE';
+
+export interface DevicePositionError extends Error {
+  code?: string;
+  canAskAgain?: boolean;
+}
+
+/**
+ * expo-location's native error codes (Android LocationExceptions.kt) mapped
+ * onto app states. Unmapped native codes leak raw strings to the rider
+ * ("Current location is unavailable. Make sure that location services are
+ * enabled") — that is the message the field report quoted, so it gets a
+ * state of its own instead of generic copy.
+ */
+const NATIVE_UNAVAILABLE_CODES = new Set([
+  'ERR_CURRENT_LOCATION_IS_UNAVAILABLE',
+  'ERR_LOCATION_UNAVAILABLE',
+  'ERR_LOCATION_UNKNOWN',
+  'ERR_LOCATION_SETTINGS_UNSATISFIED',
+  'ERR_LOCATION_REQUEST_CANCELLED',
+  'ERR_LOCATION_REQUEST_REJECTED',
+]);
+
+/** Normalise a native location error into an app code. */
+export function normalizeLocationError(e: unknown): DevicePositionError {
+  const raw = e as { code?: string; message?: string } | null;
+  const code = typeof raw?.code === 'string' ? raw.code : '';
+  if (code === GPS_TIMEOUT_CODE || code === GPS_DISABLED_CODE || code === 'LOCATION_PERMISSION') {
+    return e as DevicePositionError;
+  }
+  if (code === 'ERR_LOCATION_UNAUTHORIZED') {
+    return Object.assign(new Error('Location permission denied'), {
+      code: 'LOCATION_PERMISSION',
+    }) as DevicePositionError;
+  }
+  if (NATIVE_UNAVAILABLE_CODES.has(code)) {
+    return Object.assign(new Error(raw?.message ?? 'Current location is unavailable'), {
+      code: LOCATION_UNAVAILABLE_CODE,
+    }) as DevicePositionError;
+  }
+  return e as DevicePositionError;
+}
+
+/** Dev-only telemetry (§4): permission, fix outcome, no tokens/secrets. */
+export function logGps(event: string, data?: Record<string, unknown>): void {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) return;
+  // eslint-disable-next-line no-console -- RN device debug channel (ADR-007 covers server-side only)
+  console.log(`[gps] ${event}`, data ?? '');
+}
+
+async function askForegroundPermission(
+  Location: typeof import('expo-location'),
+  request: boolean,
+): Promise<{ status: string; canAskAgain: boolean }> {
+  const current = await Location.getForegroundPermissionsAsync();
+  // First-ever (undetermined) asks always; a denial re-asks only behind the
+  // explicit rider intent ("Enable location") so pings stay silent.
+  if (current.status === 'granted' || (current.status === 'denied' && !request) || (current.status !== 'undetermined' && current.status !== 'denied')) {
+    return { status: current.status, canAskAgain: current.canAskAgain };
+  }
+  const asked = await Location.requestForegroundPermissionsAsync();
+  return { status: asked.status, canAskAgain: asked.canAskAgain };
+}
+
+export async function getDevicePosition(opts?: {
+  requestIfDenied?: boolean;
+}): Promise<{ lat: number; lng: number }> {
   const Location = await import('expo-location');
+
+  // GPS switch first: with it off, getCurrentPositionAsync hangs (no valid
+  // provider) — this is the silent "Location unavailable" failure.
+  let servicesOn = true;
+  try {
+    servicesOn = await Location.hasServicesEnabledAsync();
+  } catch {
+    // Web has no switch to read — browser geolocation errors apply instead.
+  }
+  if (!servicesOn) {
+    logGps('services_off');
+    throw Object.assign(new Error('Device location services are off'), {
+      code: GPS_DISABLED_CODE,
+    }) as DevicePositionError;
+  }
+
   // Ask once, when the OS has not been asked yet. Re-requesting on every ping
   // pops the permission dialog mid-shift (the ping cadence is 15s) and blocks
   // the whole screen — the rider's next action matters more than a re-ask.
   // `requestIfDenied` is the explicit rider intent behind "Enable location".
-  let { status } = await Location.getForegroundPermissionsAsync();
-  if (status !== 'granted' && (status !== 'denied' || opts?.requestIfDenied)) {
-    status = (await Location.requestForegroundPermissionsAsync()).status;
+  const perm = await askForegroundPermission(Location, opts?.requestIfDenied === true);
+  logGps('permission', { status: perm.status, canAskAgain: perm.canAskAgain });
+  if (perm.status !== 'granted') {
+    throw Object.assign(new Error('Location permission denied'), {
+      code: 'LOCATION_PERMISSION',
+      canAskAgain: perm.canAskAgain,
+    }) as DevicePositionError;
   }
-  if (status !== 'granted') throw new Error('Location permission denied');
-  const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-  return { lat: loc.coords.latitude, lng: loc.coords.longitude };
+
+  // No OS "improved accuracy" dialog mid-shift: the off-GPS path is handled
+  // above; a dialog popping every 15s while the rider is driving is worse.
+  const fix = await Promise.race([
+    Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.High,
+      mayShowUserSettingsDialog: false,
+    }),
+    new Promise<never>((_, reject) =>
+      setTimeout(
+        () => reject(Object.assign(new Error('GPS fix timed out'), { code: GPS_TIMEOUT_CODE }) as DevicePositionError),
+        GPS_FIX_TIMEOUT_MS,
+      ),
+    ),
+  ]).catch((e) => {
+    throw normalizeLocationError(e);
+  });
+  const { latitude, longitude } = fix.coords;
+  logGps('fix', { lat: Number(latitude.toFixed(5)), lng: Number(longitude.toFixed(5)), accuracyM: fix.coords.accuracy ?? null });
+  return { lat: latitude, lng: longitude };
+}
+
+/** Rider-facing recovery for a permanently-denied location prompt. */
+export async function openLocationSettings(): Promise<void> {
+  try {
+    await (await import('react-native')).Linking.openSettings();
+  } catch {
+    // Web has no settings surface — the copy tells the rider what to do.
+  }
 }
 
 export interface LocationReadiness {
   permission: 'granted' | 'denied' | 'undetermined';
   gpsEnabled: boolean;
+  /** false ⇒ the OS will never prompt again — direct the rider to Settings. */
+  canAskAgain: boolean;
 }
 
 /**
@@ -230,7 +453,7 @@ export interface LocationReadiness {
  */
 export async function checkLocationReadiness(): Promise<LocationReadiness> {
   const Location = await import('expo-location');
-  const { status } = await Location.getForegroundPermissionsAsync();
+  const { status, canAskAgain } = await Location.getForegroundPermissionsAsync();
   const permission: LocationReadiness['permission'] =
     status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
   let gpsEnabled = true;
@@ -240,5 +463,5 @@ export async function checkLocationReadiness(): Promise<LocationReadiness> {
     // Web has no GPS switch — treat as enabled (browser geolocation applies).
     gpsEnabled = true;
   }
-  return { permission, gpsEnabled };
+  return { permission, gpsEnabled, canAskAgain };
 }

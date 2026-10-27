@@ -38,20 +38,18 @@ describe('getEnv', () => {
     resetEnvCache();
   });
 
-  it('accepts explicit production secrets', async () => {
+  it('rejects AUTH_DEV_LOGIN=1 in production', async () => {
     const { getEnv, resetEnvCache } = await import('./env.js');
     const prevNode = process.env['NODE_ENV'];
-    const prevHook = process.env['PAYMENT_WEBHOOK_SECRET'];
-    const prevJwt = process.env['JWT_SECRET'];
+    const prevAuth = process.env['AUTH_DEV_LOGIN'];
     process.env['NODE_ENV'] = 'production';
+    process.env['AUTH_DEV_LOGIN'] = '1';
     process.env['PAYMENT_WEBHOOK_SECRET'] = 'p'.repeat(40);
     process.env['JWT_SECRET'] = 'j'.repeat(40);
     resetEnvCache();
-    const env = getEnv();
-    expect(env.PAYMENT_WEBHOOK_SECRET).toBe('p'.repeat(40));
+    expect(() => getEnv()).toThrow('process.exit');
     process.env['NODE_ENV'] = prevNode;
-    process.env['PAYMENT_WEBHOOK_SECRET'] = prevHook;
-    process.env['JWT_SECRET'] = prevJwt;
+    process.env['AUTH_DEV_LOGIN'] = prevAuth;
     resetEnvCache();
   });
 });

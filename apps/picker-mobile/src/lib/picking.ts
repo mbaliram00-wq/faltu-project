@@ -236,6 +236,8 @@ export function lineKey(productId: string, index: number): string {
 export interface LineProgress {
   /** Units the picker physically placed in the bag. */
   pickedQty: number;
+  /** Why the line ended short, when the picker named a reason. */
+  reason?: string | null;
 }
 
 /**
@@ -248,6 +250,7 @@ export interface ServerPickItem {
   quantity: number;
   pickedQty: number;
   picked?: boolean;
+  reason?: string | null;
 }
 
 /**
@@ -274,6 +277,7 @@ export function progressFromPicklist(
     const [row] = remaining.splice(at, 1);
     out[lineKey(String(line.productId), i)] = {
       pickedQty: Math.max(0, Math.floor(Number(row.pickedQty) || 0)),
+      reason: row.reason ?? null,
     };
   });
   return out;

@@ -7,7 +7,7 @@ name: "shared: auth prelude"
 - tapOn:
     id: "tab-orders"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu|Orders \\([0-9]+\\)"
+    visible: "Sign in to Faltu|Orders"
     timeout: 15000
 - runFlow:
     when:

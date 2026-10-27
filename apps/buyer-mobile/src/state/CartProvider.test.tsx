@@ -49,6 +49,7 @@ describe('CartProvider type exports', () => {
       loadCart: async () => {},
       addToCart: async () => {},
       setQty: async () => {},
+      adjustQty: async () => {},
       removeFromCart: async () => {},
       clearCart: async () => {},
       reorder: async () => {},

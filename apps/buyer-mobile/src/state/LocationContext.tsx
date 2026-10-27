@@ -129,15 +129,55 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const checkReqRef = useRef(0);
   const checkServiceability = useCallback(async (lat: number, lng: number) => {
+    const reqId = ++checkReqRef.current;
     try {
       const api = getApiClient();
+      // Boundary validation is enforced by the backend; fail closed here too
+      // so a bad fix never becomes a phantom "serviceable" answer.
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+        if (reqId !== checkReqRef.current) return;
+        setState((s) => ({
+          ...s,
+          serviceable: null,
+          serviceModes: [],
+          delivery: null,
+          error: 'Invalid coordinates',
+          serviceError: 'Invalid coordinates',
+        }));
+        return;
+      }
       const result = await api.checkServiceability({ lat, lng });
+      if (reqId !== checkReqRef.current) return;
       const citySlug = result.best?.citySlug ?? null;
+      // Food and grocery availability are independent: a hit is food when it
+      // carries a cuisine, grocery when it does not. City-only hits (no store
+      // type known) stay available for both so we never hide a service the
+      // backend may actually provide.
+      const foodAvailable = (result.hits ?? []).some((h: any) => {
+        if (!h?.serviceable) return false;
+        if (h.cuisine === undefined) return true;
+        return h.cuisine != null;
+      });
+      const groceryAvailable = (result.hits ?? []).some((h: any) => {
+        if (!h?.serviceable) return false;
+        if (h.cuisine === undefined) return true;
+        return h.cuisine == null;
+      });
+      const serviceModes: ('food' | 'grocery')[] = [];
+      if (foodAvailable) serviceModes.push('food');
+      if (groceryAvailable) serviceModes.push('grocery');
+      // Back-compat: a serviceable answer with no typed hits (city-only or
+      // legacy backend) keeps both services available instead of blanking them.
+      if (serviceModes.length === 0 && result.serviceable === true) {
+        serviceModes.push('food', 'grocery');
+      }
+      const overallServiceable = serviceModes.length > 0 || result.serviceable === true;
       setState((s) => ({
         ...s,
-        serviceable: result.serviceable,
-        serviceModes: result.hits?.length ? ['food', 'grocery'] as const : [],
+        serviceable: overallServiceable,
+        serviceModes,
         citySlug: citySlug ?? s.citySlug,
         delivery: toDeliveryInfo(result),
         error: null,
@@ -148,6 +188,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         citySlug,
       });
     } catch (e) {
+      if (reqId !== checkReqRef.current) return;
       const msg = e instanceof Error ? e.message : String(e);
       // The CHECK failed — we still do not know whether we deliver here.
       // Reporting serviceable:false here made an offline user with a saved
@@ -198,6 +239,10 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         }
         lat = loc.coords.latitude;
         lng = loc.coords.longitude;
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+          setState((st) => ({ ...st, loading: false, error: 'Invalid location fix' }));
+          return null;
+        }
       } catch {
         setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
         return null;
@@ -250,6 +295,10 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   }, [checkServiceability]);
 
   const setLocation = useCallback(async (lat: number, lng: number, label?: string) => {
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+      setState((st) => ({ ...st, error: 'Invalid coordinates', serviceError: 'Invalid coordinates' }));
+      return;
+    }
     // No reverse geocoding exists, so only a caller-supplied label survives.
     const finalLabel = label ?? null;
     const citySlug = null;

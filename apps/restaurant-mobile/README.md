@@ -1,8 +1,8 @@
-# Faltu Restaurant — partner/manager console
+# Faltu Partner — partner/manager console
 
 **Status:** Partial
 
-Restaurant partner surface (accept/prep/ready + menu + intake). Separate from kitchen staff (`kitchen-mobile`) and grocery partner (`partner-mobile`).
+Restaurant partner surface (accept/prep/ready + menu + intake). Separate from kitchen staff (`kitchen-mobile`) and grocery partner (`dark-store-mobile`).
 
 ## Run
 
@@ -18,6 +18,10 @@ pnpm mint-token partner
 ```
 
 Paste the JWT on first launch. Stored on device only.
+
+**Login (primary):** Swiggy Partner-style phone + SMS OTP — registered restaurant number → `POST /auth/otp/send` → 6-digit OTP → `POST /auth/otp/verify` (partner role; role comes from the DB user, never the client). Local dev without an SMS webhook: set `SMS_WEBHOOK_URL` to a receiver and read the code it logs. JWT paste stays as a dev/CI fallback card.
+
+**Sign-in screen (Swiggy parity):** the auth screen mirrors the live Swiggy partner console (`src/auth-screen.tsx`, tokens + copy in `src/auth-copy.ts`) — wordmark + headline over the dark surface, a white "Get Started" card (radius 20, title 24px `#2a3a50`), the identifier field (radius 16, 56px), a full-width "Continue" (radius 5, 46px) that stays grey until the number is valid, the terms line, the 3-step panel and the "documents handy" list. The OTP stage shows the server-driven policy (code length, expiry, attempts left) and errors render inline under the field.
 
 ## Screens
 
@@ -62,6 +66,6 @@ Server owns the state machine. `PREPARING` is a label for `PICKING`/`PACKING`, n
 
 ## Scope notes
 
-- No grocery picker/catalog flows — that is `partner-mobile`.
+- No grocery picker/catalog flows — that is `dark-store-mobile`.
 - No kitchen prep board — that is `kitchen-mobile`.
 - No design-tokens JSON, mock scenarios, or web twin in v1.

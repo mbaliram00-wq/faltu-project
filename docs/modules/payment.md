@@ -1,6 +1,6 @@
 # Payment Module
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-10-22
 **Status: Partial** — checkout/get/confirm live + order validation/advance at monolith; PSP webhooks & refund HTTP not mounted
 **Package:** `@faltu/modules/payment` · **Path:** `packages/modules/payment`
 **Mount:** `/payments` on `@faltu/monolith`
@@ -30,11 +30,12 @@ app.use('/payments', createPaymentRoutes({ getOrder, onConfirmed }));
 
 ```text
 packages/modules/payment/src/
-  routes.ts           checkout / get / confirm (+ Zod inline)
-  service.ts          createCheckout, getPayment, confirmPayment
-  repository.ts       Prisma Payment + ProcessedWebhook
+  routes.ts           checkout / get / confirm / refund / refund-ledger (+ Zod inline)
+  service.ts          createCheckout, getPayment, confirmPayment, markRefunded, listRefunds
+  repository.ts       Prisma Payment + ProcessedWebhook + Refund ledger
   refund-engine.ts    assessRefund (pure rules; no HTTP)
-  types.ts            Payment, CreateCheckoutInput
+  psp-env.ts          assertLivePspInProduction (boot guard)
+  types.ts            Payment, Refund, CreateCheckoutInput
   index.ts            paymentRoutes, types
 ```
 
@@ -54,7 +55,8 @@ export type { Payment, CreateCheckoutInput } from './types.js';
 | `GET` | `/payments/:id` | Owner or admin | 404 if wrong owner |
 | `POST` | `/payments/:id/confirm` | Owner or admin | Body: gatewayTxId; idempotent |
 | `GET` | `/payments/by-order/:orderId` | Owner, admin, support | Lookup by order |
-| `POST` | `/payments/:id/refund` | admin/support | CONFIRMED→REFUNDED ledger |
+| `POST` | `/payments/:id/refund` | admin/support | CONFIRMED→REFUNDED ledger; body `{ caseId? }` — a support-role refund **requires** `caseId` of an open refund-intent support case bound to the order (R7) |
+| `GET` | `/payments/refunds` | admin/support | Refund ledger rows + window rollup (R4) |
 | `POST` | `/payments/webhook` | `x-webhook-secret` | Body: paymentId + gatewayTxId; no JWT |
 
 See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs future webhooks.
@@ -67,7 +69,29 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs fut
 4. **One Payment row per orderId** — second checkout → **409** `PAYMENT_EXISTS`.
 5. **Checkout (when wired):** owner match; status CREATED|PENDING_PAYMENT; amount defaults to `totalPaisa` if omitted.
 6. **Webhook:** header secret must equal `PAYMENT_WEBHOOK_SECRET`; same confirm + order advance side effects.
-5. Types allow `FAILED` / `REFUNDED`; Stage 1 routes mainly write PENDING/CONFIRMED.
+7. Types allow `FAILED` / `REFUNDED`; Stage 1 routes mainly write PENDING/CONFIRMED.
+8. **Refund ledger (R4):** every refund writes a `Refund` row keyed by the PSP idempotency key
+   (`refund_{paymentId}` full, `refund_{paymentId}_{amountPaisa}` partial — unique). A replay
+   (crash between PSP write and ledger write, or a PENDING retry) **updates** that one row, so a
+   refund chain can never register a second money-out. `PENDING` while the PSP holds it, `PROCESSED`
+   once money is back, `FAILED` when the PSP refused. The ledger row is written **before**
+   `onRefunded` so the audit survives a failing state-advance hook.
+9. **Support→refund gate (R7):** `deps.supportRefunds` (wired in the monolith composition root,
+   backed by the support module) is consulted for support-role refunds. The case must exist, carry
+   `intent = 'refund'`, not be `CLOSED`, and be bound to the payment's order. The refund also leaves
+   an audit message on the case.
+10. **Partial refunds:** amount must be a positive integer paisa ≤ charged amount; a ₹0 refund is
+    refused (it would flip a paid order to REFUNDED with no money back).
+11. **Late payment (F3):** a payment that lands for an order that is no longer payable
+    (`CREATED` / `PENDING_PAYMENT` are the only payable states) is **refunded immediately** —
+    `markRefunded` with actor `system:late-payment` and the reason
+    "Late payment for a closed order". The order is never advanced, and the refund lands on the
+    ledger like any other. A missing order view fails open (never refunds on a lookup miss).
+12. **Amount sync (add-items after payment):** the internal amount follows the order total only
+    while that is honest. With a **real PSP** a captured amount is fixed, so a raise is refused
+    with 409 `AMOUNT_SYNC_REQUIRES_NEW_CHARGE` (the delta needs a second charge) — the order
+    service commits nothing and releases the reserved stock. A **lowering** (rollback) is always
+    allowed. With the mock PSP the internal row is the truth, so a raise is applied as before.
 
 ## Data (Prisma)
 
@@ -75,6 +99,7 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs fut
 | --- | --- |
 | `Payment` | orderId (unique), userId, amountPaisa, status, provider, gatewayTxId? |
 | `ProcessedWebhook` | unique gatewayTxId ledger for confirm idempotency |
+| `Refund` | refund ledger (R4): paymentId, orderId, amountPaisa, status (PENDING/PROCESSED/FAILED), pspRefundId?, reason?, actorId?, unique idempotencyKey |
 
 ## Cross-module behavior
 

@@ -47,15 +47,26 @@ services:
     environment:
       - DATABASE_URL=postgresql://faltu:werpassword@postgres:5432/faltudb?pgbouncer=true&connection_limit=10
       - REDIS_URL=redis://redis-state:6379
-      - JWT_SECRET=development-docker-secret-at-least-32-chars!!
+      # Same secret the host .env uses (compose reads .env for substitution) —
+      # otherwise the gateway rejects every token the monolith minted.
+      - JWT_SECRET=${JWT_SECRET:-development-docker-secret-at-least-32-chars!!}
       - LOG_LEVEL=info
       - NODE_ENV=development
       - PORT=3000
       - RATE_LIMIT_MAX=100000
       - AUTH_DEV_LOGIN=1
+      # Razorpay webhook HMAC — mock PSP demo signs x-razorpay-signature with
+      # this secret even when the live PSP provider is not configured.
+      - RAZORPAY_WEBHOOK_SECRET=${RAZORPAY_WEBHOOK_SECRET:-}
       - API_URL=http://localhost:3000
       - CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175,http://localhost:5176,http://127.0.0.1:5176,http://localhost:5177,http://127.0.0.1:5177,http://localhost:5178,http://127.0.0.1:5178,http://localhost:5179,http://127.0.0.1:5179,http://localhost:5180,http://127.0.0.1:5180,http://localhost:5181,http://127.0.0.1:5181,http://localhost:8097,http://127.0.0.1:8097,http://localhost:8098,http://127.0.0.1:8098,http://localhost:5182,http://127.0.0.1:5182,http://localhost:8099,http://127.0.0.1:8099
       - PAYMENT_WEBHOOK_SECRET=dev-webhook-secret-change-me
+      # Metrics scrape credential — same protected file Prometheus reads
+      # (infra/secrets/metrics-token, gitignored). Unset => /metrics needs an
+      # admin session (never open).
+      - METRICS_TOKEN_FILE=/run/secrets/metrics-token
+    volumes:
+      - ./infra/secrets:/run/secrets:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -83,7 +94,9 @@ services:
       - "3001:3001"
     environment:
       - REDIS_URL=redis://redis-state:6379
-      - JWT_SECRET=development-docker-secret-at-least-32-chars!!
+      # Same secret the host .env uses (compose reads .env for substitution) —
+      # otherwise the gateway rejects every token the monolith minted.
+      - JWT_SECRET=${JWT_SECRET:-development-docker-secret-at-least-32-chars!!}
       - PORT=3001
     depends_on:
       redis-state:
@@ -259,6 +272,9 @@ services:
     volumes:
       - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/prometheus.rules.yml:/etc/prometheus/prometheus.rules.yml:ro
+      # Scrape credential (protected file, gitignored). Mount the DIRECTORY so
+      # a missing secret fails the scrape loudly instead of breaking the stack.
+      - ./infra/secrets:/etc/prometheus/secrets:ro
       - prometheus-data:/prometheus
     depends_on:
       monolith:
@@ -269,9 +285,75 @@ services:
           cpus: '0.5'
           memory: 512M
 
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    profiles: ['monitoring']
+    ports:
+      - '9093:9093'
+    command:
+      # Unarmed by default (alerts are received, nothing is sent). The owner
+      # points this at the armed template once the credential files exist:
+      #   ALERTMANAGER_CONFIG=/etc/alertmanager/alertmanager.production.yml
+      - '--config.file=${ALERTMANAGER_CONFIG:-/etc/alertmanager/alertmanager.yml}'
+    volumes:
+      - ./infra/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./infra/alertmanager.production.yml:/etc/alertmanager/alertmanager.production.yml:ro
+      # Notification credentials (protected files, gitignored) — Alertmanager
+      # reads the secret from the file, never from the config.
+      - ./infra/secrets/alertmanager:/run/secrets/alertmanager:ro
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+
+  # Backup job (one-shot, never scheduled by the repo). The owner triggers it
+  # from the platform scheduler once a storage destination is authorised:
+  #   docker compose --profile backup run --rm backup
+  # BACKUP_UPLOAD_CMD is the owner's upload command (the file is passed as $1);
+  # nothing is invented here and the script refuses to run without a
+  # destination. See docs/BACKUP_RESTORE.md §10.
+  backup:
+    image: postgres:17
+    profiles: ['backup']
+    environment:
+      - DATABASE_URL=postgresql://faltu:werpassword@postgres:5432/faltudb
+      - BACKUP_DIR=/backups
+      - BACKUP_KEEP=${BACKUP_KEEP:-7}
+      # - BACKUP_UPLOAD_CMD=<owner command; $1 is the dump file>
+      # - AGE_RECIPIENTS=age1...            (optional client-side encryption)
+    volumes:
+      - ./scripts:/scripts:ro
+      - backup-data:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ['bash', '/scripts/backup-postgres.sh']
+    restart: 'no'
+
+  # Restore validation into an ISOLATED scratch database (never the live one):
+  #   docker compose --profile backup run --rm restore-validate
+  restore-validate:
+    image: postgres:17
+    profiles: ['backup']
+    environment:
+      - DUMP_FILE=${DUMP_FILE:-}
+      - TARGET_DATABASE_URL=${TARGET_DATABASE_URL:-postgresql://faltu:werpassword@postgres:5432/faltu_restore_test}
+      # prisma migrate status needs the repo toolchain — run it from a checkout.
+      - MIGRATE_CHECK=${MIGRATE_CHECK:-0}
+    volumes:
+      - ./scripts:/scripts:ro
+      - backup-data:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ['bash', '/scripts/restore-validate.sh']
+    restart: 'no'
+
 volumes:
   pgdata:
   redis-state:
   typesense-data:
   prometheus-data:
   redpanda-data:
+  backup-data:

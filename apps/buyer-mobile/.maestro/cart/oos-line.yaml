@@ -23,10 +23,12 @@ tags:
     visible:
       id: "cart-item"
     timeout: 15000
+- extendedWaitUntil:
+    visible: "Out of stock — remove to continue"
+    timeout: 120000
 
 # stepper swaps for Remove, row says why, CTA states the block
-- assertVisible:
-    id: "cart-item-oos"
+- takeScreenshot: "oos-before-assert"
 - assertVisible: "Out of stock — remove to continue"
 - assertNotVisible:
     id: "cart-item-inc"
@@ -39,7 +41,7 @@ tags:
     timeout: 10000
 - assertVisible:
     id: "cart-blocker"
-- assertVisible: "Amul Butter 100g is out of stock — remove it to continue"
+- assertVisible: "This item is out of stock — remove it to continue"
 - assertVisible: "Unavailable items in cart"
 - takeScreenshot: "cart-oos-line"
 

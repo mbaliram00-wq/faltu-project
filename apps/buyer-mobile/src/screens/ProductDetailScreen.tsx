@@ -60,7 +60,7 @@ export function ProductDetailScreen() {
   const catalogRef = useRef(products);
   catalogRef.current = products;
 
-  const { cart, setQty } = useCart();
+  const { cart, setQty, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
   const { serviceable, delivery } = useLocation();
 
@@ -273,7 +273,7 @@ export function ProductDetailScreen() {
     if (!product) return;
     const next = Math.max(0, cartQty - 1);
     try {
-      await setQty(String(product.id), next);
+      await adjustQty(String(product.id), -1);
       logEvent('pdp.qty_change', { productId: String(product.id), qty: next });
     } catch {
       logEvent('pdp.add_fail', { productId: String(product.id), reason: 'qty' });
@@ -285,7 +285,7 @@ export function ProductDetailScreen() {
     if (!product) return;
     const next = cartQty + 1;
     try {
-      await setQty(String(product.id), next);
+      await adjustQty(String(product.id), 1);
       logEvent('pdp.qty_change', { productId: String(product.id), qty: next });
     } catch {
       logEvent('pdp.add_fail', { productId: String(product.id), reason: 'qty' });
@@ -557,7 +557,7 @@ export function ProductDetailScreen() {
                     }
                     onDec={async () => {
                       try {
-                        await setQty(rid, Math.max(0, (cartItems[rid] ?? 0) - 1));
+                        await adjustQty(rid, -1);
                         logEvent('pdp.qty_change', { productId: rid, qty: Math.max(0, (cartItems[rid] ?? 0) - 1) });
                       } catch {
                         toast('error', 'Could not update quantity');
@@ -565,7 +565,7 @@ export function ProductDetailScreen() {
                     }}
                     onInc={async () => {
                       try {
-                        await setQty(rid, (cartItems[rid] ?? 0) + 1);
+                        await adjustQty(rid, 1);
                         logEvent('pdp.qty_change', { productId: rid, qty: (cartItems[rid] ?? 0) + 1 });
                       } catch {
                         toast('error', 'Could not update quantity');

@@ -8,7 +8,7 @@ class FakeSocket {
   sent: string[] = [];
   handlers = new Map<string, (ev: { data?: unknown; code?: number; reason?: string }) => void>();
   closed = false;
-  constructor(url: string) {
+  constructor(url: string, _protocols?: string | string[]) {
     this.url = url;
     FakeSocket.instances.push(this);
   }
@@ -48,7 +48,7 @@ describe('connectOpsSocket', () => {
   it('subscribes to ops:orders on open', () => {
     setup('tok');
     const s = FakeSocket.instances[0]!;
-    expect(s.url).toBe('ws://gw?token=tok');
+    expect(s.url).toBe('ws://gw');
     s.emit('open');
     expect(s.sent).toEqual([JSON.stringify({ type: 'subscribe', channel: 'ops:orders' })]);
   });

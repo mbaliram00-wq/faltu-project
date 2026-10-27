@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-10-01
+**Last Updated:** 2026-10-21
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -438,7 +438,7 @@
 
 ### 2026-10-07 — RN Android dev build: native `RNCSafeAreaView` doesn't pad + `Press` drops its style → tab bar collapses to the top, labels under the gesture pill
 
-- **Symptom:** partner-mobile (and identically kitchen-mobile) tab bar rendered right under the header with left-clustered, squashed labels, content invisible, labels colliding with the Android gesture pill; layout logs showed tab bar height 892.8dp / wrap 0dp while the phone showed the opposite.
+- **Symptom:** dark-store-mobile (and identically kitchen-mobile) tab bar rendered right under the header with left-clustered, squashed labels, content invisible, labels colliding with the Android gesture pill; layout logs showed tab bar height 892.8dp / wrap 0dp while the phone showed the opposite.
 - **Root cause:** three stacked traps: (1) no `SafeAreaProvider` in these apps (buyer has it at `App.tsx:71`) so insets were zero; (2) even with the provider, the native `RNCSafeAreaView` in this APK build applies no padding (classes exist, padding doesn't) — verified via runtime insets log `{"top":43.2,"bottom":24}` while the view stayed flush; (3) the shared `Press` component (`src/ui.tsx`) wraps children in `<Animated.View style={{transform}}>` and never forwards `style`, so `styles.tab` landed on the inner `Pressable` — the tab-bar row's actual children were unstyled wrappers (natural width, collapsed height).
 - **Fix:** wrap app root in `SafeAreaProvider`; replace every `SafeAreaView` with `<View style={[…, safePad]}>` where `safePad` is `useSafeAreaInsets()`-derived (ponytail comment kept); give every tab-content `ScrollView` `style={{flex:1}}`; wrap each tab `<Press>` in `<View style={styles.tab}>` and give Press an inner `{alignSelf:'stretch', flex:1}` style; pin `tabBar` to `height: 64, flexShrink: 0` for a deterministic bar. Verify with pixel color-band scan (surface `(30,41,59)` vs bg `(15,23,42)`) + `onLayout` logs, then remove the debug loggers.
 - **Prevention rule:** any RN screen in this repo that shows a bottom bar must have (a) `SafeAreaProvider` at the root, (b) JS-inset padding (never trust `SafeAreaView` on this build), (c) content `ScrollView` with `flex:1` — and a new shared `Press`-style wrapper must not assume `style` reaches the outer wrapper until `ui.tsx` forwards it.
@@ -449,7 +449,7 @@
 - **Hooks after early return:** `useMemo` placed after auth-gate return crashed render ("Rendered more hooks than during the previous render"). Rule: all hooks above early returns.
 - **Maestro `assertVisible` is full-string regex,** not substring — `"Earnings"` does not match `"· Earnings"`. Match breadcrumb text explicitly.
 - **E2E data seeding:** zeroing the first AVAILABLE StockSlot row hit another store and then the Amul Butter row that the `count` flow depends on. Scope seeding by `storeid` AND exclude the count-flow SKU.
-- **web-tokens tokens.test.ts** fails on any banned hex (`#ffffff`) in partner-web/style.css — keep CSS on token values.
+- **web-tokens tokens.test.ts** fails on any banned hex (`#ffffff`) in dark-store-web/style.css — keep CSS on token values.
 
 ## 2026-10-08 — Home V2
 
@@ -513,3 +513,240 @@
 
 - **Root typecheck is green while buyer-mobile has never compiled:** root `tsconfig.json` excludes ALL web/mobile apps, and the account-deletion slice added `PrivacyScreen → api.deleteAccount()` with no `useBuyerApi` wrapper plus a no-arg `revokeSession?.()` call (JWT carries no `sid`, so "revoke my session" isn't even addressable) — root tsc, vitest, and api-contract all passed while the app could not build. Fix: wrapper added; logout now revokes every live session of the account (`listSessions` → `revokeSession` each, allSettled, best-effort) then drops the token. Rule: a change touching `apps/*-web|*-mobile` runs that app's own `tsc -b` (or `build`) before the slice is called verified — root `pnpm typecheck` covers packages + monolith + ws-gateway only.
 - **Delete-first beats grep-first for dead surfaces (member of the emit family):** the subscription/membership UI cut left stale tracked-on-disk builds in `packages/api-client/src/` (`index.d.ts`, `.map` sidecars — untracked, gitignored) — deleted along with the call sites. Same rule as the 275-artifact lesson: after deleting or regenerating, `ls` the src dir; sidecars lie.
+
+## 2026-10-19 — rate-limit-redis v6 + lazy adapter: windowMs never reached the inner store
+
+- **Symptom:** host-run monolith 500'd every limited request (`Cannot read properties of undefined (reading 'toString')` inside `rate-limit-redis` evalCommand). Docker's old image ran fine — its node_modules still had the old rate-limit-redis, masking the break.
+- **Root cause:** express-rate-limit calls `store.init({ windowMs })` on the OUTER store object only. `lazyRateLimitStore()` is a plain adapter delegating to `new RedisStore({ sendCommand })` built on first request — rate-limit-redis v6 needs `windowMs` via its own `init()` (v5 read it from constructor options), so the inner store got `undefined` and EVALSHA x windowMs blew up. The v5-style `sendCommand: (cmd, ...args)` wrapper is still correct — v6's constructor does `sendCommandFn(...command)`.
+- **Fix:** adapter stores `windowMs` (own `init` override for the honored value) and awaits `redisStore.init({ windowMs })` after constructing, before first `increment`.
+- **Rule:** any store passed through a plain-object adapter must forward `init()`/windowMs to the real library store — verify with a direct `node --input-type=module` increment probe, not only through the express chain where MemoryStore fallback hides it.
+
+## 2026-10-19 — device OTP drift: release manifests, tsconfig exclude inheritance, Metro exports fallthrough
+
+- **Release APKs block cleartext HTTP by default** — RN/Expo only ship `usesCleartextTraffic="true"` in the `src/debug` manifest, so every release-build fetch (partner AND rider apps) died as "Network request failed"/silent before hitting the wire; server logs stayed empty while Maestro taps "succeeded". Fix: add the attribute to `android/app/src/main/AndroidManifest.xml` in each device-tested app. Rule: a device flow that taps green but logs zero server hits ⇒ check the manifest, not the button.
+- **Child tsconfigs inherit the parent's `exclude` unless they declare their own** — root's `exclude: apps/*` reduced `apps/delivery-app` and `apps/backend/ws-gateway` to `Files: 0` (`tsc -b` exited 0 emitting only the .tsbuildinfo, no JS). Symptom downstream: Metro couldn't resolve the package's `exports: dist` and fell back to literal `src` imports whose NodeNext `./x.js` specifiers don't exist as files. Fix: per-app `"exclude": ["<root>/node_modules", "dist"]` (delivery-app, ws-gateway). Diagnosis: `tsc -p tsconfig.json --showConfig` shows the merged (not declared) exclude; `--diagnostics` shows `Files: 0`.
+- **`allowDefaultProject` in this `typescript-eslint` wants an array of globs**, not the documented object form (`allowDefaultProject?.some is not a function`); once a file gains its own tsconfig coverage, listing it there too is a parse error ("included by allowDefaultProject but also found in the project").
+
+
+## 2026-10-19 — rider OTP token + store-claim gates: the actor with fewer claims never passes
+
+- **Found by driving the real flow on device, not by tests:** rider assignment existed and OTP login worked, yet every state change 404'd (`PATCH /orders/:id/status` → `Order not found` from `canAccessOrder`). Root: `canAccessOrder` accepts admin/support/buyer/store-staff-with-matching-storeId — but the rider OTP token carries **no storeId at all** (`/auth/otp/verify` resolves storeId for partner only), and `canRequestTransition` additionally required `storeOk` before its `RIDER_TO` check. Both gates sat in front of `riderOwnsAssignment` (the intended rider ownership path) and made it dead code — **riders could never transition any order**.
+- **Fix (one root, three call sites):** riders gate on assignment ownership only — `canAccessOrder` skipped at `/:id/status` + `assertRiderOrOps` (ownership still asserted via `assignedRiderOf` seam, fail-closed), and `canRequestTransition` early-returns `RIDER_TO` for riders before the store-scope gate. Not "add storeId to rider tokens" — riders are dispatch-attached across stores; that claim is a lie they don't get.
+- **Rule:** role gates must not assume claims an actor class never receives; test each actor's transitions with the **token that login actually issues** (dev-login/seed tokens carry claims the real flow does not). Symptom pattern: UI flow stalls at a step where a role-based `notFound` fires for a URL the role owns.
+
+## 2026-10-19 — a 304 is not an error: RN revalidation silently emptied every polled list
+
+- **Symptom:** the rider app showed a live dispatch offer for a few seconds, then the Offers tab went empty — the card was gone before the rider could tap Accept. Server side the offer row was `OFFERED` and `GET /dispatch/my-offers` returned it correctly. The app polled every 15s and logged **only 304s** during the offer's whole 30s life.
+- **Root cause:** React Native's fetch revalidates with `If-None-Match`, and a 304 carries an **empty body** by spec. The shared client treated every non-2xx as a failure (`throw new ApiError`), and the app's list reads treat a failed read as "no data" (`listMyDispatchOffers().catch(() => [])`) — so every poll after the first 200 **wiped the list**. The offer was visible for exactly one poll cycle.
+- **Fix:** the api-client keeps the last 200 body per GET path (keyed by method+path+token, bounded at 200 entries) and returns it on a 304; real errors still throw. Regression test in `packages/api-client/src/api-client.test.ts`.
+- **Rule:** a client that revalidates must serve the cached body for 304, never let a 304 read as an empty list — and a "no data" fallback must never silently replace a previously loaded list. Symptom pattern: server state is right, the UI shows it for one cycle, then it disappears with no error anywhere.
+- **Companion, same flow:** `DispatchOffer` is `@@unique([orderId, riderId])`, so once an offer expires the documented ops re-offer path (`POST /dispatch/offers`) 500'd forever on the unique pair. Fix: on `P2002`, per-row upsert revives the spent row (`7f03e7d`). Rule: a unique key that is also the identity of a *reusable* resource needs an upsert path, not insert-only.
+- **Also learned:** the dev server in this monorepo serves the bundle at `/apps/<app>/index.bundle` while the RN dev client requests `/index.bundle` → 404 "Unable to load script" (Expo CLI forces the workspace root as Metro's server root; `config.serverRoot` is ignored). For device work on a physical phone, build the release APK (`./gradlew assembleRelease`; release signs with the debug keystore) — the bundle is embedded and no dev server is needed.
+
+## 2026-10-20 — GPS slice: a constant factor cannot rank, a stale row can lie, and a token must verify where it is minted
+
+- **A scoring factor that is the same for every candidate is dead weight.** `etaToBuyerMin` was `eta(cityAnchor → buyerAnchor)` — identical for every rider, and the anchor was never injected, so it was always `null`. Normalisation is per-pool (min/max across the pool), so a constant can never change the ranking even when it is present. The tell was in the live data, not the code: the offer `factors` row read `{"etaToBuyerMin":null,"etaToStoreMin":null}`. **Rule: after touching a scoring factor, read the persisted factors off a real offer — a factor that never varies is not a factor.**
+- **The order had no destination, so nothing downstream could reason about it.** The buyer's pin was already resolved (address book lat/lng, saved delivery pin) and then dropped on the floor by the checkout. **Rule: when a value is computed and then discarded, the feature it was computed for does not exist — grep the consumer, not the producer.**
+- **`DispatchAssignment.status` stays `ASSIGNED` long after the order ends.** The first relay implementation filtered candidates on the assignment status and kept picking a finished order (the rider had 30 historical assignments, all `ASSIGNED`). The live status lives on the **order**. **Rule: join to the entity that owns the lifecycle before filtering by status.**
+- **The ws-gateway had its own JWT secret.** compose hardcoded `JWT_SECRET=development-docker-secret-…` while the host `.env` had a different one, so every token the monolith minted was refused by the gateway and **live events never reached any app** — the socket connected, the subscription silently did not. Symptom: "the app is connected but nothing arrives". **Rule: in a multi-process dev stack, the issuer and the verifier must share one secret; compose should interpolate it (`${JWT_SECRET:-…}`) instead of hardcoding it.**
+- **The React shell owns the route; the vanilla action layer does not render it.** buyer-web's tracking view is a React component (`components/OrderTrackingPage.tsx`); the first implementation of the live-tracking panel went into `src/main.ts`'s DOM and would never have been seen. **Rule: find which layer renders the surface before editing it — a DOM id in the action layer is dead code when the shell renders the page.**
+- **A 30s offer TTL and a 15s poll are a race, not a design.** The offer was visible for exactly one poll cycle before the list-wipe bug hid it. **Rule: when a TTL and a poll interval share a surface, the surface must tolerate the worst case (the client is the one that must not lose data).**
+
+## 2026-10-20 — a hook after an early return compiles, typechecks, and still kills the app on the second render
+
+- **Symptom:** the partner app showed the sign-in card, then crashed ("Faltu Partner keeps stopping") the moment it switched to the console. `tsc` was clean, the unit tests passed, and `adb logcat` showed **no JS error until the native crash handler printed it**: `com.facebook.react.common.JavascriptException: Error: Rendered more hooks than during the previous render` at `RestaurantShell`.
+- **Root cause:** `RestaurantShell` returns early for the boot gate (`if (booting) return …`) and the sign-in card (`if (!token) return …`). A new `useMemo` (the menu's category grouping) was appended **below** those returns, so the first render ran N hooks and every later render ran N+1. React only detects the mismatch on the render *after* the count changes — which is why the first screen looked fine and the crash came later.
+- **Fix:** all hooks now run above the first early return (`menuSections` moved next to `filteredProducts`).
+- **Rule:** in a component with early returns, **every** hook must sit above the first `return`. A hook added below one is invisible to `tsc` and to the test runner, and it only fails on device. Symptom pattern: "the first screen renders, the second screen crashes" with no red box in a release build.
+- **It recurred, so it is now enforced:** the same class of bug came back a day later (a new `useMemo` for the add-on sections landed under the boot gate) and killed the partner app on launch with the identical message. `docs/scripts/check-hook-order.mjs` now walks each screen's braces and fails the build when a hook sits below a component-level early return (`pnpm check:hook-order`, wired into `pnpm verify`). **Rule: a bug you have hit twice is a missing check, not a missing test — put the invariant in the gate.**
+- **A dozing phone fakes a black screen.** The same crash looked like a black screen for several rounds because `screencap` returns pure black while the device is dozing (`dumpsys power` → `mWakefulness=Dozing`). **Rule: before debugging a "black screen", check `mWakefulness` and wake the device** — otherwise you debug a phantom. A missing `uiautomator` text node set is the tell that the tree is only partly mounted.
+- **Release builds swallow the JS stack.** The RN release APK logged the exception only through the Android crash handler, not `ReactNativeJS`. **Rule: for a release-build crash, read `logcat -d -A 25 "FATAL EXCEPTION"`, not the ReactNativeJS filter.**
+
+## 2026-10-20 — the integration harness had two silent brakes, and two tests still asserted a retired contract
+
+- **The suite could not even run on a dev machine.** `scripts/setup-integration.ts` spawns the monolith with `process.env` only — the repo's `.env` never reaches it. Two consequences: `POST /auth/dev-login` answers **404** (dev-only, needs `AUTH_DEV_LOGIN=1`) and the rate limiters stay at their production size (10/min on `/auth/dev-login`) because the 1000x scale only kicks in when `RATE_LIMIT_MAX > 5000` — a local `.env` with `RATE_LIMIT_MAX=200` switched it off. CI has no `.env`, so CI never saw it: **17 tests failed locally with 429s**. Fix: the harness now always spawns the server with `RATE_LIMIT_MAX=100000` and `AUTH_DEV_LOGIN=1`.
+- **Two tests asserted a contract that was retired.** (1) The lifecycle test expected the demo order to settle at `PAYMENT_CONFIRMED`, but the seeded demo store is **dark** (`cuisine` null) and Mode Q auto-accepts a paid dark-store order to `STORE_ACCEPTED` (actor `system:auto-accept`) — the same breakage the `demo:e2e` script already carried (see the 2026-10-19 entry). (2) The idempotency test read `faltu:idem:orders:<key>`, but the mapping is **buyer-scoped**: `faltu:idem:orders:<buyerId>:<key>`, so the TTL read missed and returned -2. Both are test-side staleness; the production behaviour is correct and documented in CONTEXT.md.
+- **Rule:** a green CI is not a green repo — the harness and the tests must be run with the same env the CI uses, and "the test is wrong" has to be proven (I bisected onto the pre-work commit: both failures reproduced there, so they were not a regression of the new work). Symptom pattern: a suite that fails only on a developer machine, with failures that look like rate limits rather than logic.
+## 2026-10-21 — hand-written migration ran half-applied; per-package vitest forgot the root setup
+
+- **Prisma deploy autocommits DDL statement-by-statement.** The Stage-0 migration (`StockSlot` holderKey + status enums) died mid-way (`DROP CONSTRAINT` on a `db push`-created unique index — the repo's chain was built by `db push`, so constraints are bare indexes). Restarting deploy then hit "column exists" and "type depends on column" on replay. **Rule:** any migration whose statements are not individually idempotent (`IF NOT EXISTS` / guarded `DO $$ ... duplicate_object THEN NULL / information_schema udt_name check before CREATE TYPE`) will brick on partial application — write it replayable from the start.
+- **`migrate dev` needs a shadow database that replays the whole chain** — ours is not replayable (ledger entries record mismatched history for 2026-08-era migrations), so `migrate dev` fails on old migrations no matter what the new one contains. **Rule:** for schema work, hand-write the migration + `prisma migrate deploy`; keep shadow `migrate dev` out of the local loop until the chain replays cleanly.
+- **A 1:1 "same value" quest:** the integration harness's `prisma db push --accept-data-loss` is gated by an explicit user click-through (Prisma refuses agent invocation). It ran green against the localhost dev container after consent; **do not** wire it into any hot path that touches shared or production data.
+- **`vitest run` from a package dir silently skips root `vitest.setup.ts`** (`setupFiles: ['./vitest.setup.ts']` resolves cwd-relative), so `__DEV__`/MatchMedia shims miss and suites die at import. **Rule updated 2026-10-22:** fixed at the root cause — the root config now resolves the setup file from its own URL (`vitest.config.ts` `7db0b4a`), so per-package runs get the shims too. The old workaround (run from repo root) remains valid but is no longer required.
+
+## 2026-10-22 — Stage 1 wave: a frozen settlement, a lazy expiry, and a journey that must follow the assignment
+
+- **A "stuck" order is only stuck if nobody touches the path.** `expireStaleOffers` ran on every
+  offer read/write, so an order whose whole offer pool expired with no re-offer request sat
+  `PACKED` forever — the lazy expiry never ran on its own. **Rule:** any TTL that protects a
+  state machine needs a *background* sweeper, not only a check on the request path. The watchdog
+  (`reofferStuckOrders`, 30s, `3 × OFFER_TTL`) now re-offers stale `PACKED` orders, with a 5-minute
+  escalation dedupe so an unstaffable order cannot flood the ops log.
+- **`pnpm typecheck` does not typecheck the apps.** The root `tsconfig.json` excludes `apps/*` and
+  `apps/backend/*`, so `tsc --noEmit` never looks at the monolith — the app is only typechecked by
+  `pnpm build` (`tsc -b` per app), which sits **after** `lint` in the verify chain. A lint error
+  therefore masks every app-level type error: the sweep was written as
+  `reofferStuckOrders(dispatchDeps())` where `dispatchDeps` is an object, and neither
+  `pnpm typecheck` nor (because lint failed first) `pnpm build` ever looked at it. The live
+  process caught it in 30 seconds: `TypeError: dispatchDeps is not a function`.
+  **Rule:** after touching app code, run `pnpm build` (not just `pnpm typecheck`) — and a new
+  background sweeper is exercised by the live process once, not only by its unit test (the unit
+  test injects deps; the monolith wires the real ones).
+- **The weekly payout batch is a snapshot, not a live view.** `calculateWeeklySettlements` skips a
+  settlement that is already `READY` ("does not overwrite READY" — an intentional, tested rule), so
+  a delivery that lands *after* the batch ran is not in that week's settlement. An integration
+  test that asserted "the settlement contains my order" fails for a reason that has nothing to do
+  with the journey. **Rule:** assert the *input* to the money path (the assignment names the
+  rider) and the *existence* of the payout artefact, not a snapshot that is frozen by design.
+- **A delivered order is not a settled order.** `Order.status` has no `DELIVERED → SETTLED` edge:
+  `SETTLED` is the close-out of the refund/return path (`RETURNED`/`REFUNDED` →
+  `SETTLEMENT_PENDING` → `SETTLED`). A normal delivery settles on the **money** side (weekly
+  settlement → payout), not the order side. **Rule:** read the state machine before writing a
+  journey assertion — the plan's "order status=SETTLED" was a doc bug, not a code bug.
+- **The peak path has no offer to accept.** With `surge ≥ 1.5` the batch collector auto-assigns a
+  rider, so there is no `OFFERED` row and `POST /dispatch/offers/:id/accept` answers
+  `OFFER_NOT_OPEN`. A journey that hardcodes "the rider accepts an offer" only works off-peak.
+  **Rule:** an e2e journey must follow the *assignment* (`GET /dispatch/assignments/:orderId`),
+  not the mechanism that produced it — the mechanism is a config-dependent branch.
+- **The rider who delivers is not the rider you logged in as.** The assignment may belong to the
+  second rider in the pool; the delivery leg is ownership-gated (`riderOwnsAssignment`), so the
+  journey has to use the assigned rider's token. **Rule:** in a multi-actor journey, resolve the
+  actor from the server's state; never assume the one you authenticated as.
+- **The refund ledger needed a key, not just a row.** The PSP idempotency key (`refund_{paymentId}`)
+  is what makes a crash-replay update one ledger row instead of registering a second money-out —
+  a row-per-attempt ledger would have re-introduced the double-refund bug it was built to close.
+  **Rule:** a money ledger's uniqueness is the PSP's idempotency contract; store the key, not a
+  timestamp.
+
+## 2026-10-22 — money that arrives late, and an amount that pretends to be collectable
+
+- **A confirmed payment on a cancelled order is a buyer who paid for nothing.** The late-webhook
+  path flipped the payment to `CONFIRMED` and then called the order advance, which quietly did
+  nothing (the order was `CANCELLED`; the state machine has no edge back). The result: money
+  captured, order cancelled, **no refund** — and the API answered `200 OK`. **Rule:** when a
+  money event arrives, ask whether the *target* is still in a state that can accept it. The
+  payment module now checks the order (`CREATED` / `PENDING_PAYMENT` are the only payable
+  states) and refunds a late payment with actor `system:late-payment`, so the money goes back and
+  the ledger shows why. A missing order view must fail **open** — a lookup miss may never turn a
+  good payment into a refund.
+- **The internal payment row is not the truth once a real PSP captured the money.** The
+  add-items-after-payment flow raised `Payment.amountPaisa` to the new order total — with a real
+  PSP the captured amount is fixed, so the row was claiming money nobody collected (the platform
+  eats the delta on every add). **Rule:** an amount that was captured elsewhere can only be
+  *lowered* back to the captured truth; raising it needs a second charge, so refuse the raise
+  (409 `AMOUNT_SYNC_REQUIRES_NEW_CHARGE`). The mock PSP keeps the old behaviour — there the
+  internal row *is* the truth.
+- **Order the money step before the state step, or the state survives the refusal.** The order
+  service appended the items first and then synced the payment, swallowing the sync error
+  (`catch { paymentAmountPaisa = null }`) — so a refused sync still left a grown order and an
+  unpaid delta. The payment now syncs **first** (with the prospective total); a refusal releases
+  the reserved stock and commits nothing, and a failed append rolls the payment back.
+  **Rule:** when a flow has a money step and a state step, the money step must be the one that can
+  veto — and a veto must leave the state untouched.
+- **A swallowed error in a money path is a silent loss.** `catch { paymentAmountPaisa = null }`
+  turned a hard failure into a cosmetic one. **Rule:** in money paths, an error is either
+  propagated or recorded as a first-class field — never dropped into a null.
+
+## 2026-10-22 — a rider who stops reporting is an ops problem, not a state problem
+
+- **The order state must survive the rider's silence.** A rider that drops off the network
+  mid-delivery leaves the order in `PICKED_UP` / `IN_TRANSIT` with nobody moving it. The tempting
+  fix — rewrite the state so the order looks reassignable — destroys the only evidence that the
+  rider had it, and a rider who reconnects then finds a state that never happened.
+  **Rule:** a missing actor is an *ops* signal (escalation + counter), not a state transition.
+  The sweeper reports; a human (or the reassign endpoint) acts.
+- **"Offline" needs a definition or the sweep is a guess.** No ping (the location key expired —
+  TTL 60s) or a last fix older than the grace window. Both are checkable facts; "the rider seems
+  absent" is not.
+- **A sweeper that can spam is a sweeper nobody reads.** One escalation per order per window —
+  the same dedupe the stuck-order watchdog uses. Without it, a rider who stays dark for an hour
+  produces 60 identical ops rows and the log becomes noise.
+- **A golden ranking is the cheapest regression guard for a scoring algorithm.** The single-factor
+  tests prove each factor moves the score; they cannot catch a change in normalisation or
+  tie-breaking. Freezing the ranked order *and* the normalized scores for a fixed pool turns a
+  silent "who gets the order" change into a failing test.
+- **The module reports, the composition root counts.** A counter inside a domain module is a
+  second source of truth for metrics; one telemetry seam (`onDispatchSignal`) keeps the counting
+  where the rest of the counters already live.
+
+## 2026-10-22 — W6 security sweep: the route is not the boundary, and "role" is not "tenant"
+
+- **A service that trusts its route is one caller away from an IDOR.** `addItemsToPaidOrder`
+  discarded its actor (`void actorId;`) and relied on the HTTP route for ownership — while every
+  other buyer-scoped function in the same file checked `order.buyerId !== buyerId`. The route was
+  safe, so the gap was invisible from the outside; it would have opened the moment a second
+  caller (a script, the monolith, a new route) appeared — and that function reserves stock and
+  raises the order's payment. **Rule:** ownership belongs in the service; the route check is a
+  second layer, not the only one.
+- **"role" is not "tenant".** `GET /dispatch/queue` scoped partner/manager by store, but a rider
+  fell into the `null` (all-stores) branch — a rider is not staff of any store, yet could list
+  every store's order ids, buyer ids and amounts. **Rule:** write the scope table per role
+  explicitly (`admin/support` = all, store staff = own store, rider = own assignments) and give
+  the service a filter the route can pass (`assignedRiderId`).
+- **A probe is worth more than a reading.** The static sweep said "every param route has a
+  guard" and the live probe said the same — but the live probe found the two facts a static read
+  misses: a 403 where a 404 was expected (a role gate doing an ownership job) and the rider
+  queue leak. Run both; neither replaces the other.
+- **Stale processes lie.** The first live re-probe showed the rider fix "not working" — a
+  previous monolith instance still held :3000, so the probe hit the old build. **Rule:** before
+  trusting a "the fix didn't work" result, check what is actually listening (`pgrep` + the port)
+  and rebuild the package the app imports (the monolith runs the package's `dist/`, not its
+  source).
+- **Test the boundary, not the function.** The W6 regression tests assert the *request* outcome
+  (another buyer → 404, no stock reserved, no payment raised) rather than an internal call count,
+  so they keep protecting the boundary if the implementation moves.
+
+## 2026-10-22 — pickline reasons: two signatures where you look at one, and the integration gate wants consent exported
+
+- **`packages/api-client` declares every endpoint twice.** The big `FaltuApi`-ish interface near the top of `src/index.ts` (line ~618) is what consumers typecheck against; the implementation object at line ~3167 is what runs. Extending only the implementation produced a contradictory state: fresh `dist/index.js`, stale `dist/index.d.ts`, and `tsc` failures (`TS2554: Expected 3 arguments, but got 4`) in every consumer even after `tsc -b --force`. Symptom: "the runtime works, the types don't". **Rule: when adding/changing an api-client endpoint's signature, extend the declared interface AND the implementation object — the declaration emits the `.d.ts` that gates every app build.**
+- **`pnpm test:integration` now needs the Prisma AI-consent env too.** Its globalSetup runs `prisma db push --accept-data-loss` (`scripts/setup-integration.ts`), and Prisma 7 refuses to proceed without `PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION` exported by the caller — an unattended run aborts with the click-through text. Export it (with user consent, ideally after a `pg_dump` like today's `/tmp/opencode/faltudb-backup-*.sql`) before running the integration suite locally. Same rule as the 2026-10-21 entry below: never wire the consent env into a script that runs unattended.
+
+## 2026-10-23 — COD collection needs a concurrency guard, not just an overpay check
+
+- **Two reads of the same balance pass the same check.** `collectCod` read `codCollectedPaisa`,
+  added the new amount, checked `≤ duePaisa`, then wrote. Two concurrent collects both read 0,
+  both passed, both wrote — the second overwrote the first and the ledger lied. The overpayment
+  guard only catches the *sum*; it cannot catch the *race*. **Rule:** a money write that depends
+  on a read must be conditional on the value it read (optimistic concurrency via `updateMany`
+  with `where: { codCollectedPaisa: expected }`); a lost race returns a conflict, never a
+  silent overwrite.
+- **`PAYMENT_CONFIRMED` is not "money received".** For COD orders the order advances to
+  `PAYMENT_CONFIRMED` at creation (`advanceToPaymentConfirmed`) because the state machine requires
+  it before `STORE_ACCEPTED` — but no `Payment` row exists and no cash has moved. The collection
+  state lives on the `Order` (`codDuePaisa`, `codCollectedPaisa`, `codStatus`) and is a
+  different concept. **Rule:** when a status name means "workflow may proceed", document it as
+  such; do not overload it with a financial meaning it does not carry. The architecture already
+  separates fulfillment state from collection state — keep it that way.
+- **A terminal order cannot be collected against.** Cancellation, rejection, return or refund all
+  mean "no cash is owed" — collecting anyway would create a false financial record. The guard
+  (`COD_ORDER_TERMINAL`) must sit in the service, not just the route, so a second caller cannot
+  bypass it.
+- **The mock PSP and the real PSP are not the same thing.** The boot guard (`assertLivePspInProduction`)
+  prevents production from running the mock, but it does not make the mock a substitute for a real
+  PSP in tests. Mock tests prove the code path; they do not prove the PSP's behaviour. **Rule:**
+  label mock tests as mock tests, and never let a green mock test stand in for a live PSP run.
+
+## 2026-10-23 — Android real-device Expo push needs BOTH credential halves; the app half fails silently
+
+- **The device-side half was missing: `google-services.json`.** The rebuilt debug APK (EAS project id
+  embedded, verified by grepping `assets/app.config` inside the APK) booted, reported
+  `POST_NOTIFICATIONS granted`, resolved the project id (no "missing EAS project ID" warning), and then
+  `getExpoPushTokenAsync()` threw — caught and swallowed by `registerToken`'s non-fatal style, so nothing
+  ever reached `PUT /notifications/devices`. Probed with temporary `PUSHDBG` logs (reverted afterwards):
+  `ERROR [Error: ... Default FirebaseApp is not initialized in this process app.faltu.buyer]`.
+  Expo push tokens on Android are minted via FCM, which requires a Firebase app config matching the
+  package (`app.faltu.buyer`). Config does not exist anywhere in the repo (only `faltu-dev` project ids in
+  docs). This is a user-supplied secret, not something code can fix. **Rule: an Expo push debug build
+  needs google-services.json (app half) AND an FCM v1 service account uploaded to the EAS project
+  (server half); the missing app half fails silently today — before coding around it, one device run
+  with a probe log beats an afternoon of guessing.**
+- **`expo run:android --device` takes the device NAME, not the adb serial.** `ZA22347M3M` failed the
+  lookup; plain `npx expo run:android` targets the only attached USB device.
+- **Stale APKs lie about app config.** `gradlew assembleDebug` reuses the merged assets task; without
+  `npx expo prebuild` + a forced rebuild (`--rerun-tasks`) after an `app.config.ts` change, the APK keeps
+  the old `extra.eas` (or none) and `Constants.expoConfig` stays null at runtime. Verify embedded config
+  by reading `assets/app.config` inside the APK file, not by trusting the build's exit code.
+- **`git stash --keep-index` on a 329-file WIP tree is a footgun.** Tried it to isolate a 14-test
+  order-module failure from my own diff; it stashed the user's uncommitted work into a surprise
+  `WIP on rebuild` stash (panic-pop required). Isolate by import-closure instead (test files'
+  imports; shared-package diff ownership) — never stash a shared working tree mid-review.

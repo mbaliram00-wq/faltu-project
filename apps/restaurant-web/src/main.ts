@@ -1,12 +1,6 @@
-/**
- * Faltu Restaurant — the restaurant partner console (Mode F, Zomato shape).
- * Accept → prepare → ready, plus intake pause/resume. The stock surface is
- * intentionally absent: a cuisine store has no StockSlot rows (ETERNAL_SPLIT),
- * so there is no restock/read path to show. Serves kitchen/partner/manager/admin
- * JWTs; other roles get a signpost instead of a board (CONSOLE_ROLES).
- */
 import {
   createApiClient,
+  ApiError,
   type Addon,
   type AdCampaign,
   type AuthUser,
@@ -17,7 +11,11 @@ import {
   type StoreOrderRating,
   type StoreProduct,
   type StoreReport,
+  type MetricsResult,
+  type PayoutSettlement,
+  type SupportCase,
 } from '@faltu/api-client';
+import { clearLegacyAuthStorage, restoreBrowserSession } from '@faltu/utils/login-otp';
 import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import './style.css';
@@ -37,14 +35,24 @@ import {
 } from '@faltu/utils/kds';
 import { paisa } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal } from './labels.js';
+import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
 import { ticketPrintHtml } from './ticket-print.js';
+import {
+  endPartnerSession,
+  refreshPartnerSession,
+  registerPartner,
+  requestPartnerOtp,
+  verifyPartnerOtp,
+  type OtpPolicy,
+} from './login.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
+// Partner palette (Swiggy): orange accent, scoped to this console only.
+document.documentElement.classList.add('partner-console');
 
 const BUCKET_LABELS: Record<string, string> = {
   NEW: 'New',
@@ -60,7 +68,21 @@ const ALERTS_KEY = 'faltu_restaurant_alerts';
 /** Repeat the chime this often while a paid order still waits for acceptance. */
 const CHIME_REPEAT_MS = 20_000;
 
-let token = (() => { try { return localStorage.getItem('faltu_restaurant_token') ?? ''; } catch { return ''; } })();
+let token = '';
+clearLegacyAuthStorage();
+/** Refresh token: in memory only (an OTP session does not touch localStorage). */
+let refreshToken = '';
+/** Sign-in card state: phone -> OTP -> (register) -> session. */
+let authStage: 'phone' | 'otp' | 'register' = 'phone';
+let authPhone = '';
+let authCode = '';
+let authPolicy: OtpPolicy | null = null;
+let authBusy = false;
+let authError = '';
+let authName = '';
+let authRestaurant = '';
+let authLocation = '';
+let authCuisine = '';
 let me: AuthUser | null = null;
 let store: Store | null = null;
 let orders: Order[] = [];
@@ -71,6 +93,7 @@ const prepDrafts = new Map<string, string>();
 let loading = false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let wsLive = false;
+let opsSocket: { close(): void } | null = null;
 /** Order ids last seen awaiting acceptance — drives the new-order chime. */
 let seenNew: Set<string> | null = null;
 /** Kitchen tickets the steward has expanded on the board. */
@@ -97,6 +120,8 @@ const menuAddons = new Map<string, Addon[]>();
 /** P2 feedback: aggregate + items, search/star filters applied client-side. */
 let feedbackRating: { average: number; count: number } | null = null;
 let feedback: StoreOrderRating[] = [];
+let settlements: PayoutSettlement[] = [];
+let supportCases: SupportCase[] = [];
 let feedbackLoadError = '';
 let feedbackActionError = '';
 let feedbackQuery = '';
@@ -106,15 +131,34 @@ const feedbackReplyDrafts = new Map<string, string>();
 /** buyerId → order count over the store's recent orders (customer ordinal chip). */
 let customerCounts = new Map<string, number>();
 /** Zomato multi-outlet header (shot-1): partner-owned outlets for in-place switching. */
-let myStores: { id: string; name?: string | null }[] = [];
+let myStores: {
+  id: string;
+  name?: string | null;
+  isOpen?: boolean;
+  intakeMode?: string;
+  approvedAt?: string | null;
+  location?: string | null;
+}[] = [];
+/** Swiggy "All Outlets" business card: one report for the selected scope. */
+let business: { outlets: { id: string; name: string }[]; windowDays: number; today: { salesPaisa: number; orders: number; cancelled: number }; window: { salesPaisa: number; orders: number; cancelled: number } } | null = null;
+/** Swiggy's Business card segmented control (Sales | Feedback | Customers). */
+let businessTab: 'sales' | 'feedback' | 'customers' = 'sales';
+/** Board scope: the outlets whose orders the board shows (empty = all). */
+let outletScope: string[] = [];
 /** Zomato Grow (shot-5): this store's ad campaigns. */
 let adCampaigns: AdCampaign[] = [];
 /** Zomato feedback drill (shot-6): per-dish avg stars over rated orders. */
 let dishRatings: { productId: string; name: string | null; avg: number; orders: number }[] = [];
+/** Swiggy's ratings screen range (This week / Last week / This month). */
+let ratingRange: 'week' | 'lastweek' | 'month' = 'week';
 /** Owner's Hub range shortcut (Today/7/30 days). */
 let reportDays: number = 7;
+/** Owner's Hub active tab (UI). */
+let hubTab: 'overview' | 'sales' | 'funnel' | 'dishes' = 'overview';
 /** Store report from /stores/:id/report?days=N. */
 let storeReport: StoreReport | null = null;
+/** Business metrics from /stores/:id/metrics (Owner's Hub v2). */
+let storeMetrics: MetricsResult | null = null;
 /** Grow form drafts (survive re-render). */
 let adPid = '';
 let adBid = '';
@@ -138,22 +182,34 @@ const MENU_DRAFT_FIELDS = [
 const SPICE_LEVELS = ['mild', 'medium', 'hot', 'extra-hot'] as const;
 const MEAT_TYPES = ['chicken', 'mutton', 'fish', 'prawn', 'paneer', 'egg', 'other'] as const;
 
-/** 401 on a bearer request: wipe the stored session back to the login card. */
-function sessionExpired(): void {
+/** 401 on a bearer request: refresh the session, else wipe it back to the login card. */
+async function sessionExpired(): Promise<void> {
+  // The refresh token lives in memory only — a closed tab ends the session.
+  if (refreshToken) {
+    try {
+      const next = await refreshPartnerSession(API_BASE, refreshToken);
+      token = next.token;
+      refreshToken = next.refreshToken;
+      return;
+    } catch {
+      /* refresh failed — fall through to a full sign-out */
+    }
+  }
   token = '';
+  refreshToken = '';
   tokenDraft = '';
   me = null;
   store = null;
   orders = [];
   notifications = [];
   loading = false;
-  try { localStorage.removeItem('faltu_restaurant_token'); } catch { /* private mode */ }
+  clearLegacyAuthStorage();
   render();
   setStatus('Session expired — sign in again');
 }
 
 function client() {
-  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null, onUnauthorized: sessionExpired });
+  return createApiClient({ baseUrl: API_BASE, getToken: () => null, onUnauthorized: sessionExpired });
 }
 
 /** Auto-dismissing toast; #status lives outside the re-rendered subtree. */
@@ -287,7 +343,27 @@ async function refresh() {
     return;
   }
   const sid = String(me?.storeId ?? '');
-  const fetchedOrders = await api.listOrders().catch(() => []);
+  // Outlets first: the board scope decides which stores' orders we pull
+  // (Swiggy "All Outlets"). Store staff still see only their own store.
+  if (String(me?.role ?? '') === 'partner' || String(me?.role ?? '') === 'admin') {
+    try { myStores = (await api.listMyStores()).stores ?? []; } catch { myStores = []; }
+  } else {
+    myStores = [];
+  }
+  const scope = myStores.length
+    ? outletScope.length
+      ? outletScope.filter((id) => myStores.some((s) => s.id === id))
+      : myStores.map((s) => s.id)
+    : [];
+  const boardScope = String(me?.role ?? '') === 'partner' && scope.length ? scope : undefined;
+  const fetchedOrders = await api
+    .listOrders(boardScope ? { storeIds: boardScope } : undefined)
+    .catch(() => []);
+  if (boardScope) {
+    business = await api.getBusinessReport({ days: reportDays, storeIds: boardScope }).catch(() => null);
+  } else {
+    business = null;
+  }
   // Ordinal counts: real per-buyer history beats the loaded-window guess.
   // A failed fetch (kitchen 403, offline) keeps the window fallback — never blank.
   const buyerIds = [...new Set(fetchedOrders.map((o) => String(o.buyerId ?? '')).filter(Boolean))];
@@ -317,7 +393,6 @@ async function refresh() {
   // Outlets + Grow reads are partner/admin features; a kitchen/manager 403 is a
   // denial — miss the section, don't render an empty one.
   if (String(me?.role ?? '') === 'partner' || String(me?.role ?? '') === 'admin') {
-    try { myStores = (await api.listMyStores()).stores ?? []; } catch { myStores = []; }
     if (sid) {
       try { adCampaigns = await api.listAdCampaigns(sid); } catch { adCampaigns = []; }
     }
@@ -326,8 +401,12 @@ async function refresh() {
     adCampaigns = [];
   }
   try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
+  // Swiggy side-nav destinations Finance + Complaints (partner/admin reads).
+  settlements = (await api.listMySettlements(6).catch(() => [])) as PayoutSettlement[];
+  try { supportCases = await api.getStoreSupportCases(sid); } catch { supportCases = []; }
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
   try { storeReport = await api.getStoreReport(sid, reportDays); } catch { storeReport = null; }
+  try { storeMetrics = await api.getStoreMetrics(sid, reportDays); } catch { storeMetrics = null; }
   // Menu read: partner/manager/admin only — a kitchen 403 is a denial, not an empty list.
   menuLoadError = '';
   menuProducts = (await api.listStoreProducts(sid, { includeUnlisted: true }).catch((e) => {
@@ -761,6 +840,12 @@ function renderBoard() {
               : b === 'HANDED_OFF'
                 ? 'Rider on the way'
                 : 'waiting for rider';
+          // Swiggy names the outlet on every card once the board spans outlets.
+          const orderOutlet = myStores.find((st) => st.id === String(o.storeId ?? ''));
+          const outletLine =
+            myStores.length > 1 && orderOutlet
+              ? `<p class="muted" style="margin:.15rem 0 0;font-size:.75rem;letter-spacing:.04em">${escapeHtml((orderOutlet.location ?? '').toUpperCase() || String(orderOutlet.name ?? '').toUpperCase())}</p>`
+              : '';
           const accept =
             cta && cta.to === 'STORE_ACCEPTED'
               ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button> <input aria-label="Prep minutes for ${short(id)}" type="number" min="1" max="180" value="${escapeHtml(prepDrafts.get(id) ?? '15')}" data-prep="${id}" style="width:4.5rem"${loading ? ' disabled' : ''}>`
@@ -835,7 +920,7 @@ function renderBoard() {
             : '';
           return `
           <tr>
-            <td><code>${short(id)}</code></td>
+            <td><code>${short(id)}</code>${outletLine}</td>
             <td><span class="badge ${b === 'NEW' ? 'status-warning' : b === 'PREPARING' ? 'status-info' : ''}">${BUCKET_LABELS[b] ?? b}</span></td>
             <td><button type="button" class="ghost ticket-toggle" data-expand="${id}" aria-expanded="${isOpen}">${isOpen ? '▾' : '▸'} ${count} item${count === 1 ? '' : 's'}</button>${prep}</td>
             <td>${accept}${timer} ${declines}${picker}${mac ? ` ${mac}` : ''} <button type="button" class="ghost" data-print="${id}" aria-label="Print ticket for ${short(id)}">Print</button></td>
@@ -900,23 +985,160 @@ function renderIntake() {
 }
 
 /** Zomato multi-outlet header (shot-1 "All restaurants"): outlets with in-place switch. */
+/** Swiggy scope header: "7 Outlets Selected" + "6 Online | 1 Offline". */
+function renderScopeHeader(): string {
+  if (myStores.length <= 1) return '';
+  const scope = outletScope.length ? outletScope : myStores.map((s) => s.id);
+  const inScope = myStores.filter((s) => scope.includes(s.id));
+  const online = inScope.filter((s) => s.isOpen).length;
+  const offline = inScope.length - online;
+  const status = [
+    online > 0 ? `${online} Online` : '',
+    offline > 0 ? `${offline} Offline` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+  return `
+    <div class="row" style="justify-content:space-between;align-items:flex-start;gap:.75rem;flex-wrap:wrap">
+      <div>
+        <h2 style="margin:0;font-size:1.05rem">${scope.length} Outlets Selected</h2>
+        <p class="muted" style="margin:.15rem 0 0;font-size:.85rem">${escapeHtml(status)}</p>
+      </div>
+      <button type="button" class="ghost" id="scope-picker" aria-label="Choose which outlets the board shows">Choose outlets</button>
+    </div>`;
+}
+
+/** Swiggy's Business card: scope, window, the money pair, the way in. */
+function renderBusinessCard(): string {
+  if (!business) return '';
+  const b = business.window;
+  const scopeLabel = business.outlets.length > 1 ? `${business.outlets.length} outlets` : business.outlets[0]?.name || 'Outlet';
+  return `
+    <section class="card" id="business-card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0;font-size:1.05rem">Business</h2>
+        <span class="muted" style="font-size:.85rem">${escapeHtml(scopeLabel)}</span>
+      </div>
+      <div class="row" style="margin:.5rem 0;gap:.4rem;flex-wrap:wrap" role="group" aria-label="Business range">
+        ${[
+          { d: 1, label: 'Today' },
+          { d: 7, label: '7 days' },
+          { d: 30, label: '30 days' },
+        ]
+          .map(
+            (o) =>
+              `<button type="button" class="lane-chip${reportDays === o.d ? ' is-on' : ''}" data-report-days="${o.d}" aria-pressed="${reportDays === o.d}">${o.label}</button>`,
+          )
+          .join('')}
+      </div>
+      <div class="row" style="gap:.4rem;margin:.5rem 0" role="group" aria-label="Business view">
+        ${BUSINESS_TABS.map(
+          (t) =>
+            `<button type="button" class="lane-chip${businessTab === t.id ? ' is-on' : ''}" data-business-tab="${t.id}" aria-pressed="${businessTab === t.id}">${t.label}</button>`,
+        ).join('')}
+      </div>
+      ${
+        businessTab === 'sales'
+          ? `<div class="row" style="gap:1.5rem;align-items:flex-start">
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Sales</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${paisa(b.salesPaisa)}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">${b.orders} ${b.orders === 1 ? 'order' : 'orders'}</p>
+        </div>
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Cancellations</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${b.cancelled}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">${b.cancelled === 1 ? 'order cancelled' : 'orders cancelled'}</p>
+        </div>
+      </div>`
+          : businessTab === 'feedback'
+            ? `<div class="row" style="gap:1.5rem;align-items:flex-start">
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Rating</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${store?.rating ? `★ ${store.rating.average.toFixed(1)}` : '—'}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">${store?.rating?.count ?? 0} ${store?.rating?.count === 1 ? 'rating' : 'ratings'}</p>
+        </div>
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Replied</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${feedback.filter((f) => f.repliedAt).length}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">of ${feedback.length} ratings</p>
+        </div>
+      </div>`
+            : `<div class="row" style="gap:1.5rem;align-items:flex-start">
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Customers</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${customerCounts.size}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">${customerCounts.size === 1 ? 'buyer' : 'buyers'} in the window</p>
+        </div>
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Orders</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${b.orders}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">in the window</p>
+        </div>
+      </div>`
+      }
+      <div class="row" style="margin-top:.6rem">
+        <button type="button" class="ghost" id="see-business">See business details</button>
+      </div>
+    </section>`;
+}
+
+/** Outlet scope picker (Swiggy "Outlets & staff"): tick the outlets for the board. */
+function renderScopePicker(): string {
+  if (myStores.length <= 1) return '';
+  const rows = myStores
+    .map((o) => {
+      const picked = outletScope.length === 0 || outletScope.includes(o.id);
+      const status = o.approvedAt ? 'Approved' : 'Pending approval';
+      const badge = o.isOpen
+        ? '<span class="badge status-success">Open</span>'
+        : '<span class="badge status-warning">Paused</span>';
+      return `<label class="scope-row">
+        <input type="checkbox" data-scope-store="${escapeHtml(o.id)}"${picked ? ' checked' : ''} aria-label="Include ${escapeHtml(String(o.name ?? 'outlet'))} on the board">
+        <span style="flex:1">
+          ${escapeHtml(String(o.name ?? ''))}<br>
+          <span class="muted" style="font-size:.8rem">${escapeHtml((o.location ?? '').toUpperCase() || '—')} · ${status}</span>
+        </span>
+        ${badge}
+      </label>`;
+    })
+    .join('');
+  return `
+    <section class="card" id="scope-section">
+      <h2 style="margin:0 0 .4rem;font-size:1rem">Outlets &amp; staff</h2>
+      <p class="muted" style="margin:0 0 .4rem;font-size:.85rem">Tick the outlets the board shows.</p>
+      ${rows}
+      <div class="row" style="margin-top:.5rem">
+        <button type="button" id="scope-apply">Apply</button>
+        <button type="button" class="ghost" id="scope-all">Select all</button>
+      </div>
+    </section>`;
+}
+
 function renderOutlets(): string {
   const role = String(me?.role ?? '');
   if ((role !== 'partner' && role !== 'admin') || myStores.length === 0) return '';
+  const { total, online } = outletOnlineSummary(myStores);
+  const pill = total > 1 ? `<span class="badge" role="status">${online}/${total} online</span>` : '';
   const rows = myStores
-    .filter((s) => String(s.id) !== String(me?.storeId ?? ''))
-    .map(
-      (s) => `<p class="row" style="margin:.2rem 0">
+    .map((s) => {
+      const isCurrent = String(s.id) === String(me?.storeId ?? '');
+      const badge = s.isOpen ? '<span class="badge status-success">Open</span>' : '<span class="badge status-warning">Paused</span>';
+      const switchBtn = isCurrent
+        ? '<span class="muted" style="font-size:.8rem">current</span>'
+        : `<button type="button" class="ghost" data-switch-store="${escapeHtml(String(s.id))}" aria-label="Switch to ${escapeHtml(String(s.name ?? 'outlet'))}">Switch</button>`;
+      return `<p class="row" style="margin:.2rem 0">
         <span style="flex:1">${escapeHtml(String(s.name ?? short(String(s.id))))}</span>
-        <button type="button" class="ghost" data-switch-store="${escapeHtml(String(s.id))}" aria-label="Switch to ${escapeHtml(String(s.name ?? 'outlet'))}">Switch</button>
-      </p>`,
-    )
+        ${badge}
+        ${switchBtn}
+      </p>`;
+    })
     .join('');
-  // Only this outlet in the list → nothing to switch to.
-  if (!rows) return '';
+  // Single outlet and nothing to switch to → still show the rollup pill? Only if >1.
+  if (myStores.length === 1) return '';
   return `
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Outlets (${myStores.length})</h2>
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Outlets (${total}) ${pill}</h2>
       ${rows}
       <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">Switching mints a store-scoped token — the console reloads on that outlet.</p>
     </section>`;
@@ -958,67 +1180,134 @@ function renderGrow(): string {
     </section>`;
 }
 
-/** Zomato Owner's Hub (shot-6): trailing sales/orders, AOV, deltas, per-day + today-by-hour bars. */
+/** Owner's Hub v2 (Swiggy/Zomato): business metrics — bad orders, dish trends, customer funnel. */
+function renderOwnerHubMetrics(): string {
+  if (!storeMetrics) return '';
+  const m = storeMetrics;
+  const dishRows = (m.dishTrends ?? [])
+    .map((d) => `<li>${escapeHtml(d.name)} — ${d.qty}</li>`)
+    .join('');
+  const funnel = m.customerFunnel ?? { uniqueBuyers: 0, returningBuyers: 0 };
+  return `
+      <div style="margin-top:.6rem;border-top:1px solid var(--border,#e8e8e8);padding-top:.6rem">
+        <strong>Business metrics (${m.days}d)</strong>
+        <div class="row" style="gap:.8rem;margin:.3rem 0">
+          <div><strong>Bad orders</strong> ${m.badOrders}</div>
+          <div><strong>Delivered</strong> ${m.deliveredOrders}/${m.totalOrders}</div>
+          <div><strong>AOV</strong> ₹${(m.aovPaisa / 100).toFixed(2)}</div>
+        </div>
+        <div class="row" style="gap:.8rem;margin:.3rem 0">
+          <div><strong>Unique buyers</strong> ${funnel.uniqueBuyers}</div>
+          <div><strong>Returning</strong> ${funnel.returningBuyers}</div>
+        </div>
+        ${dishRows ? `<ul style="margin:.3rem 0 0;padding-left:1.2rem;font-size:.9rem">${dishRows}</ul>` : ''}
+      </div>`;
+}
+
+
+
+
 function renderOwnerHub(): string {
   if (!storeReport) return '';
   const role = String(me?.role ?? '');
-  // Kitchen role: show a friendly-error card instead of zeros/empty.
   if (role === 'kitchen') return `<section class="card" style="margin-top:1rem"><h2 style="margin:0 0 .3rem;font-size:1rem">Owner's Hub · data restricted for kitchen role</h2><p class="muted">KPI data is not visible to kitchen role — partner/manager/admin can view full metrics.</p></section>`;
   const { today, window, prevWindow, byHour, byDay, prevByDay } = storeReport;
   const daysLabel = reportDays === 1 ? 'Today' : reportDays === 7 ? '7d' : '30d';
-  // Trailing sales/orders (window, i.e. last 7d minus today)
   const trailingSales = Number(window.salesPaisa) / 100;
   const trailingOrders = Number(window.orders);
   const trailingAov = trailingOrders > 0 ? trailingSales / trailingOrders : 0;
-  // Today's sales/orders/cancelled
   const todaySales = Number(today.salesPaisa) / 100;
   const todayOrders = Number(today.orders);
   const todayCancelled = Number(today.cancelled);
-  // Delta vs previous window
   const prevSales = Number(prevWindow.salesPaisa) / 100;
   const prevOrders = Number(prevWindow.orders);
   const salesDeltaPct = prevOrders > 0 ? ((trailingSales / prevSales) - 1) * 100 : null;
   const ordersDeltaPct = prevOrders > 0 ? ((trailingOrders / prevOrders) - 1) * 100 : null;
-  // Today-by-hour bars (index 0–23)
-  const hourBars = byHour.map((h, i) => `<div class="bar" style="height:${Math.max(1, h / 20)}rem;background:${i === new Date().getHours() ? 'var(--primary)' : 'var(--secondary)'}"></div>`).join('');
-  // Per-day bars (byDay vs prevByDay) — simple difference sparkline
-  const dayBars = byDay.map((d, di) => {
-    const pd = prevByDay[di] ?? 0;
-    const diff = d - pd;
-    const pct = pd > 0 ? (diff / pd) * 100 : 0;
-    const cls = diff > 0 ? 'status-success' : diff < 0 ? 'status-warning' : '';
-    return `<div class="day-bar ${cls}" title="${pct >= 0 ? `+${pct.toFixed(1)}%` : pct.toFixed(1)}%">${d / 100}</div>`;
-  }).join('');
+  const funnel = storeMetrics?.customerFunnel ?? { uniqueBuyers: 0, returningBuyers: 0 };
+  const returningPct = funnelPct(funnel.uniqueBuyers, funnel.returningBuyers);
+  const dishMax = barScaleMax((storeMetrics?.dishTrends ?? []).map((d) => d.qty));
+  const tabs: { id: typeof hubTab; label: string }[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'sales', label: 'Sales' },
+    { id: 'funnel', label: 'Funnel' },
+    { id: 'dishes', label: 'Dishes' },
+  ];
+  const tabButtons = tabs
+    .map(
+      (t) =>
+        `<button type="button" class="ghost" data-hub-tab="${t.id}" role="tab" aria-selected="${hubTab === t.id}" style="font-weight:${hubTab === t.id ? '700' : '400'};text-decoration:${hubTab === t.id ? 'underline' : 'none'}">${t.label}</button>`,
+    )
+    .join('');
+  let body = '';
+  if (hubTab === 'overview') {
+    body = `
+      <div class="row" style="gap:.8rem;margin-bottom:.4rem">
+        <div><strong>Sales (${daysLabel})</strong> ₹${trailingSales.toFixed(2)} (₹${trailingAov.toFixed(2)} AOV)</div>
+        <div><strong>Orders (${daysLabel})</strong> ${trailingOrders}</div>
+        <div><strong>Δ vs prev</strong> ${salesDeltaPct !== null ? salesDeltaPct.toFixed(1) + '%' : '—'}</div>
+      </div>
+      <div class="row" style="gap:.8rem;margin-bottom:.4rem">
+        <div><strong>Today</strong> ₹${todaySales.toFixed(2)} · ${todayOrders} orders · ${todayCancelled} cancelled</div>
+        <div><strong>Δ orders</strong> ${ordersDeltaPct !== null ? ordersDeltaPct.toFixed(1) + '%' : '—'}</div>
+      </div>
+      ${renderOwnerHubMetrics()}`;
+  } else if (hubTab === 'sales') {
+    const hourBars = byHour
+      .map((h, i) => `<div class="bar" style="height:${Math.max(1, h / 20)}rem;background:${i === new Date().getHours() ? 'var(--primary)' : 'var(--secondary)'}"></div>`)
+      .join('');
+    const dayBars = byDay
+      .map((d, di) => {
+        const pd = prevByDay[di] ?? 0;
+        const diff = d - pd;
+        const pct = pd > 0 ? (diff / pd) * 100 : 0;
+        const cls = diff > 0 ? 'status-success' : diff < 0 ? 'status-warning' : '';
+        return `<div class="day-bar ${cls}" title="${pct >= 0 ? `+${pct.toFixed(1)}%` : pct.toFixed(1)}%">${d / 100}</div>`;
+      })
+      .join('');
+    body = `
+      <div style="display:grid;grid-template-columns:repeat(24,1fr);gap:1px;margin:.2rem 0">${hourBars}</div>
+      <p class="muted" style="margin:.1rem 0;font-size:.8rem">Today by hour</p>
+      <div style="display:grid;grid-template-columns:repeat(${byDay.length},1fr);gap:1px;margin:.2rem 0">${dayBars}</div>
+      <p class="muted" style="margin:.1rem 0;font-size:.8rem">This ${daysLabel} (filled) vs previous ${daysLabel}</p>`;
+  } else if (hubTab === 'funnel') {
+    if (!storeMetrics) {
+      body = `<p class="muted">Metrics unavailable — try again later.</p>`;
+    } else {
+      body = `
+        <div class="row" style="gap:.8rem;margin-bottom:.4rem">
+          <div><strong>Unique buyers</strong> ${funnel.uniqueBuyers}</div>
+          <div><strong>Returning</strong> ${funnel.returningBuyers} (${returningPct}%)</div>
+        </div>
+        <div class="row" style="gap:.8rem;margin-bottom:.4rem">
+          <div><strong>Bad orders</strong> ${storeMetrics.badOrders}</div>
+          <div><strong>Delivered</strong> ${storeMetrics.deliveredOrders}/${storeMetrics.totalOrders}</div>
+        </div>
+        <div class="row" style="gap:.8rem;margin-bottom:.4rem">
+          <div><strong>AOV</strong> ₹${(storeMetrics.aovPaisa / 100).toFixed(2)}</div>
+          <div><strong>Cancelled</strong> ${storeMetrics.cancelledOrders}</div>
+        </div>`;
+    }
+  } else {
+    if (!storeMetrics || !(storeMetrics.dishTrends ?? []).length) {
+      body = `<p class="muted">No dish trend data yet.</p>`;
+    } else {
+      body = `<ul style="margin:.3rem 0 0;padding-left:1.2rem;font-size:.9rem">
+        ${(storeMetrics.dishTrends ?? [])
+          .map((d) => `<li>${escapeHtml(d.name)} — <span style="display:inline-block;width:${Math.max(4, Math.round((d.qty / dishMax) * 60))}px;height:.6rem;background:var(--primary);vertical-align:middle"></span> ${d.qty}</li>`)
+          .join('')}
+      </ul>`;
+    }
+  }
   return `
-    <section class="card" style="margin-top:1rem">
+    <section class="card" id="owner-hub" style="margin-top:1rem" role="region" aria-label="Owner's Hub">
       <h2 style="margin:0 0 .3rem;font-size:1rem">Owner's Hub · ${daysLabel}</h2>
-      <div class="row" style="gap:.8rem;margin-bottom:.4rem">
-        <div>
-          <strong>Sales (${daysLabel})</strong> ₹${trailingSales.toFixed(2)} (₹${trailingAov.toFixed(2)} AOV)
-        </div>
-        <div>
-          <strong>Orders (${daysLabel})</strong> ${trailingOrders}
-        </div>
-        <div>
-          <strong>Δ vs prev ${daysLabel}</strong> ${salesDeltaPct !== null ? salesDeltaPct.toFixed(1) + '%' : '—'}
-        </div>
+      <div role="tablist" style="display:flex;gap:.4rem;margin:.3rem 0 .6rem;flex-wrap:wrap">
+        ${tabButtons}
       </div>
-      <div class="row" style="gap:.8rem;margin-bottom:.4rem">
-        <div>
-          <strong>Today</strong> ₹${todaySales.toFixed(2)} · ${todayOrders} orders · ${todayCancelled} cancelled
-        </div>
-        <div>
-          <strong>Δ vs prev window</strong> ${ordersDeltaPct !== null ? ordersDeltaPct.toFixed(1) + '%' : '—'}
-        </div>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(24,1fr);gap:1px;margin:.2rem 0">
-        ${hourBars}
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(${byDay.length},1fr);gap:1px;margin:.2rem 0">
-        ${dayBars}
-      </div>
+      <div role="tabpanel">${body}</div>
     </section>`;
 }
+
 
 /** P2 feedback: Zomato Owner's Hub reviews — aggregate, search, star filter, reply. */
 function renderFeedback(): string {
@@ -1044,11 +1333,50 @@ function renderFeedback(): string {
       </li>`;
     })
     .join('');
+  // Swiggy's ratings screen: performance window, then the low/top item split.
+  const { low: lowDishes, top: topDishes } = splitDishRatings(dishRatings, 3);
+  const performance = `
+    <h3 style="margin:1rem 0 .4rem;font-size:.95rem">Your Performance</h3>
+    <div class="row" style="gap:.4rem;flex-wrap:wrap" role="group" aria-label="Rating range">
+      ${RATING_RANGES.map(
+        (r) =>
+          `<button type="button" class="lane-chip${ratingRange === r.id ? ' is-on' : ''}" data-rating-range="${r.id}" aria-pressed="${ratingRange === r.id}">${r.label}</button>`,
+      ).join('')}
+    </div>
+    <div class="row" style="gap:1.5rem;align-items:flex-start;margin-top:.6rem">
+      <div style="flex:1">
+        <p style="margin:0 0 .3rem;font-weight:600;font-size:.85rem">Low rated items</p>
+        ${
+          lowDishes.length
+            ? lowDishes
+                .map(
+                  (d) =>
+                    `<p class="muted" style="margin:.1rem 0;font-size:.8rem">★ ${(d.avg ?? 0).toFixed(1)} ${escapeHtml(d.name ?? '')}</p>`,
+                )
+                .join('')
+            : '<p class="muted" style="margin:.1rem 0;font-size:.8rem">Nothing rated yet</p>'
+        }
+      </div>
+      <div style="flex:1">
+        <p style="margin:0 0 .3rem;font-weight:600;font-size:.85rem">Top rated items</p>
+        ${
+          topDishes.length
+            ? topDishes
+                .map(
+                  (d) =>
+                    `<p class="muted" style="margin:.1rem 0;font-size:.8rem">★ ${(d.avg ?? 0).toFixed(1)} ${escapeHtml(d.name ?? '')}</p>`,
+                )
+                .join('')
+            : '<p class="muted" style="margin:.1rem 0;font-size:.8rem">Nothing rated yet</p>'
+        }
+      </div>
+    </div>`;
   return `
     <section class="card" id="feedback-section">
       <h2 style="margin:0 0 .3rem;font-size:1rem">Feedback${
         feedbackRating ? ` · ★ ${feedbackRating.average.toFixed(1)} (${feedbackRating.count})` : ''
       }</h2>
+      ${performance}
       ${feedbackLoadError ? `<p class="muted">${escapeHtml(feedbackLoadError)}</p>` : ''}
       ${feedbackActionError ? `<p class="status-error" role="alert">${escapeHtml(feedbackActionError)}</p>` : ''}
       <div class="row" style="margin:.4rem 0">
@@ -1084,6 +1412,37 @@ const SPARK_SUGGESTIONS = [
   'How are my ratings?',
   'Were there many cancellations?',
 ];
+
+/** Swiggy's Finance destination: the store's weekly settlement statements. */
+function renderFinance(): string {
+  const body = settlements.length
+    ? `<table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
+      ${settlements.map((w) => `<tr>
+        <td>${escapeHtml(w.week)}</td>
+        <td>${paisa(w.grossPaisa)}</td>
+        <td>${paisa(w.deductionsPaisa)}</td>
+        <td><strong>${paisa(w.netPaisa)}</strong></td>
+        <td><span class="badge">${escapeHtml(w.status)}</span></td>
+      </tr>`).join('\n')}
+    </tbody></table>`
+    : `<p class="muted">No settlements yet — statements appear after the first payout week.</p>`;
+  return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${body}</section>`;
+}
+
+/** Swiggy's Complaints destination: the store's support cases. */
+function renderComplaints(): string {
+  const body = supportCases.length
+    ? `<table><thead><tr><th>Subject</th><th>Intent</th><th>Status</th><th>Opened</th></tr></thead><tbody>
+      ${supportCases.slice(0, 12).map((c) => `<tr>
+        <td>${escapeHtml(c.subject)}</td>
+        <td><span class="badge">${escapeHtml(c.intent)}</span></td>
+        <td><span class="badge">${escapeHtml(c.status)}</span></td>
+        <td class="muted">${escapeHtml(c.createdAt.slice(0, 10))}</td>
+      </tr>`).join('\n')}
+    </tbody></table>`
+    : `<p class="muted">No complaints — open cases land here.</p>`;
+  return `<section class="card" id="support-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Complaints</h2>${body}</section>`;
+}
 
 function renderSpark(): string {
   // Kitchen reads no KPI signal — hide the card instead of a 403 it cannot use.
@@ -1141,38 +1500,341 @@ function renderRoleNotice() {
     </section>`;
 }
 
+/**
+ * Sign-in card (Swiggy partner shape): phone -> OTP -> session.
+ * A phone with no restaurant yet is offered the registration form.
+ */
+/** Swiggy's rating ranges + the low/top split (partner app, measured 2026-10-21). */
+const RATING_RANGES = [
+  { id: 'week', label: 'This week' },
+  { id: 'lastweek', label: 'Last week' },
+  { id: 'month', label: 'This month' },
+] as const;
+
+/** Lowest / highest rated dishes, Swiggy-style. */
+function splitDishRatings(
+  dishes: { productId: string; name: string | null; avg: number | null; orders: number }[],
+  limit = 3,
+): { low: typeof dishes; top: typeof dishes } {
+  const rated = dishes.filter((d) => typeof d.avg === 'number' && d.avg > 0);
+  const sorted = [...rated].sort((a, b) => (a.avg ?? 0) - (b.avg ?? 0));
+  return { low: sorted.slice(0, limit), top: sorted.slice(-limit).reverse() };
+}
+
+/**
+ * Swiggy's partner side nav — taken from their own console bundle
+ * (vendor-webapp build 1.0.02-1131, 2026-10-21): the nav is a `side-nav`
+ * of eight permission-gated destinations, each with an icon + active icon and
+ * a dropdown (Orders → Manage/Past Orders, Reports → Overview/Discount
+ * Performance/Ads Performance, Finance → Payout Overview/Download Reports).
+ * Faltu serves the same destinations from one dashboard, so the side nav
+ * scrolls to the matching section.
+ */
+const SIDE_NAV: { label: string; target: string }[] = [
+  { label: 'Orders', target: 'board' },
+  { label: 'Growth Buddy', target: 'owner-hub' },
+  { label: 'Growth', target: 'grow-section' },
+  { label: 'Menu', target: 'menu-section' },
+  { label: 'Complaints', target: 'support-section' },
+  { label: 'Ratings', target: 'feedback-section' },
+  { label: 'Reports', target: 'owner-hub' },
+  { label: 'Finance', target: 'finance-section' },
+  { label: 'Manage Outlets & Staff', target: 'scope-section' },
+];
+
+/** Swiggy's Business card tabs (partner app, measured 2026-10-21). */
+const BUSINESS_TABS = [
+  { id: 'sales', label: 'Sales' },
+  { id: 'feedback', label: 'Feedback' },
+  { id: 'customers', label: 'Customers' },
+] as const;
+
+/** Swiggy partner-app auth copy (measured 2026-10-21) — see the mobile screen. */
+const AUTH_STEPS = [
+  { step: 'STEP 1', title: 'Sign in with your phone number' },
+  { step: 'STEP 2', title: 'Verify the OTP we text you' },
+  { step: 'STEP 3', title: 'Enter your restaurant details' },
+] as const;
+const AUTH_DOCUMENTS = [
+  'FSSAI License copy',
+  'Your Restaurant menu',
+  'Bank details',
+  'GSTIN',
+  'PAN card copy',
+] as const;
+
+function renderAuthCard(): string {
+  if (token && me) {
+    return `
+      <section class="card">
+        <p class="muted" style="margin:0">
+          Signed in as <span class="badge">${escapeHtml(String(me.role))}</span>
+          ${me.storeId ? `· store <code>${escapeHtml(String(me.storeId))}</code>` : ''}
+        </p>
+        <div class="row">
+          <button type="button" id="signout" class="ghost">Sign out</button>
+        </div>
+      </section>`;
+  }
+  const policy = authPolicy
+    ? `<p class="muted">${authPolicy.otpLength}-digit code · expires in ${Math.round(authPolicy.expiresIn / 60)} min · ${authPolicy.remainingAttempts} attempt(s) left</p>`
+    : '';
+  // Swiggy's auth screen: wordmark + headline, then the white "Get Started"
+  // card, then the 3-step panel and the documents list.
+  const shell = (card: string) => `
+    <div class="auth-shell">
+      <div class="auth-brand">
+        <p class="auth-wordmark">PARTNER WITH FALTU</p>
+        <span class="auth-rule"></span>
+        <h2 class="auth-headline">Grow your restaurant online</h2>
+        <p class="auth-subheadline">Reach customers far away from you</p>
+      </div>
+      ${card}
+      <div class="auth-steps">
+        <p class="auth-kicker">In just 3 easy steps</p>
+        <p class="auth-steps-title">Get your restaurant live in minutes!</p>
+        ${AUTH_STEPS.map(
+          (st) => `<div class="auth-step">
+            <span class="auth-step-dot"></span>
+            <span>
+              <span class="auth-step-label">${st.step}</span>
+              <span class="auth-step-text">${escapeHtml(st.title)}</span>
+            </span>
+          </div>`,
+        ).join('')}
+      </div>
+      <div class="auth-docs">
+        <p class="auth-kicker">For an easy form filling process, you can keep these documents handy.</p>
+        ${AUTH_DOCUMENTS.map((d) => `<p class="auth-doc"><span class="auth-doc-dot">•</span>${escapeHtml(d)}</p>`).join('')}
+      </div>
+    </div>`;
+
+  if (authStage === 'otp') {
+    return shell(`
+      <section class="card auth-card">
+        <h2 class="auth-card-title">Enter the OTP</h2>
+        <p class="auth-helper">We texted a ${authPolicy?.otpLength ?? 6}-digit code to ${escapeHtml(authPhone)}</p>
+        ${policy}
+        <label class="sr-only" for="authCode">OTP code</label>
+        <input class="auth-input" id="authCode" inputmode="numeric" autocomplete="one-time-code" value="${escapeHtml(authCode)}" />
+        ${authError ? `<p class="auth-error" role="alert">${escapeHtml(authError)}</p>` : ''}
+        <button type="button" class="auth-cta" id="authVerify" ${authBusy ? 'disabled' : ''}>Verify &amp; sign in</button>
+        <p class="auth-links">
+          <button type="button" class="auth-link" id="authResend">Resend OTP</button>
+          <button type="button" class="auth-link" id="authBack">Change number</button>
+        </p>
+        <p class="auth-terms">By logging in, I agree to Faltu's <a href="#terms" class="auth-terms-link">terms &amp; conditions</a></p>
+      </section>`);
+  }
+  if (authStage === 'register') {
+    return shell(`
+      <section class="card auth-card">
+        <h2 class="auth-card-title">Register your restaurant</h2>
+        <p class="auth-helper">${escapeHtml(authPhone)} has no restaurant yet. It starts closed until an admin approves it.</p>
+        <label class="sr-only" for="authName">Your name</label>
+        <input class="auth-input" id="authName" autocomplete="name" placeholder="Your name" value="${escapeHtml(authName)}" />
+        <label class="sr-only" for="authRestaurant">Restaurant name</label>
+        <input class="auth-input" id="authRestaurant" placeholder="Restaurant name" value="${escapeHtml(authRestaurant)}" />
+        <label class="sr-only" for="authLocation">Location</label>
+        <input class="auth-input" id="authLocation" placeholder="Location" value="${escapeHtml(authLocation)}" />
+        <label class="sr-only" for="authCuisine">Cuisine</label>
+        <input class="auth-input" id="authCuisine" placeholder="Cuisine" value="${escapeHtml(authCuisine)}" />
+        ${authError ? `<p class="auth-error" role="alert">${escapeHtml(authError)}</p>` : ''}
+        <button type="button" class="auth-cta" id="authRegister" ${authBusy ? 'disabled' : ''}>Send OTP</button>
+        <p class="auth-links">
+          <button type="button" class="auth-link" id="authBack">Back</button>
+        </p>
+        <p class="auth-terms">By logging in, I agree to Faltu's <a href="#terms" class="auth-terms-link">terms &amp; conditions</a></p>
+      </section>`);
+  }
+  const canContinue = /^\+?\d{10,15}$/.test(authPhone.replace(/[\s()-]/g, '').trim());
+  return shell(`
+    <section class="card auth-card">
+      <h2 class="auth-card-title">Get Started</h2>
+      <p class="auth-helper">Enter a mobile number to continue</p>
+      <label class="sr-only" for="authPhone">Registered phone number</label>
+      <div class="row"><span aria-hidden="true">+91</span>
+        <input class="auth-input" id="authPhone" inputmode="tel" autocomplete="tel" maxlength="10" placeholder="9876543210" value="${escapeHtml(authPhone)}" />
+      </div>
+      ${authError ? `<p class="auth-error" role="alert">${escapeHtml(authError)}</p>` : ''}
+      <button type="button" class="auth-cta" id="authSend" ${authBusy || !canContinue ? 'disabled' : ''}>Continue</button>
+      <p class="auth-terms">By logging in, I agree to Faltu's <a href="#terms" class="auth-terms-link">terms &amp; conditions</a></p>
+    </section>`);
+}
+
 function render() {
   const themeLabel = document.documentElement.classList.contains('dark') ? 'Light mode' : 'Dark mode';
   root!.innerHTML = `
     <a class="skip-link" href="#restaurant-main">Skip to content</a>
     <main class="wrap" id="restaurant-main" tabindex="-1" aria-busy="${loading}">
-      <h1>Faltu Restaurant</h1>
+      <h1>Faltu Partner</h1>
       <p class="muted">Partner console · ${escapeHtml(API_BASE)} · <code>pnpm mint-token kitchen|partner|manager|admin</code>
         <span class="badge" id="live" role="status">${wsLive ? 'LIVE' : 'SYNCING'}</span>
         <button type="button" class="ghost" id="themeToggle" aria-label="${themeLabel} — toggle theme">${themeLabel}</button>
         <button type="button" class="ghost" id="alertToggle" aria-pressed="${muted}" aria-label="New-order alert sound">${muted ? 'Alerts muted' : 'Alerts on'}</button>
       </p>
 
+      ${renderAuthCard()}
+
+      ${renderScopeHeader()}
+      ${renderBusinessCard()}
+      ${renderScopePicker()}
+
       <section class="card">
-        <label for="token">Staff JWT</label>
-        <textarea id="token" rows="2">${escapeHtml(tokenDraft)}</textarea>
-        <div class="row">
-          <button type="button" id="save">Save &amp; load</button>
-          <button type="button" id="reload" class="ghost">Reload</button>
-        </div>
+        <details>
+          <summary>Dev sign-in (paste a staff JWT)</summary>
+          <label for="token">Staff JWT</label>
+          <textarea id="token" rows="2">${escapeHtml(tokenDraft)}</textarea>
+          <div class="row">
+            <button type="button" id="save">Save &amp; load</button>
+            <button type="button" id="reload" class="ghost">Reload</button>
+          </div>
+        </details>
         ${me ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span> store <code>${escapeHtml(String(me.storeId ?? '—'))}</code></p>` : ''}
       </section>
 
-      ${
-        me && !CONSOLE_ROLES.has(String(me.role))
-          ? renderRoleNotice()
-          : renderBoard() + renderIntake() + renderOutlets() + renderMenu() + renderOwnerHub() + renderFeedback() + renderSpark() + renderNotifications() + renderGrow()
-      }
+      <div class="console-layout">
+        ${
+          me && !CONSOLE_ROLES.has(String(me.role))
+            ? `<div class="console-main">${renderRoleNotice()}</div>`
+            : `<nav class="side-nav" aria-label="Partner sections">${SIDE_NAV.map((n) => `<a href="#${n.target}">${escapeHtml(n.label)}</a>`).join('\n')}</nav>
+        <div class="console-main">${renderBoard() + renderIntake() + renderOutlets() + renderMenu() + renderOwnerHub() + renderFeedback() + renderFinance() + renderComplaints() + renderSpark() + renderNotifications() + renderGrow()}</div>`
+        }
+      </div>
     </main>
   `;
 
   bindEvent(document.querySelector('#token'), 'input', () => {
     tokenDraft = (document.querySelector('#token') as HTMLTextAreaElement).value;
+  });
+  // Sign-in card: phone -> OTP -> session.
+  bindEvent(document.querySelector('#authPhone'), 'input', () => {
+    authPhone = (document.querySelector('#authPhone') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authCode'), 'input', () => {
+    authCode = (document.querySelector('#authCode') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authName'), 'input', () => {
+    authName = (document.querySelector('#authName') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authRestaurant'), 'input', () => {
+    authRestaurant = (document.querySelector('#authRestaurant') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authLocation'), 'input', () => {
+    authLocation = (document.querySelector('#authLocation') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authCuisine'), 'input', () => {
+    authCuisine = (document.querySelector('#authCuisine') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authSend'), 'click', () => {
+    authBusy = true;
+    authError = '';
+    render();
+    void requestPartnerOtp(API_BASE, authPhone)
+      .then((policy) => {
+        authPolicy = policy;
+        authStage = 'otp';
+        setStatus('OTP sent');
+      })
+      .catch((e) => {
+        // No restaurant for this phone yet — offer the registration form.
+        if (e instanceof ApiError && e.code === 'PARTNER_NOT_REGISTERED') {
+          authStage = 'register';
+          authError = 'No restaurant on this number yet — register it.';
+        } else {
+          authError = friendlyError(e);
+        }
+      })
+      .finally(() => {
+        authBusy = false;
+        render();
+      });
+  });
+  bindEvent(document.querySelector('#authRegister'), 'click', () => {
+    authBusy = true;
+    authError = '';
+    render();
+    void registerPartner(API_BASE, {
+      name: authName,
+      phone: authPhone,
+      restaurantName: authRestaurant,
+      location: authLocation,
+      cuisine: authCuisine,
+    })
+      .then((policy) => {
+        authPolicy = policy;
+        authStage = 'otp';
+        setStatus('OTP sent');
+      })
+      .catch((e) => {
+        authError = friendlyError(e);
+      })
+      .finally(() => {
+        authBusy = false;
+        render();
+      });
+  });
+  bindEvent(document.querySelector('#authResend'), 'click', () => {
+    authBusy = true;
+    authError = '';
+    render();
+    void requestPartnerOtp(API_BASE, authPhone)
+      .then((policy) => {
+        authPolicy = policy;
+        setStatus('OTP resent');
+      })
+      .catch((e) => {
+        authError = friendlyError(e);
+      })
+      .finally(() => {
+        authBusy = false;
+        render();
+      });
+  });
+  bindEvent(document.querySelector('#authVerify'), 'click', () => {
+    authBusy = true;
+    authError = '';
+    render();
+    void verifyPartnerOtp(API_BASE, authPhone, authCode)
+      .then((session) => {
+        token = session.token;
+        refreshToken = session.refreshToken;
+        tokenDraft = session.token;
+        authStage = 'phone';
+        authCode = '';
+        authError = '';
+        restartOpsSocket();
+        return refresh();
+      })
+      .then(() => setStatus('Signed in'))
+      .catch((e) => {
+        authError = friendlyError(e);
+      })
+      .finally(() => {
+        authBusy = false;
+        render();
+      });
+  });
+  bindEvent(document.querySelector('#authBack'), 'click', () => {
+    authStage = 'phone';
+    authError = '';
+    authCode = '';
+    render();
+  });
+  bindEvent(document.querySelector('#signout'), 'click', () => {
+    void endPartnerSession(API_BASE, token, refreshToken).then(() => {
+      token = '';
+      refreshToken = '';
+      tokenDraft = '';
+      me = null;
+      store = null;
+      orders = [];
+      notifications = [];
+      clearLegacyAuthStorage();
+      restartOpsSocket();
+      render();
+      setStatus('Signed out');
+    });
   });
   document.querySelectorAll('[data-prep]').forEach((el) => {
     bindEvent(el, 'input', () => {
@@ -1182,11 +1844,61 @@ function render() {
   bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     tokenDraft = token;
-    localStorage.setItem('faltu_restaurant_token', token);
+    // A pasted dev token is its own session — drop the OTP refresh token.
+    refreshToken = '';
+    restartOpsSocket();
     void refresh().then(() => setStatus('Loaded')).catch((e) => setStatus(friendlyError(e)));
   });
   bindEvent(document.querySelector('#reload'), 'click', () => {
     void refresh().then(() => setStatus('Reloaded')).catch((e) => setStatus(friendlyError(e)));
+  });
+  // Swiggy scope picker: tick the outlets for the board, then apply.
+  bindEvent(document.querySelector('#scope-picker'), 'click', () => {
+    document.querySelector('#scope-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  bindEvent(document.querySelector('#scope-all'), 'click', () => {
+    document.querySelectorAll<HTMLInputElement>('[data-scope-store]').forEach((el) => {
+      el.checked = true;
+    });
+  });
+  bindEvent(document.querySelector('#scope-apply'), 'click', () => {
+    const picked = [...document.querySelectorAll<HTMLInputElement>('[data-scope-store]')]
+      .filter((el) => el.checked)
+      .map((el) => el.dataset['scopeStore'] ?? '');
+    outletScope = picked.length === myStores.length ? [] : picked;
+    void refresh().then(() => setStatus(`Board scope: ${outletScope.length || myStores.length} outlets`));
+  });
+  // Business card range (Today / 7 days / 30 days) — same window as the Hub.
+  // Business card view (Sales | Feedback | Customers).
+  document.querySelectorAll('[data-business-tab]').forEach((el) => {
+    bindEvent(el, 'click', () => {
+      const t = (el as HTMLElement).dataset['businessTab'];
+      if (t === 'sales' || t === 'feedback' || t === 'customers') {
+        businessTab = t;
+        render();
+      }
+    });
+  });
+  // Ratings screen range (This week / Last week / This month).
+  document.querySelectorAll('[data-rating-range]').forEach((el) => {
+    bindEvent(el, 'click', () => {
+      const r = (el as HTMLElement).dataset['ratingRange'];
+      if (r === 'week' || r === 'lastweek' || r === 'month') {
+        ratingRange = r;
+        render();
+      }
+    });
+  });
+  document.querySelectorAll('[data-report-days]').forEach((el) => {
+    bindEvent(el, 'click', () => {
+      const d = Number((el as HTMLElement).dataset['reportDays'] ?? '7');
+      if (!Number.isFinite(d) || d < 1 || d > 30) return;
+      reportDays = d;
+      void refresh().then(() => setStatus('Business range updated'));
+    });
+  });
+  bindEvent(document.querySelector('#see-business'), 'click', () => {
+    document.querySelector('#owner-hub')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   bindEvent(document.querySelector('#markall'), 'click', () => {
     loading = true;
@@ -1490,6 +2202,12 @@ function render() {
       askSpark();
     });
   });
+  document.querySelectorAll('[data-hub-tab]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      hubTab = (btn as HTMLElement).dataset['hubTab'] as typeof hubTab;
+      render();
+    });
+  });
   // Outlets: switch mints a store-scoped token, then the console reloads on it.
   document.querySelectorAll('[data-switch-store]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
@@ -1498,8 +2216,8 @@ function render() {
         .switchStore(id)
         .then(async (r) => {
           token = r.token;
-          tokenDraft = token;
-          try { localStorage.setItem('faltu_restaurant_token', token); } catch { /* private mode */ }
+          tokenDraft = '';
+          restartOpsSocket();
           expandedIds.clear();
           riderLines.clear();
           prepDrafts.clear();
@@ -1589,19 +2307,31 @@ document.documentElement.classList.toggle(
   darkModeDefault({ load: () => { try { return localStorage.getItem('faltu_restaurant_theme'); } catch { return null; } } }) === 'dark',
 );
 
-render();
-if (token) void refresh().catch((e) => setStatus(friendlyError(e)));
+void restoreBrowserSession(API_BASE).then((restored) => {
+  token = restored ?? '';
+  render();
+  if (token) {
+    restartOpsSocket();
+    void refresh().catch((e) => setStatus(friendlyError(e)));
+  }
+});
 startTimer();
 
-connectOpsSocket({
-  url: WS_URL,
-  getToken: () => token || null,
-  onEvent: () => { if (token) void refresh().catch(() => undefined); },
-  onStatus: (state) => {
-    wsLive = state === 'open';
-    const badge = document.querySelector('#live');
-    if (badge) badge.textContent = wsLive ? 'LIVE' : 'SYNCING';
-  },
-});
+function restartOpsSocket(): void {
+  opsSocket?.close();
+  opsSocket = null;
+  if (!token) return;
+  opsSocket = connectOpsSocket({
+    url: WS_URL,
+    getToken: () => token || null,
+    onEvent: () => { if (token) void refresh().catch(() => undefined); },
+    onStatus: (state) => {
+      wsLive = state === 'open';
+      const badge = document.querySelector('#live');
+      if (badge) badge.textContent = wsLive ? 'LIVE' : 'SYNCING';
+    },
+  });
+}
+restartOpsSocket();
 setInterval(() => { if (token) void refresh().catch(() => undefined); }, 120_000);
 setInterval(chimeTick, 5_000);

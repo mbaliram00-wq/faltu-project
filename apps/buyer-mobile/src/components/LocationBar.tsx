@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 4,
-    minHeight: 44,
+    minHeight: 48,
     gap: 8,
   },
   label: {

@@ -6,11 +6,14 @@
  */
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
+import { resolveEasProjectId } from '../utils/expoProjectId';
 import { Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { toast } from '../components/ToastContainer';
 import { getApiClient } from '../infrastructure/apiClient';
+import { logEvent, logError } from '../observability/logger';
 
 type TabParamList = { Home: undefined; Search: undefined; Cart: undefined; Orders: undefined; Profile: undefined };
 
@@ -35,8 +38,14 @@ Notifications.setNotificationHandler({
 async function registerToken(token: string): Promise<void> {
   try {
     await getApiClient().registerDeviceToken(token, Platform.OS);
-  } catch { /* non-fatal — token registration deferred */ }
+    logEvent('push_token_registered');
+  } catch (e) {
+    // Observable failure, no token/credential material in the message.
+    logError('device_token_registration_deferred', e);
+  }
 }
+
+
 
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
   const nav = useNavigation<BottomTabNavigationProp<TabParamList>>();
@@ -49,8 +58,22 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     const result = await Notifications.requestPermissionsAsync();
     const status = (result as any).status as Notifications.PermissionStatus;
     setPermissionStatus(status);
+    // Acquire + register the Expo push token once permission is granted, so a
+    // user who grants permission after boot (not just at boot) still gets push.
+    if (status === Notifications.PermissionStatus.GRANTED && !pushToken) {
+      const projectId = resolveEasProjectId(Constants.expoConfig, (Constants as any).easConfig);
+      if (projectId) {
+        try {
+          const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
+          setPushToken(data);
+          await registerToken(data);
+        } catch (err) {
+          logError('push_registration_failed', err);
+        }
+      }
+    }
     return status;
-  }, []);
+  }, [pushToken]);
 
   useEffect(() => {
     void (async () => {
@@ -76,9 +99,21 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const status = (result as any).status as Notifications.PermissionStatus;
       setPermissionStatus(status);
       if (status === Notifications.PermissionStatus.GRANTED) {
-        const { data } = await Notifications.getExpoPushTokenAsync();
-        setPushToken(data);
-        await registerToken(data);
+        const projectId = resolveEasProjectId(Constants.expoConfig, (Constants as any).easConfig);
+        if (!projectId) {
+          // Do NOT substitute a placeholder — a missing project ID means push
+          // token registration cannot succeed. Surface the error and stop.
+          logEvent('push_not_configured', { reason: 'missing_eas_project_id' });
+          return;
+        }
+        try {
+          const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
+          setPushToken(data);
+          await registerToken(data);
+        } catch (err) {
+          // Never print the token; error text is provider-SDK text (e.g. missing Firebase config).
+          logError('push_registration_failed', err);
+        }
       }
     })();
 

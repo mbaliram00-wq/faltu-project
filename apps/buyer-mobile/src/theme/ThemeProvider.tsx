@@ -51,3 +51,10 @@ export function useTheme(): ThemeContextValue {
   if (!ctx) throw new Error('useTheme must be used inside <ThemeProvider>');
   return ctx;
 }
+
+/** Dark-mode flag that is safe to call outside <ThemeProvider> (e.g. in unit
+ *  tests or optional contexts): falls back to light when no provider exists. */
+export function useIsDark(): boolean {
+  const ctx = useContext(ThemeCtx);
+  return ctx?.isDark ?? false;
+}

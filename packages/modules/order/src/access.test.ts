@@ -319,4 +319,26 @@ describe('canRequestTransition', () => {
       canRequestTransition({ sub: 's', role: 'support' }, 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED'),
     ).toBe(false);
   });
+  it('admin cannot synthesize pickup, transit, or delivery via generic status', () => {
+    const order = { storeId: 'store-1' };
+    for (const to of ['PICKED_UP', 'IN_TRANSIT', 'DELIVERED']) {
+      expect(
+        canRequestTransition({ sub: 'a', role: 'admin' }, 'ASSIGNED', to, order),
+      ).toBe(false);
+    }
+    // other admin transitions stay available
+    expect(canRequestTransition({ sub: 'a', role: 'admin' }, 'PAYMENT_CONFIRMED', 'CANCELLED', order)).toBe(true);
+  });
+
+  it('rider can complete the legitimate fulfillment sequence', () => {
+    const order = { storeId: 'store-1' };
+    const r = { sub: 'r', role: 'rider', storeId: 'store-1' };
+    expect(canRequestTransition(r, 'ASSIGNED', 'PICKED_UP', order)).toBe(true);
+    expect(canRequestTransition(r, 'PICKED_UP', 'IN_TRANSIT', order)).toBe(true);
+    expect(canRequestTransition(r, 'IN_TRANSIT', 'DELIVERED', order)).toBe(true);
+  });
+
+  // Manager generic delivery is an unresolved policy decision: no documented
+  // evidence requirement exists in the repo. Current behavior preserved; not
+  // changed here. See Prompt 5.1 report.
 });

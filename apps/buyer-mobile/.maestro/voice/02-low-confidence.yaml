@@ -43,7 +43,7 @@ tags:
     id: "voice-edit"
 # Input untouched: empty field shows its placeholder (recents chips persist
 # across flows, so string assertions against them would be unstable).
-- assertVisible: "Search products, brands & essentials…"
+- assertVisible: "Search products & brands…"
 - assertVisible:
     id: "search-input"
 - tapOn:

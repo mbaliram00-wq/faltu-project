@@ -3,7 +3,9 @@ import tseslint from 'typescript-eslint'
 import prettier from 'eslint-config-prettier'
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', 'packages/db/src/generated/**', 'node_modules/', '.opencode/', '', 'scripts/', '**/*.test.ts', 'vitest.integration.ts', '**/vite.config.ts', 'apps/buyer-mobile/**', 'apps/*-mobile/**', 'apps/*-web/**', 'ECC/**', 'packages/modules/config/src/routes.ts', 'packages/modules/dispatch/src/service.ts', 'packages/modules/images/**', 'packages/modules/mcp-gateway/**', 'packages/modules/shopping-assistant/**', 'packages/modules/experiments/**', 'packages/modules/moderation/**', 'packages/modules/risk-engine/**', 'packages/modules/policy/**', 'packages/modules/scim/**', 'packages/modules/supplier/**', 'packages/modules/kitchen/**', 'packages/modules/pharmacy/**', 'packages/modules/pickpath/**', 'packages/modules/partners/**', 'packages/modules/webhooks/**', 'packages/modules/dr/**', 'packages/modules/ai-gateway/**', 'packages/modules/passkey/**', 'packages/modules/session-manager/**', 'packages/modules/experiments/**', 'packages/modules/search-rrf/**', 'packages/modules/web-tokens/**', 'packages/modules/order/src/service.ts', 'apps/backend/monolith/src/server.ts',
+  { ignores: ['**/dist/**', 'packages/db/src/generated/**', 'node_modules/', '.opencode/', 'scripts/', '**/*.test.ts', 'vitest.integration.ts', '**/vite.config.ts', 'apps/*-mobile/**', 'apps/*-web/**', 'ECC/**',
+    // In-process seam modules + hot files with lint exemptions (see docs/PROTOTYPES.md)
+    'packages/modules/config/src/routes.ts', 'packages/modules/dispatch/src/service.ts', 'packages/modules/images/**', 'packages/modules/moderation/**', 'packages/modules/risk-engine/**', 'packages/modules/supplier/**', 'packages/modules/webhooks/**', 'packages/modules/order/src/service.ts', 'apps/backend/monolith/src/server.ts',
     // tsc -b declaration output lands next to sources in some packages; it is
     // generated, never hand-written, and the .ts source is what we review.
     '**/*.d.ts', '**/*.d.ts.map', '**/src/**/*.js', '**/src/**/*.js.map'] },
@@ -17,7 +19,13 @@ export default tseslint.config(
     ],
     languageOptions: {
       parserOptions: {
-        projectService: true,
+        // Vitest scaffolds that live outside their app's tsconfig `include`.
+        projectService: {
+          allowDefaultProject: [
+            'apps/buyer-app/vitest.config.ts',
+            'apps/delivery-app/vitest.setup.ts',
+          ],
+        },
       },
       globals: {
         console: 'readonly',

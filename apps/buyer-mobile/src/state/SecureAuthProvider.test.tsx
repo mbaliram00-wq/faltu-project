@@ -70,8 +70,8 @@ beforeEach(() => {
   store.clear();
   searchStore.clear();
   hook.onUnauthorized = null;
-  // default: no test should ever reach a real network — setToken now expires
-  // the ADR-024 session cookie via POST /auth/logout
+  // default: no test should ever reach a real network — only the explicit
+  // sign-out path calls POST /auth/logout
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) })));
 });
 
@@ -94,12 +94,13 @@ describe('SecureAuthProvider — 401 (unauthorized) path', () => {
   });
 
   it('renewed session when refresh succeeds', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
+    const fetchMock = vi.fn(async () => ({
       ok: true,
       status: 200,
       // Server contract: { token, refreshToken } — refresh is rotated on use
       json: async () => ({ token: 'renewed-jwt', refreshToken: 'renewed-refresh-jwt' }),
-    })));
+    }));
+    vi.stubGlobal('fetch', fetchMock);
     await signedIn('valid-jwt', 'refresh-jwt');
 
     await act(async () => { await hook.onUnauthorized!(); });
@@ -107,6 +108,12 @@ describe('SecureAuthProvider — 401 (unauthorized) path', () => {
     expect(ctx.token).toBe('renewed-jwt');
     expect(store.get('faltu_auth_token')).toBe('renewed-jwt');
     expect(store.get('faltu_refresh_token')).toBe('renewed-refresh-jwt');
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/auth/refresh'),
+      expect.objectContaining({
+        body: JSON.stringify({ token: 'refresh-jwt' }),
+      }),
+    );
   });
 
   it('ends the session when refresh is rejected by the server', async () => {
@@ -159,21 +166,20 @@ describe('SecureAuthProvider — proactive refresh wake-up', () => {
   });
 });
 
-describe('SecureAuthProvider — session cookie teardown (bearer-only, AD-02)', () => {
-  it('expires the dev-login cookie when a token is stored', async () => {
+describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => {
+  it('does NOT revoke the session when a token is stored (the new session must live)', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
     vi.stubGlobal('fetch', fetchMock);
 
     await signedIn('valid-jwt');
 
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer valid-jwt' },
-    });
-    expect(ctx.token).toBe('valid-jwt'); // cookie teardown must not end the session
+    // The server revokes the session id carried by the presented token, so a
+    // teardown call here would kill the session this call just created.
+    expect(fetchMock).not.toHaveBeenCalledWith('http://localhost:3000/auth/logout', expect.anything());
+    expect(ctx.token).toBe('valid-jwt');
   });
 
-  it('expires a leftover cookie when a stored session is restored on launch', async () => {
+  it('does NOT revoke the restored session on launch (a cold start must not sign the buyer out)', async () => {
     store.set('faltu_auth_token', 'restored-jwt');
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
     vi.stubGlobal('fetch', fetchMock);
@@ -182,10 +188,7 @@ describe('SecureAuthProvider — session cookie teardown (bearer-only, AD-02)', 
     await flush();
 
     expect(ctx.token).toBe('restored-jwt');
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer restored-jwt' },
-    });
+    expect(fetchMock).not.toHaveBeenCalledWith('http://localhost:3000/auth/logout', expect.anything());
   });
 
   it('expires the session cookie on logout', async () => {
@@ -199,7 +202,8 @@ describe('SecureAuthProvider — session cookie teardown (bearer-only, AD-02)', 
     expect(ctx.token).toBe('');
     expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
       method: 'POST',
-      headers: { Authorization: 'Bearer valid-jwt' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-jwt' },
+      body: '{}',
     });
   });
 

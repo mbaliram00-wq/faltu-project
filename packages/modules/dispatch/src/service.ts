@@ -172,8 +172,6 @@ export interface DispatchServiceDeps {
   getStoreLocation?: (storeId: string) => Promise<LatLng | null>;
   /** Delivery Matching: rider rating 0–5 (Ratings seam). Default null → neutral factor. */
   getRiderRating?: (riderId: string) => Promise<number | null>;
-  /** Delivery Matching: buyer lat/lng for the ETA-to-buyer factor (missing → neutral). */
-  buyerAnchor?: LatLng;
   /**
    * Peak-hour predicate for the batch collector (DELIVERY_MATCHING.md).
    * Missing → surge multiplier ≥ PEAK_BATCH_SURGE.
@@ -212,7 +210,28 @@ export interface DispatchServiceDeps {
    * bus traffic; Redis location + indexes stay authoritative.
    */
   busEvents?: BusEvents;
+  /**
+   * Customer tracking seam: called after a validated fix is stored, with the
+   * rider and the fix. The composition root relays it to the buyer of the
+   * order this rider is working on — and to nobody else. Missing → no relay.
+   */
+  onRiderLocation?: (
+    riderId: string,
+    loc: { lat: number; lng: number; updatedAt: string; vehicleType?: string },
+  ) => Promise<void>;
+  /**
+   * Dispatch telemetry seam (Stage 1 W5). The composition root turns these
+   * into counters; the dispatch module never counts on its own.
+   */
+  onDispatchSignal?: (signal: DispatchSignal) => Promise<void>;
 }
+
+/** Dispatch telemetry events the composition root can count. */
+export type DispatchSignal =
+  /** The assigned rider stopped reporting while the order was in transit. */
+  | { kind: 'RIDER_OFFLINE'; orderId: string; riderId: string }
+  /** Ops force-assigned an escalated order to another rider. */
+  | { kind: 'REASSIGNED'; orderId: string; previousRiderId: string | null; riderId: string };
 
 /** Domain-event sink contract (structural match with @faltu/modules/event-bus). */
 export interface BusEvents {
@@ -296,6 +315,12 @@ export async function listQueue(
     excludeBuyerIdContains?: string;
     /** Stage 503 */
     excludeBuyerId?: string;
+    /**
+     * W6 scoping: only orders whose dispatch assignment belongs to this rider.
+     * A rider is not staff of any store — without this the queue exposed every
+     * store's order ids, buyer ids and amounts.
+     */
+    assignedRiderId?: string;
     /** Stage 427 */
     excludeStatusContains?: string;
     /** Stage 437 */
@@ -403,6 +428,7 @@ export async function listQueue(
   const orders = await prisma.order.findMany({
     where: {
       status: { in: [...statuses] },
+      ...(opts.assignedRiderId ? { dispatch: { riderId: opts.assignedRiderId } } : {}),
       ...(storeId
         ? { storeId }
         : opts.storeIdPrefix
@@ -697,10 +723,16 @@ export async function assignOrder(
   if (order.status === 'PACKED' && deps.transitionOrder) {
     const updated = await deps.transitionOrder(orderId, 'ASSIGNED', actorId);
     if (!updated) {
-      throw conflict('Assignment saved but order transition to ASSIGNED failed', {
-        code: 'ORDER_TRANSITION_FAILED',
-        orderId,
-      });
+      // A concurrent assignOrder (sweeper / offer-accept / manual) may have
+      // already advanced the order to ASSIGNED between our read and this CAS.
+      // That is success, not a failure — treat it as already assigned.
+      const fresh = await prisma.order.findUnique({ where: { id: orderId }, select: { status: true } });
+      if (fresh?.status !== 'ASSIGNED') {
+        throw conflict('Assignment saved but order transition to ASSIGNED failed', {
+          code: 'ORDER_TRANSITION_FAILED',
+          orderId,
+        });
+      }
     }
   }
 
@@ -1183,6 +1215,10 @@ async function gatherFactorInputs(
   anchor: LatLng,
   deps: DispatchServiceDeps,
   radiusKm: number,
+  /** The order's store coords (null = store has none → fall back to the anchor). */
+  storePoint?: LatLng | null,
+  /** The buyer's drop-off (null = the order has no destination). */
+  dropoff?: LatLng | null,
 ): Promise<RiderFactorInput[]> {
   const locById = new Map<string, RiderLocation>();
   if (deps.geoIndexKv) {
@@ -1240,14 +1276,19 @@ async function gatherFactorInputs(
   const etaMin = deps.etaProvider
     ? (a: LatLng, b: LatLng) => deps.etaProvider!(a, b)
     : async (a: LatLng, b: LatLng) => kmToEtaMin(haversineKm(a, b));
-  const etaToBuyerMin = deps.buyerAnchor ? await etaMin(anchor, deps.buyerAnchor) : null;
+  // Travel time is measured from the order's real store, not the city anchor.
+  const pickup = storePoint ?? anchor;
   return Promise.all(
     pool.map(async (riderId, i) => {
       const loc = locById.get(riderId);
       return {
         riderId,
-        etaToStoreMin: loc ? await etaMin(anchor, loc) : null,
-        etaToBuyerMin,
+        etaToStoreMin: loc ? await etaMin(pickup, loc) : null,
+        // Per-rider travel time to the customer's drop-off. A constant
+        // (store→buyer) was the same for every rider, so the factor could
+        // never rank anyone — null when either side is unknown.
+        etaToBuyerMin:
+          loc && dropoff ? await etaMin(loc, dropoff) : null,
         surgeMultiplier,
         rating: deps.getRiderRating ? await deps.getRiderRating(riderId) : null,
         minsSinceLastAssignment: idleMin[i] ?? maxIdle,
@@ -1348,6 +1389,12 @@ export async function reassignEscalation(
       escalationId: id,
     });
   }
+  // The rider who held the order before this call (for the telemetry signal).
+  const before = await prisma.dispatchAssignment.findUnique({
+    where: { orderId: ev.orderId },
+    select: { riderId: true },
+  });
+  const previousRiderId = before?.riderId ?? null;
   const assignment = await assignOrder(ev.orderId, riderId, actorId, deps);
   ev.resolvedAt = new Date().toISOString();
   ev.resolvedBy = actorId;
@@ -1357,7 +1404,93 @@ export async function reassignEscalation(
   } catch {
     // best effort — log must never break ops
   }
+  // Telemetry: the rider who lost the order and the one who got it.
+  if (deps.onDispatchSignal) {
+    try {
+      await deps.onDispatchSignal({
+        kind: 'REASSIGNED',
+        orderId: ev.orderId,
+        previousRiderId,
+        riderId,
+      });
+    } catch {
+      // telemetry must never break ops
+    }
+  }
   return { escalation: ev, assignment };
+}
+
+/**
+ * Offline-rider sweeper (Stage 1 W5, E2E_TEST_PLAN F5). A rider that drops
+ * off the network mid-delivery leaves the order in PICKED_UP / IN_TRANSIT with
+ * nobody moving it — the assignment row says "assigned", the rider says
+ * nothing. The order state is left alone (the rider may come back and the
+ * state must converge, not be rewritten), but ops gets an escalation so a
+ * human can reassign.
+ *
+ * "Offline" = no fresh GPS ping: the location key expired (TTL 60s) or the
+ * last fix is older than the threshold. An order is escalated at most once per
+ * dedupe window, so a rider who stays dark does not flood the ops log.
+ */
+export const OFFLINE_RIDER_GRACE_MS = 3 * 60_000;
+
+export async function sweepOfflineDeliveries(
+  deps: DispatchServiceDeps = {},
+  opts: { graceMs?: number; take?: number } = {},
+): Promise<number> {
+  const graceMs = opts.graceMs ?? OFFLINE_RIDER_GRACE_MS;
+  const rows = await prisma.order.findMany({
+    where: {
+      status: { in: ['PICKED_UP', 'IN_TRANSIT'] },
+      dispatch: { is: { riderId: { not: null } } },
+    },
+    select: { id: true, dispatch: { select: { riderId: true } } },
+    take: opts.take ?? 50,
+  });
+  if (rows.length === 0) return 0;
+  const escalations = await listEscalations(deps);
+  const dedupeMs = 5 * 60_000;
+  const now = Date.now();
+  const alreadyEscalated = new Set(
+    escalations
+      .filter(
+        (e) =>
+          e.reason === 'RIDER_OFFLINE_MID_DELIVERY' &&
+          now - new Date(e.at).getTime() < dedupeMs,
+      )
+      .map((e) => e.orderId),
+  );
+  let escalated = 0;
+  for (const row of rows) {
+    const riderId = row.dispatch?.riderId;
+    if (!riderId) continue;
+    if (alreadyEscalated.has(row.id)) continue;
+    const loc = await readRiderLocation(riderId, deps.locationKv);
+    const lastFix = loc ? Date.parse(loc.updatedAt) : NaN;
+    const offline = !loc || !Number.isFinite(lastFix) || now - lastFix > graceMs;
+    if (!offline) continue;
+    await recordEscalation(deps, {
+      orderId: row.id,
+      reason: 'RIDER_OFFLINE_MID_DELIVERY',
+      bestScore: 0,
+    });
+    if (deps.escalateToOps) {
+      try {
+        await deps.escalateToOps(row.id, 'RIDER_OFFLINE_MID_DELIVERY', 0);
+      } catch {
+        // the ops channel must never break the sweep
+      }
+    }
+    if (deps.onDispatchSignal) {
+      try {
+        await deps.onDispatchSignal({ kind: 'RIDER_OFFLINE', orderId: row.id, riderId });
+      } catch {
+        // telemetry must never break the sweep
+      }
+    }
+    escalated += 1;
+  }
+  return escalated;
 }
 
 /**
@@ -1376,7 +1509,15 @@ export async function createOffers(
   const pool = forcedRiderId ? hintedPool : await resolveAvailablePool(hintedPool, deps);
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    select: { id: true, status: true, storeId: true },
+    select: {
+      id: true,
+      status: true,
+      storeId: true,
+      // The travel-time inputs: the store's own coords and the buyer's dropoff.
+      deliveryLat: true,
+      deliveryLng: true,
+      store: { select: { lat: true, lng: true } },
+    },
   });
   if (!order) throw notFound('Order');
   if (order.status !== 'PACKED') {
@@ -1409,14 +1550,23 @@ export async function createOffers(
       }
     }
   }
+  // Travel-time inputs: the order's real store coords + the buyer's drop-off.
+  const storePoint: LatLng | null =
+    order.store?.lat != null && order.store?.lng != null
+      ? { lat: order.store.lat, lng: order.store.lng }
+      : null;
+  const dropoff: LatLng | null =
+    order.deliveryLat != null && order.deliveryLng != null
+      ? { lat: order.deliveryLat, lng: order.deliveryLng }
+      : null;
   let ranked = rankCandidates(
-    await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm),
+    await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm, storePoint, dropoff),
     { surgeFactor, fleetUtilization, hour, timeoutPenalties },
   );
   // Doc thresholds: no rider > 0.5 → expand radius by 1 step and retry once.
   if (ranked.length > 0 && ranked[0]!.score < GOOD_MATCH_SCORE && deps.geoIndexKv) {
     const wider = rankCandidates(
-      await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm * 2),
+      await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm * 2, storePoint, dropoff),
       { surgeFactor, fleetUtilization, hour, timeoutPenalties },
     );
     if ((wider[0]?.score ?? 0) > ranked[0]!.score) ranked = wider;
@@ -1444,17 +1594,36 @@ export async function createOffers(
     where: { orderId, status: 'OFFERED' },
     data: { status: 'WITHDRAWN' },
   });
-  return (
-    await prisma.dispatchOffer.createManyAndReturn({
-      data: chosen.map((r) => ({
-        orderId,
-        riderId: r.riderId,
+  const rows = chosen.map((r) => ({
+    orderId,
+    riderId: r.riderId,
+    expiresAt,
+    score: Math.round(r.score * 10_000) / 10_000,
+    factors: r.factors,
+  }));
+  try {
+    return (await prisma.dispatchOffer.createManyAndReturn({ data: rows })).map(mapOfferRow);
+  } catch (e) {
+    // @@unique([orderId, riderId]): a spent row (EXPIRED/DECLINED/…) for the same
+    // pair blocks the insert — ops re-offer must revive it, not add a second.
+    if ((e as { code?: string }).code !== 'P2002') throw e;
+  }
+  const revived: DispatchOffer[] = [];
+  for (const row of rows) {
+    const saved = await prisma.dispatchOffer.upsert({
+      where: { orderId_riderId: { orderId, riderId: row.riderId } },
+      create: row,
+      update: {
+        status: 'OFFERED',
+        score: row.score,
+        factors: row.factors,
         expiresAt,
-        score: Math.round(r.score * 10_000) / 10_000,
-        factors: r.factors,
-      })),
-    })
-  ).map(mapOfferRow);
+        createdAt: new Date(),
+      },
+    });
+    revived.push(mapOfferRow(saved));
+  }
+  return revived;
 }
 
 /** Rider accepts an offer → order becomes ASSIGNED (first acceptance wins). */
@@ -1545,6 +1714,75 @@ export async function acceptOffer(
     expiresAt: offer.expiresAt.toISOString(),
     createdAt: offer.createdAt.toISOString(),
   };
+}
+
+/**
+ * Stuck-order watchdog (Stage 1 R6, E2E_TEST_PLAN F4). `expireStaleOffers` only
+ * runs when somebody touches the offer path — an order whose entire offer pool
+ * let their TTLs lapse with no re-offer request would sit PACKED forever.
+ * Sweep pass: expire stale offers, find PACKED orders without an assignment
+ * whose freshest offer (or pack time, for never-offered orders) is older than
+ * the threshold, then re-run `createOffers` (fresh ranking, same ops
+ * escalations for empty/bad pools). Re-offers within the 5-min escalation
+ * dedupe window are skipped so an unstaffable order cannot flood the ops log.
+ */
+export async function reofferStuckOrders(
+  deps: DispatchServiceDeps = {},
+  opts: { thresholdMs?: number; take?: number } = {},
+): Promise<number> {
+  const thresholdMs = opts.thresholdMs ?? 3 * OFFER_TTL_MS;
+  await expireStaleOffers(deps);
+  const rows = await prisma.order.findMany({
+    where: {
+      status: 'PACKED',
+      dispatch: { is: null },
+      offers: { none: { status: 'OFFERED' } },
+    },
+    select: {
+      id: true,
+      updatedAt: true,
+      offers: {
+        orderBy: { expiresAt: 'desc' },
+        take: 1,
+        select: { createdAt: true },
+      },
+    },
+    take: opts.take ?? 25,
+  });
+  const now = Date.now();
+  const stale = rows.filter((o) => {
+    // Anchor = when the rider-facing offer lifecyle last had a legitimate
+    // chance: offer createdAt + TTL (revived rows carry a fresh createdAt), or
+    // order pack time for orders never offered at all.
+    const anchor = o.offers[0]
+      ? o.offers[0]!.createdAt.getTime() + OFFER_TTL_MS
+      : o.updatedAt.getTime();
+    return anchor < now - thresholdMs;
+  });
+  if (stale.length === 0) return 0;
+  // Escalation dedupe: an order escalated inside the window keeps its ops row
+  // but is not re-offered again on every pass (unstaffable orders would spam).
+  const escDedupeMs = 5 * 60_000;
+  const recentlyEscalated = new Set(
+    (await listEscalations(deps))
+      .filter(
+        (e) =>
+          Date.now() - new Date(e.at).getTime() < escDedupeMs &&
+          (e.reason === 'NO_AVAILABLE_RIDER' || e.reason === 'NO_GOOD_MATCH'),
+      )
+      .map((e) => e.orderId),
+  );
+  let reoffered = 0;
+  for (const o of stale) {
+    if (recentlyEscalated.has(o.id)) continue;
+    try {
+      const offers = await createOffers(o.id, undefined, deps);
+      reoffered += offers.length > 0 ? 1 : 0;
+    } catch {
+      // One bad order must never stall the sweep; the next pass retries it.
+    }
+  }
+  return reoffered;
 }
 
 /**
@@ -1666,6 +1904,15 @@ export async function updateRiderLocation(
   // best-effort; the Redis fix stays authoritative).
   if (deps.busEvents) {
     await deps.busEvents.emit('location.ping', loc);
+  }
+  // Customer tracking seam: the composition root relays the fix to the buyer
+  // of the order this rider is working on (and nobody else).
+  if (deps.onRiderLocation) {
+    try {
+      await deps.onRiderLocation(riderId, loc);
+    } catch {
+      /* tracking relay is best-effort — the fix itself is already stored */
+    }
   }
   return loc;
 }

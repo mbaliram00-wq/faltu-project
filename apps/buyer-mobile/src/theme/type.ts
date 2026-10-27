@@ -14,4 +14,4 @@ export const type = {
 } as const;
 
 /** Minimum touch target (iOS HIG 44pt / Material 48dp). */
-export const MIN_TAP_TARGET = 44;
+export const MIN_TAP_TARGET = 48;

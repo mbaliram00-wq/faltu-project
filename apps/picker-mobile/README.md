@@ -115,14 +115,14 @@ picking, and is unrelated to this app.
   isolated `node_modules`.
 - `typescript` is pinned to `~5.6.3` because `@expo/cli` calls the TypeScript 5
   API (`ts.getCurrentDirectory`), which TypeScript 7 does not expose.
-- `expo-camera` is `~16.0.18` (the Expo SDK 52 line). `apps/partner-mobile` is
+- `expo-camera` is `~16.0.18` (the Expo SDK 52 line). `apps/dark-store-mobile` is
   on SDK 54 and uses `~17`; versions are not interchangeable across SDKs.
 - Web (`expo start --web`) is the cheap way to exercise UI states against the
   real API. The **camera** path needs a native build (`expo-camera` is a native
   module) — on web the typed-GTIN fallback is what runs.
 - Native Android autolinking in this pnpm workspace does not resolve
   `expo-modules-core` for this app, so `expo prebuild` + `gradlew` fails at
-  `compileSdkVersion is not specified`. `apps/partner-mobile` (SDK 54) builds
+  `compileSdkVersion is not specified`. `apps/dark-store-mobile` (SDK 54) builds
   fine. This is an SDK-52 + pnpm autolinking gap, not a picker-app defect.
 
 Web twin: `apps/picker-web`.

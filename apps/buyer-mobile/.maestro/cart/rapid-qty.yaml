@@ -30,9 +30,9 @@ tags:
 
 # UI converges to the final target even though the burst coalesces requests.
 - extendedWaitUntil:
-    visible: "₹45 × 6"
+    visible: "₹88 × 6"
     timeout: 15000
-- assertVisible: "₹45 × 6"
+- assertVisible: "₹88 × 6"
 # The subtotal/bill tracks the same qty — one source of truth on screen.
-- assertVisible: "₹270"
+- assertVisible: "₹528"
 - takeScreenshot: "cart-rapid-qty"

@@ -63,7 +63,9 @@ describe('setAuthCookies', () => {
     const { res, setCookies } = mockRes();
     clearAuthCookies(res);
     const out = setCookies();
-    expect(out).toBe(`${SESSION_COOKIE}=; Max-Age=0; Path=/; SameSite=Strict\n${CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Strict`);
+    expect(out).toContain(`${SESSION_COOKIE}=; Max-Age=0; Path=/; SameSite=Strict`);
+    expect(out).toContain(`${CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Strict`);
+    expect(out).toContain('faltu_refresh=; HttpOnly; Max-Age=0; Path=/auth; SameSite=Strict');
   });
 });
 

@@ -13,6 +13,10 @@ type Key =
   | 'connect'
   | 'connectHint'
   | 'connectAction'
+  | 'phoneHint'
+  | 'sendOtp'
+  | 'verifyOtp'
+  | 'pasteToken'
   | 'scopeGlobal'
   | 'scopeLabel'
   | 'refresh'
@@ -99,6 +103,10 @@ const en: Record<Key, string> = {
   connect: 'Connect',
   connectHint: 'Paste an admin JWT (pnpm mint-token admin)',
   connectAction: 'Connect',
+  phoneHint: 'Admin phone. There is no public admin registration.',
+  sendOtp: 'Send code',
+  verifyOtp: 'Verify',
+  pasteToken: 'Paste a token instead',
   scopeGlobal: 'Global',
   scopeLabel: 'Scope',
   refresh: 'Refresh',

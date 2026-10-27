@@ -88,7 +88,7 @@ _Maps to ROADMAP Phase 2 geo items + ❌ "Delivery matching (H3)" / "Location in
 | B3.2 | DispatchOffer model | ✅ Prisma `DispatchOffer` (orderId+riderId unique, status OFFERED/ACCEPTED/DECLINED/EXPIRED/WITHDRAWN, expiresAt). `prisma generate` + db:push applied |
 | B3.3 | Offer flow | ✅ `POST /dispatch/offers` (top-N ranked to pool), `POST /dispatch/offers/:orderId/accept` (first-accept wins, rivals WITHDRAWN, order→ASSIGNED), `GET /dispatch/my-offers` |
 | B3.4 | Expiry | ✅ **lazy expiry** (`expireStaleOffers` on any read), 30s OFFER_TTL_MS — no timer job. Revisit with a scheduler when fleet > 100 |
-| B3.5 | Rider UI + push | ✅ rider-web "Offers" card (30s countdown, Accept) + partner-web "Offer" button per PACKED order. Push delivery (**A4**) still deferred — polls substitute at demo scale |
+| B3.5 | Rider UI + push | ✅ rider-web "Offers" card (30s countdown, Accept) + dark-store-web "Offer" button per PACKED order. Push delivery (**A4**) still deferred — polls substitute at demo scale |
 | B3.6 | Metrics | ✅ `assignment_delay_seconds` histogram on `/metrics`, observed at ASSIGNED transition — `updatedAt` as PACKED-time proxy (see ponytail note in `server.ts`); assert p99 < 60s in load test |
 
 Test: `offers.test.ts` (8 cases: create/rank/withdraw, non-PACKED reject, accept win + rival withdraw + assignment + transition, expired/closed rejects, my-offers scope). API client: `createDispatchOffers` / `listMyDispatchOffers` / `acceptDispatchOffer`.

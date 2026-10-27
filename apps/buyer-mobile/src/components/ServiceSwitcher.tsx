@@ -70,6 +70,7 @@ export function ServiceSwitcher({ compact = false, available, loading = false, b
             accessibilityRole="tab"
             accessibilityState={{ selected: isActive, disabled: !enabled }}
             accessibilityLabel={enabled ? `Switch to ${opt.label}` : `${opt.label} unavailable here`}
+            accessibilityHint={isActive ? `${opt.label} is currently active` : `Activates ${opt.label} browsing`}
           >
             <Feather name={opt.icon} size={16} color={iconColor} />
             <Text

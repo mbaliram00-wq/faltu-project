@@ -16,6 +16,7 @@ vi.mock('@faltu/db', () => ({
       findMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      delete: vi.fn(),
     },
     orderItem: {
       findMany: vi.fn(),
@@ -27,6 +28,7 @@ const deps = {
   requestReturn: vi.fn(async () => ({ id: 'o1', status: 'RETURN_REQUESTED' })),
   completeReturn: vi.fn(async () => ({ id: 'o1', status: 'RETURNED' })),
   rejectOrder: vi.fn(async () => ({ id: 'o1', status: 'REJECTED' })),
+  cancelReturn: vi.fn(async () => ({ id: 'o1', status: 'DELIVERED' })),
 };
 
 const row = {
@@ -151,13 +153,23 @@ describe('cancelReturnRequest', () => {
       status: 'CANCELLED',
       resolvedAt: new Date('2026-07-31T00:00:00Z'),
     } as never);
-    const out = await cancelReturnRequest('r1', 'b1');
+    const out = await cancelReturnRequest('r1', 'b1', deps);
+    expect(deps.cancelReturn).toHaveBeenCalledWith('o1', 'b1');
+    expect(prisma.returnRequest.delete).toHaveBeenCalledWith({ where: { id: 'r1' } });
     expect(out.status).toBe('CANCELLED');
+  });
+
+  it('does not cancel when the order gate fails', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    vi.mocked(deps.cancelReturn).mockResolvedValueOnce(null as never);
+    await expect(cancelReturnRequest('r1', 'b1', deps)).rejects.toThrow(/not found/i);
+    expect(prisma.returnRequest.update).not.toHaveBeenCalled();
   });
 
   it('rejects non-owner', async () => {
     vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
-    await expect(cancelReturnRequest('r1', 'other')).rejects.toThrow(/not found/i);
+    await expect(cancelReturnRequest('r1', 'other', deps)).rejects.toThrow(/not found/i);
+    expect(deps.cancelReturn).not.toHaveBeenCalled();
   });
 
   it('rejects cancel when already resolved', async () => {
@@ -165,7 +177,8 @@ describe('cancelReturnRequest', () => {
       ...row,
       status: 'RESOLVED',
     } as never);
-    await expect(cancelReturnRequest('r1', 'b1')).rejects.toThrow(/PENDING/i);
+    await expect(cancelReturnRequest('r1', 'b1', deps)).rejects.toThrow(/PENDING/i);
+    expect(deps.cancelReturn).not.toHaveBeenCalled();
   });
 });
 
@@ -252,7 +265,21 @@ describe('resolveReturn / listReturnRequests', () => {
       resolvedAt: new Date(),
     } as never);
     await resolveReturn('r1', 'admin1', { type: 'REFUND' }, deps);
-    expect(deps.completeReturn).toHaveBeenCalledWith('o1', 'admin1');
+    expect(deps.completeReturn).toHaveBeenCalledWith('o1', 'admin1', undefined);
+  });
+
+  it('admin REFUND resolution passes the requested amount to the ledger', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    vi.mocked(prisma.returnRequest.update).mockResolvedValue({
+      ...row,
+      status: 'RESOLVED',
+      resolutionType: 'REFUND',
+      resolutionAmountPaisa: 500,
+      resolvedAt: new Date(),
+    } as never);
+    const out = await resolveReturn('r1', 'admin1', { type: 'REFUND', amountPaisa: 500 }, deps);
+    expect(deps.completeReturn).toHaveBeenCalledWith('o1', 'admin1', 500);
+    expect(out.resolutionAmountPaisa).toBe(500);
   });
 
   it('admin REJECTED resolution drives order to REJECTED', async () => {

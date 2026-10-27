@@ -1,7 +1,7 @@
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator, MemoryStore, type Store } from 'express-rate-limit';
 import helmet from 'helmet';
 import RedisStore from 'rate-limit-redis';
 import { Redis } from 'ioredis';
@@ -21,14 +21,44 @@ import {
   serializeOrderEventsCursor,
   orderEventsKeysetWhere,
 } from './order-events-cursor.js';
-import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
-import { bumpPhoneLimit, checkOtp, issueOtp, issueRefreshToken, normalizePhone, OTP_LIMITS, verifyRefreshToken } from './auth-otp.js';
+import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, STORE_SCOPED_ROLES, verifyToken } from '@faltu/utils/auth';
+import { forbidden } from '@faltu/utils/error';
+import {
+  acceptedRoles,
+  bumpPhoneLimit,
+  checkOtp,
+  classifyStaffAssignment,
+  decideOtpIdentity,
+  issueOtp,
+  issueRefreshToken,
+  legacyPhoneVariants,
+  normalizePhone,
+  OTP_LIMITS,
+  OTP_POLICY,
+  devLoginEnabled,
+  otpGlobalSendKey,
+  otpSendKey,
+  otpResendKey,
+  otpVerifyKey,
+  verifyRefreshToken,
+} from './auth-otp.js';
+import {
+  createPartnerOutlet,
+  createPartnerWithStore,
+  listPartnerOutlets,
+  pendingKey,
+  readPendingPartner,
+  startPartnerRegistration,
+  type PartnerPrisma,
+} from './auth-partner.js';
+import { accountVerdict } from './auth-account.js';
+import { revocationGuard, revokeSession, isSessionRevoked } from './auth-revoke.js';
 import { deleteBuyerAccount } from './account-delete.js';
 import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
 import { validateEventBatch } from '@faltu/analytics';
-import { activeOrdersByStatus, orderVelocity, slaBreaches, SLA_STUCK_STATUSES } from './ops-dashboard.js';
+import { activeOrdersByStatus, orderVelocity, slaBreaches, moneyExceptions, SLA_STUCK_STATUSES } from './ops-dashboard.js';
 import { prisma } from '@faltu/db';
 import {
   createOrderRoutes,
@@ -39,7 +69,9 @@ import {
   requestReturn,
   completeReturn,
   rejectOrder,
+  cancelReturnRequest,
   advanceToPaymentConfirmed,
+  listOrderEvents,
   advanceToRefunded,
   advanceToSettled,
   cancelOrder,
@@ -55,16 +87,21 @@ import {
 } from '@faltu/modules/order';
 import { dietaryRerank, llmRankReorder } from '@faltu/modules/order';
 import {
+  countGrocerySubstitutionWindow,
+  SUBSTITUTION_WINDOW_MS,
+} from '@faltu/modules/order';
+import {
   createPaymentRoutes,
   syncAmountToOrderTotal,
   getPaymentByOrderId,
   markRefunded,
   mockCardFingerprint,
   createRazorpayProvider,
+  assertLivePspInProduction,
   type RazorpayProvider,
 } from '@faltu/modules/payment';
 import {
-  inventoryRoutes,
+  createInventoryRoutes,
   reserveLines,
   promoteLines,
   softReserveLines,
@@ -73,30 +110,39 @@ import {
   consumeLines,
   restockLines,
   listStoreLevels,
+  expireSoftReservations,
+  SOFT_HOLD_MS,
 } from '@faltu/modules/inventory';
 import {
   createNotificationRoutes,
-  createChannelProviders,
+  createSmartChannelProviders,
   filterChannelsFor,
   createNotifier,
   deviceTokenOf,
+  deleteDeviceTokenOf,
   getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
-import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries } from '@faltu/modules/dispatch';
+import type { DispatchSignal } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
 import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
 import { createSupplierRoutes } from '@faltu/modules/supplier';
 import { createAdsRoutes } from '@faltu/modules/ads';
-import { createEtaProvider } from '@faltu/modules/eta';
+import { createEtaProvider, createDetailedEtaProvider } from '@faltu/modules/eta';
 import {
   createComplianceRoutes,
   accrueDelivery,
   getStoreState,
 } from '@faltu/modules/compliance';
-import { createReturnRoutes } from '@faltu/modules/returns';
+import { createReturnRoutes, countStuckReturns } from '@faltu/modules/returns';
 import { createSupportRoutes } from '@faltu/modules/support';
+import {
+  SUPPORT_INTENTS,
+  getCase as getSupportCase,
+  replyToCase as replyToSupportCase,
+} from '@faltu/modules/support';
 import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
 import { createCatalogRoutes, searchProducts } from '@faltu/modules/catalog';
@@ -108,6 +154,7 @@ import {
   ImageService,
   diskImageStorage,
   imageRoutes,
+  storeImage,
   type ImageEncoder,
 } from '@faltu/modules/images';
 import {
@@ -146,10 +193,10 @@ import {
 import { createWebhookRoutes, enqueueWebhookDelivery, processWebhookDeliveries } from '@faltu/modules/webhooks';
 import { createModerationRoutes } from '@faltu/modules/moderation';
 import { conflict } from '@faltu/utils/error';
-import { WS_BROADCAST_CHANNEL } from '@faltu/utils/ws-channels';
+import { WS_BROADCAST_CHANNEL, userChannel } from '@faltu/utils/ws-channels';
 import type { Request, Response, NextFunction } from 'express';
 import { policyEnforcer } from './policy.js';
-import { attachCookieAuth, clearAuthCookies, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
+import { attachCookieAuth, clearAuthCookies, csrfGuard, readCookie, REFRESH_COOKIE, requireCookieAuth, setAuthCookies, SESSION_COOKIE } from './cookies.js';
 
 function maskPhone(phone: string): string {
   if (!phone) return phone;
@@ -168,6 +215,56 @@ const app = express();
 // and bypass per-IP rate limits).
 if (env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+
+/**
+ * Shared idempotency KV (house convention: optional `Idempotency-Key` header,
+ * Redis 24h). Order-create, payment checkout and inventory stock mutations all
+ * replay-safe through this one client.
+ */
+const idempotencyKv = {
+  get: (key: string) => redis.get(key),
+  set: (key: string, value: string, ttlSec: number) =>
+    redis.set(key, value, 'EX', ttlSec).then(() => undefined),
+  setNx: async (key: string, value: string, ttlSec: number) =>
+    (await redis.set(key, value, 'EX', ttlSec, 'NX')) === 'OK',
+  del: (key: string) => redis.del(key).then(() => undefined),
+};
+// Lazy store: pick Redis when it is ready, otherwise per-process memory.
+// Built lazily so a slow Redis at boot does not permanently downgrade limits.
+function lazyRateLimitStore() {
+  let mem: MemoryStore | undefined;
+  let redisStore: RedisStore | undefined;
+  let redisStoreReady: Promise<void> | undefined;
+  // express-rate-limit only calls init() on this outer adapter — hand the
+  // real RedisStore its windowMs when it is built (rate-limit-redis v6+).
+  let windowMs = 60_000;
+  const pick = () => {
+    if (redis.status === 'ready') {
+      if (!redisStore) {
+        redisStore = new RedisStore({
+          sendCommand: (command: string, ...args: string[]) => redis.call(command, ...args) as Promise<number | string>,
+        });
+        redisStoreReady = redisStore.init({ windowMs } as unknown as Parameters<RedisStore['init']>[0]);
+      }
+      return redisStore;
+    }
+    if (!mem) mem = new MemoryStore();
+    return mem;
+  };
+  const store = {
+    init: (options: { windowMs?: number }) => {
+      if (options.windowMs) windowMs = options.windowMs;
+    },
+    increment: async (key: string) => {
+      const s = pick();
+      if (redisStoreReady) await redisStoreReady;
+      return s.increment(key);
+    },
+    decrement: (key: string) => pick().decrement(key),
+    resetKey: (key: string) => pick().resetKey(key),
+  };
+  return store as Store;
+}
 // Event bus (roadmap 126): Kafka mirror for ws:broadcast events when
 // KAFKA_BROKER is set (Redpanda in dev compose). Best-effort — Redis
 // pub/sub stays the source of truth for the WS gateway.
@@ -530,10 +627,79 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-app.use(expressAuth);
-// ADR-024: cookie-authed requests attach the same req.user as bearer; CSRF
+/**
+ * Dedicated metrics credential: env value, or a protected file (Docker-style
+ * secret). Never a repo value. Read once at boot.
+ */
+const METRICS_TOKEN: string | undefined = readMetricsToken();
+
+/** Label value for the substitution-window gauges (the window they cover). */
+const SUBSTITUTION_WINDOW_LABEL =
+  SUBSTITUTION_WINDOW_MS % 3_600_000 === 0
+    ? `${SUBSTITUTION_WINDOW_MS / 3_600_000}h`
+    : `${Math.round(SUBSTITUTION_WINDOW_MS / 60_000)}m`;
+
+/**
+ * Prometheus (v3) cannot send custom headers, so a scrape presents the
+ * dedicated metrics credential as `Authorization: Bearer <token>`. The global
+ * JWT middleware would reject that non-JWT bearer with 401 before any route
+ * runs, so the credential is moved to x-metrics-token here. Only the exact
+ * metrics credential is affected — every other bearer token still goes through
+ * the normal JWT path.
+ */
+app.use(metricsAuthMiddleware(METRICS_TOKEN));
+
+/**
+ * One indexed user read per authenticated request, plus a Staff or Store
+ * read for store-scoped and partner calls. Logout is exempt so a disabled
+ * session can still be revoked. Trade-off: staff deactivation is immediate;
+ * buyer/admin requests pay one primary-key lookup.
+ */
+async function accountStatusGuard(req: Request, res: Response, next: NextFunction): Promise<void> {
+  if (req.method === 'POST' && req.path === '/auth/logout') {
+    next();
+    return;
+  }
+  const user = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
+  if (!user?.sub) {
+    next();
+    return;
+  }
+  const row = await prisma.user.findUnique({ where: { id: user.sub }, select: { deletedAt: true } });
+  let staffActive = false;
+  if (STORE_SCOPED_ROLES.has(user.role) && user.storeId) {
+    const hit = await prisma.staff.findFirst({
+      where: { userId: user.sub, role: user.role, storeId: user.storeId, active: true },
+      select: { id: true },
+    });
+    staffActive = Boolean(hit);
+  }
+  let partnerOwnsStore = false;
+  if (user.role === 'partner' && user.storeId) {
+    const store = await prisma.store.findFirst({
+      where: { id: user.storeId, partnerId: user.sub },
+      select: { id: true },
+    });
+    partnerOwnsStore = Boolean(store);
+  }
+  const verdict = accountVerdict(user, row, staffActive, partnerOwnsStore);
+  if (verdict === 'revoked') {
+    res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Session revoked' } });
+    return;
+  }
+  if (verdict === 'disabled') {
+    res.status(403).json({ error: { code: 'ACCOUNT_DISABLED', message: 'This account is disabled' } });
+    return;
+  }
+  next();
+}
+
+app.use(expressAuth);// ADR-024: cookie-authed requests attach the same req.user as bearer; CSRF
 // double-submit guards mutating cookie-authed calls (bearer skips).
 app.use(attachCookieAuth);
+// Revoked session ids die here — logout is server-side, not just a cookie wipe.
+app.use(revocationGuard(redisKv));
+app.use(accountStatusGuard);
 app.use(csrfGuard);
 
 const limiter = rateLimit({
@@ -541,12 +707,8 @@ const limiter = rateLimit({
   max: env.RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
-  store:
-    redis.status === 'ready'
-      ? new RedisStore({
-          sendCommand: (command: string, ...args: string[]) => redis.call(command, ...args) as Promise<number | string>,
-        })
-      : undefined,
+  keyGenerator: userIdKey,
+  store: lazyRateLimitStore(),
 });
 
 app.use(limiter);
@@ -563,12 +725,7 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: keyGenerator ?? ((req) => ipKeyGenerator(req.ip ?? 'unknown')),
-    store:
-      redis.status === 'ready'
-        ? new RedisStore({
-            sendCommand: (command: string, ...args: string[]) => redis.call(command, ...args) as Promise<number | string>,
-          })
-        : undefined,
+    store: lazyRateLimitStore(),
     handler: (req, res) => {
       const retryAfter = Math.ceil(windowMs / 1000);
       res.set('Retry-After', String(retryAfter));
@@ -581,6 +738,8 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
 
 // Key generators (pure — unit-tested in rate-limit-keys.test.ts)
 import { ipKey, userIdKey, riderIdKey, adminKey } from './rate-limit-keys.js';
+import { metricsAuthMiddleware, readMetricsToken, tokenMatches } from './metrics-auth.js';
+import { operationalFailureCounter } from './failure-counters.js';
 
 // Rate limiters per endpoint group (RATE_LIMITING.md target)
 const authLimiter = makeLimiter(10, 60_000, ipKey);              // 10 req/min per IP
@@ -598,9 +757,16 @@ const aiLimiter = makeLimiter(30, 60_000, userIdKey);             // 30 req/min 
 const STUCK_ORDER_STATUSES = SLA_STUCK_STATUSES;
 const STUCK_ORDER_MS = 45 * 60 * 1000;
 // Return requests awaiting ops action (PENDING) older than 2h.
-const STUCK_RETURN_MS = 2 * 60 * 60 * 1000;
 
-app.get('/metrics', async (_req: Request, res: Response) => {
+app.get('/metrics', (req: Request, res: Response, next: NextFunction) => {
+  if (METRICS_TOKEN) {
+    // The scrape's bearer credential is normalised to this header by the
+    // middleware above (Prometheus cannot set custom headers).
+    const header = req.headers['x-metrics-token'];
+    if (tokenMatches(typeof header === 'string' ? header : undefined, METRICS_TOKEN)) return next();
+  }
+  requireAuth(req, res, () => requireRole('admin')(req, res, next));
+}, async (_req: Request, res: Response) => {
   try {
     // Scrape-time gauges: orders stuck in an active status for > 45 min.
     const stuck = await prisma.order.groupBy({
@@ -616,6 +782,24 @@ app.get('/metrics', async (_req: Request, res: Response) => {
   } catch {
     // metrics still serve; gauges just absent this pull
   }
+  // Returns backlog: PENDING return requests awaiting ops past the ageing
+  // window (authoritative source: the returns module).
+  try {
+    setGauge('returns_stuck_total', {}, await countStuckReturns());
+  } catch {
+    /* gauge absent this pull */
+  }
+  // Substitution-rate pair (authoritative source: the order module) — grocery
+  // orders created in the window vs those that ended up with a swapped line.
+  try {
+    const sub = await countGrocerySubstitutionWindow();
+    setGauge('grocery_orders_created', { window: SUBSTITUTION_WINDOW_LABEL }, sub.created);
+    setGauge('grocery_orders_substituted', { window: SUBSTITUTION_WINDOW_LABEL }, sub.substituted);
+  } catch {
+    /* gauges absent this pull */
+  }
+  // Database availability at scrape time (1 = reachable).
+  setGauge('db_up', {}, (await prisma.$queryRaw`SELECT 1`.then(() => 1).catch(() => 0)) as number);
   res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
   res.send(renderMetrics());
 });
@@ -703,7 +887,7 @@ app.get('/openapi.yaml', (_req: Request, res: Response) => {
 
 // ponytail: placeholder SVGs for products without uploaded images — uuid ids
 // fall through to imageRoutes (registered below) which serves stored bytes.
-import { categoryColor, placeholderSvg, placeholderEtag } from './placeholder-image.js';
+import { placeholderSvg, placeholderEtag } from './placeholder-image.js';
 
 app.get(
   '/images/:productId',
@@ -844,12 +1028,27 @@ const pairStatsKv = {
   },
 };
 
-const channelProviders = createChannelProviders(process.env, {
+// Smart routing: configure BOTH Expo and FCM when their credentials are available,
+// and route each device token to its compatible sender (Expo tokens -> Expo,
+// FCM tokens -> FCM). Global selection would misroute a valid token when both
+// types are stored. Falls back to console for push when neither is configured.
+const channelProviders = createSmartChannelProviders(process.env, {
   getDeviceToken: async (userId: string) => {
     const row = await deviceTokenOf(userId);
     return row?.token ?? process.env['PUSH_DEVICE_TOKEN'] ?? null;
   },
+  onTokenInvalid: async (userId, token) => {
+    await deleteDeviceTokenOf(userId, token);
+  },
 });
+// Self-check log for push provider (mirrors the PSP self-check).
+const expoConfigured = !!process.env['EXPO_ACCESS_TOKEN'] || process.env['EXPO_PUSH_ENABLED'] === '1';
+const fcmConfigured = !!process.env['FCM_SERVICE_ACCOUNT'];
+if (!expoConfigured && !fcmConfigured) {
+  logger.warn('Push provider is console-only — set EXPO_ACCESS_TOKEN or FCM_SERVICE_ACCOUNT for real delivery');
+} else {
+  logger.info({ expo: expoConfigured, fcm: fcmConfigured }, 'Push provider initialized');
+}
 
 /** NOTIFICATIONS.md §4: per-user channel toggles + quiet hours. */
 async function providersFor(userId: string) {
@@ -879,14 +1078,36 @@ async function isMenuStore(storeId: string): Promise<boolean> {
   return Boolean(row?.cuisine);
 }
 
-/** Mode Q reserve: promote the cart's SOFT hold, else reserve fresh AVAILABLE. */
+/** Mode Q reserve: promote the cart's own SOFT hold, else reserve fresh AVAILABLE. */
 async function reserveStoreLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
+  holderKey?: string,
+  operationKey?: string,
 ): Promise<boolean> {
-  const promoted = await promoteLines(storeId, lines);
+  const promoted = await promoteLines(storeId, lines, holderKey, operationKey);
   if (promoted) return true;
-  return reserveLines(storeId, lines);
+  return reserveLines(storeId, lines, operationKey);
+}
+
+/**
+ * Reserve attempt outcomes are operational signals: "not enough stock" and
+ * hard failures are what an ops alert needs. Bounded reason label only.
+ */
+async function reserveStoreLinesInstrumented(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+  holderKey?: string,
+  operationKey?: string,
+): Promise<boolean> {
+  try {
+    const ok = await reserveStoreLines(storeId, lines, holderKey, operationKey);
+    if (!ok) incCounter('inventory_reservation_failures_total', { reason: 'out_of_stock' });
+    return ok;
+  } catch (err) {
+    incCounter('inventory_reservation_failures_total', { reason: 'error' });
+    throw err;
+  }
 }
 
 // Late-bound dispatch seam: the reaction closes over this before dispatchDeps
@@ -894,7 +1115,7 @@ async function reserveStoreLines(
 const readyOffer: { run: ((orderId: string) => Promise<unknown>) | null } = { run: null };
 
 const orderStock: OrderServiceDeps = {
-  reserveLines: whenStocked(isMenuStore, reserveStoreLines),
+  reserveLines: whenStocked(isMenuStore, reserveStoreLinesInstrumented),
   releaseLines: whenStocked(isMenuStore, releaseLines),
   consumeLines: whenStocked(isMenuStore, consumeLines),
   restockLines: whenStocked(isMenuStore, restockLines),
@@ -993,7 +1214,11 @@ const orderStock: OrderServiceDeps = {
     }
   },
   onOrderTotalIncreased: async (orderId: string, totalPaisa: number) => {
-    const p = await syncAmountToOrderTotal(orderId, totalPaisa);
+    // The PSP is part of the decision: a captured real-PSP payment cannot be
+    // raised (the delta needs a second charge) — the payment module refuses.
+    const p = await syncAmountToOrderTotal(orderId, totalPaisa, {
+      razorpay: razorpayProvider,
+    });
     return p ? { amountPaisa: p.amountPaisa } : null;
   },
   /** Stage 9–11: refund ledger, then optionally settle order to SETTLED. */
@@ -1025,23 +1250,52 @@ const orderStock: OrderServiceDeps = {
     const pay = await getPaymentByOrderId(orderId);
     if (!pay) return null;
     if (pay.status !== 'CONFIRMED' && pay.status !== 'REFUNDED') return null;
-    const updated = await markRefunded(pay.id, actorId, {
-      onRefunded: async (oid, aid) => {
-        await advanceToRefunded(oid, aid, orderStock);
-      },
-    });
-    if (await isFeatureEnabled('auto_settle_on_refund')) {
-      try {
-        await advanceToSettled(orderId, actorId, orderStock);
-      } catch {
-        /* support can POST /orders/:id/settle */
+    try {
+      const updated = await markRefunded(pay.id, actorId, {
+        onRefunded: async (oid, aid) => {
+          await advanceToRefunded(oid, aid, orderStock);
+        },
+      });
+      if (await isFeatureEnabled('auto_settle_on_refund')) {
+        try {
+          await advanceToSettled(orderId, actorId, orderStock);
+        } catch {
+          /* support can POST /orders/:id/settle */
+        }
       }
+      return {
+        paymentId: updated.id,
+        paymentStatus: updated.status,
+        amountPaisa: updated.amountPaisa,
+        ledgerStatus: 'PROCESSED' as const,
+      };
+    } catch (err) {
+      // markRefunded may have persisted a PENDING/FAILED ledger row before throwing.
+      // Re-read it so the cancel response can report the authoritative refund outcome
+      // instead of erasing it into refund: null. Never call the provider again here.
+      let ledgerStatus: 'PENDING' | 'FAILED' | 'PROCESSED' | null = null;
+      try {
+        const latest = await prisma.refund.findFirst({
+          where: { paymentId: pay.id },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (latest && (latest.status === 'PENDING' || latest.status === 'FAILED' || latest.status === 'PROCESSED')) {
+          ledgerStatus = latest.status as 'PENDING' | 'FAILED' | 'PROCESSED';
+        }
+      } catch {
+        // best-effort; leave ledgerStatus null (unknown)
+      }
+      logger.warn(
+        { orderId, paymentId: pay.id, ledgerStatus, outcome: ledgerStatus ? 'persisted' : 'unknown' },
+        'order cancel refund did not complete',
+      );
+      return {
+        paymentId: pay.id,
+        paymentStatus: pay.status,
+        amountPaisa: pay.amountPaisa,
+        ledgerStatus,
+      };
     }
-    return {
-      paymentId: updated.id,
-      paymentStatus: updated.status,
-      amountPaisa: updated.amountPaisa,
-    };
   },
   onSubstituted: async (order, swap) => {
     incCounter('orders_substituted_total', {});
@@ -1114,11 +1368,29 @@ app.use(
 // anonymous requests resolved buyerId=null → repository listed ALL orders).
 app.get('/orders', requireAuth, ordersListFork);
 
+// One travel-time source for the whole composition root. The detailed
+// provider labels every answer ('road' from Valhalla, 'straight-line' when the
+// engine is down or unconfigured) so no consumer can present a straight-line
+// estimate as a road ETA.
+const detailedEtaProvider = createDetailedEtaProvider({
+  valhallaUrl: process.env['VALHALLA_URL'],
+});
+
+/** Throttle for the customer tracking relay (per rider). */
+const RIDER_RELAY_MIN_INTERVAL_MS = 5_000;
+const riderRelayAt = new Map<string, number>();
+
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
   // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
   // A menu store has no pick floor — no picklist row, no picker claim.
   isMenuStore,
+  isFeatureEnabled,
+  // Illegal state-machine edges (e.g. PACKED → PICKING) are an operational
+  // signal — status names only, no ids.
+  onInvalidTransition: (from: string, to: string) => {
+    incCounter('order_transition_failures_total', { from, to });
+  },
   enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
   // Rider delivery transitions are scoped to the rider's own assignment.
   assignedRiderOf: async (orderId: string) => (await getAssignment(orderId))?.riderId ?? null,
@@ -1131,6 +1403,9 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
     const loc = await getRiderLocation(a.riderId, { locationKv: redisTtlKv });
     return loc ? { lat: loc.lat, lng: loc.lng, updatedAt: loc.updatedAt } : null;
   },
+  // Live customer ETA: travel time from the rider's fix to the drop-off,
+  // with the mode it was computed in.
+  etaProvider: detailedEtaProvider,
   // Phase 4: delivery OTP goes to the buyer through the shared notifier.
   notifyDeliveryOtp: async ({ orderId, buyerId, otp }) => {
     await notifier({
@@ -1146,14 +1421,28 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
       onError: (err) => logger.warn({ err, orderId }, 'Delivery OTP notification failed'),
     });
   },
-  // Order-create idempotency (architecture §9.2): Idempotency-Key → orderId, 24h TTL.
-  idempotencyKv: {
-    get: (key: string) => redis.get(`faltu:idem:orders:${key}`),
-    setNx: async (key: string, orderId: string, ttlSec: number) =>
-      (await redis.set(`faltu:idem:orders:${key}`, orderId, 'EX', ttlSec, 'NX')) === 'OK',
-    set: (key: string, orderId: string, ttlSec: number) =>
-      redis.set(`faltu:idem:orders:${key}`, orderId, 'EX', ttlSec).then(() => undefined),
+  // P0: server-side evidence storage for delivery proof photos. Reuses the
+  // existing image pipeline (disk storage + CDN-shaped URL) — no new storage.
+  uploadProofEvidence: async ({ orderId, bytes, contentType }) => {
+    const stored = await storeImage(
+      {
+        kv: redisKv,
+        storage: diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads'),
+        baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
+        encoder: await loadWebpEncoder(),
+      },
+      { bytes, productId: orderId, contentType: contentType ?? 'image/jpeg' },
+    );
+    return { url: stored.url, id: stored.id };
   },
+  resolveProofEvidence: async (id: string) => {
+    const record = await imageService.getRecord(id);
+    if (!record) return null;
+    return { orderId: record.productId ?? '' };
+  },
+  // Order-create idempotency is now durable (OrderCreationIdempotency table);
+  // Redis is no longer on this path. Kept as a no-op seam for compatibility.
+  idempotencyKv: undefined,
 }));
 let razorpayProvider: RazorpayProvider | undefined;
 if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
@@ -1165,12 +1454,31 @@ if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
   });
   logger.info('Razorpay provider initialized');
 } else {
+  assertLivePspInProduction(false, env.NODE_ENV);
   logger.info('Razorpay not configured — using mock PSP (dev only)');
 }
 
 app.use(
   '/payments',
   (req, res, next) => (req.path === '/webhook' ? webhookLimiter(req, res, next) : next()),
+  // PSP webhook failures: any non-2xx webhook answer is a verification or
+  // processing failure. Bounded outcome label — never ids or payment refs.
+  (req, res, next) => {
+    if (req.path === '/webhook') {
+      res.on('finish', () => {
+        if (res.statusCode >= 400) {
+          const outcome =
+            res.statusCode === 401 || res.statusCode === 403
+              ? 'unauthorized'
+              : res.statusCode >= 500
+                ? 'server_error'
+                : 'rejected';
+          incCounter('payment_webhook_failures_total', { outcome });
+        }
+      });
+    }
+    next();
+  },
   // Refund-advice verdict distribution — the manual-review queue trigger
   // (refund-engine.ts: ML layer swap when MANUAL_REVIEW > 100/day, alert
   // HighManualReviewQueue). Count on the way out so the verdict body is ready.
@@ -1189,19 +1497,23 @@ app.use(
   (req, res, next) => {
     if (req.method === 'POST' && req.path === '/checkout') {
       void (async () => {
-        if (await isFeatureEnabled('dpop_required')) {
-          requireDpop({
-            proofKeyToJkt: async (token) => {
-              const payload = await verifyToken(token);
-              return payload?.cnf?.jkt ?? null;
-            },
-            seenJti: async (jti) => (await redis.get(`faltu:dpop:jti:${jti}`)) !== null,
-            rememberJti: async (jti) => {
-              await redis.set(`faltu:dpop:jti:${jti}`, '1', 'EX', 60, 'NX');
-            },
-          })(req, res, next);
-        } else {
-          next();
+        try {
+          if (await isFeatureEnabled('dpop_required')) {
+            await requireDpop({
+              proofKeyToJkt: async (token) => {
+                const payload = await verifyToken(token);
+                return payload?.cnf?.jkt ?? null;
+              },
+              seenJti: async (jti) => (await redis.get(`faltu:dpop:jti:${jti}`)) !== null,
+              rememberJti: async (jti) => {
+                await redis.set(`faltu:dpop:jti:${jti}`, '1', 'EX', 60, 'NX');
+              },
+            })(req, res, next);
+          } else {
+            next();
+          }
+        } catch (err) {
+          next(err);
         }
       })();
       return;
@@ -1210,6 +1522,7 @@ app.use(
   },
   createPaymentRoutes({
     webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
+    razorpayWebhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
     razorpay: razorpayProvider,
     // Mock PSP fingerprint seam (FRAUD_DETECTION.md card velocity): real PSPs
     // return their own network token — swap this dep when one is configured.
@@ -1236,9 +1549,33 @@ app.use(
       // skips the refund (payment not CONFIRMED).
       await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
     },
+    // R7 support→refund policy gate: a support agent may refund only through an
+    // OPEN/RESOLVED refund-intent case bound to the payment's own order; every
+    // invoked refund also leaves an audit message on that case. Admins may
+    // optionally pass the same caseId for the audit note.
+    supportRefunds: {
+      assertRefundAllowed: async (payment, _actorId, caseId) => {
+        const supportCase = await getSupportCase(caseId).catch(() => null);
+        if (!supportCase) throw forbidden('Linked support case not found');
+        if (supportCase.intent !== 'refund')
+          throw forbidden('Support refunds require a refund-intent case');
+        if (supportCase.status === 'CLOSED') throw forbidden('Support case is closed');
+        if (supportCase.orderId && supportCase.orderId !== payment.orderId)
+          throw forbidden('Support case is bound to a different order');
+        if (supportCase.status === 'OPEN' && !supportCase.orderId)
+          throw forbidden('Support case must be linked to the payment order to refund');
+      },
+      appendRefundNote: async (payment, actorId, caseId) => {
+        await replyToSupportCase(caseId, {
+          authorId: actorId,
+          authorRole: 'support',
+          body: `Refund issued: ${payment.refundedAmountPaisa ?? payment.amountPaisa} paisa from payment ${payment.id} (payment now ${payment.status}).`,
+        });
+      },
+    },
   }),
 );
-app.use('/inventory', catalogLimiter, inventoryRoutes);
+app.use('/inventory', catalogLimiter, createInventoryRoutes({ idempotencyKv }));
 // ETERNAL_SPLIT supply (Hyperpure-shaped): receiving is the only writer of
 // retail stock, injected as `restockLines` here so the supplier package never
 // imports @faltu/modules/inventory (ADR-013).
@@ -1267,7 +1604,14 @@ app.use(
       }
       return counts;
     },
-    onAdEvent: busEvents ? (event, data) => busEvents.emit(event, data) : undefined,
+    onAdEvent: async (event, data) => {
+      if (busEvents) void busEvents.emit(event, data).catch(() => undefined);
+      const campaignId = (data as { campaignId?: string } | undefined)?.campaignId;
+      if (campaignId && (event === 'ads:impression' || event === 'ads:click')) {
+        const kind = event === 'ads:impression' ? 'impression' : 'click';
+        try { await redis.incr(`faltu:ads:count:${campaignId}:${kind}`); } catch { /* best-effort */ }
+      }
+    },
   }),
 );
 app.use('/notifications', createNotificationRoutes());
@@ -1281,17 +1625,21 @@ app.post(
   authLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const { email, phone } = req.body as { email?: string; phone?: string };
-    if (!email && !phone) {
+    const canonicalPhone = phone ? normalizePhone(phone) : null;
+    if (!email && !canonicalPhone) {
       throw new AppError(400, 'BAD_REQUEST', 'email or phone required');
+    }
+    if (phone && !canonicalPhone) {
+      throw new AppError(400, 'BAD_REQUEST', 'phone required');
     }
     const existing = email
       ? await prisma.user.findFirst({ where: { email } })
-      : await prisma.user.findFirst({ where: { phone } });
+      : await findUserByPhone(canonicalPhone as string);
     if (existing) {
       throw new AppError(409, 'ALREADY_REGISTERED', 'Account exists');
     }
     const user = await prisma.user.create({
-      data: { email: email ?? null, phone: phone ?? null, role: 'buyer' },
+      data: { email: email ?? null, phone: canonicalPhone, role: 'buyer' },
     });
     res.status(201).json({ userId: user.id, email: user.email, phone: user.phone });
   }),
@@ -1303,32 +1651,129 @@ const otpKv = {
   del: (k: string) => redis.del(k),
   incr: (k: string) => redis.incr(k),
   expire: (k: string, ttlSec: number) => redis.expire(k, ttlSec),
+  eval: (script: string, numKeys: number, ...args: (string | number)[]) =>
+    redis.eval(script, numKeys, ...args) as Promise<unknown>,
 };
+
+/**
+ * Phone identity lookup: canonical row first, then legacy bare-digits rows
+ * (pre-canonicalization data). Legacy hits are read-compat only — creation
+ * always writes the canonical form. Ambiguity (both representations exist)
+ * resolves deterministically to the canonical row; see FALTU_AUTH_AUDIT.md.
+ */
+async function findUserByPhone(phone: string): Promise<{
+  id: string;
+  role: string;
+  storeId?: string | null;
+  phone: string | null;
+  email?: string | null;
+  deletedAt?: Date | null;
+} | null> {
+  const user = await prisma.user.findFirst({ where: { phone } });
+  if (user) return user;
+  const legacy = legacyPhoneVariants(phone)[0];
+  return legacy ? prisma.user.findFirst({ where: { phone: legacy } }) : null;
+}
+
+/** Staff rows for store-scoped roles. Empty for everyone else. */
+async function staffRowsFor(userId: string, role: string): Promise<{ storeId: string; active: boolean }[]> {
+  if (!STORE_SCOPED_ROLES.has(role)) return [];
+  return prisma.staff.findMany({
+    where: { userId, role },
+    select: { storeId: true, active: true },
+    orderBy: { createdAt: 'asc' },
+  });
+}
+
+/** Narrow prisma surface the partner flow needs (keeps auth-partner unit-testable). */
+const partnerPrisma: PartnerPrisma = {
+  user: {
+    findFirst: (args) => prisma.user.findFirst(args),
+    create: (args) => prisma.user.create(args),
+  },
+  store: {
+    findMany: (args) => prisma.store.findMany(args),
+    create: (args) => prisma.store.create(args),
+  },
+};
+
+/** Deliver the OTP over the configured SMS webhook. */
+async function sendOtpSms(phone: string, code: string): Promise<void> {
+  if (process.env['SMS_WEBHOOK_URL']) {
+    try {
+      await fetch(process.env['SMS_WEBHOOK_URL'], {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: phone, body: `Your Faltu OTP is ${code}` }),
+        signal: AbortSignal.timeout(3000),
+      });
+    } catch (err) {
+      logger.warn({ err, phone: maskPhone(phone) }, 'OTP SMS send failed');
+    }
+  } else {
+    logger.info({ phone: maskPhone(phone) }, 'OTP issued (no SMS webhook configured)');
+  }
+}
+
+/** Server-driven OTP policy — the client renders the countdown, never decides. */
+function otpPolicyResponse(remainingAttempts: number): Record<string, unknown> {
+  return {
+    ok: true,
+    otpLength: OTP_POLICY.otpLength,
+    expiresIn: OTP_POLICY.expiresIn,
+    resendAfter: OTP_POLICY.resendAfter,
+    remainingAttempts,
+  };
+}
 
 app.post(
   '/auth/otp/send',
   authLimiter,
   asyncHandler(async (req: Request, res: Response) => {
-    const phone = normalizePhone((req.body as { phone?: string })?.phone ?? '');
+    const body = (req.body ?? {}) as { phone?: string; role?: string };
+    const phone = normalizePhone(body.phone ?? '');
     if (!phone) throw new AppError(400, 'BAD_REQUEST', 'phone required');
-    const allowed = await bumpPhoneLimit(otpKv, `faltu:auth:otp:send:${phone}`, OTP_LIMITS.SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
-    if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
-    const code = await issueOtp(otpKv, phone);
-    if (process.env['SMS_WEBHOOK_URL']) {
-      try {
-        await fetch(process.env['SMS_WEBHOOK_URL'], {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ to: phone, body: `Your Faltu OTP is ${code}` }),
-          signal: AbortSignal.timeout(3000),
-        });
-      } catch (err) {
-        logger.warn({ err, phone: maskPhone(phone) }, 'OTP SMS send failed');
+    // Partner login: the server decides the mode (Swiggy's password-policy
+    // probe). A phone with no restaurant yet is told to register.
+    if ((body.role ?? '').trim() === 'partner') {
+      const user = await findUserByPhone(phone);
+      const pending = await readPendingPartner(otpKv, phone);
+      if ((!user || user.role !== 'partner') && !pending) {
+        throw new AppError(404, 'PARTNER_NOT_REGISTERED', 'No restaurant registered for this phone');
       }
-    } else {
-      logger.info({ phone: maskPhone(phone) }, 'OTP issued (no SMS webhook configured)');
     }
-    res.json({ ok: true });
+    // The documented 60s resend cooldown is enforced server-side as well as
+    // by the client countdown: a UI bypass cannot issue another OTP inside it.
+    const resendAllowed = await bumpPhoneLimit(otpKv, otpResendKey(phone), 1, OTP_POLICY.resendAfter);
+    if (!resendAllowed) throw new AppError(429, 'OTP_RESEND_COOLDOWN', 'Please wait before requesting another OTP');
+    const allowed = await bumpPhoneLimit(otpKv, otpSendKey(phone), OTP_LIMITS.SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
+    if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
+    const globalAllowed = await bumpPhoneLimit(otpKv, otpGlobalSendKey(), OTP_LIMITS.GLOBAL_SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
+    if (!globalAllowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
+    const code = await issueOtp(otpKv, phone);
+    await sendOtpSms(phone, code);
+    const used = Number((await otpKv.get(otpVerifyKey(phone))) ?? 0);
+    res.json(otpPolicyResponse(Math.max(0, OTP_LIMITS.VERIFY_MAX - used)));
+  }),
+);
+
+/**
+ * Partner restaurant registration (Swiggy: phone -> OTP -> restaurant details).
+ * Stages the details and sends the OTP; the account is created on verify.
+ */
+app.post(
+  '/auth/partner/register',
+  authLimiter,
+  asyncHandler(async (req: Request, res: Response) => {
+    const reg = await startPartnerRegistration({ prisma: partnerPrisma, kv: otpKv }, req.body);
+    const allowed = await bumpPhoneLimit(otpKv, otpSendKey(reg.phone), OTP_LIMITS.SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
+    if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
+    const globalAllowed = await bumpPhoneLimit(otpKv, otpGlobalSendKey(), OTP_LIMITS.GLOBAL_SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
+    if (!globalAllowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
+    const code = await issueOtp(otpKv, reg.phone);
+    await sendOtpSms(reg.phone, code);
+    logger.info({ phone: maskPhone(reg.phone) }, 'Partner registration staged');
+    res.status(202).json(otpPolicyResponse(OTP_LIMITS.VERIFY_MAX));
   }),
 );
 
@@ -1339,24 +1784,68 @@ app.post(
     const { phone: rawPhone, code, role: rawRole } = req.body as { phone?: string; code?: string; role?: string };
     const phone = normalizePhone(rawPhone ?? '');
     if (!phone || !code) throw new AppError(400, 'BAD_REQUEST', 'phone and code required');
-    const allowed = await bumpPhoneLimit(otpKv, `faltu:auth:otp:verify:${phone}`, OTP_LIMITS.VERIFY_MAX, OTP_LIMITS.VERIFY_TTL_SEC);
+    const allowed = await bumpPhoneLimit(otpKv, otpVerifyKey(phone), OTP_LIMITS.VERIFY_MAX, OTP_LIMITS.VERIFY_TTL_SEC);
     if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP attempts');
     const ok = await checkOtp(otpKv, phone, code);
     if (!ok) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired OTP');
-    let user = await prisma.user.findFirst({ where: { phone } });
-    if (!user) user = await prisma.user.create({ data: { phone, role: 'buyer' } });
     const requestedRole = rawRole?.trim() || 'buyer';
-    // The role string is client-supplied and lands in the error message —
-    // strip anything that isn't a role token before it is echoed back.
-    if (requestedRole !== user.role) throw new AppError(403, 'ROLE_MISMATCH', 'This phone is not a ' + requestedRole.replace(/[^a-z-]/gi, '') + ' account');
+
+    if (requestedRole === 'partner') {
+      const pending = await readPendingPartner(otpKv, phone);
+      const existing = await findUserByPhone(phone);
+      let partnerId: string;
+      let createdStoreId: string | null = null;
+      if (pending && !existing) {
+        const created = await createPartnerWithStore({ prisma: partnerPrisma, kv: otpKv }, phone);
+        partnerId = created.userId;
+        createdStoreId = created.storeId;
+      } else if (pending && existing?.role === 'partner') {
+        // Existing partner adding another outlet (one login, many restaurants).
+        createdStoreId = await createPartnerOutlet(partnerPrisma, existing.id, pending);
+        await otpKv.del(pendingKey(phone));
+        partnerId = existing.id;
+      } else if (existing?.role === 'partner') {
+        if (existing.deletedAt) throw new AppError(403, 'ACCOUNT_DISABLED', 'This account is disabled');
+        partnerId = existing.id;
+      } else {
+        throw new AppError(404, 'PARTNER_NOT_REGISTERED', 'No restaurant registered for this phone');
+      }
+      const outlets = await listPartnerOutlets(partnerPrisma, partnerId);
+      const storeId = createdStoreId ?? outlets[0]?.id;
+      const jti = randomUUID();
+      const token = await signToken({ sub: partnerId, role: 'partner', storeId, jti });
+      const refreshToken = await issueRefreshToken(otpKv, partnerId, jti);
+      setAuthCookies(res, token, refreshToken);
+      res.json({ token, refreshToken, userId: partnerId, role: 'partner', storeId: storeId ?? null, outlets });
+      return;
+    }
+
+    // acceptRoles constrains who may enter this app. It never sets the role.
+    const accept = acceptedRoles(rawRole, (req.body as { acceptRoles?: unknown }).acceptRoles);
+    const existing = await findUserByPhone(phone);
+    const decision = decideOtpIdentity(accept, existing);
+    if (decision === 'disabled') throw new AppError(403, 'ACCOUNT_DISABLED', 'This account is disabled');
+    if (decision === 'role-mismatch') {
+      throw new AppError(403, 'ROLE_MISMATCH', 'This phone is not authorized for this app');
+    }
+    let user = existing;
+    if (decision === 'create-buyer') {
+      user = await prisma.user.create({ data: { phone, role: 'buyer' } });
+    }
+    if (!user) throw new AppError(403, 'ROLE_MISMATCH', 'This phone is not authorized for this app');
+    const assignment = classifyStaffAssignment(user.role, await staffRowsFor(user.id, user.role));
+    if (assignment.state === 'disabled') throw new AppError(403, 'ACCOUNT_DISABLED', 'This account is disabled');
     let storeId: string | undefined;
     if (user.role === 'partner') {
       const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
       storeId = store?.id;
+    } else if (assignment.state === 'active') {
+      storeId = assignment.storeId;
     }
-    const token = await signToken({ sub: user.id, role: user.role, storeId });
-    const refreshToken = await issueRefreshToken(otpKv, user.id);
-    setAuthCookies(res, token);
+    const jti = randomUUID();
+    const token = await signToken({ sub: user.id, role: user.role, storeId, jti });
+    const refreshToken = await issueRefreshToken(otpKv, user.id, jti);
+    setAuthCookies(res, token, refreshToken);
     res.json({ token, refreshToken, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
 );
@@ -1365,23 +1854,28 @@ app.post(
   '/auth/refresh',
   authLimiter,
   asyncHandler(async (req: Request, res: Response) => {
-    const refreshToken = (req.body as { token?: string })?.token;
+    const refreshToken = (req.body as { token?: string })?.token || readCookie(req, REFRESH_COOKIE);
     if (!refreshToken) throw new AppError(400, 'BAD_REQUEST', 'token required');
-    const userId = await verifyRefreshToken(otpKv, refreshToken);
-    if (!userId) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
-    const user = await prisma.user.findUnique({ where: { id: userId } });
+    const session = await verifyRefreshToken(otpKv, refreshToken);
+    if (!session) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    const user = await prisma.user.findUnique({ where: { id: session.userId } });
     if (!user) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     // Deleted account (Play/DPDP): the row is kept for FK integrity but the
     // session must not renew — this is the only server-side choke point.
     if (user.deletedAt) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    const assignment = classifyStaffAssignment(user.role, await staffRowsFor(user.id, user.role));
+    if (assignment.state === 'disabled') throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     let storeId: string | undefined;
     if (user.role === 'partner') {
       const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
       storeId = store?.id;
+    } else if (assignment.state === 'active') {
+      storeId = assignment.storeId;
     }
-    const token = await signToken({ sub: user.id, role: user.role, storeId });
-    const nextRefresh = await issueRefreshToken(otpKv, user.id);
-    setAuthCookies(res, token);
+    // Same session id as the token being refreshed — logout revokes it all.
+    const token = await signToken({ sub: user.id, role: user.role, storeId, jti: session.jti });
+    const nextRefresh = await issueRefreshToken(otpKv, user.id, session.jti);
+    setAuthCookies(res, token, nextRefresh);
     res.json({ token, refreshToken: nextRefresh, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
 );
@@ -1396,7 +1890,7 @@ app.post(
   '/auth/dev-login',
   authLimiter,
   asyncHandler(async (req: Request, res: Response) => {
-    if (env.NODE_ENV === 'production' || env.AUTH_DEV_LOGIN !== '1') {
+    if (!devLoginEnabled(env.NODE_ENV, env.AUTH_DEV_LOGIN)) {
       throw new AppError(404, 'NOT_FOUND', 'Not found');
     }
     const body = (req.body ?? {}) as { userId?: string; role?: string; storeId?: string; cookie?: boolean };
@@ -1408,12 +1902,35 @@ app.post(
     if (!user) {
       throw new AppError(404, 'NOT_FOUND', 'User not found — seed DB or register first');
     }
-    const role = (body.role?.trim() || user.role || 'buyer').slice(0, 32);
+    if (user.deletedAt) throw new AppError(403, 'ACCOUNT_DISABLED', 'This account is disabled');
+    // Role comes from the row. A client-supplied role that differs is a spoof, not a hint.
+    const hinted = body.role?.trim();
+    if (hinted && hinted !== user.role) {
+      throw new AppError(403, 'ROLE_MISMATCH', 'role does not match this account');
+    }
+    const role = user.role;
     if (!ALLOW_ROLES[role]) {
       throw new AppError(400, 'BAD_REQUEST', `role must be one of: ${Object.keys(ALLOW_ROLES).join(', ')}`);
     }
-    const storeId = body.storeId?.trim() || undefined;
-    const token = await signToken({ sub: user.id, role, storeId });
+    // A client storeId is a hint. It is used only when the database already
+    // assigns that store to this user. Anything else is rejected.
+    const hintedStore = body.storeId?.trim();
+    let storeId: string | undefined;
+    if (role === 'partner') {
+      const owned = await prisma.store.findFirst({
+        where: { partnerId: user.id, ...(hintedStore ? { id: hintedStore } : {}) },
+        select: { id: true },
+      });
+      if (hintedStore && !owned) throw new AppError(403, 'FORBIDDEN', 'Not your store');
+      storeId = owned?.id;
+    } else if (STORE_SCOPED_ROLES.has(role)) {
+      const rows = await staffRowsFor(user.id, role);
+      const active = rows.filter((r) => r.active);
+      const match = hintedStore ? active.find((r) => r.storeId === hintedStore) : active[0];
+      if (!match) throw new AppError(403, 'ACCOUNT_DISABLED', 'This account is not assigned to a store');
+      storeId = match.storeId;
+    }
+    const token = await signToken({ sub: user.id, role, storeId, jti: randomUUID() });
     // ADR-024: always set session+csrf cookies; `cookie: true` also proves the
     // flow in response shape (buyer-web cookie-mode demo). Bearer unchanged.
     setAuthCookies(res, token);
@@ -1425,13 +1942,26 @@ app.post(
   }),
 );
 /**
- * POST /auth/logout — clear HttpOnly session + CSRF cookies.
- * Bearer-authed clients can also call this to expire cookies they may have received.
+ * POST /auth/logout — end the session for real.
+ * Revokes the session id (every token minted for this login dies), drops the
+ * presented refresh token, and clears the HttpOnly session + CSRF cookies.
  */
 app.post(
   '/auth/logout',
   publicLimiter,
-  asyncHandler(async (_req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { token?: string };
+    if (body.token) {
+      await otpKv.del(`faltu:auth:refresh:${body.token}`);
+    }
+    // The session id lives in the token the caller presented (bearer or cookie).
+    const presented =
+      (req.headers['authorization']?.startsWith('Bearer ') ? req.headers['authorization'].slice(7) : undefined) ??
+      readCookie(req, SESSION_COOKIE);
+    if (presented) {
+      const session = await verifyToken(presented);
+      if (session?.jti) await revokeSession(otpKv, session.jti);
+    }
     clearAuthCookies(res);
     res.json({ ok: true });
   }),
@@ -1448,6 +1978,8 @@ app.use(
       completeReturn(orderId, actorId, orderStock, refundAmountPaisa, restockItemIds),
     rejectOrder: (orderId: string, actorId: string, reason: string | undefined) =>
       rejectOrder(orderId, actorId, orderStock, reason),
+    cancelReturn: (orderId: string, buyerId: string) =>
+      cancelReturnRequest(orderId, buyerId, orderStock),
   }),
 );
 // Support cases: buyer ticket intake; intent from moderation's deterministic
@@ -1457,6 +1989,18 @@ app.use(
   publicLimiter,
   createSupportRoutes({
     classify: async (text) => ({ intent: topTicketIntent(classifyTicket(text)) }),
+    // Stage 1 W7: the case timeline reads the order's AUTHORITATIVE event log
+    // (support must not import the order module — ADR-013).
+    orderTimeline: async (orderId) => {
+      const events = await listOrderEvents(orderId, { limit: 100 });
+      return events.map((ev) => ({
+        at: ev.createdAt,
+        kind: 'order' as const,
+        label: ev.toStatus,
+        actorId: ev.actorId,
+        ...(ev.note ? { note: ev.note } : {}),
+      }));
+    },
   }),
 );
 // Seed riders — least-load (+ distance when locations known) auto-assign
@@ -1598,10 +2142,56 @@ const dispatchDeps = {
     h3IndexKv: redisGeoKv,
     surgeCacheKv: redisTtlKv,
     surgeAcceptanceKv: redisTtlKv,
+    // Customer tracking: relay the rider's fix to the buyer of the order that
+    // rider is working on — and to nobody else. Throttled so a fast-pinging
+    // foreground service cannot flood the buyer's socket.
+    onRiderLocation: async (riderId: string, loc: { lat: number; lng: number; updatedAt: string }) => {
+      const now = Date.now();
+      const last = riderRelayAt.get(riderId) ?? 0;
+      if (now - last < RIDER_RELAY_MIN_INTERVAL_MS) return;
+      riderRelayAt.set(riderId, now);
+      const assignment = await prisma.dispatchAssignment.findFirst({
+        where: {
+          riderId,
+          // The assignment row stays 'ASSIGNED' after the order ends — the
+          // ORDER status is what says the delivery is still live.
+          order: { status: { in: ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'] } },
+        },
+        orderBy: { updatedAt: 'desc' },
+        select: { order: { select: { id: true, buyerId: true, status: true } } },
+      });
+      const order = assignment?.order;
+      if (!order) return;
+      if (!['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(order.status)) return;
+      await bcast(userChannel(order.buyerId), 'location.updated', {
+        orderId: order.id,
+        riderId,
+        lat: loc.lat,
+        lng: loc.lng,
+        updatedAt: loc.updatedAt,
+      });
+    },
     escalateToOps: async (orderId: string, reason: string, bestScore: number) => {
       incCounter('dispatch_escalations_total', { reason });
       logger.warn({ orderId, reason, bestScore }, 'Dispatch escalated to Ops: no good match');
       // In production: page on-call, create PagerDuty incident, etc.
+    },
+    // Stage 1 W5 dispatch telemetry: the module reports what happened, the
+    // composition root counts it (the module never counts on its own).
+    onDispatchSignal: async (signal: DispatchSignal) => {
+      if (signal.kind === 'RIDER_OFFLINE') {
+        incCounter('dispatch_rider_offline_total', {});
+        logger.warn(
+          { orderId: signal.orderId, riderId: signal.riderId },
+          'Assigned rider offline mid-delivery — escalated to Ops',
+        );
+        return;
+      }
+      incCounter('dispatch_reassignments_total', {});
+      logger.info(
+        { orderId: signal.orderId, previousRiderId: signal.previousRiderId, riderId: signal.riderId },
+        'Order reassigned to another rider',
+      );
     },
     escalationKv: redisKv,
     getPenaltyCount: async (riderId: string) => {
@@ -1793,7 +2383,12 @@ app.get(
   requireAuth,
   requireRole('admin'),
   asyncHandler(async (_req: Request, res: Response) => {
-    res.json({ slaBreaches: await slaBreaches({ order: prisma.order }) });
+    res.json({
+      slaBreaches: await slaBreaches({ order: prisma.order }),
+      // Stage 1 W7: the money exceptions (stuck refunds, failed payments on
+      // open orders) the refund ledger made visible.
+      moneyExceptions: await moneyExceptions({ order: prisma.order, payment: prisma.payment }),
+    });
   }),
 );
 
@@ -1829,10 +2424,17 @@ async function getStoreFulfillment(storeId: string) {
 // window before it (deltas). Aggregation math lives in @faltu/modules/order.
 // shortcut: caps at 20k rows/store/request — move to SQL aggregates if a
 // store's order volume crosses that.
-const storeReportFor = async (storeId: string, days: number): Promise<StoreReport> => {
+const storeReportFor = async (storeId: string, days: number): Promise<StoreReport> =>
+  storeReportForStores([storeId], days);
+
+/** Same report across several outlets (Swiggy "All Outlets" business card). */
+const storeReportForStores = async (storeIds: string[], days: number): Promise<StoreReport> => {
+  if (storeIds.length === 0) {
+    return buildStoreReport([], Date.now(), days);
+  }
   const nowMs = Date.now();
   const rows = await prisma.order.findMany({
-    where: { storeId, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
+    where: { storeId: { in: storeIds }, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
     select: { id: true, status: true, totalPaisa: true, createdAt: true },
     take: 20_000,
   });
@@ -1878,8 +2480,9 @@ app.use(
         reply?: string | null;
         repliedAt?: string | null;
       }[] = [];
-      for (const row of rows) {
-        const r = await readRating(row.id, ratingKv);
+      const ratings = await Promise.all(rows.map((row) => readRating(row.id, ratingKv)));
+      for (let i = 0; i < rows.length; i++) {
+        const r = ratings[i];
         if (r) {
           items.push({
             orderId: r.orderId,
@@ -1925,6 +2528,7 @@ app.use(
     // shortcut: caps at 20k rows/store/request — move to SQL aggregates if a
     // store's order volume crosses that.
     getStoreReport: storeReportFor,
+    getBusinessReport: storeReportForStores,
     getCustomerOrderCounts: async (storeId, buyerIds) =>
       buyerOrderCounts(storeId, buyerIds),
     // Dish ratings (shot-6): rated orders probed like the feedback list, with
@@ -1938,14 +2542,27 @@ app.use(
         take: Math.min(limit * 5, 250),
         select: { id: true },
       });
+      // Batched reads: one concurrent readRating round + one findMany for all
+      // items of the rated orders (was one round trip per order).
+      const ratings = await Promise.all(rows.map((row) => readRating(row.id, ratingKv)));
+      const ratedIds = rows.filter((_, i) => ratings[i]).map((r) => r.id);
+      const allItems = ratedIds.length
+        ? await prisma.orderItem.findMany({
+            where: { orderId: { in: ratedIds } },
+            select: { orderId: true, productId: true, quantity: true },
+          })
+        : [];
+      const itemsByOrder = new Map<string, { productId: string; quantity: number }[]>();
+      for (const it of allItems) {
+        const arr = itemsByOrder.get(it.orderId) ?? [];
+        arr.push({ productId: it.productId, quantity: it.quantity });
+        itemsByOrder.set(it.orderId, arr);
+      }
       const sums = new Map<string, { stars: number; units: number }>();
-      for (const row of rows) {
-        const r = await readRating(row.id, ratingKv);
+      for (let i = 0; i < rows.length; i++) {
+        const r = ratings[i];
         if (!r) continue;
-        const items = await prisma.orderItem.findMany({
-          where: { orderId: row.id },
-          select: { productId: true, quantity: true },
-        });
+        const items = itemsByOrder.get(rows[i]!.id) ?? [];
         for (const item of items) {
           const entry = sums.get(item.productId) ?? { stars: 0, units: 0 };
           entry.stars += r.stars * Math.max(1, Math.floor(item.quantity));
@@ -2037,10 +2654,12 @@ const cartDeps = {
   defaultCitySlug: 'gurgaon',
   isFeatureEnabled,
   getAvailableForCart: storeAvailableMap,
-  /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → SOFT w/ 60s TTL. */
-  softReserveStock: async (storeId: string, lines: { productId: string; quantity: number }[]) => softReserveLines(storeId, lines),
-  /** Best-effort SOFT → AVAILABLE on cart remove/abandon. */
-  releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[]) => releaseSoftLines(storeId, lines),
+  /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → per-holder SOFT w/ TTL. */
+  softReserveStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
+    softReserveLines(storeId, lines, SOFT_HOLD_MS, holderKey),
+  /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
+  releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
+    releaseSoftLines(storeId, lines, holderKey),
   getCityDeliveryFees: async (citySlug: string) => {
     try {
       const city = await getCity(citySlug, { kv: configKv });
@@ -2173,14 +2792,7 @@ const cartDeps = {
     };
   },
   // ponytail: checkout idempotency — prevent double-tap creating duplicate orders.
-  idempotencyKv: {
-    get: (key: string) => redis.get(key),
-    set: (key: string, value: string, ttlSec: number) =>
-      redis.set(key, value, 'EX', ttlSec).then(() => undefined),
-    setNx: async (key: string, value: string, ttlSec: number) =>
-      (await redis.set(key, value, 'EX', ttlSec, 'NX')) === 'OK',
-    del: (key: string) => redis.del(key).then(() => undefined),
-  },
+  idempotencyKv,
 };
 
 app.use('/cart', cartLimiter, createCartRoutes(cartDeps));
@@ -2260,6 +2872,10 @@ app.use((req, res) => {
 });
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  // Operational failure counters — bounded codes only (no order ids, no
+  // payment references, no customer data).
+  const failure = operationalFailureCounter(err);
+  if (failure) incCounter(failure.name, failure.labels);
   if (err instanceof AppError) {
     logger.warn({ err }, 'Application error');
     if (err.headers) {
@@ -2296,7 +2912,9 @@ let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
 // Acceptance-SLA sweeper (ORDER_STATE_MACHINE.md) — cancels orders the store
 // never accepted within 90s. Batched per tick so a backlog cannot stall the loop.
 const ACCEPT_SWEEP_INTERVAL_MS = 15_000;
+const SOFT_HOLD_SWEEP_INTERVAL_MS = 15_000;
 let acceptSweepTimer: ReturnType<typeof setInterval> | null = null;
+let softHoldSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 function startSurgePrecompute() {
   if (surgePrecomputeTimer) return;
@@ -2316,40 +2934,10 @@ function startSurgePrecompute() {
 }
 
 function startStaleRiderSweep() {
-  if (staleRiderSweepTimer) return;
-  staleRiderSweepTimer = setInterval(async () => {
-    try {
-      const pattern = 'faltu:rider:loc:*';
-      let cursor = '0';
-      let swept = 0;
-      do {
-        const [nextCursor, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
-        cursor = nextCursor;
-        for (const key of keys) {
-          const ttl = await redis.ttl(key);
-          if (ttl === -2) { // key doesn't exist (expired)
-            const riderId = key.replace('faltu:rider:loc:', '');
-            // Clean geo-index (geohash) - best effort
-            try {
-              const gKey = `faltu:geo:rider:${riderId}`;
-              const cell = await redis.get(gKey);
-              if (cell) await redis.del(gKey);
-            } catch { /* ignore */ }
-            // Clean H3 index - best effort
-            try {
-              const h3Key = `faltu:h3:rider:${riderId}`;
-              const cell = await redis.get(h3Key);
-              if (cell) await redis.del(h3Key);
-            } catch { /* ignore */ }
-            swept++;
-          }
-        }
-      } while (cursor !== '0');
-      if (swept > 0) logger.debug({ swept }, 'Stale rider sweep completed');
-    } catch (err) {
-      logger.warn({ err }, 'Stale rider sweep failed');
-    }
-  }, STALE_RIDER_SWEEP_INTERVAL_MS);
+  // Dead code removed: SCAN never returns expired keys, so this never fired,
+  // and the deleted key names (faltu:geo:rider/h3:rider) never matched the
+  // real track keys (faltu:geo:idx/h3:idx). Geo/H3 buckets rely on read-time
+  // freshness filtering (STALE_MS in dispatch/src/geo-index.ts).
 }
 
 function startWebhookWorker() {
@@ -2380,6 +2968,7 @@ function startWebhookWorker() {
       logger.warn({ err }, 'Webhook outbox worker failed');
     }
   }, WEBHOOK_WORKER_INTERVAL_MS);
+  webhookWorkerTimer.unref?.();
 }
 
 // E2 — outbox from PG: order_events is append-only, so a polling publisher
@@ -2473,6 +3062,58 @@ function startAcceptanceSweep() {
   }, ACCEPT_SWEEP_INTERVAL_MS);
 }
 
+function startSoftHoldSweep() {
+  if (softHoldSweepTimer) return;
+  softHoldSweepTimer = setInterval(async () => {
+    try {
+      const expired = await expireSoftReservations();
+      if (expired > 0) logger.debug({ expired }, 'Expired soft holds');
+    } catch (err) {
+      logger.warn({ err }, 'Soft-hold sweep failed');
+    }
+  }, SOFT_HOLD_SWEEP_INTERVAL_MS);
+}
+
+// Dispatch watchdog (dispatch.reofferStuckOrders, E2E_TEST_PLAN F4): re-offers
+// PACKED orders whose whole offer pool lapsed with nobody re-requesting — the
+// lazy expiry only runs when someone touches the offer path. Re-offers an
+// order at most 3×OFFER_TTL apart (90s); unstaffable orders keep the ops
+// escalation their first empty pool produced (5-min dedupe inside).
+const DISPATCH_WATCHDOG_INTERVAL_MS = 30_000;
+let dispatchWatchdogTimer: ReturnType<typeof setInterval> | null = null;
+
+// Offline-rider sweep (dispatch.sweepOfflineDeliveries, E2E_TEST_PLAN F5):
+// a rider that drops off the network mid-delivery leaves the order in
+// PICKED_UP/IN_TRANSIT with nobody moving it. The order state is NOT touched
+// (a reconnecting rider must find it as it left) — ops gets an escalation and
+// a counter instead.
+const OFFLINE_RIDER_SWEEP_INTERVAL_MS = 60_000;
+let offlineRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
+
+function startDispatchWatchdog() {
+  if (dispatchWatchdogTimer) return;
+  dispatchWatchdogTimer = setInterval(async () => {
+    try {
+      const reoffered = await reofferStuckOrders(dispatchDeps);
+      if (reoffered > 0) logger.warn({ reoffered }, 'Re-offered stuck dispatch orders');
+    } catch (err) {
+      logger.warn({ err }, 'Dispatch watchdog sweep failed');
+    }
+  }, DISPATCH_WATCHDOG_INTERVAL_MS);
+}
+
+function startOfflineRiderSweep() {
+  if (offlineRiderSweepTimer) return;
+  offlineRiderSweepTimer = setInterval(async () => {
+    try {
+      const escalated = await sweepOfflineDeliveries(dispatchDeps);
+      if (escalated > 0) logger.warn({ escalated }, 'Deliveries escalated: assigned rider offline');
+    } catch (err) {
+      logger.warn({ err }, 'Offline-rider sweep failed');
+    }
+  }, OFFLINE_RIDER_SWEEP_INTERVAL_MS);
+}
+
 // Run once on startup
 setImmediate(() => {
   // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -2490,10 +3131,12 @@ setImmediate(() => {
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, 'faltu monolith started');
   startSurgePrecompute();
-  startStaleRiderSweep();
   startWebhookWorker();
   startOrderEventsBusPublisher();
   startAcceptanceSweep();
+  startSoftHoldSweep();
+  startDispatchWatchdog();
+  startOfflineRiderSweep();
 });
 
 function shutdown(signal: string) {
@@ -2502,6 +3145,8 @@ function shutdown(signal: string) {
   if (staleRiderSweepTimer) clearInterval(staleRiderSweepTimer);
   if (webhookWorkerTimer) clearInterval(webhookWorkerTimer);
   if (orderEventsBusTimer) clearInterval(orderEventsBusTimer);
+  if (acceptSweepTimer) clearInterval(acceptSweepTimer);
+  if (softHoldSweepTimer) clearInterval(softHoldSweepTimer);
   server.close(() => {
     void Promise.all([prisma.$disconnect(), redis.quit()]).finally(() => {
       logger.info('Connections closed');

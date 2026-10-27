@@ -30,7 +30,23 @@ import {
 import { BlurView, type BlurTint } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { DeviceMotion } from 'expo-sensors';
-import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
+// expo-glass-effect is iOS-only; loading it on Android breaks autolinking
+// (the module has no Android projects). Guard the import so Android never
+// resolves the native module.
+let GlassView: any = null;
+let isGlassEffectAPIAvailable: () => boolean = () => false;
+let isLiquidGlassAvailable: () => boolean = () => false;
+if (Platform.OS === 'ios') {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('expo-glass-effect');
+    GlassView = mod.GlassView;
+    isGlassEffectAPIAvailable = mod.isGlassEffectAPIAvailable;
+    isLiquidGlassAvailable = mod.isLiquidGlassAvailable;
+  } catch {
+    // Module not installed — degrade to blur.
+  }
+}
 import Feather from '@expo/vector-icons/Feather';
 import { GLASS, GLASS_OPAQUE, GLASS_POLICY, GLASS_SHADOW, MOTION, useAppTheme, MIN_TAP, TYPE } from './theme';
 

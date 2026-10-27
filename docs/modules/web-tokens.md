@@ -1,7 +1,7 @@
 # web-tokens Module
 
-**Last Updated:** 2026-08-20  
-**Status: Implemented**  
+**Last Updated:** 2026-08-20
+**Status: Implemented**
 **Package:** `@faltu/web-tokens`
 
 ## Overview

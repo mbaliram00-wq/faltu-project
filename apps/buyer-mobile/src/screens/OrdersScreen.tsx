@@ -213,7 +213,7 @@ export function OrdersScreen() {
         style={styles.root}
         data={orders}
         keyExtractor={(o: Order) => String(o.id)}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} testID={refreshing ? 'orders-refresh-spinner-active' : 'orders-refresh-spinner'} />}
         contentContainerStyle={{ paddingBottom: bottomPad }}
         onEndReached={() => void loadMore()}
         onEndReachedThreshold={0.5}

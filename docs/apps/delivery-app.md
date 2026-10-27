@@ -3,6 +3,8 @@
 **Last Updated:** 2026-07-25
 **Status: Partial** — TS shell + Stage 1 API (`createApp`); Vite UI in `apps/rider-web`; Expo shell in `apps/delivery-mobile`.
 
+> **Reality (2026-10-24):** the rider UI that ships is `apps/delivery-mobile` (Expo, four tabs plus pushed delivery/inbox/support overlays, EN/HI); `apps/delivery-app` is a headless domain library it consumes. The stack table below is the original target spec and still lists choices that were not adopted (Firestore, TanStack Query, 13 locales). Verified state and gaps: [../audit/rider-mobile-audit-2026-10-24.md](../audit/rider-mobile-audit-2026-10-24.md).
+
 > App product/architecture spec. Stage 1 backend is the modular monolith — [../API.md](../API.md).
 
 

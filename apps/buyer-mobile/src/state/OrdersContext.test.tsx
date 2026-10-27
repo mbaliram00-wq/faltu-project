@@ -2,7 +2,7 @@
  * OrdersContext structural tests — verifies type exports and shape.
  * Behavioral tests (stale guard, loadMore guard) require rendered context.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { OrdersContextValue } from './OrdersContext';
 
 describe('OrdersContext type exports', () => {
@@ -69,5 +69,76 @@ describe('OrdersContext type exports', () => {
       loadMore: () => {},
     };
     expect(ctx.hasMore).toBe(false);
+  });
+});
+
+// ---- behavioral refresh tests (rendered context) ----
+import { render, waitFor, act } from '@testing-library/react';
+import { OrdersProvider, useOrders } from './OrdersContext';
+
+const orderMocks = vi.hoisted(() => ({
+  listOrders: vi.fn(async (): Promise<any[]> => []),
+}));
+
+vi.mock('../infrastructure/apiClient', () => ({
+  getApiClient: () => ({ listOrders: orderMocks.listOrders }),
+}));
+vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
+
+let ordersCtx: OrdersContextValue;
+function OrdersProbe() {
+  ordersCtx = useOrders();
+  return null;
+}
+
+describe('OrdersContext pull-to-refresh', () => {
+  beforeEach(() => {
+    orderMocks.listOrders.mockReset().mockResolvedValue([]);
+  });
+
+  it('refresh calls listOrders and settles refreshing', async () => {
+    render(
+      <OrdersProvider>
+        <OrdersProbe />
+      </OrdersProvider>,
+    );
+    const callsBefore = orderMocks.listOrders.mock.calls.length;
+    await act(async () => { ordersCtx.refresh(); });
+    await waitFor(() => expect(orderMocks.listOrders.mock.calls.length).toBeGreaterThan(callsBefore));
+    await waitFor(() => expect(ordersCtx.refreshing).toBe(false));
+  });
+
+  it('refresh on rejected request sets error and clears refreshing', async () => {
+    orderMocks.listOrders.mockRejectedValueOnce(new Error('boom'));
+    render(
+      <OrdersProvider>
+        <OrdersProbe />
+      </OrdersProvider>,
+    );
+    await act(async () => { ordersCtx.refresh(); });
+    await waitFor(() => expect(ordersCtx.refreshing).toBe(false));
+    await waitFor(() => expect(ordersCtx.error).toBe('boom'));
+  });
+
+  it('rapid refresh calls do not crash and settle refreshing', async () => {
+    render(
+      <OrdersProvider>
+        <OrdersProbe />
+      </OrdersProvider>,
+    );
+    await act(async () => { ordersCtx.refresh(); ordersCtx.refresh(); });
+    await waitFor(() => expect(ordersCtx.refreshing).toBe(false));
+  });
+
+  it('refresh resets hasMore and offset for re-pagination', async () => {
+    orderMocks.listOrders.mockResolvedValue([{ id: '1', status: 'DELIVERED', totalPaisa: 100, createdAt: new Date().toISOString(), items: [] } as any]);
+    render(
+      <OrdersProvider>
+        <OrdersProbe />
+      </OrdersProvider>,
+    );
+    await act(async () => { ordersCtx.refresh(); });
+    await waitFor(() => expect(ordersCtx.refreshing).toBe(false));
+    expect(ordersCtx.hasMore).toBe(false);
   });
 });

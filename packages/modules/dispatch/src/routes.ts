@@ -305,6 +305,9 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
           : undefined;
       res.json(
         await service.listQueue(storeId, {
+          // W6: a rider sees only their own assignments (the queue is
+          // cross-store for admin/support; a rider is not store staff).
+          ...(user.role === 'rider' ? { assignedRiderId: user.sub } : {}),
           limit,
           status,
           offset,

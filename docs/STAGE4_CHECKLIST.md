@@ -1,6 +1,6 @@
 # Stage 4 Lite Checklist
 
-**Last Updated:** 2026-07-25  
+**Last Updated:** 2026-07-25
 **Status: Implemented** — Stage 4 **lite** done enough (5 min add-items + ledger payment bump)
 
 > Complements Stage 1–3 checklists. Live map: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)

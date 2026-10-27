@@ -1,9 +1,9 @@
 # Stage 5 Lite Checklist
 
-**Last Updated:** 2026-07-25  
+**Last Updated:** 2026-07-25
 **Status: Implemented** — Stage 5 **lite** done enough (flags read/write + Redis + domain kill switches + admin UI)
 
-> Complements Stage 1–4 checklists. Live map: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)  
+> Complements Stage 1–4 checklists. Live map: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)
 > Target design: [FEATURE_FLAGS.md](./FEATURE_FLAGS.md)
 
 ---

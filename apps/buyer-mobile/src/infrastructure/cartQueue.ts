@@ -1,6 +1,13 @@
 /**
  * cartQueue — offline cart mutation queue.
  * Stores failed cart operations in AsyncStorage; replays on reconnection.
+ *
+ * Operations are coalesced so a reconnecting client never replays a stale
+ * intermediate target or a duplicated increment:
+ *   - `clear` discards every pending op.
+ *   - `remove` discards earlier ops for the same product (remove wins).
+ *   - `setQty` replaces any earlier `setQty` for the same product.
+ *   - consecutive `add`s for the same store/product/customizations merge.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -13,13 +20,60 @@ export interface CartQueueOp {
   quantity?: number;
   /** Zomato parity: add-on lines replay their customization too. */
   customizations?: { name: string; value: string; pricePaisa?: number }[];
+  idempotencyKey?: string;
   timestamp: number;
+}
+
+function sameCustomizations(
+  a?: CartQueueOp['customizations'],
+  b?: CartQueueOp['customizations'],
+): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
 export async function enqueueCartOp(op: Omit<CartQueueOp, 'timestamp'>): Promise<void> {
   const existing = await AsyncStorage.getItem(QUEUE_KEY);
   const queue: CartQueueOp[] = existing ? JSON.parse(existing) : [];
-  queue.push({ ...op, timestamp: Date.now() });
+  const stamped: CartQueueOp = { ...op, timestamp: Date.now() };
+
+  if (op.type === 'clear') {
+    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify([stamped]));
+    return;
+  }
+
+  if (op.type === 'remove' && op.productId) {
+    const filtered = queue.filter((o) => o.productId !== op.productId);
+    filtered.push(stamped);
+    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(filtered));
+    return;
+  }
+
+  if (op.type === 'setQty' && op.productId) {
+    const filtered = queue.filter(
+      (o) => !(o.type === 'setQty' && o.productId === op.productId),
+    );
+    filtered.push(stamped);
+    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(filtered));
+    return;
+  }
+
+  if (op.type === 'add' && op.storeId && op.productId) {
+    const last = queue[queue.length - 1];
+    if (
+      last &&
+      last.type === 'add' &&
+      last.storeId === op.storeId &&
+      last.productId === op.productId &&
+      sameCustomizations(last.customizations, op.customizations)
+    ) {
+      last.quantity = (last.quantity ?? 1) + (op.quantity ?? 1);
+      last.timestamp = Date.now();
+      await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+      return;
+    }
+  }
+
+  queue.push(stamped);
   await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
 }
 

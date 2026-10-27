@@ -66,9 +66,11 @@ jobs:
           cache: pnpm
       - run: pnpm install
       - run: pnpm build:packages
-      - run: pnpm --filter @faltu/db exec prisma db push --accept-data-loss
+      - name: Initialize database from baseline migrations
+        run: node scripts/init-database.mjs
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+          DB_INIT_CONFIRM: yes
       - run: pnpm --filter @faltu/db exec prisma db seed
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
@@ -92,6 +94,9 @@ jobs:
       - run: pnpm vitest run --config vitest.integration.ts
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+          # Dedicated disposable DB — the suite creates it, pushes the schema,
+          # seeds and drops it (scripts/test-db-guard.ts enforces isolation).
+          TEST_DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb_integration_test
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           LOG_LEVEL: error

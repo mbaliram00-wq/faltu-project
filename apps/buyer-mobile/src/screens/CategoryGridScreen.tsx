@@ -48,7 +48,7 @@ export function CategoryGridScreen() {
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
-  const { cart, setQty } = useCart();
+  const { cart, setQty, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
   const { handleAddToCart, dialog } = useCartConflict(storeId);
   const tileW = productTileWidth();
@@ -113,6 +113,13 @@ export function CategoryGridScreen() {
       toast('error', 'Failed to update');
     }
   }, [setQty]);
+  const handleAdjustQty = useCallback(async (productId: string, delta: number) => {
+    try {
+      await adjustQty(productId, delta);
+    } catch {
+      toast('error', 'Failed to update');
+    }
+  }, [adjustQty]);
 
   const handleToggleFavorite = useCallback(async (productId: string) => {
     if (!storeId) return;
@@ -232,8 +239,8 @@ export function CategoryGridScreen() {
                 logEvent('cart.quick_add', { productId: String(item.id), source: 'category' });
                 void handleAddToCart(String(item.id));
               }}
-              onDec={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) - 1)}
-              onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
+              onDec={() => void handleAdjustQty(String(item.id), -1)}
+              onInc={() => void handleAdjustQty(String(item.id), 1)}
               onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
               onPress={() =>
                 (navigation as any).navigate('productDetail', {

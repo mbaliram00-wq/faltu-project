@@ -17,6 +17,12 @@ export {
   declineOffer,
   listMyOffers,
   expireStaleOffers,
+  reofferStuckOrders,
+  sweepOfflineDeliveries,
+  OFFLINE_RIDER_GRACE_MS,
+  listEscalations,
+  recordEscalation,
+  ESCALATIONS_KEY,
   currentSurgeStatus,
   zoneSurgeStatus,
   suggestRepositioning,
@@ -29,7 +35,7 @@ export {
   pickLeastLoaded,
   DEFAULT_STORE_ANCHOR,
 } from './service.js';
-export type { SurgeStatus, SurgeCacheKv } from './service.js';
+export type { SurgeStatus, SurgeCacheKv, DispatchSignal } from './service.js';
 export type { RiderHistoryItem } from './service.js';
 export type { RepositionSuggestion } from './service.js';
 export { precomputeZoneSurgeCache } from './service.js';

@@ -26,6 +26,17 @@ pnpm demo:e2e         # lifecycle smoke (needs RATE_LIMIT_MAX=100000 on monolith
 After a failed verify/fix: log the lesson in docs/audit/lessons-ledger.md (promotion path: rule → AGENTS.md hard rule → verify check).
 ```
 
+`pnpm test:integration` runs against a **dedicated, disposable test database** — set
+`TEST_DATABASE_URL` (see `.env.example`); the name must contain `test` and must differ from
+`DATABASE_URL`. The guard (`scripts/test-db-guard.ts`) fails closed on a missing config, a
+production `NODE_ENV`, or a URL that resolves to the working dev database. The suite creates
+that database, pushes the schema into it (empty ⇒ nothing can be lost), seeds it, runs against
+it on its own port and drops it on teardown. It never touches the dev database.
+
+`pnpm typecheck` (root `tsc --noEmit`) **excludes `apps/*`** — app code is typechecked only by
+`pnpm build` (`tsc -b` per app), which runs *after* `lint` in the verify chain. Touching app code?
+Run `pnpm build` too, or a lint failure will hide the app's type errors.
+
 ## Hard rules (enforced by `pnpm verify` — violations fail CI)
 
 - **Money:** integer paisa only (₹1 = 100 paisa). Never floats, never `cents`. ADR-005.
@@ -52,7 +63,7 @@ apps/backend/ws-gateway/  # WebSocket fan-out :3001
 apps/*-web/               # 9 Vite UIs :5173–:5181 (buyer-web: React UI, vanilla actions)
 apps/*-mobile/            # Expo; buyer-mobile is a real app, others shells
 apps/buyer-app, delivery-app/  # TS domain shells (only 2 remain)
-packages/modules/         # 20 domain packages (spine + in-process seams)
+packages/modules/         # 23 domain packages (spine + in-process seams)
 packages/{db,types,utils,api-client,analytics,ai-gateway}
 docs/                     # engineering knowledge base (~100 docs)
 ```

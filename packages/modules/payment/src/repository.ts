@@ -1,7 +1,7 @@
 import { prisma } from '@faltu/db';
 import type { Prisma } from '@faltu/db';
 import { conflict } from '@faltu/utils/error';
-import type { CreateCheckoutInput, Payment } from './types.js';
+import type { CreateCheckoutInput, Payment, Refund } from './types.js';
 
 function toPayment(row: {
   id: string;
@@ -212,8 +212,8 @@ export async function listPayments(
   const where: Record<string, unknown> = {};
   // Stage 532
   if (filter.exactAmountPaisa !== undefined) {
-    const n = Math.floor(Number(filter.exactAmountPaisa));
-    if (Number.isFinite(n) && n >= 0) where.amountPaisa = n;
+    const n = Number(filter.exactAmountPaisa);
+    if (Number.isInteger(n) && n >= 0) where.amountPaisa = n;
   } else {
     const amount: { gte?: number; lte?: number } = {};
     if (filter.minAmountPaisa !== undefined) amount.gte = filter.minAmountPaisa;
@@ -421,4 +421,129 @@ export async function updateAmount(id: string, amountPaisa: number): Promise<Pay
     data: { amountPaisa },
   });
   return toPayment(row);
+}
+
+/* ── Refund ledger (Stage 1 R4) ─────────────────────────────────────────── */
+
+function toRefund(row: {
+  id: string;
+  paymentId: string;
+  orderId: string;
+  amountPaisa: number;
+  status: string;
+  pspRefundId: string | null;
+  reason: string | null;
+  actorId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): Refund {
+  return {
+    id: row.id,
+    paymentId: row.paymentId,
+    orderId: row.orderId,
+    amountPaisa: row.amountPaisa,
+    status: row.status as Refund['status'],
+    pspRefundId: row.pspRefundId ?? undefined,
+    reason: row.reason ?? undefined,
+    actorId: row.actorId ?? undefined,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+/**
+ * Create-or-reload a ledger row for one refund chain. Unique idempotencyKey →
+ * a replay (crash between PSP write and ledger write, or a PENDING retry)
+ * updates the existing row instead of registering a second money-out.
+ */
+export async function upsertRefundRow(input: {
+  idempotencyKey: string;
+  paymentId: string;
+  orderId: string;
+  amountPaisa: number;
+  status: Refund['status'];
+  pspRefundId?: string;
+  reason?: string;
+  actorId?: string;
+}): Promise<Refund> {
+  const row = await prisma.refund.upsert({
+    where: { idempotencyKey: input.idempotencyKey },
+    create: {
+      idempotencyKey: input.idempotencyKey,
+      paymentId: input.paymentId,
+      orderId: input.orderId,
+      amountPaisa: input.amountPaisa,
+      status: input.status,
+      pspRefundId: input.pspRefundId,
+      reason: input.reason,
+      actorId: input.actorId,
+    },
+    update: {
+      pspRefundId: input.pspRefundId,
+      actorId: input.actorId,
+      // Final state always follows the input: FAILED → later PROCESSED retry,
+      // or a crash-replay that jumps straight to PROCESSED. Never downgrades
+      // to PENDING in practice (a PENDING write only happens on the pending
+      // branch, which cannot run after the payment flipped REFUNDED).
+      status: input.status,
+    },
+  });
+  return toRefund(row);
+}
+
+export async function findRefundRows(paymentId: string): Promise<Refund[]> {
+  const rows = await prisma.refund.findMany({
+    where: { paymentId },
+    orderBy: { createdAt: 'desc' },
+  });
+  return rows.map(toRefund);
+}
+
+export interface RefundFilter {
+  status?: string;
+  from?: Date;
+  to?: Date;
+  orderId?: string;
+  take?: number;
+}
+
+export async function listRefundRows(filter: RefundFilter): Promise<Refund[]> {
+  const rows = await prisma.refund.findMany({
+    where: {
+      ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.orderId ? { orderId: filter.orderId } : {}),
+      ...(filter.from || filter.to
+        ? { createdAt: { ...(filter.from ? { gte: filter.from } : {}), ...(filter.to ? { lt: filter.to } : {}) } }
+        : {}),
+    },
+    orderBy: { createdAt: 'desc' },
+    take: Math.min(filter.take ?? 100, 500),
+  });
+  return rows.map(toRefund);
+}
+
+/** Finance rollup over the same window: totals + per-day buckets. */
+export async function refundSummary(
+  from?: Date,
+  to?: Date,
+): Promise<{ totalAmountPaisa: number; count: number; processedAmountPaisa: number }> {
+  const where = {
+    ...(from || to
+      ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } }
+      : {}),
+  };
+  const rows = await prisma.refund.aggregate({
+    where,
+    _sum: { amountPaisa: true },
+    _count: { _all: true },
+  });
+  const processed = await prisma.refund.aggregate({
+    where: { ...where, status: 'PROCESSED' },
+    _sum: { amountPaisa: true },
+  });
+  return {
+    totalAmountPaisa: rows._sum.amountPaisa ?? 0,
+    count: rows._count._all,
+    processedAmountPaisa: processed._sum.amountPaisa ?? 0,
+  };
 }

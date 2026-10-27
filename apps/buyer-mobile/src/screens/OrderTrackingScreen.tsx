@@ -19,13 +19,14 @@ import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { riderMapsUrl } from '../utils/maps';
+import RiderMap from '../components/RiderMap';
 import { anchorCountdown, formatCountdown, remainingSeconds, type CountdownAnchor } from '../utils/etaCountdown';
 import { statusLabel } from '../utils/statusLabel';
+import { riderCardMode, TERMINAL_ORDER_STATUSES as TERMINAL } from '../utils/orderTrackingRiderCard';
 import { etaRangeLabel } from '@faltu/buyer-app';
 import type { CodView, DeliveryProof, Order, OrderTimeline, RiderLocation } from '@faltu/api-client';
 
 const POLL_MS = 20_000;
-const TERMINAL = new Set(['DELIVERED', 'CANCELLED', 'REFUNDED', 'RETURNED', 'SETTLED', 'FAILED_DELIVERY']);
 
 const VEHICLES: Record<string, string> = {
   bike: 'Bike',
@@ -107,8 +108,11 @@ export function OrderTrackingScreen() {
 
   const load = useCallback(async () => {
     if (!orderId) return;
+  let t: OrderTimeline | null = null;
+  let newStatusFromTrack = 'CREATED';
     try {
-      const t = await api.track(orderId);
+      t = await api.track(orderId);
+      newStatusFromTrack = String(t?.status ?? 'CREATED');
       setTl(t);
       setError('');
     } catch (e) {
@@ -117,15 +121,30 @@ export function OrderTrackingScreen() {
     try {
       setOrder(await api.getOrderById(orderId));
     } catch { /* detail is progressive enhancement */ }
-    try {
-      const a = await api.getDispatchAssignment(orderId);
-      setAssigned(Boolean(a?.riderId));
-      if (a?.riderId) {
-        setRiderLoc(await api.getDispatchLocation(a.riderId));
-      } else {
+    const newStatus = newStatusFromTrack;
+    // Terminal orders (DELIVERED/CANCELLED/REFUNDED/...) must never show a
+    // live rider card: the assignment row persists in the DB, so a naive
+    // `assigned = true` would keep "Rider assigned — locating..." (and the map)
+    // on a completed order. Drop every piece of live-rider state here and stop
+    // fetching the assignment — a delayed/reconnect event re-running load()
+    // lands here again and stays clear. The poller also stops at terminal.
+    if (TERMINAL.has(newStatus)) {
+      setAssigned(false);
+      setRiderLoc(null);
+    } else {
+      try {
+        const a = await api.getDispatchAssignment(orderId);
+        setAssigned(Boolean(a?.riderId));
+        if (a?.riderId) {
+          setRiderLoc(await api.getDispatchLocation(a.riderId));
+        } else {
+          setRiderLoc(null);
+        }
+      } catch {
+        setAssigned(false);
         setRiderLoc(null);
       }
-    } catch { setRiderLoc(null); }
+    }
     try {
       const c = await api.raw.getOrderCod(orderId);
       setCod(c && c.outstandingPaisa ? c : null);
@@ -149,13 +168,28 @@ export function OrderTrackingScreen() {
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const phase = tl?.phase ?? 'unknown';
-  const eta = tl?.etaMinutes ?? null;
+  // Live ETA (computed from the rider's position) wins over the status
+  // estimate when the server says so — the basis travels with the number.
+  const liveEtaMin = tl?.liveEtaMin ?? null;
+  const liveEtaMax = tl?.liveEtaMax ?? null;
+  const eta = liveEtaMin ?? tl?.etaMinutes ?? null;
   // Window from the timeline payload; null until the server sends both bounds
   // (or on a terminal status) — never fabricated client-side.
   const etaRange =
-    tl && tl.etaMin != null && tl.etaMax != null
-      ? etaRangeLabel({ etaMin: tl.etaMin, etaMax: tl.etaMax })
-      : null;
+    liveEtaMin != null && liveEtaMax != null
+      ? etaRangeLabel({ etaMin: liveEtaMin, etaMax: liveEtaMax })
+      : tl && tl.etaMin != null && tl.etaMax != null
+        ? etaRangeLabel({ etaMin: tl.etaMin, etaMax: tl.etaMax })
+        : null;
+  // What the arrival number is based on — an estimate and a rider-derived
+  // time must not read the same.
+  const etaBasis = tl?.etaBasis ?? 'sla';
+  const etaSource =
+    etaBasis === 'rider-position'
+      ? tl?.etaMode === 'road'
+        ? 'from your rider (road route)'
+        : 'from your rider'
+      : 'estimate — rider position not available yet';
   const active = Boolean(tl) && !TERMINAL.has(status);
   // Live countdown (Blinkit-style). Only phases where the estimate is a real
   // arrival promise — awaiting payment would tick against an unpaid order.
@@ -204,10 +238,18 @@ export function OrderTrackingScreen() {
     ]);
   }, [api, orderId, load]);
 
+  // The timeline's fix is the live one (it refreshes with every poll); the
+  // one-shot dispatch read is the fallback.
+  const liveFix = tl?.riderFix ?? null;
+  const riderPos = liveFix ?? riderLoc;
+  // Live rider UI (map + open-in-maps + "locating" card) — gated on active so
+  // it can never appear on a terminal order, even if the assignment row
+  // persists in the DB or a stale riderFix slips through.
+  const riderMode = riderCardMode(status, Boolean(tl), assigned, Boolean(riderPos));
   const openMaps = useCallback(() => {
-    if (!riderLoc) return;
-    void Linking.openURL(riderMapsUrl(riderLoc.lat, riderLoc.lng, Platform.OS));
-  }, [riderLoc]);
+    if (!riderPos) return;
+    void Linking.openURL(riderMapsUrl(riderPos.lat, riderPos.lng, Platform.OS));
+  }, [riderPos]);
 
   return (
     <ScrollView
@@ -264,7 +306,7 @@ export function OrderTrackingScreen() {
                   </>
                 )}
                 <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  estimated arrival
+                  {etaSource}
                 </Text>
               </View>
             ) : null}
@@ -278,6 +320,11 @@ export function OrderTrackingScreen() {
             ) : null}
           </View>
 
+          {/* Live rider map (web no-ops — RiderMap handles the split). Never
+              render it for a terminal order, even if a stale riderFix slipped
+              through the poller (which stops at terminal states). */}
+          {riderMode === 'map' ? <RiderMap lat={riderPos!.lat} lng={riderPos!.lng} /> : null}
+
           {/* Progress stepper with real event timestamps */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>Progress</Text>
@@ -285,7 +332,7 @@ export function OrderTrackingScreen() {
           </View>
 
           {/* Rider / delivery partner */}
-          {riderLoc ? (
+          {riderMode === 'map' ? (
             <TouchableOpacity
               style={[styles.card, styles.row]}
               onPress={openMaps}
@@ -298,15 +345,16 @@ export function OrderTrackingScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[type.bodyStrong, { color: colors.text }]}>
-                  {vehicleLabel(riderLoc.vehicleType)}
+                  {vehicleLabel(riderPos!.vehicleType)}
                 </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
-                  Delivery partner · updated {relTime(riderLoc.updatedAt)}
+                  Delivery partner · updated {relTime(riderPos!.updatedAt)}
+                  {tl?.etaDistanceKm != null ? ` · ${Number(tl.etaDistanceKm).toFixed(1)} km away` : ''}
                 </Text>
               </View>
               <Text style={[type.label, { color: colors.accent }]}>Open in Maps</Text>
             </TouchableOpacity>
-          ) : assigned ? (
+          ) : riderMode === 'locating' ? (
             <View style={[styles.card, styles.row]}>
               <View style={styles.avatar}>
                 <Feather name="truck" size={18} color={colors.accentDeep} />

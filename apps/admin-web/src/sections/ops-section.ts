@@ -3,18 +3,18 @@
  * + live fleet fixes off ops:fleet + service health pings. Extracted from
  * main.ts behind explicit deps — HTML output identical to the inline original.
  */
-import type { OpsMetrics, SlaBreach } from '@faltu/api-client';
+import type { OpsMetrics, SlaBreach, MoneyException } from '@faltu/api-client';
 import { escapeHtml, short } from '@faltu/utils/ui';
 import { deriveIncidents, type Incident } from '@faltu/utils/ops-incidents';
 import { STALE_MS, projectRider, pruneStale, type FleetPoint } from '../fleet-map.js';
 
-export type { OpsMetrics, SlaBreach } from '@faltu/api-client';
+export type { OpsMetrics, SlaBreach, MoneyException } from '@faltu/api-client';
 
 export interface OpsSectionDeps {
   /** Caller binds api.getOpsMetrics. */
   fetchMetrics(): Promise<OpsMetrics>;
   /** Caller binds api.getOpsAlerts. */
-  fetchAlerts(): Promise<{ slaBreaches: SlaBreach[] }>;
+  fetchAlerts(): Promise<{ slaBreaches: SlaBreach[]; moneyExceptions?: MoneyException[] }>;
 }
 
 /** Severity → CSS colour for the incident badge. */
@@ -23,6 +23,8 @@ const SEV_COLOR: Record<string, string> = { CRITICAL: '#f87171', HIGH: '#fbbf24'
 export function createOpsSection(deps: OpsSectionDeps) {
   let metrics: OpsMetrics | null = null;
   let breaches: SlaBreach[] = [];
+  /** Money exceptions (Stage 1 W7): the ledger and the order disagree. */
+  let moneyExceptions: MoneyException[] = [];
   /** Live rider fixes off the ops:fleet channel (fleet-ops bridge). */
   const fleetPoints = new Map<string, FleetPoint>();
   const serviceHealth: { monolith: boolean; gateway: boolean | null } = { monolith: false, gateway: null };
@@ -47,9 +49,12 @@ export function createOpsSection(deps: OpsSectionDeps) {
         metrics = null;
       }
       try {
-        breaches = (await deps.fetchAlerts()).slaBreaches;
+        const alerts = await deps.fetchAlerts();
+        breaches = alerts.slaBreaches;
+        moneyExceptions = alerts.moneyExceptions ?? [];
       } catch {
         breaches = [];
+        moneyExceptions = [];
       }
       // Stale riders leave the map until their next ping.
       for (const [id, p] of fleetPoints) {
@@ -168,6 +173,26 @@ export function createOpsSection(deps: OpsSectionDeps) {
             .join('')}</tbody>
         </table>
         ${breaches.length > 10 ? `<p class="muted">+${breaches.length - 10} more</p>` : ''}`
+            : '<p class="muted">none 🎉</p>'
+        }
+        <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Money exceptions</h3>
+        ${
+          moneyExceptions.length
+            ? `<table>
+          <thead><tr><th>Kind</th><th>Order</th><th>Amount</th><th>Detail</th></tr></thead>
+          <tbody>${moneyExceptions
+            .slice(0, 10)
+            .map(
+              (m) =>
+                `<tr><td><span class="badge">${escapeHtml(m.kind)}</span></td><td><code>${escapeHtml(short(m.orderId))}</code></td><td>₹${(m.amountPaisa / 100).toFixed(2)}</td><td>${escapeHtml(
+                  m.kind === 'REFUND_STUCK'
+                    ? `refund unsettled after ${m.refundRetryCount} attempt(s)`
+                    : `payment failed · order ${m.orderStatus ?? '—'}`,
+                )}</td></tr>`,
+            )
+            .join('')}</tbody>
+        </table>
+        ${moneyExceptions.length > 10 ? `<p class="muted">+${moneyExceptions.length - 10} more</p>` : ''}`
             : '<p class="muted">none 🎉</p>'
         }
         <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Fleet map <span class="muted">(ops:fleet live)</span></h3>

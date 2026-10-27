@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { accountVerdict } from './auth-account.js';
+
+const picker = { sub: 'p1', role: 'picker', storeId: 'store-1' };
+
+describe('accountVerdict', () => {
+  it('revokes a deleted or missing user', () => {
+    expect(accountVerdict(picker, null, true, false)).toBe('revoked');
+    expect(accountVerdict(picker, { deletedAt: new Date() }, true, false)).toBe('revoked');
+  });
+
+  it('denies store-scoped access without an active assignment', () => {
+    expect(accountVerdict(picker, { deletedAt: null }, false, false)).toBe('disabled');
+    expect(accountVerdict({ sub: 'p1', role: 'picker' }, { deletedAt: null }, true, false)).toBe('disabled');
+  });
+
+  it('allows an active assignment and ignores a stale partner store claim', () => {
+    expect(accountVerdict(picker, { deletedAt: null }, true, false)).toBe('ok');
+    expect(accountVerdict({ sub: 'o1', role: 'partner', storeId: 'store-9' }, { deletedAt: null }, false, false)).toBe('disabled');
+    expect(accountVerdict({ sub: 'o1', role: 'partner', storeId: 'store-1' }, { deletedAt: null }, false, true)).toBe('ok');
+  });
+});

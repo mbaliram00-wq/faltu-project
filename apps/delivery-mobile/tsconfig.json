@@ -17,6 +17,9 @@
     "paths": {
       "@faltu/api-client": [
         "../../packages/api-client/src"
+      ],
+      "@faltu/delivery-app": [
+        "../delivery-app/src"
       ]
     }
   },

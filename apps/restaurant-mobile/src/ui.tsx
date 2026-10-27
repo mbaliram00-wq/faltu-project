@@ -25,7 +25,8 @@ export type Theme = FaltuTheme & { isDark: boolean };
 const ThemeCtx = createContext<Theme | null>(null);
 
 export function ThemeProvider({ dark, children }: { dark: boolean; children: ReactNode }) {
-  const theme = useFaltuTheme({ dark });
+  // Partner palette (Swiggy partner app: navy surfaces, orange accent).
+  const theme = useFaltuTheme({ dark, palette: 'partner' });
   return <ThemeCtx.Provider value={theme}>{children}</ThemeCtx.Provider>;
 }
 
@@ -126,6 +127,7 @@ interface BtnProps {
   loading?: boolean;
   accessibilityLabel?: string;
   accessibilityHint?: string;
+  accessibilityState?: { selected?: boolean };
   compact?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -138,6 +140,7 @@ export function Btn({
   loading,
   accessibilityLabel,
   accessibilityHint,
+  accessibilityState,
   compact,
   style,
 }: BtnProps) {
@@ -149,7 +152,7 @@ export function Btn({
     : variant === 'soft' ? colors.statusInfoSurface
     : 'transparent';
   const fg =
-    variant === 'primary' ? (theme.isDark ? colors.accentDeep : colors.textOnAccent)
+    variant === 'primary' ? colors.textOnAccentPrimary
     : variant === 'danger' ? colors.textOnError
     : variant === 'soft' ? colors.text
     : colors.accent;
@@ -162,7 +165,7 @@ export function Btn({
       disabled={isDisabled}
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      accessibilityState={{ disabled: isDisabled, busy: loading, ...(accessibilityState ?? {}) }}
       style={[
         styles.btn,
         { borderRadius: radius.md, backgroundColor: bg, opacity: isDisabled ? 0.5 : 1 },

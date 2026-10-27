@@ -9,6 +9,7 @@ vi.mock('@faltu/db', () => {
     update: vi.fn(),
     updateMany: vi.fn(),
     createManyAndReturn: vi.fn(),
+    upsert: vi.fn(),
   };
   return { prisma: { order, dispatchAssignment, dispatchOffer } };
 });
@@ -144,9 +145,34 @@ describe('createOffers', () => {
     await expect(createOffers(ORDER_ID, [RIDER_A])).rejects.toThrow('Order must be PACKED to offer');
   });
 
+  it('re-offer revives the spent (orderId, riderId) row instead of 500ing on the unique pair', async () => {
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockRejectedValue(
+      Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }) as never,
+    );
+    vi.mocked(prisma.dispatchOffer.upsert).mockResolvedValue({
+      id: 'o9', orderId: ORDER_ID, riderId: RIDER_A, status: 'OFFERED',
+      expiresAt: new Date(Date.now() + OFFER_TTL_MS), createdAt: new Date(),
+    } as never);
+    const offers = await createOffers(ORDER_ID, [RIDER_A]);
+    expect(offers).toHaveLength(1);
+    expect(prisma.dispatchOffer.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { orderId_riderId: { orderId: ORDER_ID, riderId: RIDER_A } },
+        update: expect.objectContaining({ status: 'OFFERED' }),
+      }),
+    );
+  });
+
   it('uses injected etaProvider for ETA factors (Valhalla seam)', async () => {
     const locationKv = memLocationKv();
     await saveRiderLocation(RIDER_A, DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    // The order's drop-off — the buyer ETA is the rider's travel time to it.
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: ORDER_ID,
+      status: 'PACKED',
+      deliveryLat: 28.5,
+      deliveryLng: 77.1,
+    } as never);
     vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockImplementation(
       (async ({ data }: { data: Record<string, unknown>[] }) =>
         (data as Record<string, unknown>[]).map((d, i) => ({
@@ -160,11 +186,29 @@ describe('createOffers', () => {
     const offers = await createOffers(ORDER_ID, [RIDER_A], {
       locationKv,
       etaProvider,
-      buyerAnchor: { lat: 28.5, lng: 77.1 },
     });
     expect(etaProvider).toHaveBeenCalled();
     expect((offers[0]!.factors as { etaToStoreMin: number }).etaToStoreMin).toBe(4.2);
     expect((offers[0]!.factors as { etaToBuyerMin: number }).etaToBuyerMin).toBe(4.2);
+  });
+
+  it('leaves the buyer ETA null when the order has no drop-off (address-only)', async () => {
+    const locationKv = memLocationKv();
+    await saveRiderLocation(RIDER_A, DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockImplementation(
+      (async ({ data }: { data: Record<string, unknown>[] }) =>
+        (data as Record<string, unknown>[]).map((d, i) => ({
+          id: `o${i}`,
+          status: 'OFFERED',
+          createdAt: new Date(),
+          ...d,
+        }))) as never,
+    );
+    const offers = await createOffers(ORDER_ID, [RIDER_A], { locationKv });
+    const factors = offers[0]!.factors as { etaToStoreMin: number | null; etaToBuyerMin: number | null };
+    expect(factors.etaToStoreMin).not.toBeNull();
+    // No destination ⇒ no signal. Never a fake number.
+    expect(factors.etaToBuyerMin).toBeNull();
   });
 
   it('uses zone surge multiplier for the store cell when seam is injected', async () => {

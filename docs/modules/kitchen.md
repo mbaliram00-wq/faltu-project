@@ -1,7 +1,7 @@
 # kitchen Module
 
-**Last Updated:** 2026-10-14  
-**Status: Deprecated** — no `@faltu/modules/kitchen` package exists on disk.  
+**Last Updated:** 2026-10-14
+**Status: Deprecated** — no `@faltu/modules/kitchen` package exists on disk.
 **Package:** ~~`@faltu/modules/kitchen`~~ · **Mount:** ~~`/kitchen`~~
 
 ## Overview
@@ -18,7 +18,7 @@ Kitchen functionality today is:
   It calls the shared **order** module's transitions; the `kitchen` JWT role is
   limited to `STORE_ACCEPTED`, `PICKING`, `PACKED` by `packages/modules/order/src/access.ts`
   (`KITCHEN_TO`). Mode F: a cuisine store (Store.cuisine set) has no StockSlot
-  rows, so there is no restock/read path — restock stays on `apps/partner-web`
+  rows, so there is no restock/read path — restock stays on `apps/dark-store-web`
   for grocery dark stores only.
 - ~~`apps/kitchen-web`~~ / ~~`apps/kitchen-mobile`~~ — deleted 2026-10-14
   (ETERNAL_SPLIT ecosystem collapse; prep board ported into restaurant-web,

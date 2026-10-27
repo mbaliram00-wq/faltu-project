@@ -183,3 +183,23 @@ export function customerOrderCounts(orders: readonly { buyerId?: string | null }
 export function customerOrdinal(count: number): string {
   return count <= 1 ? 'New customer' : `Order #${count}`;
 }
+
+/** Multi-outlet rollup (Swiggy/Zomato shot-1): online count over owned outlets. */
+export function outletOnlineSummary(stores: { isOpen?: boolean }[]): { total: number; online: number } {
+  const total = stores.length;
+  const online = stores.filter((s) => s.isOpen === true).length;
+  return { total, online };
+}
+
+/** Owner's Hub (Swiggy/Zomato shot-3): returning-buyer share of unique buyers. */
+export function funnelPct(unique: number, returning: number): number {
+  if (!Number.isFinite(unique) || unique <= 0) return 0;
+  const r = Math.round((returning / unique) * 100);
+  return Math.max(0, Math.min(100, r));
+}
+
+/** Scale factor so the largest bar maps to 1 (avoids div-by-zero). */
+export function barScaleMax(values: readonly number[]): number {
+  if (!values.length) return 1;
+  return Math.max(...values, 1);
+}

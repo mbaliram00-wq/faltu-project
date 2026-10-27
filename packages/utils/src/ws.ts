@@ -50,7 +50,8 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
     const token = opts.getToken();
     if (closed || !token) return;
     const channel = opts.getChannel?.() ?? 'ops:orders';
-    const s = new Ctor(`${opts.url}?token=${encodeURIComponent(token)}`);
+    // Token rides as a subprotocol so it never lands in proxy/LB URL logs.
+    const s = new (Ctor as new (url: string, protocols?: string | string[]) => SocketLike)(opts.url, ['faltu-auth', token]);
     sock = s;
     s.addEventListener('open', () => {
       attempt = 0; // healthy connection resets the backoff ladder

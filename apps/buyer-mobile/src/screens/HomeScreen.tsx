@@ -39,14 +39,13 @@ import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { DialogModal } from '../components/DialogModal';
-import { NetworkBanner, useNetworkStatus } from '../components/NetworkBanner';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { useInbox } from '../state/InboxProvider';
 import { useCityDelivery } from '../hooks/useCityDelivery';
 import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../utils/deliveryFee';
 import { formatPaisa } from '../components/PriceText';
 import { useBottomChrome } from '../hooks/useBottomChrome';
-import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy } from '../utils/groceryHome';
+import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy, promoChipTitle, showContextualChips } from '../utils/groceryHome';
 import { liveOrderStripLabel } from '../utils/liveOrderStrip';
 import { anchorCountdown, formatCountdown, remainingSeconds, type CountdownAnchor } from '../utils/etaCountdown';
 import { pricedSubtotalPaisa } from '../utils/cartPricing';
@@ -103,7 +102,7 @@ export function HomeScreen() {
     category, setCategory, storeId, feed, recentOrders,
     popularIds, promos, api,
     cart, cartCount, cartItems, colors, setLoading, setStatus, status,
-    onRefresh, handleSetQty, loadFailed, addOrderItems, handleReorder,
+    onRefresh, handleSetQty, handleAdjustQty, loadFailed, addOrderItems, handleReorder,
   } = useHome();
   const { favorites: favIds, toggleFavorite: toggleFav } = useFavorites();
   const { products, categories, stores, loadProducts } = useCatalog();
@@ -127,22 +126,29 @@ export function HomeScreen() {
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   // Recents win; trending fills the row for a first-run shopper.
   const searchChips = recentSearches.length > 0 ? recentSearches : TRENDING[serviceMode];
-  // Coupon chips under search — promos exist in the feed but used to surface
-  // only as a hero slide; leaders put the offer in the shopper's face.
+  // Coupon chips under search — a promo is a code the shopper applies at
+  // checkout, so the chip names the code + condition, never a bare benefit.
   const promoChips = promos
     .filter((p) => p.enabled !== false && p.code)
-    .map((p) => ({ code: p.code, title: promoHeroCopy(p)?.title ?? p.code }))
+    .map((p) => ({ code: p.code, title: promoChipTitle(p) }))
   // Reorder replaces the cart — the same confirm CartScreen asks for.
   const [reorderOpen, setReorderOpen] = useState(false);
   const [compactSwitch, setCompactSwitch] = useState(false);
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
-  const { serviceable, serviceModes, loading: locLoading, delivery, serviceError } = useLocation();
+  const { serviceable, serviceModes, loading: locLoading, delivery, serviceError, label: locationLabel, citySlug, lat: locationLat } = useLocation();
   const { unreadCount } = useInbox();
   const { city: feeCity } = useCityDelivery();
   const fee = cityFee(feeCity);
-  const network = useNetworkStatus();
+  // App.tsx already renders the one global NetworkBanner above the tab tree —
+  // a second one here made the same offline event paint twice on Home.
   const switcherAvailable = serviceable === false ? [] : (serviceModes.length ? [...serviceModes] : undefined);
+  // Catalog-empty card must not talk about "this address" when no address
+  // (label/citySlug/coords) exists at all — mirror LocationBar's display rule.
+  const locationUnset = locationLabel == null && citySlug == null && locationLat == null;
+  const catalogEmptyBody = locationUnset
+    ? 'Set a delivery location to see what we stock near you.'
+    : undefined;
   // Value shelf only when it narrows the catalog (see utils/groceryHome).
   const under300 = serviceMode === 'grocery' ? valueShelf(products) : [];
   // Repeat-buy rail: prior orders whose lines still exist in the live catalog.
@@ -352,8 +358,8 @@ export function HomeScreen() {
       logEvent('cart.quick_add', { productId: String(item.id), source, mode: serviceMode });
       void addWithConflict(String(item.id));
     },
-    onDec: () => void handleSetQty(String(item.id), Math.max(0, (cartItems[String(item.id)] ?? 0) - 1)),
-    onInc: () => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1),
+    onDec: () => void handleAdjustQty(String(item.id), -1),
+    onInc: () => void handleAdjustQty(String(item.id), 1),
     onToggleFavorite: () => void toggleFav(String(item.storeId ?? storeId), String(item.id)),
     onPress: () => {
       if (source === 'buy_again') {
@@ -392,10 +398,6 @@ export function HomeScreen() {
 
   return (
     <View style={styles.screen}>
-      {/* Full-bleed, pinned: cached shelf content stays visible offline, but
-          the banner makes the freshness explicit instead of implying live
-          stock/prices. Same component PDP uses — one offline vocabulary. */}
-      <NetworkBanner state={network} />
       <ScrollView
         ref={scrollRef}
         style={styles.root}
@@ -489,7 +491,7 @@ export function HomeScreen() {
             ))}
           </ScrollView>
         ) : null}
-        {serviceMode === 'grocery' ? (
+        {showContextualChips(serviceMode) ? (
           <View style={[styles.chipRow, { gap: space.xs, marginTop: space.xs }]}>
             {contextualChips(new Date().getHours(), new Date().getDay()).map((c) => (
               <TouchableOpacity
@@ -553,8 +555,6 @@ export function HomeScreen() {
             {status}
           </Text>
         ) : null}
-
-        {serviceMode === 'grocery' ? null : hero}
 
         {notServiceable ? (
           <EmptyStateView
@@ -716,31 +716,6 @@ export function HomeScreen() {
                 city-anchor fulfillment fields, never a city-wide guess.
                 Sits under Buy Again: the first screenful must answer "what can
                 I buy", not lead with a 200dp navigational rail. */}
-            {groceryStores.length >= 1 ? (
-              <>
-                <SectionHeader
-                  title="Stores delivering to you"
-                  subtitle={`${groceryStores.length} ${groceryStores.length === 1 ? 'store' : 'stores'}`}
-                />
-                <View accessibilityRole="list" accessibilityLabel="Stores delivering to you" style={{ gap: space.sm }}>
-                  {groceryStores.map((item: any) => (
-                    <RestaurantCard
-                      key={`gs-${item.id}`}
-                      store={item}
-                      imageUrl={item.imageUrl}
-                      testID="store-card"
-                      onPress={() =>
-                        (navigation as any).navigate('storeDetail', { storeId: String(item.id), store: item })
-                      }
-                    />
-                  ))}
-                </View>
-              </>
-            ) : null}
-
-            {/* Promotions sit under the shoppable shelves, not over them. */}
-            {hero}
-
             {/* Curated discovery before the value rail and the full list, so a
                 shopper meets three *different* shelves: what you reorder, what
                 this store sells most, then everything. Own fetch, own failure:
@@ -810,71 +785,37 @@ export function HomeScreen() {
                 ) : null}
               </>
             ) : null}
+
+            {products.length === 0 && !loading && !notServiceable ? (
+              <EmptyStateView kind="catalog" onCTA={onRefresh} body={catalogEmptyBody} />
+            ) : null}
+
+            {groceryStores.length >= 1 ? (
+              <>
+                <SectionHeader
+                  title="Stores delivering to you"
+                  subtitle={`${groceryStores.length} ${groceryStores.length === 1 ? 'store' : 'stores'}`}
+                />
+                <View accessibilityRole="list" accessibilityLabel="Stores delivering to you" style={{ gap: space.sm }}>
+                  {groceryStores.map((item: any) => (
+                    <RestaurantCard
+                      key={`gs-${item.id}`}
+                      store={item}
+                      imageUrl={item.imageUrl}
+                      testID="store-card"
+                      onPress={() =>
+                        (navigation as any).navigate('storeDetail', { storeId: String(item.id), store: item })
+                      }
+                    />
+                  ))}
+                </View>
+              </>
+            ) : null}
+
+            {/* Promotions sit after shoppable content, not over it. */}
+            {hero}
           </>
         )}
-
-        {serviceMode === 'food' && feed && feed.sections?.some((s: any) => s.items?.length) ? (
-          <View testID="home-feed">
-            <SectionHeader title="For you" subtitle="Picked from your activity" />
-            {(() => {
-              const seen = new Set<string>();
-              const shown = new Set<string>();
-              return feed.sections
-                // Only restaurant items belong on the food home (cuisine set).
-                .filter((s: any) => s.items?.some((i: any) => i.cuisine))
-                .filter((section: any) => {
-                  const ids = (section.items as { id: string }[])
-                    .filter((i: { id: string }) => (i as any).cuisine)
-                    .map((i) => i.id);
-                  if (!ids.length) return false;
-                  // Same store set in any order = the same rail.
-                  const key = [...ids].sort().join(',');
-                  if (seen.has(key)) return false;
-                  seen.add(key);
-                  // A rail made only of stores an earlier rail already showed is
-                  // repetition, not discovery — drop it (6 seeded stores produce
-                  // four near-identical rails otherwise).
-                  if (!ids.some((id) => !shown.has(id))) return false;
-                  ids.forEach((id) => shown.add(id));
-                  return true;
-                });
-            })().map((section: any) => (
-              <View key={section.id} style={{ marginBottom: 12 }}>
-                <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{section.title}</Text>
-                <FlatList
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  data={section.items.filter((i: any) => i.cuisine)}
-                  keyExtractor={(item: any) => String(item.id)}
-                  accessibilityRole="list"
-                  accessibilityLabel={section.title}
-                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
-                  renderItem={({ item: item2 }: any) => {
-                    // Feed items are stores (no pricePaisa) — a ProductTile here
-                    // rendered ₹0 + ADD posting the store id as productId.
-                    const feedStore = {
-                      id: item2.id,
-                      name: item2.name,
-                      imageUrl: item2.imageUrl ?? undefined,
-                      cuisine: item2.cuisine,
-                      slaMinutes: item2.etaMinutes,
-                      rating: item2.rating > 0 ? { average: item2.rating, count: item2.ratingCount } : null,
-                    } as any;
-                    return (
-                      <View style={{ width: 160 }}>
-                        <RestaurantCard
-                          store={feedStore}
-                          imageUrl={item2.imageUrl}
-                          onPress={() => (navigation as any).navigate('restaurant', { storeId: String(item2.id) })}
-                        />
-                      </View>
-                    );
-                  }}
-                />
-              </View>
-            ))}
-          </View>
-        ) : null}
 
         {/* Nearby last: discovery rails above, exhaustive list below. */}
         {!notServiceable && serviceMode === 'food' && foodStores.length > 0 ? (
@@ -953,6 +894,72 @@ export function HomeScreen() {
           </>
         ) : null}
 
+
+        {serviceMode === 'food' ? hero : null}
+
+        {serviceMode === 'food' && feed && feed.sections?.some((s: any) => s.items?.length) ? (
+          <View testID="home-feed">
+            <SectionHeader title="For you" subtitle="Picked from your activity" />
+            {(() => {
+              const seen = new Set<string>();
+              const shown = new Set<string>();
+              return feed.sections
+                // Only restaurant items belong on the food home (cuisine set).
+                .filter((s: any) => s.items?.some((i: any) => i.cuisine))
+                .filter((section: any) => {
+                  const ids = (section.items as { id: string }[])
+                    .filter((i: { id: string }) => (i as any).cuisine)
+                    .map((i) => i.id);
+                  if (!ids.length) return false;
+                  // Same store set in any order = the same rail.
+                  const key = [...ids].sort().join(',');
+                  if (seen.has(key)) return false;
+                  seen.add(key);
+                  // A rail made only of stores an earlier rail already showed is
+                  // repetition, not discovery — drop it (6 seeded stores produce
+                  // four near-identical rails otherwise).
+                  if (!ids.some((id) => !shown.has(id))) return false;
+                  ids.forEach((id) => shown.add(id));
+                  return true;
+                });
+            })().map((section: any) => (
+              <View key={section.id} style={{ marginBottom: 12 }}>
+                <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{section.title}</Text>
+                <FlatList
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  data={section.items.filter((i: any) => i.cuisine)}
+                  keyExtractor={(item: any) => String(item.id)}
+                  accessibilityRole="list"
+                  accessibilityLabel={section.title}
+                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
+                  renderItem={({ item: item2 }: any) => {
+                    // Feed items are stores (no pricePaisa) — a ProductTile here
+                    // rendered ₹0 + ADD posting the store id as productId.
+                    const feedStore = {
+                      id: item2.id,
+                      name: item2.name,
+                      imageUrl: item2.imageUrl ?? undefined,
+                      cuisine: item2.cuisine,
+                      slaMinutes: item2.etaMinutes,
+                      rating: item2.rating > 0 ? { average: item2.rating, count: item2.ratingCount } : null,
+                    } as any;
+                    return (
+                      <View style={{ width: 160 }}>
+                        <RestaurantCard
+                          store={feedStore}
+                          imageUrl={item2.imageUrl}
+                          onPress={() => (navigation as any).navigate('restaurant', { storeId: String(item2.id) })}
+                        />
+                      </View>
+                    );
+                  }}
+                />
+              </View>
+            ))}
+          </View>
+        ) : null}
+
         {showEmpty ? (
           !token ? (
             // Signed out: the search-empty copy ("Nothing matched that") was a
@@ -985,6 +992,7 @@ export function HomeScreen() {
             <EmptyStateView
               kind={loadFailed ? 'offline' : serviceMode === 'grocery' ? 'catalog' : 'search'}
               onCTA={onRefresh}
+              body={catalogEmptyBody}
             />
           )
         ) : null}
@@ -1081,18 +1089,18 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     searchRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      paddingHorizontal: 14,
-      minHeight: 56,
+      paddingHorizontal: 16,
+      minHeight: 60,
       backgroundColor: colors.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
-      borderRadius: 14,
+      borderRadius: 16,
       marginTop: 12,
       shadowColor: colors.shadow,
-      shadowOpacity: 0.05,
-      shadowRadius: 6,
+      shadowOpacity: 0.06,
+      shadowRadius: 8,
       shadowOffset: { width: 0, height: 2 },
-      elevation: 1,
+      elevation: 2,
     },
     searchRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
     // 44dp mic target inside the row (hitSlop alone would be 36dp).

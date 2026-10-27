@@ -103,13 +103,33 @@ declare module 'expo' {
   export function registerRootComponent(c: unknown): void;
 }
 declare module 'expo-location' {
-  export const Accuracy: { Balanced: number };
-  export function getForegroundPermissionsAsync(): Promise<{ status: string }>;
-  export function requestForegroundPermissionsAsync(): Promise<{ status: string }>;
+  export const Accuracy: { Balanced: number; High: number };
+  export function getForegroundPermissionsAsync(): Promise<{ status: string; canAskAgain: boolean }>;
+  export function requestForegroundPermissionsAsync(): Promise<{ status: string; canAskAgain: boolean }>;
   export function getCurrentPositionAsync(opts?: {
     accuracy?: number;
-  }): Promise<{ coords: { latitude: number; longitude: number } }>;
+    mayShowUserSettingsDialog?: boolean;
+  }): Promise<{ coords: { latitude: number; longitude: number; accuracy?: number | null } }>;
   export function hasServicesEnabledAsync(): Promise<boolean>;
+  // Background tracking (active deliveries).
+  export function getBackgroundPermissionsAsync(): Promise<{ status: string }>;
+  export function requestBackgroundPermissionsAsync(): Promise<{ status: string }>;
+  export function hasStartedLocationUpdatesAsync(taskName: string): Promise<boolean>;
+  export function startLocationUpdatesAsync(
+    taskName: string,
+    opts?: {
+      accuracy?: number;
+      timeInterval?: number;
+      distanceInterval?: number;
+      showsBackgroundLocationIndicator?: boolean;
+      foregroundService?: {
+        notificationTitle: string;
+        notificationBody: string;
+        notificationColor?: string;
+      };
+    },
+  ): Promise<void>;
+  export function stopLocationUpdatesAsync(taskName: string): Promise<void>;
 }
 declare module 'expo-secure-store' {
   export function getItemAsync(key: string): Promise<string | null>;

@@ -5,5 +5,7 @@
     "composite": true,
     "outDir": "dist"
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Extended root excludes apps/* itself — don't inherit it (Files: 0).
+  "exclude": ["../../../node_modules", "dist"]
 }

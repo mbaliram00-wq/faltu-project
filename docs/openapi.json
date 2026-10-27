@@ -225,7 +225,7 @@
           "Analytics"
         ],
         "summary": "Ingest a batch of client analytics events",
-        "description": "Batched events from the @faltu/analytics SDK. Each event needs event_id, ISO timestamp, snake_case event name; properties must be flat. PII-looking keys (phone/email/address) are scrubbed server-side. Accepted events are mirrored onto the faltu.analytics bus topic. No auth \u2014 global rate limiter applies.\n",
+        "description": "Batched events from the @faltu/analytics SDK. Each event needs event_id, ISO timestamp, snake_case event name; properties must be flat. PII-looking keys (phone/email/address) are scrubbed server-side. Accepted events are mirrored onto the faltu.analytics bus topic. Requires any authenticated user.\n",
         "operationId": "ingestAnalyticsEvents",
         "requestBody": {
           "required": true,
@@ -269,6 +269,11 @@
             }
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "202": {
             "description": "Batch processed (per-event accept/reject counts)",
@@ -502,8 +507,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Send buyer OTP",
-        "description": "Sends a 6-digit OTP to the phone via SMS webhook (or logs in dev). Rate-limited per IP (10/min) and per phone (5/hour). Does not reveal whether the phone is registered.\n",
+        "summary": "Send buyer or partner OTP",
+        "description": "Sends a 6-digit OTP to the phone via SMS webhook (or logs in dev). The phone is canonicalized server-side to `+91` E.164 \u2014 equivalent inputs (`9876543210`, `+919876543210`) hit the same identity and rate-limit keys. Rate-limited per IP (10/min) and per phone (5/hour). Does not reveal whether the phone is registered \u2014 except with role=partner, where the server answers 404 PARTNER_NOT_REGISTERED so the console can offer restaurant registration.\nThe OTP policy (length, expiry, resend cooldown, remaining attempts) is server-driven: the client renders the countdown, it never decides it.\n",
         "operationId": "sendOtp",
         "requestBody": {
           "required": true,
@@ -517,6 +522,10 @@
                 "properties": {
                   "phone": {
                     "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "description": "Optional. \"partner\" asks for the partner login path."
                   }
                 }
               }
@@ -536,6 +545,18 @@
                   "properties": {
                     "ok": {
                       "type": "boolean"
+                    },
+                    "otpLength": {
+                      "type": "integer"
+                    },
+                    "expiresIn": {
+                      "type": "integer"
+                    },
+                    "resendAfter": {
+                      "type": "integer"
+                    },
+                    "remainingAttempts": {
+                      "type": "integer"
                     }
                   }
                 }
@@ -544,6 +565,98 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "description": "PARTNER_NOT_REGISTERED \u2014 no restaurant on this phone"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/auth/partner/register": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Register a restaurant (partner account)",
+        "description": "Swiggy-style partner onboarding: the phone OTP proves ownership, the restaurant details are staged for 15 minutes, and the OTP sent here activates the account on POST /auth/otp/verify with role=partner. The restaurant starts closed (isOpen=false, intakeMode=CLOSED) and unapproved \u2014 an admin approves it with POST /stores/{storeId}/approve before it can take orders. A phone that already has a non-partner account is refused (409 ALREADY_REGISTERED); an existing partner may register another outlet. Rate-limited per IP and per phone (5/hour).\n",
+        "operationId": "registerPartner",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "phone",
+                  "restaurantName"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "phone": {
+                    "type": "string"
+                  },
+                  "restaurantName": {
+                    "type": "string"
+                  },
+                  "location": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "cuisine": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "state": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Registration staged, OTP sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "otpLength": {
+                      "type": "integer"
+                    },
+                    "expiresIn": {
+                      "type": "integer"
+                    },
+                    "resendAfter": {
+                      "type": "integer"
+                    },
+                    "remainingAttempts": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "description": "ALREADY_REGISTERED \u2014 the phone has a non-partner account"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -556,8 +669,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Verify buyer OTP and issue JWT",
-        "description": "Verifies the OTP, finds or creates a buyer User by phone, and issues a 24h buyer JWT (no storeId). Rate-limited per IP and per phone (5/15min). Wrong code is 401. Non-buyer phone is 403.\n",
+        "summary": "Verify OTP and issue JWT",
+        "description": "Verifies the OTP and issues a 24h JWT (no storeId for buyers). The phone is canonicalized server-side (`+91` E.164); verification is a single atomic consume \u2014 two simultaneous requests with the same valid OTP cannot both succeed. Rate-limited per IP and per phone (5/15min). Wrong code is 401.\nrole=buyer (default): finds or creates a buyer User by phone; a non-buyer phone is 403 ROLE_MISMATCH. role=partner: completes a staged restaurant registration (creating the partner + its first restaurant), adds an outlet for an existing partner, or signs in a known partner \u2014 the response then carries the outlet list. A phone with no restaurant and no staged registration is 404 PARTNER_NOT_REGISTERED.\n",
         "operationId": "verifyOtp",
         "requestBody": {
           "required": true,
@@ -575,6 +688,10 @@
                   },
                   "code": {
                     "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "description": "Optional. \"partner\" runs the partner login path."
                   }
                 }
               }
@@ -583,7 +700,7 @@
         },
         "responses": {
           "200": {
-            "description": "Buyer JWT issued",
+            "description": "JWT issued",
             "content": {
               "application/json": {
                 "schema": {
@@ -597,11 +714,38 @@
                     "token": {
                       "type": "string"
                     },
+                    "refreshToken": {
+                      "type": "string"
+                    },
                     "userId": {
                       "type": "string"
                     },
                     "role": {
                       "type": "string"
+                    },
+                    "storeId": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "outlets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "isOpen": {
+                            "type": "boolean"
+                          },
+                          "intakeMode": {
+                            "type": "string"
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -615,7 +759,127 @@
             "description": "OTP_INVALID"
           },
           "403": {
-            "description": "NOT_A_BUYER"
+            "description": "ROLE_MISMATCH \u2014 the phone is not the requested role"
+          },
+          "404": {
+            "description": "PARTNER_NOT_REGISTERED \u2014 no restaurant on this phone"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Refresh the session",
+        "description": "Exchanges a refresh token for a new access token. The refresh token is single-use (rotated on every call) and lives 7 days. Consumption is atomic \u2014 two simultaneous calls with the same credential yield exactly one rotation; a credential whose session id is on the revocation deny-list is consumed fail-closed (no rotation). The refreshed token keeps the same session id, so logout revokes both.\n",
+        "operationId": "refreshSession",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Refresh token"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "token"
+                  ],
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "refreshToken": {
+                      "type": "string"
+                    },
+                    "userId": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string"
+                    },
+                    "storeId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "OTP_INVALID \u2014 refresh token invalid, expired, or revoked"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "End the session",
+        "description": "Revokes the session server-side (the session id is written to a deny-list, so every token minted for that login dies), drops the presented refresh token, and clears the HttpOnly session + CSRF cookies. The access token is read from the Authorization header or the session cookie.\n",
+        "operationId": "logout",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Refresh token to drop"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -629,7 +893,7 @@
           "Auth"
         ],
         "summary": "Register a buyer account",
-        "description": "Creates a user (email and/or phone; passkey enrollment starts from here). Returns 409 ALREADY_REGISTERED when the identity exists. Rate-limited per IP (10/min).\n",
+        "description": "Creates a user (email and/or phone; passkey enrollment starts from here). The phone is validated and canonicalized to `+91` E.164; invalid phone values are 400 BAD_REQUEST. Returns 409 ALREADY_REGISTERED when the identity exists. Rate-limited per IP (10/min).\n",
         "operationId": "registerAccount",
         "requestBody": {
           "required": true,
@@ -817,6 +1081,45 @@
             "$ref": "#/components/responses/RateLimited"
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Delete account (Play / DPDP self-service)",
+        "description": "Buyer self-service deletion. Anonymizes contact data (phone/name/email), drops device tokens and notification rows; orders/payments stay on file for finance/compliance retention. Ends the cookie session; remaining access-token leeway <= 24h (stateless JWT, refresh rejects deleted accounts). Partners are deleted via ops, not here. ",
+        "operationId": "deleteAuthMe",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Account deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
       }
     },
     "/ops/metrics": {
@@ -945,7 +1248,7 @@
           "Health"
         ],
         "summary": "SLA breach list (admin)",
-        "description": "REALTIME_OPS_DASHBOARD.md alerts leg \u2014 open orders stuck in an active status beyond the 45-minute SLA threshold, worst first (capped at 100). Incidents/PagerDuty section not built.\n",
+        "description": "REALTIME_OPS_DASHBOARD.md alerts leg \u2014 open orders stuck in an active status beyond the 45-minute SLA threshold, worst first (capped at 100). Incidents/PagerDuty section not built.\nStage 1 W7: moneyExceptions \u2014 the money the ledger and the order disagree on (a refund the PSP never settled, a failed payment on a still-open order).\n",
         "operationId": "getOpsAlerts",
         "security": [
           {
@@ -960,6 +1263,42 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "moneyExceptions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "REFUND_STUCK",
+                              "PAYMENT_FAILED_OPEN_ORDER"
+                            ]
+                          },
+                          "paymentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "orderId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "orderStatus": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "amountPaisa": {
+                            "type": "integer"
+                          },
+                          "refundRetryCount": {
+                            "type": "integer"
+                          },
+                          "minutesWaiting": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
                     "slaBreaches": {
                       "type": "array",
                       "items": {
@@ -1357,7 +1696,7 @@
           "Orders"
         ],
         "summary": "List orders",
-        "description": "Buyer: own orders. Admin: all orders (newest first, cap 200) or filter with ?buyerId=.\n",
+        "description": "Buyer: own orders. Admin: all orders (newest first, cap 200) or filter with ?buyerId=.\nPartner: every outlet they own (Swiggy partner board \u2014 \"All Outlets\"), narrowed by ?storeIds=. Store staff (kitchen/manager): their own store only.\n",
         "operationId": "listOrders",
         "security": [
           {
@@ -1373,6 +1712,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "storeIds",
+            "in": "query",
+            "required": false,
+            "description": "Partner only \u2014 the selected outlets (comma-separated uuids). Narrowed to the outlets the partner owns; unknown ids are dropped.",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -1843,6 +2191,50 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/orders/{id}/eta": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Live customer ETA",
+        "description": "Poll-friendly arrival window for the order. `basis` says where the number came from: `rider-position` (travel time from the rider's live fix to the drop-off) or `sla` (status estimate). `mode` says how the travel time was computed: `road` (Valhalla) or `straight-line`; null when no travel time was computed.\n",
+        "operationId": "getOrderEta",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live ETA",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEta"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -3597,9 +3989,13 @@
                     "type": "string",
                     "pattern": "^\\d{4,8}$"
                   },
-                  "photoUrl": {
+                  "photoId": {
                     "type": "string",
-                    "format": "uri"
+                    "format": "uuid",
+                    "description": "Server-issued image id from POST /orders/{id}/delivery-proof/photo. Arbitrary URLs are rejected."
+                  },
+                  "contentType": {
+                    "type": "string"
                   }
                 }
               }
@@ -3685,6 +4081,103 @@
         }
       }
     },
+    "/orders/{id}/delivery-proof/photo": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Upload server-stored evidence for a delivery proof (rider)",
+        "operationId": "uploadDeliveryProofPhoto",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "data"
+                ],
+                "properties": {
+                  "data": {
+                    "type": "string",
+                    "description": "Base64-encoded evidence bytes (<= 5MB)."
+                  },
+                  "contentType": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Evidence stored"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/orders/{id}/pickup-handover": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Issue a store-side pickup handover code (partner/manager/kitchen)",
+        "operationId": "issuePickupHandover",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Handover code issued (short-lived, single-use)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
     "/orders/{id}/cod": {
       "get": {
         "tags": [
@@ -3731,7 +4224,7 @@
           "Orders"
         ],
         "summary": "Record a COD collection (rider)",
-        "description": "Partial collections allowed; status becomes PAID when the full amount is in.",
+        "description": "Partial collections allowed; status becomes PAID when the full amount is in.\nIdempotency-Key is REQUIRED: retrying with the same key and amount returns the committed view without adding the cash again (safe after a timeout). The same key with a different amount \u2192 409 IDEMPOTENCY_CONFLICT. A fully paid order \u2192 409 COD_ALREADY_PAID; a failed collection must be reconciled first (COD_FAILED); a terminal order \u2192 409 COD_ORDER_TERMINAL; collecting more than the outstanding balance \u2192 400 COD_OVERPAY.\n",
         "operationId": "collectOrderCod",
         "security": [
           {
@@ -3741,6 +4234,18 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/OrderId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "8\u2013128 chars of [A-Za-z0-9._:-]. Scoped to the order. Reuse it only when retrying the same amount; a different amount needs a new key.\n",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
           }
         ],
         "requestBody": {
@@ -3847,7 +4352,7 @@
           "Orders"
         ],
         "summary": "Transition order status",
-        "description": "Owner or admin. Buyers may only transition to CANCELLED when the state machine allows.\nAdmins may use any legal edge. CANCELLED releases stock; DELIVERED consumes stock.\n",
+        "description": "Owner or admin. Buyers may only transition to CANCELLED when the state machine allows.\nAdmins may use any legal edge. CANCELLED releases stock; DELIVERED consumes stock.\nIN_TRANSIT \u2192 DELIVERED requires a VERIFIED delivery proof (request the OTP, then submit it via POST /orders/{id}/delivery-proof). A direct status PATCH is rejected with 409 PROOF_REQUIRED, for every caller.\nIdempotent replay: with the same target status already applied, the committed order is returned (200) and no stock hook or event re-runs \u2014 a client retrying after an ambiguous timeout recovers without double effects.\n",
         "operationId": "transitionOrderStatus",
         "security": [
           {
@@ -3888,6 +4393,16 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Legal edge but incomplete precondition \u2014 details.code PROOF_REQUIRED when IN_TRANSIT \u2192 DELIVERED has no VERIFIED proof.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "404": {
             "description": "Order not found or transition not allowed",
@@ -4790,7 +5305,7 @@
           "Payments"
         ],
         "summary": "Ledger refund payment",
-        "description": "Marks CONFIRMED payment as REFUNDED (idempotent). Admin/support only.\nNo PSP call. Side effect: cancel order if allowed, then CANCELLED\u2192REFUNDED.\n",
+        "description": "Marks CONFIRMED payment as REFUNDED (idempotent). Admin/support only.\nNo PSP call. Side effect: cancel order if allowed, then CANCELLED\u2192REFUNDED.\nStage 1 R4: every refund writes a row to the refund ledger (Refund model)\nkeyed by the PSP idempotency key, so a replay updates one row and never\nregisters a second money-out. Stage 1 R7: a support-role refund MUST pass\ncaseId of an open refund-intent support case bound to the payment order.\n",
         "operationId": "refundPayment",
         "security": [
           {
@@ -4802,6 +5317,23 @@
             "$ref": "#/components/parameters/PaymentId"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "caseId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Support case authorizing this refund (required for support-role actors)."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Payment refunded",
@@ -4817,7 +5349,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Not admin/support",
+            "description": "Not admin/support, or the support case is missing/not a refund intent/bound to another order",
             "content": {
               "application/json": {
                 "schema": {
@@ -4831,6 +5363,123 @@
           },
           "409": {
             "description": "Payment not refundable (PAYMENT_NOT_REFUNDABLE), PSP refund failed (REFUND_FAILED), still pending (REFUND_PENDING), or stuck after 3 retries \u2014 manual ops required (REFUND_ESCALATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/payments/refunds": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Refund ledger (rows + window rollup)",
+        "description": "Stage 1 R4 refund ledger read: the individual refund rows (payment, order, amount, status, PSP refund id, actor, reason) plus a rollup of total/processed amounts for the window. Admin/support only.",
+        "operationId": "listRefunds",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "PROCESSED",
+                "FAILED"
+              ]
+            }
+          },
+          {
+            "name": "orderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Refund ledger rows + rollup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "refunds": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Refund"
+                      }
+                    },
+                    "summary": {
+                      "type": "object",
+                      "properties": {
+                        "totalAmountPaisa": {
+                          "type": "integer"
+                        },
+                        "count": {
+                          "type": "integer"
+                        },
+                        "processedAmountPaisa": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Not admin/support",
             "content": {
               "application/json": {
                 "schema": {
@@ -4911,7 +5560,7 @@
           "Inventory"
         ],
         "summary": "List inventory levels for a store",
-        "description": "Returns available/reserved/consumed for every product that has StockSlot rows in the store.\nStage 79: optional `?limit=` (1\u2013500).\nStage 85: optional `?inStock=true` (available > 0).\n",
+        "description": "Returns available/reserved/consumed for products that have StockSlot rows in the store.\nOptional `?limit=` (1\u2013500) and `?productIds=` (comma-separated UUIDs, max 100, deduped) to bound the response to a product page. Omit both for the legacy full-store read.\n",
         "operationId": "listStoreInventory",
         "security": [
           {
@@ -4940,343 +5589,13 @@
             }
           },
           {
-            "name": "inStock",
+            "name": "productIds",
             "in": "query",
             "required": false,
-            "description": "Stage 85 \u2014 only available > 0",
+            "description": "Comma-separated product UUIDs (max 100, deduped) to scope inventory levels to a page",
             "schema": {
-              "type": "boolean"
+              "type": "string"
             }
-          },
-          {
-            "name": "maxAvailable",
-            "in": "query",
-            "required": false,
-            "description": "Stage 92 \u2014 available \u2264 N (low stock)",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "minAvailable",
-            "in": "query",
-            "required": false,
-            "description": "Stage 109 \u2014 available \u2265 N",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "reservedOnly",
-            "in": "query",
-            "required": false,
-            "description": "Stage 123 \u2014 only reserved > 0",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "productIdPrefix",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 132 \u2014 productId startsWith"
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "available_asc",
-                "available_desc",
-                "reserved_asc",
-                "reserved_desc",
-                "productId_asc",
-                "productId_desc",
-                "consumed_asc",
-                "consumed_desc",
-                "total_asc",
-                "total_desc"
-              ]
-            },
-            "description": "Stage 142 sort"
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            "description": "Stage 152"
-          },
-          {
-            "name": "maxReserved",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 162"
-          },
-          {
-            "name": "minReserved",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 170"
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 173 productId contains"
-          },
-          {
-            "name": "productIdSuffix",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 213"
-          },
-          {
-            "name": "consumedOnly",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 223"
-          },
-          {
-            "name": "minConsumed",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 243"
-          },
-          {
-            "name": "maxConsumed",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 253"
-          },
-          {
-            "name": "productId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 263"
-          },
-          {
-            "name": "zeroAvailable",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 273"
-          },
-          {
-            "name": "zeroReserved",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 281"
-          },
-          {
-            "name": "zeroConsumed",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 293"
-          },
-          {
-            "name": "notInStock",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 453 \u2014 available === 0"
-          },
-          {
-            "name": "exactTotal",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 478"
-          },
-          {
-            "name": "exactReserved",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 483"
-          },
-          {
-            "name": "exactAvailable",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 484"
-          },
-          {
-            "name": "exactConsumed",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 485"
-          },
-          {
-            "name": "excludeProductId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 301"
-          },
-          {
-            "name": "excludeProductIdPrefix",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 313"
-          },
-          {
-            "name": "excludeProductIdSuffix",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 321"
-          },
-          {
-            "name": "excludeProductIdContains",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 333"
-          },
-          {
-            "name": "zeroTotal",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 353"
-          },
-          {
-            "name": "hasStock",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 373"
-          },
-          {
-            "name": "positiveAvailable",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 393"
-          },
-          {
-            "name": "positiveReserved",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 401"
-          },
-          {
-            "name": "minTotal",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Stage 413"
-          },
-          {
-            "name": "maxTotal",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Stage 422"
-          },
-          {
-            "name": "productIdContains",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 433"
           }
         ],
         "responses": {
@@ -5313,14 +5632,14 @@
         "summary": "Reserve stock (HARD)",
         "description": "Conditional updateMany AVAILABLE\u2192HARD for store/product/quantity; 409 on insufficient stock. Stage 82.",
         "operationId": "reserveStock",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/StoreId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -5378,14 +5697,14 @@
         "summary": "Release reserved stock (HARD\u2192AVAILABLE)",
         "description": "Conditional updateMany HARD\u2192AVAILABLE for store/product/quantity. Stage 82.",
         "operationId": "releaseStock",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/StoreId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -5440,14 +5759,14 @@
         "summary": "Consume stock (HARD\u2192CONSUMED)",
         "description": "Conditional updateMany HARD\u2192CONSUMED for store/product/quantity. Stage 82.",
         "operationId": "consumeStock",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/StoreId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -5502,14 +5821,14 @@
         "summary": "Promote soft hold to HARD (SOFT\u2192HARD)",
         "description": "Conditional updateMany SOFT\u2192HARD for store/product/quantity; falls back to a fresh AVAILABLE reserve for never-held lines. Stage 82.",
         "operationId": "promoteStock",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/StoreId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -5564,14 +5883,14 @@
         "summary": "Soft-reserve stock (AVAILABLE\u2192SOFT)",
         "description": "TTL-bound hold (reservedUntil, 60s), swept lazily. Stage 82.",
         "operationId": "softReserveStock",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/StoreId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -5626,14 +5945,14 @@
         "summary": "Release soft hold (SOFT\u2192AVAILABLE)",
         "description": "Best-effort SOFT\u2192AVAILABLE for store/product/quantity; TTL sweep catches leaks. Stage 82.",
         "operationId": "releaseSoftStock",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/StoreId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -5688,11 +6007,6 @@
         "summary": "Post cycle-count lines",
         "description": "Absolute AVAILABLE set for submitted lines only \u2014 uncounted lines unchanged, SOFT/HARD reserved untouched (countedQty is sellable shelf count). Auth: admin or partner/manager/supplier JWT with matching storeId claim. No count-session table; the draft is client-side.",
         "operationId": "postInventoryCount",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "name": "storeId",
@@ -5702,6 +6016,11 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -5901,6 +6220,127 @@
         }
       }
     },
+    "/inventory/{storeId}/reconcile": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "summary": "Reconcile store inventory (read-only)",
+        "description": "Read-only consistency check: negative balances, inconsistent reservation totals, and order hooks (cancel/release/consume/restock) that never recorded a StockOperation. Never mutates stock; unresolved cases surface as discrepancies/stuckOperations for an operator.\n",
+        "operationId": "reconcileStoreInventory",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reconciliation report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Not admin or partner/manager for this store"
+          }
+        }
+      }
+    },
+    "/inventory/{storeId}/summary": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "summary": "Inventory counts for a store (bounded)",
+        "description": "Read-only counts: total tracked products, out-of-stock, and low-stock (threshold default 5). Avoids downloading every level for dashboards.\n",
+        "operationId": "getStoreInventorySummary",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lowThreshold",
+            "in": "query",
+            "required": false,
+            "description": "Low-stock threshold (default 5)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inventory summary counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "storeId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "totalProducts": {
+                      "type": "integer"
+                    },
+                    "outCount": {
+                      "type": "integer"
+                    },
+                    "lowCount": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Not allowed for this store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/inventory/{storeId}/{productId}/restock": {
       "post": {
         "tags": [
@@ -5909,11 +6349,6 @@
         "summary": "Restock AVAILABLE quantity",
         "description": "Increments AVAILABLE for the product in the store.\nAuth: admin (any store) or partner JWT with matching storeId claim.\n",
         "operationId": "restockInventory",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "name": "storeId",
@@ -5932,6 +6367,11 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -6476,6 +6916,56 @@
         }
       }
     },
+    "/stores/{storeId}/approve": {
+      "post": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Approve a self-registered restaurant",
+        "description": "Stamps `Store.approvedAt`. A restaurant registered through POST /auth/partner/register starts closed and unapproved: until an admin approves it, the partner cannot open intake (403) and it takes no orders. Admin only.",
+        "operationId": "approveStore",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Store"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
     "/stores/{storeId}/intake": {
       "patch": {
         "tags": [
@@ -6649,6 +7139,12 @@
                               "CLOSED"
                             ],
                             "description": "Intake mode \u2014 anything but OPEN/BUSY pauses new orders"
+                          },
+                          "approvedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true,
+                            "description": "Admin approval stamp \u2014 null while the restaurant is pending approval"
                           }
                         }
                       }
@@ -6813,6 +7309,15 @@
                   "pickedQty": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "DAMAGED",
+                      "EXPIRED",
+                      "NOT_STOCKED"
+                    ],
+                    "description": "Why the line ended short. Only valid when pickedQty < quantity; a write that reaches full quantity clears the reason."
                   }
                 }
               }
@@ -8015,6 +8520,80 @@
         }
       }
     },
+    "/business/report": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Partner business report across the selected outlets",
+        "description": "The Swiggy partner \"All Outlets\" business card: one report for the whole scope instead of per-outlet numbers. A partner sees the outlets they own, narrowed by `storeIds` (ids they do not own are dropped); admin/support may scope any outlets; store staff get their own store. Same payload as GET /stores/{storeId}/report plus the outlets in scope.",
+        "operationId": "getBusinessReport",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "Trailing window in days (1\u201330, default 7)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          {
+            "name": "storeIds",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated outlet uuids that narrow the scope",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Business report for the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "outlets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "days": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/stores/{storeId}/report": {
       "get": {
         "tags": [
@@ -8778,6 +9357,75 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/stores/{storeId}/addons": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "List the store's add-on groups",
+        "description": "The store's add-ons grouped by name \u2014 the partner menu screen's \"Add-ons\" tab (Swiggy). Buyers/support see active add-ons only; owners also see the inactive ones. `count` is the number of add-ons in the group, `products` the number of dishes that offer it.",
+        "operationId": "listStoreAddons",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Add-on groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "addons": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer"
+                          },
+                          "pricePaisa": {
+                            "type": "integer"
+                          },
+                          "products": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -19272,6 +19920,95 @@
         }
       }
     },
+    "/support/{id}/timeline": {
+      "get": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "Case timeline (messages + order event trail)",
+        "description": "Stage 1 W7 \u2014 the case messages merged with the order's AUTHORITATIVE event trail, ordered by time. The order events are the truth about what happened to the order; the messages are what the buyer said about it. Empty order trail when the case has no order (or the order trail is unavailable).",
+        "operationId": "getSupportCaseTimeline",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Case timeline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caseId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "orderId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "order",
+                              "case"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "actorId": {
+                            "type": "string"
+                          },
+                          "note": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/support/{id}/replies": {
       "post": {
         "tags": [
@@ -20941,6 +21678,15 @@
           "format": "uuid"
         },
         "description": "Payment UUID"
+      },
+      "IdempotencyKeyParam": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Optional idempotency key (8\u2013128 chars of [A-Za-z0-9._:-]). A retry with the same key and the same request body returns the recorded response instead of re-applying the mutation (double restock / double reserve). Same key with a different body \u2192 409 IDEMPOTENCY_KEY_CONFLICT. Key held in Redis for 24h. Legacy alias `X-Idempotency-Key` accepted with identical semantics. Without the header, legacy non-idempotent behaviour applies.",
+        "schema": {
+          "type": "string"
+        }
       }
     },
     "responses": {
@@ -21325,6 +22071,20 @@
             "minimum": 0,
             "description": "Surge uplift on the delivery fee (0 = free or no surge)"
           },
+          "deliveryLat": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Drop-off latitude (buyer pin / saved delivery pin). null = the order has no geographic destination; travel-time consumers degrade."
+          },
+          "deliveryLng": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Drop-off longitude (see deliveryLat)."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -21389,6 +22149,16 @@
           },
           "picked": {
             "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "DAMAGED",
+              "EXPIRED",
+              "NOT_STOCKED"
+            ],
+            "description": "Why the line ended short (DAMAGED | EXPIRED | NOT_STOCKED). NULL = not started or fully picked; a full write clears it."
           }
         }
       },
@@ -21502,6 +22272,18 @@
             "type": "boolean",
             "default": false,
             "description": "Zomato parity \u2014 \"don't send cutlery\" preference"
+          },
+          "deliveryLat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Drop-off latitude (both coordinates or neither). Enables travel-time scoring (etaToBuyer) and the live customer ETA."
+          },
+          "deliveryLng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Drop-off longitude (see deliveryLat)"
           }
         }
       },
@@ -21568,6 +22350,63 @@
           "gatewayTxId": {
             "type": "string",
             "description": "Present after confirmation"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Refund": {
+        "type": "object",
+        "required": [
+          "id",
+          "paymentId",
+          "orderId",
+          "amountPaisa",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountPaisa": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "PROCESSED",
+              "FAILED"
+            ]
+          },
+          "pspRefundId": {
+            "type": "string",
+            "description": "PSP refund id (Razorpay) \u2014 absent for the mock/dev ledger path"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string",
+            "description": "Who issued the refund (staff id)"
           },
           "createdAt": {
             "type": "string",
@@ -21715,6 +22554,91 @@
             "nullable": true
           },
           "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrderEta": {
+        "type": "object",
+        "required": [
+          "orderId",
+          "status",
+          "etaMin",
+          "etaMax",
+          "basis"
+        ],
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "etaMin": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Arrival window lower bound, in minutes"
+          },
+          "etaMax": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Arrival window upper bound, in minutes"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "rider-position",
+              "sla"
+            ],
+            "description": "`rider-position` = travel time from the rider's live fix to the drop-off; `sla` = the status-based estimate (no travel time computed)."
+          },
+          "mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "road",
+              "straight-line"
+            ],
+            "description": "How the travel time was computed; null when no travel time was computed."
+          },
+          "distanceKm": {
+            "type": "number",
+            "nullable": true,
+            "description": "Straight-line rider \u2192 drop-off distance in km (null when unknown)"
+          },
+          "lastFixAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the rider's position was captured (null when there was no fix)"
+          },
+          "riderFix": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RiderFix"
+              }
+            ]
+          }
+        }
+      },
+      "RiderFix": {
+        "type": "object",
+        "required": [
+          "lat",
+          "lng",
+          "updatedAt"
+        ],
+        "properties": {
+          "lat": {
+            "type": "number"
+          },
+          "lng": {
+            "type": "number"
+          },
+          "updatedAt": {
             "type": "string",
             "format": "date-time"
           }
@@ -21871,6 +22795,44 @@
             "nullable": true,
             "description": "Stage 13 ETA window upper bound \u2014 widens while the order is early (null when terminal)"
           },
+          "liveEtaMin": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Live arrival window lower bound \u2014 from the rider's live fix when there is a fresh one, else the SLA estimate (see etaBasis)"
+          },
+          "liveEtaMax": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Live arrival window upper bound"
+          },
+          "etaBasis": {
+            "type": "string",
+            "enum": [
+              "rider-position",
+              "sla"
+            ],
+            "description": "Where the live ETA came from: `rider-position` (travel time from the rider's live fix) or `sla` (status estimate)."
+          },
+          "etaMode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "road",
+              "straight-line"
+            ],
+            "description": "How the travel time was computed; null when no travel time was computed."
+          },
+          "etaDistanceKm": {
+            "type": "number",
+            "nullable": true,
+            "description": "Straight-line rider \u2192 drop-off distance in km (null when unknown)"
+          },
+          "etaLastFixAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the rider's position was captured (null when there was no fix)"
+          },
           "phase": {
             "type": "string",
             "description": "Stage 13 UI phase (preparing, out_for_delivery, delivered, \u2026)",
@@ -21997,6 +22959,12 @@
             "description": "Operator intake OPEN / BUSY / PAUSED / CLOSED. BUSY and PAUSED block creation like closed, but kept distinct for display.",
             "nullable": false,
             "default": "OPEN"
+          },
+          "approvedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Admin approval stamp for self-registered restaurants \u2014 null while pending approval."
           },
           "location": {
             "type": "string",

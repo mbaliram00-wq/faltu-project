@@ -7,7 +7,7 @@ tags:
     file: "setup.yaml"
 
 # --- idle: prompt shown, no status, no skeleton ----------------------------
-- assertVisible: "Search products, brands & essentials…"
+- assertVisible: "Search products & brands…"
 - assertNotVisible:
     id: "search-status"
 - assertNotVisible:
@@ -36,7 +36,7 @@ tags:
 # --- backspace to empty tears the query down -------------------------------
 - tapOn:
     id: "search-clear"
-- assertVisible: "Search products, brands & essentials…"
+- assertVisible: "Search products & brands…"
 - assertNotVisible:
     id: "search-result-product"
 - assertNotVisible:

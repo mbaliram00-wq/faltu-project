@@ -43,12 +43,12 @@ import { maxContentWidth } from '../theme/adaptive';
 import { statusLabel } from '../utils/statusLabel';
 // ponytail: package.json version is the release source — no expo-constants dep for one string.
 import pkg from '../../package.json';
-// Store links come from the real Android package / web domain declared in app.json.
-import appJson from '../../app.json';
+// Store links come from the real Android package / web domain declared in app.config.ts.
+import appConfig from '../../app.config';
 
 const DONE = new Set(['DELIVERED', 'CANCELLED', 'REFUNDED', 'RETURNED', 'SETTLED', 'REJECTED']);
 
-const ANDROID_PKG = appJson.expo.android.package;
+const ANDROID_PKG = appConfig.expo.android.package;
 // Web domain the Android intent filters already claim (app.json) — the share link, not a guess.
 const SHARE_URL = 'https://faltu.com';
 

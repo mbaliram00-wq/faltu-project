@@ -1,0 +1,221 @@
+# promtool unit tests for the alert rules — run with:
+#   promtool test rules infra/prometheus.rules.test.yml
+#
+# These prove the rules EVALUATE (parse, evaluate, and fire) against
+# controlled series, independently of a live deployment. The live pipeline
+# (scrape → evaluate → Alertmanager) is verified separately.
+rule_files:
+  - prometheus.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 5xx share = 10/(100+10) = 9% > 5% → fires once its 5m "for" elapsed.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{status="200"}'
+        values: '0+100x90'
+      - series: 'http_requests_total{status="500"}'
+        values: '0+10x90'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: High5xxRate
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: High5xxRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: 5xx rate above 5% for 5 minutes
+
+  # Healthy traffic → no burn-rate alert, no SLO alert.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{status="200"}'
+        values: '0+100x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: High5xxRate
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: HighBurnRate
+        exp_alerts: []
+
+  # Stuck order gauge above zero → fires after its 15m "for".
+  - interval: 1m
+    input_series:
+      - series: 'orders_stuck_total{status="IN_TRANSIT"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: StuckOrders
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: StuckOrders
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Orders stuck in an active status for over 45 minutes
+
+  # The recording rule feeds the burn-rate alert: a high 5xx share produces
+  # slo:burn_rate_1h > 0.25 → HighBurnRate fires.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{status="200"}'
+        values: '0+10x120'
+      - series: 'http_requests_total{status="500"}'
+        values: '0+10x120'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: HighBurnRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Error budget burn rate above 25% for 1h window
+
+  # Target down → MonolithDown (for: 1m).
+  - interval: 1m
+    input_series:
+      - series: 'up{job="faltu-monolith"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MonolithDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: faltu-monolith
+            exp_annotations:
+              summary: Monolith unreachable
+
+  # Returns backlog: the returns module exports returns_stuck_total at scrape
+  # time (PENDING past the ageing window).
+  - interval: 1m
+    input_series:
+      - series: 'returns_stuck_total'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ReturnsBacklog
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'returns_stuck_total'
+        values: '3x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ReturnsBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: PENDING return requests awaiting ops for over 2 hours
+
+  # Substitution rate: substituted / created over the window (>20%).
+  - interval: 1m
+    input_series:
+      - series: 'grocery_orders_created{window="1h"}'
+        values: '10x30'
+      - series: 'grocery_orders_substituted{window="1h"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighSubstitutionRate
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'grocery_orders_created{window="1h"}'
+        values: '10x30'
+      - series: 'grocery_orders_substituted{window="1h"}'
+        values: '4x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HighSubstitutionRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Substitution rate above 20% over the last hour
+
+  # New operational failure signals.
+  - interval: 1m
+    input_series:
+      - series: 'payment_webhook_failures_total{outcome="unauthorized"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PaymentWebhookFailures
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: PSP webhook verification/processing failures in the last 15 minutes
+  - interval: 1m
+    input_series:
+      - series: 'inventory_reservation_failures_total{reason="out_of_stock"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: InventoryReservationFailures
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'inventory_reservation_failures_total{reason="out_of_stock"}'
+        values: '0+1x20'
+      - series: 'inventory_reservation_failures_total{reason="error"}'
+        values: '0+5x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: InventoryReservationFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: More than 5 inventory reservation failures in 15 minutes
+  - interval: 1m
+    input_series:
+      - series: 'refund_failures_total{reason="psp_rejected"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: RefundFailures
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Refund processing failed or was escalated to ops in the last 30 minutes
+  - interval: 1m
+    input_series:
+      - series: 'order_transition_failures_total{from="PACKED",to="PICKING"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: OrderTransitionFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Repeated illegal order state transitions (client or integration bug)
+  - interval: 1m
+    input_series:
+      - series: 'db_up'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DatabaseDown
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'db_up'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DatabaseDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Database unreachable at scrape time

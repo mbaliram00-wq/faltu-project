@@ -18,9 +18,12 @@ groups:
         annotations:
           summary: 5xx rate above 5% for 5 minutes
       - alert: HighSubstitutionRate
+        # Denominator/numerator are DB-derived window gauges (grocery orders
+        # created vs those with a swapped line) — every creation path counts
+        # exactly once, no counter lifecycle, no double counting.
         expr: |
-          sum(increase(orders_substituted_total[1h]))
-            / clamp_min(sum(increase(orders_total[1h])), 1) > 0.2
+          sum(grocery_orders_substituted)
+            / clamp_min(sum(grocery_orders_created), 1) > 0.2
         for: 10m
         labels:
           severity: warning
@@ -50,6 +53,8 @@ groups:
         annotations:
           summary: More than 100 refunds landed in manual review in the last day — refund-engine ML model layer is the upgrade path (static rules are the fallback)
       - alert: ReturnsBacklog
+        # Backing metric: returns_stuck_total — PENDING return requests older
+        # than 2h, counted by the returns module at scrape time.
         expr: returns_stuck_total > 0
         for: 15m
         labels:
@@ -73,6 +78,42 @@ groups:
           severity: info
         annotations:
           summary: No welfare accruals in 2h (possible compliance pipeline stall)
+      # Operational failure signals (counters exported by the monolith).
+      - alert: PaymentWebhookFailures
+        expr: sum(increase(payment_webhook_failures_total[15m])) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: PSP webhook verification/processing failures in the last 15 minutes
+      - alert: InventoryReservationFailures
+        expr: sum(increase(inventory_reservation_failures_total[15m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5 inventory reservation failures in 15 minutes
+      - alert: RefundFailures
+        expr: sum(increase(refund_failures_total[30m])) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Refund processing failed or was escalated to ops in the last 30 minutes
+      - alert: OrderTransitionFailures
+        expr: sum(increase(order_transition_failures_total[15m])) > 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Repeated illegal order state transitions (client or integration bug)
+      - alert: DatabaseDown
+        expr: db_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Database unreachable at scrape time
       # A2.2: SLO alert rules
       - alert: AssignmentDelayHigh
         expr: histogram_quantile(0.99, sum(rate(assignment_delay_seconds_bucket[5m])) by (le)) > 60
@@ -80,7 +121,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: Assignment delay p99 above 60s for 5 minutes (target: <60s)
+          summary: "Assignment delay p99 above 60s for 5 minutes (target: <60s)"
       - alert: WSBroadcastLag
         expr: histogram_quantile(0.99, sum(rate(ws_broadcast_duration_seconds_bucket[5m])) by (le)) > 5
         for: 5m
@@ -90,45 +131,47 @@ groups:
           summary: WS broadcast p99 latency above 5s for 5 minutes
 
   # SLA_SLO.md recording rules (error budget)
-  - record: slo:burn_rate_1h
-    expr: |
-      (1 - (
-        sum(rate(http_requests_total{status=~"5.."}[1h])) /
-        sum(rate(http_requests_total[1h]))
-      )) / 0.999
-  - record: slo:error_budget_remaining
-    expr: |
-      1 - (
-        sum(rate(http_requests_total{status=~"5.."}[30d])) /
-        sum(rate(http_requests_total[30d]))
-      ) / (1 - 0.999)
-  - alert: HighP99Latency
-    expr: histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
-    for: 10m
-    labels:
-      severity: warning
-    annotations:
-      summary: p99 request latency above 500ms for 10 minutes
-  - alert: HighBurnRate
-    expr: slo:burn_rate_1h > 0.25
-    for: 5m
-    labels:
-      severity: warning
-    annotations:
-      summary: Error budget burn rate above 25% for 1h window
-  - alert: ErrorBudgetDepleted
-    expr: slo:error_budget_remaining < 0.5
-    for: 10m
-    labels:
-      severity: critical
-    annotations:
-      summary: Error budget below 50% remaining
-  - alert: WsBroadcastLag
-    expr: |
-      sum(rate(ws_broadcast_duration_seconds_sum[5m]))
-        / clamp_min(sum(rate(ws_broadcast_duration_seconds_count[5m])), 1) > 1
-    for: 5m
-    labels:
-      severity: warning
-    annotations:
-      summary: WS broadcast average above 1s over 5 minutes
+  - name: sla-slo
+    rules:
+      - record: slo:burn_rate_1h
+        expr: |
+          (1 - (
+            sum(rate(http_requests_total{status=~"5.."}[1h])) /
+            sum(rate(http_requests_total[1h]))
+          )) / 0.999
+      - record: slo:error_budget_remaining
+        expr: |
+          1 - (
+            sum(rate(http_requests_total{status=~"5.."}[30d])) /
+            sum(rate(http_requests_total[30d]))
+          ) / (1 - 0.999)
+      - alert: HighP99Latency
+        expr: histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: p99 request latency above 500ms for 10 minutes
+      - alert: HighBurnRate
+        expr: slo:burn_rate_1h > 0.25
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Error budget burn rate above 25% for 1h window
+      - alert: ErrorBudgetDepleted
+        expr: slo:error_budget_remaining < 0.5
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Error budget below 50% remaining
+      - alert: WsBroadcastLag
+        expr: |
+          sum(rate(ws_broadcast_duration_seconds_sum[5m]))
+            / clamp_min(sum(rate(ws_broadcast_duration_seconds_count[5m])), 1) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: WS broadcast average above 1s over 5 minutes

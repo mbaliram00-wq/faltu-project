@@ -16,6 +16,7 @@ import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import './style.css';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
+import { clearLegacyAuthStorage, restoreBrowserSession } from '@faltu/utils/login-otp';
 import { connectOpsSocket } from '@faltu/utils/ws';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -23,7 +24,8 @@ const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 const LOW_STOCK_QTY = 5;
 
-let token = (() => { try { return localStorage.getItem('faltu_picker_token') ?? ''; } catch { return ''; } })();
+let token = '';
+clearLegacyAuthStorage();
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let products: StoreProduct[] = [];
@@ -34,6 +36,7 @@ let expandedOrder: string | null = null;
 let loading = false;
 let notifications: Notification[] = [];
 let loadedAt: string | null = null;
+let picklistById = new Map<string, any>();
 let queueQuery = '';
 /** Open substitution resolution: which order line the picker is resolving. */
 let subTarget: { orderId: string; productId: string } | null = null;
@@ -50,6 +53,15 @@ function floorJob(role: string | undefined): 'picker' | 'packer' {
   return role === 'packer' ? 'packer' : 'picker';
 }
 
+function friendlyPickerError(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/STALE_ORDER_VERSION/i.test(msg)) return 'Order updated elsewhere — refreshing…';
+  if (/409|conflict/i.test(msg)) return 'Already handled by another staff member';
+  if (/403|forbidden/i.test(msg)) return 'Not permitted for this role/store';
+  if (/401|unauthor/i.test(msg)) return 'Session expired — sign in again';
+  return msg;
+}
+
 function elapsedSince(iso: string | undefined): string {
   if (!iso) return '';
   const t = new Date(iso).getTime();
@@ -60,8 +72,18 @@ function elapsedSince(iso: string | undefined): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
+function handleUnauthorized() {
+  if (!token) return;
+  token = '';
+  me = null;
+  orders = [];
+  products = [];
+  inventory = [];
+  clearLegacyAuthStorage();
+  setStatus('Session expired — sign in again');
+}
 function client() {
-  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
+  return createApiClient({ baseUrl: API_BASE, getToken: () => null, onUnauthorized: handleUnauthorized });
 }
 
 
@@ -91,6 +113,7 @@ async function refresh() {
   products = await api.listStoreProducts(sid).catch((e) => { statusMsg = `Products: ${String(e)}`; return []; });
   inventory = await api.listStoreInventory(sid).catch((e) => { statusMsg = `Inventory: ${String(e)}`; return []; });
   try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
+  picklistById.clear();
   loadedAt = new Date().toLocaleTimeString();
   render();
 }
@@ -158,7 +181,6 @@ function render() {
 
   bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('faltu_picker_token', token);
     void refresh().then(() => setStatus('Loaded')).catch((e) => setStatus(String(e)));
   });
   bindEvent(document.querySelector('#reload'), 'click', () => {
@@ -186,15 +208,50 @@ function render() {
   document.querySelectorAll('[data-pick]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['pick']!;
+      if (!window.confirm('Start picking this order?')) return;
       loading = true; render();
-      void client().transitionOrderStatus(id, 'PICKING').then(() => refresh()).then(() => setStatus(`Picking ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+      void client().transitionOrderStatus(id, 'PICKING').then(() => refresh()).then(() => setStatus(`Picking ${short(id)}`)).catch((e) => setStatus(friendlyPickerError(e))).finally(() => { loading = false; render(); });
     });
   });
   document.querySelectorAll('[data-pack]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['pack']!;
+      if (!window.confirm('Mark this order packed? Server will reject if pick is incomplete.')) return;
       loading = true; render();
-      void client().transitionOrderStatus(id, 'PACKED').then(() => refresh()).then(() => setStatus(`Packed ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+      void client().transitionOrderStatus(id, 'PACKED').then(() => refresh()).then(() => setStatus(`Packed ${short(id)}`)).catch((e) => setStatus(friendlyPickerError(e))).finally(() => { loading = false; render(); });
+    });
+  });
+  document.querySelectorAll('[data-pickitem]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const orderId = (btn as HTMLElement).dataset['order']!;
+      const productId = (btn as HTMLElement).dataset['pickitem']!;
+      const picked = Number((btn as HTMLElement).dataset['picked'] ?? '0');
+      const qty = Number((btn as HTMLElement).dataset['qty'] ?? '0');
+      const next = Math.min(qty, picked + 1);
+      loading = true; render();
+      void client().setPickItemPickedQty(orderId, productId, next)
+        .then((p) => { picklistById.set(orderId, p); return refresh().then(() => setStatus(`Picked ${next}/${qty}`)); })
+        .catch((e) => setStatus(String(e)))
+        .finally(() => { loading = false; render(); });
+    });
+  });
+  document.querySelectorAll('[data-short]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const orderId = (btn as HTMLElement).dataset['order']!;
+      const productId = (btn as HTMLElement).dataset['short']!;
+      const picked = Number((btn as HTMLElement).dataset['picked'] ?? '0');
+      const qty = Number((btn as HTMLElement).dataset['qty'] ?? '0');
+      const reason = window.prompt('Shortage reason: DAMAGED, EXPIRED, or NOT_STOCKED', 'NOT_STOCKED');
+      if (!reason || !['DAMAGED', 'EXPIRED', 'NOT_STOCKED'].includes(reason)) { setStatus('Invalid reason'); return; }
+      const entered = window.prompt(`Picked quantity (0–${qty})`, String(picked));
+      if (entered === null) return;
+      const n = Number(entered);
+      if (!Number.isInteger(n) || n < 0 || n > qty) { setStatus('Invalid quantity'); return; }
+      loading = true; render();
+      void client().setPickItemPickedQty(orderId, productId, n, reason as 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED')
+        .then((p) => { picklistById.set(orderId, p); return refresh().then(() => setStatus(`Short recorded ${n}/${qty} (${reason})`)); })
+        .catch((e) => setStatus(String(e)))
+        .finally(() => { loading = false; render(); });
     });
   });
   document.querySelectorAll('[data-sub-open]').forEach((btn) => {
@@ -223,7 +280,11 @@ function render() {
   document.querySelectorAll('[data-expand]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['expand']!;
-      expandedOrder = expandedOrder === id ? null : id;
+      if (expandedOrder === id) { expandedOrder = null; render(); return; }
+      expandedOrder = id;
+      if (!picklistById.has(id)) {
+        void client().getOrderPicklist(id).then((p) => { picklistById.set(id, p); render(); }).catch(() => undefined);
+      }
       render();
     });
   });
@@ -263,22 +324,32 @@ function render() {
   });
 }
 
-/** Item detail row for an expanded order, including the substitution affordance. */
+/** Item detail row for an expanded order, including pick progress + substitution. */
 function renderOrderItems(o: Order): string {
   if (!Array.isArray(o.items) || o.items.length === 0) return '<div class="muted">No line items</div>';
+  const pl = picklistById.get(String(o.id));
+  const plItems = pl?.items ?? [];
+  const picking = String(o.status) === 'PICKING';
   return o.items.map((it) => {
     const productId = String(it.productId);
     const p = products.find((x) => x.id === productId);
     const inv = invFor(productId);
+    const plItem = plItems.find((x: any) => x.productId === productId);
+    const picked = plItem?.pickedQty ?? 0;
+    const qty = plItem?.quantity ?? it.quantity;
     const open = subTarget?.orderId === String(o.id) && subTarget.productId === productId;
     const canSub = String(o.status) === 'PICKING' && !it.substituteOfProductId;
     const row = `
-      <div class="item-row">
+      <div class="item-row" style="flex-wrap:wrap;gap:.35rem">
         <span class="grow">${escapeHtml(String(p?.name ?? short(productId)))}</span>
-        <span>×${it.quantity}</span>
-        <span class="muted">${p?.pricePaisa != null ? `₹${(p.pricePaisa / 100).toFixed(2)}` : '—'}</span>
+        <span>×${it.quantity} req</span>
+        ${plItem ? `<span class="badge ${picked >= qty ? 'status-success' : 'status-warning'}">${picked}/${qty} picked${plItem.reason ? ` · ${escapeHtml(plItem.reason)}` : ''}</span>` : ''}
         <span class="muted">stock ${inv?.available ?? '—'}</span>
         ${it.substituteOfProductId ? '<span class="badge">substituted</span>' : ''}
+        ${picking && plItem ? `
+          <button type="button" class="ghost" data-pickitem="${productId}" data-order="${o.id}" data-picked="${picked}" data-qty="${qty}"${loading ? ' disabled' : ''}>+1 picked</button>
+          <button type="button" class="ghost" data-short="${productId}" data-order="${o.id}" data-picked="${picked}" data-qty="${qty}"${loading ? ' disabled' : ''}>Mark short</button>
+        ` : ''}
         ${canSub ? `<button type="button" class="ghost" data-sub-open="${productId}" data-order="${o.id}"${loading ? ' disabled' : ''}>Substitute</button>` : ''}
       </div>`;
     return row + (open ? renderSubstitutionPanel(p?.name ?? short(productId), p?.pricePaisa ?? 0) : '');
@@ -444,7 +515,7 @@ function renderLowStock(): string {
               <td class="muted">${escapeHtml(p.category ?? '—')}</td>
               <td>${avail === 0 ? '<span class="badge">out</span>' : `<span class="badge">${avail}</span>`}</td>
               <td class="muted">${reserved}</td>
-              <td>${floorJob(me?.role) === 'packer' ? '<span class="muted">picker/partner restocks</span>' : `<button type="button" data-restock-catalog="${p.id}"${loading ? ' disabled' : ''}>+10</button>`}</td>
+              <td><span class="muted">partner restocks</span></td>
             </tr>`;
           }).join('') : '<tr><td colspan="5" class="muted">All items well stocked</td></tr>'}
         </tbody>
@@ -482,15 +553,18 @@ document.documentElement.classList.toggle(
   darkModeDefault({ load: () => { try { return localStorage.getItem('faltu_picker_theme'); } catch { return null; } } }) === 'dark',
 );
 
-render();
-if (token) void refresh().catch((e) => setStatus(String(e)));
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
+void restoreBrowserSession(API_BASE).then((restored) => {
+  token = restored ?? '';
+  render();
+  if (token) void refresh().catch((e) => setStatus(String(e)));
 connectOpsSocket({
   url: WS_URL,
   getToken: () => token || null,
   onEvent: () => {
     if (token) void refresh().catch((e) => { statusMsg = `Load failed: ${String(e)}`; render(); });
   },
+});
 });
 setInterval(() => {
   if (token) void refresh().catch((e) => { statusMsg = `Load failed: ${String(e)}`; render(); });

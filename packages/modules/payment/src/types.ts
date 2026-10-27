@@ -16,6 +16,22 @@ export interface Payment {
   updatedAt: string;
 }
 
+/** Refund ledger row (Stage 1 R4) — final state of one refund chain. */
+export type RefundStatus = 'PENDING' | 'PROCESSED' | 'FAILED';
+
+export interface Refund {
+  id: string;
+  paymentId: string;
+  orderId: string;
+  amountPaisa: Paisa;
+  status: RefundStatus;
+  pspRefundId?: string;
+  reason?: string;
+  actorId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CreateCheckoutInput {
   orderId: string;
   userId: string;

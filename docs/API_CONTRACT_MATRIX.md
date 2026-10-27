@@ -52,8 +52,11 @@ Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `auth-register` | POST | `/auth/register` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `registerAccount` | Create buyer from `{ email?, phone? }`; 409 `ALREADY_REGISTERED`; passkey enrollment starts here |
-| `auth-otp-send` | POST | `/auth/otp/send` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `sendOtp` | Send buyer OTP; code hashed in Redis (5min TTL); 5/phone/hour |
-| `auth-otp-verify` | POST | `/auth/otp/verify` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `verifyOtp` | Verify OTP, find/create buyer, issue JWT; 401/403/429 |
+| `auth-otp-send` | POST | `/auth/otp/send` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `sendOtp` | Send OTP; code hashed in Redis (5min TTL); 5/phone/hour; server-driven policy `{ otpLength, expiresIn, resendAfter, remainingAttempts }`; `role=partner` → 404 `PARTNER_NOT_REGISTERED` when the phone has no restaurant |
+| `auth-otp-verify` | POST | `/auth/otp/verify` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `verifyOtp` | Verify OTP, find/create buyer only when the accepted role is buyer, issue JWT from the database role; 401/403/429; `role=partner` → staged registration / outlet / partner sign-in (`outlets`); `acceptRoles` constrains, never grants; storeId from Staff |
+| `auth-partner-register` | POST | `/auth/partner/register` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `registerPartner` | Partner onboarding: stages `{ name, phone, restaurantName, location?, cuisine? }` for 15min and sends the OTP; the account + first restaurant are created on verify (closed, unapproved); 409 `ALREADY_REGISTERED` for a non-partner phone |
+| `auth-refresh` | POST | `/auth/refresh` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `refreshSession` | Exchange the single-use 7-day refresh token (JSON or HttpOnly cookie) for a new access token; same session id, so logout revokes it |
+| `auth-logout` | POST | `/auth/logout` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `logout` | Revokes the session id server-side (deny-list), drops the presented refresh token, clears session+csrf cookies |
 | `auth-dev-login` | POST | `/auth/dev-login` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `devLogin` | JWT mint for any userId; 404 dead in production or without `AUTH_DEV_LOGIN=1` (audit H1); sets session+csrf cookies |
 | `auth-me` | GET | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie | `getAuthMe` | ADR-024 principal `{ sub, role, restricted? }` |
 | `auth-me-delete` | DELETE | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie (+CSRF for cookie) | `deleteAccount` | Play/DPDP buyer self-deletion; contact data anonymized, orders/payments retained; `deleteBuyerAccount`; then refresh rejects `deletedAt` |
@@ -80,8 +83,8 @@ Mount prefix: `/orders`
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h. Zomato parity: body may carry `cookingInstructions` (≤500) + `noCutlery`, persisted on the order |
-| `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200 |
+| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h. Zomato parity: body may carry `cookingInstructions` (≤500) + `noCutlery`, persisted on the order. Optional `deliveryLat`/`deliveryLng` (both or neither, range-checked) persist the drop-off pin for travel-time scoring + live ETA |
+| `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200. Partner: all owned outlets ("All Outlets"), narrowed by `?storeIds=` |
 | `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
 | `order-substitute` | POST | `/orders/:id/substitute` | `packages/modules/order/src/routes.ts` | picker | `substituteOrderItem` | PICKING only; same category, ≤1.3× price; total unchanged |
 | `order-substitute-candidates` | GET | `/orders/:id/substitute-candidates` | `packages/modules/order/src/routes.ts` | picker | `suggestSubstituteCandidates` | Ranked same-category candidates; `?productId=` required |
@@ -91,11 +94,14 @@ Mount prefix: `/orders`
 | `order-proof-submit` | POST | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | rider/ops | `submitDeliveryProof` | OTP/PHOTO/SIGNATURE → order DELIVERED |
 | `order-proof-get` | GET | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | rider/ops | `getDeliveryProof` | proof status + attempts |
 | `order-cod-get` | GET | `/orders/:id/cod` | `packages/modules/order/src/routes.ts` | rider/ops | `getOrderCod` | due/collected/outstanding |
-| `order-cod-collect` | POST | `/orders/:id/cod/collect` | `packages/modules/order/src/routes.ts` | rider/ops | `collectOrderCod` | partial allowed → PARTIAL/PAID |
+| `order-cod-collect` | POST | `/orders/:id/cod/collect` | `packages/modules/order/src/routes.ts` | rider/ops | `collectOrderCod` | Required `Idempotency-Key`; durable `CodCollection` ledger → replay adds nothing, same key + different amount 409 `IDEMPOTENCY_CONFLICT`; PARTIAL/PAID |
+| `order-proof-photo` | POST | `/orders/:id/delivery-proof/photo` | `packages/modules/order/src/routes.ts` | rider | `uploadDeliveryProofPhoto` | Server-stored evidence (base64, ≤5MB) → `{ url, id }`; arbitrary URLs rejected |
+| `order-pickup-handover` | POST | `/orders/:id/pickup-handover` | `packages/modules/order/src/routes.ts` | partner/manager/kitchen | `issuePickupHandover` | Short-lived, single-use handover code (feature-gated, default off) |
 | `order-cod-fail` | POST | `/orders/:id/cod/fail` | `packages/modules/order/src/routes.ts` | rider/ops | `failOrderCod` | failed collection → reconciliation |
-| `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes |
+| `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes. Same-status replay returns the committed order (200, idempotent — no stock hook/event re-runs) |
 | `order-events` | GET | `/orders/:id/events` | `packages/modules/order/src/routes.ts` | same as get | `listOrderEvents` | OrderEvent audit trail |
-| `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA (`etaMinutes` + `etaMin`/`etaMax` window); 17 rating; 20 deliveryNote; 33 canEditNote |
+| `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA (`etaMinutes` + `etaMin`/`etaMax` window); 17 rating; 20 deliveryNote; 33 canEditNote. Adds `liveEtaMin`/`liveEtaMax` + `etaBasis` (`rider-position`\|`sla`) + `etaMode` (`road`\|`straight-line`) + `etaDistanceKm` + `etaLastFixAt` |
+| `order-eta` | GET | `/orders/:id/eta` | `packages/modules/order/src/routes.ts` | same as get | `getOrderEta` | Live customer ETA: arrival window from the rider's live fix (`basis: rider-position`) or the status estimate (`basis: sla`); `mode` says how the travel time was computed |
 | `order-rate` | POST | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `rateOrder` | Stage 17 1–5 stars once; Redis |
 | `order-rating-get` | GET | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | same as get | `getOrderRating` | Stage 17 read rating |
 | `order-rating-patch` | PATCH | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `updateOrderRating` | Stage 51 edit stars/comment |
@@ -135,7 +141,8 @@ Mount prefix: `/payments`
 | `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order; 403 when client-confirm disabled (real PSP) |
 | `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Confirm without JWT |
 | `payment-by-order` | GET | `/payments/by-order/:orderId` | `packages/modules/payment/src/routes.ts` | owner/admin/support | `getPaymentByOrder` | Lookup by order |
-| `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Ledger REFUNDED + order cancel/refund |
+| `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Ledger REFUNDED + order cancel/refund; writes a refund-ledger row keyed by the PSP idempotency key (R4, replay updates one row — never a second money-out); support-role refunds must pass `caseId` of an open refund-intent case bound to the order (R7) |
+| `listRefunds` | GET | `/payments/refunds` | `packages/modules/payment/src/routes.ts` | admin/support | `listRefunds` | Refund ledger rows + window rollup (total/processed amounts) (R4) |
 | `payment-refund-advice` | GET | `/payments/:id/refund-advice` | `packages/modules/payment/src/routes.ts` | admin/support | `getRefundAdvice` | assessRefund rules |
 
 ### Payment validators
@@ -154,17 +161,23 @@ Mount prefix: `/inventory`
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `inventory-list-store` | GET | `/inventory/:storeId` | `packages/modules/inventory/src/routes.ts` | JWT | `listStoreInventory` | Levels for all products with slots |
+| `inventory-list-store` | GET | `/inventory/:storeId` | `packages/modules/inventory/src/routes.ts` | JWT | `listStoreInventory` | Levels for all products with slots (optional `?productIds=`) |
+| `inventory-summary` | GET | `/inventory/:storeId/summary` | `packages/modules/inventory/src/routes.ts` | JWT | `getStoreInventorySummary` | Bounded out/low/total counts for dashboards |
 | `inventory-level` | GET | `/inventory/:storeId/:productId` | `packages/modules/inventory/src/routes.ts` | JWT | `getInventoryLevel` | AVAILABLE / reserved / consumed; zeros if none |
 | `inventory-restock` | POST | `/inventory/:storeId/:productId/restock` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `restockInventory` | Increment AVAILABLE; returns level |
 | `inventory-count` | POST | `/inventory/:storeId/count` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `postInventoryCount` | Cycle count; absolute AVAILABLE, submitted lines only |
 | `inventory-adjustments` | GET | `/inventory/:storeId/adjustments` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `listStoreAdjustments` | Count/restock audit trail; `?limit=` (default 50, max 200) |
-| `inventory-reserve` | POST | `/inventory/:storeId/reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `reserveStock` | Conditional AVAILABLE→HARD; 409 if short |
-| `inventory-release` | POST | `/inventory/:storeId/release` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseStock` | Conditional HARD→AVAILABLE |
-| `inventory-consume` | POST | `/inventory/:storeId/consume` | `packages/modules/inventory/src/routes.ts` | JWT | `consumeStock` | Conditional HARD→CONSUMED |
-| `inventory-promote` | POST | `/inventory/:storeId/promote` | `packages/modules/inventory/src/routes.ts` | JWT | `promoteStock` | SOFT→HARD; fresh AVAILABLE fallback |
-| `inventory-soft-reserve` | POST | `/inventory/:storeId/soft-reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `softReserveStock` | TTL-bound AVAILABLE→SOFT hold |
-| `inventory-release-soft` | POST | `/inventory/:storeId/release-soft` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseSoftStock` | Best-effort SOFT→AVAILABLE |
+| `inventory-reserve` | POST | `/inventory/:storeId/reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `reserveStock` | Conditional AVAILABLE→HARD; 409 if short. Optional `Idempotency-Key` header: same key + same body replays the recorded response; different body → 409 `IDEMPOTENCY_KEY_CONFLICT` |
+| `inventory-release` | POST | `/inventory/:storeId/release` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseStock` | Conditional HARD→AVAILABLE. Optional `Idempotency-Key` (same replay semantics: replay 200, different body 409 `IDEMPOTENCY_KEY_CONFLICT`) |
+| `inventory-consume` | POST | `/inventory/:storeId/consume` | `packages/modules/inventory/src/routes.ts` | JWT | `consumeStock` | Conditional HARD→CONSUMED. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-promote` | POST | `/inventory/:storeId/promote` | `packages/modules/inventory/src/routes.ts` | JWT | `promoteStock` | SOFT→HARD; fresh AVAILABLE fallback. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-soft-reserve` | POST | `/inventory/:storeId/soft-reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `softReserveStock` | TTL-bound AVAILABLE→SOFT hold. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-release-soft` | POST | `/inventory/:storeId/release-soft` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseSoftStock` | Best-effort SOFT→AVAILABLE. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-reconcile` | GET | `/inventory/:storeId/reconcile` | `packages/modules/inventory/src/routes.ts` | JWT | `reconcileStoreInventory` | Read-only consistency check (negative balances, stuck order hooks); never mutates stock |
+
+### Inventory idempotency
+
+All inventory POST mutations (reserve / release / consume / promote / soft-reserve / release-soft / count / restock) accept the optional `Idempotency-Key` header (8–128 chars of `[A-Za-z0-9._:-]`, legacy alias `X-Idempotency-Key`). Same key + same body → the recorded response is replayed; same key + different body → 409 `IDEMPOTENCY_KEY_CONFLICT`; key scoped to the caller, route and store, held in Redis 24h; a failed attempt releases the claim so a genuine retry re-executes. No header → legacy behaviour.
 
 ### Inventory validators
 
@@ -255,13 +268,14 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `feed-home` | GET | `/feed/home` | `packages/modules/catalog/src/routes.ts` | JWT | `getHomeFeed` | Personalised discovery rails (time-of-day + order history) |
 | `store-list` | GET | `/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listStores` | Cap 100; Stage 18 `rating` embed; `cuisine`/`imageUrl` |
 | `store-get` | GET | `/stores/:storeId` | `packages/modules/catalog/src/routes.ts` | JWT | `getStore` | Profile + Stage 18 `rating`; `cuisine`/`imageUrl` |
-| `store-set-open` | PATCH | `/stores/:storeId/open` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreOpen` | Manual `isOpen`. Not Busy/Paused |
-| `store-set-intake` | PATCH | `/stores/:storeId/intake` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreIntake` | OPEN/BUSY/PAUSED/CLOSED |
+| `store-set-open` | PATCH | `/stores/:storeId/open` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreOpen` | Manual `isOpen`. Not Busy/Paused. 403 while the store is unapproved |
+| `store-set-intake` | PATCH | `/stores/:storeId/intake` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreIntake` | OPEN/BUSY/PAUSED/CLOSED. 403 while the store is unapproved |
+| `store-approve` | POST | `/stores/:storeId/approve` | `packages/modules/catalog/src/routes.ts` | admin | `approveStore` | Stamps `Store.approvedAt` — a self-registered restaurant can then open intake |
 | `store-scan-barcode` | GET | `/stores/:storeId/scan` | `packages/modules/catalog/src/routes.ts` | JWT | `scanProductByBarcode` | Exact GTIN hit; 404 if unknown |
 | `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`) |
 | `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | JWT | `switchStore` | New token scoped to that store |
 | `order-picklist` | GET | `/orders/:id/picklist` | `packages/modules/order/src/routes.ts` | JWT | `getOrderPicklist` | Server-owned pick list |
-| `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | JWT | `setPickItemPickedQty` | Per-line picked qty |
+| `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | JWT | `setPickItemPickedQty` | Per-line picked qty + short-pick reason (DAMAGED/EXPIRED/NOT_STOCKED) |
 | `store-products` | GET | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | JWT | `listStoreProducts` | List/filter; Stage 24 `available`; Stage 35 `inStock`; `variantGroupId` siblings; `veg` dietary flag |
 | `product-create` | POST | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `createStoreProduct` | Create SKU: `name` + `pricePaisa` (int paisa ≥ 1) required; 201 → row; 403 wrong store |
 | `product-get` | GET | `/products/:productId` | `packages/modules/catalog/src/routes.ts` | JWT | `getProduct` | PDP authoritative single product (brand/pack/unit/mrp/variant + live stock); 404 unknown id |
@@ -305,6 +319,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `catalog-recommendations` | GET | `/stores/:storeId/recommendations` | `packages/modules/catalog/src/routes.ts` | any JWT | `listStoreRecommendations` | co-purchase + popularity on OrderItem history |
 | `catalog-store-ratings` | GET | `/stores/:storeId/ratings` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `listStoreOrderRatings` | store rating aggregate + recent order ratings (no buyer identity); `?limit=` 1–50, `?stars=` 1–5, `?q=` text match |
 | `catalog-store-rating-reply` | PATCH | `/stores/:storeId/ratings/:orderId` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `replyStoreRating` | `{ reply }` 1–300 chars → 200 updated rating item; 404 order not in store / no rating |
+| `catalog-business-report` | GET | `/business/report` | `packages/modules/catalog/src/routes.ts` | partner (own outlets); admin/support; store staff (own store) | `getBusinessReport` | Swiggy "All Outlets" business card: one report across the scope; `?days=` 1–30, `?storeIds=` narrows (never widens) |
 | `catalog-store-report` | GET | `/stores/:storeId/report` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `getStoreReport` | Owner's Hub aggregates: trailing `?days=` 1–30 (default 7) completed sales/orders + cancelled, previous equal window for deltas, today's sales by local hour (no buyer identity) |
 | `catalog-store-customer-counts` | GET | `/stores/:storeId/customer-counts` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `customerOrderCounts` | real per-buyer order counts (ordinals): `?buyerIds=` comma UUID list, max 200; one order groupBy at the composition root (`buyerOrderCounts` in order module) |
 | `catalog-store-dish-ratings` | GET | `/stores/:storeId/dish-ratings` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `dishRatings` | per-dish avg stars (feedback drill): dishes ranked by rated units `{ productId, name?, avg, orders }`; `?limit=` 1–25 default 10; derived at the composition root from recent rated orders (KV blobs) × items, unit-weighted |
@@ -321,6 +336,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `support-create` | POST | `/support` | `packages/modules/support/src/routes.ts` | buyer | `createSupportCase` | initial message + classified intent |
 | `support-list` | GET | `/support` | `packages/modules/support/src/routes.ts` | buyer (own) / admin/support | `listSupportCases` | filters status/limit |
 | `support-get` | GET | `/support/:id` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getSupportCase` | one row + messages |
+| `getSupportCaseTimeline` | GET | `/support/:id/timeline` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getCaseTimeline` | case messages merged with the order's authoritative event trail, ordered by time (W7) |
 | `support-reply` | POST | `/support/:id/replies` | `packages/modules/support/src/routes.ts` | buyer (own, OPEN) / admin/support | `replySupportCase` | CLOSED rejected; buyer only while OPEN |
 | `support-update` | PATCH | `/support/:id` | `packages/modules/support/src/routes.ts` | admin/support | `updateSupportCase` | status/intent; CLOSED terminal |
 | `supplier-replenishments-list` | GET | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `listReplenishments` | filters storeId/status |
@@ -381,6 +397,7 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `store-category-upsert` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `upsertCategoryConfig` | Create/update timing windows per category |
 | `store-rush-hour` | PATCH | `/stores/:storeId/rush-hour` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateRushHour` | `{ active?, extraMinutes? }` — extends KPT during peak |
 | `product-variant-add` | POST | `/stores/:storeId/products/:productId/variants` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `addProductVariant` | Sibling Product row sharing `variantGroupId` |
+| `store-addons-list` | GET | `/stores/:storeId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin; buyer/support read (active only) | `listStoreAddons` | The store's add-on groups (menu screen "Add-ons" tab); buyers/support see active only |
 | `product-addons-list` | GET | `/stores/:storeId/products/:productId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin; buyer/support read (active only) | `listAddons` | Dish add-ons for one product; buyer picker uses this to show chips |
 | `product-addon-create` | POST | `/stores/:storeId/products/:productId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `createAddon` | `{ name, pricePaisa ≥ 0 }` int paisa |
 | `addon-update` | PATCH | `/addons/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `updateAddon` | `{ name?, pricePaisa?, active? }` |

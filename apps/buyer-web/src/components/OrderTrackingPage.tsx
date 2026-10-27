@@ -7,16 +7,61 @@ import { EmptyState } from './ui/EmptyState';
 import { statusLabel } from '../lib/labels';
 import { friendlyError } from '../lib/errors';
 import { canCancelOrder, canRequestReturn, isPostPickup } from '../lib/orderHelp';
+import { osmRiderMapUrl } from '../lib/maps';
 
 const FOOD = ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'];
 const GROCERY = ['PAYMENT_CONFIRMED', 'PICKING', 'PACKED', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED'];
 
 type PaymentInfo = { status?: string; amountPaisa?: number } | null | undefined;
+type TimelineView = {
+  status?: string;
+  etaMinutes?: number;
+  etaMin?: number;
+  etaMax?: number;
+  liveEtaMin?: number | null;
+  liveEtaMax?: number | null;
+  etaBasis?: 'rider-position' | 'sla' | null;
+  etaMode?: 'road' | 'straight-line' | null;
+  etaDistanceKm?: number | null;
+  etaLastFixAt?: string | null;
+  riderFix?: { lat: number; lng: number; updatedAt: string } | null;
+  events?: { toStatus?: string; at?: string }[];
+  _payment?: PaymentInfo;
+} | null;
+
+/** "just now" / "2 min ago" — a position without a freshness is a rumour. */
+function relTime(iso?: string | null): string {
+  if (!iso) return 'unknown';
+  const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (ageSec < 60) return `${ageSec}s ago`;
+  const min = Math.round(ageSec / 60);
+  if (min < 60) return `${min} min ago`;
+  return `${Math.round(min / 60)} h ago`;
+}
+
+/** The live arrival window, when the server computed one from the rider's position. */
+function liveEtaLabel(timeline: TimelineView): string | null {
+  const min = timeline?.liveEtaMin;
+  const max = timeline?.liveEtaMax;
+  if (min == null || max == null) return null;
+  return max > min ? `${min}–${max} min` : `${min} min`;
+}
+
+/**
+ * Where the arrival number came from. A number computed from the rider's
+ * position and a status estimate must not read the same.
+ */
+function etaSourceLabel(timeline: TimelineView): string {
+  if (timeline?.etaBasis !== 'rider-position') return 'estimate — rider position not available yet';
+  if (timeline.etaMode === 'road') return 'from your rider (road route)';
+  if (timeline.etaMode === 'straight-line') return 'from your rider (straight-line estimate)';
+  return 'from your rider';
+}
 
 export function OrderTrackingPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const orders = useStore((s) => s.recentOrders ?? []);
-  const timeline = useStore((s) => s.orderTimeline as { status?: string; etaMinutes?: number; events?: { toStatus?: string; at?: string }[]; _payment?: PaymentInfo } | null);
+  const timeline = useStore((s) => s.orderTimeline as TimelineView);
   const track = useStore((s) => s.trackOrder);
   const reorder = useStore((s) => s.reorderOrder);
   const cancelOrder = useStore((s) => s.cancelOrder);
@@ -95,7 +140,36 @@ export function OrderTrackingPage() {
       <main id="main">
         <p className="muted"><Link to="/orders">← Orders</Link></p>
         {timeline?.etaMinutes != null && (
-          <h1 style={{ fontSize: '1.5rem', margin: '0 0 .5rem' }}>ETA {timeline.etaMinutes} min</h1>
+          <h1 style={{ fontSize: '1.5rem', margin: '0 0 .5rem' }}>
+            ETA{' '}
+            {liveEtaLabel(timeline) ?? `${timeline.etaMinutes} min`}
+            <span className="muted" style={{ fontSize: '.85rem', fontWeight: 400 }}>
+              {' '}
+              · {etaSourceLabel(timeline)}
+            </span>
+          </h1>
+        )}
+        {timeline?.riderFix && (
+          <section className="card" style={{ marginTop: '.75rem' }} data-testid="tracking-map">
+            {osmRiderMapUrl(timeline.riderFix.lat, timeline.riderFix.lng) ? (
+              <iframe
+                title="Live rider map"
+                /* Key on updatedAt: a new fix re-centers, no manual refresh. */
+                key={timeline.riderFix.updatedAt}
+                src={osmRiderMapUrl(timeline.riderFix.lat, timeline.riderFix.lng)}
+                style={{ width: '100%', height: '260px', border: 0, borderRadius: '.5rem' }}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+            ) : (
+              <p className="muted">Map unavailable for this position.</p>
+            )}
+            <p className="muted" data-testid="tracking-rider">
+              Rider at {timeline.riderFix.lat.toFixed(4)}, {timeline.riderFix.lng.toFixed(4)}
+              {timeline.etaDistanceKm != null ? ` · ${timeline.etaDistanceKm.toFixed(1)} km away` : ''} · updated{' '}
+              {relTime(timeline.riderFix.updatedAt)}
+            </p>
+          </section>
         )}
         <p style={{ fontWeight: 700 }}>{statusLabel(status)}</p>
         {order && <p className="muted">{fmtPaisa(order.totalPaisa ?? 0)} · {order.items?.length ?? 0} items</p>}

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import express from 'express';
 import { validate } from '@faltu/utils/validate';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -7,9 +8,9 @@ import { prisma } from '@faltu/db';
 import * as service from './service.js';
 import * as repo from './repository.js';
 import { cxReply } from './cx.js';
-import { noteStore } from './service.js';
 import {
   canAccessOrder,
+  canAccessOrderSecure,
   canRequestTransition,
   listsStoreOrders,
   listsAllOrders,
@@ -26,6 +27,7 @@ import {
   rateOrderSchema,
   cancelOrderSchema,
   merchantRejectSchema,
+  pickupHandoverIssueSchema,
   macDecisionSchema,
   updateDeliveryNoteSchema,
   addTipExtraSchema,
@@ -35,7 +37,8 @@ import {
   deliveryProofSchema,
   codCollectSchema,
 } from './validators.js';
-import { isValidStatus } from './state-machine.js';
+import { isValidStatus, canTransition } from './state-machine.js';
+import { createHash } from 'node:crypto';
 import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
 import type { DeliveryOtpNotice } from './proof.js';
 import { collectCod, failCod, getCod } from './cod.js';
@@ -59,10 +62,28 @@ export type OrderRouteDeps = OrderServiceDeps & {
   };
   /** Phase 4: buyer OTP delivery for proof-of-delivery. */
   notifyDeliveryOtp?: (notice: DeliveryOtpNotice) => Promise<void>;
+  /** P0: server-side evidence storage for delivery proof photos. */
+  uploadProofEvidence?: (input: { orderId: string; bytes: Buffer; contentType?: string }) => Promise<{ url: string; id: string }>;
+  resolveProofEvidence?: (id: string) => Promise<{ orderId: string } | null>;
 };
 
 /** Roles allowed to refuse an order or answer a parked buyer cancel. */
 const MERCHANT_ROLES = ['kitchen', 'partner', 'manager', 'admin'];
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * `?storeIds=a,b` — the partner's selected outlets. Only well-formed uuids
+ * survive; the list is still narrowed to the outlets the caller owns.
+ */
+function requestedOutletIds(raw: unknown): string[] | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const ids = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => UUID_RE.test(s));
+  return ids.length ? ids : null;
+}
 
 /** Query → list filter. Exported for versioned handler forks (API_VERSIONING.md). */
 export function listFilter(req: { query: Record<string, unknown> }): {
@@ -485,6 +506,64 @@ const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
  * long enough for createOrder, short enough that a crash frees the key). */
 const IDEM_CLAIM_MARKER = 'in-flight';
 
+/** Poll a durable claim until the winner commits an orderId (or timeout). */
+async function awaitDurableOrderWinner(
+  buyerId: string,
+  key: string,
+  payloadHash: string,
+): Promise<{ id: string; buyerId: string } | null> {
+  for (let i = 0; i < 20; i++) {
+    const row = await repo.findOrderCreationIdempotency(buyerId, key);
+    if (row && row.payloadHash !== payloadHash) {
+      throw conflict('Idempotency-Key reused with a different payload', {
+        code: 'IDEMPOTENCY_KEY_CONFLICT',
+        idempotencyKey: key,
+      });
+    }
+    if (row?.orderId) {
+      const order = await service.getOrder(row.orderId);
+      if (order && order.buyerId === buyerId) return order;
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return null;
+}
+
+/** Canonical payload fingerprint for order creation (money boundary). */
+export function canonicalOrderPayloadHash(input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const items = Array.isArray(i.items)
+    ? (i.items as Record<string, unknown>[])
+        .map((it) => ({
+          productId: it.productId,
+          quantity: it.quantity,
+          customizations: Array.isArray(it.customizations) ? it.customizations : [],
+        }))
+        .sort((a, b) =>
+          String(a.productId).localeCompare(String(b.productId)) || (a.quantity as number) - (b.quantity as number),
+        )
+    : [];
+  const canonical = {
+    storeId: i.storeId,
+    items,
+    deliveryFeePaisa: i.deliveryFeePaisa ?? 0,
+    freeDeliveryAbovePaisa: i.freeDeliveryAbovePaisa ?? 0,
+    discountPaisa: i.discountPaisa ?? 0,
+    discountPercent: i.discountPercent ?? 0,
+    promoCode: i.promoCode ?? null,
+    tipPaisa: i.tipPaisa ?? 0,
+    paymentMethod: i.paymentMethod ?? null,
+    deliveryLat: i.deliveryLat ?? null,
+    deliveryLng: i.deliveryLng ?? null,
+    deliveryAddress: i.deliveryAddress ?? null,
+    cookingInstructions: i.cookingInstructions ?? null,
+    noCutlery: i.noCutlery ?? false,
+    surgeMultiplier: i.surgeMultiplier ?? 1,
+    surgeFeePaisa: i.surgeFeePaisa ?? 0,
+  };
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
+
 /** Poll a claimed key until the winner publishes the orderId (or timeout). */
 async function awaitIdempotentWinner(
   key: string,
@@ -529,7 +608,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
    */
   const assertRiderOrOps = async (user: AuthPayload, orderId: string): Promise<void> => {
     const existing = await service.getOrder(orderId);
-    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    // Riders own their active assignment (asserted below) — not store claims.
+    if (!existing || (user.role !== 'rider' && !(await canAccessOrderSecure(user, existing, deps.enforce?.(user))))) throw notFound('Order');
     if (user.role === 'rider') {
       if (!deps.assignedRiderOf) throw forbidden('Rider assignment check not configured');
       const assigned = await deps.assignedRiderOf(orderId);
@@ -580,7 +660,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const body = cxSchema.parse(req.body);
       const order = await service.getOrder(body.orderId);
-      if (!order || !canAccessOrder(user, order, deps.enforce?.(user))) throw notFound('Order');
+      if (!order || !(await canAccessOrderSecure(user, order, deps.enforce?.(user)))) throw notFound('Order');
       res.json(await cxReply(body.orderId, body.query, { llm: deps.cxLlm }));
     }),
   );
@@ -588,55 +668,91 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const input = { ...req.body, buyerId: user.sub };
-    // Idempotency-Key (architecture §9.2): retry with the same key returns the
-    // already-created order (same buyer only) instead of creating a duplicate.
-    // Redis SETNX dedup, 24h TTL; without deps.idempotencyKv behavior is unchanged.
-    // X-Idempotency-Key accepted as legacy alias (architecture §12.1) — same
-    // convention as X-Correlation-ID/X-Request-Id in the monolith.
-    // The key is CLAIMED BEFORE create: the claim is the atomic guard against
-    // concurrent double-tap, so exactly one order is persisted and stock is
-    // reserved once. The winner writes the real orderId after create; a crash
-    // between claim and create leaves a short-TTL marker that expires.
+    // Durable order-creation idempotency (P0): the (buyerId, key) unique
+    // index in Postgres is the authority; Redis is no longer on this path.
+    // X-Idempotency-Key accepted as legacy alias (architecture §12.1).
     const idemKey =
       req.headers['idempotency-key'] ??
       req.headers['x-idempotency-key'];
-    const kv = deps.idempotencyKv;
-    if (idemKey !== undefined && kv) {
+    let claimedKey: string | null = null;
+    let payloadHash: string | null = null;
+    if (idemKey !== undefined) {
       const key = String(idemKey);
       if (!IDEMPOTENCY_KEY_RE.test(key)) {
         throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
       }
-      const existing = await resolveIdempotentOrder(key, kv, service.getOrder, user.sub);
+      claimedKey = key;
+      payloadHash = canonicalOrderPayloadHash(input);
+      // Reclaim a stale in-flight claim left by a crashed request.
+      await repo.reclaimStaleOrderCreationIdempotency(user.sub, key, 30_000);
+      const existing = await repo.findOrderCreationIdempotency(user.sub, key);
       if (existing) {
-        res.status(200).json(existing);
-        return;
-      }
-      const claimed = await kv.setNx(key, IDEM_CLAIM_MARKER, 30);
-      if (!claimed) {
-        const winner = await awaitIdempotentWinner(key, kv, service.getOrder, user.sub);
+        if (existing.payloadHash !== payloadHash) {
+          throw conflict('Idempotency-Key reused with a different payload', {
+            code: 'IDEMPOTENCY_KEY_CONFLICT',
+            idempotencyKey: key,
+          });
+        }
+        if (existing.orderId) {
+          const order = await service.getOrder(existing.orderId);
+          if (order && order.buyerId === user.sub) {
+            res.status(200).json(order);
+            return;
+          }
+        }
+        // In flight (or just committed) — wait briefly for the winner.
+        const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
         if (winner) {
           res.status(200).json(winner);
           return;
         }
-        const raw = await kv.get(key);
-        if (raw && raw !== IDEM_CLAIM_MARKER) {
-          // Key claimed by a different buyer — key is buyer-scoped, so proceed
-          // with a fresh create (historical semantics).
-        } else {
-          throw conflict('Concurrent same-key create still in flight — retry', {
-            code: 'IDEMPOTENCY_IN_FLIGHT',
+        throw conflict('Concurrent same-key create still in flight — retry', {
+          code: 'IDEMPOTENCY_IN_FLIGHT',
+        });
+      }
+      const claim = await repo.claimOrderCreationIdempotency(user.sub, key, payloadHash);
+      if (!claim.claimed) {
+        // Lost the race — treat the winner's row like an existing record.
+        const row = claim.record;
+        if (row.payloadHash !== payloadHash) {
+          throw conflict('Idempotency-Key reused with a different payload', {
+            code: 'IDEMPOTENCY_KEY_CONFLICT',
+            idempotencyKey: key,
           });
         }
+        if (row.orderId) {
+          const order = await service.getOrder(row.orderId);
+          if (order && order.buyerId === user.sub) {
+            res.status(200).json(order);
+            return;
+          }
+        }
+        const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
+        if (winner) {
+          res.status(200).json(winner);
+          return;
+        }
+        throw conflict('Concurrent same-key create still in flight — retry', {
+          code: 'IDEMPOTENCY_IN_FLIGHT',
+        });
       }
     }
-    const order = await service.createOrder(input, deps);
-    if (idemKey !== undefined && kv) {
-      const key = String(idemKey);
-      if (kv.set) {
-        await kv.set(key, order.id, 86_400);
-      } else {
-        await kv.setNx(key, order.id, 86_400);
+
+    let order;
+    try {
+      order = await service.createOrder(input, deps);
+    } catch (err) {
+      if (claimedKey) {
+        try {
+          await repo.releaseOrderCreationIdempotency(user.sub, claimedKey);
+        } catch {
+          /* best-effort; stale claim reclaims after 30s */
+        }
       }
+      throw err;
+    }
+    if (claimedKey && payloadHash) {
+      await repo.commitOrderCreationIdempotency(user.sub, claimedKey, order.id);
     }
     res.status(201).json(order);
   }));
@@ -645,7 +761,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;
     const order = await service.getOrder(id);
-    if (!order || !canAccessOrder(user, order, deps.enforce?.(user))) throw notFound('Order');
+    if (!order || !(await canAccessOrderSecure(user, order, deps.enforce?.(user)))) throw notFound('Order');
     // Stage 74: optional ?limit=
     let limit: number | undefined;
     if (req.query['limit'] !== undefined && req.query['limit'] !== '') {
@@ -685,6 +801,21 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         eventsLimit = n;
       }
       res.json(await service.getOrderTimeline(id, user, deps, { eventsLimit }));
+    }),
+  );
+
+  /**
+   * Live customer ETA — poll-friendly. The number says where it came from:
+   * `basis` 'rider-position' (computed from the rider's live fix) or 'sla'
+   * (status estimate), `mode` how the travel time was computed.
+   */
+  orderRoutes.get(
+    '/:id/eta',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      res.json(await service.getOrderEta(id, user, deps));
     }),
   );
 
@@ -879,7 +1010,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       const existing = await service.getOrder(id);
-      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+      if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
       if (!canRequestTransition(user, existing.status, 'RETURNED', existing)) {
         throw forbidden('Not allowed to complete return');
       }
@@ -897,8 +1028,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       const existing = await service.getOrder(id);
-      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
-      const body = returnPhotoSchema.parse(req.body);
+      if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
+      // Schema already enforced by validate(returnPhotoSchema); body unused until vision ships.
       // ponytail: vision seam always undefined — inline until multimodal provider ships
       res.json({ verdict: 'unverifiable', confidence: 0, reason: 'no vision model' });
     }),
@@ -908,7 +1039,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;
     const order = await service.getOrder(id);
-    if (!order || !canAccessOrder(user, order, deps.enforce?.(user))) throw notFound('Order');
+    if (!order || !(await canAccessOrderSecure(user, order, deps.enforce?.(user)))) throw notFound('Order');
     // Merchant-agreed cancel state is Redis, not a status (ADR-002/010) — so the
     // order shape stays stable and this field is PENDING or null.
     const mac = (await service.readMacPending(id, deps.noteKv)) !== null ? 'PENDING' : null;
@@ -927,11 +1058,20 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const filter = listFilter(req as { query: Record<string, unknown> });
     // Admin/support: all (optional buyerId). Store staff: store. Buyer: own.
     if (listsStoreOrders(user.role)) {
-      if (!user.storeId) {
+      // Partner board = every outlet they own (Swiggy "All Outlets"), optionally
+      // narrowed by ?storeIds=a,b. Store staff (kitchen/manager): their store.
+      let storeIds: string[];
+      if (user.role === 'partner') {
+        const owned = await service.listPartnerStoreIds(user.sub);
+        storeIds = service.resolveOutletScope(owned, requestedOutletIds(req.query['storeIds']));
+      } else {
+        storeIds = user.storeId ? [user.storeId] : [];
+      }
+      if (storeIds.length === 0) {
         res.json([]);
         return;
       }
-      const orders = await service.listOrdersByStore(user.storeId, filter, deps);
+      const orders = await service.listOrdersByStores(storeIds, filter, deps);
       // MAC is Redis state, not a status (ADR-002/010) — decorate the store list
       // like GET /:id so the board can render the parked-cancel decision.
       res.json(
@@ -966,7 +1106,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       const existing = await service.getOrder(id);
-      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+      if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
       if (!canRequestTransition(user, existing.status, 'CANCELLED', existing)) {
         throw forbidden('Not allowed to cancel this order');
       }
@@ -1018,7 +1158,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       if (!MERCHANT_ROLES.includes(user.role)) throw forbidden('Not a merchant role');
       const existing = await service.getOrder(id);
-      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+      if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
       if (user.role !== 'admin' && (!user.storeId || existing.storeId !== user.storeId)) {
         throw forbidden('Store mismatch');
       }
@@ -1038,7 +1178,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       if (!MERCHANT_ROLES.includes(user.role)) throw forbidden('Not a merchant role');
       const existing = await service.getOrder(id);
-      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+      if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
       if (user.role !== 'admin' && (!user.storeId || existing.storeId !== user.storeId)) {
         throw forbidden('Store mismatch');
       }
@@ -1055,7 +1195,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       const existing = await service.getOrder(id);
-      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+      if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
       const role = user.role;
       if (role !== 'admin' && role !== 'support' && role !== 'manager') {
         throw forbidden('Only admin/support/manager may settle orders');
@@ -1072,8 +1212,22 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
-    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    // Riders gate on assignment ownership below (riderOwnsAssignment), never on
+    // store claims — their OTP token carries no storeId (dispatch-attached).
+    if (!existing || (user.role !== 'rider' && !(await canAccessOrderSecure(user, existing, deps.enforce?.(user))))) throw notFound('Order');
+    // Idempotent replay (timeout → retry): the transition already happened.
+    // Return the committed row and never re-run stock hooks or event stamps.
+    if (existing.status === req.body.status) {
+      res.json(existing);
+      return;
+    }
     if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
+      // An edge the state machine does not allow is an operational signal
+      // (client or integration bug) — the role check above reports 403 either
+      // way, so the two cases are distinguished here.
+      if (!canTransition(existing.status, req.body.status)) {
+        void deps.onInvalidTransition?.(existing.status, req.body.status);
+      }
       throw forbidden('Transition not allowed for this role');
     }
     // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.
@@ -1093,9 +1247,14 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const assignedRiderId = await deps.assignedRiderOf(id);
       if (!riderOwnsAssignment(user, assignedRiderId)) throw forbidden('Not your delivery');
     }
+    const handoverRequired =
+      req.body.status === 'PICKED_UP' &&
+      (!deps.isFeatureEnabled || (await deps.isFeatureEnabled('pickup_handover_verification')));
     const order = await service.transitionOrder(id, req.body.status, user.sub, deps, {
       note: req.body.reason,
       ...(req.body.prepMinutes != null ? { prepMinutes: req.body.prepMinutes } : {}),
+      ...(req.body.handoverCode ? { handoverCode: req.body.handoverCode } : {}),
+      requirePickupHandover: handoverRequired,
     });
     if (!order) throw notFound('Order');
     res.json(order);
@@ -1106,7 +1265,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
-    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
     // ETERNAL_SPLIT: a menu store never gets a picklist row (and its floor roles
     // are refused outright) — an empty shape keeps kitchen/partner reads working.
     const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
@@ -1126,14 +1285,14 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
-    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
     if (!['picker', 'packer', 'partner', 'manager', 'admin', 'kitchen'].includes(user.role)) {
       throw forbidden('Only store staff can update the picklist');
     }
     // ETERNAL_SPLIT: a menu store has no picklist line to write against.
     const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
     if (pickFloorBlocked(user.role, menuStore)) throw forbidden('Menu store has no pick floor');
-    const { productId, pickedQty } = req.body as { productId?: string; pickedQty?: number };
+    const { productId, pickedQty, reason } = req.body as { productId?: string; pickedQty?: number; reason?: string };
     if (!productId || typeof pickedQty !== 'number' || !Number.isInteger(pickedQty) || pickedQty < 0) {
       throw badRequest('productId and non-negative integer pickedQty required');
     }
@@ -1141,7 +1300,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     if (!picklist) throw notFound('Picklist');
     const item = picklist.items.find((it) => it.productId === productId);
     if (!item) throw notFound('Picklist item');
-    const ok = await repo.setPickItemPickedQty(item.id, Math.min(pickedQty, item.quantity), item.quantity);
+    const write = computePickWrite(pickedQty, item.quantity, reason, item.reason);
+    const ok = await repo.setPickItemPickedQty(item.id, write.pickedQty, item.quantity, write.reason);
     if (!ok) throw conflict('Unable to update pick item', { code: 'PICK_UPDATE_FAILED' });
     const fresh = await repo.getPicklist(id);
     res.json(fresh);
@@ -1188,6 +1348,66 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     }),
   );
 
+  /** P0: rider-scoped photo evidence upload. Bytes are stored server-side; the
+   *  returned id (not a rider-supplied URL) is what submitDeliveryProof accepts. */
+  orderRoutes.post(
+    '/:id/delivery-proof/photo',
+    requireAuth,
+    express.json({ limit: '7mb' }),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      if (user.role !== 'rider') throw forbidden('Only the assigned rider may upload proof evidence');
+      await assertRiderOrOps(user, id);
+      const body = (req.body ?? {}) as { data?: unknown; contentType?: string };
+      const data = body.data;
+      if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+        throw badRequest('data must be a base64 string', { code: 'INVALID_EVIDENCE' });
+      }
+      const bytes = Buffer.from(data, 'base64');
+      if (bytes.byteLength === 0 || bytes.byteLength > 5 * 1024 * 1024) {
+        throw badRequest('evidence empty or exceeds 5MB', { code: 'INVALID_EVIDENCE' });
+      }
+      if (!deps.uploadProofEvidence) {
+        throw conflict('Evidence upload is not configured', { code: 'EVIDENCE_UPLOAD_UNAVAILABLE' });
+      }
+      const stored = await deps.uploadProofEvidence({ orderId: id, bytes, contentType: body.contentType });
+      res.status(201).json(stored);
+    }),
+  );
+
+  /** P1: store-side pickup handover code issuance (partner/manager/kitchen/admin). */
+  orderRoutes.post(
+    '/:id/pickup-handover',
+    requireAuth,
+    validate(pickupHandoverIssueSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const existing = await service.getOrder(id);
+      if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
+      if (user.role !== 'admin' && user.role !== 'partner' && user.role !== 'manager' && user.role !== 'kitchen' && user.role !== 'picker' && user.role !== 'packer') {
+        throw forbidden('Not allowed');
+      }
+      if (user.role !== 'admin' && (!user.storeId || existing.storeId !== user.storeId)) {
+        throw forbidden('Store mismatch');
+      }
+      if (!canTransition(existing.status, 'PICKED_UP')) {
+        throw conflict('Order not ready for pickup handover', { code: 'PICKUP_NOT_READY', status: existing.status });
+      }
+      const code = repo.generateHandoverCode();
+      const result = await repo.createPickupHandover({
+        orderId: id,
+        issuedBy: user.sub,
+        codeHash: repo.hashHandoverCode(id, code),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      });
+      // The code is short-lived, single-use, and delivered to the store staff
+      // who read it to the rider. Never logged.
+      res.status(201).json({ orderId: result.orderId, handoverCode: code, expiresAt: result.expiresAt.toISOString() });
+    }),
+  );
+
   /** Phase 4: COD collection status for the order. */
   orderRoutes.get(
     '/:id/cod',
@@ -1209,8 +1429,16 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       await assertRiderOrOps(user, id);
+      const rawKey = req.headers['idempotency-key'];
+      if (rawKey === undefined || rawKey === '') {
+        throw badRequest('Idempotency-Key header is required for COD collection');
+      }
+      const idempotencyKey = String(rawKey);
+      if (!IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
+        throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
+      }
       const body = codCollectSchema.parse(req.body);
-      res.json(await collectCod(id, body.amountPaisa));
+      res.json(await collectCod(id, body.amountPaisa, { idempotencyKey, actorId: user.sub }));
     }),
   );
 
@@ -1234,7 +1462,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       const existing = await service.getOrder(id);
-      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+      if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
       if (!MERCHANT_ROLES.includes(user.role)) throw forbidden('Not a merchant role');
       const b = (req.body ?? {}) as Record<string, unknown>;
       const data: Record<string, unknown> = {};
@@ -1258,4 +1486,31 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
 }
 
 /** Default mount without stock hooks (tests / standalone). Prefer createOrderRoutes at composition root. */
+export const PICK_REASONS = ['DAMAGED', 'EXPIRED', 'NOT_STOCKED'] as const;
+
+/**
+ * Final (qty, reason) for one pickline write. A reason is only legal on a short
+ * pick; reaching full quantity always clears it; a short pick without a new
+ * reason keeps the existing one so rewrites never silently lose it.
+ */
+export function computePickWrite(
+  pickedQty: number,
+  quantity: number,
+  incomingReason: string | undefined,
+  existingReason: string | null,
+): { pickedQty: number; reason: string | null } {
+  const finalQty = Math.min(pickedQty, quantity);
+  let reason: string | null = existingReason;
+  if (incomingReason !== undefined) {
+    if (!(PICK_REASONS as readonly string[]).includes(incomingReason)) {
+      throw badRequest('Reason must be DAMAGED, EXPIRED or NOT_STOCKED');
+    }
+    if (finalQty >= quantity) throw badRequest('Reason only allowed on a short pick');
+    reason = incomingReason;
+  } else if (finalQty >= quantity) {
+    reason = null;
+  }
+  return { pickedQty: finalQty, reason };
+}
+
 export const orderRoutes: ReturnType<typeof Router> = createOrderRoutes();

@@ -80,6 +80,7 @@ async function fetchRazorpay<T>(
 
 export function createRazorpayProvider(config: RazorpayConfig) {
   return {
+    keyId: config.keyId,
     async createOrder(
       amountPaisa: number,
       receipt: string,

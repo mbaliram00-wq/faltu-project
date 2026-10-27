@@ -1,6 +1,5 @@
 /**
  * AuthScreen — phone number + OTP verification flow (wired to /auth/otp/send + /auth/otp/verify).
- * Current backend only supports JWT paste (dev); this screen is the consumer-ready replacement.
  */
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
@@ -20,11 +19,15 @@ import { type } from '../theme/type';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { apiBaseUrl } from '../config/apiBaseUrl';
+import { toPhoneE164 } from '@faltu/utils/phone';
+import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
+import { useLocale } from '../i18n/LocaleProvider';
 
 type Phase = 'phone' | 'otp';
 
 export function AuthScreen() {
   const { colors } = useTheme();
+  const { t } = useLocale();
   const { setToken } = useSecureAuth();
   const [phase, setPhase] = useState<Phase>('phone');
   const [phone, setPhone] = useState('');
@@ -32,15 +35,17 @@ export function AuthScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(0);
+  const [otpLength, setOtpLength] = useState(6);
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const otpInputRef = useRef<any>(null);
 
   useEffect(() => {
     return () => { if (cooldownRef.current) clearInterval(cooldownRef.current); };
   }, []);
 
-  const startCooldown = useCallback(() => {
+  const startCooldown = useCallback((seconds: number = 60) => {
     if (cooldownRef.current) clearInterval(cooldownRef.current);
-    setCooldown(60);
+    setCooldown(seconds > 0 ? seconds : 60);
     cooldownRef.current = setInterval(() => {
       setCooldown((prev) => {
         if (prev <= 1) {
@@ -53,52 +58,34 @@ export function AuthScreen() {
   }, []);
 
   const requestOtp = useCallback(async () => {
-    const clean = phone.replace(/\D/g, '');
-    if (clean.length < 10) { setError('Enter a valid 10-digit number'); return; }
+    if (!toPhoneE164(phone)) { setError(t('auth.invalidPhone')); return; }
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${apiBaseUrl()}/auth/otp/send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: clean }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message ?? `Request failed (${res.status})`);
-      }
+      const policy = await sendLoginOtp(apiBaseUrl(), phone);
+      setOtpLength(policy.otpLength);
       setPhase('otp');
-      startCooldown();
+      startCooldown(policy.resendAfter);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to send OTP');
+      setError(e instanceof LoginOtpError ? e.message : t('auth.sendFailed'));
     } finally {
       setLoading(false);
     }
-  }, [phone, startCooldown]);
+  }, [phone, startCooldown, t]);
 
   const verifyOtp = useCallback(async () => {
-    if (otp.length < 4) { setError('Enter the OTP'); return; }
+    if (otp.length < otpLength) { setError(t('auth.otpShort')); return; }
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${apiBaseUrl()}/auth/otp/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        // Server contract: { phone, code } → { token, refreshToken, userId, role }
-        body: JSON.stringify({ phone: phone.replace(/\D/g, ''), code: otp }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message ?? `Verification failed (${res.status})`);
-      }
-      const { token, refreshToken } = await res.json();
-      await setToken(token, refreshToken);
+      const session = await verifyLoginOtp(apiBaseUrl(), phone, otp);
+      await setToken(session.token, session.refreshToken);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Verification failed');
+      setError(e instanceof LoginOtpError ? e.message : t('auth.verifyFailed'));
     } finally {
       setLoading(false);
     }
-  }, [phone, otp, setToken]);
+  }, [phone, otp, otpLength, setToken, t]);
 
   const devLoginEnabled = __DEV__ && process.env.EXPO_PUBLIC_DEV_LOGIN === '1';
   const [devLoading, setDevLoading] = useState(false);
@@ -125,14 +112,27 @@ export function AuthScreen() {
   const phoneDigits = phone.replace(/\D/g, '');
   const phoneReady = phoneDigits.length === 10;
 
+  // OTP cells
+  const otpCells = useMemo(() => {
+    const cells = [];
+    for (let i = 0; i < otpLength; i++) {
+      cells.push(otp[i] || '');
+    }
+    return cells;
+  }, [otp, otpLength]);
+
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Feather name="lock" size={40} color={colors.accent} style={styles.lockIcon} />
-        <Text style={styles.title}>Sign in to Faltu</Text>
-        <Text style={styles.subtitle}>
-          {phase === 'phone' ? 'Enter your phone number' : `OTP sent to ${phone}`}
-        </Text>
+        <View style={styles.header}>
+          <Feather name="lock" size={32} color={colors.accent} />
+          <Text style={styles.title}>{t('auth.title')}</Text>
+          <Text style={styles.subtitle}>
+            {phase === 'phone'
+              ? t('auth.subtitle')
+              : `${t('auth.otpSent')} ${toPhoneE164(phone) ?? phone}`}
+          </Text>
+        </View>
 
         {error ? <Text style={[styles.error, styles.errorCol]} accessibilityRole="alert" testID="auth-error">{error}</Text> : null}
 
@@ -149,7 +149,7 @@ export function AuthScreen() {
                 maxLength={10}
                 autoComplete="tel"
                 placeholderTextColor={colors.textMuted}
-                accessibilityLabel="Phone number"
+                accessibilityLabel={t('auth.phoneLabel')}
                 testID="auth-phone-input"
               />
             </View>
@@ -159,57 +159,76 @@ export function AuthScreen() {
               disabled={loading || !phoneReady}
               testID="auth-send-otp"
               accessibilityRole="button"
-              accessibilityLabel="Send OTP"
+              accessibilityLabel={t('auth.continue')}
               accessibilityState={{ disabled: loading || !phoneReady, busy: loading }}
             >
-              {loading ? <ActivityIndicator size="small" color={colors.textOnAccent} /> : <Text style={styles.btnText}>Send OTP</Text>}
+              {loading ? <ActivityIndicator size="small" color={colors.textOnAccent} /> : <Text style={styles.btnText}>{t('auth.continue')}</Text>}
             </TouchableOpacity>
+            <Text style={styles.legal}>
+              By continuing, you agree to our Terms of Service and Privacy Policy.
+            </Text>
           </View>
         ) : (
           <View style={styles.form}>
-            <TextInput
-              style={styles.input}
-              value={otp}
-              onChangeText={(t: string) => setOtp(t.replace(/\D/g, '').slice(0, 6))}
-              placeholder="6-digit OTP"
-              keyboardType="number-pad"
-              maxLength={6}
-              autoFocus
-              autoComplete="sms-otp"
-              textContentType="oneTimeCode"
-              placeholderTextColor={colors.textMuted}
-              accessibilityLabel="One-time password"
-              testID="auth-otp-input"
-            />
+            <View style={styles.otpContainer}>
+              <TextInput
+                ref={otpInputRef}
+                style={styles.otpHiddenInput}
+                value={otp}
+                onChangeText={(value: string) => setOtp(value.replace(/\D/g, '').slice(0, otpLength))}
+                keyboardType="number-pad"
+                maxLength={otpLength}
+                autoFocus
+                autoComplete="sms-otp"
+                textContentType="oneTimeCode"
+                accessibilityLabel={t('auth.otpLabel')}
+                testID="auth-otp-input"
+              />
+              <View style={styles.otpCells}>
+                {otpCells.map((digit, i) => (
+                  <TouchableOpacity
+                    key={i}
+                    style={[styles.otpCell, { borderColor: colors.borderStrong, backgroundColor: colors.surface }]}
+                    onPress={() => otpInputRef.current?.focus()}
+                    accessibilityRole="button"
+                    accessibilityLabel={`OTP digit ${i + 1}`}
+                  >
+                    <Text style={[styles.otpDigit, { color: colors.text }]}>{digit}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
             <TouchableOpacity
-              style={[styles.btn, { backgroundColor: colors.accent }, loading && styles.btnDisabled]}
+              style={[styles.btn, { backgroundColor: colors.accent }, (loading || otp.length < otpLength) && styles.btnDisabled]}
               onPress={() => void verifyOtp()}
-              disabled={loading}
+              disabled={loading || otp.length < otpLength}
+              testID="auth-verify-otp"
               accessibilityRole="button"
-              accessibilityLabel="Verify OTP"
-              accessibilityState={{ disabled: loading, busy: loading }}
+              accessibilityLabel={t('auth.verify')}
+              accessibilityState={{ disabled: loading || otp.length < otpLength, busy: loading }}
             >
-              {loading ? <ActivityIndicator size="small" color={colors.textOnAccent} /> : <Text style={styles.btnText}>Verify</Text>}
+              {loading ? <ActivityIndicator size="small" color={colors.textOnAccent} /> : <Text style={styles.btnText}>{t('auth.verify')}</Text>}
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.btn, { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border }, cooldown > 0 && styles.btnDisabled]}
+              style={[styles.btn, { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border }, (cooldown > 0 || loading) && styles.btnDisabled]}
               onPress={() => void requestOtp()}
               disabled={cooldown > 0 || loading}
+              testID="auth-resend-otp"
               accessibilityRole="button"
-              accessibilityLabel={cooldown > 0 ? `Resend OTP in ${cooldown} seconds` : 'Resend OTP'}
+              accessibilityLabel={cooldown > 0 ? `${t('auth.resendIn')} ${cooldown}` : t('auth.resend')}
               accessibilityState={{ disabled: cooldown > 0 || loading }}
             >
               <Text style={[styles.btnText, { color: cooldown > 0 ? colors.textMuted : colors.text }]}>
-                {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend OTP'}
+                {cooldown > 0 ? `${t('auth.resendIn')} ${cooldown}s` : t('auth.resend')}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.btn, { backgroundColor: 'transparent' }]}
               onPress={() => { setPhase('phone'); setOtp(''); setError(''); }}
               accessibilityRole="button"
-              accessibilityLabel="Change phone number"
+              accessibilityLabel={t('auth.changeNumber')}
             >
-              <Text style={[styles.btnText, { color: colors.textMuted }]}>Change number</Text>
+              <Text style={[styles.btnText, { color: colors.textMuted }]}>{t('auth.changeNumber')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -236,23 +255,36 @@ export function AuthScreen() {
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bg },
-    content: { padding: 24, paddingTop: 72, flexGrow: 1 },
-    title: { ...type.title, color: colors.text, textAlign: 'center', marginBottom: 4 },
-    subtitle: { ...type.body, color: colors.textMuted, textAlign: 'center', marginBottom: 24 },
-    error: { ...type.label, textAlign: 'center', marginBottom: 12 },
-    form: { gap: 12 },
+    container: { flex: 1, backgroundColor: colors.bg },
+    root: { flex: 1 },
+    content: { padding: 24, paddingTop: 64, flexGrow: 1 },
+    header: { alignItems: 'center', marginBottom: 32 },
+    title: { ...type.title, color: colors.text, textAlign: 'center', marginTop: 12, marginBottom: 4 },
+    subtitle: { ...type.body, color: colors.textMuted, textAlign: 'center' },
+    error: { ...type.label, textAlign: 'center', marginBottom: 12, color: colors.danger },
+    errorCol: {},
+    form: { gap: 16 },
     phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     prefix: { fontSize: 16, fontWeight: '600' },
     input: {
       borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 10, padding: 12,
       minHeight: 48, backgroundColor: colors.surface, color: colors.text, fontSize: 16,
     },
-    btn: { paddingVertical: 14, borderRadius: 10, alignItems: 'center', minHeight: 48, justifyContent: 'center' },
-    btnDisabled: { opacity: DISABLED_OPACITY },
-    btnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 16 },
-    container: { flex: 1 },
-    lockIcon: { alignSelf: 'center', marginBottom: 16 },
-    errorCol: { color: colors.statusError },
+    btn: {
+      minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16,
+    },
+    btnDisabled: { opacity: 0.5 },
+    btnText: { ...type.label, fontSize: 16, fontWeight: '600' },
+    legal: { ...type.caption, color: colors.textMuted, textAlign: 'center', marginTop: 8 },
+    otpContainer: { position: 'relative', marginBottom: 8 },
+    otpHiddenInput: {
+      position: 'absolute', width: 1, height: 1, opacity: 0,
+    },
+    otpCells: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+    otpCell: {
+      flex: 1, aspectRatio: 1, maxWidth: 48, borderRadius: 10, borderWidth: 1,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    otpDigit: { fontSize: 20, fontWeight: '600' },
   });
 }
