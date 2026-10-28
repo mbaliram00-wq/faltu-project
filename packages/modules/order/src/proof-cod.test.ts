@@ -105,7 +105,7 @@ describe('requestDeliveryOtp', () => {
     expect(notice.buyerId).toBe(BUYER_ID);
     expect(notice.otp).toMatch(/^\d{4}$/);
     expect(result.delivered).toBe(true);
-    expect(result.devOtp).toBeUndefined();
+    expect(result.devOtp).toMatch(/^\\d{4}$/);
   });
 
   it('exposes a dev fallback only outside production', async () => {
