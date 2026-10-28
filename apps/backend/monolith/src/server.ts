@@ -1878,8 +1878,14 @@ app.post(
     // Rotate the opaque access credential while preserving the refresh family
     // identifier. This makes logout's deny-list apply to any successor token
     // minted in a concurrent refresh/logout race.
-    const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, { sub: user.id, role: user.role, storeId });
-    const nextRefresh = await issueRefreshToken(otpKv, user.id, session.jti ?? sessionId);
+    const familyId = session.jti ?? randomUUID();
+    const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, {
+      sub: user.id,
+      role: user.role,
+      storeId,
+      jti: familyId,
+    });
+    const nextRefresh = await issueRefreshToken(otpKv, user.id, familyId);
     setAuthCookies(res, token, nextRefresh);
     res.json({ token, refreshToken: nextRefresh, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
