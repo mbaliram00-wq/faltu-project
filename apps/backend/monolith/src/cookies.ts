@@ -4,7 +4,7 @@
  * cookie-safe base64url/hex, no encoding needed).
  */
 import type { Request, Response, NextFunction } from 'express';
-import { verifyToken, type AuthPayload } from '@faltu/utils/auth';
+import { resolveSession, type AuthPayload, type SessionKv } from '@faltu/utils/auth';
 
 export const SESSION_COOKIE = 'faltu_session';
 export const CSRF_COOKIE = 'faltu_csrf';
@@ -79,29 +79,33 @@ export function readCookie(req: Request, name: string): string | undefined {
 }
 
 /** Bearer first (expressAuth ran already), then HttpOnly session cookie. */
-async function resolveUser(req: Request): Promise<AuthPayload | undefined> {
+async function resolveUser(kv: SessionKv, req: Request): Promise<AuthPayload | undefined> {
   const existing = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
   if (existing) return existing;
   const token = parseCookies(req)[SESSION_COOKIE];
   if (!token) return undefined;
-  const user = await verifyToken(token);
+  const user = await resolveSession(kv, token);
   if (user) (req as unknown as Record<string, unknown>).user = user;
   return user ?? undefined;
 }
 
 /** Global: cookie-authed requests behave like bearer-authed (never rejects). */
-export async function attachCookieAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
-  await resolveUser(req);
-  next();
+export function attachCookieAuth(kv: SessionKv) {
+  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    await resolveUser(kv, req);
+    next();
+  };
 }
 
 /** Per-route: cookie or bearer required (401 when neither). */
-export async function requireCookieAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
-  if (!(await resolveUser(req))) {
-    res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Authentication required' } });
-    return;
-  }
-  next();
+export function requireCookieAuth(kv: SessionKv) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (!(await resolveUser(kv, req))) {
+      res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Authentication required' } });
+      return;
+    }
+    next();
+  };
 }
 
 /**

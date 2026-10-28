@@ -598,7 +598,7 @@ export function CartScreen() {
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    root: { flex: 1, padding: 16, backgroundColor: colors.bg, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
     title: { fontSize: 22, fontWeight: '700', color: colors.text, marginBottom: 12 },
     storeLine: { fontSize: 13, color: colors.textMuted, marginTop: -6, marginBottom: 4 },
     input: {

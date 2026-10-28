@@ -299,12 +299,12 @@ describe('releaseLines (service)', () => {
       quantity: 5,
       status: 'HARD',
     } as never);
-    vi.mocked(prisma.stockSlot.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
     expect(await releaseLines(storeId, [{ productId, quantity: 3 }])).toBe(true);
-    expect(prisma.stockSlot.update).toHaveBeenCalledWith({
-      where: { id: 'hard-1' },
+    expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
+      where: { id: 'hard-1', quantity: { gte: 3 } },
       data: { quantity: { decrement: 3 } },
     });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
@@ -340,7 +340,7 @@ describe('consumeLines (service)', () => {
       quantity: 4,
       status: 'HARD',
     } as never);
-    vi.mocked(prisma.stockSlot.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
     expect(await consumeLines(storeId, [{ productId, quantity: 2 }])).toBe(true);

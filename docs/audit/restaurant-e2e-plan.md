@@ -41,7 +41,7 @@ Seed constants (from `scripts/demo-e2e.mjs`):
 ```bash
 docker compose build monolith ws-gateway
 docker compose up -d
-JWT_SECRET='development-docker-secret-at-least-32-chars!!' pnpm demo:e2e
+OTP_HMAC_SECRET='development-docker-secret-at-least-32-chars!!' pnpm demo:e2e
 pnpm --filter @faltu/restaurant-web dev   # :5182
 pnpm --filter @faltu/buyer-web dev        # :5173 (sponsored badge)
 ```
@@ -142,7 +142,7 @@ Capture screenshots for: partner lanes+LIVE, Outlets, Grow, Feedback drill, buye
 Token mint (container secret):
 
 ```bash
-JWT_SECRET='development-docker-secret-at-least-32-chars!!' node -e "const {signToken}=require('./packages/utils/dist/auth.js'); signToken({sub:'88888888-8888-4888-8888-888888888888',role:'partner',storeId:'22222222-2222-4222-8222-222222222222'}).then(t=>console.log(t))"
+OTP_HMAC_SECRET='development-docker-secret-at-least-32-chars!!' node -e "const {signToken}=require('./packages/utils/dist/auth.js'); signToken({sub:'88888888-8888-4888-8888-888888888888',role:'partner',storeId:'22222222-2222-4222-8222-222222222222'}).then(t=>console.log(t))"
 ```
 
 Core probes:

@@ -1,25 +1,17 @@
 #!/usr/bin/env node
 /**
- * Mint a Stage 1 HS256 JWT via @faltu/utils/auth.
+ * Mint an opaque session token via @faltu/utils/auth.
  * Usage: pnpm mint-token [role] [sub-uuid]
  * Store-scoped roles include demo storeId claim.
  */
-import { signToken } from '../packages/utils/dist/auth.js';
+import { createSession } from '../packages/utils/dist/auth.js';
+import { Redis } from 'ioredis';
 
 const ROLES = [
-  'buyer',
-  'admin',
-  'partner',
-  'picker',
-  'packer',
-  'rider',
-  'kitchen',
-  'manager',
-  'support',
-  'supplier',
+  'buyer', 'admin', 'partner', 'picker', 'packer', 'rider', 'kitchen',
+  'manager', 'support', 'supplier',
 ];
 const roleArg = process.argv[2] ?? 'buyer';
-// rider2 → role=rider with second seed sub (least-load pool)
 const role = roleArg === 'rider2' ? 'rider' : ROLES.includes(roleArg) ? roleArg : 'buyer';
 
 const IDS = {
@@ -40,13 +32,18 @@ const STORE_ROLES = new Set(['partner', 'picker', 'packer', 'rider', 'kitchen', 
 
 const sub = process.argv[3] ?? (roleArg === 'rider2' ? IDS.rider2 : IDS[role]);
 
-if (!process.env.JWT_SECRET) {
-  process.env.JWT_SECRET = 'development-secret-not-for-production';
-}
+const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
+const redis = new Redis(redisUrl);
+const kv = {
+  get: (k) => redis.get(k),
+  set: (k, v, ttlSec) => redis.set(k, v, 'EX', ttlSec),
+  del: (k) => redis.del(k),
+};
 
-const token = await signToken({
+const { token } = await createSession(kv, {
   sub,
   role,
   ...(STORE_ROLES.has(role) ? { storeId: STORE_ID } : {}),
 });
 console.log(token);
+await redis.quit();

@@ -18,7 +18,14 @@
  */
 import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
-import { signToken } from '../packages/utils/dist/auth.js';
+import { createSession } from '../packages/utils/dist/auth.js';
+import { Redis } from 'ioredis';
+const _redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
+const _kv = { get: (k) => _redis.get(k), set: (k, v, ttl) => _redis.set(k, v, 'EX', ttl), del: (k) => _redis.del(k) };
+async function signToken(payload) {
+  const { token } = await createSession(_kv, payload);
+  return token;
+}
 
 const API = process.env.API_URL ?? 'http://localhost:3000';
 const WS_URL = process.env.WS_URL ?? 'ws://localhost:3001';
@@ -79,8 +86,8 @@ const SEED = {
   product2PricePaisa: 12_500,
 };
 
-if (!process.env.JWT_SECRET) {
-  process.env.JWT_SECRET = 'development-secret-not-for-production';
+if (!process.env.OTP_HMAC_SECRET) {
+  process.env.OTP_HMAC_SECRET = 'development-secret-not-for-production';
 }
 if (!process.env.DATABASE_URL) {
   // compose-mapped Postgres for the settlement-reset block (matches .env.example)

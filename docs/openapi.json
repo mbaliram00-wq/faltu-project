@@ -21646,7 +21646,7 @@
       "type": "http",
       "scheme": "bearer",
       "bearerFormat": "JWT",
-      "description": "HS256 JWT signed with JWT_SECRET.\nClaims: sub (user id), role (default buyer), optional storeId.\n"
+      "description": "HS256 JWT signed with OTP_HMAC_SECRET.\nClaims: sub (user id), role (default buyer), optional storeId.\n"
     },
     "parameters": {
       "StoreId": {

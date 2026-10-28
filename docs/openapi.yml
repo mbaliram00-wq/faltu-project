@@ -14992,7 +14992,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: 'HS256 JWT signed with JWT_SECRET.
+      description: 'HS256 JWT signed with OTP_HMAC_SECRET.
 
         Claims: sub (user id), role (default buyer), optional storeId.
 

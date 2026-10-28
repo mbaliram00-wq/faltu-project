@@ -1,5 +1,6 @@
 import { Redis } from 'ioredis';
 import { logger } from '@faltu/utils/logger';
+import { resolveSession } from '@faltu/utils/auth';
 import { createWsGateway } from './gateway.js';
 
 export { createWsGateway } from './gateway.js';
@@ -8,7 +9,6 @@ export type { WsGateway, WsGatewayOptions } from './gateway.js';
 /**
  * Minimal validated env read (no zod dep — plain checks, monolith-style fatal).
  * Vars: PORT, REDIS_URL, KAFKA_BROKER (optional), KAFKA_CONSUMER_GROUP_ID
- * (optional), JWT_SECRET (required ≥32; dev secret refused in production),
  * WS_ALLOWED_ORIGINS (comma-separated; default localhost dev ports).
  */
 interface WsEnv {
@@ -16,7 +16,6 @@ interface WsEnv {
   redisUrl: string;
   kafkaBroker: string | undefined;
   kafkaConsumerGroupId: string | undefined;
-  jwtSecret: string;
   allowedOrigins: string[] | undefined;
 }
 
@@ -34,16 +33,6 @@ function readEnv(): WsEnv {
   const kafkaBroker = process.env['KAFKA_BROKER'] ? process.env['KAFKA_BROKER'] : undefined;
   const kafkaConsumerGroupId = process.env['KAFKA_CONSUMER_GROUP_ID'];
 
-  const jwtSecret = process.env['JWT_SECRET'] ?? '';
-  if (!jwtSecret || jwtSecret === '<your-jwt-secret>' || jwtSecret.length < 32) {
-    logger.fatal({}, 'JWT_SECRET must be set (≥32 chars) — ws-gateway authenticates every client with it');
-    process.exit(1);
-  }
-  if (process.env['NODE_ENV'] === 'production' && jwtSecret === 'development-secret-not-for-production') {
-    logger.fatal({}, 'JWT_SECRET must be a real secret in production (the dev default is not acceptable)');
-    process.exit(1);
-  }
-
   let allowedOrigins: string[] | undefined;
   const rawOrigins = process.env['WS_ALLOWED_ORIGINS'];
   if (rawOrigins) {
@@ -57,7 +46,7 @@ function readEnv(): WsEnv {
     }
   }
 
-  return { port, redisUrl, kafkaBroker, kafkaConsumerGroupId, jwtSecret, allowedOrigins };
+  return { port, redisUrl, kafkaBroker, kafkaConsumerGroupId, allowedOrigins };
 }
 
 const env = readEnv();
@@ -66,12 +55,19 @@ const env = readEnv();
 const pub = new Redis(env.redisUrl);
 const sub = new Redis(env.redisUrl);
 
+const sessionKv = {
+  get: (k: string) => pub.get(k),
+  set: (k: string, v: string, ttlSec: number) => pub.set(k, v, 'EX', ttlSec),
+  del: (k: string) => pub.del(k),
+};
+
 const gw = createWsGateway({
   redis: pub,
   subscriber: sub,
   kafkaBrokers: env.kafkaBroker ? [env.kafkaBroker] : undefined,
   kafkaConsumerGroupId: env.kafkaConsumerGroupId,
   allowedOrigins: env.allowedOrigins,
+  verifyToken: (token: string) => resolveSession(sessionKv, token),
 });
 
 gw.server.listen(env.port, () => {

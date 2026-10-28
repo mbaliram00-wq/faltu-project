@@ -12,7 +12,7 @@
 
 | Topic | Reality |
 | --- | --- |
-| Mechanism | Bearer JWT, **HS256**, signed with `JWT_SECRET` |
+| Mechanism | Bearer JWT, **HS256**, signed with `OTP_HMAC_SECRET` |
 | Library | `jose` via `@faltu/utils/auth` |
 | Login endpoint | `POST /auth/otp/send` → `POST /auth/otp/verify` (phone + OTP) |
 | Partner login | `POST /auth/partner/register` → `POST /auth/otp/verify` with `role: "partner"` |
@@ -87,7 +87,7 @@ console.log(token);
 EOF
 ```
 
-Requires `JWT_SECRET` in env (see `.env.example` / [ENV.md](./ENV.md)). Production: secret ≥ 32 characters; never commit real values.
+Requires `OTP_HMAC_SECRET` in env (see `.env.example` / [ENV.md](./ENV.md)). Production: secret ≥ 32 characters; never commit real values.
 
 Seed users: [ONBOARDING.md](./ONBOARDING.md) / [API.md](./API.md).
 
@@ -126,7 +126,7 @@ Do not implement clients against Planned flows until listed Live in IMPLEMENTATI
 - Short-lived tokens + refresh; refresh tokens are single-use and rotated.
 - Logout is server-side: the session id goes on a deny-list, so every token minted for that login dies (not just the cookies).
 - `User.phone` is unique — one account per phone.
-- Rotate `JWT_SECRET` with coordinated redeploy ([SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md)).
+- Rotate `OTP_HMAC_SECRET` with coordinated redeploy ([SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md)).
 - TLS at edge in production (not terminated in monolith today).
 - Never log raw tokens (Pino redaction in logger).
 

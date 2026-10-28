@@ -22,7 +22,7 @@ value/fallback lives in the reading code — schema has no default for them:
 | `WS_PORT` | No | `3001` | ws-gateway listen port — takes precedence over `PORT` for the gateway, so a shared `.env`/shell `PORT=3000` (monolith) can't collide under `pnpm eco dev` |
 | `DATABASE_URL` | No* | local Postgres URL | Prisma connection (*required in real deploys) |
 | `REDIS_URL` | No | `redis://localhost:6379` | Rate limit, WS pub, **cart** keys `faltu:cart:*` (7d TTL) |
-| `JWT_SECRET` | **Yes** | — | HS256 signing/verify (monolith + ws-gateway; **≥32 chars**). No default — missing value fails boot fast (audit H2: the old dev placeholder default was a lie; `getSecretKey` throws anyway). Production boot **refuses** `development-secret-not-for-production` |
+| `OTP_HMAC_SECRET` | **Yes** | — | HS256 signing/verify (monolith + ws-gateway; **≥32 chars**). No default — missing value fails boot fast (audit H2: the old dev placeholder default was a lie; `getSecretKey` throws anyway). Production boot **refuses** `development-secret-not-for-production` |
 | `LOG_LEVEL` | No | `info` | Pino level |
 | `KAFKA_BROKER` | No | unset = bus off | Redpanda Kafka API (compose `platform` profile — DEV_INFRA.md). Unset ⇒ event-bus consumers skipped at boot (fast, quiet). Set to `localhost:19092` (Redpanda) to enable — best-effort mirror; a dead broker fails fast (retries 0, 1s timeout), non-fatal |
 | `LLM_ENABLED` | No | `0` | Fraud Tier-3 advisory (FRAUD_DETECTION.md): `1` wires local Ollama (see `OLLAMA_URL`/`OLLAMA_MODEL` in @faltu/ai-gateway) |
@@ -100,7 +100,7 @@ Runtime / Security, Service Ports & URLs
 | `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` | No | apps/buyer-mobile/.env.example | `""` (buyer-mobile live rider map — Google Maps Android tiles injected by `app.config.ts` at prebuild; iOS uses Apple Maps, no key). **Create it restricted:** Google Cloud → enable *Maps SDK for Android* only → API restriction "Maps SDK for Android" → Application restriction "Android apps" with package `app.faltu.buyer` + SHA-1 of the signing cert (`./gradlew signingReport` in `apps/buyer-mobile/android` or Play App Signing). `apps/buyer-mobile/android/` is committed, so run `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=<key> npx expo prebuild -p android` once and commit the regenerated manifest — a restriction key is a public client id, safe to commit. Never ship the key unrestricted; without restrictions it is a billable secret. |
 | `FIREBASE_PROJECT_ID` | Yes | .env.example, apps/backend/catalog/.env.example | `faltu-dev` |
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes | .env.example, apps/backend/catalog/.env.example | `...` |
-| `JWT_SECRET` | Yes | .env.example | `<set in CI/CD — do not commit>` |
+| `OTP_HMAC_SECRET` | Yes | .env.example | `<set in CI/CD — do not commit>` |
 | `KAFKA_BROKER` | No | .env.example | `localhost:19092` (Redpanda) |
 | `LOGISTICS_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3003` |
 | `NODE_ENV` | No | .env.example, apps/backend/payment/.env.example, apps/backend/payout/.env.example, apps/backend/dispatch/.env.example, apps/backend/logistics/.env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example, apps/backend/notification/.env.example, apps/backend/support/.env.example | `development` |

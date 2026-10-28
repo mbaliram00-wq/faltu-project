@@ -67,7 +67,6 @@ interface IdemRecord { h: string; s: number; b: unknown }
  * retry for real.
  */
 function idempotent(kv: InventoryIdempotencyKv | undefined, tag: string) {
-  if (!kv) return (_req: Request, _res: Response, next: NextFunction) => next();
   return (req: Request, res: Response, next: NextFunction) => {
     const raw = req.header('Idempotency-Key') ?? req.header('X-Idempotency-Key');
     if (raw === undefined || raw === '') return next();
@@ -75,11 +74,16 @@ function idempotent(kv: InventoryIdempotencyKv | undefined, tag: string) {
       return next(badRequest('Invalid Idempotency-Key (8–128 chars of [A-Za-z0-9._:-])', { code: 'INVALID_IDEMPOTENCY_KEY' }));
     }
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-    if (!user?.sub) return next();
     const storeId = String(req.params['storeId'] ?? '');
     const productId = String(req.params['productId'] ?? '');
     const hash = createHash('sha256').update(JSON.stringify(req.body ?? {})).digest('hex');
-    const key = `faltu:idem:inventory:${tag}:${user.sub}:${storeId}${productId ? `p.${productId}` : ''}:${raw}`;
+    const key = `faltu:idem:inventory:${tag}:${user?.sub ?? 'anon'}:${storeId}${productId ? `p.${productId}` : ''}:${raw}`;
+
+    // Always engage the durable journal when a valid key is present, even if
+    // Redis (the fast cache) is unavailable — the journal is authoritative.
+    (req as unknown as { inventoryOperationKey?: string }).inventoryOperationKey = key;
+
+    if (!kv || !user?.sub) return next();
 
     void (async () => {
       const existing = await kv.get(key).catch(() => null);

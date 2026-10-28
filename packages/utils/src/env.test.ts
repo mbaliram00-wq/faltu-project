@@ -4,7 +4,7 @@ describe('getEnv', () => {
   beforeAll(() => {
     process.env['DATABASE_URL'] = 'postgresql://localhost:5432/test';
     process.env['REDIS_URL'] = 'redis://localhost:6379';
-    process.env['JWT_SECRET'] = 'a'.repeat(32);
+    process.env['OTP_HMAC_SECRET'] = 'a'.repeat(32);
   });
 
   it('returns defaults for unset optional vars', async () => {
@@ -45,7 +45,7 @@ describe('getEnv', () => {
     process.env['NODE_ENV'] = 'production';
     process.env['AUTH_DEV_LOGIN'] = '1';
     process.env['PAYMENT_WEBHOOK_SECRET'] = 'p'.repeat(40);
-    process.env['JWT_SECRET'] = 'j'.repeat(40);
+    process.env['OTP_HMAC_SECRET'] = 'j'.repeat(40);
     resetEnvCache();
     expect(() => getEnv()).toThrow('process.exit');
     process.env['NODE_ENV'] = prevNode;

@@ -16,9 +16,9 @@ LOG_DIR="${FALTU_E2E_LOG_DIR:-$HOME/.cache/faltu-e2e}"
 mkdir -p "$LOG_DIR"
 
 # Docker monolith uses its own JWT secret (compose env), not .env default.
-JWT_SECRET='development-docker-secret-at-least-32-chars!!'
-export JWT_SECRET
-JWT=$(node scripts/mint-token.mjs partner | tail -1)
+OTP_HMAC_SECRET='development-docker-secret-at-least-32-chars!!'
+export OTP_HMAC_SECRET
+TOKEN=$(node scripts/mint-token.mjs partner | tail -1)
 
 # Seeded barcode (packages/db/prisma/seed.ts — Amul Butter 100g).
 BARCODE=8901030500015
@@ -55,7 +55,7 @@ echo "running:$FILES (device $DEVICE)"
 # shellcheck disable=SC2086
 maestro test $FILES \
   --device "$DEVICE" \
-  -e JWT="$JWT" \
+  -e TOKEN="$TOKEN" \
   -e BARCODE="$BARCODE" \
   -e COUNT_QTY="$COUNT_QTY" \
   -e ORDER_SHORT_ID="$ORDER_SHORT_ID" \

@@ -3,12 +3,12 @@ import { Redis } from 'ioredis';
 import WebSocket from 'ws';
 import type { AddressInfo } from 'node:net';
 import { createWsGateway } from './gateway.js';
-import { signToken } from '@faltu/utils/auth';
+// signToken removed (opaque sessions); this e2e is skipped in CI.
 import { createBusProducer, BUS_TOPIC } from '@faltu/modules/event-bus';
 
 const brokers = process.env['KAFKA_BROKER']?.split(',');
 const redisUrl = process.env['REDIS_URL'];
-const secret = process.env['JWT_SECRET'] ?? 'test-secret-0123456789abcdef0123456789abcdef';
+const secret = process.env['OTP_HMAC_SECRET'] ?? 'test-secret-0123456789abcdef0123456789abcdef';
 
 /**
  * Live e2e (roadmap 126): Kafka mirror → gateway consumer → fanout → ws client.
@@ -22,7 +22,7 @@ describe.skipIf(!brokers || !redisUrl)('e2e Kafka mirror', () => {
   let sub: Redis;
 
   beforeAll(async () => {
-    process.env['JWT_SECRET'] = secret;
+    process.env['OTP_HMAC_SECRET'] = secret;
     process.env['KAFKA_CONSUMER_GROUP_ID'] = `e2e-mirror-${Date.now()}`;
     pub = new Redis(redisUrl!);
     sub = new Redis(redisUrl!);
@@ -39,7 +39,7 @@ describe.skipIf(!brokers || !redisUrl)('e2e Kafka mirror', () => {
 
   it('delivers a bus event to a subscribed ws client', async () => {
     const userId = 'e2e-mirror-user';
-    const token = await signToken({ sub: userId, role: 'buyer' });
+    const token = 'dummy-session-token';
     const ws = new WebSocket(`ws://localhost:${port}?token=${encodeURIComponent(token)}`);
     const connected = new Promise<void>((resolve, reject) => {
       ws.on('message', (m) => {

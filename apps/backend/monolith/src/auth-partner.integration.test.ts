@@ -38,7 +38,7 @@ let prisma: {
 
 /**
  * The OTP is only ever sent over SMS, so the test plants the same digest the
- * server would store (HMAC-SHA256 keyed by JWT_SECRET, canonical phone) and
+ * server would store (HMAC-SHA256 keyed by OTP_HMAC_SECRET, canonical phone) and
  * verifies with that code.
  */
 async function plantOtpFor(phone: string, code = '123456'): Promise<void> {

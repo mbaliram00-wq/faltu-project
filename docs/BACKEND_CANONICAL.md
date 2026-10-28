@@ -115,7 +115,7 @@ Order of application (simplified):
 7. Routes
 8. Error middleware (`AppError` → `{ error: { code, message, details? } }`)
 
-Auth implementation: HS256 JWT via `JWT_SECRET` (`packages/utils/src/auth.ts`). Not Firebase on the monolith today.
+Auth implementation: HS256 JWT via `OTP_HMAC_SECRET` (`packages/utils/src/auth.ts`). Not Firebase on the monolith today.
 
 ---
 

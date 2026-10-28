@@ -350,7 +350,7 @@ This report contains **35 recommendations** across 10 evaluation areas, prioriti
 | Field | Detail |
 |---|---|
 | **Current State** | `.env.example` has `SKIP_ENV_VALIDATION=true`. No env validation at startup. |
-| **Problem** | Missing required variables (DATABASE_URL, JWT_SECRET, etc.) cause runtime failures instead of startup errors. |
+| **Problem** | Missing required variables (DATABASE_URL, OTP_HMAC_SECRET, etc.) cause runtime failures instead of startup errors. |
 | **Impact** | **High.** Runtime failures are harder to debug than startup failures. |
 | **Solution** | Use zod to validate all environment variables at startup. Create `packages/utils/env.ts` with a schema. Exit immediately with a clear error on missing/invalid values. |
 | **Benefits** | Fail fast. Clear error messages. Documented env contract. |

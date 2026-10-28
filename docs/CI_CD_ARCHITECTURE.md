@@ -61,7 +61,7 @@ pnpm eco dev  # local runtime via project scripts
 | Secret | Used for |
 | --- | --- |
 | `GITHUB_TOKEN` / GHCR auth | Image push (configure registry permissions on the repo) |
-| Runtime `JWT_SECRET`, `DATABASE_URL`, `REDIS_URL` | **Not** in CI unit gate; required on deploy host |
+| Runtime `OTP_HMAC_SECRET`, `DATABASE_URL`, `REDIS_URL` | **Not** in CI unit gate; required on deploy host |
 
 Never commit production secrets. See [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md) and [ENV.md](./ENV.md).
 

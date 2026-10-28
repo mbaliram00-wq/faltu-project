@@ -213,7 +213,7 @@ The install produces:
 
 ```bash
 # Auto-generated (or copy manually):
-make setup  # creates .env, generates JWT_SECRET
+make setup  # creates .env, generates OTP_HMAC_SECRET
 ```
 
 > Environment is auto-configured by `make setup`. For manual reference: [`docs/ENV.md`](ENV.md). The monolith reads all config from the single `.env` at root — no per-service `.env` files needed until extraction to standalone service.

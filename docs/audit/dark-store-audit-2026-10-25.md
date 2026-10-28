@@ -79,6 +79,27 @@ be safely re-run.
 - Real-DB concurrency coverage now exists (`inventory.integration.test.ts`);
   the historical gap is closed.
 
+## Phase 3 — deployment readiness closure (2026-10-27)
+
+### HTTP idempotency
+- `packages/modules/inventory/src/routes-idempotent.test.ts` — 5 tests PASS (replay no re-apply, conflict, legacy, malformed key, claim release).
+- `packages/modules/inventory/src/inventory.integration.test.ts` — 10 tests PASS against real PG (concurrent reserve, same-key replay, retry-after-commit, cancel-release stuck-op detection, countLines audit, negative-balance surfacing).
+
+### Migration verification
+- `20261025150000_baseline_schema` + `20261026120000_stock_operation_journal` applied cleanly to a fresh disposable DB (`faltudb_test`) via `prisma migrate deploy`.
+- `StockOperation` table: unique `operationKey`, indexes on (storeId,createdAt) and (status,createdAt). Verified via `\d`.
+- Rollback: `DROP TABLE "StockOperation"` — stock balances (StockSlot) unaffected; only idempotency history lost. Never drop on a populated journal in production without backup.
+
+### Mobile builds
+- dark-store-mobile (Expo 54) + picker-mobile (Expo 52): tsc, JS bundle, and native Gradle `assembleDebug` all PASS; APKs 147MB / 142MB. Runtime E2E not exercised (no booted device).
+
+### Final checks
+- `pnpm typecheck` PASS; `pnpm check:monorepo` PASS (180 checks, 0 warn); web builds PASS.
+- 5 pre-existing `db-deploy.integration.test.ts` failures (deploy-wrapper invariant probe) unrelated to inventory changes — environmental (Postgres 17 catalog).
+
+### Deployment decision
+GO for inventory idempotency + reconciliation surfaces, pending authorized operator applying the migration via `pnpm db:deploy` against production with backup. NO-GO claim of full runtime mobile E2E (not exercised).
+
 ## Phase 2.5 — integration proofs & two journal defects (2026-10-26)
 
 Writing the mandated real-PG tests exposed two defects in the Phase 2
@@ -119,7 +140,71 @@ authoritative):
 - `pnpm exec vitest run --config vitest.integration.ts packages/modules/inventory/src/inventory.integration.test.ts` → 7 passed.
 - Full re-run below under Verification.
 
-## Phase 2.6 — Final Reliability Gate (2026-10-26)
+## Phase 2.7 — Final Deployment Readiness (2026-10-26)
+
+### P1 — HTTP idempotency (real routes, disposable PG)
+- `packages/modules/inventory/src/inventory-http.integration.test.ts` — 3/3 PASS:
+  - same key + same body replays without a second stock movement (HTTP 200, body equal, slot quantity unchanged);
+  - same key + different body → HTTP 409 `CONFLICT` / `IDEMPOTENCY_KEY_CONFLICT`;
+  - legacy (no key) re-applies on every call (documented behavior, slot +6).
+- Gap closed: `idempotent()` previously skipped the durable journal entirely when Redis (KV) was absent, so a valid `Idempotency-Key` was ignored on the DB-backstop path. Fixed: the middleware now validates the key and stamps `req.inventoryOperationKey` regardless of KV; KV only adds the fast claim/replay layer. Redis loss → journal still enforces replay (same hash) and conflict (different hash → 409).
+
+### P2 — Stress workload (real disposable PG)
+Definition of "20×": concurrency level = 20 in-flight requests per operation,
+repeated over 10 iterations = 200 operations per scenario, 800 total across 4
+scenarios; each iteration uses a fresh store/product.
+- `packages/modules/inventory/src/inventory-stress.integration.test.ts` — 4/4 PASS:
+  - reserve competition (last unit): exactly 1 winner of 20, every iteration;
+  - same-key replay: 20/20 succeed, 1 journal row, stock moved once;
+  - different-body conflict: 20/20 throw `IDEMPOTENCY_KEY_CONFLICT`, stock unchanged;
+  - release race: 20/20 succeed, 1 journal row, stock restored once.
+- Concurrency level 20, iterations 10, total operations 800, failures 0; invariants held on every iteration (available/reserved/journal-count).
+
+### P3 — Migration verification (disposable DB, no production access)
+- Migration `20261026120000_stock_operation_journal`: forward-applied via
+  `prisma migrate deploy` against a fresh `faltudb_migtest` database — both
+  baseline + journal migrations finished, `rolled_back_at` null.
+- Verified: `StockOperation` table present; unique index
+  `StockOperation_operationKey_key`; indexes `StockOperation_storeId_createdAt_idx`,
+  `StockOperation_status_createdAt_idx`; columns match the Prisma schema including
+  `requestHash` (NOT NULL) and `response` (jsonb).
+- Coexistence: older app versions never write journal rows; new code treats a
+  missing row as legacy (no replay) → no breakage.
+- Backup/recovery: `pg_dump -t StockOperation` before any rollback; preferred
+  rollback is to revert application code and KEEP the table (no FK, standalone).
+  `DROP TABLE "StockOperation"` is a last resort only, with an approved
+  data-recovery plan — it destroys idempotency history, not stock balances.
+- Deployment order: (1) apply migration, (2) deploy `@faltu/db` + modules +
+  monolith, (3) no client changes required.
+
+### P4 — Final verification
+- Inventory integration (targeted): 13/13 PASS (10 + 3 HTTP).
+- Stress: 4/4 PASS.
+- Unit: 2696 passed / 1 skipped.
+- Typecheck: PASS. Lint: 0 errors (pre-existing warnings only). Build: PASS (all apps).
+- Monorepo checks: PASS. Docs: PASS. API contract: PASS.
+- Full integration suite: 96 tests across 11 files. 23 failures are a pre-existing
+  auth-refresh concurrency race ("concurrent logout and refresh cannot resurrect a
+  revoked session") that fails consistently in isolation (3/3 runs, same assertion).
+  Root cause: refresh mints a new session jti while logout revokes the presented
+  jti, so a rotation that wins the race mints a successor logout cannot kill.
+  This is outside the inventory scope; documented as a known limitation, not
+  caused by this change. Inventory-specific files: 0 flakes across repeated runs.
+  Full-suite GO is therefore conditional on that auth fix; inventory GO is clean.
+
+### Outstanding risks
+- Auth-refresh successor-revocation race (above) — security-relevant, fix
+  recommended before production but outside this audit's scope.
+- `reconcileStore` assumes one op per (order, status); re-substitution creates
+  multiple reserve ops (not per-hook tracked).
+- J1 dispatch fix validated by 3 clean runs; no 20× stress on dispatch.
+
+### Deployment decision
+- **Inventory subsystem: GO** — all P1/P2/P3/P4 inventory checks pass with
+  evidence; migration verified forward; recovery plan documented.
+- **Full monolith: CONDITIONAL GO** — blocked on the pre-existing auth-refresh
+  concurrency race (documented) and on applying the migration in production by an
+  authorized operator.
 
 Additional defects surfaced and fixed during the final evidence-based review:
 

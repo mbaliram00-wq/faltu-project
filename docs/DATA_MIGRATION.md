@@ -209,27 +209,45 @@ files live in `packages/db/prisma/migrations` as an archive.
 
 Wrappers (`scripts/`):
 
-- `db-deploy.mjs` — fail-closed deploy: a structured read-only ledger probe
-  (`prisma db execute` DO-block raising `DBSTATE:incomplete:N` /
-  `DBSTATE:orphan:N` / `DBSTATE:no-ledger`) runs BEFORE any deploy; unfinished
-  rows, ledger rows matching no active/archived file, and uninitialized
-  databases are fatal. `migrate status` output is display/diagnostics only and
-  must match a supported Prisma 7.9.0 shape exactly (clean marker, pending
-  heading, archived-rows heading); unknown output, empty output, connection or
+- `db-deploy.mjs` — fail-closed deploy (Phase 1.5.10): a structured read-only
+  probe (`prisma db execute` DO-block raising `DBSTATE:*` exceptions) runs
+  BEFORE any deploy and verifies, in order:
+  1. **Ledger hygiene** — `_prisma_migrations` exists (`no-ledger`), no
+     unfinished rows (`incomplete:N`), no rows matching no active/archived
+     file (`orphan:N`).
+  2. **Object invariants** — every table, column, CHECK constraint and index
+     created by a LEDGER-RECORDED migration must exist (`missing-table`,
+     `missing-column`, `missing-check`, `missing-index`); plus no public
+     tables outside the Prisma schema (`extra-table`). Ownership is derived
+     from THIS repo's own files (schema.prisma + migration SQL, parsed by
+     `db-deploy-lib.mjs` — never a hand-written allowlist): each object is
+     attributed to its first-creating migration file (active directory takes
+     precedence over the archive, each name-sorted), and an object is
+     required iff its owning migration is recorded in the ledger. Pending
+     migrations therefore never cause false rejections, while a schema-less
+     database with a converged ledger (baseline row present) is rejected
+     before deploy — the Phase 1.5.9 gap this closes.
+  `migrate status` output is display/diagnostics only and must match a
+  supported Prisma 7.9.0 shape exactly (clean marker, pending heading,
+  archived-rows heading); unknown output, empty output, connection or
   configuration failures abort before deploy. The known archived legacy rows
   are recognized narrowly (every reported name ∈ active ∪ archived sets) and
-  reported explicitly as preserved-but-unvalidated noise, never as clean.
+  reported explicitly as preserved-but-not-revalidated noise, never as clean.
   Classification is fail-closed by construction (pure lib
-  `db-deploy-lib.mjs`, unit-tested against captured 7.9.0 fixtures and
-  integration-tested against disposable PostgreSQL with real SQLSTATE evidence).
-  Post-deploy the probe and status must both converge; verified against real
-  PostgreSQL that archived rows present with no pending migrations yield a
-  clean (`Database schema is up to date!`, exit 0) post-state, so the legacy
-  condition completes end-to-end. Schema parity is NOT asserted (CHECK
-  constraints and non-Prisma objects are invisible to Prisma — verified by
-  dropping every application table while the ledger stays converged: the
-  wrapper still exits 0 and prints the parity disclaimer) and all printed
-  output is credential-redacted.
+  `db-deploy-lib.mjs`, unit-tested against captured 7.9.0 fixtures and the
+  real repo evidence files; integration-tested against disposable PostgreSQL
+  with real SQLSTATE evidence).
+  **Post-deploy parity is enforced**: the probe re-runs (all objects of newly
+  recorded migrations are now required), status must converge, and
+  `prisma migrate diff --from-config-datasource --to-schema=prisma/schema.prisma`
+  must report `No difference detected.` (Prisma-visible parity; verified live
+  that `migrate diff` exits 0 even with drift, so the marker text is the
+  signal). CHECK constraints and indexes are additionally verified against
+  the PostgreSQL catalogs (`pg_constraint` / `pg_indexes`) inside the probe,
+  because Prisma cannot represent them. Any failure exits nonzero and never
+  claims parity. Preserved legacy ledger rows are reported as preserved;
+  their historical SQL is NOT revalidated by the active directory. All
+  printed output is credential-redacted.
 - `db-guard-dev.mjs` — refuses `migrate dev` when the target ledger contains
   rows outside the active directory (the state where Prisma offers a
   destructive reset), refuses `NODE_ENV=production`, and requires `--name`.
