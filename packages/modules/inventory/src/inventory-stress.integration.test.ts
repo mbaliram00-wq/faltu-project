@@ -29,7 +29,16 @@ beforeAll(() => {
   if (!testDbUrl || !/test/.test(new URL(testDbUrl).pathname)) {
     throw new Error('stress test requires isolated TEST_DATABASE_URL');
   }
-  const devUrl = readFileSync(join(ROOT, '.env'), 'utf8').match(/^DATABASE_URL=(.*)$/m)?.[1];
+  // CI intentionally has no root .env file. Prefer the configured DATABASE_URL,
+  // while retaining the local fallback for developer runs.
+  let devUrl = process.env['DATABASE_URL'];
+  if (!devUrl) {
+    try {
+      devUrl = readFileSync(join(ROOT, '.env'), 'utf8').match(/^DATABASE_URL=(.*)$/m)?.[1];
+    } catch {
+      // No .env in CI; the disposable TEST_DATABASE_URL guard above still applies.
+    }
+  }
   if (devUrl && new URL(devUrl).pathname === new URL(testDbUrl).pathname) {
     throw new Error('refuses dev database');
   }
