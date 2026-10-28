@@ -71,6 +71,16 @@ describe('createSession/resolveSession', () => {
     await revokeSession(kv as any, token);
     await expect(resolveSession(kv as any, token)).resolves.toBeNull();
   });
+
+  it('preserves a shared revocation family across rotated access credentials', async () => {
+    const kv = makeKv();
+    const familyId = 'login-family-1';
+    const first = await createSession(kv as any, { sub: 'u1', role: 'buyer', jti: familyId });
+    const successor = await createSession(kv as any, { sub: 'u1', role: 'buyer', jti: familyId });
+
+    await expect(resolveSession(kv as any, first.token)).resolves.toMatchObject({ jti: familyId });
+    await expect(resolveSession(kv as any, successor.token)).resolves.toMatchObject({ jti: familyId });
+  });
 });
 
 describe('requireAuth', () => {
