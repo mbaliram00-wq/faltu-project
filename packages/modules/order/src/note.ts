@@ -106,6 +106,9 @@ const mem = new Map<string, DeliveryNoteMeta>();
 const cancelMem = new Map<string, CancelReasonMeta>();
 const returnMem = new Map<string, ReturnReasonMeta>();
 /** Stage 40: post-delivery tip add-on (paisa). */
+// shortcut: tip extras live in memory/Redis only — not charged via PSP or
+// persisted to Postgres; lost on Redis restart. Upgrade to a durable column
+// on Order when tips become billable revenue.
 const tipExtraMem = new Map<string, number>();
 
 export function isDeliveryNoteCode(raw: string): raw is DeliveryNoteCode {

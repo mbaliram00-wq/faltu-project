@@ -176,10 +176,12 @@ export async function storeImage(
 export function diskImageStorage(dir: string): ImageStorage {
   return {
     async put(id, buf) {
+      if (!IMAGE_UUID_RE.test(id)) throw new Error('invalid image id');
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, id), buf);
     },
     async get(id) {
+      if (!IMAGE_UUID_RE.test(id)) return null;
       try {
         return await readFile(join(dir, id));
       } catch {

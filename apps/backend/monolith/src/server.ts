@@ -611,7 +611,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
   res.on('finish', () => {
     const durationMs = Date.now() - start;
-    const route = req.route?.path ?? req.path;
+    const route = req.route?.path ?? 'unmatched';
     const labels = { route, method: req.method, status: String(res.statusCode) };
     incCounter('http_requests_total', labels);
     recordHttpRequest(route, res.statusCode);
@@ -2894,10 +2894,6 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 const SURGE_PRECOMPUTE_INTERVAL_MS = 5 * 60 * 1000;
 let surgePrecomputeTimer: ReturnType<typeof setInterval> | null = null;
 
-// 60s stale-rider sweeper (LOCATION_INGESTION.md B1.2) — cleans geo-index/H3 entries
-// for riders whose location KV TTL has expired (60s no-ping = offline).
-const STALE_RIDER_SWEEP_INTERVAL_MS = 60 * 1000;
-let staleRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 // Outbound webhook outbox worker (WEBHOOKS_REFERENCE.md §4) — sweeps due
 // WebhookDelivery rows every 2s; retries survive restarts via the DB outbox.
@@ -2931,13 +2927,6 @@ function startSurgePrecompute() {
       logger.warn({ err }, 'Zone surge precompute failed');
     }
   }, SURGE_PRECOMPUTE_INTERVAL_MS);
-}
-
-function startStaleRiderSweep() {
-  // Dead code removed: SCAN never returns expired keys, so this never fired,
-  // and the deleted key names (faltu:geo:rider/h3:rider) never matched the
-  // real track keys (faltu:geo:idx/h3:idx). Geo/H3 buckets rely on read-time
-  // freshness filtering (STALE_MS in dispatch/src/geo-index.ts).
 }
 
 function startWebhookWorker() {
@@ -3142,7 +3131,7 @@ const server = app.listen(env.PORT, () => {
 function shutdown(signal: string) {
   logger.info({ signal }, 'Shutdown signal received');
   if (surgePrecomputeTimer) clearInterval(surgePrecomputeTimer);
-  if (staleRiderSweepTimer) clearInterval(staleRiderSweepTimer);
+
   if (webhookWorkerTimer) clearInterval(webhookWorkerTimer);
   if (orderEventsBusTimer) clearInterval(orderEventsBusTimer);
   if (acceptSweepTimer) clearInterval(acceptSweepTimer);

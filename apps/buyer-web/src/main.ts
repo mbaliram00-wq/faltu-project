@@ -945,6 +945,7 @@ productsLoading = false;
     }
     for (const r of placed) {
       if (!shownAdImpressions.has(r.campaignId)) {
+        if (shownAdImpressions.size > 1000) shownAdImpressions.clear();
         shownAdImpressions.add(r.campaignId);
         void client().trackAdEvent('impression', r.campaignId);
       }
@@ -6051,7 +6052,16 @@ let ws: OpsSocket | null = null;
 function connectSocket(userId: string | null) {
   ws?.close();
   ws = null;
-  if (!userId || !token) return;
+  if (!token) return;
+  if (!userId) {
+    void fetch(`${API_BASE}/auth/me`, { headers: { authorization: `Bearer ${token}` }, credentials: 'include' })
+      .then((r) => r.json())
+      .then((b: { sub?: string; userId?: string }) => {
+        connectSocket(b.userId ?? b.sub ?? null);
+      })
+      .catch(() => undefined);
+    return;
+  }
   ws = connectOpsSocket({
     url: WS_URL,
     getToken: () => token,

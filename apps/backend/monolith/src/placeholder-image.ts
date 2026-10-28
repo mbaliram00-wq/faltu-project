@@ -13,13 +13,18 @@ export function categoryColor(category: string | null): string {
   return fallback[h % fallback.length]!;
 }
 
+function escapeXml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 export function placeholderSvg(name: string, category: string | null): string {
   const color = CATEGORY_COLORS[category ?? ''] ?? categoryColor(category);
-  const safe = name.slice(0, 40);
+  const safe = escapeXml(name.slice(0, 40));
+  const safeCategory = escapeXml(category ?? '');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
   <rect width="400" height="300" fill="${color}"/>
   <text x="200" y="140" font-family="sans-serif" font-size="28" text-anchor="middle" fill="#333">${safe}</text>
-  <text x="200" y="180" font-family="sans-serif" font-size="16" text-anchor="middle" fill="#666">${category ?? ''}</text>
+  <text x="200" y="180" font-family="sans-serif" font-size="16" text-anchor="middle" fill="#666">${safeCategory}</text>
 </svg>`;
 }
 

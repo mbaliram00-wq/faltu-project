@@ -6,8 +6,6 @@ import { createHash } from 'node:crypto';
 import { conflict } from '@faltu/utils/error';
 
 export async function getLevel(storeId: string, productId: string): Promise<InventoryLevel> {
-  // Lazy sweep: expired soft holds must return to AVAILABLE even with no reserve/promote traffic.
-  try { await expireSoftReservations(); } catch { /* best-effort; read path must not fail */ }
   const grouped = await prisma.stockSlot.groupBy({
     by: ['status'],
     where: { storeId, productId },
@@ -25,7 +23,6 @@ export async function listStoreLevels(
   storeId: string,
   opts: { limit?: number; productIds?: string[] } = {},
 ): Promise<InventoryLevel[]> {
-  try { await expireSoftReservations(); } catch { /* best-effort */ }
   const where: { storeId: string; productId?: { in: string[] } } = { storeId };
   if (Array.isArray(opts.productIds)) {
     const ids = [...new Set(opts.productIds.filter((x) => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim()))].slice(0, 100);
@@ -59,7 +56,6 @@ export async function storeInventorySummary(
   storeId: string,
   lowThreshold = 5,
 ): Promise<{ storeId: string; totalProducts: number; outCount: number; lowCount: number }> {
-  try { await expireSoftReservations(); } catch { /* best-effort */ }
   const grouped = await prisma.stockSlot.groupBy({
     by: ['productId', 'status'],
     where: { storeId },
