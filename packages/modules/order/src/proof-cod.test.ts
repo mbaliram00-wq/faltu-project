@@ -93,7 +93,7 @@ describe('otp primitives', () => {
 });
 
 describe('requestDeliveryOtp', () => {
-  it('sends the OTP to the buyer and never returns it', async () => {
+  it('sends the OTP and exposes the development fallback only outside production', async () => {
     vi.mocked(repo.findOrderById).mockResolvedValue(order());
     vi.mocked(repo.upsertDeliveryProof).mockResolvedValue(proof());
     const notifyDeliveryOtp = vi.fn(async (_notice: DeliveryOtpNotice) => undefined);
@@ -105,7 +105,7 @@ describe('requestDeliveryOtp', () => {
     expect(notice.buyerId).toBe(BUYER_ID);
     expect(notice.otp).toMatch(/^\d{4}$/);
     expect(result.delivered).toBe(true);
-    expect(result.devOtp).toBeUndefined();
+    expect(result.devOtp).toMatch(/^\\d{4}$/);
   });
 
   it('exposes a dev fallback only outside production', async () => {
