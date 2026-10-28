@@ -64,6 +64,8 @@ describe('catalog route authorization', () => {
     vi.mocked(prisma.product.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.product.findUnique).mockResolvedValue({ id: '33333333-3333-4333-8333-333333333333', storeId: '22222222-2222-4222-8222-222222222222' } as never);
     vi.mocked(prisma.addon.create).mockResolvedValue({ id: 'addon-1', storeId: '22222222-2222-4222-8222-222222222222', name: 'Addon', pricePaisa: 100, active: true } as never);
+    vi.mocked(prisma.addon.findUnique).mockResolvedValue({ id: '66666666-6666-4666-8666-666666666666', storeId: '22222222-2222-4222-8222-222222222222', name: 'Addon', pricePaisa: 100, active: true } as never);
+    vi.mocked(prisma.addon.update).mockImplementation((async ({ data }: any) => ({ id: '66666666-6666-4666-8666-666666666666', storeId: '22222222-2222-4222-8222-222222222222', name: 'Addon', pricePaisa: 100, ...data })) as any);
     vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.supportCase.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({ id: '44444444-4444-4444-8444-444444444444', storeId: '22222222-2222-4222-8222-222222222222', subject: 'x', status: 'OPEN', messages: [] } as never);
@@ -132,6 +134,38 @@ describe('catalog route authorization', () => {
   it('partner cannot create addon for another store', async () => {
     storePartnerId = 'partner-2';
     expect(await req('POST', '/catalog/stores/22222222-2222-4222-8222-222222222222/products/33333333-3333-4333-8333-333333333333/addons', { name: 'Extra', pricePaisa: 100 })).toBe(403);
+  });
+
+  it('rejects string booleans for add-on active instead of coercing them to true', async () => {
+    const status = await req('PATCH', '/catalog/addons/66666666-6666-4666-8666-666666666666', { active: 'false' });
+    expect(status).toBe(400);
+    expect(prisma.addon.update).not.toHaveBeenCalled();
+  });
+
+  it('accepts an explicit false when disabling an add-on', async () => {
+    const status = await req('PATCH', '/catalog/addons/66666666-6666-4666-8666-666666666666', { active: false });
+    expect(status).toBe(200);
+    expect(prisma.addon.update).toHaveBeenCalledWith({
+      where: { id: '66666666-6666-4666-8666-666666666666' },
+      data: { active: false },
+    });
+  });
+
+  it('rejects string booleans in rush-hour updates', async () => {
+    const status = await req('PATCH', '/catalog/stores/22222222-2222-4222-8222-222222222222/rush-hour', { rushHourActive: 'false' });
+    expect(status).toBe(400);
+    expect(prisma.store.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects string booleans in category configuration', async () => {
+    const status = await req('PUT', '/catalog/stores/22222222-2222-4222-8222-222222222222/categories/Drinks', { listed: 'false' });
+    expect(status).toBe(400);
+  });
+
+  it('rejects out-of-range rush-hour duration', async () => {
+    const status = await req('PATCH', '/catalog/stores/22222222-2222-4222-8222-222222222222/rush-hour', { rushHourExtraMinutes: 181 });
+    expect(status).toBe(400);
+    expect(prisma.store.update).not.toHaveBeenCalled();
   });
 
   it('partner can view metrics for own store', async () => {
