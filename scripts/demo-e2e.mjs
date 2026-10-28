@@ -127,12 +127,13 @@ async function payViaWebhook(token, orderId, tag) {
     paymentId: payment.id,
     gatewayTxId: `demo_${tag}_${Date.now()}`,
   });
-  const sig = createHmac('sha256', WEBHOOK_SECRET).update(body).digest('hex');
+  // Stage 1 mock-payment webhook authenticates with the shared secret header.
+  // Razorpay HMAC verification is reserved for a configured real PSP provider.
   const confirmed = await fetch(`${API}/payments/webhook`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-razorpay-signature': sig,
+      'x-webhook-secret': WEBHOOK_SECRET,
     },
     body,
   }).then(async (r) => {
@@ -189,10 +190,12 @@ async function main() {
     role: 'admin',
   });
 
+  // Inventory management endpoints are store-scoped and intentionally reject buyers.
+  // Use the seeded admin identity for this operational smoke check.
   const invBefore = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,
-    { token: buyer },
+    { token: admin },
   );
   console.log('✓ inventory before', invBefore);
 

@@ -57,6 +57,9 @@ importers:
       jsdom:
         specifier: ^30.0.1
         version: 30.0.1
+      ioredis:
+        specifier: ^5.0.0
+        version: 5.11.1
       lint-staged:
         specifier: ^17.1.1
         version: 17.1.1

@@ -694,7 +694,13 @@ async function accountStatusGuard(req: Request, res: Response, next: NextFunctio
   next();
 }
 
-// Auth middleware is registered after otpKv is available (see below).
+// Register authentication before route handlers. Express executes middleware
+// in registration order; mounting this below the order routes leaves those
+// handlers without req.user and makes every protected request look anonymous.
+// redisKv is the same Redis-backed session adapter used by otpKv below.
+app.use(expressAuth(redisKv as unknown as SessionKv));
+app.use(attachCookieAuth(redisKv as unknown as SessionKv));
+app.use(revocationGuard(redisKv as unknown as Parameters<typeof revocationGuard>[0]));
 app.use(accountStatusGuard);
 app.use(csrfGuard);
 
@@ -1653,11 +1659,8 @@ const otpKv = {
     redis.eval(script, numKeys, ...args) as Promise<unknown>,
 };
 
-// Opaque session auth (replaces custom JWT).
-app.use(expressAuth(otpKv as unknown as SessionKv));
-app.use(attachCookieAuth(otpKv as unknown as SessionKv));
-app.use(revocationGuard(otpKv as unknown as Parameters<typeof revocationGuard>[0]));
-app.use(accountStatusGuard);
+// Expose the session adapter to route-level utilities and tests. Global auth
+// middleware is mounted above the route declarations, before any handler.
 app.locals.sessionKv = otpKv;
 
 /**
