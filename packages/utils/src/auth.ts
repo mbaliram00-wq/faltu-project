@@ -38,7 +38,7 @@ export function sessionKey(sessionId: string): string {
 
 export async function createSession(
   kv: SessionKv,
-  payload: Omit<AuthPayload, 'jti'>,
+  payload: Omit<AuthPayload, 'jti'> & { jti?: string },
   ttlSec: number = SESSION_TTL_SEC,
 ): Promise<{ token: string; sessionId: string }> {
   const token = randomBytes(32).toString('base64url');
@@ -47,6 +47,9 @@ export async function createSession(
     sub: payload.sub,
     role: payload.role,
     storeId: payload.storeId,
+    // jti identifies the revocable login/session family. Older sessions
+    // without this field continue to use their token-specific session ID.
+    jti: payload.jti ?? sessionId,
     restricted: payload.restricted ?? false,
     cnf: payload.cnf,
     createdAt: Date.now(),
@@ -65,6 +68,7 @@ export async function resolveSession(kv: SessionKv, token: string): Promise<Auth
       sub: string;
       role: string;
       storeId?: string;
+      jti?: string;
       restricted?: boolean;
       cnf?: { jkt: string };
     };
@@ -73,7 +77,7 @@ export async function resolveSession(kv: SessionKv, token: string): Promise<Auth
       sub: data.sub,
       role: data.role ?? 'buyer',
       storeId: data.storeId,
-      jti: sessionId,
+      jti: data.jti ?? sessionId,
       restricted: data.restricted === true ? true : undefined,
       cnf: data.cnf,
     };

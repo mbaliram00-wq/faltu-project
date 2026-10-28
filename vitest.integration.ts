@@ -13,12 +13,15 @@ import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret } from '.
 const integrationPort = Number(readRootEnv('INTEGRATION_PORT') ?? 3199);
 const baseUrl = `http://localhost:${integrationPort}`;
 const testDbUrl = readRootEnv('TEST_DATABASE_URL');
+// Capture the working DB before worker env overrides DATABASE_URL with the
+// disposable test DB. Integration test files use this only for the guard.
+const devDbUrl = readRootEnv('DATABASE_URL');
 
 // Fail early (before any container or database work) when the isolation
 // contract is not met.
 assertIsolatedTestDatabase({
   testUrl: testDbUrl,
-  devUrl: readRootEnv('DATABASE_URL'),
+  devUrl: devDbUrl,
   nodeEnv: process.env['NODE_ENV'],
 });
 
@@ -35,6 +38,7 @@ export default defineConfig({
       MONOLITH_BASE_URL: baseUrl,
       // The suite must talk to the test database, not the working dev one.
       DATABASE_URL: testDbUrl ?? '',
+      DEV_DATABASE_URL: devDbUrl ?? '',
       // Isolated Redis (logical DB 1) — matches the monolith the setup spawns.
       REDIS_URL: 'redis://localhost:6379/1',
       // Same resolver the spawned monolith uses — OTP HMAC digests and

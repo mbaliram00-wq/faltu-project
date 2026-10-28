@@ -29,7 +29,17 @@ beforeAll(() => {
   if (!testDbUrl || !/test/.test(new URL(testDbUrl).pathname)) {
     throw new Error('stress test requires isolated TEST_DATABASE_URL');
   }
-  const devUrl = readFileSync(join(ROOT, '.env'), 'utf8').match(/^DATABASE_URL=(.*)$/m)?.[1];
+  // vitest.integration.ts preserves the original working DB URL before it
+  // overrides DATABASE_URL with TEST_DATABASE_URL for this worker. When these
+  // files are run standalone, use the local .env if present.
+  let devUrl = process.env['DEV_DATABASE_URL'];
+  if (!devUrl) {
+    try {
+      devUrl = readFileSync(join(ROOT, '.env'), 'utf8').match(/^DATABASE_URL=(.*)$/m)?.[1];
+    } catch {
+      // CI has no .env; the top-level test-db guard validated the two URLs.
+    }
+  }
   if (devUrl && new URL(devUrl).pathname === new URL(testDbUrl).pathname) {
     throw new Error('refuses dev database');
   }
