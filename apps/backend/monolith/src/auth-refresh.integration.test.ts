@@ -173,9 +173,12 @@ describe('POST /auth/refresh lifecycle (real monolith)', () => {
     if (refreshInFlight.status === 200) {
       // Rotation won the race — the successor refresh token retains the same
       // session-family ID, so logout's deny-list kills its next use too.
+      const successor = refreshInFlight.body as { token: string; refreshToken: string };
+      const revokedAccess = await fetchJson('/orders', { headers: { authorization: `Bearer ${successor.token}` } });
+      expect(revokedAccess.status).toBe(401);
       const succ = await fetchJson('/auth/refresh', {
         method: 'POST',
-        body: JSON.stringify({ token: refreshInFlight.body.refreshToken }),
+        body: JSON.stringify({ token: successor.refreshToken }),
       });
       expect(succ.status).toBe(401);
     }
