@@ -33,7 +33,7 @@ jobs:
           pnpm --filter @faltu/db exec prisma db push --accept-data-loss
           pnpm --filter @faltu/db exec prisma db seed
           pnpm --filter @faltu/monolith build
-          AUTH_DEV_LOGIN=1 DATABASE_URL=postgresql://faltu:werpassword@localhost:5434/faltudb REDIS_URL=redis://localhost:6379 JWT_SECRET=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa RATE_LIMIT_MAX=100000 LOG_LEVEL=error pnpm --filter @faltu/monolith start &
+          AUTH_DEV_LOGIN=1 DATABASE_URL=postgresql://faltu:werpassword@localhost:5434/faltudb REDIS_URL=redis://localhost:6379 OTP_HMAC_SECRET=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa RATE_LIMIT_MAX=100000 LOG_LEVEL=error pnpm --filter @faltu/monolith start &
           for i in $(seq 1 30); do curl -sf http://localhost:3000/health && break; sleep 1; done
       - name: Metro
         run: |

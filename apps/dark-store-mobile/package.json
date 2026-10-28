@@ -18,6 +18,7 @@
     "@faltu/utils": "workspace:*",
     "@faltu/web-tokens": "workspace:*",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "expo-secure-store": "~15.0.8",
     "expo": "~54.0.37",
     "expo-camera": "~17.0.10",
     "react": "19.1.0",

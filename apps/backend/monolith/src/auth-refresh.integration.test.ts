@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { Redis } from 'ioredis';
 import { issueRefreshToken, verifyRefreshToken } from './auth-otp.js';
 import { revokeSession } from './auth-revoke.js';
-import { verifyToken } from '@faltu/utils/auth';
+import { resolveSession } from '@faltu/utils/auth';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -108,7 +108,7 @@ describe('POST /auth/refresh lifecycle (real monolith)', () => {
       body: JSON.stringify({ userId: SEED_BUYER, role: 'buyer' }),
     });
     expect(login.status).toBe(200);
-    const payload = await verifyToken(login.body.token);
+    const payload = await resolveSession(kv as unknown as Parameters<typeof resolveSession>[0], login.body.token);
     if (!payload?.jti) throw new Error('dev-login token had no jti');
     const refreshToken = await issueRefreshToken(kv, SEED_BUYER, payload.jti);
     return { token: login.body.token, refreshToken };

@@ -61,7 +61,7 @@ Examples in this document use **fixed UUIDs** created by `pnpm eco db:seed` (`pa
 
 ```bash
 pnpm eco db:seed   # or: pnpm --filter @faltu/db db:seed
-# Issue a buyer token (JWT_SECRET from .env):
+# Issue a buyer token (OTP_HMAC_SECRET from .env):
 #   signToken({ sub: '11111111-1111-4111-8111-111111111111', role: 'buyer' })
 ```
 
@@ -175,7 +175,7 @@ All paths in this document are relative to the base URL (for example `POST /orde
 | Scheme | HTTP Bearer JWT |
 | Header | `Authorization: Bearer <token>` |
 | Algorithm | HS256 (`jose` `jwtVerify` / `SignJWT`) |
-| Secret | `JWT_SECRET` environment variable (minimum 32 characters in production) |
+| Secret | `OTP_HMAC_SECRET` environment variable (minimum 32 characters in production) |
 | Claims used | `sub` (user id), `role` (string), optional `storeId` |
 | Default role claim | `buyer` if `role` is absent from the token |
 | Token lifetime (when signed via `signToken`) | 24 hours |
@@ -211,7 +211,7 @@ token = jwt.encode(
         "iat": datetime.datetime.utcnow(),
         "exp": datetime.datetime.utcnow() + datetime.timedelta(hours=24),
     },
-    os.environ["JWT_SECRET"],
+    os.environ["OTP_HMAC_SECRET"],
     algorithm="HS256",
 )
 ```
@@ -1826,7 +1826,7 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 | `{ "data": ... }` success envelope | Not used — bare resource objects |
 | RFC 9457 Problem Details | Not used — `{ error: { code, message } }` |
 | Prefixed ids (`ord_`, `pay_`) | Not used — UUID primary keys |
-| Firebase Auth | Not used on monolith — HS256 JWT with `JWT_SECRET` |
+| Firebase Auth | Not used on monolith — HS256 JWT with `OTP_HMAC_SECRET` |
 
 ---
 
@@ -1835,7 +1835,7 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 | Topic | Guidance |
 | --- | --- |
 | Transport | Use TLS in all non-local environments |
-| Secrets | Never commit production `JWT_SECRET`; minimum 32 characters |
+| Secrets | Never commit production `OTP_HMAC_SECRET`; minimum 32 characters |
 | JWT | Tokens are bearer secrets; store securely on clients; 24h expiry when issued via `signToken` |
 | CORS | Restricted to `API_URL` origin; methods `GET`, `POST`, `PATCH`, `DELETE` |
 | Body size | 1mb JSON limit reduces oversized payload risk |
@@ -1850,7 +1850,7 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
-| 401 on every protected call | Missing/invalid `Authorization` | Issue JWT with correct `JWT_SECRET` |
+| 401 on every protected call | Missing/invalid `Authorization` | Issue JWT with correct `OTP_HMAC_SECRET` |
 | 400 with `VALIDATION_ERROR` | Schema mismatch | Read `error.details[].path` and fix payload |
 | 404 on status patch | Illegal transition or bad id | `GET` order; consult transition table |
 | 503 on `/health` | Postgres or Redis down | Check `DATABASE_URL`, `REDIS_URL` |

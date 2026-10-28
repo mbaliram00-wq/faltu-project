@@ -21,7 +21,7 @@ import {
   serializeOrderEventsCursor,
   orderEventsKeysetWhere,
 } from './order-events-cursor.js';
-import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, STORE_SCOPED_ROLES, verifyToken } from '@faltu/utils/auth';
+import { expressAuth, requireAuth, requireRole, requireUnrestricted, createSession, resolveSession, revokeSession, updateSession, STORE_SCOPED_ROLES, type SessionKv } from '@faltu/utils/auth';
 import { forbidden } from '@faltu/utils/error';
 import {
   acceptedRoles,
@@ -52,7 +52,7 @@ import {
   type PartnerPrisma,
 } from './auth-partner.js';
 import { accountVerdict } from './auth-account.js';
-import { revocationGuard, revokeSession, isSessionRevoked } from './auth-revoke.js';
+import { revocationGuard, isSessionRevoked } from './auth-revoke.js';
 import { deleteBuyerAccount } from './account-delete.js';
 import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -611,7 +611,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
   res.on('finish', () => {
     const durationMs = Date.now() - start;
-    const route = req.route?.path ?? req.path;
+    const route = req.route?.path ?? 'unmatched';
     const labels = { route, method: req.method, status: String(res.statusCode) };
     incCounter('http_requests_total', labels);
     recordHttpRequest(route, res.statusCode);
@@ -694,11 +694,7 @@ async function accountStatusGuard(req: Request, res: Response, next: NextFunctio
   next();
 }
 
-app.use(expressAuth);// ADR-024: cookie-authed requests attach the same req.user as bearer; CSRF
-// double-submit guards mutating cookie-authed calls (bearer skips).
-app.use(attachCookieAuth);
-// Revoked session ids die here — logout is server-side, not just a cookie wipe.
-app.use(revocationGuard(redisKv));
+// Auth middleware is registered after otpKv is available (see below).
 app.use(accountStatusGuard);
 app.use(csrfGuard);
 
@@ -709,6 +705,7 @@ const limiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: userIdKey,
   store: lazyRateLimitStore(),
+  validate: false,
 });
 
 app.use(limiter);
@@ -726,6 +723,7 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
     legacyHeaders: false,
     keyGenerator: keyGenerator ?? ((req) => ipKeyGenerator(req.ip ?? 'unknown')),
     store: lazyRateLimitStore(),
+    validate: false,
     handler: (req, res) => {
       const retryAfter = Math.ceil(windowMs / 1000);
       res.set('Retry-After', String(retryAfter));
@@ -1501,7 +1499,7 @@ app.use(
           if (await isFeatureEnabled('dpop_required')) {
             await requireDpop({
               proofKeyToJkt: async (token) => {
-                const payload = await verifyToken(token);
+                const payload = await resolveSession(otpKv as unknown as SessionKv, token);
                 return payload?.cnf?.jkt ?? null;
               },
               seenJti: async (jti) => (await redis.get(`faltu:dpop:jti:${jti}`)) !== null,
@@ -1654,6 +1652,13 @@ const otpKv = {
   eval: (script: string, numKeys: number, ...args: (string | number)[]) =>
     redis.eval(script, numKeys, ...args) as Promise<unknown>,
 };
+
+// Opaque session auth (replaces custom JWT).
+app.use(expressAuth(otpKv as unknown as SessionKv));
+app.use(attachCookieAuth(otpKv as unknown as SessionKv));
+app.use(revocationGuard(otpKv as unknown as Parameters<typeof revocationGuard>[0]));
+app.use(accountStatusGuard);
+app.locals.sessionKv = otpKv;
 
 /**
  * Phone identity lookup: canonical row first, then legacy bare-digits rows
@@ -1812,9 +1817,8 @@ app.post(
       }
       const outlets = await listPartnerOutlets(partnerPrisma, partnerId);
       const storeId = createdStoreId ?? outlets[0]?.id;
-      const jti = randomUUID();
-      const token = await signToken({ sub: partnerId, role: 'partner', storeId, jti });
-      const refreshToken = await issueRefreshToken(otpKv, partnerId, jti);
+      const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, { sub: partnerId, role: 'partner', storeId: storeId ?? undefined });
+      const refreshToken = await issueRefreshToken(otpKv, partnerId, sessionId);
       setAuthCookies(res, token, refreshToken);
       res.json({ token, refreshToken, userId: partnerId, role: 'partner', storeId: storeId ?? null, outlets });
       return;
@@ -1842,9 +1846,8 @@ app.post(
     } else if (assignment.state === 'active') {
       storeId = assignment.storeId;
     }
-    const jti = randomUUID();
-    const token = await signToken({ sub: user.id, role: user.role, storeId, jti });
-    const refreshToken = await issueRefreshToken(otpKv, user.id, jti);
+    const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, { sub: user.id, role: user.role, storeId });
+    const refreshToken = await issueRefreshToken(otpKv, user.id, sessionId);
     setAuthCookies(res, token, refreshToken);
     res.json({ token, refreshToken, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
@@ -1872,9 +1875,10 @@ app.post(
     } else if (assignment.state === 'active') {
       storeId = assignment.storeId;
     }
-    // Same session id as the token being refreshed — logout revokes it all.
-    const token = await signToken({ sub: user.id, role: user.role, storeId, jti: session.jti });
-    const nextRefresh = await issueRefreshToken(otpKv, user.id, session.jti);
+    // Rotate: revoke the previous session, mint a new opaque session + refresh token.
+    if (session.jti) await revokeSession(otpKv as unknown as SessionKv, session.jti);
+    const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, { sub: user.id, role: user.role, storeId });
+    const nextRefresh = await issueRefreshToken(otpKv, user.id, sessionId);
     setAuthCookies(res, token, nextRefresh);
     res.json({ token, refreshToken: nextRefresh, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
@@ -1930,7 +1934,7 @@ app.post(
       if (!match) throw new AppError(403, 'ACCOUNT_DISABLED', 'This account is not assigned to a store');
       storeId = match.storeId;
     }
-    const token = await signToken({ sub: user.id, role, storeId, jti: randomUUID() });
+    const { token } = await createSession(otpKv as unknown as SessionKv, { sub: user.id, role, storeId });
     // ADR-024: always set session+csrf cookies; `cookie: true` also proves the
     // flow in response shape (buyer-web cookie-mode demo). Bearer unchanged.
     setAuthCookies(res, token);
@@ -1959,8 +1963,8 @@ app.post(
       (req.headers['authorization']?.startsWith('Bearer ') ? req.headers['authorization'].slice(7) : undefined) ??
       readCookie(req, SESSION_COOKIE);
     if (presented) {
-      const session = await verifyToken(presented);
-      if (session?.jti) await revokeSession(otpKv, session.jti);
+      const session = await resolveSession(otpKv as unknown as SessionKv, presented);
+      if (session?.jti) await revokeSession(otpKv as unknown as SessionKv, session.jti);
     }
     clearAuthCookies(res);
     res.json({ ok: true });
@@ -2304,7 +2308,7 @@ app.patch('/me', requireAuth, asyncHandler(async (req: Request, res: Response) =
 }));
 
 // ADR-024: /auth/me works with bearer OR HttpOnly session cookie.
-app.get('/auth/me', requireCookieAuth, (req: Request, res: Response) => {
+app.get('/auth/me', requireCookieAuth(otpKv as unknown as SessionKv), (req: Request, res: Response) => {
   const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
   res.json({ sub: user.sub, role: user.role, ...(user.restricted ? { restricted: true } : {}) });
 });
@@ -2315,7 +2319,7 @@ app.get('/auth/me', requireCookieAuth, (req: Request, res: Response) => {
 // can't wipe an account. Partners delete via ops, not this route.
 app.delete(
   '/auth/me',
-  requireCookieAuth,
+  requireCookieAuth(otpKv as unknown as SessionKv),
   requireUnrestricted,
   asyncHandler(async (req: Request, res: Response) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
@@ -2894,10 +2898,6 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 const SURGE_PRECOMPUTE_INTERVAL_MS = 5 * 60 * 1000;
 let surgePrecomputeTimer: ReturnType<typeof setInterval> | null = null;
 
-// 60s stale-rider sweeper (LOCATION_INGESTION.md B1.2) — cleans geo-index/H3 entries
-// for riders whose location KV TTL has expired (60s no-ping = offline).
-const STALE_RIDER_SWEEP_INTERVAL_MS = 60 * 1000;
-let staleRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 // Outbound webhook outbox worker (WEBHOOKS_REFERENCE.md §4) — sweeps due
 // WebhookDelivery rows every 2s; retries survive restarts via the DB outbox.
@@ -2931,13 +2931,6 @@ function startSurgePrecompute() {
       logger.warn({ err }, 'Zone surge precompute failed');
     }
   }, SURGE_PRECOMPUTE_INTERVAL_MS);
-}
-
-function startStaleRiderSweep() {
-  // Dead code removed: SCAN never returns expired keys, so this never fired,
-  // and the deleted key names (faltu:geo:rider/h3:rider) never matched the
-  // real track keys (faltu:geo:idx/h3:idx). Geo/H3 buckets rely on read-time
-  // freshness filtering (STALE_MS in dispatch/src/geo-index.ts).
 }
 
 function startWebhookWorker() {
@@ -3052,6 +3045,12 @@ function startAcceptanceSweep() {
   if (acceptSweepTimer) return;
   acceptSweepTimer = setInterval(async () => {
     try {
+      const acquired = await redis.set('faltu:jobs:accept-sweep-lock', randomUUID(), 'EX', 30, 'NX');
+      if (acquired !== 'OK') return;
+    } catch {
+      return;
+    }
+    try {
       const expired = await expireUnacceptedOrders(orderStock);
       if (expired > 0) {
         logger.warn({ expired }, 'Cancelled orders the store never accepted');
@@ -3065,6 +3064,12 @@ function startAcceptanceSweep() {
 function startSoftHoldSweep() {
   if (softHoldSweepTimer) return;
   softHoldSweepTimer = setInterval(async () => {
+    try {
+      const acquired = await redis.set('faltu:jobs:soft-hold-sweep-lock', randomUUID(), 'EX', 30, 'NX');
+      if (acquired !== 'OK') return;
+    } catch {
+      return;
+    }
     try {
       const expired = await expireSoftReservations();
       if (expired > 0) logger.debug({ expired }, 'Expired soft holds');
@@ -3094,6 +3099,12 @@ function startDispatchWatchdog() {
   if (dispatchWatchdogTimer) return;
   dispatchWatchdogTimer = setInterval(async () => {
     try {
+      const acquired = await redis.set('faltu:jobs:dispatch-watchdog-lock', randomUUID(), 'EX', 30, 'NX');
+      if (acquired !== 'OK') return;
+    } catch {
+      return;
+    }
+    try {
       const reoffered = await reofferStuckOrders(dispatchDeps);
       if (reoffered > 0) logger.warn({ reoffered }, 'Re-offered stuck dispatch orders');
     } catch (err) {
@@ -3105,6 +3116,12 @@ function startDispatchWatchdog() {
 function startOfflineRiderSweep() {
   if (offlineRiderSweepTimer) return;
   offlineRiderSweepTimer = setInterval(async () => {
+    try {
+      const acquired = await redis.set('faltu:jobs:offline-rider-sweep-lock', randomUUID(), 'EX', 60, 'NX');
+      if (acquired !== 'OK') return;
+    } catch {
+      return;
+    }
     try {
       const escalated = await sweepOfflineDeliveries(dispatchDeps);
       if (escalated > 0) logger.warn({ escalated }, 'Deliveries escalated: assigned rider offline');
@@ -3142,7 +3159,7 @@ const server = app.listen(env.PORT, () => {
 function shutdown(signal: string) {
   logger.info({ signal }, 'Shutdown signal received');
   if (surgePrecomputeTimer) clearInterval(surgePrecomputeTimer);
-  if (staleRiderSweepTimer) clearInterval(staleRiderSweepTimer);
+
   if (webhookWorkerTimer) clearInterval(webhookWorkerTimer);
   if (orderEventsBusTimer) clearInterval(orderEventsBusTimer);
   if (acceptSweepTimer) clearInterval(acceptSweepTimer);

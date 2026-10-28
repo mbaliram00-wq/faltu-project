@@ -28,6 +28,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import * as Clipboard from 'expo-clipboard';
 import {
   createApiClient,
@@ -474,7 +475,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         baseUrl: API_BASE,
         getToken: () => token || null,
         onUnauthorized: () => {
-          void AsyncStorage.removeItem(TOKEN_KEY);
+          void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
           setToken('');
           setTokenDraft('');
           setMe(null);
@@ -488,13 +489,24 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   );
 
   useEffect(() => {
-    void AsyncStorage.getItem(TOKEN_KEY).then((v) => {
+    void (async () => {
+      const legacy = await AsyncStorage.getItem(TOKEN_KEY).catch(() => null);
+      if (legacy) {
+        try {
+          await SecureStore.setItemAsync(TOKEN_KEY, legacy);
+          const verified = await SecureStore.getItemAsync(TOKEN_KEY);
+          if (verified === legacy) await AsyncStorage.removeItem(TOKEN_KEY);
+        } catch {
+          await AsyncStorage.removeItem(TOKEN_KEY).catch(() => {});
+        }
+      }
+      const v = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
       if (v) {
         setToken(v);
         setTokenDraft(v);
       }
       setBooting(false);
-    });
+    })();
   }, []);
 
   const signIn = useCallback(
@@ -506,7 +518,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       }
       setToken(t);
       setTokenDraft(t);
-      await AsyncStorage.setItem(TOKEN_KEY, t);
+      await SecureStore.setItemAsync(TOKEN_KEY, t);
     },
     [say],
   );
@@ -614,7 +626,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   );
 
   const signOut = useCallback(async () => {
-    await AsyncStorage.removeItem(TOKEN_KEY);
+    await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     setToken('');
     setTokenDraft('');
     setMe(null);

@@ -79,7 +79,7 @@ Use Mermaid/tables only when they clarify. Keep synchronized with implementation
 Prefer copy-paste examples aligned with Stage 1:
 
 - Local: `http://localhost:3000`
-- Auth: `Authorization: Bearer <JWT>` (HS256 / `JWT_SECRET`)
+- Auth: `Authorization: Bearer <JWT>` (HS256 / `OTP_HMAC_SECRET`)
 - Money: integer paisa
 - IDs: UUIDs
 

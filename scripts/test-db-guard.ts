@@ -60,8 +60,8 @@ export function readRootEnv(name: string): string | undefined {
  * read from one place (process env, then root .env, then the same dev
  * fallback the spawn uses).
  */
-export function resolveJwtSecret(): string {
-  const raw = process.env['JWT_SECRET'] ?? readRootEnv('JWT_SECRET') ?? '';
+export function resolveOtpHmacSecret(): string {
+  const raw = process.env['OTP_HMAC_SECRET'] ?? readRootEnv('OTP_HMAC_SECRET') ?? '';
   return raw.length >= 32 && raw !== '<your-jwt-secret>'
     ? raw
     : 'development-secret-not-for-production';

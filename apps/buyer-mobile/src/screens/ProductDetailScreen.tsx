@@ -30,7 +30,7 @@ import { StockBadge } from '../components/StockBadge';
 import { VegMark } from '../components/VegMark';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
-import { NetworkBanner, useNetworkStatus } from '../components/NetworkBanner';
+import { useNetworkStatus } from '../components/NetworkBanner';
 import { SectionHeader } from '../components/SectionHeader';
 import { ProductTile } from '../components/ProductTile';
 import { ProductGallery, productImageUri } from '../components/ProductGallery';
@@ -368,8 +368,7 @@ export function ProductDetailScreen() {
   const a11yTitle = `${split.title}${split.pack ? `, ${split.pack}` : ''}`;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bgRaised }}>
-      <NetworkBanner state={network} />
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScrollView style={styles.root} contentContainerStyle={[styles.scrollContent, { paddingBottom: 120 }]}>
         {header}
 
@@ -638,7 +637,7 @@ export function ProductDetailScreen() {
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    root: { flex: 1, backgroundColor: colors.bg, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
     header: { paddingHorizontal: 4 },
     backBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
     hero: { width: '100%', height: 240 },

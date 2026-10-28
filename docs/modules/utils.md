@@ -27,7 +27,7 @@ Package `exports` in `package.json` point at `dist/*`.
 
 | Behavior | Detail |
 | --- | --- |
-| Algorithm | HS256 (`jose`), secret `JWT_SECRET` |
+| Algorithm | HS256 (`jose`), secret `OTP_HMAC_SECRET` |
 | Claims | `sub`, `role` (default buyer), optional `storeId` |
 | TTL | 24h on `signToken` |
 | expressAuth | Missing Bearer → anonymous; invalid/expired Bearer → 401 |
@@ -38,7 +38,7 @@ No Firebase on the monolith ([IMPLEMENTATION_STATUS](../IMPLEMENTATION_STATUS.md
 
 ## Env keys (`getEnv`)
 
-`NODE_ENV`, `PORT`, `DATABASE_URL`, `REDIS_URL`, `REDIS_FALLBACK_URL`, `JWT_SECRET`, `LOG_LEVEL`, `KAFKA_BROKER`, `RATE_LIMIT_MAX`, `WS_GATEWAY_URL`, `API_URL`.
+`NODE_ENV`, `PORT`, `DATABASE_URL`, `REDIS_URL`, `REDIS_FALLBACK_URL`, `OTP_HMAC_SECRET`, `LOG_LEVEL`, `KAFKA_BROKER`, `RATE_LIMIT_MAX`, `WS_GATEWAY_URL`, `API_URL`.
 Invalid env → process exit. Full docs: [ENV.md](../ENV.md).
 
 ## Errors & logging

@@ -32,6 +32,7 @@ import { StatusBar } from 'expo-status-bar';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Feather } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { makeMockClient } from './src/mock/mockClient';
 import {
   createApiClient,
@@ -249,7 +250,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   }, []);
 
   const clearSession = useCallback(() => {
-    void AsyncStorage.removeItem(TOKEN_KEY);
+    void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     setToken('');
     setTokenDraft('');
     setMe(null);
@@ -309,13 +310,26 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   }, []);
 
   useEffect(() => {
-    void AsyncStorage.getItem(TOKEN_KEY).then((v) => {
+    void (async () => {
+      // Migrate legacy AsyncStorage token to SecureStore once.
+      const legacy = await AsyncStorage.getItem(TOKEN_KEY).catch(() => null);
+      if (legacy) {
+        try {
+          await SecureStore.setItemAsync(TOKEN_KEY, legacy);
+          const verified = await SecureStore.getItemAsync(TOKEN_KEY);
+          if (verified === legacy) await AsyncStorage.removeItem(TOKEN_KEY);
+        } catch {
+          // Secure storage failed — discard the insecure token.
+          await AsyncStorage.removeItem(TOKEN_KEY).catch(() => {});
+        }
+      }
+      const v = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
       if (v) {
         setToken(v);
         setTokenDraft(v);
       }
       setBooting(false);
-    });
+    })();
   }, []);
 
   const signIn = useCallback(async (raw: string) => {
@@ -326,7 +340,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     }
     setToken(t);
     setTokenDraft(t);
-    await AsyncStorage.setItem(TOKEN_KEY, t);
+    await SecureStore.setItemAsync(TOKEN_KEY, t);
   }, [say]);
 
   const devSignIn = useCallback(async () => {
@@ -357,7 +371,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       const r = await api.switchStore(sid);
       setToken(r.token);
       setTokenDraft(r.token);
-      await AsyncStorage.setItem(TOKEN_KEY, r.token);
+      await SecureStore.setItemAsync(TOKEN_KEY, r.token);
       setSelected(null);
       say(`Switched to ${r.storeName}`, 'success');
     },

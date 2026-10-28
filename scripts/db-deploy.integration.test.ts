@@ -1,29 +1,44 @@
 /**
  * REAL-PostgreSQL integration test for the fail-closed deployment wrapper
- * (Phase 1.5.9). Unlike scripts/db-deploy.test.ts (fake `npx`, zero DB), this
- * suite runs the actual `npx prisma db execute` / `migrate status` /
- * `migrate deploy` subprocess chain against a DISPOSABLE PostgreSQL database
- * that it creates and drops itself.
+ * (Phases 1.5.9 + 1.5.10). Unlike scripts/db-deploy.test.ts (fake `npx`,
+ * zero DB), this suite runs the actual `npx prisma db execute` /
+ * `migrate status` / `migrate deploy` / `migrate diff` subprocess chain
+ * against a DISPOSABLE PostgreSQL database that it creates and drops itself.
  *
  * Guardrails:
- *  - The target database name is hardcoded (`faltudb_probe_test`) and is
- *    re-validated through assertIsolatedTestDatabase before ANY statement is
- *    sent — it must contain "test", live on the TEST_DATABASE_URL server, and
- *    differ from the development DATABASE_URL.
+ *  - The target database name is per-process (`faltudb_probe_test_<pid>`),
+ *    so two integration runs never collide on the same physical database
+ *    (a hardcoded name made overlapping runs drop each other's database
+ *    mid-flight — observed as random P1003 "database does not exist").
+ *    The name is re-validated through assertIsolatedTestDatabase before ANY
+ *    statement is sent — it must contain "test", live on the
+ *    TEST_DATABASE_URL server, and differ from the development DATABASE_URL.
  *  - The suite NEVER touches faltudb or the TEST_DATABASE_URL database; only
  *    its own disposable database.
  *  - Runs under `pnpm test:integration` (vitest.integration.ts); the default
  *    unit suite excludes `*.integration.test.ts`.
  *  - Fakes nothing: DBSTATE decoding, SQLSTATE propagation, migrate status
- *    shapes and the real `migrate deploy` are all exercised for real.
+ *    shapes, the real `migrate deploy` and the real `migrate diff` parity
+ *    marker are all exercised for real.
+ *
+ * Phase 1.5.10 additions: the probe is the full object-invariant SQL built
+ * from THIS repo's schema.prisma + migration SQL (no hand-written allowlist).
+ * The suite proves the KEY regression: a schema-less database with a
+ * converged ledger is now REFUSED before deploy (it passed with exit 0 in
+ * 1.5.9), while legitimate known-pending states still deploy, and post-deploy
+ * parity (diff + CHECK/index catalogs) is enforced.
  */
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildProbeSql, decodeProbe } from './db-deploy-lib.mjs';
+import {
+  attributeMigrationObjects,
+  buildProbeSql,
+  decodeProbe,
+  parsePrismaSchema,
+} from './db-deploy-lib.mjs';
 import { assertIsolatedTestDatabase, readRootEnv } from './test-db-guard.js';
 
 const HERE = resolve(fileURLToPath(new URL('.', import.meta.url)));
@@ -36,7 +51,10 @@ const ARCHIVE_DIR = join(DB_DIR, 'prisma', 'migrations');
 const BASELINE = '20261025150000_baseline_schema';
 const LEGACY_NAME = '20260822181858_payment_card_fingerprint';
 const ORPHAN_NAME = '20260101000000_mystery_ghost';
-const PROBE_DB = 'faltudb_probe_test';
+// Per-process name: overlapping integration runs (or a developer running
+// `pnpm test:integration` while this suite executes) each get their own
+// disposable database instead of dropping a concurrent run's database.
+const PROBE_DB = `faltudb_probe_test_${process.pid}`;
 
 const suiteDbUrl = readRootEnv('TEST_DATABASE_URL');
 const devDbUrl = readRootEnv('DATABASE_URL');
@@ -69,8 +87,16 @@ function dirNames(dir: string): Set<string> {
   return new Set(readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name));
 }
 
-// The EXACT statement the CLI sends (same builder, same known-name inputs).
-const PROBE_SQL = probeUrl ? buildProbeSql(dirNames(ACTIVE_DIR), dirNames(ARCHIVE_DIR)) : '';
+// The EXACT statement the CLI sends: ledger hygiene + required objects derived
+// from the repo's own schema and migration SQL + extra-table drift detection.
+const PROBE_SQL = probeUrl
+  ? buildProbeSql(
+      dirNames(ACTIVE_DIR),
+      dirNames(ARCHIVE_DIR),
+      attributeMigrationObjects(ACTIVE_DIR, ARCHIVE_DIR),
+      parsePrismaSchema(readFileSync(join(DB_DIR, 'prisma', 'schema.prisma'), 'utf8')).tables,
+    )
+  : '';
 
 interface CmdResult {
   exit: number | null;
@@ -102,6 +128,24 @@ function recreateDb(): void {
   expect(created.exit).toBe(0);
 }
 
+/** Fresh-initialized DB: baseline SQL + baseline ledger row; journal left PENDING. */
+function initDb(): void {
+  const init = spawnSync(process.execPath, [INIT], {
+    encoding: 'utf8',
+    env: { ...process.env, DATABASE_URL: probeUrl, DB_INIT_CONFIRM: 'yes' },
+  });
+  expect(init.status).toBe(0);
+}
+
+/** Fresh DB with ONLY a minimal, converged-looking ledger (no application schema). */
+function initLedgerOnly(): void {
+  recreateDb();
+  const ddl = dbExec(probeUrl, LEDGER_DDL);
+  expect(ddl.exit).toBe(0);
+  const row = dbExec(probeUrl, appliedRow(BASELINE));
+  expect(row.exit).toBe(0);
+}
+
 const LEDGER_DDL = `CREATE TABLE "_prisma_migrations" (
   id VARCHAR(36) PRIMARY KEY,
   checksum VARCHAR(64) NOT NULL,
@@ -120,7 +164,7 @@ const appliedRow = (name: string, checksum = 'integration-test') =>
 const skip = !probeUrl;
 const d = skip ? describe.skip : describe;
 
-d('db-deploy wrapper against real disposable PostgreSQL (Phase 1.5.9)', () => {
+d('db-deploy wrapper against real disposable PostgreSQL (Phases 1.5.9 + 1.5.10)', () => {
   beforeAll(() => {
     recreateDb();
   });
@@ -155,13 +199,37 @@ d('db-deploy wrapper against real disposable PostgreSQL (Phase 1.5.9)', () => {
   );
 
   it(
-    'fresh install: init records the baseline; wrapper really applies the pending migration and converges',
+    'KEY regression (1.5.10): schema-less DB with a converged-looking ledger is REFUSED before deploy',
     () => {
-      const init = spawnSync(process.execPath, [INIT], {
-        encoding: 'utf8',
-        env: { ...process.env, DATABASE_URL: probeUrl, DB_INIT_CONFIRM: 'yes' },
-      });
-      expect(init.status).toBe(0);
+      // In 1.5.9 this state passed the wrapper with exit 0. The object
+      // invariants (baseline ∈ ledger ⇒ all 47 baseline tables required)
+      // now reject it before `migrate deploy` is ever invoked.
+      initLedgerOnly();
+      const probe = dbExec(probeUrl, PROBE_SQL);
+      expect(probe.exit).not.toBe(0);
+      const dec = decodeProbe(probe.output);
+      expect(dec.kind).toBe('missing-table');
+      if (dec.kind !== 'missing-table') return;
+      expect(dec.count).toBeGreaterThanOrEqual(40); // 47 baseline tables missing
+      const r = runCli(probeUrl);
+      const all = `${r.stdout}\n${r.stderr}`;
+      expect(r.exit).toBe(1);
+      expect(all).toMatch(/REFUSED before deploy/);
+      expect(all).toMatch(/required table/);
+      expect(all).toMatch(/Payment/);
+      expect(all).not.toMatch(/running prisma migrate deploy/);
+      expect(all).not.toMatch(/is up to date/);
+    },
+    120_000,
+  );
+
+  it(
+    'fresh install with known pending migration: init + legacy row → wrapper applies the journal and converges with verified parity',
+    () => {
+      recreateDb();
+      initDb();
+      // Pre state: journal pending — its objects are NOT yet required, so the
+      // probe passes (legitimate known-pending state stays deployable).
       const probe = dbExec(probeUrl, PROBE_SQL);
       expect(probe.exit).toBe(0);
       // Inject the known legacy row BEFORE the first wrapper run so the
@@ -176,14 +244,18 @@ d('db-deploy wrapper against real disposable PostgreSQL (Phase 1.5.9)', () => {
       expect(r.stdout).toMatch(/Applying migration/);
       expect(r.stdout).toMatch(/All migrations have been successfully applied/);
       expect(r.stdout).toMatch(/Migration ledger converged/);
-      expect(r.stdout).toMatch(/parity is NOT asserted/);
+      // Post parity notes (1.5.10): diff marker + independent CHECK/index
+      // verification + honest legacy-row reporting.
+      expect(r.stdout).toMatch(/No difference detected/);
+      expect(r.stdout).toMatch(/pg_constraint/);
+      expect(r.stdout).toMatch(/NOT been revalidated/);
       expect(dbExec(probeUrl, PROBE_SQL).exit).toBe(0);
     },
-    180_000,
+    240_000,
   );
 
   it(
-    'the exact known legacy-ledger condition is accepted only after structural checks (clean path)',
+    'the exact known legacy-ledger condition is accepted and parity-verified (clean path)',
     () => {
       // Journal already applied in the previous test, so status is clean even
       // with the archived row present — archived rows must never wedge a
@@ -191,6 +263,7 @@ d('db-deploy wrapper against real disposable PostgreSQL (Phase 1.5.9)', () => {
       const r = runCli(probeUrl);
       expect(r.exit).toBe(0);
       expect(r.stdout).toMatch(/is up to date/);
+      expect(r.stdout).toMatch(/No difference detected/);
       expect(r.stdout).not.toMatch(/REFUSED/);
       expect(dbExec(probeUrl, PROBE_SQL).exit).toBe(0);
     },
@@ -267,6 +340,145 @@ d('db-deploy wrapper against real disposable PostgreSQL (Phase 1.5.9)', () => {
   );
 
   it(
+    'missing core table (Payment dropped): invariant probe refuses before deploy',
+    () => {
+      recreateDb();
+      initDb();
+      const drop = dbExec(probeUrl, `DROP TABLE IF EXISTS "Payment" CASCADE;`);
+      expect(drop.exit).toBe(0);
+      const probe = dbExec(probeUrl, PROBE_SQL);
+      expect(probe.exit).not.toBe(0);
+      expect(decodeProbe(probe.output)).toEqual({ kind: 'missing-table', count: 1, detail: 'Payment' });
+      const r = runCli(probeUrl);
+      const all = `${r.stdout}\n${r.stderr}`;
+      expect(r.exit).toBe(1);
+      expect(all).toMatch(/REFUSED before deploy/);
+      expect(all).toMatch(/required table/);
+      expect(all).not.toMatch(/running prisma migrate deploy/);
+    },
+    180_000,
+  );
+
+  it(
+    'missing critical column (Order.totalPaisa dropped): invariant probe refuses before deploy',
+    () => {
+      recreateDb();
+      initDb();
+      const drop = dbExec(probeUrl, `ALTER TABLE "Order" DROP COLUMN "totalPaisa";`);
+      expect(drop.exit).toBe(0);
+      const probe = dbExec(probeUrl, PROBE_SQL);
+      expect(probe.exit).not.toBe(0);
+      expect(decodeProbe(probe.output)).toEqual({
+        kind: 'missing-column',
+        count: 1,
+        detail: 'Order.totalPaisa',
+      });
+      const r = runCli(probeUrl);
+      const all = `${r.stdout}\n${r.stderr}`;
+      expect(r.exit).toBe(1);
+      expect(all).toMatch(/REFUSED before deploy/);
+      expect(all).toMatch(/required column/);
+      expect(all).not.toMatch(/running prisma migrate deploy/);
+    },
+    180_000,
+  );
+
+  it(
+    'unexplained extra table (outside the Prisma schema): invariant probe refuses before deploy',
+    () => {
+      recreateDb();
+      initDb();
+      const junk = dbExec(probeUrl, `CREATE TABLE "ZzzJunkTable" (id integer PRIMARY KEY);`);
+      expect(junk.exit).toBe(0);
+      const probe = dbExec(probeUrl, PROBE_SQL);
+      expect(probe.exit).not.toBe(0);
+      expect(decodeProbe(probe.output)).toEqual({ kind: 'extra-table', count: 1, detail: 'ZzzJunkTable' });
+      const r = runCli(probeUrl);
+      const all = `${r.stdout}\n${r.stderr}`;
+      expect(r.exit).toBe(1);
+      expect(all).toMatch(/REFUSED before deploy/);
+      expect(all).toMatch(/unexplained table/);
+      expect(all).not.toMatch(/running prisma migrate deploy/);
+    },
+    180_000,
+  );
+
+  it(
+    'missing required index (DeliveryProof_expiresAt_idx dropped): invariant probe refuses before deploy',
+    () => {
+      recreateDb();
+      initDb();
+      const drop = dbExec(probeUrl, `DROP INDEX IF EXISTS "DeliveryProof_expiresAt_idx";`);
+      expect(drop.exit).toBe(0);
+      const probe = dbExec(probeUrl, PROBE_SQL);
+      expect(probe.exit).not.toBe(0);
+      expect(decodeProbe(probe.output)).toEqual({
+        kind: 'missing-index',
+        count: 1,
+        detail: 'DeliveryProof_expiresAt_idx',
+      });
+      const r = runCli(probeUrl);
+      const all = `${r.stdout}\n${r.stderr}`;
+      expect(r.exit).toBe(1);
+      expect(all).toMatch(/REFUSED before deploy/);
+      expect(all).toMatch(/required index/);
+      expect(all).not.toMatch(/running prisma migrate deploy/);
+    },
+    180_000,
+  );
+
+  it(
+    'missing required CHECK constraint (payment_status_check dropped): invariant probe refuses before deploy',
+    () => {
+      recreateDb();
+      initDb();
+      // The baseline (in the ledger after init) owns payment_status_check —
+      // no p0 ledger row needed; ownership is derived from the sorted
+      // active∪archive attribution.
+      const drop = dbExec(probeUrl, `ALTER TABLE "Payment" DROP CONSTRAINT payment_status_check;`);
+      expect(drop.exit).toBe(0);
+      const probe = dbExec(probeUrl, PROBE_SQL);
+      expect(probe.exit).not.toBe(0);
+      expect(decodeProbe(probe.output)).toEqual({
+        kind: 'missing-check',
+        count: 1,
+        detail: 'payment_status_check',
+      });
+      const r = runCli(probeUrl);
+      const all = `${r.stdout}\n${r.stderr}`;
+      expect(r.exit).toBe(1);
+      expect(all).toMatch(/REFUSED before deploy/);
+      expect(all).toMatch(/required CHECK/);
+      expect(all).not.toMatch(/running prisma migrate deploy/);
+    },
+    180_000,
+  );
+
+  it(
+    'post-deploy: Prisma-invisible drift (extra column) passes pre-probe and deploy but FAILS parity — no success claim',
+    () => {
+      // Proves both required behaviors at once: a successful migration does
+      // NOT automatically imply parity, and unexplained drift is rejected
+      // (post-deploy `migrate diff` must report "No difference detected.").
+      recreateDb();
+      initDb();
+      expect(runCli(probeUrl).exit).toBe(0); // full happy path incl. parity
+      const add = dbExec(probeUrl, `ALTER TABLE "Order" ADD COLUMN "zzzDriftCol" TEXT;`);
+      expect(add.exit).toBe(0);
+      // Pre-probe intentionally passes: extra COLUMNS are not invariant-checked
+      // (only extra TABLES are); the POST diff is the parity gate for these.
+      expect(dbExec(probeUrl, PROBE_SQL).exit).toBe(0);
+      const r = runCli(probeUrl);
+      const all = `${r.stdout}\n${r.stderr}`;
+      expect(r.exit).toBe(1);
+      expect(all).toMatch(/POST-DEPLOY VERIFICATION FAILED/);
+      expect(all).toMatch(/did not report schema parity/);
+      expect(r.stdout).not.toMatch(/done\./);
+    },
+    240_000,
+  );
+
+  it(
     'connection failure decodes to unknown; wrapper refuses and never leaks the password',
     () => {
       const bad = new URL(probeUrl);
@@ -303,35 +515,5 @@ d('db-deploy wrapper against real disposable PostgreSQL (Phase 1.5.9)', () => {
       expect(all).not.toMatch(/running prisma migrate deploy/);
     },
     120_000,
-  );
-
-  it(
-    'documented limitation: ledger-converged but schema-less database still exits 0 — parity is NOT asserted',
-    () => {
-      // Rebuild a healthy state (init + deploy), then drop every application
-      // table while keeping the ledger intact.
-      recreateDb();
-      const init = spawnSync(process.execPath, [INIT], {
-        encoding: 'utf8',
-        env: { ...process.env, DATABASE_URL: probeUrl, DB_INIT_CONFIRM: 'yes' },
-      });
-      expect(init.status).toBe(0);
-      expect(runCli(probeUrl).exit).toBe(0);
-      const drop = dbExec(
-        probeUrl,
-        `DO $$ DECLARE t record; BEGIN
-           FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> '_prisma_migrations'
-           LOOP EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', t.tablename); END LOOP;
-         END $$;`,
-      );
-      expect(drop.exit).toBe(0);
-      const r = runCli(probeUrl);
-      // The wrapper's contract: ledger hygiene + recognizable status. It does
-      // NOT claim schema parity — that is why the disclaimer note exists.
-      expect(r.exit).toBe(0);
-      expect(r.stdout).toMatch(/is up to date/);
-      expect(r.stdout).toMatch(/parity is NOT asserted/);
-    },
-    240_000,
   );
 });

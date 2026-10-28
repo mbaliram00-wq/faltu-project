@@ -6,8 +6,6 @@ import { createHash } from 'node:crypto';
 import { conflict } from '@faltu/utils/error';
 
 export async function getLevel(storeId: string, productId: string): Promise<InventoryLevel> {
-  // Lazy sweep: expired soft holds must return to AVAILABLE even with no reserve/promote traffic.
-  try { await expireSoftReservations(); } catch { /* best-effort; read path must not fail */ }
   const grouped = await prisma.stockSlot.groupBy({
     by: ['status'],
     where: { storeId, productId },
@@ -25,7 +23,6 @@ export async function listStoreLevels(
   storeId: string,
   opts: { limit?: number; productIds?: string[] } = {},
 ): Promise<InventoryLevel[]> {
-  try { await expireSoftReservations(); } catch { /* best-effort */ }
   const where: { storeId: string; productId?: { in: string[] } } = { storeId };
   if (Array.isArray(opts.productIds)) {
     const ids = [...new Set(opts.productIds.filter((x) => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim()))].slice(0, 100);
@@ -59,7 +56,6 @@ export async function storeInventorySummary(
   storeId: string,
   lowThreshold = 5,
 ): Promise<{ storeId: string; totalProducts: number; outCount: number; lowCount: number }> {
-  try { await expireSoftReservations(); } catch { /* best-effort */ }
   const grouped = await prisma.stockSlot.groupBy({
     by: ['productId', 'status'],
     where: { storeId },
@@ -92,10 +88,6 @@ function mergeLines(lines: { productId: string; quantity: number }[]): Map<strin
 
 function sha256(s: string): string {
   return createHash('sha256').update(s).digest('hex');
-}
-
-function isUniqueViolation(e: unknown): boolean {
-  return (e as { code?: string })?.code === 'P2002';
 }
 
 /**
@@ -167,13 +159,19 @@ export async function reserveLines(
       await recordOperation(tx, operationKey, storeId, 'reserve', hash);
     });
     return true;
-  } catch (e) {
-    if (operationKey && isUniqueViolation(e)) {
+  } catch {
+    // Any failure inside the transaction (domain error or unique violation)
+    // may be the result of a concurrent commit that landed first. Re-check
+    // the durable journal before reporting failure: a committed row with a
+    // matching hash is a successful replay, not a failure.
+    if (operationKey) {
       const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
       if (row?.status === 'committed' && row.requestHash !== hash) {
         throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
       }
-      if (row?.status === 'committed') return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      if (row?.status === 'committed') {
+        return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      }
     }
     return false;
   }
@@ -201,7 +199,8 @@ export async function releaseLines(
       for (const [productId, quantity] of merged) {
         const hard = await tx.stockSlot.findFirst({ where: { storeId, productId, status: 'HARD' } });
         if (!hard || hard.quantity < quantity) throw new Error('Insufficient reserved stock');
-        await tx.stockSlot.update({ where: { id: hard.id }, data: { quantity: { decrement: quantity } } });
+        const decHard = await tx.stockSlot.updateMany({ where: { id: hard.id, quantity: { gte: quantity } }, data: { quantity: { decrement: quantity } } });
+        if (decHard.count !== 1) throw new Error('Insufficient reserved stock');
         await tx.stockSlot.upsert({
           where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
           create: { storeId, productId, quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
@@ -211,13 +210,19 @@ export async function releaseLines(
       await recordOperation(tx, operationKey, storeId, 'release', hash);
     });
     return true;
-  } catch (e) {
-    if (operationKey && isUniqueViolation(e)) {
+  } catch {
+    // Any failure inside the transaction (domain error or unique violation)
+    // may be the result of a concurrent commit that landed first. Re-check
+    // the durable journal before reporting failure: a committed row with a
+    // matching hash is a successful replay, not a failure.
+    if (operationKey) {
       const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
       if (row?.status === 'committed' && row.requestHash !== hash) {
         throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
       }
-      if (row?.status === 'committed') return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      if (row?.status === 'committed') {
+        return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      }
     }
     return false;
   }
@@ -252,13 +257,19 @@ export async function restockLines(
       await recordOperation(tx, operationKey, storeId, 'restock', hash);
     });
     return true;
-  } catch (e) {
-    if (operationKey && isUniqueViolation(e)) {
+  } catch {
+    // Any failure inside the transaction (domain error or unique violation)
+    // may be the result of a concurrent commit that landed first. Re-check
+    // the durable journal before reporting failure: a committed row with a
+    // matching hash is a successful replay, not a failure.
+    if (operationKey) {
       const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
       if (row?.status === 'committed' && row.requestHash !== hash) {
         throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
       }
-      if (row?.status === 'committed') return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      if (row?.status === 'committed') {
+        return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      }
     }
     return false;
   }
@@ -308,13 +319,19 @@ export async function countLines(
       await recordOperation(tx, operationKey, storeId, 'count', hash);
     });
     return true;
-  } catch (e) {
-    if (operationKey && isUniqueViolation(e)) {
+  } catch {
+    // Any failure inside the transaction (domain error or unique violation)
+    // may be the result of a concurrent commit that landed first. Re-check
+    // the durable journal before reporting failure: a committed row with a
+    // matching hash is a successful replay, not a failure.
+    if (operationKey) {
       const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
       if (row?.status === 'committed' && row.requestHash !== hash) {
         throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
       }
-      if (row?.status === 'committed') return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      if (row?.status === 'committed') {
+        return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      }
     }
     return false;
   }
@@ -342,7 +359,8 @@ export async function consumeLines(
       for (const [productId, quantity] of merged) {
         const hard = await tx.stockSlot.findFirst({ where: { storeId, productId, status: 'HARD' } });
         if (!hard || hard.quantity < quantity) throw new Error('Insufficient reserved stock');
-        await tx.stockSlot.update({ where: { id: hard.id }, data: { quantity: { decrement: quantity } } });
+        const decHard = await tx.stockSlot.updateMany({ where: { id: hard.id, quantity: { gte: quantity } }, data: { quantity: { decrement: quantity } } });
+        if (decHard.count !== 1) throw new Error('Insufficient reserved stock');
         await tx.stockSlot.upsert({
           where: { storeId_productId_status_holderKey: { storeId, productId, status: 'CONSUMED', holderKey: SHARED_HOLDER } },
           create: { storeId, productId, quantity, status: 'CONSUMED', holderKey: SHARED_HOLDER },
@@ -352,13 +370,19 @@ export async function consumeLines(
       await recordOperation(tx, operationKey, storeId, 'consume', hash);
     });
     return true;
-  } catch (e) {
-    if (operationKey && isUniqueViolation(e)) {
+  } catch {
+    // Any failure inside the transaction (domain error or unique violation)
+    // may be the result of a concurrent commit that landed first. Re-check
+    // the durable journal before reporting failure: a committed row with a
+    // matching hash is a successful replay, not a failure.
+    if (operationKey) {
       const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
       if (row?.status === 'committed' && row.requestHash !== hash) {
         throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
       }
-      if (row?.status === 'committed') return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      if (row?.status === 'committed') {
+        return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      }
     }
     return false;
   }
@@ -425,13 +449,19 @@ export async function softReserveLines(
       await recordOperation(tx, operationKey, storeId, 'soft-reserve', hash);
     });
     return true;
-  } catch (e) {
-    if (operationKey && isUniqueViolation(e)) {
+  } catch {
+    // Any failure inside the transaction (domain error or unique violation)
+    // may be the result of a concurrent commit that landed first. Re-check
+    // the durable journal before reporting failure: a committed row with a
+    // matching hash is a successful replay, not a failure.
+    if (operationKey) {
       const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
       if (row?.status === 'committed' && row.requestHash !== hash) {
         throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
       }
-      if (row?.status === 'committed') return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      if (row?.status === 'committed') {
+        return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      }
     }
     return false;
   }
@@ -468,13 +498,19 @@ export async function promoteLines(
       await recordOperation(tx, operationKey, storeId, 'promote', hash);
     });
     return true;
-  } catch (e) {
-    if (operationKey && isUniqueViolation(e)) {
+  } catch {
+    // Any failure inside the transaction (domain error or unique violation)
+    // may be the result of a concurrent commit that landed first. Re-check
+    // the durable journal before reporting failure: a committed row with a
+    // matching hash is a successful replay, not a failure.
+    if (operationKey) {
       const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
       if (row?.status === 'committed' && row.requestHash !== hash) {
         throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
       }
-      if (row?.status === 'committed') return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      if (row?.status === 'committed') {
+        return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      }
     }
     return false;
   }
@@ -510,13 +546,19 @@ export async function releaseSoftLines(
       await recordOperation(tx, operationKey, storeId, 'release-soft', hash);
     });
     return true;
-  } catch (e) {
-    if (operationKey && isUniqueViolation(e)) {
+  } catch {
+    // Any failure inside the transaction (domain error or unique violation)
+    // may be the result of a concurrent commit that landed first. Re-check
+    // the durable journal before reporting failure: a committed row with a
+    // matching hash is a successful replay, not a failure.
+    if (operationKey) {
       const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
       if (row?.status === 'committed' && row.requestHash !== hash) {
         throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
       }
-      if (row?.status === 'committed') return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      if (row?.status === 'committed') {
+        return (row.response as { ok?: boolean } | null)?.ok ?? true;
+      }
     }
     return false;
   }

@@ -72,7 +72,7 @@ Inventory for store+product: **available 42**, **reserved 3**.
 
 ## 5. First authenticated API call
 
-Stage 1 has no login endpoint. Mint a JWT with `JWT_SECRET` from `.env`:
+Stage 1 has no login endpoint. Mint a JWT with `OTP_HMAC_SECRET` from `.env`:
 
 ```bash
 export TOKEN=$(pnpm mint-token)   # buyer|admin|partner|picker|rider|kitchen|manager|support|supplier

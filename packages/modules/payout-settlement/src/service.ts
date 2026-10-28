@@ -137,25 +137,38 @@ export async function calculateWeeklySettlements(
       orderIds,
     };
 
-    const settlement = existing
-      ? await prisma.payoutSettlement.update({
-          where: { id: existing.id },
-          data: {
-            grossPaisa,
-            deductionsPaisa,
-            netPaisa,
-            status: 'READY',
-            readiedAt: new Date(),
-            orderIds,
-          },
-        })
-      : await prisma.payoutSettlement.create({
-          data: {
-            ...input,
-            status: 'READY',
-            readiedAt: new Date(),
-          },
-        });
+    let settlement: unknown;
+    try {
+      settlement = existing
+        ? await prisma.payoutSettlement.update({
+            where: { id: existing.id },
+            data: {
+              grossPaisa,
+              deductionsPaisa,
+              netPaisa,
+              status: 'READY',
+              readiedAt: new Date(),
+              orderIds,
+            },
+          })
+        : await prisma.payoutSettlement.create({
+            data: {
+              ...input,
+              status: 'READY',
+              readiedAt: new Date(),
+            },
+          });
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code !== 'P2002') throw err;
+      const winner = await prisma.payoutSettlement.findUnique({
+        where: { payeeId_payeeType_week: { payeeId, payeeType, week: targetWeek } },
+      });
+      if (!winner) throw err;
+      settlement = await prisma.payoutSettlement.update({
+        where: { id: (winner as { id: string }).id },
+        data: { grossPaisa, deductionsPaisa, netPaisa, status: 'READY', readiedAt: new Date(), orderIds },
+      });
+    }
 
     settlements.push(settlement as PayoutSettlement);
   }

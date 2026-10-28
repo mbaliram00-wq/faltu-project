@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage as HttpIncomingMessage } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
-import { verifyToken, type AuthPayload } from '@faltu/utils/auth';
+import type { AuthPayload } from '@faltu/utils/auth';
 import {
   FLEET_OPS_EVENTS,
   OPS_FLEET_CHANNEL,
@@ -130,7 +130,7 @@ function channelRoles(channel: string): Set<string> {
 }
 
 export function createWsGateway(opts: WsGatewayOptions): WsGateway {
-  const verify = opts.verifyToken ?? ((t: string) => verifyToken(t));
+  const verify = opts.verifyToken ?? (async () => null);
   const redis = opts.redis;
   const subscriber = opts.subscriber;
   const subs = new Map<string, Set<Subscription>>();

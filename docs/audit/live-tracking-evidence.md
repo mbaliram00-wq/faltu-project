@@ -25,7 +25,7 @@ rider's position pushed to the customer, and honest provenance on every number.
 | `etaToBuyerMin` was dead | Dispatch offer factors showed `{"etaToBuyerMin":null,"etaToStoreMin":null}` — the buyer anchor was never injected, and even if it had been, the value was the same for every rider (a constant factor cannot rank anyone) | Per-rider travel time from the order's own geography (`7a78464`… see commit `68b244a`) |
 | The order had no destination | The buyer's pin (address book lat/lng, saved delivery pin) was resolved by the cart checkout and then dropped — no ETA, no ETA-to-buyer | `Order.deliveryLat/deliveryLng` persisted (both or neither, range-checked) — `7a78464` |
 | The customer saw one static coordinate | The buyer app fetched the rider's position once when the panel opened | Position relayed to the buyer's channel + a poll-friendly ETA endpoint — `d1c0e05`, `bfef848` |
-| The ws-gateway rejected every app token | compose hardcoded its own `JWT_SECRET`, so tokens the monolith minted were refused and live events never reached the apps | compose and `.env` share one secret — `bfef848` |
+| The ws-gateway rejected every app token | compose hardcoded its own `OTP_HMAC_SECRET`, so tokens the monolith minted were refused and live events never reached the apps | compose and `.env` share one secret — `bfef848` |
 
 ## Evidence
 

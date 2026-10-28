@@ -5,7 +5,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3000),
   DATABASE_URL: z.string().url().default('postgresql://faltu:werpassword@localhost:5434/faltudb?schema=public'),
   REDIS_URL: z.string().default('redis://localhost:6379'),
-  JWT_SECRET: z.string().min(32),
+  OTP_HMAC_SECRET: z.string().min(32),
   /** Stage 1 payment webhook shared secret (header `x-webhook-secret`). */
   PAYMENT_WEBHOOK_SECRET: z.string().min(8).default('dev-webhook-secret-change-me'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
@@ -63,11 +63,11 @@ const envSchema = z.object({
   EMAIL_WEBHOOK_URL: z.string().optional(), // generic email provider webhook; unset = console
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === 'production') {
-    if (env.JWT_SECRET === 'development-secret-not-for-production') {
+    if (env.OTP_HMAC_SECRET === 'development-secret-not-for-production') {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['JWT_SECRET'],
-        message: 'JWT_SECRET must be a real secret in production (the dev default is not acceptable)',
+        path: ['OTP_HMAC_SECRET'],
+        message: 'OTP_HMAC_SECRET must be a real secret in production (the dev default is not acceptable)',
       });
     }
     if (env.PAYMENT_WEBHOOK_SECRET === 'dev-webhook-secret-change-me') {

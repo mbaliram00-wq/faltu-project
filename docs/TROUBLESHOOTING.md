@@ -46,8 +46,8 @@ Collect: `X-Request-Id`, HTTP status, response body `error.code`, recent deploy 
 
 | Symptom | Body / status | Fix |
 | --- | --- | --- |
-| 401 UNAUTHORIZED | Missing/invalid Bearer | Mint JWT with `signToken` and correct `JWT_SECRET` ([ONBOARDING.md](./ONBOARDING.md), [AUTHENTICATION.md](./AUTHENTICATION.md)) |
-| Token works locally only | Secret mismatch | Align `JWT_SECRET` across processes |
+| 401 UNAUTHORIZED | Missing/invalid Bearer | Mint JWT with `signToken` and correct `OTP_HMAC_SECRET` ([ONBOARDING.md](./ONBOARDING.md), [AUTHENTICATION.md](./AUTHENTICATION.md)) |
+| Token works locally only | Secret mismatch | Align `OTP_HMAC_SECRET` across processes |
 | Server throws on sign | Secret placeholder | Set real secret (≥32 chars in production) |
 | 403 FORBIDDEN | Role | Use `admin` role claim or correct buyer `sub` |
 

@@ -4,7 +4,7 @@ import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/
 import { short } from '@faltu/utils/ui';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { prisma, Prisma } from '@faltu/db';
-import { signToken } from '@faltu/utils/auth';
+import { updateSession, type SessionKv } from '@faltu/utils/auth';
 import * as service from './service.js';
 import { listRecommendations } from './recommendations.js';
 import { getHomeFeed } from './feed.js';
@@ -580,17 +580,12 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         select: { id: true, name: true },
       });
       if (!store) throw forbidden('Not your store');
-      const token = await signToken(
-        {
-          sub: user.sub,
-          role: user.role,
-          storeId: store.id,
-          // Same session id — logout revokes the switched token too.
-          ...(user.jti ? { jti: user.jti } : {}),
-          ...(user.restricted ? { restricted: true } : {}),
-        },
-        user.cnf ? { cnf: user.cnf } : {},
-      );
+      const kv = (req as unknown as { app: { locals: { sessionKv?: SessionKv } } }).app.locals.sessionKv;
+      if (user.jti && kv) await updateSession(kv, user.jti, { storeId: store.id });
+      const presented =
+        (req.headers['authorization']?.startsWith('Bearer ') ? req.headers['authorization'].slice(7) : undefined) ??
+        (req as unknown as { cookies?: Record<string, string> }).cookies?.['faltu_session'];
+      const token = presented ?? '';
       const secure = process.env['NODE_ENV'] === 'production' ? '; Secure' : '';
       res.append('Set-Cookie', `faltu_session=${token}; HttpOnly; Max-Age=86400; Path=/; SameSite=Strict${secure}`);
       res.json({ token, storeId: store.id, storeName: store.name });

@@ -479,15 +479,21 @@ function renderNotifications(tc: HTMLElement) {
 }
 
 function connectSocket(): void {
-  const sub = (() => { try { return (JSON.parse(atob(token.split('.')[1] ?? '')) as { sub?: string }).sub ?? null; } catch { return null; } })();
-  if (!sub) return;
-  ws?.close();
-  ws = connectOpsSocket({
-    url: WS_URL,
-    getToken: () => token || null,
-    getChannel: () => `user:${sub}`,
-    onEvent: () => { if (token) void refresh().catch(() => undefined); },
-  });
+  if (!token) return;
+  void fetch(`${API_BASE}/auth/me`, { headers: { authorization: `Bearer ${token}` }, credentials: 'include' })
+    .then((r) => r.json())
+    .then((b: { sub?: string; userId?: string }) => {
+      const sub = b.userId ?? b.sub;
+      if (!sub) return;
+      ws?.close();
+      ws = connectOpsSocket({
+        url: WS_URL,
+        getToken: () => token || null,
+        getChannel: () => `user:${sub}`,
+        onEvent: () => { if (token) void refresh().catch(() => undefined); },
+      });
+    })
+    .catch(() => undefined);
 }
 
 document.documentElement.classList.toggle('dark',

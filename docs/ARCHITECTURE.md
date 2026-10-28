@@ -979,7 +979,7 @@ CLI flags (highest) > .env file > .env.example defaults > hardcoded defaults (lo
 | `DATABASE_URL` | Yes | PostgreSQL connection |
 | `REDIS_URL` | Yes | Primary Redis instance |
 | `KAFKA_BROKER` | Yes | Redpanda broker |
-| `JWT_SECRET` | Yes | Token signing |
+| `OTP_HMAC_SECRET` | Yes | Token signing |
 | `FIREBASE_PROJECT_ID` | Yes | Firebase project |
 | `RATE_LIMIT_MAX` | No | API Gateway rate limit (default 200) |
 

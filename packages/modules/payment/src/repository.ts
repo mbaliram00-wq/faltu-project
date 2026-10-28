@@ -339,22 +339,25 @@ export async function updateStatus(id: string, status: string, gatewayTxId?: str
   return toPayment(row);
 }
 
-/** Mark refunded; `refundAmountPaisa` records a partial (line-level) refund. */
+/** Update refunded amount + status. `status` is 'REFUNDED' for a full refund or
+ *  'CONFIRMED' for a partial slice. `expectedPreviousRefundedPaisa` is an
+ *  optimistic-lock guard so concurrent slices cannot both apply. */
 export async function updateRefunded(
   id: string,
-  refundAmountPaisa?: number,
+  refundedAmountPaisa?: number,
+  status = 'REFUNDED',
+  expectedPreviousRefundedPaisa?: number | null,
 ): Promise<Payment | null> {
-  // Guarded CAS: only a CONFIRMED payment may flip to REFUNDED — the service
-  // checks status first; this is the data-layer backstop against concurrent
-  // refunds (P2025 on rule-lost → null).
-  const row = (await prisma.payment.update({
-    where: { id, status: 'CONFIRMED' },
-    data: { status: 'REFUNDED', refundedAmountPaisa: refundAmountPaisa ?? null, refundRetryCount: 0 },
-  }).catch((err: unknown) => {
-    if ((err as { code?: string })?.code !== 'P2025') throw err;
-    return null;
-  })) as { id: string } | null;
-  return row ? toPayment(row as never) : null;
+  const where: Record<string, unknown> = { id, status: 'CONFIRMED' };
+  if (expectedPreviousRefundedPaisa !== undefined) {
+    where.refundedAmountPaisa = expectedPreviousRefundedPaisa;
+  }
+  const res = await prisma.payment.updateMany({
+    where: where as never,
+    data: { status, refundedAmountPaisa: refundedAmountPaisa ?? null, refundRetryCount: 0 },
+  });
+  if ((res?.count ?? 0) === 0) return null;
+  return findById(id);
 }
 
 /**

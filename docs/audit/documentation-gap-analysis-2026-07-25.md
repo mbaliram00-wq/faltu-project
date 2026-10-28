@@ -271,7 +271,7 @@ Mermaid in ~16 files. Priority diagram gaps:
 - Who is on call; how to page
 - How to cut a release and write notes
 - How to restore Postgres from backup
-- How to rotate `JWT_SECRET`
+- How to rotate `OTP_HMAC_SECRET`
 - How to drain monolith connections
 
 ### Missing troubleshooting
@@ -873,7 +873,7 @@ Mermaid in ~16 files. Priority diagram gaps:
 2. Local development rules
 3. CI secrets
 4. Production target (Vault/KMS)
-5. Rotation procedures (`JWT_SECRET`, DB, Redis)
+5. Rotation procedures (`OTP_HMAC_SECRET`, DB, Redis)
 6. Leak response
 7. References
 

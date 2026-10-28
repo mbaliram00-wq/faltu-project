@@ -4,7 +4,7 @@
 **Status: Partial**
 
 > **Stage 1 (implemented):** Modular monolith HTTP on `:3000` with Helmet, CORS (`API_URL`), JSON body limit 1mb,
-> global rate limit (`RATE_LIMIT_MAX` / 60s), HS256 JWT (`JWT_SECRET`), owner-or-admin checks on orders/payments.
+> global rate limit (`RATE_LIMIT_MAX` / 60s), HS256 JWT (`OTP_HMAC_SECRET`), owner-or-admin checks on orders/payments.
 > Live API auth/errors: [API.md](./API.md). Live layout: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
 >
 > **Digests (prefer for day-to-day work):**
@@ -24,11 +24,11 @@
 | Transport (local) | HTTP; TLS expected at edge in production (not terminated in monolith) |
 | HTTP hardening | `helmet()`, CORS origin = `API_URL`, methods GET/POST/PATCH/DELETE |
 | Body limits | `express.json({ limit: '1mb' })` |
-| AuthN | Bearer JWT HS256 via `@faltu/utils/auth` (`JWT_SECRET` ≥ 32 chars in production) — [AUTHENTICATION.md](./AUTHENTICATION.md) |
+| AuthN | Bearer JWT HS256 via `@faltu/utils/auth` (`OTP_HMAC_SECRET` ≥ 32 chars in production) — [AUTHENTICATION.md](./AUTHENTICATION.md) |
 | AuthZ | Role claim (`buyer`/`admin`); ownership on order get/list/**status** and payments — [AUTHORIZATION.md](./AUTHORIZATION.md) |
 | Webhook | `POST /payments/webhook` via `x-webhook-secret` = `PAYMENT_WEBHOOK_SECRET` (not JWT) |
 | Rate limiting | Global `express-rate-limit` + Redis store when ready |
-| Secrets | Env-based; never commit real `JWT_SECRET` / `PAYMENT_WEBHOOK_SECRET` — [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md) |
+| Secrets | Env-based; never commit real `OTP_HMAC_SECRET` / `PAYMENT_WEBHOOK_SECRET` — [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md) |
 | Error leakage | Generic `INTERNAL_ERROR` for unhandled — [ERROR_HANDLING.md](./ERROR_HANDLING.md) |
 | Logging | Pino JSON + PII redaction — [OBSERVABILITY.md](./OBSERVABILITY.md) |
 
@@ -1040,7 +1040,7 @@ Findings from the 2026 comprehensive security audit, mapped to the OWASP API Sec
 | 18 | **OpenFGA cache TTL (1s) may cause staleness.** Zanzibar deployments typically use 5-30s cache for non-critical paths. | OpenFGA production checklist | Use `MINIMIZE_LATENCY` consistency for reads; `HIGHER_CONSISTENCY` for payment/refund checks. | Identity team | Stage 2 |
 | 19 | **mTLS deferred to Stage 3.** Internal traffic currently uses plain HTTP through the gateway. Zero-trust principle violated. | NIST SP 800-207, Kong, Wiz | Accelerate mTLS to Stage 2 via service account tokens + VPC firewall. Evaluate mesh when >20 services. | Platform / SRE | Stage 2 |
 | 20 | **No security event correlation.** Fraud alerts, auth failures, and rate-limit hits are siloed in separate systems. | ACMSI retail security report 2026-2030 | Build security event pipeline: fraud + auth + API abuse → OpenSearch. Create unified security dashboard. | Security lead | Stage 2 |
-| 21 | **Demo credentials in `.env.example`.** `EXPO_PUBLIC_DEMO_PASSWORD`, `JWT_SECRET=change-this-in-production` are in version control. | Secret scanning best practices | Remove demo credentials from committed example files. Use placeholder markers only (`<your-key-here>`). | All teams | Stage 1 |
+| 21 | **Demo credentials in `.env.example`.** `EXPO_PUBLIC_DEMO_PASSWORD`, `OTP_HMAC_SECRET=change-this-in-production` are in version control. | Secret scanning best practices | Remove demo credentials from committed example files. Use placeholder markers only (`<your-key-here>`). | All teams | Stage 1 |
 | 22 | **Secret scanning not enforced at gate.** `truffleHog` runs but findings do not block commits or PRs. | 2026 supply chain patterns | Configure Husky pre-commit hook to abort on matches. In CI, fail build on any `truffleHog` finding. | Platform team | Stage 2 |
 | 23 | **Passkey enrollment can be dismissed permanently.** After 3 dismissals the interstitial is suppressed — users may never adopt the only phishing-resistant auth option. | ADR-023, FIDO Alliance 2026 | After 3 dismissals show a softer nudge in Security Center settings (badge, notification count) instead of full suppression. Never force enrollment. | Mobile team | Stage 2 |
 | 24 | **Firebase custom claims nearing 1000-byte limit.** 9 roles + per-store permissions + org context may exceed Firebase's claim size restriction. | ADR-038, Firebase docs | Monitor claim size. Plan migration to Redis-backed lookup when claims exceed 500 bytes. | Identity team | Stage 2 |

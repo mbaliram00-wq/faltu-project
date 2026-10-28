@@ -23,6 +23,13 @@ describe('placeholder-image', () => {
     expect(svg).toContain('>Milk</text>');
   });
 
+  it('placeholderSvg escapes markup in name and category', () => {
+    const svg = placeholderSvg('<script>alert(1)</script>', 'Dairy" onload="x');
+    expect(svg).not.toContain('<script>');
+    expect(svg).toContain('&lt;script&gt;');
+    expect(svg).toContain('&quot;');
+  });
+
   it('placeholderEtag is stable per id/name/category and changes with them', () => {
     const a = placeholderEtag('p1', 'Milk', 'Dairy');
     expect(a).toBe(placeholderEtag('p1', 'Milk', 'Dairy'));

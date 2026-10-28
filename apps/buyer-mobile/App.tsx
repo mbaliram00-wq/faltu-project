@@ -16,6 +16,7 @@ import { ToastContainer } from './src/components/ToastContainer';
 import { NetworkBanner, useNetworkStatus } from './src/components/NetworkBanner';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { CartProvider, useCart } from './src/state/CartProvider';
+import { useTheme } from './src/theme/ThemeProvider';
 import { ToastProvider } from './src/state/ToastProvider';
 import { InboxProvider } from './src/state/InboxProvider';
 import { SearchProvider } from './src/state/SearchContext';
@@ -43,6 +44,7 @@ const _appStartTime = Date.now();
 function AppShell() {
   const networkState = useNetworkStatus();
   const { cartCount } = useCart();
+  const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const startupLoggedRef = useRef(false);
 
@@ -58,7 +60,8 @@ function AppShell() {
   }, []);
 
   return (
-    <View style={{ flex: 1, paddingTop: insets.top }}>
+    <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.bg }}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <NetworkBanner state={networkState} />
       {/* ponytail: HomeContext used to wrap only the Home stack, but OrdersScreen
           and SearchScreen call useHome() from their own stacks — that threw
@@ -90,7 +93,6 @@ export default function App() {
                           <ServiceProvider>
                           <SearchProvider>
                             <ErrorBoundary>
-                              <StatusBar style="auto" />
                               <AppShell />
                             </ErrorBoundary>
                           </SearchProvider>

@@ -11,7 +11,7 @@
 
 | Secret | Used by | Notes |
 | --- | --- | --- |
-| `JWT_SECRET` | Monolith + ws-gateway auth | ≥32 chars in production |
+| `OTP_HMAC_SECRET` | Monolith + ws-gateway auth | ≥32 chars in production |
 | `DATABASE_URL` | Monolith, Prisma | Includes password |
 | `REDIS_URL` | Monolith, ws-gateway | |
 | GHCR / cloud creds | Deploy | GitHub/Actions |
@@ -39,7 +39,7 @@
 
 ## 5. Rotation procedures
 
-### JWT_SECRET
+### OTP_HMAC_SECRET
 
 1. Generate new secret.
 2. Dual-validate period **or** coordinated restart (Stage 1: brief invalidation of old tokens).

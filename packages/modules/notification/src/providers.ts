@@ -387,7 +387,9 @@ export function consoleChannelProvider(
   return {
     channel,
     async send({ title, body }) {
-      console.log(`[${channel}] ${title}: ${body}`);
+      // Redacted: never print notification title/body (PII) to stdout.
+      console.log(`[${channel}] (redacted notification)`);
+      void title; void body;
       if (channel === 'push' && production) {
         return { channel, ok: false, error: 'push_not_configured' };
       }

@@ -85,7 +85,7 @@ jobs:
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           REDIS_URL: redis://localhost:6379
-          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          OTP_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           RATE_LIMIT_MAX: "100000"
           LOG_LEVEL: error
           AUTH_DEV_LOGIN: "1"
@@ -98,7 +98,7 @@ jobs:
           # seeds and drops it (scripts/test-db-guard.ts enforces isolation).
           TEST_DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb_integration_test
           REDIS_URL: redis://localhost:6379
-          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          OTP_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           LOG_LEVEL: error
       - name: Integration coverage report (monolith over HTTP)
         run: node scripts/integration-coverage.mjs
@@ -116,7 +116,7 @@ jobs:
           test "$ok" = 1
         env:
           REDIS_URL: redis://localhost:6379
-          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          OTP_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           LOG_LEVEL: error
       - name: Build @faltu/utils (smoke scripts import dist/)
         run: pnpm --filter @faltu/utils build
@@ -127,13 +127,13 @@ jobs:
           WS_URL: ws://localhost:3001
           PAYMENT_WEBHOOK_SECRET: dev-webhook-secret-change-me
           REDIS_URL: redis://localhost:6379
-          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          OTP_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       - name: WebSocket smoke
         run: pnpm ws:smoke
         env:
           WS_URL: ws://localhost:3001
           REDIS_URL: redis://localhost:6379
-          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          OTP_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
   docker:
     needs: [gate]

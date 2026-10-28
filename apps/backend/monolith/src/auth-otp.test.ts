@@ -22,8 +22,8 @@ import {
 } from './auth-otp.js';
 import { revokeSession } from './auth-revoke.js';
 
-// hashOtp is keyed by JWT_SECRET — fixtures carry a test secret, never empty.
-process.env['JWT_SECRET'] ??= 'unit-test-secret-thirty-two-chars-minimum';
+// hashOtp is keyed by OTP_HMAC_SECRET — fixtures carry a test secret, never empty.
+process.env['OTP_HMAC_SECRET'] ??= 'unit-test-secret-thirty-two-chars-minimum';
 
 function memKv() {
   const m = new Map<string, string>();
@@ -124,11 +124,11 @@ describe('hashOtp (HMAC)', () => {
 
   it('depends on the server secret (keyed, not public)', () => {
     const digest = hashOtp('9876543210', '123456');
-    process.env['JWT_SECRET'] = 'a-completely-different-secret-twelve';
+    process.env['OTP_HMAC_SECRET'] = 'a-completely-different-secret-twelve';
     try {
       expect(hashOtp('9876543210', '123456')).not.toBe(digest);
     } finally {
-      process.env['JWT_SECRET'] = 'unit-test-secret-thirty-two-chars-minimum';
+      process.env['OTP_HMAC_SECRET'] = 'unit-test-secret-thirty-two-chars-minimum';
     }
   });
 });

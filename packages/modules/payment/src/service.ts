@@ -309,9 +309,8 @@ export async function confirmPayment(
   // Lost a race (already CONFIRMED under this tx id or a different one) — re-fetch.
   const byTx = await repo.findByGatewayTxId(gatewayTxId);
   if (byTx) {
-    if (deps.onConfirmed && byTx.status === 'CONFIRMED') {
-      await deps.onConfirmed(byTx.orderId, actorId);
-    }
+    // The winning transition already fired onConfirmed; do not re-fire on a
+    // lost race (would duplicate notifications / picklist creation).
     return byTx;
   }
   return repo.findById(id);
@@ -509,18 +508,14 @@ export async function markRefunded(
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
-  if (refundAmountPaisa != null) {
-    if (!Number.isInteger(refundAmountPaisa) || refundAmountPaisa <= 0 || refundAmountPaisa > payment.amountPaisa) {
-      // Zero is refused too: a "₹0 refund" would flip a paid order to REFUNDED
-      // with no money returned (₹≥1, integer paisa only).
-      throw conflict(`Invalid refund amount for payment`, {
-        code: 'INVALID_REFUND_AMOUNT',
-        amountPaisa: refundAmountPaisa,
-        chargedPaisa: payment.amountPaisa,
-      });
-    }
-  }
+
+  // Cumulative accounting: a payment may be refunded in several slices. The
+  // refundable balance is what is left of the charged amount after prior slices.
+  const alreadyRefunded = payment.refundedAmountPaisa ?? 0;
+  const remaining = payment.amountPaisa - alreadyRefunded;
+
   if (payment.status === 'REFUNDED') {
+    // Already fully refunded — replay is idempotent (side effect may re-fire).
     if (deps.onRefunded) await deps.onRefunded(payment.orderId, actorId);
     return payment;
   }
@@ -531,13 +526,36 @@ export async function markRefunded(
     });
   }
 
-  // Refund amount (full or partial) + its idempotency key. Full refunds keep
-  // the historical `refund_{paymentId}` key (PAYMENT_ARCHITECTURE.md); a
-  // partial chain gets a distinct key per amount so two partial amounts can
-  // never collide on the PSP or in the ledger. Replay = same key = same refund.
-  const refundAmountPaisa2 = refundAmountPaisa ?? payment.amountPaisa;
-  const isPartial = refundAmountPaisa2 !== payment.amountPaisa;
-  const idempotencyKey = isPartial ? `refund_${payment.id}_${refundAmountPaisa2}` : `refund_${payment.id}`;
+  // Resolve this slice. Omitted amount = refund the whole remaining balance.
+  const amount = refundAmountPaisa === undefined ? remaining : refundAmountPaisa;
+  if (
+    !Number.isInteger(amount) ||
+    amount <= 0 ||
+    amount > remaining
+  ) {
+    // Zero or over-balance refunds are refused: they would either claim a
+    // refund with no money returned or exceed what was charged.
+    throw conflict(`Invalid refund amount for payment`, {
+      code: 'INVALID_REFUND_AMOUNT',
+      amountPaisa: amount,
+      chargedPaisa: payment.amountPaisa,
+      refundedPaisa: alreadyRefunded,
+      remainingPaisa: remaining,
+    });
+  }
+
+  const newRefunded = alreadyRefunded + amount;
+  const isFull = newRefunded >= payment.amountPaisa;
+  // Status flips to REFUNDED only when the whole charge is returned; partial
+  // slices keep the payment CONFIRMED so the balance stays refundable.
+  const newStatus = isFull ? 'REFUNDED' : 'CONFIRMED';
+
+  // Idempotency key: stable for full refunds (historical `refund_{id}`); for a
+  // partial chain the key carries the cumulative total so sequential slices
+  // (and their retries) never collide on the PSP or in the ledger.
+  const idempotencyKey = isFull
+    ? `refund_${payment.id}`
+    : `refund_${payment.id}_${newRefunded}`;
   const ledgerReason = reason ?? 'Customer request';
 
   // Call Razorpay refund API if provider is configured (production).
@@ -545,7 +563,7 @@ export async function markRefunded(
   if (deps.razorpay && payment.gatewayTxId) {
     const razorpayRefund = await deps.razorpay.createRefund(
       payment.gatewayTxId,
-      refundAmountPaisa2,
+      amount,
       { reason: ledgerReason, orderId: payment.orderId },
       idempotencyKey,
     );
@@ -557,7 +575,7 @@ export async function markRefunded(
         idempotencyKey,
         paymentId: payment.id,
         orderId: payment.orderId,
-        amountPaisa: refundAmountPaisa2,
+        amountPaisa: amount,
         status: 'FAILED',
         pspRefundId,
         reason: ledgerReason,
@@ -577,7 +595,7 @@ export async function markRefunded(
         idempotencyKey,
         paymentId: payment.id,
         orderId: payment.orderId,
-        amountPaisa: refundAmountPaisa2,
+        amountPaisa: amount,
         status: 'PENDING',
         pspRefundId,
         reason: ledgerReason,
@@ -601,7 +619,7 @@ export async function markRefunded(
     }
   }
 
-  const updated = await repo.updateRefunded(id, refundAmountPaisa2);
+  const updated = await repo.updateRefunded(id, newRefunded, newStatus, payment.refundedAmountPaisa);
   if (!updated) {
     // Guard lost the race (concurrent refund already flipped it) — a 404 here
     // would lie; the truth is "already refunded / no longer refundable".
@@ -617,13 +635,15 @@ export async function markRefunded(
     idempotencyKey,
     paymentId: payment.id,
     orderId: payment.orderId,
-    amountPaisa: refundAmountPaisa2,
+    amountPaisa: amount,
     status: 'PROCESSED',
     pspRefundId,
     reason: ledgerReason,
     actorId,
   });
-  if (deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);
+  // Only a full refund advances the order to REFUNDED; partial slices keep the
+  // order in its current state (the rest of the order was still delivered).
+  if (isFull && deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);
   return updated;
 }
 

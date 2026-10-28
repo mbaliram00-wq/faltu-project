@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import { toPhoneE164 } from '@faltu/utils/phone';
-import { jwtSecret, STORE_SCOPED_ROLES } from '@faltu/utils/auth';
+import { otpHmacSecret, STORE_SCOPED_ROLES } from '@faltu/utils/auth';
 import { REVOKED_PREFIX } from './auth-revoke.js';
 
 const OTP_TTL_SEC = 300;
@@ -52,12 +52,12 @@ export const otpVerifyKey = (phone: string): string => `faltu:auth:otp:verify:${
 export const otpChallengeKey = (phone: string): string => `faltu:auth:otp:${phone}`;
 
 /**
- * OTP storage: HMAC-SHA256 keyed by JWT_SECRET. Unsalted SHA-256 over a
+ * OTP storage: HMAC-SHA256 keyed by OTP_HMAC_SECRET. Unsalted SHA-256 over a
  * 6-digit code is offline-crackable from a Redis dump (~1M hashes/phone);
  * the keyed digest is not. Secret-failure throws — no insecure fallback.
  */
 export function hashOtp(phone: string, code: string): string {
-  return createHmac('sha256', jwtSecret()).update(`${phone}:${code}`).digest('hex');
+  return createHmac('sha256', otpHmacSecret()).update(`${phone}:${code}`).digest('hex');
 }
 
 /**

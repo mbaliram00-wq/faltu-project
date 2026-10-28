@@ -11,7 +11,8 @@
  *   node scripts/chaos-dispatch.mjs --n 50
  * Syntax check only in CI (no live infra): node --check scripts/chaos-dispatch.mjs
  */
-import { signToken } from '../packages/utils/dist/auth.js';
+import { createSession } from '../packages/utils/dist/auth.js';
+import { Redis } from 'ioredis';
 
 const API = process.env.API_URL ?? 'http://localhost:3000';
 const N = Number(process.argv[2] === '--n' ? process.argv[3] ?? 50 : 50);
@@ -36,7 +37,9 @@ async function json(method, path, { token, body } = {}) {
 }
 
 const main = async () => {
-  const manager = await signToken({ sub: 'chaos-manager', role: 'manager' });
+  const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
+  const kv = { get: (k) => redis.get(k), set: (k, v, ttl) => redis.set(k, v, 'EX', ttl), del: (k) => redis.del(k) };
+  const { token: manager } = await createSession(kv, { sub: 'chaos-manager', role: 'manager' });
   const storeId = process.env.STORE_ID ?? '11111111-1111-4111-8111-111111111111';
 
   // Surge 1: concurrent auto-assigns against the same packed queue
@@ -61,7 +64,7 @@ const main = async () => {
   }
 
   // Surge 2: concurrent order creation (buyer checkout path)
-  const buyer = await signToken({ sub: 'chaos-buyer', role: 'buyer' });
+  const { token: buyer } = await createSession(kv, { sub: 'chaos-buyer', role: 'buyer' });
   const productId = process.env.PRODUCT_ID ?? '77777777-7777-4777-8777-777777777777';
   const orders = await Promise.all(
     Array.from({ length: N }, (_, i) =>

@@ -22,13 +22,64 @@ export type ProbeState =
   | { kind: 'no-ledger' }
   | { kind: 'unknown' };
 
-export declare function decodeProbe(output: unknown): ProbeState;
+export declare function decodeProbe(output: unknown): AnyProbeState;
+
+export interface ProbeListState {
+  kind: 'missing-table' | 'missing-column' | 'missing-check' | 'missing-index' | 'extra-table';
+  count: number;
+  /** Comma-separated object identifiers from the probe exception. */
+  detail: string;
+}
+
+export type AnyProbeState = ProbeState | ProbeListState;
+
+export interface ParsedSchema {
+  tables: string[];
+  columns: Array<[table: string, column: string]>;
+}
+
+/** Parse schema.prisma model blocks into tables + columns (existence only). */
+export declare function parsePrismaSchema(text: unknown): ParsedSchema;
+
+export interface MigrationObjects {
+  tables: string[];
+  columns: Array<[table: string, column: string]>;
+  checks: string[];
+  indexes: string[];
+}
+
+/** Parse this repo's own migration SQL into the objects it creates. */
+export declare function parseMigrationObjects(sqlText: unknown): MigrationObjects;
+
+export interface OwnedObjects {
+  tables: Array<[owner: string, table: string]>;
+  columns: Array<[owner: string, table: string, column: string]>;
+  checks: Array<[owner: string, name: string]>;
+  indexes: Array<[owner: string, name: string]>;
+}
 
 /**
- * Exact read-only ledger probe SQL executed via `prisma db execute --stdin`.
- * Raises DBSTATE:no-ledger / DBSTATE:incomplete:N / DBSTATE:orphan:N.
+ * Attribute every object to the first migration file (sorted by name across
+ * active + archived dirs) that creates it.
  */
-export declare function buildProbeSql(activeNames: Set<string>, archiveNames: Set<string>): string;
+export declare function attributeMigrationObjects(activeDir: string, archiveDir: string): OwnedObjects;
+
+/**
+ * Full invariant probe SQL: ledger hygiene + required objects owned by
+ * ledger-recorded migrations + unexplained-extra-table detection. Raises
+ * DBSTATE:no-ledger / incomplete:N / orphan:N / missing-table:<list> /
+ * missing-column:<list> / missing-check:<list> / missing-index:<list> /
+ * extra-table:<list>.
+ */
+export declare function buildProbeSql(
+  activeNames: Set<string>,
+  archiveNames: Set<string>,
+  objects?: OwnedObjects,
+  schemaTables?: string[],
+): string;
+
+/** Human-readable fail-closed refusal reason for a decoded probe state. */
+export declare function describeProbeState(state: AnyProbeState, phase: 'pre-deploy' | 'post-deploy'): string;
 
 export interface PreDeployInput {
   /** Structured ledger probe exited 0 (all hygiene checks passed). */
@@ -43,6 +94,10 @@ export interface PreDeployInput {
   activeNames: Set<string>;
   /** Migration directory names in the archived path. */
   archiveNames: Set<string>;
+  /** Object-invariant probe exit === 0 (defaults to true). */
+  invariantOk?: boolean;
+  /** Invariant probe output (already credential-redacted by the caller). */
+  invariantOutput?: string;
 }
 
 export interface Decision {
@@ -51,6 +106,8 @@ export interface Decision {
   fatalReason?: string;
   /** Human-readable observations printed when the run proceeds. */
   notes?: string[];
+  /** Present on post-deploy diff failure: the (redacted) diff output. */
+  detail?: string;
 }
 
 export declare function decidePreDeploy(input: PreDeployInput): Decision;
@@ -60,6 +117,14 @@ export interface PostDeployInput {
   probeOutput: string;
   statusExit: number | null;
   statusOutput: string;
+  /** Object-invariant probe exit === 0 (defaults to true). */
+  invariantOk?: boolean;
+  /** Invariant probe output (already credential-redacted by the caller). */
+  invariantOutput?: string;
+  /** `migrate diff` reported "No difference detected." (defaults to true). */
+  diffOk?: boolean;
+  /** Diff output (already credential-redacted by the caller). */
+  diffOutput?: string;
 }
 
 export declare function decidePostDeploy(input: PostDeployInput): Decision;

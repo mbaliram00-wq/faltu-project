@@ -150,7 +150,25 @@ export async function createPartnerWithStore(
   if (!reg) {
     throw new AppError(403, 'PARTNER_NOT_REGISTERED', 'No pending restaurant registration for this phone');
   }
-  const user = await deps.prisma.user.create({ data: { phone, name: reg.name, role: 'partner' } });
+  // Reuse an existing partner account for this phone (outlet added to the
+  // same login) instead of minting a duplicate User row.
+  let user = await deps.prisma.user.findFirst({ where: { phone } });
+  if (user && user.role !== 'partner') {
+    throw new AppError(409, 'ALREADY_REGISTERED', 'Phone already has a non-partner account');
+  }
+  if (!user) {
+    try {
+      const created = await deps.prisma.user.create({ data: { phone, name: reg.name, role: 'partner' } });
+      user = { id: created.id, role: 'partner' };
+    } catch (e) {
+      // Lost a concurrent registration race — re-fetch the winner.
+      if ((e as { code?: string })?.code !== 'P2002') throw e;
+      user = await deps.prisma.user.findFirst({ where: { phone } });
+      if (!user || user.role !== 'partner') {
+        throw new AppError(409, 'ALREADY_REGISTERED', 'Phone already has a non-partner account');
+      }
+    }
+  }
   const store = await deps.prisma.store.create({
     data: {
       name: reg.restaurantName,

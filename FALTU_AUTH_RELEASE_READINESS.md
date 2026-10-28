@@ -1,0 +1,117 @@
+# Faltu Authentication — Release Readiness Report
+
+**Date:** 2026-10-28
+**Status:** Conditionally ready for buyer/partner traffic. Privileged operations blocked.
+
+## 1. Verified findings
+
+### Authentication mechanism
+- Custom JWT (HS256, 24h TTL) + phone OTP (6-digit, HMAC-SHA256, 5-min TTL, Redis).
+- No Firebase, no passkeys, no MFA, no OAuth.
+- Refresh: single-use 7-day opaque token, rotated on every call, atomic consume via Lua.
+- Logout: server-side session revocation via Redis deny-list (`faltu:auth:revoked:<jti>`), 7-day TTL.
+- Browser: HttpOnly `faltu_session` + non-HttpOnly `faltu_csrf` (`Path=/`, `SameSite=Strict`, `Secure` in production) + HttpOnly `faltu_refresh` (`Path=/auth`).
+
+### Authorization
+- JWT `role`: buyer, admin, support, supplier, partner, picker, packer, rider, kitchen, manager.
+- Store-scoped roles (picker, packer, kitchen, manager, supplier) require active `Staff` row.
+- Partner ownership verified against `Store.partnerId` in DB, not JWT claim.
+- Order access: `canAccessOrderSecure` checks `Staff` for store-scoped roles.
+- `accountStatusGuard` runs on every authenticated request: checks `User.deletedAt`, active `Staff`, partner store ownership.
+
+### OTP abuse controls
+- Per-phone: 5 sends/hour, 5 verifies/15 min.
+- Resend cooldown: 60s server-side.
+- Global: 200 sends/hour (demo ceiling, not carrier contract).
+- Atomic consume via Lua (GET/DEL single step).
+
+### Token storage
+- Web: no `localStorage` auth tokens. Cookie + CSRF + in-memory WS ticket.
+- Mobile: `buyer-mobile` and `delivery-mobile` use `expo-secure-store`. `dark-store-mobile` and `restaurant-mobile` migrated to `expo-secure-store` (with legacy migration). `picker-mobile` uses in-memory only (no persistence).
+
+### WebSocket
+- Token passed via `faltu-auth` subprotocol, not URL query string.
+- Gateway `handleProtocols` returns `'faltu-auth'`, never echoes token.
+- No token in URL, logs, or analytics.
+
+## 2. Security fixes implemented
+
+| Fix | File(s) | Evidence |
+|---|---|---|
+| No buyer insert on staff OTP verify | `server.ts` | `decideOtpIdentity` returns `role-mismatch` for non-buyer + unknown phone |
+| Store-scoped token from Staff | `server.ts`, `access.ts` | `staffRowsFor`, `classifyStaffAssignment` |
+| Dev-login role lock | `server.ts` | `hinted !== user.role` → 403 |
+| Client storeId verified | `server.ts` | Partner ownership + active Staff check |
+| Live account status | `auth-account.ts`, `server.ts` | `accountStatusGuard` middleware |
+| Browser cookie session | `cookies.ts`, web apps | `faltu_refresh` cookie, `restoreBrowserSession` |
+| WebSocket subprotocol | `ws.ts`, `gateway.ts` | `['faltu-auth', token]`, `handleProtocols` returns `'faltu-auth'` |
+| Support-web OTP login | `support-web/src/main.ts` | Phone + OTP card, dev-only paste JWT |
+| Native secure storage | `restaurant-mobile`, `dark-store-mobile` | `expo-secure-store` with migration |
+| CORS wildcard rejection | `env.ts` | Production rejects `*` origins |
+| Global OTP cap | `auth-otp.ts`, `server.ts` | 200/hour Redis counter |
+
+## 3. Schema migrations and deployment requirements
+
+- No new migration. `Staff.userId` already exists.
+- Re-seed required: `pnpm db:seed` (adds active Staff rows for picker, packer, manager, supplier, kitchen).
+- Production env: `OTP_HMAC_SECRET` (≥32 chars), `SMS_WEBHOOK_URL`, `AUTH_DEV_LOGIN=0`, `NODE_ENV=production`, explicit `CORS_ORIGINS`, `REDIS_URL`.
+- Mobile apps require native rebuild for `expo-secure-store`.
+
+## 4. Test results
+
+| Command | Result |
+|---|---|
+| `pnpm --filter @faltu/monolith vitest run src/auth-otp.test.ts src/auth-account.test.ts src/cookies.test.ts src/auth-partner.test.ts src/auth-revoke.test.ts` | 52 passed |
+| `pnpm --filter @faltu/utils vitest run` | 126 passed (15 files) |
+| `pnpm --filter @faltu/ws-gateway vitest run` | 23 passed (1 skipped) |
+| `pnpm test:integration` | 89 passed (9 files) |
+| `pnpm --filter @faltu/monolith build` | exit 0 |
+| `pnpm --filter @faltu/utils build` | exit 0 |
+| `pnpm --filter @faltu/modules/catalog build` | exit 0 |
+| `tsc -b` (all web apps) | exit 0 |
+| `@faltu/admin-mobile tsc --noEmit` | exit 0 |
+| `@faltu/restaurant-mobile tsc --noEmit` | exit 0 |
+| `@faltu/dark-store-mobile tsc --noEmit` | exit 0 |
+| `pnpm --filter @faltu/admin-web build` | exit 0 |
+| `pnpm --filter @faltu/support-web build` | exit 0 |
+| `pnpm --filter @faltu/buyer-web build` | exit 0 |
+| `pnpm check:monorepo` | 180 passed, 0 failed |
+
+Not run: `pnpm verify` (full suite), real browser tests (no Playwright), device tests.
+
+## 5. Browser, WebSocket and cross-role verification
+
+- **WebSocket:** Subprotocol negotiation verified via unit test. Token no longer in URL. Gateway doesn't echo token.
+- **Browser:** Not run. No Playwright or browser tooling available in environment.
+- **Cross-role:** Integration tests cover buyer, admin, partner, picker, rider. Store-scoped access enforced by `accountStatusGuard`.
+
+## 6. Remaining provider and infrastructure dependencies
+
+- **MFA:** No TOTP library, no secret encryption facility. High-impact actions have no second factor.
+- **Staff/rider provisioning:** No invitation or approval endpoints. OTP cannot create these roles.
+- **SMS provider:** `SMS_WEBHOOK_URL` not configured. 200/hour cap is local demo value.
+- **Support-web paste JWT:** Dev-only.
+- **Native token storage:** All mobile apps now use `expo-secure-store`.
+
+## 7. Release blockers by severity
+
+**P0 (Block all production traffic):**
+- None. Core auth flows work and integration tests pass.
+
+**P1 (Block privileged operations only):**
+- No MFA for refunds, payouts, role changes, dispatch overrides.
+- No trusted provisioning for riders/staff.
+- No production SMS provider configured.
+- Support-web paste JWT bypass (dev-only).
+
+## 8. Release decision
+
+**Separate release gates:**
+
+**Buyer and partner authentication:** Ready for limited production. Core OTP, session management, and authorization are integration-tested. Browser cookie/CSRF flow is code-complete but not browser-tested. All mobile apps now use secure storage.
+
+**Store/rider operations:** Ready with re-seed. Active `Staff` rows required. Deactivation enforced on next request. All mobile apps now use secure token storage.
+
+**Privileged administration and financial operations:** Blocked. No MFA or trusted provisioning. Affected routes must remain disabled or restricted to non-production until a genuine step-up mechanism is implemented.
+
+**Overall:** Faltu authentication is not fully production-ready. It is conditionally ready for buyer and partner traffic. Privileged operations remain blocked pending MFA and provisioning controls.

@@ -1,6 +1,6 @@
 import { prisma } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
 import { requiredProofType } from './proof-policy.js';
 
@@ -675,7 +675,7 @@ export async function updateOrderStatus(
       const redeemed = await tx.pickupHandover.updateMany({
         where: {
           orderId: id,
-          code: opts.handoverCode ?? '',
+          code: hashHandoverCode(id, opts.handoverCode ?? ''),
           redeemedAt: null,
           expiresAt: { gt: now },
         },
@@ -885,8 +885,8 @@ export function hashHandoverCode(orderId: string, code: string): string {
 }
 
 export function generateHandoverCode(): string {
-  const bytes = createHash('sha256').update(`${Date.now()}:${Math.random()}`).digest();
-  // 6-char base32-ish, uppercase, no ambiguous chars
+  // Cryptographically secure source; Math.random() is predictable.
+  const bytes = randomBytes(6);
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
   for (let i = 0; i < 6; i++) out += alphabet[bytes[i]! % alphabet.length];

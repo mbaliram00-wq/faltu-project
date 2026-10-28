@@ -1,55 +1,124 @@
-import { randomUUID } from 'node:crypto';
-import { jwtVerify, SignJWT } from 'jose';
+import { randomBytes, createHash } from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 
 export interface AuthPayload {
   sub: string;
   role: string;
   storeId?: string;
-  /**
-   * Session id (JWT `jti`). Tokens re-minted for the same login (refresh,
-   * outlet switch) keep it, so logout can revoke the whole session at once.
-   */
   jti?: string;
-  /** RFC 9449: proof-of-possession key thumbprint when token is DPoP-bound. */
   cnf?: { jkt: string };
-  /** True when risk engine downgraded the session (step-up/high-risk login). */
   restricted?: boolean;
 }
 
-/**
- * Roles whose store scope comes from an active Staff row, not from the client.
- * Rider is dispatch-attached (no store claim). Partner uses Store.partnerId.
- */
 export const STORE_SCOPED_ROLES = new Set(['picker', 'packer', 'kitchen', 'manager', 'supplier']);
 
-/** Validated JWT secret. Shared by token signing and OTP HMAC storage — one secret, no silent fallback. */
-export function jwtSecret(): string {
-  const secret = process.env['JWT_SECRET'];
-  if (!secret || secret === '<your-jwt-secret>') {
-    throw new Error('JWT_SECRET must be set to a valid secret');
+export function otpHmacSecret(): string {
+  const secret = process.env['OTP_HMAC_SECRET'];
+  if (!secret || secret === '<your-otp-hmac-secret>') {
+    throw new Error('OTP_HMAC_SECRET must be set to a valid secret');
   }
   return secret;
 }
 
-function getSecretKey(): Uint8Array {
-  return new TextEncoder().encode(jwtSecret());
+export interface SessionKv {
+  get: (k: string) => Promise<string | null>;
+  set: (k: string, v: string, ttlSec: number) => Promise<unknown>;
+  del: (k: string) => Promise<unknown>;
 }
 
-export async function expressAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
-  const header = req.headers['authorization'];
-  if (!header?.startsWith('Bearer ')) {
+const SESSION_TTL_SEC = 24 * 3600;
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export function sessionKey(sessionId: string): string {
+  return `faltu:auth:session:${sessionId}`;
+}
+
+export async function createSession(
+  kv: SessionKv,
+  payload: Omit<AuthPayload, 'jti'>,
+  ttlSec: number = SESSION_TTL_SEC,
+): Promise<{ token: string; sessionId: string }> {
+  const token = randomBytes(32).toString('base64url');
+  const sessionId = hashToken(token);
+  const record = JSON.stringify({
+    sub: payload.sub,
+    role: payload.role,
+    storeId: payload.storeId,
+    restricted: payload.restricted ?? false,
+    cnf: payload.cnf,
+    createdAt: Date.now(),
+  });
+  await kv.set(sessionKey(sessionId), record, ttlSec);
+  return { token, sessionId };
+}
+
+export async function resolveSession(kv: SessionKv, token: string): Promise<AuthPayload | null> {
+  if (!token) return null;
+  try {
+    const sessionId = hashToken(token);
+    const raw = await kv.get(sessionKey(sessionId));
+    if (!raw) return null;
+    const data = JSON.parse(raw) as {
+      sub: string;
+      role: string;
+      storeId?: string;
+      restricted?: boolean;
+      cnf?: { jkt: string };
+    };
+    if (typeof data.sub !== 'string') return null;
+    return {
+      sub: data.sub,
+      role: data.role ?? 'buyer',
+      storeId: data.storeId,
+      jti: sessionId,
+      restricted: data.restricted === true ? true : undefined,
+      cnf: data.cnf,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function revokeSession(kv: SessionKv, sessionIdOrToken: string): Promise<void> {
+  const sessionId = sessionIdOrToken.length === 64 ? sessionIdOrToken : hashToken(sessionIdOrToken);
+  await kv.del(sessionKey(sessionId));
+}
+
+export async function updateSession(
+  kv: SessionKv,
+  sessionId: string,
+  patch: Partial<Pick<AuthPayload, 'role' | 'storeId' | 'restricted'>>,
+  ttlSec: number = SESSION_TTL_SEC,
+): Promise<void> {
+  const raw = await kv.get(sessionKey(sessionId));
+  if (!raw) return;
+  const data = JSON.parse(raw) as Record<string, unknown>;
+  if (patch.role !== undefined) data['role'] = patch.role;
+  if (patch.storeId !== undefined) data['storeId'] = patch.storeId;
+  if (patch.restricted !== undefined) data['restricted'] = patch.restricted;
+  await kv.set(sessionKey(sessionId), JSON.stringify(data), ttlSec);
+}
+
+export function expressAuth(kv: SessionKv) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const header = req.headers['authorization'];
+    let token: string | undefined;
+    if (header?.startsWith('Bearer ')) token = header.slice(7);
+    if (!token) {
+      next();
+      return;
+    }
+    const user = await resolveSession(kv, token);
+    if (!user) {
+      res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Invalid or expired session' } });
+      return;
+    }
+    (req as unknown as Record<string, unknown>).user = user;
     next();
-    return;
-  }
-  const token = header.slice(7);
-  const user = await verifyToken(token);
-  if (!user) {
-    res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Invalid or expired token' } });
-    return;
-  }
-  (req as unknown as Record<string, unknown>).user = user;
-  next();
+  };
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
@@ -72,7 +141,6 @@ export function requireRole(...roles: string[]) {
   };
 }
 
-/** Reject risk-downgraded (restricted) sessions on sensitive actions. */
 export function requireUnrestricted(req: Request, res: Response, next: NextFunction): void {
   const user = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
   if (user?.restricted) {
@@ -80,38 +148,4 @@ export function requireUnrestricted(req: Request, res: Response, next: NextFunct
     return;
   }
   next();
-}
-
-export async function signToken(payload: AuthPayload, opts: { cnf?: { jkt: string } } = {}): Promise<string> {
-  return new SignJWT({
-    sub: payload.sub,
-    role: payload.role,
-    storeId: payload.storeId,
-    ...(payload.restricted ? { restricted: true } : {}),
-    ...(opts.cnf ? { cnf: { jkt: opts.cnf.jkt } } : {}),
-  })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setJti(payload.jti ?? randomUUID())
-    .setIssuedAt()
-    .setExpirationTime('24h')
-    .sign(getSecretKey());
-}
-
-/** Verify a JWT against JWT_SECRET; null on any failure (non-throwing). */
-export async function verifyToken(token: string): Promise<AuthPayload | null> {
-  try {
-    const { payload } = await jwtVerify(token, getSecretKey());
-    if (typeof payload['sub'] !== 'string') return null;
-    const cnf = payload['cnf'] as { jkt?: string } | undefined;
-    return {
-      sub: payload['sub'],
-      role: (payload['role'] as string) ?? 'buyer',
-      storeId: payload['storeId'] as string | undefined,
-      ...(typeof payload['jti'] === 'string' ? { jti: payload['jti'] } : {}),
-      ...(payload['restricted'] === true ? { restricted: true } : {}),
-      ...(cnf && typeof cnf.jkt === 'string' ? { cnf: { jkt: cnf.jkt } } : {}),
-    };
-  } catch {
-    return null;
-  }
 }

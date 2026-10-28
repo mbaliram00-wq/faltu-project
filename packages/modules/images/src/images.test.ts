@@ -7,6 +7,8 @@ import {
   ImageService,
   memImagesKv,
   storeImage,
+  diskImageStorage,
+  IMAGE_UUID_RE,
   VARIANT_LADDER,
   type ImageStorage,
 } from './index.js';
@@ -113,5 +115,15 @@ describe('storeImage', () => {
     const svc = new ImageService(kv, CDN);
     expect(await svc.getRecord('missing')).toBeNull();
     expect(await storage.get('missing')).toBeNull();
+  });
+});
+
+describe('diskImageStorage', () => {
+  it('rejects traversal and malformed ids on read/write', async () => {
+    const tmp = await (await import('node:fs/promises')).mkdtemp('/tmp/opencode/img-');
+    const storage = diskImageStorage(tmp);
+    expect(await storage.get('../etc/passwd')).toBeNull();
+    await expect(storage.put('../evil', Buffer.from('x'))).rejects.toThrow();
+    expect(IMAGE_UUID_RE.test('not-a-uuid')).toBe(false);
   });
 });

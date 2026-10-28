@@ -1,9 +1,21 @@
 import { describe, it, expect } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
 import { CSRF_COOKIE, SESSION_COOKIE, attachCookieAuth, clearAuthCookies, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
-import { signToken } from '@faltu/utils/auth';
+import { createSession } from '@faltu/utils/auth';
+import type { SessionKv } from '@faltu/utils/auth';
 
-process.env['JWT_SECRET'] = 'cookie-test-secret-not-for-production';
+process.env['OTP_HMAC_SECRET'] = 'cookie-test-secret-not-for-production';
+
+const store = new Map<string, string>();
+const kv: SessionKv = {
+  get: async (k) => store.get(k) ?? null,
+  set: async (k, v) => { store.set(k, v); },
+  del: async (k) => { store.delete(k); },
+};
+async function mintToken(sub: string, role: string): Promise<string> {
+  const { token } = await createSession(kv, { sub, role });
+  return token;
+}
 
 function mockRes(): { res: Response; setCookies: () => string } {
   const headers: string[] = [];
@@ -107,13 +119,13 @@ describe('csrfGuard', () => {
 
 describe('requireCookieAuth', () => {
   it('accepts valid session cookie and attaches user', async () => {
-    const token = await signToken({ sub: 'u1', role: 'buyer' });
+    const token = await mintToken('u1', 'buyer');
     const req = mockReq({ headers: { cookie: `${SESSION_COOKIE}=${token}` } });
     const result = await new Promise<{ next: boolean; status: number }>((resolve) => {
       const res = {
         status: (code: number) => ({ json: () => resolve({ next: false, status: code }) }),
       } as unknown as Response;
-      void requireCookieAuth(req, res, (() => resolve({ next: true, status: 0 })) as NextFunction);
+      void requireCookieAuth(kv)(req, res, (() => resolve({ next: true, status: 0 })) as NextFunction);
     });
     expect(result.next).toBe(true);
     expect((req as unknown as { user: { sub: string } }).user.sub).toBe('u1');
@@ -125,7 +137,7 @@ describe('requireCookieAuth', () => {
       const res = {
         status: (code: number) => ({ json: () => resolve({ next: false, status: code }) }),
       } as unknown as Response;
-      void requireCookieAuth(req, res, (() => resolve({ next: true, status: 0 })) as NextFunction);
+      void requireCookieAuth(kv)(req, res, (() => resolve({ next: true, status: 0 })) as NextFunction);
     });
     expect(result.next).toBe(false);
     expect(result.status).toBe(401);
@@ -134,17 +146,17 @@ describe('requireCookieAuth', () => {
 
 describe('attachCookieAuth', () => {
   it('attaches cookie user but never rejects anonymous requests', async () => {
-    const token = await signToken({ sub: 'u2', role: 'buyer' });
+    const token = await mintToken('u2', 'buyer');
     const req = mockReq({ headers: { cookie: `${SESSION_COOKIE}=${token}` } });
     const nexted = await new Promise<boolean>((resolve) => {
-      void attachCookieAuth(req, mockRes().res, (() => resolve(true)) as NextFunction);
+      void attachCookieAuth(kv)(req, mockRes().res, (() => resolve(true)) as NextFunction);
     });
     expect(nexted).toBe(true);
     expect((req as unknown as { user: { sub: string } }).user.sub).toBe('u2');
 
     const anon = mockReq();
     const anonNexted = await new Promise<boolean>((resolve) => {
-      void attachCookieAuth(anon, mockRes().res, (() => resolve(true)) as NextFunction);
+      void attachCookieAuth(kv)(anon, mockRes().res, (() => resolve(true)) as NextFunction);
     });
     expect(anonNexted).toBe(true);
   });
