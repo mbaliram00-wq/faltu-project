@@ -337,7 +337,7 @@ async function main() {
   const proofChallenge = await json('POST', `/orders/${order.id}/delivery-proof/otp`, {
     token: rider,
   });
-  if (!/^\\d{4,8}$/.test(String(proofChallenge.devOtp ?? ''))) {
+  if (!/^\d{4,8}$/.test(String(proofChallenge.devOtp ?? ''))) {
     throw new Error('demo delivery OTP unavailable; configure notification provider or development fallback');
   }
   const delivered = await json('POST', `/orders/${order.id}/delivery-proof`, {
