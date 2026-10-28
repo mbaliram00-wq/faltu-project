@@ -1875,10 +1875,11 @@ app.post(
     } else if (assignment.state === 'active') {
       storeId = assignment.storeId;
     }
-    // Rotate: revoke the previous session, mint a new opaque session + refresh token.
-    if (session.jti) await revokeSession(otpKv as unknown as SessionKv, session.jti);
+    // Rotate the opaque access credential while preserving the refresh family
+    // identifier. This makes logout's deny-list apply to any successor token
+    // minted in a concurrent refresh/logout race.
     const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, { sub: user.id, role: user.role, storeId });
-    const nextRefresh = await issueRefreshToken(otpKv, user.id, sessionId);
+    const nextRefresh = await issueRefreshToken(otpKv, user.id, session.jti ?? sessionId);
     setAuthCookies(res, token, nextRefresh);
     res.json({ token, refreshToken: nextRefresh, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
