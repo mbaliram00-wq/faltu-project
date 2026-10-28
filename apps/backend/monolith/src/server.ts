@@ -52,7 +52,7 @@ import {
   type PartnerPrisma,
 } from './auth-partner.js';
 import { accountVerdict } from './auth-account.js';
-import { revocationGuard, isSessionRevoked } from './auth-revoke.js';
+import { revocationGuard, isSessionRevoked, revokeSession as revokeSessionFamily } from './auth-revoke.js';
 import { deleteBuyerAccount } from './account-delete.js';
 import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -1879,6 +1879,9 @@ app.post(
     // identifier. This makes logout's deny-list apply to any successor token
     // minted in a concurrent refresh/logout race.
     const familyId = session.jti ?? randomUUID();
+    // Invalidate the access token that was paired with the consumed refresh
+    // credential, while preserving its family ID for logout-wide revocation.
+    if (session.jti) await revokeSession(otpKv as unknown as SessionKv, session.jti);
     const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, {
       sub: user.id,
       role: user.role,
@@ -1971,7 +1974,13 @@ app.post(
       readCookie(req, SESSION_COOKIE);
     if (presented) {
       const session = await resolveSession(otpKv as unknown as SessionKv, presented);
-      if (session?.jti) await revokeSession(otpKv as unknown as SessionKv, session.jti);
+      if (session?.jti) {
+        // Write the family deny-list marker so both current and future access
+        // credentials and any refresh successor fail closed after logout.
+        await revokeSessionFamily(otpKv, session.jti);
+      }
+      // Always remove the exact access credential presented to logout.
+      await revokeSession(otpKv as unknown as SessionKv, presented);
     }
     clearAuthCookies(res);
     res.json({ ok: true });
