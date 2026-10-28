@@ -6236,6 +6236,8 @@ paths:
                   default: true
                 sortOrder:
                   type: integer
+                  minimum: -10000
+                  maximum: 10000
                   default: 0
                 timings:
                   type: object
@@ -6458,6 +6460,8 @@ paths:
                   default: true
                 rushHourExtraMinutes:
                   type: integer
+                  minimum: 0
+                  maximum: 180
                   default: 15
       responses:
         '200':
