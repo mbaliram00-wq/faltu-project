@@ -80,6 +80,10 @@ describe('createSession/resolveSession', () => {
 
     await expect(resolveSession(kv as any, first.token)).resolves.toMatchObject({ jti: familyId });
     await expect(resolveSession(kv as any, successor.token)).resolves.toMatchObject({ jti: familyId });
+    await kv.set(`faltu:auth:revoked:${familyId}`, '1', 60);
+    const resolvedSuccessor = await resolveSession(kv as any, successor.token);
+    expect(resolvedSuccessor?.jti).toBe(familyId);
+    expect((await kv.get(`faltu:auth:revoked:${resolvedSuccessor!.jti}`))).toBe('1');
   });
 });
 
