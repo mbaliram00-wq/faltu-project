@@ -71,6 +71,10 @@ jobs:
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           DB_INIT_CONFIRM: yes
+      - name: Apply pending active migrations
+        run: pnpm --filter @faltu/db exec prisma migrate deploy
+        env:
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
       - run: pnpm --filter @faltu/db exec prisma db seed
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
