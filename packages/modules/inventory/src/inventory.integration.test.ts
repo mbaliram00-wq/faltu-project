@@ -39,7 +39,16 @@ beforeAll(() => {
   }
   // Dev URL straight from .env: the vitest config injects DATABASE_URL into the
   // worker as the test DB, so process.env cannot distinguish dev from test.
-  const devUrl = readFileSync(join(ROOT, '.env'), 'utf8').match(/^DATABASE_URL=(.*)$/m)?.[1];
+  // CI intentionally has no root .env file. Prefer the configured DATABASE_URL,
+  // while retaining the local fallback for developer runs.
+  let devUrl = process.env['DATABASE_URL'];
+  if (!devUrl) {
+    try {
+      devUrl = readFileSync(join(ROOT, '.env'), 'utf8').match(/^DATABASE_URL=(.*)$/m)?.[1];
+    } catch {
+      // No .env in CI; the disposable TEST_DATABASE_URL guard above still applies.
+    }
+  }
   if (devUrl && new URL(devUrl).pathname === new URL(testDbUrl).pathname) {
     throw new Error('inventory.integration refuses to run against the dev database');
   }
