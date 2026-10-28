@@ -171,8 +171,8 @@ describe('POST /auth/refresh lifecycle (real monolith)', () => {
       fetchJson('/auth/refresh', { method: 'POST', body: JSON.stringify({ token: refreshToken }) }),
     ]);
     if (refreshInFlight.status === 200) {
-      // Rotation won the race — but it minted into the SAME session id, so
-      // the logout's deny-list kills the successor's next use too.
+      // Rotation won the race — the successor refresh token retains the same
+      // session-family ID, so logout's deny-list kills its next use too.
       const succ = await fetchJson('/auth/refresh', {
         method: 'POST',
         body: JSON.stringify({ token: refreshInFlight.body.refreshToken }),
