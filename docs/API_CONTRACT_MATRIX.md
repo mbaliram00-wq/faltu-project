@@ -394,17 +394,17 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | --- | --- | --- | --- | --- | --- | --- |
 | `order-cooking-instructions` | PATCH | `/orders/:id/cooking-instructions` | `packages/modules/order/src/routes.ts` | kitchen/partner/manager/admin (merchant) | `updateCookingInstructions` | `{ cookingInstructions?, noCutlery? }` before PREPARING completes; 403 elsewhere |
 | `store-categories-list` | GET | `/stores/:storeId/categories` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listCategoryConfigs` | Category configs: timings `[{days,start,end}]`, `listed`, `sortOrder` |
-| `store-category-upsert` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `upsertCategoryConfig` | Create/update timing windows per category |
-| `store-rush-hour` | PATCH | `/stores/:storeId/rush-hour` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateRushHour` | `{ active?, extraMinutes? }` — extends KPT during peak |
+| `store-category-upsert` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `upsertCategoryConfig` | `listed?: boolean`; `sortOrder?: integer` (-10000..10000); `timings?` |
+| `store-rush-hour` | PATCH | `/stores/:storeId/rush-hour` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateRushHour` | `{ rushHourActive?: boolean, rushHourExtraMinutes?: integer (0..180) }`; invalid JSON types rejected |
 | `product-variant-add` | POST | `/stores/:storeId/products/:productId/variants` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `addProductVariant` | Sibling Product row sharing `variantGroupId` |
 | `store-addons-list` | GET | `/stores/:storeId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin; buyer/support read (active only) | `listStoreAddons` | The store's add-on groups (menu screen "Add-ons" tab); buyers/support see active only |
 | `product-addons-list` | GET | `/stores/:storeId/products/:productId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin; buyer/support read (active only) | `listAddons` | Dish add-ons for one product; buyer picker uses this to show chips |
 | `product-addon-create` | POST | `/stores/:storeId/products/:productId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `createAddon` | `{ name, pricePaisa ≥ 0 }` int paisa |
-| `addon-update` | PATCH | `/addons/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `updateAddon` | `{ name?, pricePaisa?, active? }` |
+| `addon-update` | PATCH | `/addons/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `updateAddon` | `{ name?, pricePaisa?, active?: boolean }`; strict boolean type |
 | `addon-delete` | DELETE | `/addons/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `deleteAddon` | Remove add-on |
 | `store-staff-list` | GET | `/stores/:storeId/staff` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listStaff` | Roster `{ role: kitchen\|manager\|rider, active }` |
 | `store-staff-add` | POST | `/stores/:storeId/staff` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `addStaff` | Add staff member |
-| `store-staff-update` | PATCH | `/stores/:storeId/staff/:staffId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateStaff` | Update `role`/`active` |
+| `store-staff-update` | PATCH | `/stores/:storeId/staff/:staffId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateStaff` | `active?: boolean`; role/account mapping changes are admin-only |
 | `store-staff-remove` | DELETE | `/stores/:storeId/staff/:staffId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `removeStaff` | Remove staff |
 | `store-leaves-list` | GET | `/stores/:storeId/leaves` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listLeaves` | Planned closures |
 | `store-leave-create` | POST | `/stores/:storeId/leaves` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `createLeave` | `{ label, startDate, endDate, reason? }` |
@@ -415,7 +415,7 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `store-support-case-create` | POST | `/stores/:storeId/support-cases` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `createStoreSupportCase` | `{ subject, message? }` → 201 OPEN case; first message stored as SupportCaseMessage |
 | `store-support-case-update` | PATCH | `/stores/:storeId/support-cases/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `patchStoreSupportCase` | Status limited to `OPEN\|RESOLVED\|CLOSED` |
 | `store-support-case-reply` | POST | `/stores/:storeId/support-cases/:id/messages` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `replyStoreSupportCase` | `{ body \| message }` appends a SupportCaseMessage (`authorId` = `sub`) |
-| `store-category-config` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `putStoreCategoryConfig` | Zomato category timings: `{ listed?, sortOrder?, timings? }` upsert |
+| `store-category-config` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `putStoreCategoryConfig` | `{ listed?: boolean, sortOrder?: integer (-10000..10000), timings? }` upsert |
 
 ---
 
