@@ -189,10 +189,12 @@ async function main() {
     role: 'admin',
   });
 
+  // Inventory management endpoints are store-scoped and intentionally reject buyers.
+  // Use the seeded admin identity for this operational smoke check.
   const invBefore = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,
-    { token: buyer },
+    { token: admin },
   );
   console.log('✓ inventory before', invBefore);
 
