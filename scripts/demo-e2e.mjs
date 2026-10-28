@@ -156,6 +156,24 @@ async function walkTo(orderId, tokens, steps) {
   return o;
 }
 
+/** Complete delivery only through the server-authoritative OTP proof flow. */
+async function deliverWithOtp(orderId, riderToken) {
+  const challenge = await json('POST', `/orders/${orderId}/delivery-proof/otp`, { token: riderToken });
+  const otp = String(challenge.devOtp ?? '');
+  if (!/^\d{4,8}$/.test(otp)) {
+    throw new Error('demo delivery OTP unavailable; ensure non-production development fallback is enabled');
+  }
+  const result = await json('POST', `/orders/${orderId}/delivery-proof`, {
+    token: riderToken,
+    body: { type: 'OTP', otp },
+  });
+  if (result.orderStatus !== 'DELIVERED') {
+    throw new Error(`delivery proof did not deliver order: ${JSON.stringify(result)}`);
+  }
+  console.log('✓ delivery completed with verified OTP proof', orderId);
+  return result;
+}
+
 async function main() {
   // health
   const health = await json('GET', '/health');
@@ -327,12 +345,13 @@ async function main() {
     body: { orderId: order.id, riderId: SEED.riderId },
   });
   console.log('✓ dispatch assign', assignment.status, assignment.riderId?.slice?.(0, 8));
-  o = await walkTo(order.id, null, [
+  await walkTo(order.id, null, [
     { token: rider, status: 'PICKED_UP' },
     { token: rider, status: 'IN_TRANSIT' },
-    { token: rider, status: 'DELIVERED' },
   ]);
-  console.log('✓ happy path delivered', o.status);
+  await deliverWithOtp(order.id, rider);
+  o = await json('GET', `/orders/${order.id}`, { token: buyer });
+  console.log('✓ happy path delivered with verified OTP proof', o.status);
 
   // Live return window surfaced on DELIVERED order (buyer countdown)
   const winOrder = await json('GET', `/orders/${order.id}`, { token: buyer });
@@ -471,8 +490,8 @@ async function main() {
   await walkTo(retOrder.id, null, [
     { token: rider, status: 'PICKED_UP' },
     { token: rider, status: 'IN_TRANSIT' },
-    { token: rider, status: 'DELIVERED' },
   ]);
+  await deliverWithOtp(retOrder.id, rider);
   const retReq = await json('POST', '/returns', {
     token: buyer,
     body: {
@@ -554,8 +573,8 @@ async function main() {
   await walkTo(partialOrder.id, null, [
     { token: rider, status: 'PICKED_UP' },
     { token: rider, status: 'IN_TRANSIT' },
-    { token: rider, status: 'DELIVERED' },
   ]);
+  await deliverWithOtp(partialOrder.id, rider);
   const partialDetail = await json('GET', `/orders/${partialOrder.id}`, { token: buyer });
   const milkLine = partialDetail.items?.find((i) => i.productId === SEED.product2Id);
   if (!milkLine?.id) throw new Error(`milk line item missing: ${JSON.stringify(partialDetail.items)}`);
@@ -5671,8 +5690,8 @@ async function main() {
     await walkTo(payOrder.id, null, [
       { token: rider, status: 'PICKED_UP' },
       { token: rider, status: 'IN_TRANSIT' },
-      { token: rider, status: 'DELIVERED' },
     ]);
+    await deliverWithOtp(payOrder.id, rider);
     console.log('✓ payout-stage delivery for weekly calc');
 
     const weekly = await json('POST', '/payouts/weekly', {
