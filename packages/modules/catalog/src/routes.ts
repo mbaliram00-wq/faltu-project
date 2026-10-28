@@ -1460,8 +1460,10 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to manage this store');
     const b = req.body as Record<string, unknown>;
-    const listed = b.listed !== undefined ? Boolean(b.listed) : true;
+    if (b.listed !== undefined && typeof b.listed !== 'boolean') throw badRequest('listed must be a boolean');
+    const listed = b.listed !== undefined ? b.listed : true;
     const sortOrder = b.sortOrder !== undefined ? Number(b.sortOrder) : 0;
+    if (!Number.isInteger(sortOrder) || sortOrder < -10000 || sortOrder > 10000) throw badRequest('sortOrder must be an integer between -10000 and 10000');
     const timings = b.timings !== undefined ? b.timings : Prisma.JsonNull;
     const config = await prisma.categoryConfig.upsert({
       where: { storeId_name: { storeId, name } },
@@ -1479,8 +1481,10 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
     if (!allowed) throw forbidden('Not allowed to manage this store');
     const b = req.body as Record<string, unknown>;
-    const rushHourActive = b.rushHourActive !== undefined ? Boolean(b.rushHourActive) : true;
+    if (b.rushHourActive !== undefined && typeof b.rushHourActive !== 'boolean') throw badRequest('rushHourActive must be a boolean');
+    const rushHourActive = b.rushHourActive !== undefined ? b.rushHourActive : true;
     const rushHourExtraMinutes = b.rushHourExtraMinutes !== undefined ? Number(b.rushHourExtraMinutes) : 15;
+    if (!Number.isInteger(rushHourExtraMinutes) || rushHourExtraMinutes < 0 || rushHourExtraMinutes > 180) throw badRequest('rushHourExtraMinutes must be an integer between 0 and 180');
     const store = await prisma.store.update({ where: { id: storeId }, data: { rushHourActive, rushHourExtraMinutes } });
     res.json(store);
   }));
@@ -1603,7 +1607,10 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       if (!Number.isInteger(pricePaisa) || pricePaisa < 0) throw badRequest('pricePaisa must be an integer ≥ 0');
       data.pricePaisa = pricePaisa;
     }
-    if (b.active !== undefined) data.active = Boolean(b.active);
+    if (b.active !== undefined) {
+      if (typeof b.active !== 'boolean') throw badRequest('active must be a boolean');
+      data.active = b.active;
+    }
     const updated = await prisma.addon.update({ where: { id }, data });
     res.json(updated);
   }));
@@ -1701,7 +1708,10 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         if (!canManageStaffIdentity(user)) throw forbidden('Only administrators can change staff roles');
         data.role = String(b.role).slice(0, 20);
       }
-      if (b.active !== undefined) data.active = Boolean(b.active);
+      if (b.active !== undefined) {
+        if (typeof b.active !== 'boolean') throw badRequest('active must be a boolean');
+        data.active = b.active;
+      }
       if (b.userId !== undefined) {
         if (!canManageStaffIdentity(user)) throw forbidden('Only administrators can link staff accounts');
         if (b.userId === null) data.userId = null;
