@@ -112,3 +112,9 @@ The older [AUTHORIZATION.md](../AUTHORIZATION.md) describes inventory reads as a
 - **Verification remains pending:** the repository connector can commit source and test changes but cannot execute Vitest, `pnpm verify`, Postgres/Redis integration tests or PSP sandbox flows. Do not describe the added regression as passing until CI executes it.
 - **Still release-blocking:** `accountSnapshot.razorpayFundAccountId` is caller-supplied and the current schema inspection did not establish a verified server-side beneficiary mapping. Real payout enablement must remain blocked until a trusted beneficiary/fund-account record is used and covered by tests.
 - **Role taxonomy:** `ops` is an accepted route role for dark-store recommendations but is not in the older canonical list. The OTP role-selection mechanism constrains sign-in to a role already stored on the account; it does not itself provision `ops`. Provisioning and lifecycle remain to be documented.
+
+## Additional fail-closed mitigation — unverified payout destinations
+
+- **Caller-supplied PSP destination blocked:** payout service now rejects any `accountSnapshot.razorpayFundAccountId` with 409 `PAYOUT_DESTINATION_UNVERIFIED` before payout-row creation. The previous tests that expected arbitrary caller-supplied fund accounts to trigger Razorpay were replaced with negative tests asserting no ledger row, settlement update, or PSP call occurs.
+- **Production consequence:** live PSP payout initiation is intentionally unavailable until a verified server-side beneficiary registry and lifecycle are implemented. This is safer than trusting a raw provider fund-account ID in the request.
+- **Verification pending:** CI/test commands are still not available through this GitHub connector; the new regression tests have not been executed here.
