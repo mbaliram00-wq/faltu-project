@@ -62,6 +62,7 @@ const BUCKET_LABELS: Record<string, string> = {
   HANDED_OFF: 'Handed off',
   COMPLETED: 'Completed',
   CANCELLED: 'Cancelled',
+  UNKNOWN: 'Unknown status — refresh required',
 };
 
 const ALERTS_KEY = 'faltu_restaurant_alerts';
