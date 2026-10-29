@@ -424,6 +424,9 @@ describe('listQueue / getAssignment', () => {
       where: { riderId?: { not?: null; in?: string[] }; order?: { storeId?: string } };
     }) => {
       expect(args.where.order?.storeId).toBe('store-1');
+      if (args.where.riderId?.in) {
+        return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r1' }] as never);
+      }
       if (args.where.riderId?.not === null) {
         return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r2' }] as never);
       }
