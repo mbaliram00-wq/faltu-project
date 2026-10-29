@@ -138,7 +138,9 @@ describe('createBatchCollector', () => {
     });
     await c.enqueue(job('stale-order', ['r1']));
     c.setPeakOverride(false);
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(failure));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onError).toHaveBeenCalledWith(failure);
   });
 
   it('flush with empty window returns assigned 0', async () => {
