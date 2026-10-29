@@ -1057,6 +1057,7 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         throw forbidden('Not allowed');
       }
       const orderId = req.params['orderId'] as string;
+      if (!(await service.canViewAssignment(orderId, user))) throw notFound('Assignment');
       const a = await service.getAssignment(orderId);
       if (!a) throw notFound('Assignment');
       res.json(a);
