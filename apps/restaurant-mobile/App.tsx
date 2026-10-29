@@ -198,7 +198,7 @@ const TABS: { key: Tab; labelKey: MessageKey; icon: React.ComponentProps<typeof 
   { key: 'more', labelKey: 'tabs.more', icon: 'more-horizontal' },
 ];
 
-const LIVE_BUCKETS: OrderBucket[] = ['NEW', 'ACCEPTED', 'PREPARING', 'READY'];
+const LIVE_BUCKETS: OrderBucket[] = ['NEW', 'ACCEPTED', 'PREPARING', 'READY', 'UNKNOWN'];
 const NEEDS_ACTION: OrderBucket[] = ['NEW', 'ACCEPTED', 'PREPARING'];
 
 /** Roles this app drives; anyone else gets a notice instead of a board of their own orders. */
@@ -1378,7 +1378,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const buckets = useMemo(() => {
     const c: Record<OrderBucket, number> = {
-      NEW: 0, ACCEPTED: 0, PREPARING: 0, READY: 0, HANDED_OFF: 0, COMPLETED: 0, CANCELLED: 0,
+      NEW: 0, ACCEPTED: 0, PREPARING: 0, READY: 0, HANDED_OFF: 0, COMPLETED: 0, CANCELLED: 0, UNKNOWN: 0,
     };
     for (const o of orders) c[bucketOf(o.status)]++;
     return c;

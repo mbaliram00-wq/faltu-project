@@ -62,6 +62,7 @@ const BUCKET_LABELS: Record<string, string> = {
   HANDED_OFF: 'Handed off',
   COMPLETED: 'Completed',
   CANCELLED: 'Cancelled',
+  UNKNOWN: 'Unknown status — refresh required',
 };
 
 const ALERTS_KEY = 'faltu_restaurant_alerts';
@@ -377,7 +378,7 @@ async function refresh() {
   // The restaurant board shows every live lane (New/Preparing/Ready/Out for delivery).
   orders = fetchedOrders.filter((o) => {
     const b = bucketOf(String(o.status));
-    return b === 'NEW' || b === 'ACCEPTED' || b === 'PREPARING' || b === 'READY' || b === 'HANDED_OFF';
+    return b === 'NEW' || b === 'ACCEPTED' || b === 'PREPARING' || b === 'READY' || b === 'HANDED_OFF' || b === 'UNKNOWN';
   });
   for (const id of [...prepDrafts.keys()]) {
     if (!orders.some((o) => String(o.id) === id)) prepDrafts.delete(id);
@@ -723,19 +724,21 @@ function variantList(pid: string, rows: StoreProduct[]): string {
 
 /** Active orders the partner can still act on (shared KDS order: lane, then oldest first). */
 /** Zomato lanes (shot-1): the primary board nav, with live counts. */
-type BoardLane = 'new' | 'prep' | 'ready' | 'ofd';
+type BoardLane = 'new' | 'prep' | 'ready' | 'ofd' | 'review';
 let boardLane: BoardLane = 'new';
 const LANE_BUCKETS: Record<BoardLane, string[]> = {
   new: ['NEW'],
   prep: ['ACCEPTED', 'PREPARING'],
   ready: ['READY'],
   ofd: ['HANDED_OFF'],
+  review: ['UNKNOWN'],
 };
 const LANE_LABELS: Record<BoardLane, string> = {
   new: 'New',
   prep: 'Preparing',
   ready: 'Ready',
   ofd: 'Out for delivery',
+  review: 'Needs review',
 };
 
 function boardOrders(): Order[] {
@@ -805,15 +808,16 @@ const REJECT_REASONS: { code: RejectCode; label: string; needsItems: boolean }[]
 const REJECTABLE = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED']);
 
 function renderBoard() {
-  const counts = { new: 0, prep: 0, ready: 0, ofd: 0 };
+  const counts = { new: 0, prep: 0, ready: 0, ofd: 0, review: 0 };
   for (const o of orders) {
     const b = bucketOf(String(o.status));
     if (b === 'NEW') counts.new += 1;
     else if (b === 'ACCEPTED' || b === 'PREPARING') counts.prep += 1;
     else if (b === 'READY') counts.ready += 1;
     else if (b === 'HANDED_OFF') counts.ofd += 1;
+    else if (b === 'UNKNOWN') counts.review += 1;
   }
-  const laneChips = (['new', 'prep', 'ready', 'ofd'] as const)
+  const laneChips = (['new', 'prep', 'ready', 'ofd', 'review'] as const)
     .map(
       (lane) =>
         `<button type="button" class="lane-chip${boardLane === lane ? ' is-on' : ''}" data-lane="${lane}" aria-pressed="${boardLane === lane}">${LANE_LABELS[lane]} <span class="lane-count">${counts[lane]}</span></button>`,

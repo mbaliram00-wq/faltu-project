@@ -13,6 +13,7 @@ describe('restaurant partner bucket', () => {
   it('terminal and rider-owned states carry no bucket action', () => {
     expect(bucketOf('IN_TRANSIT')).toBe('HANDED_OFF');
     expect(bucketOf('DELIVERED')).toBe('COMPLETED');
+    expect(bucketOf('UNRECOGNIZED_SERVER_STATE')).toBe('UNKNOWN');
   });
 });
 

@@ -32,7 +32,7 @@ describe('bucketOf', () => {
     expect(bucketOf('IN_TRANSIT')).toBe('HANDED_OFF');
     expect(bucketOf('DELIVERED')).toBe('COMPLETED');
     expect(bucketOf('CANCELLED')).toBe('CANCELLED');
-    expect(bucketOf('UNKNOWN_X')).toBe('HANDED_OFF');
+    expect(bucketOf('UNKNOWN_X')).toBe('UNKNOWN');
   });
 });
 
