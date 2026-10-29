@@ -607,7 +607,7 @@ async function main() {
   });
   const partialPay = await json('GET', `/payments/by-order/${partialOrder.id}`, { token: buyer });
   const partialRev = Array.isArray(partialPay) ? partialPay[0] : partialPay;
-  if (partialRev.status !== 'REFUNDED' || partialRev.refundedAmountPaisa !== SEED.product2PricePaisa) {
+  if (partialRev.status !== 'CONFIRMED' || partialRev.refundedAmountPaisa !== SEED.product2PricePaisa) {
     throw new Error(`partial refund should equal milk line: ${JSON.stringify(partialRev)}`);
   }
   const partialFinal = await json('GET', `/returns/${partialReq.id}`, { token: buyer });
