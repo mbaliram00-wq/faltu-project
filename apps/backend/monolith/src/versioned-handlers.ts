@@ -9,8 +9,9 @@
  *   legacy bare array; all other versions fall through to the module router.
  */
 import type { NextFunction, Request, Response } from 'express';
-import { listFilter, listsAllOrders, listsStoreOrders } from '@faltu/modules/order';
+import { canListStoreOrdersSecure, listFilter, listOrdersByStores, listPartnerStoreIds, listsAllOrders, listsStoreOrders, resolveOutletScope } from '@faltu/modules/order';
 import * as orderService from '@faltu/modules/order';
+import { forbidden } from '@faltu/utils/error';
 
 /** Fork decision for GET /orders by negotiated version. */
 export function ordersListFork(req: Request, res: Response, next: NextFunction): void {
@@ -26,11 +27,31 @@ export function ordersListFork(req: Request, res: Response, next: NextFunction):
         | undefined;
       // Same access resolution as the module route (v1 semantics, v2 shape).
       if (user && listsStoreOrders(user.role)) {
-        if (!user.storeId) {
+        let storeIds: string[];
+        if (user.role === 'partner') {
+          // Keep v2 semantics aligned with the canonical route: database-owned
+          // outlets only, optionally narrowed to a subset of those outlets.
+          const owned = await listPartnerStoreIds(user.sub);
+          const raw = req.query['storeIds'];
+          const requested = typeof raw === 'string'
+            ? raw.split(',').map((id) => id.trim()).filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
+            : null;
+          storeIds = resolveOutletScope(owned, requested);
+        } else {
+          storeIds = user.storeId ? [user.storeId] : [];
+          if (
+            storeIds.length > 0 &&
+            (user.role === 'picker' || user.role === 'packer' || user.role === 'kitchen' || user.role === 'manager') &&
+            !(await canListStoreOrdersSecure(user as import('@faltu/utils/auth').AuthPayload, storeIds[0]!))
+          ) {
+            throw forbidden('Active staff assignment required for this store');
+          }
+        }
+        if (storeIds.length === 0) {
           res.json({ orders: [], meta: { count: 0, version: '2026-08-01' } });
           return;
         }
-        const storeOrders = await orderService.listOrdersByStore(user.storeId, listFilter(req));
+        const storeOrders = await listOrdersByStores(storeIds, listFilter(req));
         res.json({
           orders: storeOrders,
           meta: { count: storeOrders.length, version: '2026-08-01' },
