@@ -5,17 +5,19 @@ const tx = vi.hoisted(() => ({
     findMany: vi.fn(),
     updateMany: vi.fn(),
     findUnique: vi.fn(),
+    upsert: vi.fn(),
   },
   payment: {
     findUnique: vi.fn(),
     updateMany: vi.fn(),
   },
+  rootPaymentFindUnique: vi.fn(),
 }));
 
-vi.mock('@faltu/db', () => ({ prisma: { $transaction: vi.fn() } }));
+vi.mock('@faltu/db', () => ({ prisma: { $transaction: vi.fn(), payment: { findUnique: tx.rootPaymentFindUnique } } }));
 
 import { prisma } from '@faltu/db';
-import { reconcileRefundWebhook } from './repository.js';
+import { applyRefundSlice, reconcileRefundWebhook } from './repository.js';
 
 const createdAt = new Date('2026-10-30T00:00:00.000Z');
 const paymentRow = {
@@ -146,6 +148,75 @@ describe('reconcileRefundWebhook repository transaction', () => {
 
     expect(result).toMatchObject({ outcome: 'MISMATCH', reason: 'IDENTIFIER_OR_AMOUNT_MISMATCH' });
     expect(tx.refund.updateMany).not.toHaveBeenCalled();
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('applyRefundSlice transaction', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    configureTransaction();
+    tx.refund.findUnique.mockResolvedValue(null);
+    tx.refund.upsert.mockResolvedValue({ ...pendingRefund, status: 'PROCESSED' });
+    tx.payment.updateMany.mockResolvedValue({ count: 1 });
+    tx.rootPaymentFindUnique.mockResolvedValue({ ...paymentRow, refundedAmountPaisa: 500 });
+  });
+
+  it('commits ledger and cumulative payment amount atomically for immediate refunds', async () => {
+    const result = await applyRefundSlice({
+      idempotencyKey: 'refund_payment-1_500',
+      paymentId: 'payment-1',
+      orderId: 'order-1',
+      amountPaisa: 300,
+      expectedPaymentAmountPaisa: 1000,
+      expectedPreviousRefundedPaisa: 200,
+      expectedNextRefundedPaisa: 500,
+      status: 'CONFIRMED',
+      pspRefundId: 'rfnd_provider_1',
+      reason: 'Return',
+      actorId: 'support-1',
+    });
+
+    expect(result).toMatchObject({ id: 'payment-1', refundedAmountPaisa: 500 });
+    expect(tx.refund.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { idempotencyKey: 'refund_payment-1_500' },
+      create: expect.objectContaining({ status: 'PROCESSED', amountPaisa: 300 }),
+    }));
+    expect(tx.payment.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'payment-1',
+        orderId: 'order-1',
+        status: 'CONFIRMED',
+        amountPaisa: 1000,
+        refundedAmountPaisa: 200,
+      },
+      data: { refundedAmountPaisa: 500, status: 'CONFIRMED', refundRetryCount: 0 },
+    });
+  });
+
+  it('does not re-add a refund amount when the idempotency ledger is already PROCESSED', async () => {
+    tx.refund.findUnique.mockResolvedValue({
+      ...pendingRefund,
+      status: 'PROCESSED',
+      paymentId: 'payment-1',
+      orderId: 'order-1',
+      amountPaisa: 300,
+    });
+
+    const result = await applyRefundSlice({
+      idempotencyKey: 'refund_payment-1_500',
+      paymentId: 'payment-1',
+      orderId: 'order-1',
+      amountPaisa: 300,
+      expectedPaymentAmountPaisa: 1000,
+      expectedPreviousRefundedPaisa: 200,
+      expectedNextRefundedPaisa: 500,
+      status: 'CONFIRMED',
+    });
+
+    expect(result).toMatchObject({ id: 'payment-1', refundedAmountPaisa: 500 });
+    expect(tx.refund.upsert).not.toHaveBeenCalled();
     expect(tx.payment.updateMany).not.toHaveBeenCalled();
   });
 });
