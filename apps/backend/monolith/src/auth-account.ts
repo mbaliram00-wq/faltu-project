@@ -3,6 +3,11 @@ import { STORE_SCOPED_ROLES } from '@faltu/utils/auth';
 
 export type AccountVerdict = 'ok' | 'revoked' | 'disabled';
 
+/** Partners may authenticate only while at least one owned outlet exists. */
+export function partnerAssignmentAllowsAuthentication(storeId: string | null | undefined): boolean {
+  return typeof storeId === 'string' && storeId.length > 0;
+}
+
 /**
  * Live authorization for an already-authenticated request.
  * JWT storeId is not enough: store-scoped roles need an active Staff row
@@ -18,6 +23,6 @@ export function accountVerdict(
   if (STORE_SCOPED_ROLES.has(user.role)) {
     if (!user.storeId || !staffActive) return 'disabled';
   }
-  if (user.role === 'partner' && user.storeId && !partnerOwnsStore) return 'disabled';
+  if (user.role === 'partner' && (!partnerAssignmentAllowsAuthentication(user.storeId) || !partnerOwnsStore)) return 'disabled';
   return 'ok';
 }
