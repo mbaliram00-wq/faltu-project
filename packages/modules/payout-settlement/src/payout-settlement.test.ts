@@ -221,6 +221,30 @@ describe('createPayout', () => {
     });
   });
 
+  it('rejects a settlement-linked payout when the caller overrides the settlement payee', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
+      id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 12_750,
+    } as never);
+    const razorpayProvider = { createPayout: vi.fn() };
+
+    await expect(createPayout({
+      payeeId: 'r2',
+      payeeType: 'rider',
+      settlementId: 's1',
+      amountPaisa: 12_750,
+      method: 'upi',
+      accountSnapshot: { razorpayFundAccountId: 'fa_other' },
+      idempotencyKey: 'mismatch-key',
+    }, razorpayProvider)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'PAYOUT_PAYEE_MISMATCH' },
+    });
+
+    expect(prisma.payout.create).not.toHaveBeenCalled();
+    expect(razorpayProvider.createPayout).not.toHaveBeenCalled();
+  });
+
   it('calls razorpay provider when fund account configured', async () => {
     vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
     const razorpayProvider = {
