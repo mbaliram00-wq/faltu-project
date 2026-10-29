@@ -447,7 +447,7 @@ describe('listQueue / getAssignment', () => {
         return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r1' }] as never);
       }
       if (args.where.riderId?.not === null) {
-        return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r2' }] as never);
+        return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r1' }] as never);
       }
       return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r1' }] as never);
     }) as never);
