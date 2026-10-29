@@ -17,7 +17,7 @@ The code already describes substantial partner workflows: phone/OTP login, order
 - **Inference/recommendation:** Faltu product choices based on those observations.
 - **Unknown:** private Swiggy internals, private API contracts, undisclosed settlement logic, and exact dynamic authenticated production screens.
 
-Reference research: `docs/research/swiggy-ecosystem/RESTAURANT_PARTNER_WORKFLOWS.md`. It records alert sounds, menu/catalog/pricing/variants, ratings/insight-related assets, payout/invoice-related assets, and a public partner-web entry point, while acknowledging unknown details. Do not copy Swiggy code, branding, exact assets or private interfaces.
+Reference research: `docs/research/swiggy-ecosystem/RESTAURANT_PARTNER_WORKFLOWS.md`. It records alert sounds, menu/catalog/pricing/variants, ratings/insight-related assets, payout/invoice-related assets, and a public partner-web entry point, while acknowledging unknown details. A separate historical auth research file records phone-first partner sign-in and OTP references. Do not copy Swiggy code, branding, exact assets or private interfaces.
 
 ## Current Faltu information architecture
 
