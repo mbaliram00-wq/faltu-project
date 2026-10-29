@@ -104,3 +104,11 @@ The older [AUTHORIZATION.md](../AUTHORIZATION.md) describes inventory reads as a
 - **Role taxonomy follow-up:** dark-store recommendations explicitly allow role `ops`, while the documented canonical role list does not include it. Confirm whether `ops` can be issued by the supported authentication flow; otherwise the endpoint is unreachable and the role policy is inconsistent.
 
 **Verification status:** source changes are committed to the audit branch, but the new route tests and `pnpm verify` have not been executed from this connector. Do not treat the fixes as verified or merge until CI runs on the latest PR head and the focused tests pass.
+
+## Execution update — payout and role taxonomy follow-up
+
+- **Payout privilege narrowed:** `POST /payouts/payout` now requires `admin`; support can still view settlement/reconciliation information but cannot trigger a transfer.
+- **Settlement recipient integrity hardened:** when `settlementId` is present, the service rejects conflicting caller-supplied `payeeId` or `payeeType` with 409 `PAYOUT_PAYEE_MISMATCH`, before creating a payout or calling the PSP. A regression test was added.
+- **Verification remains pending:** the repository connector can commit source and test changes but cannot execute Vitest, `pnpm verify`, Postgres/Redis integration tests or PSP sandbox flows. Do not describe the added regression as passing until CI executes it.
+- **Still release-blocking:** `accountSnapshot.razorpayFundAccountId` is caller-supplied and the current schema inspection did not establish a verified server-side beneficiary mapping. Real payout enablement must remain blocked until a trusted beneficiary/fund-account record is used and covered by tests.
+- **Role taxonomy:** `ops` is an accepted route role for dark-store recommendations but is not in the older canonical list. The OTP role-selection mechanism constrains sign-in to a role already stored on the account; it does not itself provision `ops`. Provisioning and lifecycle remain to be documented.
