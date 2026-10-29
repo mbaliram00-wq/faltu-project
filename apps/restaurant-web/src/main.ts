@@ -226,8 +226,15 @@ function setStatus(msg: string) {
   }
 }
 
+function isStaleOrderVersion(e: unknown): boolean {
+  const err = e as { code?: string; details?: { code?: string } } | null;
+  if (err?.code === 'STALE_ORDER_VERSION' || err?.details?.code === 'STALE_ORDER_VERSION') return true;
+  return e instanceof Error && /stale order version|STALE_ORDER_VERSION/i.test(e.message);
+}
+
 function friendlyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
+  if (isStaleOrderVersion(e)) return 'Order updated elsewhere — refreshing. Review its current status before retrying.';
   if (/403|forbidden/i.test(msg)) return `Not permitted for the ${String(me?.role ?? 'signed-in')} role`;
   if (/401|unauthor/i.test(msg)) return 'Session expired — sign in again';
   return msg;
@@ -1968,7 +1975,15 @@ function render() {
         .transitionOrderStatus(id, to, prep)
         .then(() => refresh())
         .then(() => { loading = false; render(); setStatus(`Order ${to}`); })
-        .catch(actionFailed);
+        .catch((e) => {
+          actionFailed(e);
+          if (isStaleOrderVersion(e)) {
+            // CAS rejected a stale write: reload authoritative state, never replay the action.
+            void refresh()
+              .then(() => setStatus('Order refreshed — review its current status before acting again.'))
+              .catch(() => setStatus('Order changed elsewhere; refresh failed. Use Refresh before retrying.'));
+          }
+        });
     });
   });
   document.querySelectorAll('[data-ioos-start]').forEach((btn) => {
