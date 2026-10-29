@@ -173,14 +173,12 @@ export async function canAccessOrderSecure(
     });
     return store?.partnerId === user.sub;
   }
-  // Mapped staff: an active Staff row is the boundary. No rows yet (legacy
-  // seed) keeps the JWT store match from canAccessOrder. A deactivated row
-  // denies even if the token still carries the store.
+  // Store-scoped access requires an explicit active Staff assignment.
+  // Missing mappings fail closed; legacy JWT storeId claims are not authorization.
   if (!STORE_SCOPED_ROLES.has(user.role)) return true;
   const rows = await prisma.staff.findMany({
     where: { userId: user.sub, role: user.role },
     select: { storeId: true, active: true },
   });
-  if (rows.length === 0) return true;
   return rows.some((r) => r.active && r.storeId === order.storeId);
 }
