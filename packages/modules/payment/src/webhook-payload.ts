@@ -77,6 +77,7 @@ export function normalizeRefundWebhookBody(body: unknown): NormalizedRefundWebho
   const e = entity as Record<string, unknown>;
   const expectedStatus = event === 'refund.processed' ? 'processed' : 'failed';
   if (
+    e['entity'] !== 'refund' ||
     typeof e['id'] !== 'string' || !e['id'] ||
     typeof e['payment_id'] !== 'string' || !e['payment_id'] ||
     typeof e['amount'] !== 'number' || !Number.isSafeInteger(e['amount']) || e['amount'] <= 0 ||
