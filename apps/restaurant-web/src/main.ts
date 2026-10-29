@@ -369,7 +369,16 @@ async function refresh() {
       ? outletScope.filter((id) => myStores.some((s) => s.id === id))
       : myStores.map((s) => s.id)
     : [];
-  const boardScope = String(me?.role ?? '') === 'partner' && scope.length ? scope : undefined;
+  // A partner with no verified outlet scope must never fall through to an
+  // unscoped listOrders() request. This also handles an empty/stale selection.
+  if (String(me?.role ?? '') === 'partner' && scope.length === 0) {
+    outletSyncError = myStores.length
+      ? 'No selected outlets could be verified. Choose an available outlet and retry.'
+      : 'No authorized outlets are available for this partner account. Contact support if this is unexpected.';
+    render();
+    return;
+  }
+  const boardScope = String(me?.role ?? '') === 'partner' ? scope : undefined;
   const fetchedOrders = await api
     .listOrders(boardScope ? { storeIds: boardScope } : undefined)
     .catch(() => []);
