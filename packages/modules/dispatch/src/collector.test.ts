@@ -128,6 +128,19 @@ describe('createBatchCollector', () => {
     expect(onError).toHaveBeenCalledWith(failure);
   });
 
+  it('reports override-triggered flush failures instead of leaking an unhandled rejection', async () => {
+    const failure = new Error('override flush failed');
+    const onError = vi.fn();
+    const c = createBatchCollector({
+      isPeak: () => true,
+      solve: async () => { throw failure; },
+      onError,
+    });
+    await c.enqueue(job('stale-order', ['r1']));
+    c.setPeakOverride(false);
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(failure));
+  });
+
   it('flush with empty window returns assigned 0', async () => {
     const c = createBatchCollector({ isPeak: () => true, solve: async () => {} });
     expect(await c.flush()).toEqual({ assigned: 0 });
