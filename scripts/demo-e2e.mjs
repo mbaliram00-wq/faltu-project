@@ -330,9 +330,25 @@ async function main() {
   o = await walkTo(order.id, null, [
     { token: rider, status: 'PICKED_UP' },
     { token: rider, status: 'IN_TRANSIT' },
-    { token: rider, status: 'DELIVERED' },
   ]);
-  console.log('✓ happy path delivered', o.status);
+  // Delivery is closed only through the server-authoritative proof workflow.
+  // CI runs in development, where the OTP challenge returns a devOtp if no
+  // real buyer notification provider is configured.
+  const proofChallenge = await json('POST', `/orders/${order.id}/delivery-proof/otp`, {
+    token: rider,
+  });
+  if (!/^\d{4,8}$/.test(String(proofChallenge.devOtp ?? ''))) {
+    throw new Error('demo delivery OTP unavailable; configure notification provider or development fallback');
+  }
+  const delivered = await json('POST', `/orders/${order.id}/delivery-proof`, {
+    token: rider,
+    body: { type: 'OTP', otp: proofChallenge.devOtp },
+  });
+  if (delivered.orderStatus !== 'DELIVERED') {
+    throw new Error(`delivery proof did not deliver order: ${JSON.stringify(delivered)}`);
+  }
+  o = await json('GET', `/orders/${order.id}`, { token: buyer });
+  console.log('✓ happy path delivered with verified OTP proof', o.status);
 
   // Live return window surfaced on DELIVERED order (buyer countdown)
   const winOrder = await json('GET', `/orders/${order.id}`, { token: buyer });
