@@ -1,0 +1,71 @@
+# REA execution: Swiggy roles and Faltu applications
+
+**Status:** Partial — execution plan and verification checklist
+**Date:** 2026-10-29
+**Scope:** Faltu restaurant food delivery + grocery/quick commerce only.
+**Evidence policy:** Swiggy public client behavior and static artifacts only. Private backend schemas, dispatch algorithms, and complete authorization policies are unknown unless independently documented.
+
+## Repository inspection
+
+- GitHub access verified; repository `mbaliram00-wq/faltu-project`, default branch `master`.
+- Faltu architecture is a TypeScript/Express modular monolith with PostgreSQL (Prisma), Redis, and a WebSocket gateway.
+- Current repository includes buyer, restaurant/partner, dark-store, rider, support, and admin web/mobile surfaces; several mobile surfaces are explicitly shells in `docs/IMPLEMENTATION_STATUS.md`.
+- Existing role helpers and access policy exist: `packages/utils/src/auth.ts`, `packages/modules/order/src/access.ts`, `packages/modules/inventory/src/routes.ts`.
+- Existing E2E test plan records buyer-to-order ownership probes, rider-assignment scoping, and grocery/food journeys in `docs/research/swiggy-ecosystem/E2E_TEST_PLAN.md`.
+- This execution did not run local commands, a live backend, or a device build. GitHub source inspection is not a substitute for `pnpm verify`.
+
+## Role-to-application map
+
+| Actor | Application/workflow | Authorization boundary |
+|---|---|---|
+| Buyer | buyer-web / buyer-mobile | Own profile, cart, order, payment, return and support data |
+| Restaurant owner/partner | restaurant-web / partner surface | Database-confirmed ownership of allowed outlets; no cross-partner access |
+| Kitchen | restaurant operations | Assigned restaurant orders; food prep states only |
+| Picker/packer | dark-store workflows | Assigned store and picking/packing actions only |
+| Rider | delivery-app / rider surface | Assigned offers/orders only; no other rider location or delivery transitions |
+| Store manager | store operations | Active staff membership + scoped store actions |
+| Support | support-web | Scoped cases/orders; refunds require policy gate + linked case as applicable |
+| Finance | settlement/reporting workflows | Read/write financial scope only, with audit trail |
+| Admin/operations | admin-web | Privileged intervention, audited; delivery proof cannot be bypassed through generic status mutation |
+
+## Findings and status
+
+### Already present in inspected code (do not duplicate without new evidence)
+
+- `canRequestTransition` contains actor-specific transition target sets in `packages/modules/order/src/access.ts`.
+- Rider delivery transition ownership is modelled by `riderOwnsAssignment`.
+- Partner order access uses `canAccessOrderSecure`, including database confirmation of Store.partnerId.
+- Inventory operations use `canManageStore` in `packages/modules/inventory/src/routes.ts`, checking partner ownership from the database and staff mapping for manager/supplier.
+- Repository E2E plan records rider queue scoping and non-assigned rider denial.
+
+### Remaining verification / likely gaps
+
+1. Verify every mounted route has auth + action-level authorization and relevant ownership/store constraints; do not assume unit-level access helpers are wired correctly into all routes.
+2. Inspect `canAccessOrderSecure` legacy behavior: the current implementation allows a store-scoped role when no Staff rows exist for that user. Prove the fallback is restricted to known legacy identities/seeds or remove it safely with migration/fixture evidence. Do not make an untested blanket change.
+3. Confirm generic status mutation calls `canRequestTransition`, secure order access, rider assignment check, delivery-proof enforcement, and order-version CAS in the correct sequence.
+4. Confirm all inventory read and mutation endpoints call store authorization, including product-level stock, adjustment/report, reserve/promote/consume/release operations and any alternate mounts.
+5. Add negative tests for cross-partner/cross-store, inactive staff, buyer-vs-buyer, rider-vs-rider, wrong lifecycle role, and support refund without eligible case.
+6. Verify route inventory against OpenAPI/API contract and document routes absent from the contract by existing policy.
+7. Run `pnpm verify`, `pnpm test:integration`, `pnpm demo:e2e` with the documented dedicated test database and required services. Run mobile build/on-device tests separately for each real app; never infer a device pass from source code.
+
+## Acceptance criteria
+
+- Every protected mounted endpoint has a named rule and deny-case test.
+- Cross-tenant resource requests are denied without leaking resource existence where existing API policy expects 404.
+- A rider cannot change another rider's order; generic status mutation cannot bypass delivery proof.
+- Store staff require active store authorization, unless an explicitly documented and bounded legacy migration exception applies.
+- Support refund gate, refund ledger and case lifecycle remain intact.
+- `pnpm verify`, PG/Redis integration tests and food/grocery critical journeys pass; any failures are reported with exact command/output.
+- Changes are reviewed via a pull request; don't merge just because docs or unit tests pass.
+
+## Faltu implementation order
+
+**P0:** Route-by-role audit; secure order transition wiring; inventory scope regression tests; refund/support access regression tests.
+
+**P1:** Food and grocery workflow edge cases, offline/retry, dispatch reassignment, partial picking and refund integrity; mobile UI states after terminal order status.
+
+**P2:** Only then consider partner KYC, push UX improvements or other Swiggy-inspired features after compliance, cost and unit economics review.
+
+## Out of scope
+
+Dineout/table booking, train food, travel, B2B distribution, separate value-tier apps, speculative Swiggy microservice architecture, private API probing, and proprietary code/branding.
