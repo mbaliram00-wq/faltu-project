@@ -37,6 +37,7 @@ import { paisa } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
+import { isStaleOrderVersion } from './order-errors.js';
 import { ticketPrintHtml } from './ticket-print.js';
 import {
   endPartnerSession,
@@ -224,12 +225,6 @@ function setStatus(msg: string) {
   if (msg) {
     toastTimer = setTimeout(() => { toastTimer = null; setStatus(''); }, 4500);
   }
-}
-
-function isStaleOrderVersion(e: unknown): boolean {
-  const err = e as { code?: string; details?: { code?: string } } | null;
-  if (err?.code === 'STALE_ORDER_VERSION' || err?.details?.code === 'STALE_ORDER_VERSION') return true;
-  return e instanceof Error && /stale order version|STALE_ORDER_VERSION/i.test(e.message);
 }
 
 function friendlyError(e: unknown): string {
