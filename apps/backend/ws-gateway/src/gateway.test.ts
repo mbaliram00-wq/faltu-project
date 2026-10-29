@@ -336,13 +336,17 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
   it('scopes order events to the caller store and keeps global fleet GPS internal', async () => {
     const partner = { sub: 'p1', role: 'partner', storeId: 'store-1' } as AuthPayload;
     const partnerWithoutScope = { sub: 'p2', role: 'partner' } as AuthPayload;
+    // Legacy `store` is accepted by the role vocabulary but current auth does not
+    // bind it to a DB-verified Staff assignment/store scope. Fail closed on shared events.
+    const legacyStore = { sub: 'legacy-store-1', role: 'store', storeId: 'store-1' } as AuthPayload;
     const packer = { sub: 'packer-1', role: 'packer', storeId: 'store-1' } as AuthPayload;
     const manager = { sub: 'm1', role: 'manager', storeId: 'store-1' } as AuthPayload;
     const ops = { sub: 'ops1', role: 'ops' } as AuthPayload;
     const verifyRole = async (token: string) =>
       token === 'partner-token' ? partner
         : token === 'partner-unscoped-token' ? partnerWithoutScope
-          : token === 'packer-token' ? packer
+          : token === 'legacy-store-token' ? legacyStore
+            : token === 'packer-token' ? packer
             : token === 'manager-token' ? manager
             : token === 'ops-token' ? ops
               : null;
@@ -350,18 +354,21 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
 
     const p = await connect(port, '?token=partner-token');
     const pu = await connect(port, '?token=partner-unscoped-token');
+    const ls = await connect(port, '?token=legacy-store-token');
     const pk = await connect(port, '?token=packer-token');
     const m = await connect(port, '?token=manager-token');
     const o = await connect(port, '?token=ops-token');
-    await Promise.all([p.next(), pu.next(), pk.next(), m.next(), o.next()]);
+    await Promise.all([p.next(), pu.next(), ls.next(), pk.next(), m.next(), o.next()]);
 
     const partnerEvents: { channel: string; event: string; data: unknown }[] = [];
     const unscopedPartnerEvents: { channel: string; event: string; data: unknown }[] = [];
+    const legacyStoreEvents: { channel: string; event: string; data: unknown }[] = [];
     const packerEvents: { channel: string; event: string; data: unknown }[] = [];
     const managerEvents: { channel: string; event: string; data: unknown }[] = [];
     const opsEvents: { channel: string; event: string; data: unknown }[] = [];
     p.ws.on('message', (d) => partnerEvents.push(JSON.parse(String(d)) as typeof partnerEvents[number]));
     pu.ws.on('message', (d) => unscopedPartnerEvents.push(JSON.parse(String(d)) as typeof unscopedPartnerEvents[number]));
+    ls.ws.on('message', (d) => legacyStoreEvents.push(JSON.parse(String(d)) as typeof legacyStoreEvents[number]));
     pk.ws.on('message', (d) => packerEvents.push(JSON.parse(String(d)) as typeof packerEvents[number]));
     m.ws.on('message', (d) => managerEvents.push(JSON.parse(String(d)) as typeof managerEvents[number]));
     o.ws.on('message', (d) => opsEvents.push(JSON.parse(String(d)) as typeof opsEvents[number]));
@@ -369,6 +376,7 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
     p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
     p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
     pu.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    ls.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
     pk.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
     m.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
     m.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
@@ -391,6 +399,7 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
       { channel: 'ops:orders', event: 'order.status', data: { orderId: 'same-store', storeId: 'store-1' } },
     ]);
     expect(unscopedPartnerEvents).toEqual([]);
+    expect(legacyStoreEvents).toEqual([]);
     expect(packerEvents).toEqual([]);
     expect(opsEvents.map((event) => event.channel + ':' + event.event)).toEqual([
       'ops:orders:order.status',
@@ -403,6 +412,7 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
 
     p.ws.close();
     pu.ws.close();
+    ls.ws.close();
     pk.ws.close();
     m.ws.close();
     o.ws.close();
