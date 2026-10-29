@@ -87,6 +87,8 @@ let authCuisine = '';
 let me: AuthUser | null = null;
 let store: Store | null = null;
 let orders: Order[] = [];
+/** Persistent order-board sync warning; unlike a toast, this stays until a successful fetch. */
+let ordersSyncError = '';
 let notifications: Notification[] = [];
 let tokenDraft = token;
 /** KPT drafts by order id — a live-board re-render must not discard typing. */
@@ -357,9 +359,19 @@ async function refresh() {
       : myStores.map((s) => s.id)
     : [];
   const boardScope = String(me?.role ?? '') === 'partner' && scope.length ? scope : undefined;
-  const fetchedOrders = await api
-    .listOrders(boardScope ? { storeIds: boardScope } : undefined)
-    .catch(() => []);
+  let fetchedOrders: Order[];
+  try {
+    fetchedOrders = await api.listOrders(boardScope ? { storeIds: boardScope } : undefined);
+    ordersSyncError = '';
+  } catch {
+    // Never turn a transport/API failure into an apparently empty kitchen board.
+    // Keep the last authoritative order snapshot and ask staff to refresh before acting.
+    ordersSyncError = orders.length
+      ? "Couldn't refresh orders. Showing the last loaded orders; refresh before acting."
+      : "Couldn't load orders. Check the connection and retry.";
+    render();
+    return;
+  }
   if (boardScope) {
     business = await api.getBusinessReport({ days: reportDays, storeIds: boardScope }).catch(() => null);
   } else {
@@ -1679,6 +1691,9 @@ function render() {
       </p>
 
       ${renderAuthCard()}
+      ${ordersSyncError && me && CONSOLE_ROLES.has(String(me.role))
+        ? `<p class="partner-sync-warning" role="alert" aria-live="assertive">${escapeHtml(ordersSyncError)} <button type="button" class="ghost" id="retry-orders">Refresh orders</button></p>`
+        : ''}
 
       ${renderScopeHeader()}
       ${renderBusinessCard()}
@@ -1710,6 +1725,9 @@ function render() {
 
   bindEvent(document.querySelector('#token'), 'input', () => {
     tokenDraft = (document.querySelector('#token') as HTMLTextAreaElement).value;
+  });
+  bindEvent(document.querySelector('#retry-orders'), 'click', () => {
+    void refresh().catch((e) => setStatus(friendlyError(e)));
   });
   // Sign-in card: phone -> OTP -> session.
   bindEvent(document.querySelector('#authPhone'), 'input', () => {
