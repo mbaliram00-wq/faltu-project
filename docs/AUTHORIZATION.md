@@ -103,3 +103,10 @@ Order transitions append `OrderEvent` with `actorId` ([ORDER_STATE_MACHINE.md](.
 - **Supplier:** restock + inventory/products for JWT storeId.
 - **Admin:** any legal transition.
 - **List filter:** optional `?status=` on `GET /orders`.
+
+## Authorization audit update — 2026-10-29
+
+- **Payout creation is admin-only.** Support retains settlement/reconciliation visibility but cannot initiate a payout through `POST /payouts/payout`; money movement is a separate privilege from support case handling.
+- **Settlement recipient is authoritative.** When a payout includes `settlementId`, caller-supplied `payeeId` or `payeeType` must match the settlement. Mismatch returns 409 `PAYOUT_PAYEE_MISMATCH` before a payout ledger row or PSP request is created.
+- **Role vocabulary caveat:** dark-store site recommendations accept `admin` and `ops`, but `ops` is absent from the older canonical role table. OTP `acceptRoles` only constrains sign-in to the role already stored on the existing account; it does not grant `ops`. Confirm the provisioning path and add a documented role assignment procedure before treating `ops` as a generally available role.
+- **Remaining payout release blocker:** the route still accepts `accountSnapshot` from the caller. This change narrows who can initiate payouts and prevents settlement/payee mismatch, but does **not** prove that the Razorpay fund-account ID is tied to a verified beneficiary record. Do not enable real PSP payouts until that binding is enforced server-side and covered by integration tests.
