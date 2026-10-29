@@ -1212,9 +1212,16 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
-    // Riders gate on assignment ownership below (riderOwnsAssignment), never on
-    // store claims — their OTP token carries no storeId (dispatch-attached).
+    // Riders gate on assignment ownership, never on store claims — their OTP
+    // token carries no storeId (dispatch-attached). Check ownership BEFORE the
+    // idempotent replay: otherwise a rider who knows an order ID + current
+    // status could read another rider's order by replaying that status.
     if (!existing || (user.role !== 'rider' && !(await canAccessOrderSecure(user, existing, deps.enforce?.(user))))) throw notFound('Order');
+    if (user.role === 'rider') {
+      if (!deps.assignedRiderOf) throw forbidden('Rider assignment check not configured');
+      const assignedRiderId = await deps.assignedRiderOf(id);
+      if (!riderOwnsAssignment(user, assignedRiderId)) throw forbidden('Not your delivery');
+    }
     // Idempotent replay (timeout → retry): the transition already happened.
     // Return the committed row and never re-run stock hooks or event stamps.
     if (existing.status === req.body.status) {
@@ -1239,13 +1246,6 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (reattemptBlocked(failed)) {
         throw conflict('Max delivery attempts reached', { code: 'MAX_REATTEMPTS' });
       }
-    }
-    // Rider may act only on their own active assignment — store scope alone is
-    // not ownership (two riders share a store). Fail closed if the seam is absent.
-    if (user.role === 'rider') {
-      if (!deps.assignedRiderOf) throw forbidden('Rider assignment check not configured');
-      const assignedRiderId = await deps.assignedRiderOf(id);
-      if (!riderOwnsAssignment(user, assignedRiderId)) throw forbidden('Not your delivery');
     }
     const handoverRequired =
       req.body.status === 'PICKED_UP' &&
