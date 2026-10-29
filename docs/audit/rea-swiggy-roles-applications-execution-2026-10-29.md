@@ -128,3 +128,30 @@ The older [AUTHORIZATION.md](../AUTHORIZATION.md) describes inventory reads as a
 - `GET /dispatch/assignments/:orderId` uses order ownership, rider assignment, persisted partner ownership, or active manager membership; denied access returns not-found to avoid confirming assignment existence.
 - Delivery-proof source review: OTP challenge and proof submission require an `IN_TRANSIT` or `RE_ATTEMPT` order; OTP challenges expire and lock after repeated failures; proof type is policy-enforced for COD/high-value orders; photo evidence must be server-stored and associated with the same order. Generic manager status mutation is already blocked from manufacturing pickup/transit/delivery completion.
 - **Verification:** CI run `40857268890` failed on the rider-load test fixture, not on a reported runtime authorization assertion. The fixture was corrected in commit `f02d4aee945905bfdfca61033da0c6360279acee`; CI run `40858578695` is in progress. Keep PR #36 unmerged until the latest full gate passes. This is a source-level review, not a claim that the tests have passed.
+
+
+## Ops role and application-surface follow-up — 2026-10-29
+
+### Source facts
+
+- packages/modules/darkstore/src/routes.ts: GET /recommendations requires authentication and permits admin/ops only.
+- packages/modules/map-match/src/routes.ts: the status, rider-track, track-detail and replay handlers permit admin/ops only. The current access is global, not store-scoped.
+- packages/modules/dispatch/src/routes.ts: GET /queue permits admin, partner, manager, support, and rider; the general ops role is currently denied. This is documented as current behavior, not an endorsement that the product policy is correct. Resolve the role-to-dispatch scope decision before changing the allowlist.
+- apps/backend/ws-gateway/src/gateway.ts: ops can subscribe to ops:* and ops:fleet; ops:fleet is the narrower GPS audience (admin, ops, support, manager). The broader ops:* allowlist also includes partner and supplier.
+- apps/backend/monolith/src/order-reactions.ts supplies ops:orders events with { orderId, from, to }. The gateway's subscription decision checks role/channel but not store ownership. This confirms a cross-store order metadata exposure for partner/supplier sessions; the inspected broadcast path does not send the full order payload or buyer PII.
+- /auth/dev-login is only enabled when a non-production environment is explicitly opted in, and it rejects a requested role that differs from the database row. OTP acceptRoles also constrains login; neither mechanism provisions privileges. PATCH /me accepts only display name and email. A supported production role-provisioning workflow for ops/finance was not found in the inspected routes.
+
+### Changes on this branch
+
+- Added route-level deny/allow tests for dark-store recommendations and map-match operations.
+- Added an explicit dispatch test documenting the current ops denial while leaving the product authorization decision open.
+- Added an explicit WebSocket test for the stored ops role and updated the generated test catalog.
+- Added the trusted-provisioning and scoped surface matrix to docs/AUTHORIZATION.md.
+
+### Remaining work and verification
+
+1. Design and test store-scoped order broadcasts before restricting the shared ops:orders channel; the existing UI depends on the channel for refreshes.
+2. Decide whether ops should have global or scoped dispatch-queue access. Keep the current explicit denial until the permission and data scope are agreed.
+3. Implement a trusted, audited lifecycle for internal ops/finance role assignment before granting these roles to production users.
+4. Finish the mounted-route × role × resource matrix and verify each sensitive route with cross-store and wrong-role deny cases.
+5. CI is the verification source for the new Vitest suites; this connector cannot run local pnpm verify, Postgres/Redis integration tests or device tests. Do not treat this source review as passing test evidence.
