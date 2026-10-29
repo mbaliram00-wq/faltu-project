@@ -202,6 +202,11 @@ export function decideOtpIdentity(
 }
 
 /** Active Staff row wins. Inactive-only is disabled. No rows is unassigned. */
+/** Store-scoped identities may authenticate only with a live Staff assignment. */
+export function staffAssignmentAllowsAuthentication(role: string, assignment: StaffAssignmentState): boolean {
+  return !STORE_SCOPED_ROLES.has(role) || assignment.state === 'active';
+}
+
 export function classifyStaffAssignment(
   role: string,
   rows: { storeId: string; active: boolean }[],
