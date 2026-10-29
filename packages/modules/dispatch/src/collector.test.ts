@@ -114,6 +114,35 @@ describe('createBatchCollector', () => {
     expect(after.lastFlushAt).not.toBeNull();
   });
 
+  it('reports scheduled flush failures instead of leaking an unhandled rejection', async () => {
+    const failure = new Error('batch solve failed');
+    const onError = vi.fn();
+    const c = createBatchCollector({
+      isPeak: () => true,
+      solve: async () => { throw failure; },
+      onError,
+      windowMs: 10,
+    });
+    await c.enqueue(job('stale-order', ['r1']));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(onError).toHaveBeenCalledWith(failure);
+  });
+
+  it('reports override-triggered flush failures instead of leaking an unhandled rejection', async () => {
+    const failure = new Error('override flush failed');
+    const onError = vi.fn();
+    const c = createBatchCollector({
+      isPeak: () => true,
+      solve: async () => { throw failure; },
+      onError,
+    });
+    await c.enqueue(job('stale-order', ['r1']));
+    c.setPeakOverride(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onError).toHaveBeenCalledWith(failure);
+  });
+
   it('flush with empty window returns assigned 0', async () => {
     const c = createBatchCollector({ isPeak: () => true, solve: async () => {} });
     expect(await c.flush()).toEqual({ assigned: 0 });

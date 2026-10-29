@@ -5,13 +5,15 @@
 
 > **AuthN:** [AUTHENTICATION.md](./AUTHENTICATION.md) · **API:** [API.md](./API.md) · **Code:** module `routes.ts` files under `packages/modules/*`
 
+> **Important freshness note (2026-10-29):** this guide's Stage 1 resource matrix below is historical and is not a complete description of current authorization. Current behavior includes route-specific role allowlists, database-backed store ownership/staff checks, and proof-gated delivery. Verify against the mounted route and service code before relying on any older matrix row. The role allowlist is not a role-grant mechanism: OTP sign-in only accepts the role already stored for the user.
+
 ---
 
 ## 1. Stage 1 model
 
 | Concept | Implementation |
 | --- | --- |
-| Roles | JWT `role`: `buyer`, `admin`, `support`, `supplier`, `partner`, `picker`, `rider`, `kitchen`, `manager` |
+| Role strings accepted by dev-login | `buyer`, `rider`, `picker`, `packer`, `partner`, `store`, `ops`, `manager`, `admin`, `supplier`, `kitchen`, `pharmacy`, `pharmacist`, `finance`, `support` (server `ALLOW_ROLES`) |
 | Default role | `buyer` if claim missing when token parses |
 | Helpers | `requireRole(...roles)` exists in `@faltu/utils/auth` (available; routes primarily use ownership checks) |
 | Ownership | Resource `buyerId` / payment owner must match `user.sub` unless `admin` |
@@ -103,3 +105,11 @@ Order transitions append `OrderEvent` with `actorId` ([ORDER_STATE_MACHINE.md](.
 - **Supplier:** restock + inventory/products for JWT storeId.
 - **Admin:** any legal transition.
 - **List filter:** optional `?status=` on `GET /orders`.
+
+## Authorization audit update — 2026-10-29
+
+- **Payout creation is admin-only.** Support retains settlement/reconciliation visibility but cannot initiate a payout through `POST /payouts/payout`; money movement is a separate privilege from support case handling.
+- **Settlement recipient is authoritative.** When a payout includes `settlementId`, caller-supplied `payeeId` or `payeeType` must match the settlement. Mismatch returns 409 `PAYOUT_PAYEE_MISMATCH` before a payout ledger row or PSP request is created.
+- **Role vocabulary caveat:** dark-store site recommendations accept `admin` and `ops`, but `ops` is absent from the older canonical role table. OTP `acceptRoles` only constrains sign-in to the role already stored on the existing account; it does not grant `ops`. Confirm the provisioning path and add a documented role assignment procedure before treating `ops` as a generally available role.
+- **Remaining payout release blocker:** the route still accepts `accountSnapshot` from the caller. This change narrows who can initiate payouts and prevents settlement/payee mismatch, but does **not** prove that the Razorpay fund-account ID is tied to a verified beneficiary record. Do not enable real PSP payouts until that binding is enforced server-side and covered by integration tests.
+- **Live PSP payout is fail-closed until verified beneficiary mapping exists.** The request may not supply `razorpayFundAccountId`; service returns 409 `PAYOUT_DESTINATION_UNVERIFIED` before creating a payout ledger row.

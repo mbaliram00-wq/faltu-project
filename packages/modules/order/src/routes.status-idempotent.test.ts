@@ -10,8 +10,9 @@
  * tests in `order.test.ts` cannot catch that.
  */
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import express, { type Express } from 'express';
+import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import type { Server } from 'node:http';
+import { AppError } from '@faltu/utils/error';
 
 vi.mock('@faltu/db', () => {
   return {
@@ -99,6 +100,15 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
       isMenuStore: async () => false,
       assignedRiderOf: async () => (actingAs === 'rider' ? 'rider-2' : 'rider-1'),
     }) as never);
+    // Match the API's AppError serialization so assertions exercise JSON
+    // authorization errors instead of Express's default HTML error page.
+    app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof AppError) {
+        res.status(err.statusCode).json(err.toJson());
+        return;
+      }
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+    });
     server = app.listen(0);
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });

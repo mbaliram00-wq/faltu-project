@@ -118,7 +118,7 @@ export function createPayoutSettlementRoutes(deps: {
   payoutSettlementRoutes.post(
     '/payout',
     requireAuth,
-    requireRole('admin', 'support'),
+    requireRole('admin'),
     validate(payoutCreateSchema),
     asyncHandler(async (req: Request, res: Response) => {
       const payout = await service.createPayout(

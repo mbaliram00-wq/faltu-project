@@ -230,6 +230,9 @@ echo "▸ Checking TEST_CATALOG.md matches workspace test files..."
 if node "$DOCS_DIR/../scripts/sync-test-catalog.mjs" --check >/dev/null 2>&1; then
   check "TEST_CATALOG.md" "Test catalog fresh" "pass"
 else
+  # Preserve the detailed generated-vs-checked-in diff so CI identifies the
+  # exact stale lines instead of hiding the catalog check's diagnostic output.
+  node "$DOCS_DIR/../scripts/sync-test-catalog.mjs" --check || true
   check "TEST_CATALOG.md" "Stale — run: node scripts/sync-test-catalog.mjs" "fail"
 fi
 

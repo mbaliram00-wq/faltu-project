@@ -221,70 +221,75 @@ describe('createPayout', () => {
     });
   });
 
-  it('calls razorpay provider when fund account configured', async () => {
-    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
-    const razorpayProvider = {
-      createPayout: vi.fn().mockResolvedValue({ id: 'rp_1', status: 'processed' }),
-    };
-    vi.mocked(prisma.payout.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
-      Promise.resolve({ id: 'p1', ...args.data })) as never);
-    const out = await createPayout({
-      payeeId: 'r1',
-      payeeType: 'rider',
-      amountPaisa: 12_750,
-      method: 'upi',
-      accountSnapshot: { razorpayFundAccountId: 'fa_1' },
-      idempotencyKey: 'k2',
-    }, razorpayProvider);
-    expect(razorpayProvider.createPayout).toHaveBeenCalledWith(expect.objectContaining({
-      amount: 12_750,
-      currency: 'INR',
-      fundAccountId: 'fa_1',
-      idempotencyKey: 'k2',
-    }));
-    expect(out).toMatchObject({ status: 'SUCCESS', gatewayPayoutId: 'rp_1' });
-  });
-
-  it('marks FAILED with reason when PSP call throws', async () => {
-    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
-    const razorpayProvider = {
-      createPayout: vi.fn().mockRejectedValue(new Error('down')),
-    };
-    vi.mocked(prisma.payout.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
-      Promise.resolve({ id: 'p1', ...args.data })) as never);
-    const out = await createPayout({
-      payeeId: 'r1',
-      payeeType: 'rider',
-      amountPaisa: 12_750,
-      method: 'upi',
-      accountSnapshot: { razorpayFundAccountId: 'fa_1' },
-      idempotencyKey: 'k3',
-    }, razorpayProvider);
-    expect(out).toMatchObject({ status: 'FAILED', failureReason: 'PSP call failed' });
-  });
-
-  it('keeps settlement READY (retryable) when PSP payout fails', async () => {
+  it('rejects a settlement-linked payout when the caller overrides the settlement payee', async () => {
     vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
     vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
       id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 12_750,
     } as never);
+    const razorpayProvider = { createPayout: vi.fn() };
+
+    await expect(createPayout({
+      payeeId: 'r2',
+      payeeType: 'rider',
+      settlementId: 's1',
+      amountPaisa: 12_750,
+      method: 'upi',
+      accountSnapshot: { razorpayFundAccountId: 'fa_other' },
+      idempotencyKey: 'mismatch-key',
+    }, razorpayProvider)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'PAYOUT_PAYEE_MISMATCH' },
+    });
+
+    expect(prisma.payout.create).not.toHaveBeenCalled();
+    expect(razorpayProvider.createPayout).not.toHaveBeenCalled();
+  });
+
+  it('rejects a caller-supplied Razorpay fund account before creating a payout', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
     const razorpayProvider = {
-      createPayout: vi.fn().mockRejectedValue(new Error('down')),
+      createPayout: vi.fn().mockResolvedValue({ id: 'rp_1', status: 'processed' }),
     };
-    vi.mocked(prisma.payout.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
-      Promise.resolve({ id: 'p1', ...args.data })) as never);
-    await createPayout({
+
+    await expect(createPayout({
+      payeeId: 'r1',
+      payeeType: 'rider',
+      amountPaisa: 12_750,
+      method: 'upi',
+      accountSnapshot: { razorpayFundAccountId: 'fa_untrusted' },
+      idempotencyKey: 'untrusted-destination',
+    }, razorpayProvider)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'PAYOUT_DESTINATION_UNVERIFIED' },
+    });
+
+    expect(prisma.payout.create).not.toHaveBeenCalled();
+    expect(razorpayProvider.createPayout).not.toHaveBeenCalled();
+  });
+
+  it('does not mark a settlement paid when its destination is unverified', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
+      id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 12_750,
+    } as never);
+    const razorpayProvider = { createPayout: vi.fn() };
+
+    await expect(createPayout({
       payeeId: 'r1',
       payeeType: 'rider',
       settlementId: 's1',
       amountPaisa: 12_750,
       method: 'upi',
-      accountSnapshot: { razorpayFundAccountId: 'fa_1' },
-      idempotencyKey: 'k4',
-    }, razorpayProvider);
-    // PAYOUT_CREATED on failure would permanently hide the money from the
-    // weekly calc — settlement must stay READY so a retry can pick it up.
+      accountSnapshot: { razorpayFundAccountId: 'fa_untrusted' },
+      idempotencyKey: 'unverified-settlement-destination',
+    }, razorpayProvider)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'PAYOUT_DESTINATION_UNVERIFIED' },
+    });
+
+    expect(prisma.payout.create).not.toHaveBeenCalled();
     expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
+    expect(razorpayProvider.createPayout).not.toHaveBeenCalled();
   });
 });
 

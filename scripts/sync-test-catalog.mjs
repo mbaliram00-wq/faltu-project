@@ -129,6 +129,16 @@ if (checkMode) {
   const b = readFileSync(tmp, 'utf8');
   if (a !== b) {
     console.error('TEST_CATALOG.md is stale — run: node scripts/sync-test-catalog.mjs');
+    const actual = a.split(/\r?\n/);
+    const expected = b.split(/\r?\n/);
+    const max = Math.max(actual.length, expected.length);
+    let shown = 0;
+    for (let i = 0; i < max && shown < 20; i += 1) {
+      if (actual[i] !== expected[i]) {
+        console.error(`line ${i + 1}: catalog=${JSON.stringify(actual[i] ?? null)} generated=${JSON.stringify(expected[i] ?? null)}`);
+        shown += 1;
+      }
+    }
     process.exit(1);
   }
   console.log('TEST_CATALOG.md is fresh');

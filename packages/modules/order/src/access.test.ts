@@ -208,7 +208,7 @@ describe('canRequestTransition', () => {
       ['ASSIGNED', 'PICKED_UP'],
       ['PICKED_UP', 'IN_TRANSIT'],
       ['IN_TRANSIT', 'DELIVERED'],
-    ]) {
+    ] as const) {
       expect(
         canRequestTransition(
           { sub: 'm', role: 'manager', storeId: 'store-1' },
@@ -345,7 +345,4 @@ describe('canRequestTransition', () => {
     expect(canRequestTransition(r, 'IN_TRANSIT', 'DELIVERED', order)).toBe(true);
   });
 
-  // Manager generic delivery is an unresolved policy decision: no documented
-  // evidence requirement exists in the repo. Current behavior preserved; not
-  // changed here. See Prompt 5.1 report.
 });

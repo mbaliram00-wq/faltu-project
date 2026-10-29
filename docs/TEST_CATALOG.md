@@ -191,7 +191,7 @@
 | `packages/modules/darkstore/src/darkstore.test.ts` | darkstore | 11 tests |
 | `packages/modules/dispatch/src/availability.test.ts` | dispatch | 10 tests |
 | `packages/modules/dispatch/src/batch.test.ts` | dispatch | 8 tests |
-| `packages/modules/dispatch/src/collector.test.ts` | dispatch | 6 tests |
+| `packages/modules/dispatch/src/collector.test.ts` | dispatch | 8 tests |
 | `packages/modules/dispatch/src/dispatch.test.ts` | dispatch | 32 tests |
 | `packages/modules/dispatch/src/escalation.test.ts` | dispatch | 14 tests |
 | `packages/modules/dispatch/src/geo-index.test.ts` | dispatch | 5 tests |
@@ -221,7 +221,7 @@
 | `packages/modules/notification/src/notification.test.ts` | notification | 20 tests |
 | `packages/modules/notification/src/notify.test.ts` | notification | 9 tests |
 | `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |
-| `packages/modules/order/src/access-secure.test.ts` | order | 7 tests |
+| `packages/modules/order/src/access-secure.test.ts` | order | 9 tests |
 | `packages/modules/order/src/access.test.ts` | order | 28 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
@@ -230,7 +230,7 @@
 | `packages/modules/order/src/proof-cod.test.ts` | order | 23 tests |
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
-| `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 7 tests |
+| `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 9 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/amount-sync.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/checkout.test.ts` | payment | 41 tests |
