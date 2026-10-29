@@ -87,6 +87,7 @@ let authCuisine = '';
 let me: AuthUser | null = null;
 let store: Store | null = null;
 let orders: Order[] = [];
+let outletSyncError = '';
 let notifications: Notification[] = [];
 let tokenDraft = token;
 /** KPT drafts by order id — a live-board re-render must not discard typing. */
@@ -347,16 +348,37 @@ async function refresh() {
   // Outlets first: the board scope decides which stores' orders we pull
   // (Swiggy "All Outlets"). Store staff still see only their own store.
   if (String(me?.role ?? '') === 'partner' || String(me?.role ?? '') === 'admin') {
-    try { myStores = (await api.listMyStores()).stores ?? []; } catch { myStores = []; }
+    try {
+      myStores = (await api.listMyStores()).stores ?? [];
+      outletSyncError = '';
+    } catch {
+      // Outlet membership determines which partner orders may be queried.
+      // Do not turn an access/sync failure into an empty scope and continue.
+      outletSyncError = myStores.length
+        ? "Couldn't refresh outlet access. The order board was not refreshed; retry before acting."
+        : "Couldn't load outlet access. The order board is paused until outlets can be verified.";
+      render();
+      return;
+    }
   } else {
     myStores = [];
+    outletSyncError = '';
   }
   const scope = myStores.length
     ? outletScope.length
       ? outletScope.filter((id) => myStores.some((s) => s.id === id))
       : myStores.map((s) => s.id)
     : [];
-  const boardScope = String(me?.role ?? '') === 'partner' && scope.length ? scope : undefined;
+  // A partner with no verified outlet scope must never fall through to an
+  // unscoped listOrders() request. This also handles an empty/stale selection.
+  if (String(me?.role ?? '') === 'partner' && scope.length === 0) {
+    outletSyncError = myStores.length
+      ? 'No selected outlets could be verified. Choose an available outlet and retry.'
+      : 'No authorized outlets are available for this partner account. Contact support if this is unexpected.';
+    render();
+    return;
+  }
+  const boardScope = String(me?.role ?? '') === 'partner' ? scope : undefined;
   const fetchedOrders = await api
     .listOrders(boardScope ? { storeIds: boardScope } : undefined)
     .catch(() => []);
@@ -1679,6 +1701,9 @@ function render() {
       </p>
 
       ${renderAuthCard()}
+      ${outletSyncError && me && (String(me.role) === 'partner' || String(me.role) === 'admin')
+        ? `<p class="partner-outlet-warning" role="alert" aria-live="assertive">${escapeHtml(outletSyncError)} <button type="button" class="ghost" id="retry-outlets">Retry outlet sync</button></p>`
+        : ''}
 
       ${renderScopeHeader()}
       ${renderBusinessCard()}
@@ -1710,6 +1735,9 @@ function render() {
 
   bindEvent(document.querySelector('#token'), 'input', () => {
     tokenDraft = (document.querySelector('#token') as HTMLTextAreaElement).value;
+  });
+  bindEvent(document.querySelector('#retry-outlets'), 'click', () => {
+    void refresh().catch((e) => setStatus(friendlyError(e)));
   });
   // Sign-in card: phone -> OTP -> session.
   bindEvent(document.querySelector('#authPhone'), 'input', () => {
