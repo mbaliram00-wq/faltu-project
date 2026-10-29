@@ -1,0 +1,106 @@
+# REA execution: Swiggy roles and Faltu applications
+
+**Status:** Partial — execution plan and verification checklist
+**Date:** 2026-10-29
+**Scope:** Faltu restaurant food delivery + grocery/quick commerce only.
+**Evidence policy:** Swiggy public client behavior and static artifacts only. Private backend schemas, dispatch algorithms, and complete authorization policies are unknown unless independently documented.
+
+## Repository inspection
+
+- GitHub access verified; repository `mbaliram00-wq/faltu-project`, default branch `master`.
+- Faltu architecture is a TypeScript/Express modular monolith with PostgreSQL (Prisma), Redis, and a WebSocket gateway.
+- Current repository includes buyer, restaurant/partner, dark-store, rider, support, and admin web/mobile surfaces; several mobile surfaces are explicitly shells in `docs/IMPLEMENTATION_STATUS.md`.
+- Existing role helpers and access policy exist: `packages/utils/src/auth.ts`, `packages/modules/order/src/access.ts`, `packages/modules/inventory/src/routes.ts`.
+- Existing E2E test plan records buyer-to-order ownership probes, rider-assignment scoping, and grocery/food journeys in `docs/research/swiggy-ecosystem/E2E_TEST_PLAN.md`.
+- This execution did not run local commands, a live backend, or a device build. GitHub source inspection is not a substitute for `pnpm verify`.
+
+## Role-to-application map
+
+| Actor | Application/workflow | Authorization boundary |
+|---|---|---|
+| Buyer | buyer-web / buyer-mobile | Own profile, cart, order, payment, return and support data |
+| Restaurant owner/partner | restaurant-web / partner surface | Database-confirmed ownership of allowed outlets; no cross-partner access |
+| Kitchen | restaurant operations | Assigned restaurant orders; food prep states only |
+| Picker/packer | dark-store workflows | Assigned store and picking/packing actions only |
+| Rider | delivery-app / rider surface | Assigned offers/orders only; no other rider location or delivery transitions |
+| Store manager | store operations | Active staff membership + scoped store actions |
+| Support | support-web | Scoped cases/orders; refunds require policy gate + linked case as applicable |
+| Finance | settlement/reporting workflows | Read/write financial scope only, with audit trail |
+| Admin/operations | admin-web | Privileged intervention, audited; delivery proof cannot be bypassed through generic status mutation |
+
+## Findings and status
+
+### Already present in inspected code (do not duplicate without new evidence)
+
+- `canRequestTransition` contains actor-specific transition target sets in `packages/modules/order/src/access.ts`.
+- Rider delivery transition ownership is modelled by `riderOwnsAssignment`.
+- Partner order access uses `canAccessOrderSecure`, including database confirmation of Store.partnerId.
+- Inventory operations use `canManageStore` in `packages/modules/inventory/src/routes.ts`, checking partner ownership from the database and staff mapping for manager/supplier.
+- Repository E2E plan records rider queue scoping and non-assigned rider denial.
+
+### Remaining verification / likely gaps
+
+1. Verify every mounted route has auth + action-level authorization and relevant ownership/store constraints; do not assume unit-level access helpers are wired correctly into all routes.
+2. Inspect `canAccessOrderSecure` legacy behavior: the current implementation allows a store-scoped role when no Staff rows exist for that user. Prove the fallback is restricted to known legacy identities/seeds or remove it safely with migration/fixture evidence. Do not make an untested blanket change.
+3. Confirm generic status mutation calls `canRequestTransition`, secure order access, rider assignment check, delivery-proof enforcement, and order-version CAS in the correct sequence.
+4. Confirm all inventory read and mutation endpoints call store authorization, including product-level stock, adjustment/report, reserve/promote/consume/release operations and any alternate mounts.
+5. Add negative tests for cross-partner/cross-store, inactive staff, buyer-vs-buyer, rider-vs-rider, wrong lifecycle role, and support refund without eligible case.
+6. Verify route inventory against OpenAPI/API contract and document routes absent from the contract by existing policy.
+7. Run `pnpm verify`, `pnpm test:integration`, `pnpm demo:e2e` with the documented dedicated test database and required services. Run mobile build/on-device tests separately for each real app; never infer a device pass from source code.
+
+## Acceptance criteria
+
+- Every protected mounted endpoint has a named rule and deny-case test.
+- Cross-tenant resource requests are denied without leaking resource existence where existing API policy expects 404.
+- A rider cannot change another rider's order; generic status mutation cannot bypass delivery proof.
+- Store staff require active store authorization, unless an explicitly documented and bounded legacy migration exception applies.
+- Support refund gate, refund ledger and case lifecycle remain intact.
+- `pnpm verify`, PG/Redis integration tests and food/grocery critical journeys pass; any failures are reported with exact command/output.
+- Changes are reviewed via a pull request; don't merge just because docs or unit tests pass.
+
+## Faltu implementation order
+
+**P0:** Route-by-role audit; secure order transition wiring; inventory scope regression tests; refund/support access regression tests.
+
+**P1:** Food and grocery workflow edge cases, offline/retry, dispatch reassignment, partial picking and refund integrity; mobile UI states after terminal order status.
+
+**P2:** Only then consider partner KYC, push UX improvements or other Swiggy-inspired features after compliance, cost and unit economics review.
+
+## Out of scope
+
+Dineout/table booking, train food, travel, B2B distribution, separate value-tier apps, speculative Swiggy microservice architecture, private API probing, and proprietary code/branding.
+
+## Execution update — 2026-10-29
+
+The initial REA plan and audit issues have been created. During further code inspection, one concrete verification target was confirmed:
+
+- `packages/modules/order/src/access.ts` → `canAccessOrderSecure`: when the authenticated role is in `STORE_SCOPED_ROLES`, the function reads Staff rows; when none exist, it returns `true` and relies on the JWT `storeId` match from `canAccessOrder`. This legacy fallback needs proof that it is bounded to specific legacy/test identities. Do not blanket-remove it without verifying OTP staff assignment, seed fixtures and existing integration behavior.
+- Order route `PATCH /:id/status` already calls `canRequestTransition` and has a rider-assignment fail-closed check, and the code documents a separate delivery-proof endpoint. Next verification must prove the remaining sequence and tests rather than duplicate this behavior.
+- Inventory `canManageStore` checks partner store ownership from DB and checks active Staff membership for manager/supplier; the inspected inventory routes invoke it for key operations. Audit all remaining routes/alternate mounts before concluding coverage.
+- Current open PRs #23 and #24 are related but this review did not merge them or rerun their failing CI. Their CI runs at inspected commits had failure conclusions; fetch job logs and resolve them before relying on those changes.
+- GitHub connector cannot execute local `pnpm verify`, Postgres/Redis integration, Android builds or physical-device flows. Those remain mandatory external verification.
+
+
+## Execution update — CI catalog blocker addressed
+
+- Prior CI run [40794623944](https://github.com/mbaliram00-wq/faltu-project/actions/runs/40794623944) failed only at the docs gate with `TEST_CATALOG.md is stale — run: node scripts/sync-test-catalog.mjs`; API contract and environment documentation checks in that log passed.
+- Updated the generated catalog date to 2026-10-29 on this branch in commit `258f8751b5fd7b75f19aa5ad9e051e00ab62dd71`. **This date-only correction is not a substitute for running the generator** and does not establish that the generated tables match the test tree.
+- Opened issue [#29](https://github.com/mbaliram00-wq/faltu-project/issues/29) to run the prescribed generator in a checkout and review the output.
+- New CI run [40800414388](https://github.com/mbaliram00-wq/faltu-project/actions/runs/40800414388) was in progress at inspection time. Its result is not yet known.
+- The GitHub connector can inspect and write source files but cannot execute `pnpm verify`, Postgres/Redis integration tests, Android builds or physical-device tests. No test pass is claimed.
+
+## Further source-level correction needed
+
+The older [AUTHORIZATION.md](../AUTHORIZATION.md) describes inventory reads as available to any JWT and generic order status as owner-or-admin; current code has changed. For example, `packages/modules/inventory/src/routes.ts` calls database-backed `canManageStore` for store inventory, and `packages/modules/order/src/access.ts` has actor-specific transition allow-lists and rider-assignment helpers. Do not bulk-rewrite the guide until all mounted routes and live integration tests have been checked. The route-by-role matrix should be generated from mounted handlers and accompanied by current deny-case evidence.
+
+
+## Execution update — authorization fixes prepared, verification pending
+
+- **P1 order disclosure fixed in source:** `PATCH /orders/:id/status` previously returned the existing order on a same-status idempotent replay before checking rider assignment. Rider requests intentionally bypass the normal store-based order check, so this ordering could disclose an order to an unassigned rider who knew its ID and status. The assignment check now runs before the replay return. A route-level regression was added in `packages/modules/order/src/routes.status-idempotent.test.ts`.
+- **P1 delivery-proof bypass fixed in source:** `canRequestTransition` previously allowed a manager to transition an in-transit order directly to `DELIVERED` through `PATCH /orders/:id/status`. That generic path does not verify delivery proof; the dedicated proof route does. Managers can no longer use generic status mutation for `PICKED_UP`, `IN_TRANSIT`, or `DELIVERED`. Added unit and route-level regression coverage. Rider proof flow remains the intended path.
+- **Store staff helper hardened:** `canAccessOrderSecure` now requires an active Staff row for the order's store; an empty mapping no longer inherits authorization from the JWT `storeId` claim. Regression coverage now includes missing and cross-store staff mappings in `packages/modules/order/src/access-secure.test.ts`. The global `accountStatusGuard` also checks active staff, but the helper is kept fail-closed as defense in depth.
+- **CI documentation blocker fixed in source:** corrected the relative link to `docs/AUTHORIZATION.md` in this audit document. Run 40800446149 failed the docs gate on that broken link; the test-catalog freshness check passed in that same run.
+- **Financial privilege boundary remains a review item:** `POST /payouts/payout` currently allows both admin and support, accepts caller-supplied payee and account snapshot data, and may call the payout provider. Confirm the intended support authorization and whether payout account details must be derived from verified server-side payee records before treating this endpoint as release-ready.
+- **Role taxonomy follow-up:** dark-store recommendations explicitly allow role `ops`, while the documented canonical role list does not include it. Confirm whether `ops` can be issued by the supported authentication flow; otherwise the endpoint is unreachable and the role policy is inconsistent.
+
+**Verification status:** source changes are committed to the audit branch, but the new route tests and `pnpm verify` have not been executed from this connector. Do not treat the fixes as verified or merge until CI runs on the latest PR head and the focused tests pass.
