@@ -1497,7 +1497,7 @@ async function main() {
   const invMid = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,
-    { token: buyer },
+    { token: admin },
   );
 
   const order2 = await json('POST', '/orders', {
@@ -1551,7 +1551,7 @@ async function main() {
   const invHeld = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,
-    { token: buyer },
+    { token: admin },
   );
   // HARD still held after create+fail path until RETURNED
   if ((invHeld.available ?? 0) > (invMid.available ?? 0) - 1) {
@@ -1571,7 +1571,7 @@ async function main() {
   const invAfterReturn = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,
-    { token: buyer },
+    { token: admin },
   );
   console.log('✓ inventory after return', invAfterReturn);
   // available should match mid-point (deliver already consumed 1 permanently)
@@ -3060,7 +3060,7 @@ async function main() {
   // rider my-assignments (may be empty after e2e delivered/returned)
   // Stage 79: inventory store list limit
   const invList = await json('GET', `/inventory/${SEED.storeId}?limit=1`, {
-    token: buyer,
+    token: admin,
   });
   if (!Array.isArray(invList) || invList.length > 1) {
     throw new Error(`inventory limit unexpected: ${JSON.stringify(invList)}`);
@@ -3423,7 +3423,7 @@ async function main() {
   await json('POST', '/config/serviceability/reload', { token: admin });
   // Stage 79/85 inventory
   const invStock = await json('GET', `/inventory/${SEED.storeId}?inStock=true&limit=10`, {
-    token: buyer,
+    token: admin,
   });
   if (!Array.isArray(invStock) || invStock.some((l) => !(l.available > 0))) {
     throw new Error(`inventory inStock unexpected: ${JSON.stringify(invStock?.[0])}`);
@@ -3432,7 +3432,7 @@ async function main() {
   const invLow = await json(
     'GET',
     `/inventory/${SEED.storeId}?limit=5`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invLow)) {
     throw new Error(`inventory maxAvailable unexpected: ${JSON.stringify(invLow)}`);
@@ -3441,7 +3441,7 @@ async function main() {
   const invMin = await json(
     'GET',
     `/inventory/${SEED.storeId}?limit=5`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invMin)) {
     throw new Error(`inventory minAvailable unexpected: ${JSON.stringify(invMin)}`);
@@ -3453,7 +3453,7 @@ async function main() {
   const invRes = await json(
     'GET',
     `/inventory/${SEED.storeId}?limit=20`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invRes)) {
     throw new Error(`inventory reservedOnly unexpected: ${JSON.stringify(invRes)}`);
@@ -3467,7 +3467,7 @@ async function main() {
   const invPref = await json(
     'GET',
     `/inventory/${SEED.storeId}?limit=20`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invPref) || invPref.some((l) => !l.productId)) {
     throw new Error(`inventory productIdPrefix unexpected: ${JSON.stringify(invPref)}`);
@@ -3477,7 +3477,7 @@ async function main() {
   const invSort = await json(
     'GET',
     `/inventory/${SEED.storeId}?sort=available_desc&limit=10`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invSort)) {
     throw new Error(`inventory sort unexpected: ${JSON.stringify(invSort)}`);
@@ -3487,7 +3487,7 @@ async function main() {
   const invOff = await json(
     'GET',
     `/inventory/${SEED.storeId}?offset=0&limit=5`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invOff) || invOff.length > 5) {
     throw new Error(`inventory offset unexpected: ${JSON.stringify(invOff)}`);
@@ -3497,7 +3497,7 @@ async function main() {
   const invResB = await json(
     'GET',
     `/inventory/${SEED.storeId}?maxReserved=999999&minReserved=0&limit=10`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invResB)) {
     throw new Error(`inventory reserved bounds unexpected: ${JSON.stringify(invResB)}`);
@@ -3507,7 +3507,7 @@ async function main() {
   const invQ = await json(
     'GET',
     `/inventory/${SEED.storeId}?q=3333&limit=10`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invQ)) {
     throw new Error(`inventory q unexpected: ${JSON.stringify(invQ)}`);
@@ -3517,7 +3517,7 @@ async function main() {
   const invPid = await json(
     'GET',
     `/inventory/${SEED.storeId}?sort=productId_asc&limit=10`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invPid)) {
     throw new Error(`inventory productId_asc unexpected: ${JSON.stringify(invPid)}`);
@@ -3527,7 +3527,7 @@ async function main() {
   const invResAsc = await json(
     'GET',
     `/inventory/${SEED.storeId}?sort=reserved_asc&limit=10`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invResAsc)) {
     throw new Error(`inventory reserved_asc unexpected: ${JSON.stringify(invResAsc)}`);
@@ -3537,7 +3537,7 @@ async function main() {
   const invPidDesc = await json(
     'GET',
     `/inventory/${SEED.storeId}?sort=productId_desc&limit=10`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invPidDesc)) {
     throw new Error(`inventory productId_desc unexpected: ${JSON.stringify(invPidDesc)}`);
@@ -3547,7 +3547,7 @@ async function main() {
   const invSuf = await json(
     'GET',
     `/inventory/${SEED.storeId}?productIdSuffix=3333&limit=10`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invSuf)) {
     throw new Error(`inventory productIdSuffix unexpected: ${JSON.stringify(invSuf)}`);
@@ -3557,7 +3557,7 @@ async function main() {
   const invCons = await json(
     'GET',
     `/inventory/${SEED.storeId}?consumedOnly=true&limit=20`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invCons) || invCons.some((l) => !(Number(l.consumed) > 0))) {
     if (!Array.isArray(invCons)) {
@@ -3569,7 +3569,7 @@ async function main() {
   const invConsSort = await json(
     'GET',
     `/inventory/${SEED.storeId}?sort=consumed_desc&limit=10`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invConsSort)) {
     throw new Error(`inventory consumed sort unexpected: ${JSON.stringify(invConsSort)}`);
@@ -3579,7 +3579,7 @@ async function main() {
   const invMinCons = await json(
     'GET',
     `/inventory/${SEED.storeId}?minConsumed=0&limit=10`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invMinCons)) {
     throw new Error(`inventory minConsumed unexpected: ${JSON.stringify(invMinCons)}`);
@@ -3589,7 +3589,7 @@ async function main() {
   const invMaxCons = await json(
     'GET',
     `/inventory/${SEED.storeId}?maxConsumed=999999&limit=10`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invMaxCons)) {
     throw new Error(`inventory maxConsumed unexpected: ${JSON.stringify(invMaxCons)}`);
@@ -3598,7 +3598,7 @@ async function main() {
   const invPidExact = await json(
     'GET',
     `/inventory/${SEED.storeId}?productId=${SEED.productId}`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invPidExact) || invPidExact.some((l) => !l.productId)) {
     throw new Error(`inventory productId unexpected: ${JSON.stringify(invPidExact)}`);
@@ -3608,7 +3608,7 @@ async function main() {
   const invZeroA = await json(
     'GET',
     `/inventory/${SEED.storeId}?zeroAvailable=true&limit=20`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invZeroA) || invZeroA.some((l) => l.available !== 0)) {
     if (!Array.isArray(invZeroA)) {
@@ -3619,7 +3619,7 @@ async function main() {
   const invZeroR = await json(
     'GET',
     `/inventory/${SEED.storeId}?zeroReserved=true&limit=20`,
-    { token: buyer },
+    { token: admin },
   );
   if (!Array.isArray(invZeroR) || invZeroR.some((l) => l.reserved !== 0)) {
     if (!Array.isArray(invZeroR)) {
