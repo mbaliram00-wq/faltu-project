@@ -22,6 +22,7 @@ export type {
 } from './service.js';
 export {
   canAccessOrder,
+  canListStoreOrdersSecure,
   canRequestTransition,
   listsStoreOrders,
   listsAllOrders,
@@ -46,6 +47,9 @@ export {
   getOrder,
   listOrders,
   listOrdersByStore,
+  listOrdersByStores,
+  listPartnerStoreIds,
+  resolveOutletScope,
   listOrderEvents,
   transitionOrder,
   advanceToPaymentConfirmed,
