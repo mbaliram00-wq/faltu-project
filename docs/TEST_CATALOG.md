@@ -221,7 +221,7 @@
 | `packages/modules/notification/src/notification.test.ts` | notification | 20 tests |
 | `packages/modules/notification/src/notify.test.ts` | notification | 9 tests |
 | `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |
-| `packages/modules/order/src/access-secure.test.ts` | order | 7 tests |
+| `packages/modules/order/src/access-secure.test.ts` | order | 9 tests |
 | `packages/modules/order/src/access.test.ts` | order | 28 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
