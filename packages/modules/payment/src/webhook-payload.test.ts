@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeWebhookBody } from './webhook-payload.js';
+import { normalizeRefundWebhookBody, normalizeWebhookBody } from './webhook-payload.js';
 
 const paymentId = '11111111-1111-4111-8111-111111111111';
 
@@ -29,5 +29,36 @@ describe('normalizeWebhookBody', () => {
   it('rejects garbage', () => {
     expect(normalizeWebhookBody({})).toBeNull();
     expect(normalizeWebhookBody({ paymentId: 'nope', gatewayTxId: 'x' })).toBeNull();
+  });
+
+  it('normalizes only valid refund event/entity pairs with provider id, payment id, and positive paise amount', () => {
+    expect(normalizeRefundWebhookBody({
+      event: 'refund.processed',
+      payload: {
+        refund: {
+          entity: {
+            id: 'rfnd_test_1',
+            payment_id: 'pay_test_1',
+            amount: 2500,
+            status: 'processed',
+          },
+        },
+      },
+    })).toEqual({
+      event: 'refund.processed',
+      pspRefundId: 'rfnd_test_1',
+      gatewayTxId: 'pay_test_1',
+      amountPaisa: 2500,
+      status: 'PROCESSED',
+    });
+
+    expect(normalizeRefundWebhookBody({
+      event: 'refund.processed',
+      payload: { refund: { entity: { id: 'rfnd_test_1', payment_id: 'pay_test_1', amount: 0, status: 'processed' } } },
+    })).toBeNull();
+    expect(normalizeRefundWebhookBody({
+      event: 'refund.failed',
+      payload: { refund: { entity: { id: 'rfnd_test_1', payment_id: 'pay_test_1', amount: 2500, status: 'processed' } } },
+    })).toBeNull();
   });
 });
