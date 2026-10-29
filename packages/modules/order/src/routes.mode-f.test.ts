@@ -102,6 +102,11 @@ describe('Mode F route-level guard', () => {
     // Same reference every call, so a later read reflects the last accepted step.
     vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
     vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    // Secure store-scoped routes require an active Staff mapping; give every
+    // test actor the mapping that the test's JWT claims to represent.
+    vi.mocked(prisma.staff.findMany).mockResolvedValue([
+      { storeId: 'store-1', active: true },
+    ] as never);
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
 
     const app: Express = express();

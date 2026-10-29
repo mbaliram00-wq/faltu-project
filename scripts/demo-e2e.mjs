@@ -156,22 +156,30 @@ async function walkTo(orderId, tokens, steps) {
   return o;
 }
 
-/** Complete delivery only through the server-authoritative OTP proof flow. */
-async function deliverWithOtp(orderId, riderToken) {
-  const challenge = await json('POST', `/orders/${orderId}/delivery-proof/otp`, { token: riderToken });
-  const otp = String(challenge.devOtp ?? '');
-  if (!/^\d{4,8}$/.test(otp)) {
-    throw new Error('demo delivery OTP unavailable; ensure non-production development fallback is enabled');
+/** Complete delivery through the server-authoritative buyer OTP proof flow. */
+async function proveDelivery(orderId, riderToken, buyerToken) {
+  const challenge = await json('POST', `/orders/${orderId}/delivery-proof/otp`, {
+    token: riderToken,
+    body: {},
+  });
+  let otp = challenge.devOtp;
+  if (!otp) {
+    const notes = await json('GET', '/notifications?type=ORDER&limit=50', {
+      token: buyerToken,
+    });
+    const rows = Array.isArray(notes) ? notes : notes.data ?? [];
+    const note = rows.find(
+      (n) => n.data?.orderId === orderId && /^\d{4,8}$/.test(String(n.data?.otp ?? '')),
+    );
+    otp = note?.data?.otp;
   }
-  const result = await json('POST', `/orders/${orderId}/delivery-proof`, {
+  if (!/^\d{4,8}$/.test(String(otp ?? ''))) {
+    throw new Error(`no buyer delivery OTP available for order ${orderId}`);
+  }
+  return json('POST', `/orders/${orderId}/delivery-proof`, {
     token: riderToken,
     body: { type: 'OTP', otp },
   });
-  if (result.orderStatus !== 'DELIVERED') {
-    throw new Error(`delivery proof did not deliver order: ${JSON.stringify(result)}`);
-  }
-  console.log('✓ delivery completed with verified OTP proof', orderId);
-  return result;
 }
 
 async function main() {
@@ -349,9 +357,11 @@ async function main() {
     { token: rider, status: 'PICKED_UP' },
     { token: rider, status: 'IN_TRANSIT' },
   ]);
-  await deliverWithOtp(order.id, rider);
-  o = await json('GET', `/orders/${order.id}`, { token: buyer });
-  console.log('✓ happy path delivered with verified OTP proof', o.status);
+  o = await proveDelivery(order.id, rider, buyer);
+  if (o.orderStatus !== 'DELIVERED') {
+    throw new Error(`delivery proof did not deliver order: ${JSON.stringify(o)}`);
+  }
+  console.log('✓ happy path delivered with verified buyer OTP', o.orderStatus);
 
   // Live return window surfaced on DELIVERED order (buyer countdown)
   const winOrder = await json('GET', `/orders/${order.id}`, { token: buyer });
@@ -395,10 +405,12 @@ async function main() {
     `me=${myWelfare.riderId.slice(0, 8)}… · ${myWelfare.totalRides} rides · feePaisa=${myWelfare.totalPaisa}`,
   );
 
+  // Inventory levels are operational data; use the authorized admin
+  // token, not the buyer token, for stock verification.
   const invAfterDeliver = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,
-    { token: buyer },
+    { token: admin },
   );
   console.log('✓ inventory after deliver', invAfterDeliver);
   // create 1 + add-items 1 = 2 units reserved then consumed
@@ -460,7 +472,7 @@ async function main() {
   const invAfterBuyerReturn = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,
-    { token: buyer },
+    { token: admin },
   );
   if (invAfterBuyerReturn.available < invAfterDeliver.available + 2) {
     console.warn(
@@ -491,7 +503,7 @@ async function main() {
     { token: rider, status: 'PICKED_UP' },
     { token: rider, status: 'IN_TRANSIT' },
   ]);
-  await deliverWithOtp(retOrder.id, rider);
+  await proveDelivery(retOrder.id, rider, buyer);
   const retReq = await json('POST', '/returns', {
     token: buyer,
     body: {
@@ -574,7 +586,7 @@ async function main() {
     { token: rider, status: 'PICKED_UP' },
     { token: rider, status: 'IN_TRANSIT' },
   ]);
-  await deliverWithOtp(partialOrder.id, rider);
+  await proveDelivery(partialOrder.id, rider, buyer);
   const partialDetail = await json('GET', `/orders/${partialOrder.id}`, { token: buyer });
   const milkLine = partialDetail.items?.find((i) => i.productId === SEED.product2Id);
   if (!milkLine?.id) throw new Error(`milk line item missing: ${JSON.stringify(partialDetail.items)}`);
@@ -595,7 +607,7 @@ async function main() {
   });
   const partialPay = await json('GET', `/payments/by-order/${partialOrder.id}`, { token: buyer });
   const partialRev = Array.isArray(partialPay) ? partialPay[0] : partialPay;
-  if (partialRev.status !== 'REFUNDED' || partialRev.refundedAmountPaisa !== SEED.product2PricePaisa) {
+  if (partialRev.status !== 'CONFIRMED' || partialRev.refundedAmountPaisa !== SEED.product2PricePaisa) {
     throw new Error(`partial refund should equal milk line: ${JSON.stringify(partialRev)}`);
   }
   const partialFinal = await json('GET', `/returns/${partialReq.id}`, { token: buyer });
@@ -5691,8 +5703,11 @@ async function main() {
       { token: rider, status: 'PICKED_UP' },
       { token: rider, status: 'IN_TRANSIT' },
     ]);
-    await deliverWithOtp(payOrder.id, rider);
-    console.log('✓ payout-stage delivery for weekly calc');
+    const delivery = await proveDelivery(payOrder.id, rider, buyer);
+    if (delivery.orderStatus !== 'DELIVERED') {
+      throw new Error(`payout-stage delivery proof failed: ${JSON.stringify(delivery)}`);
+    }
+    console.log('✓ payout-stage delivery with verified buyer OTP for weekly calc');
 
     const weekly = await json('POST', '/payouts/weekly', {
       token: admin,

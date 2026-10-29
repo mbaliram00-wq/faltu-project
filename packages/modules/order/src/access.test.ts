@@ -194,7 +194,7 @@ describe('canRequestTransition', () => {
     }
   });
 
-  it('manager may cancel and deliver', () => {
+  it('manager may cancel but cannot bypass rider fulfillment or delivery proof', () => {
     expect(
       canRequestTransition(
         { sub: 'm', role: 'manager', storeId: 'store-1' },
@@ -203,14 +203,21 @@ describe('canRequestTransition', () => {
         order,
       ),
     ).toBe(true);
-    expect(
-      canRequestTransition(
-        { sub: 'm', role: 'manager', storeId: 'store-1' },
-        'IN_TRANSIT',
-        'DELIVERED',
-        order,
-      ),
-    ).toBe(true);
+
+    for (const [from, to] of [
+      ['ASSIGNED', 'PICKED_UP'],
+      ['PICKED_UP', 'IN_TRANSIT'],
+      ['IN_TRANSIT', 'DELIVERED'],
+    ] as const) {
+      expect(
+        canRequestTransition(
+          { sub: 'm', role: 'manager', storeId: 'store-1' },
+          from,
+          to,
+          order,
+        ),
+      ).toBe(false);
+    }
   });
 
   it('rider and manager may mark RETURNED after failed delivery', () => {
@@ -338,7 +345,4 @@ describe('canRequestTransition', () => {
     expect(canRequestTransition(r, 'IN_TRANSIT', 'DELIVERED', order)).toBe(true);
   });
 
-  // Manager generic delivery is an unresolved policy decision: no documented
-  // evidence requirement exists in the repo. Current behavior preserved; not
-  // changed here. See Prompt 5.1 report.
 });

@@ -225,7 +225,7 @@ export async function getStaleSettlements(
   return rows.filter((r) => !paidIds.has(r.id)) as PayoutSettlement[];
 }
 
-/** C1.6: Create payout via Razorpay (idempotent). */
+/** C1.6: Create payout ledger entry (idempotent); unverified PSP destinations fail closed. */
 export async function createPayout(
   input: PayoutCreateInput,
   razorpayProvider?: {
@@ -250,8 +250,21 @@ export async function createPayout(
       where: { id: input.settlementId },
     });
     if (!settlement) throw notFound('Settlement');
-    payeeId = payeeId ?? settlement.payeeId;
-    payeeType = (payeeType ?? settlement.payeeType) as 'rider' | 'partner';
+    // A settlement is the source of truth for its recipient. Never allow a
+    // caller to attach the settlement to a different payee, even with admin
+    // privileges; that would make the ledger and destination disagree.
+    if (
+      (input.payeeId !== undefined && input.payeeId !== settlement.payeeId) ||
+      (input.payeeType !== undefined && input.payeeType !== settlement.payeeType)
+    ) {
+      throw conflict('Payout payee must match the linked settlement', {
+        code: 'PAYOUT_PAYEE_MISMATCH',
+        settlementPayeeId: settlement.payeeId,
+        settlementPayeeType: settlement.payeeType,
+      });
+    }
+    payeeId = settlement.payeeId;
+    payeeType = settlement.payeeType as 'rider' | 'partner';
     // Ledger truth: a settlement-linked payout pays that settlement's net, and
     // only a READY settlement may pay (a fresh-key retry on an already-paid
     // settlement is a double payout — same-key retries early-return above).
@@ -272,12 +285,18 @@ export async function createPayout(
     throw badRequest('payeeId/payeeType required when no settlementId');
   }
 
-  // Ledger row FIRST (PENDING), PSP second: a crash after "PSP accepted" no
-  // longer loses the record — the PENDING row (idempotencyKey) stays visible
-  // to ops and a same-key retry early-returns instead of re-paying.
-  // shortcut: fresh-key retry after a post-PSP crash could still double-send
-  // (PSP-side keying is the second gate); upgrade to a claimed settlement
-  // lock when payouts get their own operator surface.
+  if (Object.prototype.hasOwnProperty.call(input.accountSnapshot, 'razorpayFundAccountId')) {
+    throw conflict(
+      'Payout destination must be resolved from a verified server-side beneficiary',
+      { code: 'PAYOUT_DESTINATION_UNVERIFIED' },
+    );
+  }
+
+  // Durable ledger row for manual payout processing. The Razorpay branch
+  // below cannot receive a request-supplied destination: this function rejects
+  // that field until a trusted server-side beneficiary lookup exists. When
+  // live transfers are re-enabled, resolve the verified destination first and
+  // add an atomic payout claim before submitting to the PSP.
   let payout: Payout;
   try {
     payout = (await prisma.payout.create({

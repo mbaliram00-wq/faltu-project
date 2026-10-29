@@ -5,7 +5,7 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/backend/monolith/package.json apps/backend/monolith/
 RUN pnpm fetch
 COPY . .
-RUN pnpm install --offline && pnpm --filter @faltu/monolith... build
+RUN pnpm install --offline && pnpm -r --filter "./packages/**" build && pnpm --filter @faltu/monolith build
 
 FROM node:24-slim
 WORKDIR /app

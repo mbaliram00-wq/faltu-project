@@ -598,7 +598,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `PATCH` | `/stores/:storeId/ratings/:orderId` | partner/manager (own store), admin/support | Merchant reply to one rating (Zomato parity) — body `{ reply }` (trimmed ≤300 chars); persists to the rating blob; 404 when the order is not in this store or carries no rating |
 | `PATCH` | `/stores/:storeId/rush-hour` | partner, manager, admin | Body `{ rushHourActive?: boolean, rushHourExtraMinutes?: integer (0–180) }`; both fields are strictly validated; extra minutes extends kitchen prep during peak |
 | `GET` | `/stores/:storeId/categories` | partner/manager (own store), admin | Zomato category configs — timings windows (`[{days:[0-6], start, end}]`), `listed`, `sortOrder` per category |
-| `PUT` | `/stores/:storeId/categories/:name` | partner/manager (own store), admin | Zomato category timings upsert |
+| `PUT` | `/stores/:storeId/categories/:name` | partner/manager (own store), admin | Category settings — `{ listed?: boolean, sortOrder?: integer (-10000–10000), timings? }` upsert; invalid boolean types return 400 |
 | `POST` | `/stores/:storeId/products/:productId/variants` | partner, manager, admin | Zomato size-based variants — new Product row sharing `variantGroupId` |
 | `GET` | `/stores/:storeId/addons` | partner/manager (own store), admin, buyer, support | The store's add-on groups (the menu screen's "Add-ons" tab) — `{ addons: [{ name, count, pricePaisa, products }] }`; buyers/support see active add-ons only |
 | `GET` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin, support, buyer | Zomato dish add-ons list — buyers/support see active only; owners see all (for editing) |
@@ -618,7 +618,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/stores/:storeId/support-cases` | partner, manager, admin | Open a case — `{ subject, message? }` → 201 OPEN case (first message = SupportCaseMessage) |
 | `PATCH` | `/stores/:storeId/support-cases/:id` | partner, manager, admin | `{ status?: OPEN\|RESOLVED\|CLOSED, subject? }` |
 | `POST` | `/stores/:storeId/support-cases/:id/messages` | partner, manager, admin | Append reply — `{ body \| message }` (≤1000) |
-| `PUT` | `/stores/:storeId/categories/:name` | partner, manager, admin | Category settings — `{ listed?: boolean, sortOrder?: integer (-10000–10000), timings? }` upsert; invalid boolean types return 400 |
+| `PUT` | `/stores/:storeId/categories/:name` | partner, manager, admin | Zomato category timings — `{ listed?, sortOrder?, timings? }` upsert |
 | `PATCH` | `/orders/:id/cooking-instructions` | kitchen, partner, manager, admin | Zomato cooking instructions — `{ cookingInstructions?, noCutlery? }` on the order |
 | `GET` | `/business/report` | partner (own outlets), admin/support (any), store staff (own store) | Partner business report across the scope (Swiggy "All Outlets" card) — `{ outlets[], days, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`; `?days=` 1–30 (default 7), `?storeIds=` narrows the scope (ids the partner does not own are dropped) |
 | `GET` | `/stores/:storeId/report` | partner/manager (own store), admin/support | Owner's Hub report — `{ storeId, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`. Buckets `{ salesPaisa, orders, cancelled }` count completed/cancelled orders; an order whose payment was refunded counts as cancelled even after it advances to `SETTLED` (money back is not sales); `prevWindow` is the equal-length window before (delta basis); `byHour` is today's completed sales per local hour, `byDay`/`prevByDay` are per-day series for the current and previous window (sparklines), paisa. `?days=` 1–30, default 7 |
@@ -720,7 +720,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |
 | `GET` | `/payouts/earnings/me` | rider/partner | C1.4 read-only accrual snapshot |
 | `GET` | `/payouts/settlements` | self; admin/support w/ `payeeId`+`payeeType` | C1.3 settlement list; `?limit=` |
-| `POST` | `/payouts/payout` | admin/support | C1.6 create payout; idempotent on `idempotencyKey` |
+| `POST` | `/payouts/payout` | admin | C1.6 create payout; settlement recipient is authoritative; idempotent on `idempotencyKey` |
 | `POST` | `/payouts/clawbacks` | admin | C1.5 record fraud clawback (PENDING) |
 | `POST` | `/payouts/clawbacks/:id/apply` | admin | C1.5 apply clawback to next payout |
 | `POST` | `/payouts/financial-settlement` | admin | C2.1 ingest PSP report → reconciliation status |
@@ -1598,17 +1598,17 @@ Read-only accrual: `{ currentWeek: { grossPaisa, netPaisa, orderCount }, lastSet
 
 Settlement history, newest week first. `?limit=` max 200. Ops only: `?attention=stale&staleDays=7` returns READY settlements older than the cutoff with no payout ever created (money owed, never disbursed).
 
-#### `POST /payouts/payout` (admin/support)
+#### `POST /payouts/payout` (admin)
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `settlementId` | uuid | No | Settlement this payout originates from |
 | `amountPaisa` | int | Yes | Payout amount |
 | `method` | bank/upi/wallet/cash | Yes | Disbursement method |
-| `accountSnapshot` | object | Yes | Account details at payout time; `razorpayFundAccountId` triggers the PSP payout call |
+| `accountSnapshot` | object | Yes | Audit snapshot only; caller-supplied `razorpayFundAccountId` is rejected with 409 `PAYOUT_DESTINATION_UNVERIFIED` |
 | `idempotencyKey` | string | Yes | Retry-safe create (≤128 chars) |
 
-Idempotent: same `idempotencyKey` returns the existing payout. PSP call failure → payout `FAILED` with `failureReason` (never throws). Marks settlement `PAYOUT_CREATED`.
+When `settlementId` is supplied, the server derives the payee from that settlement and rejects conflicting caller-supplied `payeeId`/`payeeType` with 409 `PAYOUT_PAYEE_MISMATCH`. Caller-supplied `razorpayFundAccountId` is rejected with 409 `PAYOUT_DESTINATION_UNVERIFIED`; no server-side verified beneficiary mapping exists yet, so this endpoint must not initiate a live PSP transfer. Same `idempotencyKey` returns the existing payout. Manual payout workflows remain separate and require operational controls.
 
 #### `POST /payouts/clawbacks` (admin)
 
