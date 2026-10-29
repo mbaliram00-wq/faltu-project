@@ -5,13 +5,15 @@
 
 > **AuthN:** [AUTHENTICATION.md](./AUTHENTICATION.md) · **API:** [API.md](./API.md) · **Code:** module `routes.ts` files under `packages/modules/*`
 
+> **Important freshness note (2026-10-29):** this guide's Stage 1 resource matrix below is historical and is not a complete description of current authorization. Current behavior includes route-specific role allowlists, database-backed store ownership/staff checks, and proof-gated delivery. Verify against the mounted route and service code before relying on any older matrix row. The role allowlist is not a role-grant mechanism: OTP sign-in only accepts the role already stored for the user.
+
 ---
 
 ## 1. Stage 1 model
 
 | Concept | Implementation |
 | --- | --- |
-| Roles | JWT `role`: `buyer`, `admin`, `support`, `supplier`, `partner`, `picker`, `rider`, `kitchen`, `manager` |
+| Role strings accepted by dev-login | `buyer`, `rider`, `picker`, `packer`, `partner`, `store`, `ops`, `manager`, `admin`, `supplier`, `kitchen`, `pharmacy`, `pharmacist`, `finance`, `support` (server `ALLOW_ROLES`) |
 | Default role | `buyer` if claim missing when token parses |
 | Helpers | `requireRole(...roles)` exists in `@faltu/utils/auth` (available; routes primarily use ownership checks) |
 | Ownership | Resource `buyerId` / payment owner must match `user.sub` unless `admin` |
