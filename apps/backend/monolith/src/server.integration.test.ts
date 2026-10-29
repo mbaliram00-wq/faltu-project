@@ -122,6 +122,26 @@ describe('server integration', () => {
       expect((clear.body as { name?: string }).name).toBeUndefined();
     });
 
+    it('does not allow profile updates to promote a buyer to admin', async () => {
+      const token = await devToken();
+      const update = await fetchJson('/me', {
+        method: 'PATCH',
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: 'Profile Only', role: 'admin' }),
+      });
+
+      expect(update.status).toBe(200);
+      expect(update.body).toMatchObject({ role: 'buyer', name: 'Profile Only' });
+
+      // Re-authentication proves the persistent database role was not changed.
+      const spoofedLogin = await fetchJson('/auth/dev-login', {
+        method: 'POST',
+        body: JSON.stringify({ userId, role: 'admin' }),
+      });
+      expect(spoofedLogin.status).toBe(403);
+      expect((spoofedLogin.body as { error?: { code?: string } }).error?.code).toBe('ROLE_MISMATCH');
+    });
+
     it('rejects an email already owned by another account', async () => {
       const email = `taken-${Date.now()}@example.com`;
       const created = await fetchJson('/auth/register', {
