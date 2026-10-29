@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthPayload } from '@faltu/utils/auth';
-import { canAccessOrderSecure } from './access.js';
+import { canAccessOrderSecure, canListStoreOrdersSecure } from './access.js';
 
 vi.mock('@faltu/db', () => ({
   prisma: {
@@ -67,5 +67,30 @@ describe('canAccessOrderSecure', () => {
       { storeId: 'store-1', active: true },
     ] as never);
     expect(await canAccessOrderSecure({ sub: 'p1', role: 'picker', storeId: 'store-1' }, order)).toBe(true);
+  });
+});
+
+
+describe('canListStoreOrdersSecure', () => {
+  beforeEach(() => {
+    vi.mocked(prisma.staff.findMany).mockReset();
+  });
+
+  it('allows only an active staff assignment for the claimed store', async () => {
+    vi.mocked(prisma.staff.findMany).mockResolvedValue([{ storeId: 'store-1', active: true }] as never);
+    expect(await canListStoreOrdersSecure({ sub: 'k1', role: 'kitchen', storeId: 'store-1' }, 'store-1')).toBe(true);
+  });
+
+  it('denies inactive, missing, and cross-store staff assignments', async () => {
+    vi.mocked(prisma.staff.findMany).mockResolvedValue([{ storeId: 'store-1', active: false }] as never);
+    expect(await canListStoreOrdersSecure({ sub: 'k1', role: 'kitchen', storeId: 'store-1' }, 'store-1')).toBe(false);
+    vi.mocked(prisma.staff.findMany).mockResolvedValue([{ storeId: 'store-2', active: true }] as never);
+    expect(await canListStoreOrdersSecure({ sub: 'k1', role: 'kitchen', storeId: 'store-1' }, 'store-1')).toBe(false);
+  });
+
+  it('does not treat a storeId claim or partner role as staff membership', async () => {
+    expect(await canListStoreOrdersSecure({ sub: 'k1', role: 'kitchen', storeId: 'store-1' }, 'store-2')).toBe(false);
+    expect(await canListStoreOrdersSecure({ sub: 'p1', role: 'partner', storeId: 'store-1' }, 'store-1')).toBe(false);
+    expect(prisma.staff.findMany).not.toHaveBeenCalled();
   });
 });
