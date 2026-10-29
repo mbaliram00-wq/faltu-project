@@ -127,10 +127,19 @@ if (checkMode) {
   writeFileSync(tmp, render());
   const a = readFileSync(CATALOG, 'utf8');
   const b = readFileSync(tmp, 'utf8');
-  if (a !== b) {
+
+  // The catalog's date records when it was last regenerated, not when CI ran.
+  // Ignore that single generated field during --check so a new UTC day cannot
+  // make an otherwise unchanged catalog fail the verification gate.
+  const normalizeForCheck = (text) =>
+    text.replace(/^\\*\\*Last Updated:\\*\\* \\d{4}-\\d{2}-\\d{2}$/m, '**Last Updated:** <generated-date>');
+
+  const comparableActual = normalizeForCheck(a);
+  const comparableExpected = normalizeForCheck(b);
+  if (comparableActual !== comparableExpected) {
     console.error('TEST_CATALOG.md is stale — run: node scripts/sync-test-catalog.mjs');
-    const actual = a.split(/\r?\n/);
-    const expected = b.split(/\r?\n/);
+    const actual = comparableActual.split(/\\r?\\n/);
+    const expected = comparableExpected.split(/\\r?\\n/);
     const max = Math.max(actual.length, expected.length);
     let shown = 0;
     for (let i = 0; i < max && shown < 20; i += 1) {
