@@ -304,7 +304,7 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
     busHandlers.length = 0;
   });
 
-  it('staff role subscribes to ops:* and receives broadcasts on it', async () => {
+  it('admin role subscribes to ops:orders and receives broadcasts on it', async () => {
     const { gw, port } = await startGateway(verifyStaff);
     const { ws, next } = await connect(port, '?token=staff-token');
     await next(); // connected
@@ -368,12 +368,14 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
     m.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
     o.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
     o.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    o.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:unknown' }));
     await new Promise((resolve) => setTimeout(resolve, 30));
 
     gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: { orderId: 'cross-store', storeId: 'store-2', from: 'NEW', to: 'ACCEPTED' } });
     gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: { orderId: 'missing-scope', from: 'NEW', to: 'ACCEPTED' } });
     gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: { orderId: 'same-store', storeId: 'store-1', from: 'NEW', to: 'ACCEPTED' } });
     gw.broadcast({ channel: 'ops:fleet', event: 'location.ping', data: { riderId: 'r-1', lat: 28.46, lng: 77.03 } });
+    gw.broadcast({ channel: 'ops:unknown', event: 'unexpected', data: { secret: true } });
     await new Promise((resolve) => setTimeout(resolve, 60));
 
     expect(partnerEvents).toMatchObject([
