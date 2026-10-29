@@ -34,6 +34,7 @@ jobs:
   integration:
     needs: [gate]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17
@@ -125,6 +126,7 @@ jobs:
       - name: Build @faltu/utils (smoke scripts import dist/)
         run: pnpm --filter @faltu/utils build
       - name: Demo e2e smoke
+        timeout-minutes: 10
         run: pnpm demo:e2e
         env:
           API_URL: http://localhost:3000
