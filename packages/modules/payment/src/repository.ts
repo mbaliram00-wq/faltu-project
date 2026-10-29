@@ -339,6 +339,89 @@ export async function updateStatus(id: string, status: string, gatewayTxId?: str
   return toPayment(row);
 }
 
+/**
+ * Apply an immediately processed refund slice and its ledger state atomically.
+ * This shares the refund-row lock/order with webhook reconciliation so an API
+ * response racing its webhook cannot add the same refund amount twice.
+ */
+export async function applyRefundSlice(input: {
+  idempotencyKey: string;
+  paymentId: string;
+  orderId: string;
+  amountPaisa: number;
+  expectedPaymentAmountPaisa: number;
+  expectedPreviousRefundedPaisa: number | null;
+  expectedNextRefundedPaisa: number;
+  status: 'CONFIRMED' | 'REFUNDED';
+  pspRefundId?: string;
+  reason?: string;
+  actorId?: string;
+}): Promise<Payment | null> {
+  if (
+    input.expectedNextRefundedPaisa !== (input.expectedPreviousRefundedPaisa ?? 0) + input.amountPaisa ||
+    input.expectedNextRefundedPaisa > input.expectedPaymentAmountPaisa
+  ) {
+    throw new Error('REFUND_AMOUNT_TOTAL_MISMATCH');
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const existing = await tx.refund.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+    if (existing) {
+      if (
+        existing.paymentId !== input.paymentId ||
+        existing.orderId !== input.orderId ||
+        existing.amountPaisa !== input.amountPaisa
+      ) {
+        throw new Error('REFUND_IDEMPOTENCY_KEY_CONFLICT');
+      }
+      // Another concurrent request already committed this exact chain. The
+      // ledger row is our idempotency guard; do not add the slice again.
+      if (existing.status === 'PROCESSED') return;
+    }
+
+    // Acquire/advance the ledger row first; on a failed compare-and-set below,
+    // the thrown error rolls this write back with the transaction.
+    await tx.refund.upsert({
+      where: { idempotencyKey: input.idempotencyKey },
+      create: {
+        idempotencyKey: input.idempotencyKey,
+        paymentId: input.paymentId,
+        orderId: input.orderId,
+        amountPaisa: input.amountPaisa,
+        status: 'PROCESSED',
+        pspRefundId: input.pspRefundId,
+        reason: input.reason,
+        actorId: input.actorId,
+      },
+      update: {
+        status: 'PROCESSED',
+        ...(input.pspRefundId ? { pspRefundId: input.pspRefundId } : {}),
+        ...(input.actorId ? { actorId: input.actorId } : {}),
+      },
+    });
+
+    const paymentClaim = await tx.payment.updateMany({
+      where: {
+        id: input.paymentId,
+        orderId: input.orderId,
+        status: 'CONFIRMED',
+        amountPaisa: input.expectedPaymentAmountPaisa,
+        refundedAmountPaisa: input.expectedPreviousRefundedPaisa,
+      },
+      data: {
+        refundedAmountPaisa: input.expectedNextRefundedPaisa,
+        status: input.status,
+        refundRetryCount: 0,
+      },
+    });
+    if (paymentClaim.count === 0) {
+      throw new Error('REFUND_PAYMENT_RECONCILIATION_RACE');
+    }
+  });
+
+  return findById(input.paymentId);
+}
+
 /** Update refunded amount + status. `status` is 'REFUNDED' for a full refund or
  *  'CONFIRMED' for a partial slice. `expectedPreviousRefundedPaisa` is an
  *  optimistic-lock guard so concurrent slices cannot both apply. */
