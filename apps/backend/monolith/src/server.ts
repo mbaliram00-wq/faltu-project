@@ -1873,7 +1873,7 @@ app.post(
     // session must not renew — this is the only server-side choke point.
     if (user.deletedAt) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     const assignment = classifyStaffAssignment(user.role, await staffRowsFor(user.id, user.role));
-    if (assignment.state === 'disabled' || (STORE_SCOPED_ROLES.has(user.role) && assignment.state !== 'active')) {
+    if (!staffAssignmentAllowsAuthentication(user.role, assignment)) {
       throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     }
     let storeId: string | undefined;
