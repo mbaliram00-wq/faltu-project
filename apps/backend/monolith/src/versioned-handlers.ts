@@ -9,7 +9,16 @@
  *   legacy bare array; all other versions fall through to the module router.
  */
 import type { NextFunction, Request, Response } from 'express';
-import { canListStoreOrdersSecure, listFilter, listOrdersByStores, listPartnerStoreIds, listsAllOrders, listsStoreOrders, resolveOutletScope } from '@faltu/modules/order';
+import type { AuthPayload } from '@faltu/utils/auth';
+import {
+  canListStoreOrdersSecure,
+  listFilter,
+  listOrdersByStores,
+  listPartnerStoreIds,
+  listsAllOrders,
+  listsStoreOrders,
+  resolveOutletScope,
+} from '@faltu/modules/order';
 import * as orderService from '@faltu/modules/order';
 import { forbidden } from '@faltu/utils/error';
 
@@ -33,16 +42,24 @@ export function ordersListFork(req: Request, res: Response, next: NextFunction):
           // outlets only, optionally narrowed to a subset of those outlets.
           const owned = await listPartnerStoreIds(user.sub);
           const raw = req.query['storeIds'];
-          const requested = typeof raw === 'string'
-            ? raw.split(',').map((id) => id.trim()).filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
-            : null;
+          const requested =
+            typeof raw === 'string'
+              ? raw
+                  .split(',')
+                  .map((id) => id.trim())
+                  .filter((id) =>
+                    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+                      id,
+                    ),
+                  )
+              : null;
           storeIds = resolveOutletScope(owned, requested);
         } else {
           storeIds = user.storeId ? [user.storeId] : [];
           if (
             storeIds.length > 0 &&
-            (user.role === 'picker' || user.role === 'packer' || user.role === 'kitchen' || user.role === 'manager') &&
-            !(await canListStoreOrdersSecure(user as import('@faltu/utils/auth').AuthPayload, storeIds[0]!))
+            ['picker', 'packer', 'kitchen', 'manager'].includes(user.role) &&
+            !(await canListStoreOrdersSecure(user as AuthPayload, storeIds[0]!))
           ) {
             throw forbidden('Active staff assignment required for this store');
           }
