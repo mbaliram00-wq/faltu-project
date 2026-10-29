@@ -85,6 +85,10 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
       req.body && typeof req.body === 'object' && !Array.isArray(req.body)
         ? (req.body as Record<string, unknown>)
         : undefined;
+    const hasEvent = Boolean(body && Object.prototype.hasOwnProperty.call(body, 'event'));
+    if (hasEvent && typeof body?.['event'] !== 'string') {
+      throw badRequest('Webhook event must be a string');
+    }
     const event = typeof body?.['event'] === 'string' ? body['event'] : '';
     // Only payment captures and payment failures change the payment state.
     // In particular, refund.failed must never be treated as payment.failed,
