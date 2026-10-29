@@ -216,13 +216,13 @@ async function main() {
     role: 'admin',
   });
 
-  // Inventory management endpoints are store-scoped. Use the seeded partner
-  // identity that owns this outlet so the smoke verifies a real tenant-scoped
-  // operator path without relying on a role claim that may not match DB state.
+  // Inventory reads are store-scoped. Use the seeded admin for this broad
+  // operational smoke check; partner tenant isolation is verified separately
+  // by inventory authorization tests using persisted Store.partnerId ownership.
   const invBefore = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,
-    { token: partner },
+    { token: admin },
   );
   console.log('✓ inventory before', invBefore);
 
