@@ -191,7 +191,7 @@
 | `packages/modules/darkstore/src/darkstore.test.ts` | darkstore | 11 tests |
 | `packages/modules/dispatch/src/availability.test.ts` | dispatch | 10 tests |
 | `packages/modules/dispatch/src/batch.test.ts` | dispatch | 8 tests |
-| `packages/modules/dispatch/src/collector.test.ts` | dispatch | 6 tests |
+| `packages/modules/dispatch/src/collector.test.ts` | dispatch | 8 tests |
 | `packages/modules/dispatch/src/dispatch.test.ts` | dispatch | 32 tests |
 | `packages/modules/dispatch/src/escalation.test.ts` | dispatch | 14 tests |
 | `packages/modules/dispatch/src/geo-index.test.ts` | dispatch | 5 tests |
