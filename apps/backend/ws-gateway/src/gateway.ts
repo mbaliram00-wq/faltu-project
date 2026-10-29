@@ -88,7 +88,7 @@ function isOwnChannel(sub: string, channel: string): boolean {
  * path enforces the JWT's validated storeId against each order event.
  */
 export const OPS_CHANNEL_ROLES = new Set(['admin', 'ops', 'support']);
-const STORE_ORDER_CHANNEL_ROLES = new Set(['manager', 'picker', 'kitchen', 'partner', 'supplier', 'store']);
+const STORE_ORDER_CHANNEL_ROLES = new Set(['manager', 'picker', 'kitchen', 'partner', 'supplier']);
 const FLEET_CHANNEL_ROLES = new Set(['admin', 'ops', 'support']);
 
 function canSubscribe(role: string, sub: string, channel: string, storeId?: string): boolean {
