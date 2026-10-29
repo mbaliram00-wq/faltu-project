@@ -225,7 +225,7 @@ export async function getStaleSettlements(
   return rows.filter((r) => !paidIds.has(r.id)) as PayoutSettlement[];
 }
 
-/** C1.6: Create payout via Razorpay (idempotent). */
+/** C1.6: Create payout ledger entry (idempotent); unverified PSP destinations fail closed. */
 export async function createPayout(
   input: PayoutCreateInput,
   razorpayProvider?: {
@@ -283,6 +283,13 @@ export async function createPayout(
   }
   if (!payeeId || !payeeType) {
     throw badRequest('payeeId/payeeType required when no settlementId');
+  }
+
+  if (Object.prototype.hasOwnProperty.call(input.accountSnapshot, 'razorpayFundAccountId')) {
+    throw conflict(
+      'Payout destination must be resolved from a verified server-side beneficiary',
+      { code: 'PAYOUT_DESTINATION_UNVERIFIED' },
+    );
   }
 
   // Ledger row FIRST (PENDING), PSP second: a crash after "PSP accepted" no
