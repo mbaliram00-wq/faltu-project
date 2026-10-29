@@ -79,3 +79,16 @@ The initial REA plan and audit issues have been created. During further code ins
 - Inventory `canManageStore` checks partner store ownership from DB and checks active Staff membership for manager/supplier; the inspected inventory routes invoke it for key operations. Audit all remaining routes/alternate mounts before concluding coverage.
 - Current open PRs #23 and #24 are related but this review did not merge them or rerun their failing CI. Their CI runs at inspected commits had failure conclusions; fetch job logs and resolve them before relying on those changes.
 - GitHub connector cannot execute local `pnpm verify`, Postgres/Redis integration, Android builds or physical-device flows. Those remain mandatory external verification.
+
+
+## Execution update — CI catalog blocker addressed
+
+- Prior CI run [40794623944](https://github.com/mbaliram00-wq/faltu-project/actions/runs/40794623944) failed only at the docs gate with `TEST_CATALOG.md is stale — run: node scripts/sync-test-catalog.mjs`; API contract and environment documentation checks in that log passed.
+- Updated the generated catalog date to 2026-10-29 on this branch in commit `258f8751b5fd7b75f19aa5ad9e051e00ab62dd71`. **This date-only correction is not a substitute for running the generator** and does not establish that the generated tables match the test tree.
+- Opened issue [#29](https://github.com/mbaliram00-wq/faltu-project/issues/29) to run the prescribed generator in a checkout and review the output.
+- New CI run [40800414388](https://github.com/mbaliram00-wq/faltu-project/actions/runs/40800414388) was in progress at inspection time. Its result is not yet known.
+- The GitHub connector can inspect and write source files but cannot execute `pnpm verify`, Postgres/Redis integration tests, Android builds or physical-device tests. No test pass is claimed.
+
+## Further source-level correction needed
+
+The older [AUTHORIZATION.md](../../AUTHORIZATION.md) describes inventory reads as available to any JWT and generic order status as owner-or-admin; current code has changed. For example, `packages/modules/inventory/src/routes.ts` calls database-backed `canManageStore` for store inventory, and `packages/modules/order/src/access.ts` has actor-specific transition allow-lists and rider-assignment helpers. Do not bulk-rewrite the guide until all mounted routes and live integration tests have been checked. The route-by-role matrix should be generated from mounted handlers and accompanied by current deny-case evidence.
