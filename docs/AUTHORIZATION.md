@@ -124,8 +124,8 @@ This is a **scoped** source-backed matrix for sensitive operational surfaces, no
 | GET /darkstore/recommendations | Requires authentication; route allowlist is admin, ops. | Allowed |
 | /map-match/status, /tracks/:riderId, /track/:trackId, POST /match | The route guard allows only admin and ops. Track reads and replays are platform-wide in the current module. | Allowed |
 | GET /dispatch/queue | Allowlist is admin, partner, manager, support, plus rider; ops is not included. | Denied today; do not widen without an explicit scope decision |
-| WebSocket ops:fleet | Role allowlist is admin, ops, support, manager. | Allowed |
-| WebSocket ops:* (including ops:orders) | Role allowlist is admin, ops, manager, support, picker, store, kitchen, partner, supplier. | Allowed |
+| WebSocket ops:fleet | Global GPS is restricted to admin, ops, support; store-scoped managers must not receive global rider GPS. | Allowed for global operational roles only |
+| WebSocket ops:orders | Admin/ops/support receive global order events. Store-scoped roles (the auth store-role set plus partner) must present a verified storeId and only receive events whose payload storeId matches. Missing scope/event storeId fails closed. | Scoped by token storeId |
 
 ### Role provisioning is not role granting
 
@@ -136,8 +136,6 @@ This is a **scoped** source-backed matrix for sensitive operational surfaces, no
 
 ### Cross-store realtime metadata risk
 
-apps/backend/ws-gateway/src/gateway.ts authorizes ops:orders by role and channel name only; it does not compare the session's store scope to an event's store scope. apps/backend/monolith/src/order-reactions.ts publishes { orderId, from, to } on that channel, and partner/supplier appear in OPS_CHANNEL_ROLES. Therefore a partner or supplier session can receive order identifiers and lifecycle transitions from other stores. The observed payload is limited to those fields in this path; this finding does **not** claim that full order contents or buyer PII are broadcast.
+The earlier source review found that ops:orders subscriptions were role-only and exposed order identifiers/lifecycle transitions across stores. On this branch, the mitigation adds storeId to status/substitution event payloads and filters ops:orders fan-out by the authenticated token storeId for store-scoped roles. Admin/ops/support retain global visibility. The WebSocket fleet channel has also been narrowed to admin/ops/support; store-scoped manager sessions no longer receive global rider GPS. This is an implementation on the PR branch, **not yet a verified release** until latest-head CI passes.
 
-**Risk decision:** Treat cross-store order metadata exposure as a tenant-boundary gap to resolve before broad third-party partner onboarding. Do not simply remove partner roles from the channel without a replacement: partner/store boards currently depend on the shared realtime refresh channel. The safer follow-up is a store-scoped broadcast/authorization contract with regression coverage for cross-store tokens, plus an intentional polling/reconciliation fallback.
-
-Regression coverage is being added on branch audit/ops-role-boundaries-2026-10-29. CI must pass on the resulting PR before these tests are considered verified. The full mounted-route × role × resource matrix remains open.
+**Risk decision:** Keep PR #48 in draft pending CI. Follow-ups remain: ensure every producer sending to ops:orders carries a server-derived storeId; ensure partner and store consoles have the expected polling/reconciliation fallback; decide whether store-scoped roles need scoped GPS rather than global fleet access; and complete the mounted-route × role × resource matrix. The inspected order-event path exposes order IDs and lifecycle metadata, not full order contents or buyer PII.
