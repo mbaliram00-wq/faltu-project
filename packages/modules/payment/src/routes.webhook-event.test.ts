@@ -144,6 +144,7 @@ describe('payment webhook event routing', () => {
       payload: {
         refund: {
           entity: {
+            entity: 'refund',
             id: 'rfnd_test_1',
             payment_id: 'gw-1',
             amount: 9000,
@@ -175,6 +176,7 @@ describe('payment webhook event routing', () => {
       payload: {
         refund: {
           entity: {
+            entity: 'refund',
             id: 'rfnd_test_1',
             payment_id: 'gw-1',
             amount: 9000,
