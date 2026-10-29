@@ -7,7 +7,7 @@
 
 import { paisa } from '@faltu/utils/ui';
 
-export type OrderBucket = 'NEW' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'HANDED_OFF' | 'COMPLETED' | 'CANCELLED';
+export type OrderBucket = 'NEW' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'HANDED_OFF' | 'COMPLETED' | 'CANCELLED' | 'UNKNOWN';
 
 export function bucketOf(status: string): OrderBucket {
   switch (String(status)) {
@@ -35,7 +35,8 @@ export function bucketOf(status: string): OrderBucket {
     case 'REJECTED':
       return 'CANCELLED';
     default:
-      return 'HANDED_OFF';
+      // Unknown server states must never be presented as a successful handoff.
+      return 'UNKNOWN';
   }
 }
 
