@@ -1,4 +1,5 @@
 import { prisma } from '@faltu/db';
+import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, badRequest, conflict, notFound } from '@faltu/utils/error';
 import { haversineKm } from '@faltu/utils/geo';
 import { localHours } from '@faltu/utils/time';
@@ -483,6 +484,48 @@ export async function listQueue(
 export async function getAssignment(orderId: string): Promise<DispatchAssignment | null> {
   const row = await prisma.dispatchAssignment.findUnique({ where: { orderId } });
   return row ? mapAssignment(row) : null;
+}
+
+/**
+ * Authorization for the assignment summary route. Assignment IDs are not
+ * secrets: every read must be bound to the order owner, active store staff,
+ * or the currently assigned rider. GPS is not returned by this route.
+ */
+export async function canViewAssignment(orderId: string, user: AuthPayload): Promise<boolean> {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { buyerId: true, storeId: true },
+  });
+  if (!order) return false;
+
+  if (user.role === 'admin' || user.role === 'support') return true;
+  if (user.role === 'buyer') return order.buyerId === user.sub;
+
+  if (user.role === 'rider') {
+    const assignment = await prisma.dispatchAssignment.findUnique({
+      where: { orderId },
+      select: { riderId: true },
+    });
+    return assignment?.riderId === user.sub;
+  }
+
+  if (user.role === 'partner') {
+    const store = await prisma.store.findUnique({
+      where: { id: order.storeId },
+      select: { partnerId: true },
+    });
+    return store?.partnerId === user.sub;
+  }
+
+  if (user.role === 'manager' && user.storeId === order.storeId) {
+    const staff = await prisma.staff.findFirst({
+      where: { userId: user.sub, role: user.role, storeId: order.storeId, active: true },
+      select: { id: true },
+    });
+    return Boolean(staff);
+  }
+
+  return false;
 }
 
 /** Buyer may read GPS only for a rider currently assigned to one of their orders. */
