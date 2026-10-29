@@ -69,7 +69,7 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs fut
 4. **One Payment row per orderId** — second checkout → **409** `PAYMENT_EXISTS`.
 5. **Checkout (when wired):** owner match; status CREATED|PENDING_PAYMENT; amount defaults to `totalPaisa` if omitted.
 6. **Webhook:** header secret must equal `PAYMENT_WEBHOOK_SECRET`; same confirm + order advance side effects.
-7. Types allow `FAILED` / `REFUNDED`; Stage 1 routes mainly write PENDING/CONFIRMED.
+7. **Webhook event routing:** only `payment.captured` confirms and `payment.failed` fails a payment. Authenticated out-of-scope events (including `payment.authorized` and `refund.*`) are acknowledged with `ignored: true` and do not mutate payment state; refund-status reconciliation remains a separate follow-up. Legacy flat Stage 1 bodies without an `event` still confirm.
 8. **Refund ledger (R4):** every refund writes a `Refund` row keyed by the PSP idempotency key
    (`refund_{paymentId}` full, `refund_{paymentId}_{amountPaisa}` partial — unique). A replay
    (crash between PSP write and ledger write, or a PENDING retry) **updates** that one row, so a
