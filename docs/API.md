@@ -720,7 +720,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |
 | `GET` | `/payouts/earnings/me` | rider/partner | C1.4 read-only accrual snapshot |
 | `GET` | `/payouts/settlements` | self; admin/support w/ `payeeId`+`payeeType` | C1.3 settlement list; `?limit=` |
-| `POST` | `/payouts/payout` | admin/support | C1.6 create payout; idempotent on `idempotencyKey` |
+| `POST` | `/payouts/payout` | admin | C1.6 create payout; settlement recipient is authoritative; idempotent on `idempotencyKey` |
 | `POST` | `/payouts/clawbacks` | admin | C1.5 record fraud clawback (PENDING) |
 | `POST` | `/payouts/clawbacks/:id/apply` | admin | C1.5 apply clawback to next payout |
 | `POST` | `/payouts/financial-settlement` | admin | C2.1 ingest PSP report → reconciliation status |
@@ -1598,7 +1598,7 @@ Read-only accrual: `{ currentWeek: { grossPaisa, netPaisa, orderCount }, lastSet
 
 Settlement history, newest week first. `?limit=` max 200. Ops only: `?attention=stale&staleDays=7` returns READY settlements older than the cutoff with no payout ever created (money owed, never disbursed).
 
-#### `POST /payouts/payout` (admin/support)
+#### `POST /payouts/payout` (admin)
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1608,7 +1608,7 @@ Settlement history, newest week first. `?limit=` max 200. Ops only: `?attention=
 | `accountSnapshot` | object | Yes | Account details at payout time; `razorpayFundAccountId` triggers the PSP payout call |
 | `idempotencyKey` | string | Yes | Retry-safe create (≤128 chars) |
 
-Idempotent: same `idempotencyKey` returns the existing payout. PSP call failure → payout `FAILED` with `failureReason` (never throws). Marks settlement `PAYOUT_CREATED`.
+When `settlementId` is supplied, the server derives the payee from that settlement and rejects conflicting caller-supplied `payeeId`/`payeeType` with 409 `PAYOUT_PAYEE_MISMATCH`. Same `idempotencyKey` returns the existing payout. PSP call failure → payout `FAILED` with `failureReason` (never throws). Marks settlement `PAYOUT_CREATED` on non-failure.
 
 #### `POST /payouts/clawbacks` (admin)
 
