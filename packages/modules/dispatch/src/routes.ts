@@ -613,6 +613,13 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       if (!DISPATCH_ROLES.has(user.role)) {
         throw forbidden('Only partner/manager/admin/support may view rider loads');
       }
+      // Partner/manager scope is established by the persisted account-status
+      // guard; without a store claim, fail closed rather than fall back to the
+      // global configured rider pool.
+      if ((user.role === 'partner' || user.role === 'manager') && !user.storeId) {
+        res.json([]);
+        return;
+      }
       // Stage 82: optional ?limit=
       let limit: number | undefined;
       if (req.query['limit'] !== undefined && req.query['limit'] !== '') {
@@ -755,6 +762,7 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       }
       res.json(
         await service.listRiderLoads(deps, {
+          storeId: storeScope(user) ?? undefined,
           limit,
           minActive,
           maxActive,
