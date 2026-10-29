@@ -50,7 +50,7 @@
 | `apps/backend/monolith/src/policy.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/rate-limit-keys.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/spark-routes.test.ts` | monolith | 6 tests |
-| `apps/backend/monolith/src/versioned-handlers.test.ts` | monolith | 6 tests |
+| `apps/backend/monolith/src/versioned-handlers.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/versioning.test.ts` | monolith | 11 tests |
 | `apps/backend/ws-gateway/src/e2e-mirror.test.ts` | ws-gateway | 1 tests |
 | `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 23 tests |
@@ -221,7 +221,8 @@
 | `packages/modules/notification/src/notification.test.ts` | notification | 20 tests |
 | `packages/modules/notification/src/notify.test.ts` | notification | 9 tests |
 | `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |
-| `packages/modules/order/src/access-secure.test.ts` | order | 9 tests |
+| `packages/modules/order/src/access-secure.test.ts` | order | 12 tests |
+| `packages/modules/order/src/access.secure.test.ts` | order | 7 tests |
 | `packages/modules/order/src/access.test.ts` | order | 28 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
