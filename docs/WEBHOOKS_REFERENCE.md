@@ -15,6 +15,7 @@
 | Payment confirmation | `POST /payments/:id/confirm` (JWT) or `/payments/webhook` |
 | Idempotency store | `ProcessedWebhook` / gatewayTxId dedup in payment module |
 | Signature verification of PSP callbacks | Implemented (shared secret **or** `x-razorpay-signature` HMAC) — real PSP events remain target |
+| Payment state event allowlist | Only authenticated `payment.captured` and `payment.failed` mutate payment state; unsupported events receive `{ received: true, ignored: true }` without payment mutation |
 
 ```mermaid
 sequenceDiagram
