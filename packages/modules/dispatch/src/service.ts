@@ -1998,6 +1998,8 @@ export async function findNearestRidersH3(
 export async function listPoolLocations(
   deps: DispatchServiceDeps = {},
   opts: {
+    /** Store boundary for partner/manager GPS visibility. */
+    storeId?: string;
     limit?: number;
     withGps?: boolean;
     /** Stage 157 */
@@ -2032,7 +2034,17 @@ export async function listPoolLocations(
     excludeRiderIdPrefix?: string;
   } = {},
 ): Promise<RiderLocation[]> {
-  const pool = resolvePool(deps);
+  // A global demo/ops rider pool is not a tenant boundary. Store-scoped GPS
+  // reads are limited to riders with active assignments at that store.
+  const pool = opts.storeId
+    ? [...new Set((await prisma.dispatchAssignment.findMany({
+        where: {
+          riderId: { not: null },
+          order: { storeId: opts.storeId, status: { in: [...ACTIVE_ORDER_STATUSES] } },
+        },
+        select: { riderId: true },
+      })).flatMap((row) => row.riderId ? [row.riderId] : []))]
+    : resolvePool(deps);
   let rows = await readRiderLocations(pool, deps.locationKv);
   // Stage 121: only riders with known lat/lng
   if (opts.withGps) {
