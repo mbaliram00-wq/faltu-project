@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./service.js', () => ({
   confirmFromWebhook: vi.fn(),
   markFailedFromWebhook: vi.fn(),
+  reconcileRefundFromWebhook: vi.fn(),
 }));
 
-import { confirmFromWebhook, markFailedFromWebhook } from './service.js';
+import { confirmFromWebhook, markFailedFromWebhook, reconcileRefundFromWebhook } from './service.js';
 import { createPaymentRoutes } from './routes.js';
 
 const PAYMENT_ID = '11111111-1111-4111-8111-111111111111';
@@ -31,6 +32,13 @@ beforeEach(async () => {
   vi.clearAllMocks();
   vi.mocked(confirmFromWebhook).mockResolvedValue(confirmedPayment as never);
   vi.mocked(markFailedFromWebhook).mockResolvedValue({ ...confirmedPayment, status: 'FAILED' } as never);
+  vi.mocked(reconcileRefundFromWebhook).mockResolvedValue({
+    received: true,
+    applied: true,
+    refundStatus: 'PROCESSED',
+    paymentStatus: 'REFUNDED',
+    refundedAmountPaisa: 9000,
+  });
 
   const app = express();
   app.use(express.json({
@@ -109,14 +117,10 @@ describe('payment webhook event routing', () => {
     expect(markFailedFromWebhook).not.toHaveBeenCalled();
   });
 
-  it.each(['payment.authorized', 'refund.failed', 'refund.processed', 'order.paid'])(
+  it.each(['payment.authorized', 'order.paid'])(
     'acknowledges unsupported event %s without changing payment state',
     async (event) => {
-      const body = event.startsWith('refund.')
-        ? { event, payload: { refund: { entity: { id: 'rfnd_test_1' } } } }
-        : { event, paymentId: PAYMENT_ID, gatewayTxId: 'gw-1' };
-
-      const response = await sendWebhook(body);
+      const response = await sendWebhook({ event, paymentId: PAYMENT_ID, gatewayTxId: 'gw-1' });
 
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({
@@ -127,8 +131,62 @@ describe('payment webhook event routing', () => {
       });
       expect(confirmFromWebhook).not.toHaveBeenCalled();
       expect(markFailedFromWebhook).not.toHaveBeenCalled();
+      expect(reconcileRefundFromWebhook).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ['refund.processed', 'processed', 'PROCESSED'],
+    ['refund.failed', 'failed', 'FAILED'],
+  ])('routes %s into refund-ledger reconciliation', async (event, providerStatus, status) => {
+    const response = await sendWebhook({
+      event,
+      payload: {
+        refund: {
+          entity: {
+            id: 'rfnd_test_1',
+            payment_id: 'gw-1',
+            amount: 9000,
+            status: providerStatus,
+          },
+        },
+      },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ received: true, applied: true, event });
+    expect(reconcileRefundFromWebhook).toHaveBeenCalledWith(
+      {
+        pspRefundId: 'rfnd_test_1',
+        paymentGatewayTxId: 'gw-1',
+        amountPaisa: 9000,
+        status,
+      },
+      expect.objectContaining({ sharedSecret: 'test-webhook-secret' }),
+      expect.objectContaining({ webhookSecret: 'test-webhook-secret' }),
+    );
+    expect(confirmFromWebhook).not.toHaveBeenCalled();
+    expect(markFailedFromWebhook).not.toHaveBeenCalled();
+  });
+
+  it('rejects refund events with mismatched event/entity status before reconciliation', async () => {
+    const response = await sendWebhook({
+      event: 'refund.processed',
+      payload: {
+        refund: {
+          entity: {
+            id: 'rfnd_test_1',
+            payment_id: 'gw-1',
+            amount: 9000,
+            status: 'pending',
+          },
+        },
+      },
+    });
+
+    expect(response.status).toBe(400);
+    expect(reconcileRefundFromWebhook).not.toHaveBeenCalled();
+  });
 
   it('does not acknowledge an unsupported event without valid webhook authentication', async () => {
     const response = await sendWebhook(
