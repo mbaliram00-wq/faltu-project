@@ -113,3 +113,31 @@ Order transitions append `OrderEvent` with `actorId` ([ORDER_STATE_MACHINE.md](.
 - **Role vocabulary caveat:** dark-store site recommendations accept `admin` and `ops`, but `ops` is absent from the older canonical role table. OTP `acceptRoles` only constrains sign-in to the role already stored on the existing account; it does not grant `ops`. Confirm the provisioning path and add a documented role assignment procedure before treating `ops` as a generally available role.
 - **Remaining payout release blocker:** the route still accepts `accountSnapshot` from the caller. This change narrows who can initiate payouts and prevents settlement/payee mismatch, but does **not** prove that the Razorpay fund-account ID is tied to a verified beneficiary record. Do not enable real PSP payouts until that binding is enforced server-side and covered by integration tests.
 - **Live PSP payout is fail-closed until verified beneficiary mapping exists.** The request may not supply `razorpayFundAccountId`; service returns 409 `PAYOUT_DESTINATION_UNVERIFIED` before creating a payout ledger row.
+
+
+## Ops authorization boundaries — 2026-10-29
+
+This is a **scoped** source-backed matrix for sensitive operational surfaces, not the complete mounted-route matrix tracked in issues #25 and #32.
+
+| Surface | Current source-enforced boundary | ops behavior |
+| --- | --- | --- |
+| GET /darkstore/recommendations | Requires authentication; route allowlist is admin, ops. | Allowed |
+| /map-match/status, /tracks/:riderId, /track/:trackId, POST /match | The route guard allows only admin and ops. Track reads and replays are platform-wide in the current module. | Allowed |
+| GET /dispatch/queue | Allowlist is admin, partner, manager, support, plus rider; ops is not included. | Denied today; do not widen without an explicit scope decision |
+| WebSocket ops:fleet | Role allowlist is admin, ops, support, manager. | Allowed |
+| WebSocket ops:* (including ops:orders) | Role allowlist is admin, ops, manager, support, picker, store, kitchen, partner, supplier. | Allowed |
+
+### Role provisioning is not role granting
+
+- ALLOW_ROLES is a vocabulary check, not a privilege-grant mechanism. OTP acceptRoles constrains sign-in to the role already stored for the account.
+- /auth/dev-login is hidden unless devLoginEnabled permits a non-production, explicitly opted-in environment. It verifies any supplied role hint against the database role; it does not promote an account.
+- /me profile edits only accept name and email. No production route for self-service ops/finance role grants was found in the inspected monolith routes.
+- The trusted provisioning/lifecycle process for ops and finance remains **unverified / undocumented**. Until a reviewed workflow exists, privilege assignment must remain restricted to a trusted, audited operator process; never accept a role grant from a client request.
+
+### Cross-store realtime metadata risk
+
+apps/backend/ws-gateway/src/gateway.ts authorizes ops:orders by role and channel name only; it does not compare the session's store scope to an event's store scope. apps/backend/monolith/src/order-reactions.ts publishes { orderId, from, to } on that channel, and partner/supplier appear in OPS_CHANNEL_ROLES. Therefore a partner or supplier session can receive order identifiers and lifecycle transitions from other stores. The observed payload is limited to those fields in this path; this finding does **not** claim that full order contents or buyer PII are broadcast.
+
+**Risk decision:** Treat cross-store order metadata exposure as a tenant-boundary gap to resolve before broad third-party partner onboarding. Do not simply remove partner roles from the channel without a replacement: partner/store boards currently depend on the shared realtime refresh channel. The safer follow-up is a store-scoped broadcast/authorization contract with regression coverage for cross-store tokens, plus an intentional polling/reconciliation fallback.
+
+Regression coverage is being added on branch audit/ops-role-boundaries-2026-10-29. CI must pass on the resulting PR before these tests are considered verified. The full mounted-route × role × resource matrix remains open.
