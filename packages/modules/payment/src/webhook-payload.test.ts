@@ -32,20 +32,22 @@ describe('normalizeWebhookBody', () => {
   });
 
   it('normalizes only valid refund event/entity pairs with provider id, payment id, and positive paise amount', () => {
-    expect(normalizeRefundWebhookBody({
-      event: 'refund.processed',
-      payload: {
-        refund: {
-          entity: {
-            entity: 'refund',
-            id: 'rfnd_test_1',
-            payment_id: 'pay_test_1',
-            amount: 2500,
-            status: 'processed',
+    expect(
+      normalizeRefundWebhookBody({
+        event: 'refund.processed',
+        payload: {
+          refund: {
+            entity: {
+              entity: 'refund',
+              id: 'rfnd_test_1',
+              payment_id: 'pay_test_1',
+              amount: 2500,
+              status: 'processed',
+            },
           },
         },
-      },
-    })).toEqual({
+      }),
+    ).toEqual({
       event: 'refund.processed',
       pspRefundId: 'rfnd_test_1',
       gatewayTxId: 'pay_test_1',
@@ -53,15 +55,38 @@ describe('normalizeWebhookBody', () => {
       status: 'PROCESSED',
     });
 
-    expect(normalizeRefundWebhookBody({
-      event: 'refund.processed',
-      payload: { refund: { entity: { entity: 'refund',
-            id: 'rfnd_test_1', payment_id: 'pay_test_1', amount: 0, status: 'processed' } } },
-    })).toBeNull();
-    expect(normalizeRefundWebhookBody({
-      event: 'refund.failed',
-      payload: { refund: { entity: { entity: 'refund',
-            id: 'rfnd_test_1', payment_id: 'pay_test_1', amount: 2500, status: 'processed' } } },
-    })).toBeNull();
+    expect(
+      normalizeRefundWebhookBody({
+        event: 'refund.processed',
+        payload: {
+          refund: {
+            entity: {
+              entity: 'refund',
+              id: 'rfnd_test_1',
+              payment_id: 'pay_test_1',
+              amount: 0,
+              status: 'processed',
+            },
+          },
+        },
+      }),
+    ).toBeNull();
+
+    expect(
+      normalizeRefundWebhookBody({
+        event: 'refund.failed',
+        payload: {
+          refund: {
+            entity: {
+              entity: 'refund',
+              id: 'rfnd_test_1',
+              payment_id: 'pay_test_1',
+              amount: 2500,
+              status: 'processed',
+            },
+          },
+        },
+      }),
+    ).toBeNull();
   });
 });
