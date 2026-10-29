@@ -376,10 +376,12 @@ async function main() {
     `me=${myWelfare.riderId.slice(0, 8)}… · ${myWelfare.totalRides} rides · feePaisa=${myWelfare.totalPaisa}`,
   );
 
+  // Inventory levels are operational data; use the authorized admin
+  // token, not the buyer token, for stock verification.
   const invAfterDeliver = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,
-    { token: buyer },
+    { token: admin },
   );
   console.log('✓ inventory after deliver', invAfterDeliver);
   // create 1 + add-items 1 = 2 units reserved then consumed
@@ -441,7 +443,7 @@ async function main() {
   const invAfterBuyerReturn = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,
-    { token: buyer },
+    { token: admin },
   );
   if (invAfterBuyerReturn.available < invAfterDeliver.available + 2) {
     console.warn(
