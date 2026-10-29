@@ -5892,8 +5892,14 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  console.error('\nDemo e2e FAILED:', err.message);
-  console.error('Is the monolith up?  make dev && pnpm db:seed');
-  process.exit(1);
-});
+main()
+  .catch((err) => {
+    console.error('\nDemo e2e FAILED:', err.message);
+    console.error('Is the monolith up?  make dev && pnpm db:seed');
+    process.exitCode = 1;
+  })
+  .finally(() => {
+    // ioredis keeps the event loop alive after the smoke assertions complete.
+    // Close it on both success and failure so CI can finish the step.
+    _redis.disconnect();
+  });
