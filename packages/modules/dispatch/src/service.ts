@@ -1994,6 +1994,18 @@ export async function findNearestRidersH3(
   return findNearestRidersH3Impl(anchor, kRing, deps.h3IndexKv, limit);
 }
 
+/** True only when a rider has an active assignment at the caller's store. */
+export async function riderAssignedToStore(storeId: string, riderId: string): Promise<boolean> {
+  const assignment = await prisma.dispatchAssignment.findFirst({
+    where: {
+      riderId,
+      order: { storeId, status: { in: [...ACTIVE_ORDER_STATUSES] } },
+    },
+    select: { id: true },
+  });
+  return assignment !== null;
+}
+
 /** Locations for pool riders (ops board). */
 export async function listPoolLocations(
   deps: DispatchServiceDeps = {},
