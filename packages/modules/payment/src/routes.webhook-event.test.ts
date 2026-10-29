@@ -117,6 +117,19 @@ describe('payment webhook event routing', () => {
     expect(markFailedFromWebhook).not.toHaveBeenCalled();
   });
 
+  it('rejects an explicitly empty event instead of treating it as a legacy capture', async () => {
+    const response = await sendWebhook({
+      event: '',
+      paymentId: PAYMENT_ID,
+      gatewayTxId: 'gw-1',
+    });
+
+    expect(response.status).toBe(400);
+    expect(confirmFromWebhook).not.toHaveBeenCalled();
+    expect(markFailedFromWebhook).not.toHaveBeenCalled();
+    expect(reconcileRefundFromWebhook).not.toHaveBeenCalled();
+  });
+
   it.each(['payment.authorized', 'order.paid'])(
     'acknowledges unsupported event %s without changing payment state',
     async (event) => {
