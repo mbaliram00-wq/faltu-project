@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express, { type Express } from 'express';
 import type { Server } from 'node:http';
 
@@ -44,7 +44,7 @@ describe('staff reactivation authorization', () => {
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });
 
-  afterAll(() => server?.close());
+  afterEach(() => server?.close());
 
   async function patch(active: boolean) {
     return fetch(
