@@ -28,6 +28,7 @@ import {
   bumpPhoneLimit,
   checkOtp,
   classifyStaffAssignment,
+  staffAssignmentAllowsAuthentication,
   decideOtpIdentity,
   issueOtp,
   issueRefreshToken,
@@ -1841,7 +1842,7 @@ app.post(
     }
     if (!user) throw new AppError(403, 'ROLE_MISMATCH', 'This phone is not authorized for this app');
     const assignment = classifyStaffAssignment(user.role, await staffRowsFor(user.id, user.role));
-    if (assignment.state === 'disabled' || (STORE_SCOPED_ROLES.has(user.role) && assignment.state !== 'active')) {
+    if (!staffAssignmentAllowsAuthentication(user.role, assignment)) {
       throw new AppError(403, 'ACCOUNT_DISABLED', 'This account has no active store assignment');
     }
     let storeId: string | undefined;
