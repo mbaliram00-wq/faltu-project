@@ -1131,7 +1131,20 @@ export function batchCollectorFor(deps: DispatchServiceDeps): BatchCollector {
         for (let i = 0; i < jobs.length; i++) {
           const idx = assignment[i];
           const rider = idx !== undefined && idx >= 0 ? jobs[i]!.candidates[idx] : undefined;
-          await assignOrder(jobs[i]!.orderId, rider?.riderId, 'system-batch', deps);
+          try {
+            await assignOrder(jobs[i]!.orderId, rider?.riderId, 'system-batch', deps);
+          } catch (error) {
+            // A queued order can be packed when enqueued and progress through
+            // delivery before the peak-window flush runs. That is a normal
+            // stale-job race, not a reason to reject the entire batch.
+            if (
+              error instanceof AppError &&
+              (error.details as { code?: string } | undefined)?.code === 'INVALID_DISPATCH_STATUS'
+            ) {
+              continue;
+            }
+            throw error;
+          }
         }
       },
     });
