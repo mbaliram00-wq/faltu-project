@@ -23,6 +23,8 @@ export interface BatchCollectorDeps {
   /** Doc: 500ms collection window. */
   windowMs?: number;
   now?: () => number;
+  /** Called when a timer-triggered flush fails; prevents unhandled rejections. */
+  onError?: (error: unknown) => void;
 }
 
 export interface BatchStatus {
@@ -59,7 +61,10 @@ export function createBatchCollector(deps: BatchCollectorDeps): BatchCollector {
     if (timer) return;
     timer = setTimeout(() => {
       timer = null;
-      void flush();
+      void flush().catch((error: unknown) => {
+        if (deps.onError) deps.onError(error);
+        else console.error('[dispatch-batch] scheduled flush failed', error);
+      });
     }, windowMs);
   }
 
