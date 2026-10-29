@@ -250,8 +250,21 @@ export async function createPayout(
       where: { id: input.settlementId },
     });
     if (!settlement) throw notFound('Settlement');
-    payeeId = payeeId ?? settlement.payeeId;
-    payeeType = (payeeType ?? settlement.payeeType) as 'rider' | 'partner';
+    // A settlement is the source of truth for its recipient. Never allow a
+    // caller to attach the settlement to a different payee, even with admin
+    // privileges; that would make the ledger and destination disagree.
+    if (
+      (input.payeeId !== undefined && input.payeeId !== settlement.payeeId) ||
+      (input.payeeType !== undefined && input.payeeType !== settlement.payeeType)
+    ) {
+      throw conflict('Payout payee must match the linked settlement', {
+        code: 'PAYOUT_PAYEE_MISMATCH',
+        settlementPayeeId: settlement.payeeId,
+        settlementPayeeType: settlement.payeeType,
+      });
+    }
+    payeeId = settlement.payeeId;
+    payeeType = settlement.payeeType as 'rider' | 'partner';
     // Ledger truth: a settlement-linked payout pays that settlement's net, and
     // only a READY settlement may pay (a fresh-key retry on an already-paid
     // settlement is a double payout — same-key retries early-return above).
