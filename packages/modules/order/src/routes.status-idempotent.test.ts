@@ -84,6 +84,10 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     actingStore = 'store-1';
     vi.clearAllMocks();
     vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
+    // Secure order access now requires an active Staff mapping for managers.
+    vi.mocked(prisma.staff.findMany).mockResolvedValue([
+      { storeId: 'store-1', active: true },
+    ] as never);
 
     const app: Express = express();
     app.use(express.json());
@@ -142,6 +146,18 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     expect(res.status).toBe(403);
   });
 
+  it('prevents a manager from bypassing delivery proof with a direct DELIVERED status update', async () => {
+    actingAs = 'manager';
+    row.status = 'IN_TRANSIT';
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'DELIVERED' }),
+    });
+    expect(res.status).toBe(403);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('denies same-status replay from a rider who is not assigned to the order', async () => {
     actingAs = 'rider';
     row.status = 'PACKED';
@@ -176,6 +192,10 @@ describe('POST /orders/:id/pickup-handover — store staff issue + ACL', () => {
     actingStore = 'store-1';
     vi.clearAllMocks();
     vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
+    // Secure order access now requires an active Staff mapping for managers.
+    vi.mocked(prisma.staff.findMany).mockResolvedValue([
+      { storeId: 'store-1', active: true },
+    ] as never);
 
     const app: Express = express();
     app.use(express.json());
