@@ -85,16 +85,20 @@ export async function requestDeliveryOtp(
     expiresAt,
     resetAttempts: false,
   });
+  let delivered = false;
   if (deps.notifyDeliveryOtp) {
     try {
       await deps.notifyDeliveryOtp({ orderId, buyerId: order.buyerId, otp });
-      return { proof, delivered: true, devOtp: undefined };
+      delivered = true;
     } catch {
-      // fall through to dev fallback
+      // The challenge remains valid; development can still use the returned
+      // OTP, while production never exposes it in the API response.
     }
   }
   const isProd = typeof process !== 'undefined' && process.env?.['NODE_ENV'] === 'production';
-  return isProd ? { proof, delivered: false } : { proof, delivered: false, devOtp: otp };
+  return isProd
+    ? { proof, delivered }
+    : { proof, delivered, devOtp: otp };
 }
 
 export interface SubmitProofInput {
