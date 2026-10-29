@@ -51,7 +51,7 @@ import {
   startPartnerRegistration,
   type PartnerPrisma,
 } from './auth-partner.js';
-import { accountVerdict } from './auth-account.js';
+import { accountVerdict, partnerAssignmentAllowsAuthentication } from './auth-account.js';
 import { revocationGuard, isSessionRevoked, revokeSession as revokeSessionFamily } from './auth-revoke.js';
 import { deleteBuyerAccount } from './account-delete.js';
 import { requireDpop } from '@faltu/utils/dpop';
@@ -1820,6 +1820,9 @@ app.post(
       }
       const outlets = await listPartnerOutlets(partnerPrisma, partnerId);
       const storeId = createdStoreId ?? outlets[0]?.id;
+      if (!partnerAssignmentAllowsAuthentication(storeId)) {
+        throw new AppError(403, 'PARTNER_NOT_REGISTERED', 'No active restaurant is registered for this account');
+      }
       const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, { sub: partnerId, role: 'partner', storeId: storeId ?? undefined });
       const refreshToken = await issueRefreshToken(otpKv, partnerId, sessionId);
       setAuthCookies(res, token, refreshToken);
@@ -1846,6 +1849,9 @@ app.post(
     if (user.role === 'partner') {
       const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
       storeId = store?.id;
+      if (!partnerAssignmentAllowsAuthentication(storeId)) {
+        throw new AppError(403, 'ACCOUNT_DISABLED', 'This partner account has no owned restaurant');
+      }
     } else if (assignment.state === 'active') {
       storeId = assignment.storeId;
     }
@@ -1875,6 +1881,9 @@ app.post(
     if (user.role === 'partner') {
       const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
       storeId = store?.id;
+      if (!partnerAssignmentAllowsAuthentication(storeId)) {
+        throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+      }
     } else if (assignment.state === 'active') {
       storeId = assignment.storeId;
     }
