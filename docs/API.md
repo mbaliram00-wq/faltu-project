@@ -1605,10 +1605,10 @@ Settlement history, newest week first. `?limit=` max 200. Ops only: `?attention=
 | `settlementId` | uuid | No | Settlement this payout originates from |
 | `amountPaisa` | int | Yes | Payout amount |
 | `method` | bank/upi/wallet/cash | Yes | Disbursement method |
-| `accountSnapshot` | object | Yes | Account details at payout time; `razorpayFundAccountId` triggers the PSP payout call |
+| `accountSnapshot` | object | Yes | Audit snapshot only; caller-supplied `razorpayFundAccountId` is rejected with 409 `PAYOUT_DESTINATION_UNVERIFIED` |
 | `idempotencyKey` | string | Yes | Retry-safe create (≤128 chars) |
 
-When `settlementId` is supplied, the server derives the payee from that settlement and rejects conflicting caller-supplied `payeeId`/`payeeType` with 409 `PAYOUT_PAYEE_MISMATCH`. Same `idempotencyKey` returns the existing payout. PSP call failure → payout `FAILED` with `failureReason` (never throws). Marks settlement `PAYOUT_CREATED` on non-failure.
+When `settlementId` is supplied, the server derives the payee from that settlement and rejects conflicting caller-supplied `payeeId`/`payeeType` with 409 `PAYOUT_PAYEE_MISMATCH`. Caller-supplied `razorpayFundAccountId` is rejected with 409 `PAYOUT_DESTINATION_UNVERIFIED`; no server-side verified beneficiary mapping exists yet, so this endpoint must not initiate a live PSP transfer. Same `idempotencyKey` returns the existing payout. Manual payout workflows remain separate and require operational controls.
 
 #### `POST /payouts/clawbacks` (admin)
 
