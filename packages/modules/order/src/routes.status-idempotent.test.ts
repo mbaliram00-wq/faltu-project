@@ -93,7 +93,7 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     });
     app.use('/orders', createOrderRoutes({
       isMenuStore: async () => false,
-      assignedRiderOf: async () => 'rider-1',
+      assignedRiderOf: async () => (actingAs === 'rider' ? 'rider-2' : 'rider-1'),
     }) as never);
     server = app.listen(0);
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -140,6 +140,18 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     });
     if (process.env.DIAG) console.log('diag body', await res.clone().text());
     expect(res.status).toBe(403);
+  });
+
+  it('denies same-status replay from a rider who is not assigned to the order', async () => {
+    actingAs = 'rider';
+    row.status = 'PACKED';
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PACKED' }),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: { message: 'Not your delivery' } });
   });
 
   it('cross-store replay attempt is still Not Found', async () => {
