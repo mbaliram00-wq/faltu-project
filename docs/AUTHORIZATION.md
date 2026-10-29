@@ -125,7 +125,7 @@ This is a **scoped** source-backed matrix for sensitive operational surfaces, no
 | /map-match/status, /tracks/:riderId, /track/:trackId, POST /match | The route guard allows only admin and ops. Track reads and replays are platform-wide in the current module. | Allowed |
 | GET /dispatch/queue | Allowlist is admin, partner, manager, support, plus rider; ops is not included. | Denied today; do not widen without an explicit scope decision |
 | WebSocket ops:fleet | Global GPS is restricted to admin, ops, support; store-scoped managers must not receive global rider GPS. | Allowed for global operational roles only |
-| WebSocket ops:orders | Admin/ops/support receive global order events. The existing scoped allowlist (manager, picker, kitchen, partner, supplier, plus legacy store tokens) must present a server-issued storeId and only receive events whose payload storeId matches; packer is not added. Missing scope/event storeId fails closed. | Scoped by token storeId |
+| WebSocket ops:orders | Admin/ops/support receive global order events. The scoped allowlist (manager, picker, kitchen, partner, supplier) must present a server-issued storeId and only receive events whose payload storeId matches. Legacy `store` role tokens are denied shared order events until their scope is backed by a live DB assignment. | Scoped by token storeId |
 
 ### Role provisioning is not role granting
 
@@ -139,3 +139,8 @@ This is a **scoped** source-backed matrix for sensitive operational surfaces, no
 The earlier source review found that ops:orders subscriptions were role-only and exposed order identifiers/lifecycle transitions across stores. On this branch, the mitigation adds storeId to status/substitution event payloads and filters ops:orders fan-out by the authenticated token storeId for store-scoped roles. Admin/ops/support retain global visibility. The WebSocket fleet channel has also been narrowed to admin/ops/support; store-scoped manager sessions no longer receive global rider GPS. This is an implementation on the PR branch, **not yet a verified release** until latest-head CI passes.
 
 **Risk decision:** Keep PR #48 in draft pending CI. Follow-ups remain: ensure every producer sending to ops:orders carries a server-derived storeId; ensure partner and store consoles have the expected polling/reconciliation fallback; decide whether store-scoped roles need scoped GPS rather than global fleet access; and complete the mounted-route × role × resource matrix. The inspected order-event path exposes order IDs and lifecycle metadata, not full order contents or buyer PII.
+
+
+### Legacy `store` role and realtime scope
+
+The role vocabulary still accepts `store` for compatibility, but the shared authentication policy does not classify it as `STORE_SCOPED_ROLES`, and current OTP/dev-login issuance does not attach a DB-verified `storeId` for that role. The WebSocket gateway therefore does **not** allow `store` sessions onto shared `ops:orders` events, even if an old session presents a `storeId` claim. The session may still use its own `user:{sub}` channel. Re-enable shared order events only after defining and testing a canonical, database-backed store assignment for this role.
