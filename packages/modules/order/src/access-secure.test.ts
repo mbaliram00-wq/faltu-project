@@ -16,6 +16,7 @@ describe('canAccessOrderSecure', () => {
 
   beforeEach(() => {
     vi.mocked(prisma.store.findUnique).mockReset();
+    vi.mocked(prisma.staff.findMany).mockReset();
   });
 
   it('allows non-partner roles without a database lookup', async () => {
@@ -45,6 +46,18 @@ describe('canAccessOrderSecure', () => {
   it('denies a mapped picker whose staff row is inactive or another store', async () => {
     vi.mocked(prisma.staff.findMany).mockResolvedValue([
       { storeId: 'store-1', active: false },
+    ] as never);
+    expect(await canAccessOrderSecure({ sub: 'p1', role: 'picker', storeId: 'store-1' }, order)).toBe(false);
+  });
+
+  it('denies a store-scoped role when no Staff assignment exists', async () => {
+    vi.mocked(prisma.staff.findMany).mockResolvedValue([] as never);
+    expect(await canAccessOrderSecure({ sub: 'p1', role: 'picker', storeId: 'store-1' }, order)).toBe(false);
+  });
+
+  it('denies an active staff assignment for a different store', async () => {
+    vi.mocked(prisma.staff.findMany).mockResolvedValue([
+      { storeId: 'store-2', active: true },
     ] as never);
     expect(await canAccessOrderSecure({ sub: 'p1', role: 'picker', storeId: 'store-1' }, order)).toBe(false);
   });
