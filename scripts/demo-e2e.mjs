@@ -156,6 +156,32 @@ async function walkTo(orderId, tokens, steps) {
   return o;
 }
 
+/** Complete delivery through the server-authoritative buyer OTP proof flow. */
+async function proveDelivery(orderId, riderToken, buyerToken) {
+  const challenge = await json('POST', `/orders/${orderId}/delivery-proof/otp`, {
+    token: riderToken,
+    body: {},
+  });
+  let otp = challenge.devOtp;
+  if (!otp) {
+    const notes = await json('GET', '/notifications?type=ORDER&limit=50', {
+      token: buyerToken,
+    });
+    const rows = Array.isArray(notes) ? notes : notes.data ?? [];
+    const note = rows.find(
+      (n) => n.data?.orderId === orderId && /^\\d{4,8}$/.test(String(n.data?.otp ?? '')),
+    );
+    otp = note?.data?.otp;
+  }
+  if (!/^\\d{4,8}$/.test(String(otp ?? ''))) {
+    throw new Error(`no buyer delivery OTP available for order ${orderId}`);
+  }
+  return json('POST', `/orders/${orderId}/delivery-proof`, {
+    token: riderToken,
+    body: { type: 'OTP', otp },
+  });
+}
+
 async function main() {
   // health
   const health = await json('GET', '/health');
@@ -327,12 +353,15 @@ async function main() {
     body: { orderId: order.id, riderId: SEED.riderId },
   });
   console.log('✓ dispatch assign', assignment.status, assignment.riderId?.slice?.(0, 8));
-  o = await walkTo(order.id, null, [
+  await walkTo(order.id, null, [
     { token: rider, status: 'PICKED_UP' },
     { token: rider, status: 'IN_TRANSIT' },
-    { token: rider, status: 'DELIVERED' },
   ]);
-  console.log('✓ happy path delivered', o.status);
+  o = await proveDelivery(order.id, rider, buyer);
+  if (o.orderStatus !== 'DELIVERED') {
+    throw new Error(`delivery proof did not deliver order: ${JSON.stringify(o)}`);
+  }
+  console.log('✓ happy path delivered with verified buyer OTP', o.orderStatus);
 
   // Live return window surfaced on DELIVERED order (buyer countdown)
   const winOrder = await json('GET', `/orders/${order.id}`, { token: buyer });
@@ -5673,9 +5702,12 @@ async function main() {
     await walkTo(payOrder.id, null, [
       { token: rider, status: 'PICKED_UP' },
       { token: rider, status: 'IN_TRANSIT' },
-      { token: rider, status: 'DELIVERED' },
     ]);
-    console.log('✓ payout-stage delivery for weekly calc');
+    const delivery = await proveDelivery(payOrder.id, rider, buyer);
+    if (delivery.orderStatus !== 'DELIVERED') {
+      throw new Error(`payout-stage delivery proof failed: ${JSON.stringify(delivery)}`);
+    }
+    console.log('✓ payout-stage delivery with verified buyer OTP for weekly calc');
 
     const weekly = await json('POST', '/payouts/weekly', {
       token: admin,
