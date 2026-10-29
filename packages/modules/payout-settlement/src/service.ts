@@ -292,12 +292,11 @@ export async function createPayout(
     );
   }
 
-  // Ledger row FIRST (PENDING), PSP second: a crash after "PSP accepted" no
-  // longer loses the record — the PENDING row (idempotencyKey) stays visible
-  // to ops and a same-key retry early-returns instead of re-paying.
-  // shortcut: fresh-key retry after a post-PSP crash could still double-send
-  // (PSP-side keying is the second gate); upgrade to a claimed settlement
-  // lock when payouts get their own operator surface.
+  // Durable ledger row for manual payout processing. The Razorpay branch
+  // below cannot receive a request-supplied destination: this function rejects
+  // that field until a trusted server-side beneficiary lookup exists. When
+  // live transfers are re-enabled, resolve the verified destination first and
+  // add an atomic payout claim before submitting to the PSP.
   let payout: Payout;
   try {
     payout = (await prisma.payout.create({
