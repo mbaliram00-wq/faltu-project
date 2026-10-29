@@ -92,3 +92,14 @@ The initial REA plan and audit issues have been created. During further code ins
 ## Further source-level correction needed
 
 The older [AUTHORIZATION.md](../AUTHORIZATION.md) describes inventory reads as available to any JWT and generic order status as owner-or-admin; current code has changed. For example, `packages/modules/inventory/src/routes.ts` calls database-backed `canManageStore` for store inventory, and `packages/modules/order/src/access.ts` has actor-specific transition allow-lists and rider-assignment helpers. Do not bulk-rewrite the guide until all mounted routes and live integration tests have been checked. The route-by-role matrix should be generated from mounted handlers and accompanied by current deny-case evidence.
+
+
+## Execution update — authorization fixes prepared, verification pending
+
+- **P1 order disclosure fixed in source:** `PATCH /orders/:id/status` previously returned the existing order on a same-status idempotent replay before checking rider assignment. Rider requests intentionally bypass the normal store-based order check, so this ordering could disclose an order to an unassigned rider who knew its ID and status. The assignment check now runs before the replay return. A route-level regression was added in `packages/modules/order/src/routes.status-idempotent.test.ts`.
+- **Store staff helper hardened:** `canAccessOrderSecure` now requires an active Staff row for the order's store; an empty mapping no longer inherits authorization from the JWT `storeId` claim. Regression coverage now includes missing and cross-store staff mappings in `packages/modules/order/src/access-secure.test.ts`. The global `accountStatusGuard` also checks active staff, but the helper is kept fail-closed as defense in depth.
+- **CI documentation blocker fixed in source:** corrected the relative link to `docs/AUTHORIZATION.md` in this audit document. Run 40800446149 failed the docs gate on that broken link; the test-catalog freshness check passed in that same run.
+- **Financial privilege boundary remains a review item:** `POST /payouts/payout` currently allows both admin and support, accepts caller-supplied payee and account snapshot data, and may call the payout provider. Confirm the intended support authorization and whether payout account details must be derived from verified server-side payee records before treating this endpoint as release-ready.
+- **Role taxonomy follow-up:** dark-store recommendations explicitly allow role `ops`, while the documented canonical role list does not include it. Confirm whether `ops` can be issued by the supported authentication flow; otherwise the endpoint is unreachable and the role policy is inconsistent.
+
+**Verification status:** source changes are committed to the audit branch, but the new route tests and `pnpm verify` have not been executed from this connector. Do not treat the fixes as verified or merge until CI runs on the latest PR head and the focused tests pass.
