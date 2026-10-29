@@ -15,7 +15,8 @@
 | Payment confirmation | `POST /payments/:id/confirm` (JWT) or `/payments/webhook` |
 | Idempotency store | `ProcessedWebhook` / gatewayTxId dedup in payment module |
 | Signature verification of PSP callbacks | Implemented (shared secret **or** `x-razorpay-signature` HMAC) — real PSP events remain target |
-| Payment state event allowlist | Only authenticated `payment.captured` and `payment.failed` mutate payment state; unsupported events receive `{ received: true, ignored: true }` without payment mutation |
+| Payment state event allowlist | Only authenticated `payment.captured` and `payment.failed` mutate payment state; unsupported events are acknowledged as ignored |
+| Refund reconciliation | `refund.processed` / `refund.failed` match an existing ledger row by provider refund ID, payment ID, and amount; processed amount update + ledger transition are atomic and replay-safe |
 
 ```mermaid
 sequenceDiagram
@@ -40,20 +41,20 @@ sequenceDiagram
 
 Full schemas: [API.md](./API.md) · [openapi.yml](./openapi.yml).
 
-## 3. Planned inbound webhooks
+## 3. Inbound webhooks
 
 | Source | Purpose | Security |
 | --- | --- | --- |
-| Razorpay (target) | payment.captured, refunds | HMAC signature header verification |
+| Razorpay | `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed` | HMAC signature header verification; refund events must match the stored provider refund ID, payment ID, and amount |
 | Future maps / SMS | delivery receipts | Provider signatures + IP allowlists |
 
-### Target handler checklist
+### Remaining hardening checklist
 
-1. Verify signature with raw body.
-2. Idempotency key = provider event id.
-3. Persist to processed table before side effects.
-4. Return 2xx quickly; async heavy work.
-5. Retry-safe; DLQ for poison messages (Stage 2+ bus).
+1. Keep signature verification over the exact raw body.
+2. Refund callbacks use the provider refund ID and a PENDING → final ledger transition as the idempotency guard.
+3. Unknown or mismatched refund callbacks return non-2xx so delivery can retry; monitor repeated failures operationally.
+4. Move heavier order-side effects to a durable outbox before promising exactly-once delivery.
+5. Add a durable provider-event inbox/DLQ when Stage 2+ event infrastructure is introduced.
 
 ## 4. Outbound webhooks (implemented)
 
