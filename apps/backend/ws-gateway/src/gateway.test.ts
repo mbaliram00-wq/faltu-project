@@ -451,3 +451,25 @@ describe('subprotocol handshake', () => {
     ws.close();
   });
 });
+
+
+describe('explicit ops role authorization', () => {
+  it('allows ops to subscribe to order and fleet channels', async () => {
+    const ops = { sub: 'ops-1', role: 'ops' } as AuthPayload;
+    const verifyOps = async (token: string) => (token === 'ops-token' ? ops : null);
+    const { gw, port } = await startGateway(verifyOps);
+    const { ws, next } = await connect(port, '?token=ops-token');
+    await next(); // connected
+
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: { orderId: 'o-1' } });
+    expect(JSON.parse(await next())).toMatchObject({ channel: 'ops:orders', event: 'order.status' });
+
+    gw.broadcast({ channel: 'ops:fleet', event: 'location.ping', data: { riderId: 'r-1' } });
+    expect(JSON.parse(await next())).toMatchObject({ channel: 'ops:fleet', event: 'location.ping' });
+    ws.close();
+  });
+});
