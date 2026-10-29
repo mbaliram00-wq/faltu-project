@@ -2958,10 +2958,11 @@ function startWebhookWorker() {
     // Single worker per tick across replicas — without this, every monolith
     // replica sweeps the same due outbox rows and POSTs every partner event
     // twice (same rationale as the order-events bus publisher NX lock below).
+    const lockToken = randomUUID();
     try {
       const acquired = await redis.set(
         WEBHOOK_WORKER_LOCK_KEY,
-        randomUUID(),
+        lockToken,
         'EX',
         WEBHOOK_WORKER_LOCK_TTL_SEC,
         'NX',
@@ -2978,6 +2979,20 @@ function startWebhookWorker() {
       if (handled > 0) logger.debug({ handled }, 'Webhook outbox worker processed rows');
     } catch (err) {
       logger.warn({ err }, 'Webhook outbox worker failed');
+    } finally {
+      // Release immediately after this delivery round, but only if this worker
+      // still owns the lock. The token check prevents deleting a newer lock if
+      // a slow round outlives the TTL and another replica acquires it.
+      try {
+        await redis.eval(
+          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+          1,
+          WEBHOOK_WORKER_LOCK_KEY,
+          lockToken,
+        );
+      } catch (err) {
+        logger.debug({ err }, 'Webhook outbox worker lock release failed');
+      }
     }
   }, WEBHOOK_WORKER_INTERVAL_MS);
   webhookWorkerTimer.unref?.();
