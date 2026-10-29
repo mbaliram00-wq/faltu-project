@@ -125,7 +125,7 @@ This is a **scoped** source-backed matrix for sensitive operational surfaces, no
 | /map-match/status, /tracks/:riderId, /track/:trackId, POST /match | The route guard allows only admin and ops. Track reads and replays are platform-wide in the current module. | Allowed |
 | GET /dispatch/queue | Allowlist is admin, partner, manager, support, plus rider; ops is not included. | Denied today; do not widen without an explicit scope decision |
 | WebSocket ops:fleet | Global GPS is restricted to admin, ops, support; store-scoped managers must not receive global rider GPS. | Allowed for global operational roles only |
-| WebSocket ops:orders | Admin/ops/support receive global order events. Store-scoped roles (the auth store-role set plus partner) must present a verified storeId and only receive events whose payload storeId matches. Missing scope/event storeId fails closed. | Scoped by token storeId |
+| WebSocket ops:orders | Admin/ops/support receive global order events. The existing scoped allowlist (manager, picker, kitchen, partner, supplier, plus legacy store tokens) must present a server-issued storeId and only receive events whose payload storeId matches; packer is not added. Missing scope/event storeId fails closed. | Scoped by token storeId |
 
 ### Role provisioning is not role granting
 
