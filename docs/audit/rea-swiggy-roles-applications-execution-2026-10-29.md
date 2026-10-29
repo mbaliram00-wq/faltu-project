@@ -137,8 +137,8 @@ The older [AUTHORIZATION.md](../AUTHORIZATION.md) describes inventory reads as a
 - packages/modules/darkstore/src/routes.ts: GET /recommendations requires authentication and permits admin/ops only.
 - packages/modules/map-match/src/routes.ts: the status, rider-track, track-detail and replay handlers permit admin/ops only. The current access is global, not store-scoped.
 - packages/modules/dispatch/src/routes.ts: GET /queue permits admin, partner, manager, support, and rider; the general ops role is currently denied. This is documented as current behavior, not an endorsement that the product policy is correct. Resolve the role-to-dispatch scope decision before changing the allowlist.
-- apps/backend/ws-gateway/src/gateway.ts: ops can subscribe to ops:* and ops:fleet; ops:fleet is the narrower GPS audience (admin, ops, support, manager). The broader ops:* allowlist also includes partner and supplier.
-- apps/backend/monolith/src/order-reactions.ts supplies ops:orders events with { orderId, from, to }. The gateway's subscription decision checks role/channel but not store ownership. This confirms a cross-store order metadata exposure for partner/supplier sessions; the inspected broadcast path does not send the full order payload or buyer PII.
+- apps/backend/ws-gateway/src/gateway.ts: admin/ops/support are the only global ops:orders and ops:fleet readers. Store-scoped roles (auth STORE_SCOPED_ROLES plus partner) can subscribe to the existing ops:orders channel only with a token storeId and receive only events whose payload storeId matches. Unknown shared channels fail closed; manager was removed from global fleet GPS access.
+- apps/backend/monolith/src/order-reactions.ts and the order-substitution notifier now include the server-derived order.storeId in opsData. Gateway fan-out filters those events for store-scoped recipients. This mitigates the previously identified cross-store order metadata exposure on this branch; latest-head CI is still required before calling it verified.
 - /auth/dev-login is only enabled when a non-production environment is explicitly opted in, and it rejects a requested role that differs from the database row. OTP acceptRoles also constrains login; neither mechanism provisions privileges. PATCH /me accepts only display name and email. A supported production role-provisioning workflow for ops/finance was not found in the inspected routes.
 
 ### Changes on this branch
@@ -146,12 +146,13 @@ The older [AUTHORIZATION.md](../AUTHORIZATION.md) describes inventory reads as a
 - Added route-level deny/allow tests for dark-store recommendations and map-match operations.
 - Added an explicit dispatch test documenting the current ops denial while leaving the product authorization decision open.
 - Added an explicit WebSocket test for the stored ops role and updated the generated test catalog.
-- Added the trusted-provisioning and scoped surface matrix to docs/AUTHORIZATION.md.
+- Implemented store-scoped WebSocket order-event fan-out, attached server-derived storeId to status/substitution events, and narrowed global fleet GPS to admin/ops/support.
+- Expanded gateway regression coverage for cross-store/missing-scope events, store-scoped manager behavior, and global ops access; updated the trusted-provisioning and scoped surface matrix in docs/AUTHORIZATION.md.
 
 ### Remaining work and verification
 
-1. Design and test store-scoped order broadcasts before restricting the shared ops:orders channel; the existing UI depends on the channel for refreshes.
-2. Decide whether ops should have global or scoped dispatch-queue access. Keep the current explicit denial until the permission and data scope are agreed.
-3. Implement a trusted, audited lifecycle for internal ops/finance role assignment before granting these roles to production users.
-4. Finish the mounted-route × role × resource matrix and verify each sensitive route with cross-store and wrong-role deny cases.
-5. CI is the verification source for the new Vitest suites; this connector cannot run local pnpm verify, Postgres/Redis integration tests or device tests. Do not treat this source review as passing test evidence.
+1. Verify the new store-scope filtering in CI and add cross-store tests for every producer of ops:orders; future producers must include a server-derived storeId or their events will be withheld from store-scoped clients.
+2. Confirm all partner/store consoles preserve live refresh through existing subscribe names and their polling/reconciliation fallback. Decide separately whether manager/store roles need store-scoped rider GPS.
+3. Decide whether ops should have global or scoped dispatch-queue access. Keep the current explicit denial until permission and data scope are agreed.
+4. Implement a trusted, audited lifecycle for internal ops/finance role assignment before granting these roles to production users.
+5. Finish the mounted-route × role × resource matrix and verify each sensitive route with cross-store and wrong-role deny cases. CI is the verification source; this connector cannot run local pnpm verify, Postgres/Redis integration tests or device tests.
