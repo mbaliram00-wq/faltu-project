@@ -11,6 +11,7 @@ import { cxReply } from './cx.js';
 import {
   canAccessOrder,
   canAccessOrderSecure,
+  canListStoreOrdersSecure,
   canRequestTransition,
   listsStoreOrders,
   listsAllOrders,
@@ -1066,6 +1067,13 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         storeIds = service.resolveOutletScope(owned, requestedOutletIds(req.query['storeIds']));
       } else {
         storeIds = user.storeId ? [user.storeId] : [];
+        if (
+          storeIds.length > 0 &&
+          (user.role === 'picker' || user.role === 'packer' || user.role === 'kitchen' || user.role === 'manager') &&
+          !(await canListStoreOrdersSecure(user, storeIds[0]!))
+        ) {
+          throw forbidden('Active staff assignment required for this store');
+        }
       }
       if (storeIds.length === 0) {
         res.json([]);
