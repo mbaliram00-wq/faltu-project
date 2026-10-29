@@ -31,6 +31,16 @@ const API = process.env.API_URL ?? 'http://localhost:3000';
 const WS_URL = process.env.WS_URL ?? 'ws://localhost:3001';
 const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET ?? 'dev-webhook-secret-change-me';
 
+// Fail fast when the API or an asset endpoint hangs; CI must report a useful
+// failure instead of leaving the end-to-end step running indefinitely.
+const REQUEST_TIMEOUT_MS = 20_000;
+function fetchWithTimeout(input, init = {}) {
+  return fetch(input, {
+    ...init,
+    signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+}
+
 /** Subscribe to a ws-gateway channel; resolve on first event passing `match`. */
 function waitWsPush(channel, match, timeoutMs = 8000, sub = SEED.buyerId) {
   return new Promise((resolve, reject) => {
@@ -95,7 +105,7 @@ if (!process.env.DATABASE_URL) {
 }
 
 async function json(method, path, { token, body, headers = {} } = {}) {
-  const res = await fetch(`${API}${path}`, {
+  const res = await fetchWithTimeout(`${API}${path}`, {
     method,
     headers: {
       Accept: 'application/json',
@@ -129,7 +139,7 @@ async function payViaWebhook(token, orderId, tag) {
   });
   // Stage 1 mock-payment webhook authenticates with the shared secret header.
   // Razorpay HMAC verification is reserved for a configured real PSP provider.
-  const confirmed = await fetch(`${API}/payments/webhook`, {
+  const confirmed = await fetchWithTimeout(`${API}/payments/webhook`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -309,7 +319,7 @@ async function main() {
     { token: picker, status: 'PICKING' },
   ]);
   // Substitution V1: picker swaps butter for cheese (same Dairy category)
-  const mmRes = await fetch(`${API}/orders/${order.id}/substitute`, {
+  const mmRes = await fetchWithTimeout(`${API}/orders/${order.id}/substitute`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -776,7 +786,7 @@ async function main() {
   if (v1Orders.length !== v2Orders.orders.length || v2Orders.meta.count !== v2Orders.orders.length) {
     throw new Error(`version fork count mismatch: v1=${v1Orders.length} v2=${v2Orders.meta.count}`);
   }
-  const deprecated = await fetch(`${API}/orders?limit=1`, {
+  const deprecated = await fetchWithTimeout(`${API}/orders?limit=1`, {
     headers: { Authorization: `Bearer ${buyer}`, 'Accept-Version': '2026-07-01' },
   });
   if (!deprecated.headers.get('Deprecation') || deprecated.headers.get('Faltu-Version') !== '2026-07-01') {
@@ -1944,7 +1954,7 @@ async function main() {
   // (uses existing city overlay merge — open all day for demo smoke)
   // Note: demo does not write Redis city directly; far pin distance fails regardless of hours.
 
-  const farRes = await fetch(`${API}/cart/checkout`, {
+  const farRes = await fetchWithTimeout(`${API}/cart/checkout`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -2619,14 +2629,14 @@ async function main() {
   // Phase 2: product image endpoint (SVG placeholder + CDN-ready headers)
   const imgProduct = search.products.find((p) => p.imageUrl);
   if (imgProduct) {
-    const img = await fetch(`${API}${imgProduct.imageUrl}`);
+    const img = await fetchWithTimeout(`${API}${imgProduct.imageUrl}`);
     if (img.status !== 200) throw new Error(`image fetch status=${img.status}`);
     const ctype = img.headers.get('content-type') ?? '';
     if (!ctype.includes('image/svg+xml')) throw new Error(`image content-type=${ctype}`);
     if (!(img.headers.get('cache-control') ?? '').includes('max-age'))
       throw new Error('image missing Cache-Control');
     if (!img.headers.get('etag')) throw new Error('image missing ETag');
-    const etagReq = await fetch(`${API}${imgProduct.imageUrl}`, {
+    const etagReq = await fetchWithTimeout(`${API}${imgProduct.imageUrl}`, {
       headers: { 'if-none-match': img.headers.get('etag') ?? '' },
     });
     if (etagReq.status !== 304) throw new Error(`image conditional status=${etagReq.status}`);
@@ -2635,7 +2645,7 @@ async function main() {
   // Phase 2: Prometheus-format /metrics (live after ≥1 request hit the middleware)
   // Route is admin/JWT gated (or METRICS_TOKEN header); demo rides the admin token.
   {
-    const mres = await fetch(`${API}/metrics`, {
+    const mres = await fetchWithTimeout(`${API}/metrics`, {
       headers: { authorization: `Bearer ${admin}` },
     });
     if (mres.status !== 200) throw new Error(`metrics status=${mres.status}`);
@@ -5441,7 +5451,7 @@ async function main() {
       token: buyer,
       body: { storeId: SEED.storeId, productId: SEED.productId, quantity: 1 },
     });
-    const pinRes = await fetch(`${API}/cart/checkout`, {
+    const pinRes = await fetchWithTimeout(`${API}/cart/checkout`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
