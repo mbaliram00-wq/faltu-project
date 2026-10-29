@@ -38,7 +38,7 @@ beforeEach(() => {
   m.listsStoreOrders.mockReturnValue(false);
   m.listOrders.mockResolvedValue([{ id: 'o1' }]);
   m.listOrdersByStores.mockResolvedValue([{ id: 's-1' }]);
-  m.listPartnerStoreIds.mockResolvedValue(['store-owned']);
+  m.listPartnerStoreIds.mockResolvedValue(['11111111-1111-4111-8111-111111111111']);
   m.resolveOutletScope.mockImplementation((owned: string[], requested?: string[] | null) => !requested?.length ? owned : owned.filter((id) => requested.includes(id)));
   m.canListStoreOrdersSecure.mockResolvedValue(true);
 });
@@ -80,14 +80,14 @@ describe('ordersListFork', () => {
 
   it('resolves partner outlet lists from DB-owned outlets, never the JWT storeId', async () => {
     m.listsStoreOrders.mockReturnValue(true);
-    m.listPartnerStoreIds.mockResolvedValue(['store-owned', 'store-owned-2']);
+    m.listPartnerStoreIds.mockResolvedValue(['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']);
     const r = res();
     ordersListFork(
-      req({ apiVersion: '2026-08-01', query: { storeIds: 'store-owned-2' }, user: { sub: 'partner1', role: 'partner', storeId: 'foreign-store' } }),
+      req({ apiVersion: '2026-08-01', query: { storeIds: '22222222-2222-4222-8222-222222222222' }, user: { sub: 'partner1', role: 'partner', storeId: 'foreign-store' } }),
       r,
       vi.fn(),
     );
-    await vi.waitFor(() => expect(m.listOrdersByStores).toHaveBeenCalledWith(['store-owned-2'], expect.anything()));
+    await vi.waitFor(() => expect(m.listOrdersByStores).toHaveBeenCalledWith(['22222222-2222-4222-8222-222222222222'], expect.anything()));
     expect(m.listPartnerStoreIds).toHaveBeenCalledWith('partner1');
     expect(m.listOrdersByStore).not.toHaveBeenCalled();
   });
