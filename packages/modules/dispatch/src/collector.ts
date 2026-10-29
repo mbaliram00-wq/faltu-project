@@ -57,14 +57,19 @@ export function createBatchCollector(deps: BatchCollectorDeps): BatchCollector {
     return Boolean(await deps.isPeak());
   }
 
+  function reportFlushError(error: unknown): void {
+    if (deps.onError) {
+      deps.onError(error);
+      return;
+    }
+    console.error('[dispatch-batch] asynchronous flush failed', error);
+  }
+
   function scheduleFlush(): void {
     if (timer) return;
     timer = setTimeout(() => {
       timer = null;
-      void flush().catch((error: unknown) => {
-        if (deps.onError) deps.onError(error);
-        else console.error('[dispatch-batch] scheduled flush failed', error);
-      });
+      void flush().catch(reportFlushError);
     }, windowMs);
   }
 
@@ -108,7 +113,7 @@ export function createBatchCollector(deps: BatchCollectorDeps): BatchCollector {
     setPeakOverride(peak) {
       peakOverride = peak;
       if (peak === false && pending.length > 0) {
-        void flush();
+        void flush().catch(reportFlushError);
       }
     },
   };
