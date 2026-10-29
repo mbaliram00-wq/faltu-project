@@ -415,7 +415,25 @@ export async function applyRefundSlice(input: {
       },
     });
     if (paymentClaim.count === 0) {
-      throw new Error('REFUND_PAYMENT_RECONCILIATION_RACE');
+      // A concurrent callback may have committed this same refund after our
+      // ledger read. If both its final ledger state and cumulative payment
+      // total match this exact idempotency chain, treat the race as a replay.
+      // Otherwise fail so callers reload truth rather than report success from
+      // a stale snapshot.
+      const [currentRefund, currentPayment] = await Promise.all([
+        tx.refund.findUnique({ where: { idempotencyKey: input.idempotencyKey } }),
+        tx.payment.findUnique({ where: { id: input.paymentId } }),
+      ]);
+      const sameCommittedSlice =
+        currentRefund?.status === 'PROCESSED' &&
+        currentRefund.paymentId === input.paymentId &&
+        currentRefund.orderId === input.orderId &&
+        currentRefund.amountPaisa === input.amountPaisa &&
+        currentPayment?.refundedAmountPaisa === input.expectedNextRefundedPaisa &&
+        currentPayment?.status === input.status;
+      if (!sameCommittedSlice) {
+        throw new Error('REFUND_PAYMENT_RECONCILIATION_RACE');
+      }
     }
   });
 
