@@ -47,3 +47,49 @@ export function normalizeWebhookBody(body: unknown): NormalizedWebhook | null {
 
   return null;
 }
+
+/** Normalized state-changing Razorpay refund callback. Amount is in paise. */
+export interface NormalizedRefundWebhook {
+  event: 'refund.processed' | 'refund.failed';
+  pspRefundId: string;
+  gatewayTxId: string;
+  amountPaisa: number;
+  status: 'PROCESSED' | 'FAILED';
+}
+
+/**
+ * Extract the immutable provider identifiers used to reconcile a refund ledger
+ * row. Refund callbacks are accepted only when the event and entity status
+ * agree; payment ids alone are not enough to mutate refund accounting.
+ */
+export function normalizeRefundWebhookBody(body: unknown): NormalizedRefundWebhook | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const b = body as Record<string, unknown>;
+  const event = b['event'];
+  if (event !== 'refund.processed' && event !== 'refund.failed') return null;
+
+  const payload = b['payload'];
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const refund = (payload as Record<string, unknown>)['refund'];
+  if (!refund || typeof refund !== 'object' || Array.isArray(refund)) return null;
+  const entity = (refund as Record<string, unknown>)['entity'];
+  if (!entity || typeof entity !== 'object' || Array.isArray(entity)) return null;
+  const e = entity as Record<string, unknown>;
+  const expectedStatus = event === 'refund.processed' ? 'processed' : 'failed';
+  if (
+    typeof e['id'] !== 'string' || !e['id'] ||
+    typeof e['payment_id'] !== 'string' || !e['payment_id'] ||
+    typeof e['amount'] !== 'number' || !Number.isSafeInteger(e['amount']) || e['amount'] <= 0 ||
+    e['status'] !== expectedStatus
+  ) {
+    return null;
+  }
+
+  return {
+    event,
+    pspRefundId: e['id'],
+    gatewayTxId: e['payment_id'],
+    amountPaisa: e['amount'],
+    status: event === 'refund.processed' ? 'PROCESSED' : 'FAILED',
+  };
+}
