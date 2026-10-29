@@ -169,11 +169,11 @@ async function proveDelivery(orderId, riderToken, buyerToken) {
     });
     const rows = Array.isArray(notes) ? notes : notes.data ?? [];
     const note = rows.find(
-      (n) => n.data?.orderId === orderId && /^\\d{4,8}$/.test(String(n.data?.otp ?? '')),
+      (n) => n.data?.orderId === orderId && /^\d{4,8}$/.test(String(n.data?.otp ?? '')),
     );
     otp = note?.data?.otp;
   }
-  if (!/^\\d{4,8}$/.test(String(otp ?? ''))) {
+  if (!/^\d{4,8}$/.test(String(otp ?? ''))) {
     throw new Error(`no buyer delivery OTP available for order ${orderId}`);
   }
   return json('POST', `/orders/${orderId}/delivery-proof`, {
