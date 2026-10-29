@@ -5,6 +5,7 @@ import {
   bumpPhoneLimit,
   checkOtp,
   classifyStaffAssignment,
+  staffAssignmentAllowsAuthentication,
   decideOtpIdentity,
   devLoginEnabled,
   hashOtp,
@@ -233,6 +234,19 @@ describe('acceptedRoles', () => {
     expect(acceptedRoles('buyer', ['picker', 'packer', '<script>'])).toEqual(['picker', 'packer', 'script']);
     expect(acceptedRoles(undefined, undefined)).toEqual(['buyer']);
     expect(acceptedRoles('rider', undefined)).toEqual(['rider']);
+  });
+});
+
+describe('staffAssignmentAllowsAuthentication', () => {
+  it('requires an active persisted assignment for store-scoped roles', () => {
+    expect(staffAssignmentAllowsAuthentication('manager', { state: 'active', storeId: 'store-1' })).toBe(true);
+    expect(staffAssignmentAllowsAuthentication('manager', { state: 'disabled' })).toBe(false);
+    expect(staffAssignmentAllowsAuthentication('manager', { state: 'unassigned' })).toBe(false);
+  });
+
+  it('does not require Staff assignments for non-store-scoped roles', () => {
+    expect(staffAssignmentAllowsAuthentication('buyer', { state: 'skip' })).toBe(true);
+    expect(staffAssignmentAllowsAuthentication('admin', { state: 'skip' })).toBe(true);
   });
 });
 
