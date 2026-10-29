@@ -502,8 +502,8 @@ async function main() {
   await walkTo(retOrder.id, null, [
     { token: rider, status: 'PICKED_UP' },
     { token: rider, status: 'IN_TRANSIT' },
-    { token: rider, status: 'DELIVERED' },
   ]);
+  await proveDelivery(retOrder.id, rider, buyer);
   const retReq = await json('POST', '/returns', {
     token: buyer,
     body: {
@@ -585,8 +585,8 @@ async function main() {
   await walkTo(partialOrder.id, null, [
     { token: rider, status: 'PICKED_UP' },
     { token: rider, status: 'IN_TRANSIT' },
-    { token: rider, status: 'DELIVERED' },
   ]);
+  await proveDelivery(partialOrder.id, rider, buyer);
   const partialDetail = await json('GET', `/orders/${partialOrder.id}`, { token: buyer });
   const milkLine = partialDetail.items?.find((i) => i.productId === SEED.product2Id);
   if (!milkLine?.id) throw new Error(`milk line item missing: ${JSON.stringify(partialDetail.items)}`);
