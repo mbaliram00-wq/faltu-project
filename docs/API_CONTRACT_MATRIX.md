@@ -1,14 +1,14 @@
-# API Contract Matrix (Stage 1)
+# API Contract Matrix — Faltu Monolith
 
-**Last Updated:** 2026-10-04
-**Status: Implemented (Stage 1)**
-**Authoritative human reference:** [API.md](./API.md)
-**Authoritative machine contract:** [openapi.yml](./openapi.yml)
+**Last Updated:** 2026-10-29
+**Status:** Evolving route inventory; verify against mounted handlers and OpenAPI
+**Human reference:** [API.md](./API.md)
+**Machine contract:** [openapi.yml](./openapi.yml)
 **Standard:** [standards/api-documentation.md](./standards/api-documentation.md)
 
-This matrix lists every **public HTTP route implemented** on the Stage 1 modular monolith. If a route is not in this table, it is not part of the public Stage 1 contract.
+This matrix is the route inventory for the current Faltu modular monolith, not a promise that every internal or prototype route is public. Use the method, mount path, source, authentication rule and OpenAPI operation listed for each row. If a handler, validator, this matrix and OpenAPI disagree, inspect `apps/backend/monolith/src/server.ts` and the corresponding `packages/modules/*/src/routes.ts`, resolve the discrepancy, and keep all contract artifacts synchronized.
 
-Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were aspirational and are **not** Stage 1 surface area. See [ARCHITECTURE.md](./ARCHITECTURE.md) and [ROADMAP.md](./ROADMAP.md) for future extraction plans.
+Older Stage 1 / multi-service architecture prose is historical and must not be used to conclude that catalog, cart, dispatch, search, or other domain routers are absent. Prototype and roadmap routes remain outside the public contract unless they are intentionally mounted and documented. Faltu product scope remains restaurant food delivery and grocery / quick commerce; see [ARCHITECTURE.md](./ARCHITECTURE.md) and [ROADMAP.md](./ROADMAP.md) for extraction proposals, not live endpoint guarantees.
 
 ---
 

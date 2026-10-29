@@ -3,13 +3,15 @@ import { assignBodySchema } from './validators.js';
 
 vi.mock('@faltu/db', () => {
   const order = { findUnique: vi.fn(), findMany: vi.fn() };
+  const store = { findUnique: vi.fn() };
+  const staff = { findFirst: vi.fn() };
   const dispatchAssignment = {
     findUnique: vi.fn(),
     findFirst: vi.fn(),
     upsert: vi.fn(),
     findMany: vi.fn(),
   };
-  return { prisma: { order, dispatchAssignment } };
+  return { prisma: { order, store, staff, dispatchAssignment } };
 });
 
 import { prisma } from '@faltu/db';
@@ -17,6 +19,7 @@ import {
   assignOrder,
   listQueue,
   getAssignment,
+  canViewAssignment,
   riderAssignedToBuyer,
   listMyAssignments,
   listRiderLoads,
@@ -46,6 +49,39 @@ describe('assignBodySchema', () => {
         riderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('canViewAssignment', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('allows admin/support and denies access when the order does not exist', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(null as never);
+    await expect(canViewAssignment('missing', { sub: 'admin-1', role: 'admin' })).resolves.toBe(false);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({ buyerId: 'b1', storeId: 's1' } as never);
+    await expect(canViewAssignment('o1', { sub: 'admin-1', role: 'admin' })).resolves.toBe(true);
+    await expect(canViewAssignment('o1', { sub: 'support-1', role: 'support' })).resolves.toBe(true);
+  });
+
+  it('limits buyer and rider access to their own order or assignment', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({ buyerId: 'buyer-1', storeId: 's1' } as never);
+    await expect(canViewAssignment('o1', { sub: 'buyer-1', role: 'buyer' })).resolves.toBe(true);
+    await expect(canViewAssignment('o1', { sub: 'buyer-2', role: 'buyer' })).resolves.toBe(false);
+    vi.mocked(prisma.dispatchAssignment.findUnique).mockResolvedValue({ riderId: 'rider-1' } as never);
+    await expect(canViewAssignment('o1', { sub: 'rider-1', role: 'rider' })).resolves.toBe(true);
+    await expect(canViewAssignment('o1', { sub: 'rider-2', role: 'rider' })).resolves.toBe(false);
+  });
+
+  it('checks persisted partner ownership and active manager store membership', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({ buyerId: 'buyer-1', storeId: 's1' } as never);
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({ partnerId: 'partner-1' } as never);
+    await expect(canViewAssignment('o1', { sub: 'partner-1', role: 'partner', storeId: 's1' })).resolves.toBe(true);
+    await expect(canViewAssignment('o1', { sub: 'partner-2', role: 'partner', storeId: 's1' })).resolves.toBe(false);
+    vi.mocked(prisma.staff.findFirst).mockResolvedValue({ id: 'staff-1' } as never);
+    await expect(canViewAssignment('o1', { sub: 'manager-1', role: 'manager', storeId: 's1' })).resolves.toBe(true);
+    await expect(canViewAssignment('o1', { sub: 'manager-1', role: 'manager', storeId: 's2' })).resolves.toBe(false);
+    vi.mocked(prisma.staff.findFirst).mockResolvedValue(null as never);
+    await expect(canViewAssignment('o1', { sub: 'manager-2', role: 'manager', storeId: 's1' })).resolves.toBe(false);
   });
 });
 
@@ -381,6 +417,24 @@ describe('listQueue / getAssignment', () => {
       { riderId: 'r1', active: 2 },
       { riderId: 'r2', active: 0 },
     ]);
+  });
+
+  it('listRiderLoads scopes rider IDs and counts to the requested store', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockImplementation(((args: {
+      where: { riderId?: { not?: null; in?: string[] }; order?: { storeId?: string } };
+    }) => {
+      expect(args.where.order?.storeId).toBe('store-1');
+      if (args.where.riderId?.not === null) {
+        return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r2' }] as never);
+      }
+      return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r1' }] as never);
+    }) as never);
+    clearMemoryLocations();
+
+    const loads = await listRiderLoads({ riderPool: ['global-rider'] }, { storeId: 'store-1' });
+
+    expect(loads).toEqual([{ riderId: 'r1', active: 2 }]);
+    expect(prisma.dispatchAssignment.findMany).toHaveBeenCalledTimes(2);
   });
 
   it('listRiderLoads includes distance when location known', async () => {

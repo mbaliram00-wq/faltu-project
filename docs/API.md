@@ -109,19 +109,13 @@ Enable clients (mobile apps, internal tools, integration tests, and future SDKs)
 | `/webhooks` | `@faltu/modules/webhooks` | Partner webhook CRUD (admin) — signed outbound delivery on order transitions |
 | `/moderation` | `@faltu/modules/moderation` | Content moderation (admin) — moderate, blocklist CRUD, human review queue |
 
-### Out of scope (not implemented on this surface)
+### Scope boundaries and contract authority
 
-The following appear in historical roadmap, ADR, or older draft docs but are **not** mounted on the Stage 1 monolith and are **not** part of this contract:
+This document contains historical Stage 1 prose alongside routes added in later stages. Do **not** use the old Stage 1 list as evidence that a domain is absent: catalog, cart, search-related routes, dispatch, inventory operations, notifications, returns, support, partner operations, and other domain routers have since evolved. The current route inventory is [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md); machine-readable operations are in [openapi.yml](./openapi.yml). The implementation and validators in `apps/backend/monolith/src/server.ts` and `packages/modules/*/src/routes.ts` remain the final authority when docs disagree.
 
-- Catalog, cart, search, users, dispatch, picker, logistics, notifications
-- Path prefix `/v1/`
-- Header versioning (`Accept-Version`)
-- RFC 9457 Problem Details
-- Cursor pagination, sparse fieldsets, bulk operations
+Faltu's product scope is **restaurant food delivery and grocery / quick commerce**. Dineout/table reservations, train-food ordering, travel concierge, B2B distribution, and unrelated Swiggy business lines are not Faltu API requirements. An architectural proposal, ADR, prototype or roadmap entry does not by itself make an endpoint public or implemented.
 
-(The webhook receiver `POST /payments/webhook` **is** mounted — see the Payments section below.)
-
-Target architecture and future extraction are documented in [ARCHITECTURE.md](./ARCHITECTURE.md), [API_VERSIONING.md](./API_VERSIONING.md), and [adr/](./adr/). Do not treat those as live API contracts until endpoints are implemented and listed here.
+The payment webhook receiver `POST /payments/webhook` is part of the current route surface; see the Payments section below. For API versioning, use the current [API_VERSIONING.md](./API_VERSIONING.md) together with the live route implementation rather than relying on older Stage 1 statements.
 
 ---
 

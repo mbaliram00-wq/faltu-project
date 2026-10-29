@@ -1,4 +1,5 @@
 import { prisma } from '@faltu/db';
+import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, badRequest, conflict, notFound } from '@faltu/utils/error';
 import { haversineKm } from '@faltu/utils/geo';
 import { localHours } from '@faltu/utils/time';
@@ -485,6 +486,48 @@ export async function getAssignment(orderId: string): Promise<DispatchAssignment
   return row ? mapAssignment(row) : null;
 }
 
+/**
+ * Authorization for the assignment summary route. Assignment IDs are not
+ * secrets: every read must be bound to the order owner, active store staff,
+ * or the currently assigned rider. GPS is not returned by this route.
+ */
+export async function canViewAssignment(orderId: string, user: AuthPayload): Promise<boolean> {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { buyerId: true, storeId: true },
+  });
+  if (!order) return false;
+
+  if (user.role === 'admin' || user.role === 'support') return true;
+  if (user.role === 'buyer') return order.buyerId === user.sub;
+
+  if (user.role === 'rider') {
+    const assignment = await prisma.dispatchAssignment.findUnique({
+      where: { orderId },
+      select: { riderId: true },
+    });
+    return assignment?.riderId === user.sub;
+  }
+
+  if (user.role === 'partner') {
+    const store = await prisma.store.findUnique({
+      where: { id: order.storeId },
+      select: { partnerId: true },
+    });
+    return store?.partnerId === user.sub;
+  }
+
+  if (user.role === 'manager' && user.storeId === order.storeId) {
+    const staff = await prisma.staff.findFirst({
+      where: { userId: user.sub, role: user.role, storeId: order.storeId, active: true },
+      select: { id: true },
+    });
+    return Boolean(staff);
+  }
+
+  return false;
+}
+
 /** Buyer may read GPS only for a rider currently assigned to one of their orders. */
 export async function riderAssignedToBuyer(buyerId: string, riderId: string): Promise<boolean> {
   const row = await prisma.dispatchAssignment.findFirst({
@@ -748,7 +791,7 @@ export async function assignOrder(
   return mapAssignment(row);
 }
 
-async function loadCounts(pool: string[]): Promise<Record<string, number>> {
+async function loadCounts(pool: string[], storeId?: string): Promise<Record<string, number>> {
   const loads: Record<string, number> = {};
   for (const id of pool) loads[id] = 0;
   if (pool.length === 0) return loads;
@@ -756,7 +799,10 @@ async function loadCounts(pool: string[]): Promise<Record<string, number>> {
   const rows = await prisma.dispatchAssignment.findMany({
     where: {
       riderId: { in: pool },
-      order: { status: { in: [...ACTIVE_ORDER_STATUSES] } },
+      order: {
+        status: { in: [...ACTIVE_ORDER_STATUSES] },
+        ...(storeId ? { storeId } : {}),
+      },
     },
     select: { riderId: true },
   });
@@ -2120,6 +2166,8 @@ export interface RiderLoad {
 export async function listRiderLoads(
   deps: DispatchServiceDeps = {},
   opts: {
+    /** Store boundary for partner/manager reads; omitted only for ops-wide views. */
+    storeId?: string;
     limit?: number;
     minActive?: number;
     maxActive?: number;
@@ -2167,8 +2215,24 @@ export async function listRiderLoads(
     exactDistanceKm?: number;
   } = {},
 ): Promise<RiderLoad[]> {
-  const pool = resolvePool(deps);
-  const loads = await loadCounts(pool);
+  // The configured rider pool is global demo/ops configuration, not a tenant
+  // boundary. For store-scoped reads, derive riders from active assignments in
+  // that store and scope the counts to the same store. The schema has no durable
+  // rider-to-store membership relation, so zero-load riders are intentionally
+  // omitted until that relationship is modeled.
+  const pool = opts.storeId
+    ? [...new Set((await prisma.dispatchAssignment.findMany({
+        where: {
+          riderId: { not: null },
+          order: {
+            storeId: opts.storeId,
+            status: { in: [...ACTIVE_ORDER_STATUSES] },
+          },
+        },
+        select: { riderId: true },
+      })).flatMap((row) => row.riderId ? [row.riderId] : []))]
+    : resolvePool(deps);
+  const loads = await loadCounts(pool, opts.storeId);
   const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
   const locs = await readRiderLocations(pool, deps.locationKv);
   const locById = new Map(locs.map((l) => [l.riderId, l]));
