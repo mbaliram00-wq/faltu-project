@@ -891,6 +891,12 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       } else if (user.role !== 'rider' && !DISPATCH_ROLES.has(user.role)) {
         throw forbidden('Not allowed');
       }
+      if (
+        (user.role === 'partner' || user.role === 'manager') &&
+        (!user.storeId || !(await service.riderAssignedToStore(user.storeId, riderId)))
+      ) {
+        throw notFound('Location');
+      }
       const loc = await service.getRiderLocation(riderId, deps);
       if (!loc) throw notFound('Location');
       res.json(loc);
@@ -925,6 +931,12 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       if (user.role === 'rider') {
         const loc = await service.getRiderLocation(user.sub, deps);
         res.json(loc ? [loc] : []);
+        return;
+      }
+      // Never fall back to the global rider pool for a store role with no
+      // trusted store scope. Global GPS visibility is reserved for admin/support.
+      if ((user.role === 'partner' || user.role === 'manager') && !user.storeId) {
+        res.json([]);
         return;
       }
       // Stage 157: optional ?offset=
@@ -1034,6 +1046,7 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       }
       res.json(
         await service.listPoolLocations(deps, {
+          storeId: storeScope(user) ?? undefined,
           limit,
           withGps,
           withoutGps,

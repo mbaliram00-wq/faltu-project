@@ -20,6 +20,7 @@ import {
   listQueue,
   getAssignment,
   canViewAssignment,
+  riderAssignedToStore,
   riderAssignedToBuyer,
   listMyAssignments,
   listRiderLoads,
@@ -82,6 +83,24 @@ describe('canViewAssignment', () => {
     await expect(canViewAssignment('o1', { sub: 'manager-1', role: 'manager', storeId: 's2' })).resolves.toBe(false);
     vi.mocked(prisma.staff.findFirst).mockResolvedValue(null as never);
     await expect(canViewAssignment('o1', { sub: 'manager-2', role: 'manager', storeId: 's1' })).resolves.toBe(false);
+  });
+});
+
+describe('riderAssignedToStore', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('requires an active assignment for the same store', async () => {
+    vi.mocked(prisma.dispatchAssignment.findFirst).mockResolvedValue({ id: 'd1' } as never);
+    await expect(riderAssignedToStore('store-1', 'rider-1')).resolves.toBe(true);
+    expect(prisma.dispatchAssignment.findFirst).toHaveBeenCalledWith({
+      where: {
+        riderId: 'rider-1',
+        order: { storeId: 'store-1', status: { in: expect.any(Array) } },
+      },
+      select: { id: true },
+    });
+    vi.mocked(prisma.dispatchAssignment.findFirst).mockResolvedValue(null as never);
+    await expect(riderAssignedToStore('store-2', 'rider-1')).resolves.toBe(false);
   });
 });
 
@@ -424,8 +443,11 @@ describe('listQueue / getAssignment', () => {
       where: { riderId?: { not?: null; in?: string[] }; order?: { storeId?: string } };
     }) => {
       expect(args.where.order?.storeId).toBe('store-1');
+      if (args.where.riderId?.in) {
+        return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r1' }] as never);
+      }
       if (args.where.riderId?.not === null) {
-        return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r2' }] as never);
+        return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r1' }] as never);
       }
       return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r1' }] as never);
     }) as never);

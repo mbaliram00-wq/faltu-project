@@ -4294,7 +4294,9 @@ async function main() {
   }
   console.log('✓ rider location', loc.lat, loc.lng, loc.vehicleType);
 
-  const loadsAfter = await json('GET', '/dispatch/loads', { token: partner });
+  // Ops-wide telemetry includes the configured demo pool; partner views intentionally
+  // omit riders without an active assignment at their store.
+  const loadsAfter = await json('GET', '/dispatch/loads', { token: admin });
   const mineLoad = loadsAfter.find((r) => r.riderId === SEED.riderId);
   if (mineLoad?.distanceKm == null) {
     throw new Error(`expected distanceKm after location ping: ${JSON.stringify(mineLoad)}`);
