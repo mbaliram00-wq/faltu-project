@@ -69,3 +69,13 @@
 ## Out of scope
 
 Dineout/table booking, train food, travel, B2B distribution, separate value-tier apps, speculative Swiggy microservice architecture, private API probing, and proprietary code/branding.
+
+## Execution update — 2026-10-29
+
+The initial REA plan and audit issues have been created. During further code inspection, one concrete verification target was confirmed:
+
+- `packages/modules/order/src/access.ts` → `canAccessOrderSecure`: when the authenticated role is in `STORE_SCOPED_ROLES`, the function reads Staff rows; when none exist, it returns `true` and relies on the JWT `storeId` match from `canAccessOrder`. This legacy fallback needs proof that it is bounded to specific legacy/test identities. Do not blanket-remove it without verifying OTP staff assignment, seed fixtures and existing integration behavior.
+- Order route `PATCH /:id/status` already calls `canRequestTransition` and has a rider-assignment fail-closed check, and the code documents a separate delivery-proof endpoint. Next verification must prove the remaining sequence and tests rather than duplicate this behavior.
+- Inventory `canManageStore` checks partner store ownership from DB and checks active Staff membership for manager/supplier; the inspected inventory routes invoke it for key operations. Audit all remaining routes/alternate mounts before concluding coverage.
+- Current open PRs #23 and #24 are related but this review did not merge them or rerun their failing CI. Their CI runs at inspected commits had failure conclusions; fetch job logs and resolve them before relying on those changes.
+- GitHub connector cannot execute local `pnpm verify`, Postgres/Redis integration, Android builds or physical-device flows. Those remain mandatory external verification.
