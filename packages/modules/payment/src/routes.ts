@@ -89,6 +89,9 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     if (hasEvent && typeof body?.['event'] !== 'string') {
       throw badRequest('Webhook event must be a string');
     }
+    if (hasEvent && !(body?.['event'] as string).trim()) {
+      throw badRequest('Webhook event must not be empty');
+    }
     const event = typeof body?.['event'] === 'string' ? body['event'] : '';
     // Refund callbacks reconcile an existing ledger row by provider refund id,
     // payment id, and paise amount. Unknown/mismatched rows return non-2xx so
