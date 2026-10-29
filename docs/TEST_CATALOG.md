@@ -183,7 +183,7 @@
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 47 tests |
 | `packages/modules/catalog/src/feed.test.ts` | catalog | 4 tests |
 | `packages/modules/catalog/src/recommendations.test.ts` | catalog | 4 tests |
-| `packages/modules/catalog/src/routes.auth.test.ts` | catalog | 15 tests |
+| `packages/modules/catalog/src/routes.auth.test.ts` | catalog | 20 tests |
 | `packages/modules/catalog/src/staff-linking.test.ts` | catalog | 1 tests |
 | `packages/modules/compliance/src/compliance.test.ts` | compliance | 12 tests |
 | `packages/modules/config/src/config.test.ts` | config | 59 tests |

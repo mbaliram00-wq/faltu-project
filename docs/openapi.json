@@ -8886,6 +8886,8 @@
                   },
                   "sortOrder": {
                     "type": "integer",
+                    "minimum": -10000,
+                    "maximum": 10000,
                     "default": 0
                   },
                   "timings": {
@@ -9238,6 +9240,8 @@
                   },
                   "rushHourExtraMinutes": {
                     "type": "integer",
+                    "minimum": 0,
+                    "maximum": 180,
                     "default": 15
                   }
                 }
