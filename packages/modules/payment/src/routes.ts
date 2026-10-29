@@ -5,7 +5,7 @@ import { requireAuth } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import * as service from './service.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
-import { normalizeWebhookBody } from './webhook-payload.js';
+import { normalizeRefundWebhookBody, normalizeWebhookBody } from './webhook-payload.js';
 import type { PaymentServiceDeps } from './service.js';
 
 /** Same convention as POST /orders (order/src/routes.ts). */
@@ -90,6 +90,28 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
       throw badRequest('Webhook event must be a string');
     }
     const event = typeof body?.['event'] === 'string' ? body['event'] : '';
+    // Refund callbacks reconcile an existing ledger row by provider refund id,
+    // payment id, and paise amount. Unknown/mismatched rows return non-2xx so
+    // the PSP can retry instead of silently losing a callback.
+    if (event === 'refund.processed' || event === 'refund.failed') {
+      const refund = normalizeRefundWebhookBody(req.body);
+      if (!refund) {
+        throw badRequest('Refund webhook must include a matching event and payload.refund.entity');
+      }
+      const result = await service.reconcileRefundFromWebhook(
+        {
+          pspRefundId: refund.pspRefundId,
+          paymentGatewayTxId: refund.gatewayTxId,
+          amountPaisa: refund.amountPaisa,
+          status: refund.status,
+        },
+        authInput,
+        deps,
+      );
+      res.status(200).json({ ...result, event: refund.event });
+      return;
+    }
+
     // Only payment captures and payment failures change the payment state.
     // In particular, refund.failed must never be treated as payment.failed,
     // and payment.authorized is not proof of capture. Acknowledge authenticated
