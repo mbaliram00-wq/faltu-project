@@ -494,6 +494,124 @@ export async function upsertRefundRow(input: {
   return toRefund(row);
 }
 
+export type RefundWebhookStatus = 'PROCESSED' | 'FAILED';
+
+export type RefundWebhookReconcileResult =
+  | { outcome: 'NOT_FOUND' }
+  | { outcome: 'MISMATCH'; reason: string }
+  | { outcome: 'FINAL'; refund: Refund; payment: Payment | null }
+  | { outcome: 'APPLIED'; refund: Refund; payment: Payment };
+
+/**
+ * Reconcile an authenticated PSP refund callback without double-counting money.
+ * Refund status and cumulative Payment totals move in one DB transaction.
+ * Pending → final is the only callback transition; terminal ledger rows never
+ * regress when delayed or duplicate provider events arrive.
+ */
+export async function reconcileRefundWebhook(input: {
+  pspRefundId: string;
+  paymentGatewayTxId: string;
+  amountPaisa: number;
+  status: RefundWebhookStatus;
+}): Promise<RefundWebhookReconcileResult> {
+  return prisma.$transaction(async (tx) => {
+    const matches = await tx.refund.findMany({
+      where: { pspRefundId: input.pspRefundId },
+      take: 2,
+    });
+    if (matches.length === 0) return { outcome: 'NOT_FOUND' as const };
+    if (matches.length !== 1) {
+      return { outcome: 'MISMATCH' as const, reason: 'AMBIGUOUS_REFUND_ID' };
+    }
+
+    const ledger = matches[0]!;
+    const paymentRow = await tx.payment.findUnique({ where: { id: ledger.paymentId } });
+    if (!paymentRow) return { outcome: 'MISMATCH' as const, reason: 'PAYMENT_MISSING' };
+    if (
+      ledger.amountPaisa !== input.amountPaisa ||
+      paymentRow.gatewayTxId !== input.paymentGatewayTxId ||
+      paymentRow.orderId !== ledger.orderId
+    ) {
+      return { outcome: 'MISMATCH' as const, reason: 'IDENTIFIER_OR_AMOUNT_MISMATCH' };
+    }
+
+    if (ledger.status !== 'PENDING') {
+      return {
+        outcome: 'FINAL' as const,
+        refund: toRefund(ledger),
+        payment: toPayment(paymentRow),
+      };
+    }
+
+    const refundClaim = await tx.refund.updateMany({
+      where: { id: ledger.id, pspRefundId: input.pspRefundId, status: 'PENDING' },
+      data: { status: input.status },
+    });
+    if (refundClaim.count === 0) {
+      const currentRefund = await tx.refund.findUnique({ where: { id: ledger.id } });
+      const currentPayment = await tx.payment.findUnique({ where: { id: ledger.paymentId } });
+      if (!currentRefund) throw new Error('Refund ledger disappeared during webhook reconciliation');
+      return {
+        outcome: 'FINAL' as const,
+        refund: toRefund(currentRefund),
+        payment: currentPayment ? toPayment(currentPayment) : null,
+      };
+    }
+
+    if (input.status === 'FAILED') {
+      const updatedRefund = await tx.refund.findUnique({ where: { id: ledger.id } });
+      if (!updatedRefund) throw new Error('Failed refund ledger row could not be reloaded');
+      return {
+        outcome: 'APPLIED' as const,
+        refund: toRefund(updatedRefund),
+        payment: toPayment(paymentRow),
+      };
+    }
+
+    // PROCESSED means money is back. Add this slice exactly once, guarded by
+    // the previous refund total so concurrent distinct callbacks cannot lose
+    // updates or over-refund the captured amount.
+    if (paymentRow.status !== 'CONFIRMED') {
+      throw new Error('REFUND_PAYMENT_NOT_CONFIRMED');
+    }
+    const alreadyRefunded = paymentRow.refundedAmountPaisa ?? 0;
+    const nextRefunded = alreadyRefunded + ledger.amountPaisa;
+    if (nextRefunded > paymentRow.amountPaisa) {
+      throw new Error('REFUND_TOTAL_EXCEEDS_CAPTURED_AMOUNT');
+    }
+    const paymentClaim = await tx.payment.updateMany({
+      where: {
+        id: paymentRow.id,
+        status: 'CONFIRMED',
+        refundedAmountPaisa: paymentRow.refundedAmountPaisa,
+      },
+      data: {
+        refundedAmountPaisa: nextRefunded,
+        status: nextRefunded >= paymentRow.amountPaisa ? 'REFUNDED' : 'CONFIRMED',
+        refundRetryCount: 0,
+      },
+    });
+    if (paymentClaim.count === 0) {
+      // Throwing rolls back the ledger's PENDING → PROCESSED claim as well;
+      // the provider can retry against the fresh cumulative payment total.
+      throw new Error('REFUND_PAYMENT_RECONCILIATION_RACE');
+    }
+
+    const [updatedRefund, updatedPayment] = await Promise.all([
+      tx.refund.findUnique({ where: { id: ledger.id } }),
+      tx.payment.findUnique({ where: { id: paymentRow.id } }),
+    ]);
+    if (!updatedRefund || !updatedPayment) {
+      throw new Error('Refund reconciliation rows could not be reloaded');
+    }
+    return {
+      outcome: 'APPLIED' as const,
+      refund: toRefund(updatedRefund),
+      payment: toPayment(updatedPayment),
+    };
+  });
+}
+
 export async function findRefundRows(paymentId: string): Promise<Refund[]> {
   const rows = await prisma.refund.findMany({
     where: { paymentId },
