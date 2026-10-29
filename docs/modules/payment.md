@@ -155,7 +155,7 @@ sequenceDiagram
 
 ## Live (2026-08-08)
 
-- **Real Razorpay refunds (A3.5):** `markRefunded` calls `razorpay.createRefund` when configured and writes the provider refund ID to the ledger. Authenticated `refund.processed` / `refund.failed` callbacks now reconcile only a matching pending ledger row. Processed callbacks atomically add the refund slice to `Payment.refundedAmountPaisa` and set `REFUNDED` only when the full captured amount has been returned; duplicate or contradictory terminal callbacks do not double-count or regress ledger state. Unknown or mismatched callbacks return non-2xx for provider retry/operational investigation. Webhook route accepts `x-razorpay-signature` HMAC or the configured shared secret.
+- **Real Razorpay refunds (A3.5):** `markRefunded` calls `razorpay.createRefund` when configured and writes the provider refund ID to the ledger. Authenticated `refund.processed` / `refund.failed` callbacks now reconcile only a matching pending ledger row. Processed callbacks and immediate refund responses share the same ledger-first transaction: they atomically add the refund slice to `Payment.refundedAmountPaisa` and set `REFUNDED` only when the full captured amount has been returned. Duplicate or contradictory terminal callbacks do not double-count or regress ledger state. Unknown or mismatched callbacks return non-2xx for provider retry/operational investigation. Webhook route accepts `x-razorpay-signature` HMAC or the configured shared secret.
 - **Payout settlement (C1/C2):** new `@faltu/modules/payout-settlement` — weekly settlement calc, idempotent payouts, clawbacks, PSP report reconciliation. See [API.md](../API.md#1712-payout-settlement-c1c2).
 
 ## Planned (not live)
