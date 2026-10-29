@@ -179,3 +179,17 @@ export async function canAccessOrderSecure(
   });
   return rows.some((r) => r.active && r.storeId === order.storeId);
 }
+
+/**
+ * List authorization for store-scoped order boards. A JWT storeId is a routing
+ * hint, not proof of current staff membership; require an active DB assignment
+ * before returning a store's entire order collection.
+ */
+export async function canListStoreOrdersSecure(user: AuthPayload, storeId: string): Promise<boolean> {
+  if (!STORE_SCOPED_ROLES.has(user.role) || !user.storeId || user.storeId !== storeId) return false;
+  const rows = await prisma.staff.findMany({
+    where: { userId: user.sub, role: user.role },
+    select: { storeId: true, active: true },
+  });
+  return rows.some((r) => r.active && r.storeId === storeId);
+}
