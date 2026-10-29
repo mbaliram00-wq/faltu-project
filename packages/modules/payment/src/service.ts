@@ -375,6 +375,82 @@ export async function markFailedFromWebhook(
   return failed;
 }
 
+/**
+ * Apply a verified refund.processed/refund.failed event to the PSP refund ledger.
+ * Reconciliation is provider-id + payment-id + amount bound; the repository
+ * atomically transitions the ledger and cumulative Payment refund total.
+ */
+export async function reconcileRefundFromWebhook(
+  input: {
+    pspRefundId: string;
+    paymentGatewayTxId: string;
+    amountPaisa: number;
+    status: 'PROCESSED' | 'FAILED';
+  },
+  auth: WebhookAuthInput | string | undefined,
+  deps: PaymentServiceDeps = {},
+): Promise<Record<string, unknown>> {
+  const authInput: WebhookAuthInput =
+    typeof auth === 'string' || auth === undefined ? { sharedSecret: auth } : auth;
+  if (!authorizeWebhook(deps.webhookSecret, authInput, deps.razorpayWebhookSecret)) {
+    throw unauthorized('Invalid webhook authentication');
+  }
+
+  const result = await repo.reconcileRefundWebhook(input);
+  if (result.outcome === 'NOT_FOUND') {
+    // Do not 200-ack an unknown refund: a callback can race the ledger write,
+    // and a retry gives the row time to become visible for reconciliation.
+    throw conflict('Refund webhook has no matching refund ledger row', {
+      code: 'REFUND_WEBHOOK_UNMATCHED',
+      pspRefundId: input.pspRefundId,
+    });
+  }
+  if (result.outcome === 'MISMATCH') {
+    throw conflict('Refund webhook does not match its ledger record', {
+      code: 'REFUND_WEBHOOK_MISMATCH',
+      pspRefundId: input.pspRefundId,
+      reason: result.reason,
+    });
+  }
+
+  if (result.outcome === 'FINAL') {
+    const sameFinalState = result.refund.status === input.status;
+    // The final row is a replay guard. A delayed contradictory event must not
+    // regress PROCESSED ↔ FAILED; it is acknowledged but has no state effect.
+    if (
+      sameFinalState &&
+      input.status === 'PROCESSED' &&
+      result.payment?.status === 'REFUNDED' &&
+      deps.onRefunded
+    ) {
+      await deps.onRefunded(result.refund.orderId, 'webhook');
+    }
+    return {
+      received: true,
+      duplicate: sameFinalState,
+      ignored: !sameFinalState,
+      ...(sameFinalState ? {} : { reason: 'FINAL_STATE_CONFLICT' }),
+      refundStatus: result.refund.status,
+    };
+  }
+
+  if (
+    input.status === 'PROCESSED' &&
+    result.payment.status === 'REFUNDED' &&
+    deps.onRefunded
+  ) {
+    await deps.onRefunded(result.payment.orderId, 'webhook');
+  }
+
+  return {
+    received: true,
+    applied: true,
+    refundStatus: result.refund.status,
+    paymentStatus: result.payment.status,
+    refundedAmountPaisa: result.payment.refundedAmountPaisa,
+  };
+}
+
 export async function findByGatewayTxId(gatewayTxId: string): Promise<Payment | null> {
   return repo.findByGatewayTxId(gatewayTxId);
 }
