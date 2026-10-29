@@ -37,6 +37,7 @@ describe('normalizeWebhookBody', () => {
       payload: {
         refund: {
           entity: {
+            entity: 'refund',
             id: 'rfnd_test_1',
             payment_id: 'pay_test_1',
             amount: 2500,
@@ -54,11 +55,13 @@ describe('normalizeWebhookBody', () => {
 
     expect(normalizeRefundWebhookBody({
       event: 'refund.processed',
-      payload: { refund: { entity: { id: 'rfnd_test_1', payment_id: 'pay_test_1', amount: 0, status: 'processed' } } },
+      payload: { refund: { entity: { entity: 'refund',
+            id: 'rfnd_test_1', payment_id: 'pay_test_1', amount: 0, status: 'processed' } } },
     })).toBeNull();
     expect(normalizeRefundWebhookBody({
       event: 'refund.failed',
-      payload: { refund: { entity: { id: 'rfnd_test_1', payment_id: 'pay_test_1', amount: 2500, status: 'processed' } } },
+      payload: { refund: { entity: { entity: 'refund',
+            id: 'rfnd_test_1', payment_id: 'pay_test_1', amount: 2500, status: 'processed' } } },
     })).toBeNull();
   });
 });
