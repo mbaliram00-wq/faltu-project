@@ -419,6 +419,24 @@ describe('listQueue / getAssignment', () => {
     ]);
   });
 
+  it('listRiderLoads scopes rider IDs and counts to the requested store', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockImplementation(((args: {
+      where: { riderId?: { not?: null; in?: string[] }; order?: { storeId?: string } };
+    }) => {
+      expect(args.where.order?.storeId).toBe('store-1');
+      if (args.where.riderId?.not === null) {
+        return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r2' }] as never);
+      }
+      return Promise.resolve([{ riderId: 'r1' }, { riderId: 'r1' }] as never);
+    }) as never);
+    clearMemoryLocations();
+
+    const loads = await listRiderLoads({ riderPool: ['global-rider'] }, { storeId: 'store-1' });
+
+    expect(loads).toEqual([{ riderId: 'r1', active: 2 }]);
+    expect(prisma.dispatchAssignment.findMany).toHaveBeenCalledTimes(2);
+  });
+
   it('listRiderLoads includes distance when location known', async () => {
     vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
     clearMemoryLocations();
