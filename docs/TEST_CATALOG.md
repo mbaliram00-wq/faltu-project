@@ -276,7 +276,7 @@
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 9 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
-| `apps/backend/monolith/src/server.integration.test.ts` | monolith | 22 tests |
+| `apps/backend/monolith/src/server.integration.test.ts` | monolith | 23 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 4 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 5 tests |
