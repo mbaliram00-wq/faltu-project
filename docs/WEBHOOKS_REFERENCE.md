@@ -14,7 +14,7 @@
 | Public webhook endpoints on monolith | `POST /payments/webhook` (shared secret **or** Razorpay HMAC) |
 | Payment confirmation | `POST /payments/:id/confirm` (JWT) or `/payments/webhook` |
 | Idempotency store | `ProcessedWebhook` / gatewayTxId dedup in payment module |
-| Signature verification of PSP callbacks | Implemented (shared secret **or** `x-razorpay-signature` HMAC) — real PSP events remain target |
+| Signature verification of PSP callbacks | Implemented (shared secret **or** `x-razorpay-signature` HMAC over the raw body); live delivery still requires deployment secrets and raw-body middleware |
 | Payment state event allowlist | Only authenticated `payment.captured` and `payment.failed` mutate payment state; unsupported events are acknowledged as ignored |
 | Refund reconciliation | `refund.processed` / `refund.failed` match an existing ledger row by provider refund ID, payment ID, and amount; processed amount update + ledger transition are atomic and replay-safe |
 
