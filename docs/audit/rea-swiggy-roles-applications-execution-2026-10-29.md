@@ -118,3 +118,13 @@ The older [AUTHORIZATION.md](../AUTHORIZATION.md) describes inventory reads as a
 - **Caller-supplied PSP destination blocked:** payout service now rejects any `accountSnapshot.razorpayFundAccountId` with 409 `PAYOUT_DESTINATION_UNVERIFIED` before payout-row creation. The previous tests that expected arbitrary caller-supplied fund accounts to trigger Razorpay were replaced with negative tests asserting no ledger row, settlement update, or PSP call occurs.
 - **Production consequence:** live PSP payout initiation is intentionally unavailable until a verified server-side beneficiary registry and lifecycle are implemented. This is safer than trusting a raw provider fund-account ID in the request.
 - **Verification pending:** CI/test commands are still not available through this GitHub connector; the new regression tests have not been executed here.
+
+
+## Dispatch GPS authorization follow-up — 2026-10-29
+
+- `GET /dispatch/loads` scopes partner/manager rider IDs and active-load counts to the caller's trusted store scope; missing store scope returns an empty list rather than the global demo pool.
+- `GET /dispatch/locations` now derives partner/manager-visible riders from active dispatch assignments at their store. Admin/support remain the global operations roles; riders receive only their own location.
+- `GET /dispatch/location/:riderId` now checks for an active assignment at the caller's store for partner/manager requests. Buyer access remains assignment-to-buyer's-order scoped; rider self-access remains unchanged.
+- `GET /dispatch/assignments/:orderId` uses order ownership, rider assignment, persisted partner ownership, or active manager membership; denied access returns not-found to avoid confirming assignment existence.
+- Delivery-proof source review: OTP challenge and proof submission require an `IN_TRANSIT` or `RE_ATTEMPT` order; OTP challenges expire and lock after repeated failures; proof type is policy-enforced for COD/high-value orders; photo evidence must be server-stored and associated with the same order. Generic manager status mutation is already blocked from manufacturing pickup/transit/delivery completion.
+- **Verification:** CI run `40857268890` failed on the rider-load test fixture, not on a reported runtime authorization assertion. The fixture was corrected in commit `f02d4aee945905bfdfca61033da0c6360279acee`; CI run `40858578695` is in progress. Keep PR #36 unmerged until the latest full gate passes. This is a source-level review, not a claim that the tests have passed.
