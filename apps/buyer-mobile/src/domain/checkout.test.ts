@@ -134,7 +134,7 @@ describe('runCheckoutCart', () => {
 describe('runBuy', () => {
   it('happy path', async () => {
     const api = {
-      createOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED' }),
+      createOrder: vi.fn().mockResolvedValue(mockOrder),
       createPaymentCheckout: vi.fn().mockResolvedValue(mockPayment),
       confirmPayment: vi.fn().mockResolvedValue({ id: 'pay_1' }),
       getOrder: vi.fn().mockResolvedValue(mockOrder),
@@ -152,7 +152,7 @@ describe('runBuy', () => {
       createOrder: vi
         .fn()
         .mockRejectedValueOnce(new Error('ECONNREFUSED'))
-        .mockResolvedValue({ id: 'order_1', status: 'CONFIRMED' }),
+        .mockResolvedValue(mockOrder),
       createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1' }),
       confirmPayment: vi.fn().mockResolvedValue({ id: 'pay_1' }),
       getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED' }),
