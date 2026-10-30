@@ -53,7 +53,7 @@
 | `apps/backend/monolith/src/versioned-handlers.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/versioning.test.ts` | monolith | 11 tests |
 | `apps/backend/ws-gateway/src/e2e-mirror.test.ts` | ws-gateway | 1 tests |
-| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 23 tests |
+| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 24 tests |
 | `apps/buyer-app/src/basket-goal.test.ts` | buyer-app | 11 tests |
 | `apps/buyer-app/src/cart-stepper.test.ts` | buyer-app | 10 tests |
 | `apps/buyer-app/src/design-tokens.test.ts` | buyer-app | 7 tests |
@@ -189,6 +189,7 @@
 | `packages/modules/config/src/config.test.ts` | config | 59 tests |
 | `packages/modules/config/src/store-geo.test.ts` | config | 6 tests |
 | `packages/modules/darkstore/src/darkstore.test.ts` | darkstore | 11 tests |
+| `packages/modules/darkstore/src/routes.auth.test.ts` | darkstore | 3 tests |
 | `packages/modules/dispatch/src/availability.test.ts` | dispatch | 10 tests |
 | `packages/modules/dispatch/src/batch.test.ts` | dispatch | 8 tests |
 | `packages/modules/dispatch/src/collector.test.ts` | dispatch | 8 tests |
@@ -201,6 +202,7 @@
 | `packages/modules/dispatch/src/offers.test.ts` | dispatch | 23 tests |
 | `packages/modules/dispatch/src/offline-sweep.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/reposition.test.ts` | dispatch | 4 tests |
+| `packages/modules/dispatch/src/routes.ops-auth.test.ts` | dispatch | 3 tests |
 | `packages/modules/dispatch/src/service-bus.test.ts` | dispatch | 2 tests |
 | `packages/modules/dispatch/src/surge.test.ts` | dispatch | 16 tests |
 | `packages/modules/dispatch/src/watchdog.test.ts` | dispatch | 6 tests |
@@ -214,6 +216,7 @@
 | `packages/modules/inventory/src/inventory.test.ts` | inventory | 42 tests |
 | `packages/modules/inventory/src/routes-idempotent.test.ts` | inventory | 5 tests |
 | `packages/modules/map-match/src/map-match.test.ts` | map-match | 10 tests |
+| `packages/modules/map-match/src/routes.auth.test.ts` | map-match | 3 tests |
 | `packages/modules/moderation/src/classifier.test.ts` | moderation | 10 tests |
 | `packages/modules/moderation/src/moderation.test.ts` | moderation | 26 tests |
 | `packages/modules/moderation/src/ticket-classifier.test.ts` | moderation | 14 tests |

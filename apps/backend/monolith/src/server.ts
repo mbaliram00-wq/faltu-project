@@ -1315,7 +1315,7 @@ const orderStock: OrderServiceDeps = {
         deliverData: { orderId: order.id },
         event: 'order.substituted',
         wsData: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId, deltaPaisa: swap.deltaPaisa },
-        opsData: { orderId: order.id },
+        opsData: { orderId: order.id, storeId: order.storeId },
       });
     } catch {
       // substitution already committed — notification is best-effort

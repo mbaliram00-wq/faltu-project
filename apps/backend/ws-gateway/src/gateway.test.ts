@@ -304,7 +304,7 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
     busHandlers.length = 0;
   });
 
-  it('staff role subscribes to ops:* and receives broadcasts on it', async () => {
+  it('admin role subscribes to ops:orders and receives broadcasts on it', async () => {
     const { gw, port } = await startGateway(verifyStaff);
     const { ws, next } = await connect(port, '?token=staff-token');
     await next(); // connected
@@ -333,40 +333,89 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
     ws.close();
   });
 
-  it('ops:fleet is tighter than ops:* — live rider GPS stays off partner/supplier sockets', async () => {
-    // partner IS in OPS_CHANNEL_ROLES (ops:orders firehose) but must not see GPS
-    const partner = { sub: 'p1', role: 'partner' } as AuthPayload;
-    const manager = { sub: 'm1', role: 'manager' } as AuthPayload;
-    const verifyRole = async (t: string) =>
-      t === 'partner-token' ? partner : t === 'manager-token' ? manager : null;
+  it('scopes order events to the caller store and keeps global fleet GPS internal', async () => {
+    const partner = { sub: 'p1', role: 'partner', storeId: 'store-1' } as AuthPayload;
+    const partnerWithoutScope = { sub: 'p2', role: 'partner' } as AuthPayload;
+    // Legacy `store` is accepted by the role vocabulary but current auth does not
+    // bind it to a DB-verified Staff assignment/store scope. Fail closed on shared events.
+    const legacyStore = { sub: 'legacy-store-1', role: 'store', storeId: 'store-1' } as AuthPayload;
+    const packer = { sub: 'packer-1', role: 'packer', storeId: 'store-1' } as AuthPayload;
+    const manager = { sub: 'm1', role: 'manager', storeId: 'store-1' } as AuthPayload;
+    const ops = { sub: 'ops1', role: 'ops' } as AuthPayload;
+    const verifyRole = async (token: string) =>
+      token === 'partner-token' ? partner
+        : token === 'partner-unscoped-token' ? partnerWithoutScope
+          : token === 'legacy-store-token' ? legacyStore
+            : token === 'packer-token' ? packer
+            : token === 'manager-token' ? manager
+            : token === 'ops-token' ? ops
+              : null;
     const { gw, port } = await startGateway(verifyRole);
-    const p = await connect(port, '?token=partner-token');
-    await p.next();
-    p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
-    p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
-    const m = await connect(port, '?token=manager-token');
-    await m.next();
-    m.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
-    await new Promise((r) => setTimeout(r, 30));
 
-    let partnerSawFleet = false;
-    p.ws.on('message', (d) => {
-      if (String(d).includes('location.ping')) partnerSawFleet = true;
-    });
-    gw.broadcast({
-      channel: 'ops:fleet',
-      event: 'location.ping',
-      data: { riderId: 'r-1', lat: 28.46, lng: 77.03 },
-    });
-    gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: { orderId: 'o9' } });
-    const mgrGot = JSON.parse(await m.next()) as { event: string };
-    expect(mgrGot.event).toBe('location.ping'); // manager sees the fleet map
-    const partnerGot = JSON.parse(await p.next()) as { event: string; channel: string };
-    expect(partnerGot).toMatchObject({ channel: 'ops:orders' }); // orders firehose still flows
-    await new Promise((r) => setTimeout(r, 40));
-    expect(partnerSawFleet).toBe(false);
+    const p = await connect(port, '?token=partner-token');
+    const pu = await connect(port, '?token=partner-unscoped-token');
+    const ls = await connect(port, '?token=legacy-store-token');
+    const pk = await connect(port, '?token=packer-token');
+    const m = await connect(port, '?token=manager-token');
+    const o = await connect(port, '?token=ops-token');
+    await Promise.all([p.next(), pu.next(), ls.next(), pk.next(), m.next(), o.next()]);
+
+    const partnerEvents: { channel: string; event: string; data: unknown }[] = [];
+    const unscopedPartnerEvents: { channel: string; event: string; data: unknown }[] = [];
+    const legacyStoreEvents: { channel: string; event: string; data: unknown }[] = [];
+    const packerEvents: { channel: string; event: string; data: unknown }[] = [];
+    const managerEvents: { channel: string; event: string; data: unknown }[] = [];
+    const opsEvents: { channel: string; event: string; data: unknown }[] = [];
+    p.ws.on('message', (d) => partnerEvents.push(JSON.parse(String(d)) as typeof partnerEvents[number]));
+    pu.ws.on('message', (d) => unscopedPartnerEvents.push(JSON.parse(String(d)) as typeof unscopedPartnerEvents[number]));
+    ls.ws.on('message', (d) => legacyStoreEvents.push(JSON.parse(String(d)) as typeof legacyStoreEvents[number]));
+    pk.ws.on('message', (d) => packerEvents.push(JSON.parse(String(d)) as typeof packerEvents[number]));
+    m.ws.on('message', (d) => managerEvents.push(JSON.parse(String(d)) as typeof managerEvents[number]));
+    o.ws.on('message', (d) => opsEvents.push(JSON.parse(String(d)) as typeof opsEvents[number]));
+
+    p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    pu.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    ls.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    pk.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    m.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    m.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    o.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    o.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    o.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:unknown' }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: { orderId: 'cross-store', storeId: 'store-2', from: 'NEW', to: 'ACCEPTED' } });
+    gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: { orderId: 'missing-scope', from: 'NEW', to: 'ACCEPTED' } });
+    gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: { orderId: 'same-store', storeId: 'store-1', from: 'NEW', to: 'ACCEPTED' } });
+    gw.broadcast({ channel: 'ops:fleet', event: 'location.ping', data: { riderId: 'r-1', lat: 28.46, lng: 77.03 } });
+    gw.broadcast({ channel: 'ops:unknown', event: 'unexpected', data: { secret: true } });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect(partnerEvents).toMatchObject([
+      { channel: 'ops:orders', event: 'order.status', data: { orderId: 'same-store', storeId: 'store-1' } },
+    ]);
+    expect(managerEvents).toMatchObject([
+      { channel: 'ops:orders', event: 'order.status', data: { orderId: 'same-store', storeId: 'store-1' } },
+    ]);
+    expect(unscopedPartnerEvents).toEqual([]);
+    expect(legacyStoreEvents).toEqual([]);
+    expect(packerEvents).toEqual([]);
+    expect(opsEvents.map((event) => event.channel + ':' + event.event)).toEqual([
+      'ops:orders:order.status',
+      'ops:orders:order.status',
+      'ops:orders:order.status',
+      'ops:fleet:location.ping',
+    ]);
+    expect(partnerEvents.some((event) => event.channel === 'ops:fleet')).toBe(false);
+    expect(managerEvents.some((event) => event.channel === 'ops:fleet')).toBe(false);
+
     p.ws.close();
+    pu.ws.close();
+    ls.ws.close();
+    pk.ws.close();
     m.ws.close();
+    o.ws.close();
   });
 });
 
@@ -448,6 +497,28 @@ describe('subprotocol handshake', () => {
       });
       ws.on('error', reject);
     });
+    ws.close();
+  });
+});
+
+
+describe('explicit ops role authorization', () => {
+  it('allows ops to subscribe to order and fleet channels', async () => {
+    const ops = { sub: 'ops-1', role: 'ops' } as AuthPayload;
+    const verifyOps = async (token: string) => (token === 'ops-token' ? ops : null);
+    const { gw, port } = await startGateway(verifyOps);
+    const { ws, next } = await connect(port, '?token=ops-token');
+    await next(); // connected
+
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: { orderId: 'o-1' } });
+    expect(JSON.parse(await next())).toMatchObject({ channel: 'ops:orders', event: 'order.status' });
+
+    gw.broadcast({ channel: 'ops:fleet', event: 'location.ping', data: { riderId: 'r-1' } });
+    expect(JSON.parse(await next())).toMatchObject({ channel: 'ops:fleet', event: 'location.ping' });
     ws.close();
   });
 });
