@@ -125,6 +125,19 @@ The backend slice is now implemented in source:
 
 **Verification remains pending:** this GitHub connector cannot execute Vitest, the Postgres/Redis suite, or `pnpm verify`. The new code/tests are not marked as passing until CI actually executes them on this branch.
 
+### Phase 2 implementation status — Dark Store UI is read-only for floor work
+
+Implemented on this branch:
+
+- Dark Store Mobile no longer renders the floor queue's start/pick/pack actions, line quantity steppers, or substitution controls.
+- Its order detail retains server-reported per-line progress as read-only information and points floor operators to Faltu Picker.
+- Dark Store Web no longer renders or binds `data-pick` / `data-pack` actions; order rows show a Picker app handoff label for floor states.
+- Both Dark Store consoles retain manager operations: paid-order acceptance/decline where permitted, store intake, inventory, notifications and dispatch.
+- Mobile handoff copy is available in English, Hindi and Bhojpuri.
+- Picker Mobile/Web remain the floor mutation surfaces; neither was removed or renamed.
+
+**UI verification pending:** no TypeScript build, browser run, Maestro test or physical Android test has executed from this connector.
+
 ### Phase 2 — UI ownership
 
 - Dark Store Mobile/Web: retain order visibility, accept/decline, store intake, inventory, exceptions, and dispatch. Remove floor CTAs, pick quantity steppers, and substitution writes only after the server boundary is live.
