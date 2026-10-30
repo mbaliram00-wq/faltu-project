@@ -124,6 +124,7 @@ function handleUnauthorized(msg = 'Session expired — sign in again') {
   tokenDraft = '';
   opsSocket?.close();
   opsSocket = null;
+  wsLive = false;
   me = null;
   orders = [];
   todayOrders = [];
@@ -610,7 +611,7 @@ function render() {
       token = r.token;
       tokenDraft = '';
       // Store scope is captured at handshake; replace socket with the new JWT.
-      restartOpsSocket();
+      opsSocket?.reconnect();
       return refresh();
     }).then(() => setStatus(`Switched store`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
   });
