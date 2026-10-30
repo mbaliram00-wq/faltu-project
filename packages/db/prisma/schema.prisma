@@ -505,7 +505,7 @@ model Refund {
 model RefundOrderOutbox {
   id            String    @id @default(uuid())
   refundId      String    @unique
-  orderId       String
+  orderId       String    @unique
   actorId       String?
   status        String    @default("PENDING") // PENDING | PROCESSING | PROCESSED
   attempts      Int       @default(0)
