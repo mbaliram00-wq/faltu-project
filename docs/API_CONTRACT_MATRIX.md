@@ -87,7 +87,7 @@ Mount prefix: `/orders`
 | `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200. Partner: all owned outlets ("All Outlets"), narrowed by `?storeIds=` |
 | `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
 | `order-substitute` | POST | `/orders/:id/substitute` | `packages/modules/order/src/routes.ts` | picker (must match Order.pickerId; status PICKING) | `substituteOrderItem` | Assigned picker only; same category, ≤1.3× price; total unchanged |
-| `order-substitute-candidates` | GET | `/orders/:id/substitute-candidates` | `packages/modules/order/src/routes.ts` | picker | `suggestSubstituteCandidates` | Ranked same-category candidates; `?productId=` required |
+| `order-substitute-candidates` | GET | `/orders/:id/substitute-candidates` | `packages/modules/order/src/routes.ts` | picker (must match Order.pickerId; status PICKING) | `suggestSubstituteCandidates` | Assigned picker only; ranked same-category candidates; `?productId=` required |
 | `order-cx` | POST | `/orders/cx` | `packages/modules/order/src/routes.ts` | owner/ops | `orderCxReply` | B.5 autonomous CX reply `{ orderId, query }`; rules-first + optional LLM |
 | `order-return-photo` | POST | `/orders/:id/return/photo` | `packages/modules/order/src/routes.ts` | owner/ops | `returnPhotoVerdict` | D.1 lite AI forensics on `{ photoUrl }`; verdict persisted to note store |
 | `order-proof-otp` | POST | `/orders/:id/delivery-proof/otp` | `packages/modules/order/src/routes.ts` | rider/ops | `requestDeliveryOtp` | OTP challenge; hash stored; code sent to buyer |
