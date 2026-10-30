@@ -631,6 +631,8 @@ export interface CheckoutResult {
     /** Fee actually charged on this order. */
     appliedDeliveryFeePaisa: number;
     freeDeliveryApplied: boolean;
+    surgeMultiplier?: number;
+    surgeFeePaisa?: number;
     /** Stage 14 rider tip (paisa). */
     tipPaisa: number;
     /** Stage 15 promo. */
@@ -952,6 +954,8 @@ export async function checkout(
       freeDeliveryAbovePaisa,
       subtotalPaisa,
       appliedDeliveryFeePaisa,
+      surgeMultiplier: order.surgeMultiplier ?? surgeMultiplier,
+      surgeFeePaisa: order.surgeFeePaisa ?? surgeFeePaisa,
       freeDeliveryApplied:
         (configDeliveryFeePaisa > 0 && appliedDeliveryFeePaisa === 0) ||
         freeDeliveryFromPromo,
