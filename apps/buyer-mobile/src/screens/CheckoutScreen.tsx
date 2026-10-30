@@ -2,6 +2,7 @@
  * Checkout — confirmation mode: address, promo, tip, note, pay.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CheckoutQuote } from '@faltu/api-client';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -97,8 +98,10 @@ export function CheckoutScreen() {
   const [eta, setEta] = useState<number | null>(null);
   const [serviceable, setServiceable] = useState<boolean | null>(null);
   const [rangeLabel, setRangeLabel] = useState<string | null>(null);
+  const [quote, setQuote] = useState<CheckoutQuote | null>(null);
   const [error, setError] = useState('');
   const inFlight = useRef(false);
+  const selectedTipPaisa = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
 
   const lines = useMemo(
     () =>
@@ -131,6 +134,17 @@ export function CheckoutScreen() {
         Math.abs(Number(a.lng) - locLng) < 1e-4,
     ) ?? addresses[0];
   const placing = checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING';
+  const cartQuoteKey = JSON.stringify({
+    storeId: cart?.storeId ?? null,
+    items: (cart?.items ?? []).map((item: any) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+      customizations: item.customizations ?? [],
+    })),
+  });
+  useEffect(() => {
+    setQuote(null);
+  }, [cartQuoteKey, pin?.lat, pin?.lng, citySlug, promoCode, selectedTipPaisa]);
 
   const loadPins = useCallback(async () => {
     try {
@@ -189,9 +203,6 @@ export function CheckoutScreen() {
       (navigation as any).navigate('orders');
       return;
     }
-    // No delivery pin → refuse before biometric/network. The server's
-    // require_pin flag is off by default, so it would otherwise place the
-    // order against the city anchor with no delivery location.
     if (!pin) {
       setError(NO_PIN_MESSAGE);
       return;
@@ -200,33 +211,49 @@ export function CheckoutScreen() {
       toast('error', 'Not serviceable at this pin');
       return;
     }
-    const authed = await requireBiometric('Authenticate to checkout');
-    if (!authed) { toast('info', 'Checkout cancelled'); return; }
     inFlight.current = true;
     try {
-      const tip = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
+      const activeQuote =
+        quote && Date.parse(quote.expiresAt) > Date.now() ? quote : null;
+      if (!activeQuote) {
+        setQuote(null);
+        const nextQuote = await api.raw.quoteCart({
+          ...(citySlug?.trim() ? { citySlug: citySlug.trim() } : {}),
+          ...(pin.lat != null && pin.lng != null ? { lat: Number(pin.lat), lng: Number(pin.lng) } : {}),
+          ...(selectedTipPaisa > 0 ? { tipPaisa: selectedTipPaisa } : {}),
+          ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
+        });
+        setQuote(nextQuote);
+        setError('');
+        toast('info', `Server-confirmed total: ${formatPaisa(nextQuote.totalPaisa)}. Review it, then tap Pay.`);
+        return;
+      }
+
+      const authed = await requireBiometric('Authenticate to checkout');
+      if (!authed) { toast('info', 'Checkout cancelled'); return; }
       const order = await doCheckout({
-        // citySlug = city ("gurgaon"), NOT storeId; '' lets server use its default
-        citySlug: citySlug ?? '',
+        quoteId: activeQuote.quoteId,
         paymentMethod: method === 'COD' ? 'COD' : 'PREPAID',
         ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
         ...(cookingNote.trim() ? { cookingInstructions: cookingNote.trim() } : {}),
         ...(noCutlery ? { noCutlery: true } : {}),
-        ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
-        ...(tip > 0 ? { tipPaisa: tip } : {}),
-        ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
       });
+      setQuote(null);
       await loadCart();
       void AsyncStorage.setItem(PAY_METHOD_KEY, method);
       toast('success', 'Order placed');
-      (navigation as any).navigate('orderSuccess', { orderId: order.id, totalPaisa: order.totalPaisa ?? subtotalPaisa, eta });
+      (navigation as any).navigate('orderSuccess', { orderId: order.id, totalPaisa: order.totalPaisa, eta });
     } catch (e) {
+      const code = (e as any)?.code ?? (e as any)?.details?.code;
+      if (['CHECKOUT_QUOTE_CHANGED', 'CHECKOUT_CART_CHANGED', 'CHECKOUT_QUOTE_EXPIRED', 'CHECKOUT_QUOTE_USED'].includes(String(code))) {
+        setQuote(null);
+      }
       toast('error', checkoutErrorCopy(e));
       setError(errorMessage(e));
     } finally {
       inFlight.current = false;
     }
-  }, [token, serviceable, tipRupees, doCheckout, cart, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method]);
+  }, [token, serviceable, selectedTipPaisa, doCheckout, deliveryNote, cookingNote, noCutlery, pin, loadCart, navigation, eta, citySlug, method, promoCode, quote, api]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
@@ -245,12 +272,13 @@ export function CheckoutScreen() {
   const configFee = effectiveDeliveryFeePaisa(subtotalPaisa, cityFee(city));
   const deliveryPaisa = promo.freeDelivery && configFee != null ? 0 : configFee;
   const freeGap = freeDeliveryGapPaisa(subtotalPaisa, cityFee(city));
-  const toPayPaisa = Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa);
+  const activeQuote = quote && Date.parse(quote.expiresAt) > Date.now() ? quote : null;
+  const toPayPaisa = activeQuote?.totalPaisa ?? Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa + selectedTipPaisa);
   const needMore = Math.max(minOrderGap, promo.missingPaisa);
   const blocked = checkoutBlocked({
     placing,
     lineCount: lines.length,
-    needMorePaisa: needMore,
+    needMorePaisa: activeQuote ? 0 : needMore,
     serviceable,
     pinsLoaded,
     hasPin: pin != null,
@@ -473,10 +501,11 @@ export function CheckoutScreen() {
         ) : null}
 
         <BillSummary
-          subtotalPaisa={subtotalPaisa}
+          subtotalPaisa={activeQuote?.pricing.subtotalPaisa ?? subtotalPaisa}
           savingsPaisa={savingsPaisa}
-          deliveryPaisa={deliveryPaisa}
-          discountPaisa={promo.discountPaisa}
+          deliveryPaisa={activeQuote?.pricing.appliedDeliveryFeePaisa ?? deliveryPaisa}
+          discountPaisa={activeQuote?.pricing.discountPaisa ?? promo.discountPaisa}
+          tipPaisa={activeQuote?.pricing.tipPaisa ?? selectedTipPaisa}
           discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
           deliveryHint={
             deliveryPaisa != null && freeGap > 0
@@ -484,6 +513,7 @@ export function CheckoutScreen() {
               : null
           }
         />
+        {activeQuote ? <Text style={[type.caption, { color: colors.priceSavings, marginTop: 8 }]} accessibilityLiveRegion="polite">Price verified by Faltu. Quote expires {new Date(activeQuote.expiresAt).toLocaleTimeString()}.</Text> : null}
         {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
         {error ? (
           <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]} testID="checkout-error" accessibilityRole="alert">
@@ -494,7 +524,7 @@ export function CheckoutScreen() {
 
       <View style={[styles.bar, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: 16 + Math.max(insets.bottom, 0) }, elevation(colors.shadow, 'sticky')]}>
         <View style={{ flex: 1 }}>
-          <Text style={[type.caption, { color: colors.textMuted }]}>To pay</Text>
+          <Text style={[type.caption, { color: colors.textMuted }]}>{activeQuote ? 'Server-confirmed total' : 'Estimated total'}</Text>
           <Text style={[type.section, { color: colors.price }]}>{formatPaisa(toPayPaisa)}</Text>
         </View>
         <TouchableOpacity
@@ -504,9 +534,9 @@ export function CheckoutScreen() {
           onPress={() => void pay()}
           accessibilityRole="button"
           accessibilityState={{ disabled: blocked, busy: placing }}
-          accessibilityLabel={`Pay ${formatPaisa(toPayPaisa)}`}
+          accessibilityLabel={activeQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Review server-confirmed total'}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{placing ? 'Placing…' : `Pay ${formatPaisa(toPayPaisa)}`}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{placing ? 'Placing…' : activeQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Review final amount'}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
