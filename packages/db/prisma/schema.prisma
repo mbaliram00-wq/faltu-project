@@ -481,7 +481,7 @@ model Refund {
    * PENDING | PROCESSED | FAILED — no CHECK/enum: Payment.status is TEXT too.
    */
   status         String   @default("PENDING")
-  pspRefundId    String?
+  pspRefundId    String?  @unique
   reason         String?
   actorId        String?
   /**
@@ -492,11 +492,34 @@ model Refund {
   idempotencyKey String   @unique
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
-  payment        Payment  @relation(fields: [paymentId], references: [id])
+  payment        Payment              @relation(fields: [paymentId], references: [id])
+  orderSideEffect RefundOrderOutbox?
 
   @@index([paymentId])
   @@index([orderId])
   @@index([status])
+}
+
+/// Durable internal side effect: a fully processed refund must advance its order.
+/// Inserted in the same transaction as the refund/payment ledger update.
+model RefundOrderOutbox {
+  id            String    @id @default(uuid())
+  refundId      String    @unique
+  orderId       String    @unique
+  actorId       String?
+  status        String    @default("PENDING") // PENDING | PROCESSING | PROCESSED
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  lockedUntil   DateTime?
+  leaseToken    String?
+  lastError     String?
+  processedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  refund        Refund    @relation(fields: [refundId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt])
+  @@index([status, lockedUntil])
 }
 
 model ProcessedWebhook {

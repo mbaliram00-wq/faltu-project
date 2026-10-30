@@ -1,0 +1,293 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const tx = vi.hoisted(() => ({
+  refund: {
+    findMany: vi.fn(),
+    updateMany: vi.fn(),
+    findUnique: vi.fn(),
+    upsert: vi.fn(),
+  },
+  payment: {
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
+  },
+  refundOrderOutbox: {
+    upsert: vi.fn(),
+  },
+  rootPaymentFindUnique: vi.fn(),
+}));
+
+vi.mock('@faltu/db', () => ({ prisma: { $transaction: vi.fn(), payment: { findUnique: tx.rootPaymentFindUnique } } }));
+
+import { prisma } from '@faltu/db';
+import { applyRefundSlice, reconcileRefundWebhook } from './repository.js';
+
+const createdAt = new Date('2026-10-30T00:00:00.000Z');
+const paymentRow = {
+  id: 'payment-1',
+  orderId: 'order-1',
+  userId: 'buyer-1',
+  amountPaisa: 1000,
+  refundedAmountPaisa: 200,
+  status: 'CONFIRMED',
+  provider: 'razorpay',
+  gatewayTxId: 'pay_provider_1',
+  cardFingerprint: null,
+  createdAt,
+  updatedAt: createdAt,
+};
+const pendingRefund = {
+  id: 'refund-1',
+  paymentId: 'payment-1',
+  orderId: 'order-1',
+  amountPaisa: 300,
+  status: 'PENDING',
+  pspRefundId: 'rfnd_provider_1',
+  reason: 'Customer request',
+  actorId: 'support-1',
+  idempotencyKey: 'refund_payment-1_500',
+  createdAt,
+  updatedAt: createdAt,
+};
+
+function configureTransaction(): void {
+  const transaction = prisma.$transaction as unknown as {
+    mockImplementation: (implementation: (callback: (client: unknown) => unknown) => Promise<unknown>) => void;
+  };
+  transaction.mockImplementation(async (callback) => callback(tx));
+}
+
+describe('reconcileRefundWebhook repository transaction', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    configureTransaction();
+    tx.refund.findMany.mockResolvedValue([pendingRefund]);
+    tx.payment.findUnique.mockResolvedValue(paymentRow);
+    tx.refund.updateMany.mockResolvedValue({ count: 1 });
+    tx.refundOrderOutbox.upsert.mockResolvedValue({ id: 'outbox-1' });
+  });
+
+  it.each([
+    { amountPaisa: 300, nextRefunded: 500, status: 'CONFIRMED' },
+    { amountPaisa: 800, nextRefunded: 1000, status: 'REFUNDED' },
+  ])('adds a processed slice once and keeps payment status consistent ($status)', async ({ amountPaisa, nextRefunded, status }) => {
+    const refund = { ...pendingRefund, amountPaisa, status: 'PROCESSED' };
+    const payment = { ...paymentRow, refundedAmountPaisa: nextRefunded, status };
+    tx.refund.findMany.mockResolvedValue([{ ...pendingRefund, amountPaisa }]);
+    tx.refund.findUnique.mockResolvedValue(refund);
+    tx.payment.findUnique
+      .mockResolvedValueOnce(paymentRow)
+      .mockResolvedValueOnce(payment);
+
+    const result = await reconcileRefundWebhook({
+      pspRefundId: 'rfnd_provider_1',
+      paymentGatewayTxId: 'pay_provider_1',
+      amountPaisa,
+      status: 'PROCESSED',
+    });
+
+    expect(result).toMatchObject({
+      outcome: 'APPLIED',
+      refund: { status: 'PROCESSED', amountPaisa },
+      payment: { status, refundedAmountPaisa: nextRefunded },
+    });
+    expect(tx.refund.updateMany).toHaveBeenCalledWith({
+      where: { id: 'refund-1', pspRefundId: 'rfnd_provider_1', status: 'PENDING' },
+      data: { status: 'PROCESSED' },
+    });
+    expect(tx.payment.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'payment-1',
+        status: 'CONFIRMED',
+        refundedAmountPaisa: 200,
+      },
+      data: {
+        refundedAmountPaisa: nextRefunded,
+        status,
+        refundRetryCount: 0,
+      },
+    });
+    if (status === 'REFUNDED') {
+      expect(tx.refundOrderOutbox.upsert).toHaveBeenCalledWith({
+        where: { orderId: 'order-1' },
+        create: {
+          refundId: 'refund-1',
+          orderId: 'order-1',
+          actorId: 'support-1',
+        },
+        update: {},
+      });
+    } else {
+      expect(tx.refundOrderOutbox.upsert).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not update accounting when the ledger is already final', async () => {
+    tx.refund.findMany.mockResolvedValue([{ ...pendingRefund, status: 'PROCESSED' }]);
+
+    const result = await reconcileRefundWebhook({
+      pspRefundId: 'rfnd_provider_1',
+      paymentGatewayTxId: 'pay_provider_1',
+      amountPaisa: 300,
+      status: 'PROCESSED',
+    });
+
+    expect(result).toMatchObject({ outcome: 'FINAL', refund: { status: 'PROCESSED' } });
+    expect(tx.refund.updateMany).not.toHaveBeenCalled();
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('repairs the once-per-order outbox on a replayed processed refund after full payment refund', async () => {
+    tx.refund.findMany.mockResolvedValue([{ ...pendingRefund, status: 'PROCESSED' }]);
+    tx.payment.findUnique.mockResolvedValue({ ...paymentRow, status: 'REFUNDED', refundedAmountPaisa: 1000 });
+
+    const result = await reconcileRefundWebhook({
+      pspRefundId: 'rfnd_provider_1',
+      paymentGatewayTxId: 'pay_provider_1',
+      amountPaisa: 300,
+      status: 'PROCESSED',
+    });
+
+    expect(result).toMatchObject({ outcome: 'FINAL', payment: { status: 'REFUNDED' } });
+    expect(tx.refundOrderOutbox.upsert).toHaveBeenCalledWith({
+      where: { orderId: 'order-1' },
+      create: {
+        refundId: 'refund-1',
+        orderId: 'order-1',
+        actorId: 'support-1',
+      },
+      update: {},
+    });
+    expect(tx.refund.updateMany).not.toHaveBeenCalled();
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('records a failed refund without increasing refunded payment totals', async () => {
+    tx.refund.findUnique.mockResolvedValue({ ...pendingRefund, status: 'FAILED' });
+
+    const result = await reconcileRefundWebhook({
+      pspRefundId: 'rfnd_provider_1',
+      paymentGatewayTxId: 'pay_provider_1',
+      amountPaisa: 300,
+      status: 'FAILED',
+    });
+
+    expect(result).toMatchObject({ outcome: 'APPLIED', refund: { status: 'FAILED' } });
+    expect(tx.refund.updateMany).toHaveBeenCalledWith({
+      where: { id: 'refund-1', pspRefundId: 'rfnd_provider_1', status: 'PENDING' },
+      data: { status: 'FAILED' },
+    });
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses identifier or amount mismatches before either row can change', async () => {
+    const result = await reconcileRefundWebhook({
+      pspRefundId: 'rfnd_provider_1',
+      paymentGatewayTxId: 'different-provider-payment',
+      amountPaisa: 301,
+      status: 'PROCESSED',
+    });
+
+    expect(result).toMatchObject({ outcome: 'MISMATCH', reason: 'IDENTIFIER_OR_AMOUNT_MISMATCH' });
+    expect(tx.refund.updateMany).not.toHaveBeenCalled();
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('applyRefundSlice transaction', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    configureTransaction();
+    tx.refund.findUnique.mockResolvedValue(null);
+    tx.refund.upsert.mockResolvedValue({ ...pendingRefund, status: 'PROCESSED' });
+    tx.payment.updateMany.mockResolvedValue({ count: 1 });
+    tx.rootPaymentFindUnique.mockResolvedValue({ ...paymentRow, refundedAmountPaisa: 500 });
+  });
+
+  it('commits ledger and cumulative payment amount atomically for immediate refunds', async () => {
+    const result = await applyRefundSlice({
+      idempotencyKey: 'refund_payment-1_500',
+      paymentId: 'payment-1',
+      orderId: 'order-1',
+      amountPaisa: 300,
+      expectedPaymentAmountPaisa: 1000,
+      expectedPreviousRefundedPaisa: 200,
+      expectedNextRefundedPaisa: 500,
+      status: 'CONFIRMED',
+      pspRefundId: 'rfnd_provider_1',
+      reason: 'Return',
+      actorId: 'support-1',
+    });
+
+    expect(result).toMatchObject({ id: 'payment-1', refundedAmountPaisa: 500 });
+    expect(tx.refund.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { idempotencyKey: 'refund_payment-1_500' },
+      create: expect.objectContaining({ status: 'PROCESSED', amountPaisa: 300 }),
+    }));
+    expect(tx.payment.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'payment-1',
+        orderId: 'order-1',
+        status: 'CONFIRMED',
+        amountPaisa: 1000,
+        refundedAmountPaisa: 200,
+      },
+      data: { refundedAmountPaisa: 500, status: 'CONFIRMED', refundRetryCount: 0 },
+    });
+  });
+
+  it('enqueues the order transition atomically for an immediate full refund', async () => {
+    tx.refund.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...pendingRefund, id: 'refund-full', status: 'PROCESSED' });
+    tx.rootPaymentFindUnique.mockResolvedValue({ ...paymentRow, refundedAmountPaisa: 1000, status: 'REFUNDED' });
+
+    await applyRefundSlice({
+      idempotencyKey: 'refund_payment-1',
+      paymentId: 'payment-1',
+      orderId: 'order-1',
+      amountPaisa: 800,
+      expectedPaymentAmountPaisa: 1000,
+      expectedPreviousRefundedPaisa: 200,
+      expectedNextRefundedPaisa: 1000,
+      status: 'REFUNDED',
+      actorId: 'support-1',
+    });
+
+    expect(tx.refundOrderOutbox.upsert).toHaveBeenCalledWith({
+      where: { orderId: 'order-1' },
+      create: {
+        refundId: 'refund-full',
+        orderId: 'order-1',
+        actorId: 'support-1',
+      },
+      update: {},
+    });
+  });
+
+  it('does not re-add a refund amount when the idempotency ledger is already PROCESSED', async () => {
+    tx.refund.findUnique.mockResolvedValue({
+      ...pendingRefund,
+      status: 'PROCESSED',
+      paymentId: 'payment-1',
+      orderId: 'order-1',
+      amountPaisa: 300,
+    });
+
+    const result = await applyRefundSlice({
+      idempotencyKey: 'refund_payment-1_500',
+      paymentId: 'payment-1',
+      orderId: 'order-1',
+      amountPaisa: 300,
+      expectedPaymentAmountPaisa: 1000,
+      expectedPreviousRefundedPaisa: 200,
+      expectedNextRefundedPaisa: 500,
+      status: 'CONFIRMED',
+    });
+
+    expect(result).toMatchObject({ id: 'payment-1', refundedAmountPaisa: 500 });
+    expect(tx.refund.upsert).not.toHaveBeenCalled();
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+});

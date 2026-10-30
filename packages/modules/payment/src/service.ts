@@ -375,6 +375,82 @@ export async function markFailedFromWebhook(
   return failed;
 }
 
+/**
+ * Apply a verified refund.processed/refund.failed event to the PSP refund ledger.
+ * Reconciliation is provider-id + payment-id + amount bound; the repository
+ * atomically transitions the ledger and cumulative Payment refund total.
+ */
+export async function reconcileRefundFromWebhook(
+  input: {
+    pspRefundId: string;
+    paymentGatewayTxId: string;
+    amountPaisa: number;
+    status: 'PROCESSED' | 'FAILED';
+  },
+  auth: WebhookAuthInput | string | undefined,
+  deps: PaymentServiceDeps = {},
+): Promise<Record<string, unknown>> {
+  const authInput: WebhookAuthInput =
+    typeof auth === 'string' || auth === undefined ? { sharedSecret: auth } : auth;
+  if (!authorizeWebhook(deps.webhookSecret, authInput, deps.razorpayWebhookSecret)) {
+    throw unauthorized('Invalid webhook authentication');
+  }
+
+  const result = await repo.reconcileRefundWebhook(input);
+  if (result.outcome === 'NOT_FOUND') {
+    // Do not 200-ack an unknown refund: a callback can race the ledger write,
+    // and a retry gives the row time to become visible for reconciliation.
+    throw conflict('Refund webhook has no matching refund ledger row', {
+      code: 'REFUND_WEBHOOK_UNMATCHED',
+      pspRefundId: input.pspRefundId,
+    });
+  }
+  if (result.outcome === 'MISMATCH') {
+    throw conflict('Refund webhook does not match its ledger record', {
+      code: 'REFUND_WEBHOOK_MISMATCH',
+      pspRefundId: input.pspRefundId,
+      reason: result.reason,
+    });
+  }
+
+  if (result.outcome === 'FINAL') {
+    const sameFinalState = result.refund.status === input.status;
+    // The final row is a replay guard. A delayed contradictory event must not
+    // regress PROCESSED ↔ FAILED; it is acknowledged but has no state effect.
+    if (
+      sameFinalState &&
+      input.status === 'PROCESSED' &&
+      result.payment?.status === 'REFUNDED' &&
+      deps.onRefunded
+    ) {
+      await deps.onRefunded(result.refund.orderId, 'webhook');
+    }
+    return {
+      received: true,
+      duplicate: sameFinalState,
+      ignored: !sameFinalState,
+      ...(sameFinalState ? {} : { reason: 'FINAL_STATE_CONFLICT' }),
+      refundStatus: result.refund.status,
+    };
+  }
+
+  if (
+    input.status === 'PROCESSED' &&
+    result.payment.status === 'REFUNDED' &&
+    deps.onRefunded
+  ) {
+    await deps.onRefunded(result.payment.orderId, 'webhook');
+  }
+
+  return {
+    received: true,
+    applied: true,
+    refundStatus: result.refund.status,
+    paymentStatus: result.payment.status,
+    refundedAmountPaisa: result.payment.refundedAmountPaisa,
+  };
+}
+
 export async function findByGatewayTxId(gatewayTxId: string): Promise<Payment | null> {
   return repo.findByGatewayTxId(gatewayTxId);
 }
@@ -619,28 +695,29 @@ export async function markRefunded(
     }
   }
 
-  const updated = await repo.updateRefunded(id, newRefunded, newStatus, payment.refundedAmountPaisa);
-  if (!updated) {
-    // Guard lost the race (concurrent refund already flipped it) — a 404 here
-    // would lie; the truth is "already refunded / no longer refundable".
-    throw conflict('Payment already refunded or no longer refundable', {
-      code: 'PAYMENT_NOT_REFUNDABLE',
-    });
-  }
-  // Ledger row for the non-PSP (mock/dev) path and the replayed-PSP path; for
-  // the PSP path the row already exists (PENDING/FAILED above) and the upsert
-  // finalizes it to PROCESSED. Written before onRefunded so the audit record
-  // survives a failure in the state-advance hook.
-  await repo.upsertRefundRow({
+  // Finalize ledger + payment total in one transaction. This shares the
+  // ledger-first compare-and-set with webhook reconciliation, so an immediate
+  // provider response racing its callback cannot apply the same slice twice.
+  const updated = await repo.applyRefundSlice({
     idempotencyKey,
     paymentId: payment.id,
     orderId: payment.orderId,
     amountPaisa: amount,
-    status: 'PROCESSED',
+    expectedPaymentAmountPaisa: payment.amountPaisa,
+    expectedPreviousRefundedPaisa: payment.refundedAmountPaisa,
+    expectedNextRefundedPaisa: newRefunded,
+    status: newStatus,
     pspRefundId,
     reason: ledgerReason,
     actorId,
   });
+  if (!updated) {
+    // A duplicate request may have lost the compare-and-set to a concurrent
+    // refund/webhook; never claim success from a stale Payment snapshot.
+    throw conflict('Payment already refunded or no longer refundable', {
+      code: 'PAYMENT_NOT_REFUNDABLE',
+    });
+  }
   // Only a full refund advances the order to REFUNDED; partial slices keep the
   // order in its current state (the rest of the order was still delivered).
   if (isFull && deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);

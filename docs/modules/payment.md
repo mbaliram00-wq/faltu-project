@@ -25,13 +25,14 @@ app.use('/payments', createPaymentRoutes({ getOrder, onConfirmed }));
 | Dedupe confirm via existing gatewayTxId + `ProcessedWebhook` | Call Razorpay SDK |
 | Injected `onConfirmed` advances order (monolith) | Refund REST API |
 | Pure `assessRefund` rules (library) | |
+| Reconcile authenticated `refund.processed` / `refund.failed` callbacks against the refund ledger | Trust an event name without matching provider refund ID, payment ID, and amount |
 
 ## Code map
 
 ```text
 packages/modules/payment/src/
   routes.ts           checkout / get / confirm / refund / refund-ledger (+ Zod inline)
-  service.ts          createCheckout, getPayment, confirmPayment, markRefunded, listRefunds
+  service.ts          createCheckout, getPayment, confirmPayment, markRefunded, reconcileRefundFromWebhook, listRefunds
   repository.ts       Prisma Payment + ProcessedWebhook + Refund ledger
   refund-engine.ts    assessRefund (pure rules; no HTTP)
   psp-env.ts          assertLivePspInProduction (boot guard)
@@ -57,7 +58,7 @@ export type { Payment, CreateCheckoutInput } from './types.js';
 | `GET` | `/payments/by-order/:orderId` | Owner, admin, support | Lookup by order |
 | `POST` | `/payments/:id/refund` | admin/support | CONFIRMED→REFUNDED ledger; body `{ caseId? }` — a support-role refund **requires** `caseId` of an open refund-intent support case bound to the order (R7) |
 | `GET` | `/payments/refunds` | admin/support | Refund ledger rows + window rollup (R4) |
-| `POST` | `/payments/webhook` | `x-webhook-secret` | Body: paymentId + gatewayTxId; no JWT |
+| `POST` | `/payments/webhook` | Shared secret or Razorpay HMAC; no JWT | `payment.captured` / `payment.failed`; `refund.processed` / `refund.failed` reconcile ledger by provider refund ID + payment ID + paise amount |
 
 See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs future webhooks.
 
@@ -69,7 +70,7 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs fut
 4. **One Payment row per orderId** — second checkout → **409** `PAYMENT_EXISTS`.
 5. **Checkout (when wired):** owner match; status CREATED|PENDING_PAYMENT; amount defaults to `totalPaisa` if omitted.
 6. **Webhook:** header secret must equal `PAYMENT_WEBHOOK_SECRET`; same confirm + order advance side effects.
-7. Types allow `FAILED` / `REFUNDED`; Stage 1 routes mainly write PENDING/CONFIRMED.
+7. **Webhook event routing:** only `payment.captured` confirms and `payment.failed` fails a payment. Authenticated out-of-scope events (including `payment.authorized` and unsupported `refund.*` events) are acknowledged with `ignored: true` and do not mutate payment state. `refund.processed` and `refund.failed` are handled by the separate refund-ledger reconciliation path described below. Legacy flat Stage 1 bodies without an `event` still confirm.
 8. **Refund ledger (R4):** every refund writes a `Refund` row keyed by the PSP idempotency key
    (`refund_{paymentId}` full, `refund_{paymentId}_{amountPaisa}` partial — unique). A replay
    (crash between PSP write and ledger write, or a PENDING retry) **updates** that one row, so a
@@ -147,14 +148,14 @@ sequenceDiagram
 
 ## Known limitations
 
-- No order status coupling.
+- Order transitions remain owned by the monolith composition root; full refunds enqueue a durable internal order-side-effect row in the same transaction as payment/refund accounting.
 - `Payment.gatewayTxId` is not unique in schema (dedupe via findFirst + ProcessedWebhook unique).
 - Refund engine (assessRefund) advisory only; `markRefunded` paths call it but the returned advice is not enforced as a gate.
 - Razorpay Payout API (fund accounts) not wired in monolith — `createPayout` accepts the injected provider, payout route runs ledger-only PENDING unless the provider is passed.
 
 ## Live (2026-08-08)
 
-- **Real Razorpay refunds (A3.5):** `createRazorpayProvider` (orders/payments/refunds, webhook HMAC verify + parse). `markRefunded` calls `razorpay.createRefund` when the provider is configured and a `gatewayTxId` exists; refund failure → 409 `REFUND_FAILED` and the ledger row is untouched. Webhook route accepts `x-razorpay-signature` HMAC (falls back to `x-webhook-secret`).
+- **Real Razorpay refunds (A3.5):** `markRefunded` calls `razorpay.createRefund` when configured and writes the provider refund ID to the ledger. Authenticated `refund.processed` / `refund.failed` callbacks reconcile only a matching pending ledger row. Processed callbacks and immediate refund responses share one ledger-first transaction: they atomically add the refund slice to `Payment.refundedAmountPaisa` and set `REFUNDED` only when the full captured amount has been returned. Full-refund commits also insert a unique `RefundOrderOutbox` row per order in that same transaction, preventing multiple partial refund ledger slices from creating duplicate order transitions. The monolith claims due rows with PostgreSQL `FOR UPDATE SKIP LOCKED`, advances the order idempotently, and retries failures with bounded exponential backoff; an expired processing lease recovers work after a crash, and a per-claim fencing token prevents a stale worker from acknowledging a lease it no longer owns. Duplicate or contradictory terminal callbacks do not double-count or regress ledger state. Unknown or mismatched callbacks return non-2xx for provider retry/operational investigation. Webhook route accepts `x-razorpay-signature` HMAC or the configured shared secret.
 - **Payout settlement (C1/C2):** new `@faltu/modules/payout-settlement` — weekly settlement calc, idempotent payouts, clawbacks, PSP report reconciliation. See [API.md](../API.md#1712-payout-settlement-c1c2).
 
 ## Planned (not live)

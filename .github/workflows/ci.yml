@@ -4,7 +4,7 @@ on:
   push:
     branches: [master, rebuild]
   pull_request:
-    branches: [master]
+    branches: [master, fix/payment-webhook-event-routing-2026-10-30]
 
 jobs:
   gate:
@@ -143,7 +143,6 @@ jobs:
 
   docker:
     needs: [gate]
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

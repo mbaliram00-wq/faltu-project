@@ -5,7 +5,7 @@ import { requireAuth } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import * as service from './service.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
-import { normalizeWebhookBody } from './webhook-payload.js';
+import { normalizeRefundWebhookBody, normalizeWebhookBody } from './webhook-payload.js';
 import type { PaymentServiceDeps } from './service.js';
 
 /** Same convention as POST /orders (order/src/routes.ts). */
@@ -70,15 +70,8 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     const razorpaySignature =
       (req.headers['x-razorpay-signature'] as string | undefined) ?? undefined;
     const rawBody = (req as unknown as { rawBody?: Buffer }).rawBody?.toString('utf8');
-    const normalized = normalizeWebhookBody(req.body);
-    if (!normalized) {
-      throw badRequest(
-        'Webhook body must be { paymentId, gatewayTxId } or Razorpay-like payload with notes.paymentId',
-      );
-    }
-    // ENV.md: x-razorpay-signature is verified with the dedicated Razorpay
-    // secret (falls back to PAYMENT_WEBHOOK_SECRET) via the provider's
-    // verifyWebhookSignature; x-webhook-secret uses authorizeWebhook.
+    // Authenticate the exact raw body before trusting the event name or
+    // acknowledging an event that this payment handler does not process.
     const authInput: WebhookAuthInput = { sharedSecret, razorpaySignature, rawBody };
     if (razorpaySignature && deps.razorpay) {
       const ok = deps.razorpay.verifyWebhookSignature(rawBody ?? '', razorpaySignature);
@@ -87,10 +80,59 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     } else if (!authorizeWebhook(deps.webhookSecret, authInput, deps.razorpayWebhookSecret)) {
       throw unauthorized('Invalid webhook authentication');
     }
-    // PAYMENT_ARCHITECTURE.md 3DS table: payment.failed → FAILED + cancel order;
-    // payment.captured (and Stage 1 flat bodies with no event) → confirm.
-    const event = normalized.event ?? '';
-    const isFailure = event.endsWith('.failed') || event === 'refund.failed';
+
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : undefined;
+    const hasEvent = Boolean(body && Object.prototype.hasOwnProperty.call(body, 'event'));
+    if (hasEvent && typeof body?.['event'] !== 'string') {
+      throw badRequest('Webhook event must be a string');
+    }
+    if (hasEvent && !(body?.['event'] as string).trim()) {
+      throw badRequest('Webhook event must not be empty');
+    }
+    const event = typeof body?.['event'] === 'string' ? body['event'] : '';
+    // Refund callbacks reconcile an existing ledger row by provider refund id,
+    // payment id, and paise amount. Unknown/mismatched rows return non-2xx so
+    // the PSP can retry instead of silently losing a callback.
+    if (event === 'refund.processed' || event === 'refund.failed') {
+      const refund = normalizeRefundWebhookBody(req.body);
+      if (!refund) {
+        throw badRequest('Refund webhook must include a matching event and payload.refund.entity');
+      }
+      const result = await service.reconcileRefundFromWebhook(
+        {
+          pspRefundId: refund.pspRefundId,
+          paymentGatewayTxId: refund.gatewayTxId,
+          amountPaisa: refund.amountPaisa,
+          status: refund.status,
+        },
+        authInput,
+        deps,
+      );
+      res.status(200).json({ ...result, event: refund.event });
+      return;
+    }
+
+    // Only payment captures and payment failures change the payment state.
+    // In particular, refund.failed must never be treated as payment.failed,
+    // and payment.authorized is not proof of capture. Acknowledge authenticated
+    // out-of-scope provider events to stop retry storms without money mutations.
+    if (event && event !== 'payment.captured' && event !== 'payment.failed') {
+      res.status(200).json({ received: true, ignored: true, event, reason: 'UNSUPPORTED_EVENT' });
+      return;
+    }
+
+    const normalized = normalizeWebhookBody(req.body);
+    if (!normalized) {
+      throw badRequest(
+        'Webhook body must be { paymentId, gatewayTxId } or Razorpay-like payload with notes.paymentId',
+      );
+    }
+    // Stage 1 flat bodies omit event and keep their historical confirm behavior.
+    const normalizedEvent = typeof normalized.event === 'string' ? normalized.event : '';
+    const isFailure = normalizedEvent === 'payment.failed';
     const payment = isFailure
       ? await service.markFailedFromWebhook(normalized.paymentId, normalized.gatewayTxId, authInput, deps)
       : await service.confirmFromWebhook(normalized.paymentId, normalized.gatewayTxId, authInput, deps);

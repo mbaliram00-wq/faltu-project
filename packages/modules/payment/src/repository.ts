@@ -339,6 +339,132 @@ export async function updateStatus(id: string, status: string, gatewayTxId?: str
   return toPayment(row);
 }
 
+/**
+ * Apply an immediately processed refund slice and its ledger state atomically.
+ * This shares the refund-row lock/order with webhook reconciliation so an API
+ * response racing its webhook cannot add the same refund amount twice.
+ */
+export async function applyRefundSlice(input: {
+  idempotencyKey: string;
+  paymentId: string;
+  orderId: string;
+  amountPaisa: number;
+  expectedPaymentAmountPaisa: number;
+  expectedPreviousRefundedPaisa: number | null;
+  expectedNextRefundedPaisa: number;
+  status: 'CONFIRMED' | 'REFUNDED';
+  pspRefundId?: string;
+  reason?: string;
+  actorId?: string;
+}): Promise<Payment | null> {
+  if (
+    input.expectedNextRefundedPaisa !== (input.expectedPreviousRefundedPaisa ?? 0) + input.amountPaisa ||
+    input.expectedNextRefundedPaisa > input.expectedPaymentAmountPaisa
+  ) {
+    throw new Error('REFUND_AMOUNT_TOTAL_MISMATCH');
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const existing = await tx.refund.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+    if (existing) {
+      if (
+        existing.paymentId !== input.paymentId ||
+        existing.orderId !== input.orderId ||
+        existing.amountPaisa !== input.amountPaisa
+      ) {
+        throw new Error('REFUND_IDEMPOTENCY_KEY_CONFLICT');
+      }
+      // Another concurrent request already committed this exact chain. The
+      // ledger row is our idempotency guard; repair its durable side effect if
+      // this is the full-refund chain and the payment is already fully refunded.
+      if (existing.status === 'PROCESSED') {
+        if (input.status === 'REFUNDED') {
+          const currentPayment = await tx.payment.findUnique({ where: { id: input.paymentId } });
+          if (currentPayment?.status === 'REFUNDED') {
+            await enqueueRefundOrderSideEffect(tx, {
+              refundId: existing.id,
+              orderId: input.orderId,
+              actorId: input.actorId ?? existing.actorId ?? 'system:refund',
+            });
+          }
+        }
+        return;
+      }
+    }
+
+    // Acquire/advance the ledger row first; on a failed compare-and-set below,
+    // the thrown error rolls this write back with the transaction.
+    await tx.refund.upsert({
+      where: { idempotencyKey: input.idempotencyKey },
+      create: {
+        idempotencyKey: input.idempotencyKey,
+        paymentId: input.paymentId,
+        orderId: input.orderId,
+        amountPaisa: input.amountPaisa,
+        status: 'PROCESSED',
+        pspRefundId: input.pspRefundId,
+        reason: input.reason,
+        actorId: input.actorId,
+      },
+      update: {
+        status: 'PROCESSED',
+        ...(input.pspRefundId ? { pspRefundId: input.pspRefundId } : {}),
+        ...(input.actorId ? { actorId: input.actorId } : {}),
+      },
+    });
+
+    const paymentClaim = await tx.payment.updateMany({
+      where: {
+        id: input.paymentId,
+        orderId: input.orderId,
+        status: 'CONFIRMED',
+        amountPaisa: input.expectedPaymentAmountPaisa,
+        refundedAmountPaisa: input.expectedPreviousRefundedPaisa,
+      },
+      data: {
+        refundedAmountPaisa: input.expectedNextRefundedPaisa,
+        status: input.status,
+        refundRetryCount: 0,
+      },
+    });
+    if (paymentClaim.count === 0) {
+      // A concurrent callback may have committed this same refund after our
+      // ledger read. If both its final ledger state and cumulative payment
+      // total match this exact idempotency chain, treat the race as a replay.
+      // Otherwise fail so callers reload truth rather than report success from
+      // a stale snapshot.
+      const [currentRefund, currentPayment] = await Promise.all([
+        tx.refund.findUnique({ where: { idempotencyKey: input.idempotencyKey } }),
+        tx.payment.findUnique({ where: { id: input.paymentId } }),
+      ]);
+      const sameCommittedSlice =
+        currentRefund?.status === 'PROCESSED' &&
+        currentRefund.paymentId === input.paymentId &&
+        currentRefund.orderId === input.orderId &&
+        currentRefund.amountPaisa === input.amountPaisa &&
+        currentPayment?.refundedAmountPaisa === input.expectedNextRefundedPaisa &&
+        currentPayment?.status === input.status;
+      if (!sameCommittedSlice) {
+        throw new Error('REFUND_PAYMENT_RECONCILIATION_RACE');
+      }
+    }
+
+    if (input.status === 'REFUNDED') {
+      const committedRefund = await tx.refund.findUnique({
+        where: { idempotencyKey: input.idempotencyKey },
+      });
+      if (!committedRefund) throw new Error('Committed refund ledger row could not be reloaded');
+      await enqueueRefundOrderSideEffect(tx, {
+        refundId: committedRefund.id,
+        orderId: input.orderId,
+        actorId: input.actorId ?? committedRefund.actorId ?? 'system:refund',
+      });
+    }
+  });
+
+  return findById(input.paymentId);
+}
+
 /** Update refunded amount + status. `status` is 'REFUNDED' for a full refund or
  *  'CONFIRMED' for a partial slice. `expectedPreviousRefundedPaisa` is an
  *  optimistic-lock guard so concurrent slices cannot both apply. */
@@ -492,6 +618,158 @@ export async function upsertRefundRow(input: {
     },
   });
   return toRefund(row);
+}
+
+export type RefundWebhookStatus = 'PROCESSED' | 'FAILED';
+
+async function enqueueRefundOrderSideEffect(
+  tx: Prisma.TransactionClient,
+  input: { refundId: string; orderId: string; actorId?: string | null },
+): Promise<void> {
+  await tx.refundOrderOutbox.upsert({
+    // One payment/order lifecycle can produce multiple refund slices. The
+    // order transition is a once-per-order side effect, not once per slice.
+    where: { orderId: input.orderId },
+    create: {
+      refundId: input.refundId,
+      orderId: input.orderId,
+      actorId: input.actorId ?? 'system:refund',
+    },
+    // Preserve attempts/lease state on duplicate webhook or API replay.
+    update: {},
+  });
+}
+
+export type RefundWebhookReconcileResult =
+  | { outcome: 'NOT_FOUND' }
+  | { outcome: 'MISMATCH'; reason: string }
+  | { outcome: 'FINAL'; refund: Refund; payment: Payment | null }
+  | { outcome: 'APPLIED'; refund: Refund; payment: Payment };
+
+/**
+ * Reconcile an authenticated PSP refund callback without double-counting money.
+ * Refund status and cumulative Payment totals move in one DB transaction.
+ * Pending → final is the only callback transition; terminal ledger rows never
+ * regress when delayed or duplicate provider events arrive.
+ */
+export async function reconcileRefundWebhook(input: {
+  pspRefundId: string;
+  paymentGatewayTxId: string;
+  amountPaisa: number;
+  status: RefundWebhookStatus;
+}): Promise<RefundWebhookReconcileResult> {
+  return prisma.$transaction(async (tx) => {
+    const matches = await tx.refund.findMany({
+      where: { pspRefundId: input.pspRefundId },
+      take: 2,
+    });
+    if (matches.length === 0) return { outcome: 'NOT_FOUND' as const };
+    if (matches.length !== 1) {
+      return { outcome: 'MISMATCH' as const, reason: 'AMBIGUOUS_REFUND_ID' };
+    }
+
+    const ledger = matches[0]!;
+    const paymentRow = await tx.payment.findUnique({ where: { id: ledger.paymentId } });
+    if (!paymentRow) return { outcome: 'MISMATCH' as const, reason: 'PAYMENT_MISSING' };
+    if (
+      ledger.amountPaisa !== input.amountPaisa ||
+      paymentRow.gatewayTxId !== input.paymentGatewayTxId ||
+      paymentRow.orderId !== ledger.orderId
+    ) {
+      return { outcome: 'MISMATCH' as const, reason: 'IDENTIFIER_OR_AMOUNT_MISMATCH' };
+    }
+
+    if (ledger.status !== 'PENDING') {
+      // Repair older fully-refunded rows that predate this outbox. The unique
+      // refundId key makes duplicate callbacks safe and preserves worker state.
+      if (ledger.status === 'PROCESSED' && paymentRow.status === 'REFUNDED') {
+        await enqueueRefundOrderSideEffect(tx, {
+          refundId: ledger.id,
+          orderId: ledger.orderId,
+          actorId: ledger.actorId ?? 'system:refund-webhook',
+        });
+      }
+      return {
+        outcome: 'FINAL' as const,
+        refund: toRefund(ledger),
+        payment: toPayment(paymentRow),
+      };
+    }
+
+    const refundClaim = await tx.refund.updateMany({
+      where: { id: ledger.id, pspRefundId: input.pspRefundId, status: 'PENDING' },
+      data: { status: input.status },
+    });
+    if (refundClaim.count === 0) {
+      const currentRefund = await tx.refund.findUnique({ where: { id: ledger.id } });
+      const currentPayment = await tx.payment.findUnique({ where: { id: ledger.paymentId } });
+      if (!currentRefund) throw new Error('Refund ledger disappeared during webhook reconciliation');
+      return {
+        outcome: 'FINAL' as const,
+        refund: toRefund(currentRefund),
+        payment: currentPayment ? toPayment(currentPayment) : null,
+      };
+    }
+
+    if (input.status === 'FAILED') {
+      const updatedRefund = await tx.refund.findUnique({ where: { id: ledger.id } });
+      if (!updatedRefund) throw new Error('Failed refund ledger row could not be reloaded');
+      return {
+        outcome: 'APPLIED' as const,
+        refund: toRefund(updatedRefund),
+        payment: toPayment(paymentRow),
+      };
+    }
+
+    // PROCESSED means money is back. Add this slice exactly once, guarded by
+    // the previous refund total so concurrent distinct callbacks cannot lose
+    // updates or over-refund the captured amount.
+    if (paymentRow.status !== 'CONFIRMED') {
+      throw new Error('REFUND_PAYMENT_NOT_CONFIRMED');
+    }
+    const alreadyRefunded = paymentRow.refundedAmountPaisa ?? 0;
+    const nextRefunded = alreadyRefunded + ledger.amountPaisa;
+    if (nextRefunded > paymentRow.amountPaisa) {
+      throw new Error('REFUND_TOTAL_EXCEEDS_CAPTURED_AMOUNT');
+    }
+    const paymentClaim = await tx.payment.updateMany({
+      where: {
+        id: paymentRow.id,
+        status: 'CONFIRMED',
+        refundedAmountPaisa: paymentRow.refundedAmountPaisa,
+      },
+      data: {
+        refundedAmountPaisa: nextRefunded,
+        status: nextRefunded >= paymentRow.amountPaisa ? 'REFUNDED' : 'CONFIRMED',
+        refundRetryCount: 0,
+      },
+    });
+    if (paymentClaim.count === 0) {
+      // Throwing rolls back the ledger's PENDING → PROCESSED claim as well;
+      // the provider can retry against the fresh cumulative payment total.
+      throw new Error('REFUND_PAYMENT_RECONCILIATION_RACE');
+    }
+
+    const [updatedRefund, updatedPayment] = await Promise.all([
+      tx.refund.findUnique({ where: { id: ledger.id } }),
+      tx.payment.findUnique({ where: { id: paymentRow.id } }),
+    ]);
+    if (!updatedRefund || !updatedPayment) {
+      throw new Error('Refund reconciliation rows could not be reloaded');
+    }
+    if (updatedPayment.status === 'REFUNDED') {
+      await enqueueRefundOrderSideEffect(tx, {
+        refundId: updatedRefund.id,
+        orderId: updatedRefund.orderId,
+        actorId: updatedRefund.actorId ?? 'system:refund-webhook',
+      });
+    }
+    return {
+      outcome: 'APPLIED' as const,
+      refund: toRefund(updatedRefund),
+      payment: toPayment(updatedPayment),
+    };
+  });
 }
 
 export async function findRefundRows(paymentId: string): Promise<Refund[]> {

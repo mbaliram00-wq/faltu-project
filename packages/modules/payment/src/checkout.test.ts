@@ -1,5 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+const refundDbMocks = vi.hoisted(() => ({
+  paymentUpdateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  refundUpsert: vi.fn().mockImplementation(async ({ create, update }: { create?: Record<string, unknown>; update?: Record<string, unknown> }) => ({
+    ...(create ?? {}),
+    ...(update ?? {}),
+    createdAt: create?.['createdAt'] ?? new Date(),
+    updatedAt: new Date(),
+  })),
+  refundFindUnique: vi.fn().mockResolvedValue(null),
+  refundFindMany: vi.fn().mockResolvedValue([]),
+  refundUpdateMany: vi.fn().mockResolvedValue({ count: 1 }),
+}));
+
 vi.mock('@faltu/db', () => ({
   prisma: {
     payment: {
@@ -7,16 +20,14 @@ vi.mock('@faltu/db', () => ({
       findUnique: vi.fn(),
       findFirst: vi.fn(),
       update: vi.fn(),
-      updateMany: vi.fn(),
+      updateMany: refundDbMocks.paymentUpdateMany,
     },
     processedWebhook: { upsert: vi.fn() },
     refund: {
-      upsert: vi.fn().mockImplementation(async ({ create }) => ({
-        ...create,
-        createdAt: create.createdAt ?? new Date(),
-        updatedAt: create.updatedAt ?? new Date(),
-      })),
-      findMany: vi.fn().mockResolvedValue([]),
+      upsert: refundDbMocks.refundUpsert,
+      findUnique: refundDbMocks.refundFindUnique,
+      findMany: refundDbMocks.refundFindMany,
+      updateMany: refundDbMocks.refundUpdateMany,
       aggregate: vi.fn().mockResolvedValue({ _sum: { amountPaisa: null }, _count: { _all: 0 } }),
     },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
@@ -33,7 +44,7 @@ vi.mock('@faltu/db', () => ({
             createdAt: new Date(),
             updatedAt: new Date(),
           }),
-          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          updateMany: refundDbMocks.paymentUpdateMany,
           findUnique: vi.fn().mockResolvedValue({
             id: 'pay-1',
             orderId: 'ord-1',
@@ -47,6 +58,12 @@ vi.mock('@faltu/db', () => ({
           }),
         },
         processedWebhook: { upsert: vi.fn().mockResolvedValue({}) },
+        refund: {
+          upsert: refundDbMocks.refundUpsert,
+          findUnique: refundDbMocks.refundFindUnique,
+          findMany: refundDbMocks.refundFindMany,
+          updateMany: refundDbMocks.refundUpdateMany,
+        },
       }),
     ),
   },
