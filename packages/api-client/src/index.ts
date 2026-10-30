@@ -462,6 +462,28 @@ export interface PromoPreview {
   [key: string]: unknown;
 }
 
+export interface CheckoutQuotePricing {
+  citySlug: string | null;
+  deliveryFeePaisa: number;
+  freeDeliveryAbovePaisa: number;
+  subtotalPaisa: number;
+  appliedDeliveryFeePaisa: number;
+  freeDeliveryApplied: boolean;
+  tipPaisa: number;
+  promoCode: string | null;
+  discountPaisa: number;
+  pinApplied?: boolean;
+  lat?: number | null;
+  lng?: number | null;
+}
+
+export interface CheckoutQuote {
+  quoteId: string;
+  expiresAt: string;
+  totalPaisa: number;
+  pricing: CheckoutQuotePricing;
+}
+
 /** Stage 19: saved product favorite. Stage 36: optional `name`. */
 export interface FavoriteLine {
   productId: string;
@@ -1442,7 +1464,21 @@ export interface FaltuApiClient {
     skipped: number;
     cleared?: number;
   }>;
-  checkoutCart: (opts?: {
+  quoteCart: (opts?: {
+    citySlug?: string;
+    lat?: number;
+    lng?: number;
+    tipPaisa?: number;
+    promoCode?: string;
+  }) => Promise<CheckoutQuote>;
+  checkoutCart: (opts: {
+    quoteId: string;
+    deliveryNote?: string;
+    deliveryNoteCode?: string;
+    cookingInstructions?: string;
+    noCutlery?: boolean;
+    paymentMethod?: 'PREPAID' | 'COD';
+  }) => Promise<{
     citySlug?: string;
     /** Stage 8 lite — pin for serviceability gate */
     lat?: number;
@@ -1472,24 +1508,7 @@ export interface FaltuApiClient {
       deliveryNoteCode?: string | null;
     };
     cart: Cart;
-    pricing?: {
-      citySlug: string | null;
-      deliveryFeePaisa: number;
-      freeDeliveryAbovePaisa: number;
-      subtotalPaisa: number;
-      appliedDeliveryFeePaisa: number;
-      freeDeliveryApplied: boolean;
-      /** Stage 46 */
-      stockTrimmed?: number;
-      stockRemoved?: number;
-      tipPaisa?: number;
-      promoCode?: string | null;
-      discountPaisa?: number;
-      /** Stage 28: coords/city came from saved pin */
-      pinApplied?: boolean;
-      lat?: number | null;
-      lng?: number | null;
-    };
+    pricing?: CheckoutQuotePricing & { stockTrimmed?: number; stockRemoved?: number };
   }>;
   listPromos: (opts?: {
     includeDisabled?: boolean;
@@ -3544,31 +3563,29 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         cleared?: number;
       }>('POST', '/favorites/to-cart', Object.keys(body).length ? body : {});
     },
-    checkoutCart: (opts) => {
-      const body: {
-        citySlug?: string;
-        lat?: number;
-        lng?: number;
-        tipPaisa?: number;
-        deliveryNoteCode?: string;
-        cookingInstructions?: string;
-        noCutlery?: boolean;
-        promoCode?: string;
-        deliveryNote?: string;
-        trimStock?: boolean;
-        paymentMethod?: 'PREPAID' | 'COD';
-      } = {};
+    quoteCart: (opts) => {
+      const body: { citySlug?: string; lat?: number; lng?: number; tipPaisa?: number; promoCode?: string } = {};
       if (opts?.citySlug) body.citySlug = opts.citySlug;
       if (opts?.lat !== undefined) body.lat = opts.lat;
       if (opts?.lng !== undefined) body.lng = opts.lng;
       if (opts?.tipPaisa !== undefined) body.tipPaisa = opts.tipPaisa;
       if (opts?.promoCode) body.promoCode = opts.promoCode;
-      if (opts?.cookingInstructions) body.cookingInstructions = opts.cookingInstructions;
-      if (opts?.noCutlery) body.noCutlery = true;
-      if (opts?.deliveryNote) body.deliveryNote = opts.deliveryNote;
-      if (opts?.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
-      if (opts?.trimStock) body.trimStock = true;
-      if (opts?.paymentMethod) body.paymentMethod = opts.paymentMethod;
+      return request<CheckoutQuote>('POST', '/cart/quote', body);
+    },
+    checkoutCart: (opts) => {
+      const body: {
+        quoteId: string;
+        deliveryNoteCode?: string;
+        cookingInstructions?: string;
+        noCutlery?: boolean;
+        deliveryNote?: string;
+        paymentMethod?: 'PREPAID' | 'COD';
+      } = { quoteId: opts.quoteId };
+      if (opts.cookingInstructions) body.cookingInstructions = opts.cookingInstructions;
+      if (opts.noCutlery) body.noCutlery = true;
+      if (opts.deliveryNote) body.deliveryNote = opts.deliveryNote;
+      if (opts.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
+      if (opts.paymentMethod) body.paymentMethod = opts.paymentMethod;
       return request<{
         order: {
           id: string;
@@ -3578,23 +3595,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
           deliveryNoteCode?: string | null;
         };
         cart: Cart;
-        pricing?: {
-          citySlug: string | null;
-          deliveryFeePaisa: number;
-          freeDeliveryAbovePaisa: number;
-          subtotalPaisa: number;
-          appliedDeliveryFeePaisa: number;
-          freeDeliveryApplied: boolean;
-          tipPaisa?: number;
-          promoCode?: string | null;
-          discountPaisa?: number;
-          stockTrimmed?: number;
-          stockRemoved?: number;
-          pinApplied?: boolean;
-          lat?: number | null;
-          lng?: number | null;
-        };
-      }>('POST', '/cart/checkout', Object.keys(body).length ? body : {});
+        pricing?: CheckoutQuotePricing & { stockTrimmed?: number; stockRemoved?: number };
+      }>('POST', '/cart/checkout', body);
     },
     listPromos: (opts) => {
       const params = new URLSearchParams();
