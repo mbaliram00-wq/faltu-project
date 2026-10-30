@@ -10,8 +10,6 @@ import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
 
 const testDatabaseUrl = process.env['TEST_DATABASE_URL'];
 
-type Fixture = Awaited<ReturnType<typeof seedFixture>>;
-
 async function seedFixture() {
   const suffix = randomUUID();
   const userId = randomUUID();
@@ -100,7 +98,7 @@ describe('refund order outbox worker (real PostgreSQL)', () => {
       const warnings: unknown[] = [];
       const failed = await processRefundOrderSideEffects({}, {
         advance: async () => { throw new Error('simulated order service outage'); },
-        log: { warn: (fields) => warnings.push(fields), error: () => undefined } as never,
+        log: { warn: (fields: unknown) => { warnings.push(fields); }, error: () => undefined },
       });
       expect(failed).toBe(0);
       const retry = await prisma.refundOrderOutbox.findUnique({ where: { id: fixture.outboxId } });
