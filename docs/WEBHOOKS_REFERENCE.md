@@ -62,7 +62,7 @@ A fully processed refund must advance its order where the order state machine pe
 
 The monolith worker claims due rows in PostgreSQL using `FOR UPDATE SKIP LOCKED`, a two-minute lease and a per-claim fencing token, calls the idempotent `advanceToRefunded` order operation, and marks the row processed only after that operation returns successfully. Failures return the row to PENDING with exponential retry delay capped at 15 minutes. Expired PROCESSING leases are reclaimable after worker/process failure. Repeated failures are logged at error level after ten attempts; rows are not silently discarded.
 
-Only `REFUNDED`, `DELIVERED`, `RETURNED` and `REJECTED` order states are acknowledged: delivered/returned physical lifecycle states are intentionally not rewound to `CANCELLED`; unexpected intermediate states remain retryable. The outbox is distinct from `WebhookDelivery`: it is an internal database-to-domain side effect, not an outbound partner HTTP callback. A successful order transition followed by a worker crash can cause a replay, so the order operation remains idempotent.
+`REFUNDED`, `DELIVERED`, `RETURNED`, `REJECTED`, `SETTLEMENT_PENDING` and `SETTLED` order states are acknowledged. Delivered/returned physical lifecycle states are intentionally not rewound to `CANCELLED`, and auto-settlement may advance returned orders before the worker runs; unexpected intermediate states remain retryable. The outbox is distinct from `WebhookDelivery`: it is an internal database-to-domain side effect, not an outbound partner HTTP callback. A successful order transition followed by a worker crash can cause a replay, so the order operation remains idempotent.
 
 ## 4. Outbound webhooks (implemented)
 
