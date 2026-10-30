@@ -22,7 +22,8 @@
 | `PATCH` | `/cart/items/:productId` | JWT | Stage 22/41 set qty (0 removes; stock cap) |
 | `DELETE` | `/cart/items/:productId` | JWT | Remove line |
 | `DELETE` | `/cart` | JWT | Clear |
-| `POST` | `/cart/checkout` | JWT | Create order + clear; Stage 28 pin fallback when lat/lng omitted |
+| `POST` | `/cart/quote` | JWT | Server-priced preview; 120s owner/cart-bound quote; no stock reservation or cart mutation |
+| `POST` | `/cart/checkout` | JWT | Requires one-time `quoteId`; rechecks cart/pricing before order creation; order + clear |
 | `POST` | `/cart/reorder` | JWT | Fill cart from past order (optional `orderId`; else last DELIVERED) |
 | `GET` | `/favorites` | JWT | Stage 19/36/47 list; `name`; optional `?storeId=` |
 | `POST` | `/favorites` | JWT | Stage 19 save `{ storeId, productId }` |
@@ -31,7 +32,7 @@
 | `DELETE` | `/favorites/:productId` | JWT | Stage 19 unsave |
 
 Switching `storeId` on add clears previous lines. Checkout uses composition-root `createOrder` (reserve + price).
-Optional `citySlug` resolves fees via `getCityDeliveryFees` (config module). Fee is waived when subtotal ≥ free-delivery threshold; included in `order.totalPaisa`. Response `pricing` includes config fee, `subtotalPaisa`, `appliedDeliveryFeePaisa`, and `freeDeliveryApplied`.
+Checkout requires `POST /cart/quote` before `POST /cart/checkout`. Quote reads current server catalog/add-on prices, city fees, promo, surge and tip; returns a short-lived owner-bound `quoteId`, priced item rows and total. It does not reserve stock or mutate the cart. Checkout accepts the quote ID (not client price inputs), checks the stored cart snapshot and one-time quote, then compares the fresh order pricing to the quote before stock reservation. A changed amount returns `409 CHECKOUT_QUOTE_CHANGED`; a changed cart returns `409 CHECKOUT_CART_CHANGED`. Successful quote checkout is replay-safe for the quote TTL. Optional `citySlug` resolves fees via `getCityDeliveryFees` (config module). Fee is waived when subtotal ≥ free-delivery threshold; included in `order.totalPaisa`. Response `pricing` includes config fee, `subtotalPaisa`, `appliedDeliveryFeePaisa`, and `freeDeliveryApplied`.
 
 **Stage 8 lite gate** (flag `serviceability_enforcement`): injected `assertCheckoutAllowed` rejects with **409** `NOT_SERVICEABLE` (pin out of radius) or `STORE_CLOSED` (outside city hours). Failed gate leaves cart intact.
 
