@@ -603,12 +603,25 @@ export async function createOrder(
   // Actual order path may reopen a scheduled store whose resume time passed.
   const quote = await buildOrderQuote(input, true);
   const expected = input.expectedPricing;
+  const expectedLinePricing = expected?.items?.map((item) => ({
+    productId: item.productId,
+    quantity: item.quantity,
+    unitPricePaisa: item.unitPricePaisa,
+    customizations: item.customizations ?? [],
+  }));
+  const actualLinePricing = quote.items.map((item) => ({
+    productId: item.productId,
+    quantity: item.quantity,
+    unitPricePaisa: item.unitPricePaisa,
+    customizations: item.customizations ?? [],
+  }));
   if (expected && (
     expected.subtotalPaisa !== quote.subtotalPaisa ||
     expected.appliedDeliveryFeePaisa !== quote.appliedDeliveryFeePaisa ||
     expected.tipPaisa !== quote.tipPaisa ||
     expected.discountPaisa !== quote.discountPaisa ||
-    expected.totalPaisa !== quote.totalPaisa
+    expected.totalPaisa !== quote.totalPaisa ||
+    (expectedLinePricing !== undefined && JSON.stringify(expectedLinePricing) !== JSON.stringify(actualLinePricing))
   )) {
     throw conflict('Checkout pricing changed. Review the updated total before paying.', {
       code: 'CHECKOUT_QUOTE_CHANGED',
