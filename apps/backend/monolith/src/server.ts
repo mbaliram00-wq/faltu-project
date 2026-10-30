@@ -63,6 +63,7 @@ import { prisma } from '@faltu/db';
 import {
   createOrderRoutes,
   createOrder,
+  quoteOrder,
   getOrder,
   listOrders,
   transitionOrder,
@@ -2771,6 +2772,7 @@ const cartDeps = {
     incCounter('orders_total', {});
     return createOrder(input, orderStock);
   },
+  quoteOrder: (input: Omit<Parameters<typeof createOrder>[0], 'expectedPricing'>) => quoteOrder(input),
   listRecentOrdersForReorder: async (buyerId: string, limit: number) => {
     const history = await listOrders(buyerId);
     return history
