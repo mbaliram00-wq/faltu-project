@@ -109,7 +109,7 @@ describe('reconcileRefundWebhook repository transaction', () => {
     });
     if (status === 'REFUNDED') {
       expect(tx.refundOrderOutbox.upsert).toHaveBeenCalledWith({
-        where: { refundId: 'refund-1' },
+        where: { orderId: 'order-1' },
         create: {
           refundId: 'refund-1',
           orderId: 'order-1',
@@ -231,7 +231,7 @@ describe('applyRefundSlice transaction', () => {
     });
 
     expect(tx.refundOrderOutbox.upsert).toHaveBeenCalledWith({
-      where: { refundId: 'refund-full' },
+      where: { orderId: 'order-1' },
       create: {
         refundId: 'refund-full',
         orderId: 'order-1',
