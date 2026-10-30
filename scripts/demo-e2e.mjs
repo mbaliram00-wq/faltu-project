@@ -22,6 +22,62 @@ import { createSession } from '../packages/utils/dist/auth.js';
 import { Redis } from 'ioredis';
 const _redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
 const _kv = { get: (k) => _redis.get(k), set: (k, v, ttl) => _redis.set(k, v, 'EX', ttl), del: (k) => _redis.del(k) };
+const smokeSockets = new Set();
+let hookServer;
+
+async function closeSmokeSocket(ws) {
+  if (!ws) return;
+  if (ws.readyState === WebSocket.CLOSED) {
+    smokeSockets.delete(ws);
+    return;
+  }
+  await new Promise((resolve) => {
+    let settled = false;
+    let fallback;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallback);
+      smokeSockets.delete(ws);
+      resolve();
+    };
+    ws.addEventListener('close', finish, { once: true });
+    fallback = setTimeout(() => {
+      try {
+        if (typeof ws.terminate === 'function') ws.terminate();
+        else ws.close();
+      } catch {
+        // The close handshake may already have completed.
+      }
+      finish();
+    }, 1500);
+    fallback.unref?.();
+    try {
+      ws.close();
+    } catch {
+      finish();
+    }
+  });
+}
+
+async function closeHookServer() {
+  const server = hookServer;
+  if (!server?.listening) return;
+  await new Promise((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections?.();
+  });
+}
+
+async function cleanupDemoE2E() {
+  try {
+    await Promise.all([...smokeSockets].map((ws) => closeSmokeSocket(ws)));
+    await closeHookServer();
+  } finally {
+    _redis.disconnect();
+  }
+}
+
 async function signToken(payload) {
   const { token } = await createSession(_kv, payload);
   return token;
@@ -34,13 +90,33 @@ const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET ?? 'dev-webhook-secret
 /** Subscribe to a ws-gateway channel; resolve on first event passing `match`. */
 function waitWsPush(channel, match, timeoutMs = 8000, sub = SEED.buyerId) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`ws push timeout on ${channel}`));
+    let ws;
+    let settled = false;
+    let timer;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (ws) void closeSmokeSocket(ws);
+      if (error) reject(error);
+      else resolve(value);
+    };
+    timer = setTimeout(() => {
+      finish(new Error('ws push timeout on ' + channel));
     }, timeoutMs);
+
     void signToken({ sub, role: 'buyer' })
       .then((token) => {
-        const ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
+        // A token mint can finish after the timeout; do not open a late socket.
+        if (settled) return;
+        ws = new WebSocket(WS_URL + '?token=' + encodeURIComponent(token));
+        smokeSockets.add(ws);
+        ws.addEventListener('close', () => smokeSockets.delete(ws), { once: true });
         ws.addEventListener('open', () => {
+          if (settled) {
+            void closeSmokeSocket(ws);
+            return;
+          }
           ws.send(JSON.stringify({ type: 'subscribe', channel }));
         });
         ws.addEventListener('message', (ev) => {
@@ -50,23 +126,22 @@ function waitWsPush(channel, match, timeoutMs = 8000, sub = SEED.buyerId) {
           } catch {
             return;
           }
-          if (m.type === 'connected') return;
-          if (!match(m)) return;
-          clearTimeout(timer);
-          ws.close();
-          resolve(m);
+          if (m.type === 'connected' || !match(m)) return;
+          finish(null, m);
         });
         ws.addEventListener('error', () => {
-          clearTimeout(timer);
-          reject(new Error(`ws connection error (${WS_URL})`));
+          finish(new Error('ws connection error (' + WS_URL + ')'));
+        });
+        ws.addEventListener('close', (ev) => {
+          if (!settled) {
+            finish(new Error('ws closed before matching ' + channel + ' event (code ' + ev.code + ')'));
+          }
         });
       })
-      .catch((e) => {
-        clearTimeout(timer);
-        reject(e);
-      });
+      .catch((error) => finish(error));
   });
 }
+
 
 const SEED = {
   buyerId: '11111111-1111-4111-8111-111111111111',
@@ -5498,7 +5573,6 @@ async function main() {
   }
 
   // ── Webhooks: admin CRUD + signed outbound delivery on order transition ──
-  let hookServer;
   let hookUrl;
   const hookHit = new Promise((resolve, reject) => {
     hookServer = createServer((req, res) => {
@@ -5559,7 +5633,7 @@ async function main() {
     console.log('✓ webhook admin CRUD + signed delivery', hookUrl, msg.event);
   } finally {
     await json('DELETE', `/webhooks/${created.webhook.id}`, { token: admin }).catch(() => {});
-    hookServer.close();
+    await closeHookServer();
   }
 
   // Content moderation: blocklist → BLOCK + P0 review → APPROVE overrules to ALLOW
@@ -5888,8 +5962,8 @@ main()
     console.error('Is the monolith up?  make dev && pnpm db:seed');
     process.exitCode = 1;
   })
-  .finally(() => {
-    // ioredis keeps the event loop alive after the smoke assertions complete.
-    // Close it on both success and failure so CI can finish the step.
-    _redis.disconnect();
+  .finally(async () => {
+    // Close sockets and the webhook listener even when setup fails before its
+    // local finally block is reached. Redis is disconnected last.
+    await cleanupDemoE2E();
   });
