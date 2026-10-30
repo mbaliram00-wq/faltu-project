@@ -3005,7 +3005,7 @@ async function processRefundOrderSideEffects(): Promise<number> {
       if (!order) throw new Error('REFUND_ORDER_SIDE_EFFECT_ORDER_NOT_FOUND');
       // Delivered/returned orders retain their physical lifecycle status; the
       // order state machine intentionally does not rewind them to CANCELLED.
-      if (!['REFUNDED', 'DELIVERED', 'RETURNED', 'REJECTED'].includes(order.status)) {
+      if (!['REFUNDED', 'DELIVERED', 'RETURNED', 'REJECTED', 'SETTLEMENT_PENDING', 'SETTLED'].includes(order.status)) {
         throw new Error(`REFUND_ORDER_SIDE_EFFECT_NOT_APPLIED:${order.status}`);
       }
       const acknowledged = await prisma.refundOrderOutbox.updateMany({
