@@ -223,7 +223,6 @@ export async function addItem(
     const holdOn =
       !deps.isFeatureEnabled || (await deps.isFeatureEnabled('soft_stock_hold'));
     if (holdOn) {
-      const current = currentCart;
       const ok = await deps.softReserveStock(storeId, [{ productId, quantity }], userId);
       if (!ok) {
         throw conflict('Requested quantity exceeds available stock', {
