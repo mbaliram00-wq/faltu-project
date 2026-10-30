@@ -1,3 +1,4 @@
+import { conflict } from '@faltu/utils/error';
 import type { Cart, CartLine, CartItemCustomization } from './types.js';
 import type { TtlStringKvWithDel } from '@faltu/utils/kv';
 
@@ -106,10 +107,15 @@ export async function addItem(
   customizations?: CartItemCustomization[],
 ): Promise<Cart> {
   const cur = await getCart(userId);
-  const base: Cart =
-    cur.storeId && cur.storeId !== storeId
-      ? empty(userId)
-      : { ...cur, items: [...cur.items] };
+  if (cur.storeId && cur.storeId !== storeId && cur.items.length > 0) {
+    throw conflict('Cart belongs to another store. Clear it before adding items from this store.', {
+      code: 'CART_STORE_MISMATCH',
+      currentStoreId: cur.storeId,
+      requestedStoreId: storeId,
+      currentItemCount: cur.items.reduce((count, line) => count + line.quantity, 0),
+    });
+  }
+  const base: Cart = { ...cur, items: [...cur.items] };
   base.storeId = storeId;
   const idx = base.items.findIndex((i) => i.productId === productId);
   if (idx >= 0) {
