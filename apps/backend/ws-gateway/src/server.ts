@@ -1,6 +1,12 @@
 import { Redis } from 'ioredis';
+import { prisma } from '@faltu/db';
 import { logger } from '@faltu/utils/logger';
-import { resolveSession } from '@faltu/utils/auth';
+import {
+  resolveSession,
+  sessionKey,
+  SESSION_REVOKED_PREFIX,
+} from '@faltu/utils/auth';
+import { isConnectionAuthorized } from './authorization.js';
 import { createWsGateway } from './gateway.js';
 
 export { createWsGateway } from './gateway.js';
@@ -26,6 +32,11 @@ function readEnv(): WsEnv {
   const port = Number(portRaw);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     logger.fatal({ port: portRaw }, 'PORT must be an integer 1–65535');
+    process.exit(1);
+  }
+
+  if (!process.env['DATABASE_URL']) {
+    logger.fatal({}, 'DATABASE_URL is required for live WebSocket entitlement checks');
     process.exit(1);
   }
 
@@ -61,6 +72,23 @@ const sessionKv = {
   del: (k: string) => pub.del(k),
 };
 
+const entitlementReader = {
+  getSessionRecord: (id: string) => pub.get(sessionKey(id)),
+  isSessionRevoked: async (jti: string) => (await pub.get(`${SESSION_REVOKED_PREFIX}${jti}`)) !== null,
+  findUser: (id: string) =>
+    prisma.user.findUnique({ where: { id }, select: { role: true, deletedAt: true } }),
+  hasActiveStaffAssignment: async (userId: string, role: string, storeId: string) =>
+    Boolean(await prisma.staff.findFirst({
+      where: { userId, role, storeId, active: true },
+      select: { id: true },
+    })),
+  ownsStore: async (userId: string, storeId: string) =>
+    Boolean(await prisma.store.findFirst({
+      where: { id: storeId, partnerId: userId },
+      select: { id: true },
+    })),
+};
+
 const gw = createWsGateway({
   redis: pub,
   subscriber: sub,
@@ -68,6 +96,9 @@ const gw = createWsGateway({
   kafkaConsumerGroupId: env.kafkaConsumerGroupId,
   allowedOrigins: env.allowedOrigins,
   verifyToken: (token: string) => resolveSession(sessionKv, token),
+  authorizeConnection: (user) => isConnectionAuthorized(user, entitlementReader),
+  authorizationCheckMs: 3_000,
+  authorizationTimeoutMs: 1_500,
 });
 
 gw.server.listen(env.port, () => {
