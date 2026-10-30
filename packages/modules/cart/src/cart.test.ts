@@ -139,14 +139,34 @@ describe('cart store', () => {
     expect(cleared.items).toHaveLength(0);
   });
 
-  it('clears cart on store switch', async () => {
+  it('rejects a store switch without changing the existing cart', async () => {
     const s1 = '22222222-2222-4222-8222-222222222222';
     const s2 = '22222222-2222-4222-8222-222222222221';
     const p1 = '33333333-3333-4333-8333-333333333333';
+    const p2 = '33333333-3333-4333-8333-333333333334';
     await addItem('u1', s1, p1, 1);
-    const c = await addItem('u1', s2, p1, 1);
-    expect(c.storeId).toBe(s2);
-    expect(c.items).toHaveLength(1);
+
+    await expect(addItem('u1', s2, p2, 1)).rejects.toMatchObject({
+      statusCode: 409,
+      details: {
+        code: 'CART_STORE_MISMATCH',
+        currentStoreId: s1,
+        requestedStoreId: s2,
+        currentItemCount: 1,
+      },
+    });
+    expect(await getCart('u1')).toMatchObject({
+      storeId: s1,
+      items: [{ productId: p1, quantity: 1 }],
+    });
+
+    // Explicit buyer confirmation clears the old basket before adding.
+    await clearCart('u1');
+    const replacement = await addItem('u1', s2, p2, 1);
+    expect(replacement).toMatchObject({
+      storeId: s2,
+      items: [{ productId: p2, quantity: 1 }],
+    });
   });
 
   it('removes and clears', async () => {
