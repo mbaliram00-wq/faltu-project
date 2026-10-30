@@ -481,7 +481,7 @@ model Refund {
    * PENDING | PROCESSED | FAILED — no CHECK/enum: Payment.status is TEXT too.
    */
   status         String   @default("PENDING")
-  pspRefundId    String?
+  pspRefundId    String?  @unique
   reason         String?
   actorId        String?
   /**
