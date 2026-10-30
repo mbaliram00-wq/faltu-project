@@ -19,7 +19,7 @@
 | A4 | Full API smoke | `pnpm demo:e2e` (deliver, fail→return, notifications, **cart checkout**, catalog search) |
 | A5 | WebSocket fanout | `pnpm ws:smoke` |
 | A6 | JWT mint | `pnpm mint-token buyer` (and ops roles) work against API |
-| A7 | Buyer cart | UI or curl: `POST /cart/items` → `POST /cart/checkout` (Redis key `faltu:cart:*`) |
+| A7 | Buyer cart | UI or curl: `POST /cart/items` → `POST /cart/quote` → review server total → `POST /cart/checkout` with returned `quoteId` (Redis key `faltu:cart:*`) |
 
 ## B. Quality gate
 
