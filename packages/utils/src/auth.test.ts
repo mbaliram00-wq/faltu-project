@@ -50,7 +50,7 @@ describe('createSession/resolveSession', () => {
     const { token, sessionId } = await createSession(kv as any, { sub: 'u1', role: 'buyer' });
     expect(typeof token).toBe('string');
     const resolved = await resolveSession(kv as any, token);
-    expect(resolved).toMatchObject({ sub: 'u1', role: 'buyer', jti: sessionId });
+    expect(resolved).toMatchObject({ sub: 'u1', role: 'buyer', jti: sessionId, sessionId });
   });
 
   it('returns null for unknown token', async () => {
