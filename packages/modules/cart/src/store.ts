@@ -3,7 +3,10 @@ import type { Cart, CartLine, CartItemCustomization } from './types.js';
 import type { TtlStringKvWithDel } from '@faltu/utils/kv';
 
 /** Minimal KV so cart does not depend on ioredis. Wired to Redis at composition root. */
-export type CartKv = TtlStringKvWithDel;
+export type CartKv = TtlStringKvWithDel & {
+  /** Atomic compare-and-delete for checkout cart snapshots (Redis Lua in production). */
+  compareAndDelete?: (key: string, expectedValue: string) => Promise<boolean>;
+};
 
 const PREFIX = 'faltu:cart:';
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
@@ -88,14 +91,14 @@ export async function setCart(
     })),
     updatedAt: new Date().toISOString(),
   };
-  memory.set(userId, cart);
   if (kv) {
     try {
       await kv.set(key(userId), JSON.stringify(cart), TTL_SECONDS);
     } catch {
-      // memory still holds cart
+      // Fall back to the process-local cart when Redis is unavailable.
     }
   }
+  memory.set(userId, cart);
   return cart;
 }
 
@@ -156,16 +159,61 @@ export async function setItemQuantity(
   return setCart(userId, cur.storeId, items);
 }
 
+function sameCartSnapshot(current: Cart, expected: Cart): boolean {
+  return current.userId === expected.userId &&
+    current.storeId === expected.storeId &&
+    current.updatedAt === expected.updatedAt &&
+    JSON.stringify(current.items) === JSON.stringify(expected.items);
+}
+
+/**
+ * Clear only the exact cart snapshot used to create the order. Redis uses an
+ * atomic compare-and-delete when the adapter supports it, so a concurrent add
+ * cannot be erased by a late checkout response.
+ */
+export async function clearCartIfUnchanged(userId: string, expected: Cart): Promise<boolean> {
+  if (expected.userId !== userId) return false;
+  const cartKey = key(userId);
+  if (kv) {
+    try {
+      const raw = await kv.get(cartKey);
+      if (raw !== null) {
+        const current = parseCart(userId, raw);
+        if (!current || !sameCartSnapshot(current, expected)) return false;
+        if (kv.compareAndDelete) {
+          if (!(await kv.compareAndDelete(cartKey, raw))) return false;
+        } else {
+          // Best-effort compatibility for non-Redis adapters. Production
+          // Redis adapter provides compareAndDelete for atomic protection.
+          if ((await kv.get(cartKey)) !== raw) return false;
+          await kv.del(cartKey);
+        }
+      } else {
+        const current = memory.get(userId) ?? empty(userId);
+        if (!sameCartSnapshot(current, expected)) return false;
+      }
+    } catch {
+      // Do not clear when the authoritative cart cannot be checked.
+      return false;
+    }
+  } else {
+    const current = memory.get(userId) ?? empty(userId);
+    if (!sameCartSnapshot(current, expected)) return false;
+  }
+  memory.set(userId, empty(userId));
+  return true;
+}
+
 export async function clearCart(userId: string): Promise<Cart> {
   const cart = empty(userId);
-  memory.set(userId, cart);
   if (kv) {
     try {
       await kv.del(key(userId));
     } catch {
-      /* ignore */
+      // Redis unavailable; clear the local fallback below.
     }
   }
+  memory.set(userId, cart);
   return cart;
 }
 
