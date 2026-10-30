@@ -1218,6 +1218,9 @@ function currentCheckoutQuote(): CheckoutQuote | null {
 async function checkoutCartAndPay() {
   if (checkoutInFlight) return;
   checkoutInFlight = true;
+  const startButton = document.getElementById('checkoutCart') as HTMLButtonElement | null;
+  if (startButton) { startButton.disabled = true; startButton.textContent = 'Verifying total…'; }
+  setSharedState({ paymentStatus: 'idle' });
   let overlay: HTMLElement | null = null;
   let checkoutSubmitted = false;
   let checkoutOptions = checkoutQuoteOptions();
@@ -1303,8 +1306,8 @@ async function checkoutCartAndPay() {
   } catch (e) {
     const error = e as { code?: string; details?: { code?: string }; message?: string };
     const code = error.code ?? error.details?.code ?? '';
-    setSharedState({ paymentStatus: 'failed' });
     if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
+      setSharedState({ paymentStatus: 'idle' });
       activeCheckoutQuote = null;
       await loadCart();
       try {
@@ -1316,7 +1319,10 @@ async function checkoutCartAndPay() {
         setStatus(friendlyError(quoteError), 'error');
       }
     } else {
-      if (checkoutSubmitted) activeCheckoutQuote = null;
+      if (checkoutSubmitted) {
+        activeCheckoutQuote = null;
+        setSharedState({ paymentStatus: 'failed' });
+      }
       setStatus(friendlyError(e), 'error');
     }
   } finally {
