@@ -95,15 +95,17 @@ Order transitions append `OrderEvent` with `actorId` ([ORDER_STATE_MACHINE.md](.
 
 ## Stage 1 order transitions
 
-- **Buyer:** may only `PATCH` to `CANCELLED` when the state machine allows.
-- **Partner:** store ops (`STORE_ACCEPTED`…`ASSIGNED`) when JWT `storeId` matches; lists store orders.
-- **Picker:** `PICKING`, `PACKED` for matching store.
-- **Rider:** `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY` for matching store.
-- **Kitchen:** `STORE_ACCEPTED`, `PICKING`, `PACKED` for matching store.
-- **Manager:** store ops edges including cancel/deliver + restock for matching store.
+- **Buyer:** may only `PATCH` to `CANCELLED` when the state machine allows; may request a return after delivery.
+- **Partner:** accepts/declines store orders and manages store-level operations for owned outlets. Does not start picking, advance packing, or write picklist quantities.
+- **Picker:** claims `STORE_ACCEPTED → PICKING`, updates the server picklist for an order where `Order.pickerId === user.sub`, and may complete the picker-owned floor transition.
+- **Packer:** may perform the server-approved packing transition, but cannot claim a pick or rewrite the picker's per-line quantities.
+- **Rider:** `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY` for the rider's own active assignment.
+- **Kitchen:** restaurant-only accept/prep transitions; dark-store floor verbs are blocked for menu stores.
+- **Manager:** store-level acceptance/cancellation, inventory and dispatch operations. Cannot start/advance floor transitions or write picklist quantities.
 - **Support:** list all orders/payments; cancel / refund; refund-advice.
 - **Supplier:** restock + inventory/products for JWT storeId.
-- **Admin:** any legal transition.
+- **Admin:** privileged legal transitions; no admin picklist write path is exposed.
+- **Picklist line writes:** `PATCH /orders/:id/picklist/item` requires role `picker`, status `PICKING`, and `Order.pickerId === user.sub`; same-store membership alone is insufficient.
 - **List filter:** optional `?status=` on `GET /orders`.
 
 ## Authorization audit update — 2026-10-29
