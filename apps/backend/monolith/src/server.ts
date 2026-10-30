@@ -2938,6 +2938,7 @@ type ClaimedRefundOrderSideEffect = {
   orderId: string;
   actorId: string | null;
   attempts: number;
+  leaseToken: string;
 };
 
 // Acceptance-SLA sweeper (ORDER_STATE_MACHINE.md) — cancels orders the store
@@ -2982,11 +2983,12 @@ async function processRefundOrderSideEffects(): Promise<number> {
       SET
         "status" = 'PROCESSING',
         "lockedUntil" = NOW() + INTERVAL '2 minutes',
+        "leaseToken" = gen_random_uuid()::text,
         "attempts" = outbox."attempts" + 1,
         "updatedAt" = NOW()
       FROM due
       WHERE outbox."id" = due."id"
-      RETURNING outbox."id", outbox."orderId", outbox."actorId", outbox."attempts"
+      RETURNING outbox."id", outbox."orderId", outbox."actorId", outbox."attempts", outbox."leaseToken"
     `,
   );
 
@@ -3001,19 +3003,25 @@ async function processRefundOrderSideEffects(): Promise<number> {
         orderStock,
       );
       if (!order) throw new Error('REFUND_ORDER_SIDE_EFFECT_ORDER_NOT_FOUND');
+      // Delivered/returned orders retain their physical lifecycle status; the
+      // order state machine intentionally does not rewind them to CANCELLED.
+      if (!['REFUNDED', 'DELIVERED', 'RETURNED', 'REJECTED'].includes(order.status)) {
+        throw new Error(`REFUND_ORDER_SIDE_EFFECT_NOT_APPLIED:${order.status}`);
+      }
       await prisma.refundOrderOutbox.updateMany({
-        where: { id: item.id, status: 'PROCESSING' },
-        data: { status: 'PROCESSED', processedAt: new Date(), lockedUntil: null, lastError: null },
+        where: { id: item.id, status: 'PROCESSING', leaseToken: item.leaseToken },
+        data: { status: 'PROCESSED', processedAt: new Date(), lockedUntil: null, leaseToken: null, lastError: null },
       });
       handled += 1;
     } catch (err) {
       const delayMs = Math.min(15 * 60_000, 1_000 * 2 ** Math.min(item.attempts, 10));
       await prisma.refundOrderOutbox.updateMany({
-        where: { id: item.id, status: 'PROCESSING' },
+        where: { id: item.id, status: 'PROCESSING', leaseToken: item.leaseToken },
         data: {
           status: 'PENDING',
           nextAttemptAt: new Date(Date.now() + delayMs),
           lockedUntil: null,
+          leaseToken: null,
           lastError: (err instanceof Error ? err.message : String(err)).slice(0, 500),
         },
       });
