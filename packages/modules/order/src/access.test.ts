@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   canAccessOrder,
   canRequestTransition,
+  canUpdatePicklist,
   listsStoreOrders,
   riderOwnsAssignment,
   pickFloorBlocked,
@@ -345,4 +346,49 @@ describe('canRequestTransition', () => {
     expect(canRequestTransition(r, 'IN_TRANSIT', 'DELIVERED', order)).toBe(true);
   });
 
+
+  it('partner and manager keep store acceptance but cannot execute floor transitions', () => {
+    for (const role of ['partner', 'manager'] as const) {
+      const user = { sub: role, role, storeId: 'store-1' };
+      expect(canRequestTransition(user, 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', order)).toBe(true);
+      expect(canRequestTransition(user, 'PACKED', 'CANCELLED', order)).toBe(true);
+      for (const [from, to] of [
+        ['STORE_ACCEPTED', 'PICKING'],
+        ['PICKING', 'PACKING'],
+        ['PICKING', 'PACKED'],
+        ['PACKING', 'PACKED'],
+      ] as const) {
+        expect(canRequestTransition(user, from, to, order)).toBe(false);
+      }
+    }
+  });
+}); 
+
+describe('canUpdatePicklist', () => {
+  it('allows only the picker who claimed an in-progress order', () => {
+    expect(
+      canUpdatePicklist(
+        { sub: 'picker-1', role: 'picker', storeId: 'store-1' },
+        { status: 'PICKING', pickerId: 'picker-1' },
+      ),
+    ).toBe(true);
+  });
+
+  it('denies partner, manager, packer, admin and kitchen even when the order is assigned', () => {
+    for (const role of ['partner', 'manager', 'packer', 'admin', 'kitchen'] as const) {
+      expect(
+        canUpdatePicklist(
+          { sub: role, role, storeId: 'store-1' },
+          { status: 'PICKING', pickerId: role },
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('denies a different picker and any order outside PICKING', () => {
+    const picker = { sub: 'picker-1', role: 'picker' as const, storeId: 'store-1' };
+    expect(canUpdatePicklist(picker, { status: 'PICKING', pickerId: 'picker-2' })).toBe(false);
+    expect(canUpdatePicklist(picker, { status: 'PACKED', pickerId: 'picker-1' })).toBe(false);
+    expect(canUpdatePicklist(picker, { status: 'STORE_ACCEPTED', pickerId: null })).toBe(false);
+  });
 });
