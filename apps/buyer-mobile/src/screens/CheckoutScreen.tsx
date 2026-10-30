@@ -337,14 +337,26 @@ export function CheckoutScreen() {
         ) : null}
 
         <Text style={styles.section}>Items ({lines.length})</Text>
-        {lines.map((it: any) => (
+        {lines.map((it: any) => {
+          const quotedLine = activeQuote?.items.find((item) => String(item.productId) === String(it.productId));
+          const displayUnitPaisa = quotedLine?.unitPricePaisa ?? it.unitPricePaisa;
+          const priceChanged = Boolean(quotedLine && displayUnitPaisa !== it.unitPricePaisa);
+          return (
           <View key={String(it.productId)} style={styles.row}>
             <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
               {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
             </Text>
-            <Text style={[type.caption, { color: colors.textSecondary }]}>{formatPaisa(it.unitPricePaisa * it.quantity)}</Text>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={[type.caption, { color: colors.textSecondary }]}>{formatPaisa(displayUnitPaisa * it.quantity)}</Text>
+              {priceChanged ? (
+                <Text style={[type.caption, { color: colors.priceSavings, fontSize: 10 }]}>
+                  Updated from {formatPaisa(it.unitPricePaisa * it.quantity)}
+                </Text>
+              ) : null}
+            </View>
           </View>
-        ))}
+          );
+        })}
 
         <View style={styles.row}>
           <TextInput
@@ -507,11 +519,11 @@ export function CheckoutScreen() {
           discountPaisa={activeQuote?.pricing.discountPaisa ?? promo.discountPaisa}
           tipPaisa={activeQuote?.pricing.tipPaisa ?? selectedTipPaisa}
           discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
-          deliveryHint={
+          deliveryHint={!activeQuote && (
             deliveryPaisa != null && freeGap > 0
               ? `Add ${formatPaisa(freeGap)} more for free delivery`
               : null
-          }
+          )}
         />
         {activeQuote ? <Text style={[type.caption, { color: colors.priceSavings, marginTop: 8 }]} accessibilityLiveRegion="polite">Price verified by Faltu. Quote expires {new Date(activeQuote.expiresAt).toLocaleTimeString()}.</Text> : null}
         {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
