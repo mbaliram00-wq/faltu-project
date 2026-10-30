@@ -36,12 +36,13 @@ curl -sf -X POST "$BASE/cart/items" -H "Authorization: Bearer $TOKEN" -H 'conten
 # A fresh quote is requested per attempt. This keeps retries safe when a
 # previous attempt failed before order creation; a successful quote itself is
 # single-use and checkout replay is idempotent for that quote.
+QUOTE="$(curl -sf -X POST "$BASE/cart/quote" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"citySlug":"gurgaon"}' \
+  | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).quoteId))')" || fail "quote request failed"
+[ -n "$QUOTE" ] && [ "$QUOTE" != "undefined" ] || fail "quote returned no id"
+
 ORDER=''
 for attempt in 1 2 3 4 5; do
-  QUOTE="$(curl -sf -X POST "$BASE/cart/quote" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-    -d '{"citySlug":"gurgaon"}' \
-    | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).quoteId))')" || fail "quote request failed"
-  [ -n "$QUOTE" ] && [ "$QUOTE" != "undefined" ] || fail "quote returned no id"
   if ORDER="$(curl -sf -X POST "$BASE/cart/checkout" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
     -d "{\"quoteId\":\"$QUOTE\",\"paymentMethod\":\"PREPAID\"}" \
     | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).order.id))')" && [ -n "$ORDER" ] && [ "$ORDER" != "undefined" ]; then
