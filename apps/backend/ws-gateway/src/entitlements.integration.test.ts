@@ -102,11 +102,11 @@ async function createFixture(role: 'picker' | 'partner') {
     async cleanup() {
       if (cleaned) return;
       cleaned = true;
+      await pub.del(auth.sessionKey(session.sessionId)).catch(() => undefined);
       await Promise.allSettled([gateway.close(), pub.quit(), sub.quit()]);
       if (role === 'picker') await prisma.staff.deleteMany({ where: { id: staffId } });
       await prisma.store.deleteMany({ where: { id: storeId } });
       await prisma.user.deleteMany({ where: { id: userId } });
-      await pub.del(auth.sessionKey(session.sessionId));
     },
   };
 }
