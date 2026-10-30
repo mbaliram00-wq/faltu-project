@@ -7456,45 +7456,16 @@ paths:
                 $ref: '#/components/schemas/Cart'
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /cart/checkout:
+  /cart/quote:
     post:
       tags:
       - Cart
-      summary: Checkout cart to order
-      description: 'Creates order (stock reserve) and clears cart.
-
-        Optional `citySlug` applies Stage 3 lite delivery fee from city config
-
-        (waived when subtotal ≥ freeDeliveryAbovePaisa). Fee is included in order.totalPaisa.
-
-        Stage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed
-
-        (`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).
-
-        Omitting pin still enforces open hours (uses city anchor for distance).
-
-        Stage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.
-
-        Stage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.
-
-        Stage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.
-
-        Stage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).
-
-        Stage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines
-
-        (`CART_INSUFFICIENT_STOCK`).
-
-        Stage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check
-
-        (`pricing.stockTrimmed` / `stockRemoved` when applied).
-
-        Stage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;
-
-        response `pricing.pinApplied` is true when pin filled missing fields.
-
-        '
-      operationId: checkoutCart
+      summary: Create a server-authoritative checkout quote
+      description: 'Returns current server catalog/add-on prices, delivery fee, surge,
+        promo, tip and payable total. The quote is bound to the authenticated buyer
+        and current cart, expires after 120 seconds, and does not reserve stock,
+        create an order or mutate the cart.'
+      operationId: quoteCart
       security:
       - bearerAuth: []
       requestBody:
@@ -7506,27 +7477,149 @@ paths:
               properties:
                 citySlug:
                   type: string
-                  example: gurgaon
+                  example: patna
                 lat:
                   type: number
-                  description: Buyer pin latitude (optional; Stage 28 falls back to saved pin)
+                  description: Buyer pin latitude; optional when a saved pin exists.
                 lng:
                   type: number
-                  description: Buyer pin longitude (optional; Stage 28 falls back to saved pin)
+                  description: Buyer pin longitude; optional when a saved pin exists.
                 tipPaisa:
                   type: integer
                   minimum: 0
                   maximum: 50000
-                  description: Rider tip in paisa (Stage 14)
                 promoCode:
                   type: string
                   example: FREEDEL
-                  description: Stage 15 promo code
+      responses:
+        '201':
+          description: Short-lived server quote
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - quoteId
+                - expiresAt
+                - totalPaisa
+                - items
+                - pricing
+                properties:
+                  quoteId:
+                    type: string
+                    format: uuid
+                  expiresAt:
+                    type: string
+                    format: date-time
+                  totalPaisa:
+                    type: integer
+                    minimum: 0
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - productId
+                      - quantity
+                      - unitPricePaisa
+                      properties:
+                        productId:
+                          type: string
+                          format: uuid
+                        quantity:
+                          type: integer
+                          minimum: 1
+                        unitPricePaisa:
+                          type: integer
+                          minimum: 0
+                        customizations:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              name:
+                                type: string
+                              value:
+                                type: string
+                              pricePaisa:
+                                type: integer
+                                minimum: 0
+                  pricing:
+                    type: object
+                    required:
+                    - citySlug
+                    - deliveryFeePaisa
+                    - freeDeliveryAbovePaisa
+                    - subtotalPaisa
+                    - appliedDeliveryFeePaisa
+                    - freeDeliveryApplied
+                    - tipPaisa
+                    - promoCode
+                    - discountPaisa
+                    properties:
+                      citySlug:
+                        type: string
+                        nullable: true
+                      deliveryFeePaisa:
+                        type: integer
+                      freeDeliveryAbovePaisa:
+                        type: integer
+                      subtotalPaisa:
+                        type: integer
+                      appliedDeliveryFeePaisa:
+                        type: integer
+                      freeDeliveryApplied:
+                        type: boolean
+                      tipPaisa:
+                        type: integer
+                      promoCode:
+                        type: string
+                        nullable: true
+                      discountPaisa:
+                        type: integer
+                      pinApplied:
+                        type: boolean
+                      lat:
+                        type: number
+                        nullable: true
+                      lng:
+                        type: number
+                        nullable: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Empty cart, closed/unserviceable store or insufficient available stock.
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /cart/checkout:
+    post:
+      tags:
+      - Cart
+      summary: Create an order from a reviewed checkout quote
+      description: 'Requires a quoteId returned by POST /cart/quote. The quote is
+        owner-bound, cart-bound, single-use and expires after 120 seconds. The server
+        rechecks the cart snapshot, current catalog/add-on prices, fees, promo and
+        stock before reserving stock or creating the order. If the amount or cart
+        changed, checkout is rejected and the buyer must request and review a new
+        quote. Client price, fee and discount fields are not accepted.'
+      operationId: checkoutCart
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - quoteId
+              properties:
+                quoteId:
+                  type: string
+                  format: uuid
                 deliveryNote:
                   type: string
                   maxLength: 200
-                  description: Stage 20 delivery instruction
-                  example: Leave at door, call on arrival
                 deliveryNoteCode:
                   type: string
                   enum:
@@ -7534,26 +7627,18 @@ paths:
                   - CALL_ON_ARRIVAL
                   - DO_NOT_RING
                   - OTHER
-                  description: Stage 38 structured note type
                 cookingInstructions:
                   type: string
                   maxLength: 500
-                  description: Zomato parity — buyer kitchen instructions forwarded onto the order
                 noCutlery:
                   type: boolean
                   default: false
-                  description: Zomato parity — "don't send cutlery" forwarded onto the order
-                trimStock:
-                  type: boolean
-                  default: false
-                  description: Stage 46 — auto-trim short stock before checkout
                 paymentMethod:
                   type: string
                   enum:
                   - PREPAID
                   - COD
                   default: PREPAID
-                  description: COD = pay at delivery; order confirms without a PSP capture
       responses:
         '201':
           description: Order + empty cart + pricing meta
@@ -7587,13 +7672,6 @@ paths:
                       deliveryNoteCode:
                         type: string
                         nullable: true
-                        enum:
-                        - LEAVE_AT_DOOR
-                        - CALL_ON_ARRIVAL
-                        - DO_NOT_RING
-                        - OTHER
-                        - null
-                        description: Stage 20 note when set
                   cart:
                     $ref: '#/components/schemas/Cart'
                   pricing:
@@ -7611,46 +7689,35 @@ paths:
                         nullable: true
                       deliveryFeePaisa:
                         type: integer
-                        description: Config base fee (before free-delivery rule)
                       freeDeliveryAbovePaisa:
                         type: integer
                       subtotalPaisa:
                         type: integer
                       appliedDeliveryFeePaisa:
                         type: integer
-                        description: Fee charged on this order (0 if free delivery applied)
                       freeDeliveryApplied:
                         type: boolean
                       tipPaisa:
                         type: integer
-                        description: Stage 14 rider tip in paisa
                         minimum: 0
                       promoCode:
                         type: string
                         nullable: true
-                        description: Stage 15 applied promo
                       discountPaisa:
                         type: integer
-                        description: Stage 15 paisa off subtotal
                         minimum: 0
                       pinApplied:
                         type: boolean
-                        description: Stage 28 — true when saved pin filled missing lat/lng/city
                       lat:
                         type: number
                         nullable: true
-                        description: Stage 28 coordinates used after pin fallback
                       lng:
                         type: number
                         nullable: true
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: 'Empty cart, store closed, pin not serviceable, invalid promo,
-
-            or Stage 25 CART_INSUFFICIENT_STOCK
-
-            '
+          description: Quote expired/used, quote belongs to another buyer, cart changed, price changed, insufficient stock, empty cart, invalid promo or store is not serviceable/open.
   /cart/apply-promo:
     post:
       tags:
