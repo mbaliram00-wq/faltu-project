@@ -998,9 +998,19 @@ export async function checkout(
     } catch {
       stored = null;
     }
-    if (!stored || stored.userId !== userId || stored.quote.quoteId !== opts.quoteId ||
+    if (!stored || !stored.quote || stored.quote.quoteId !== opts.quoteId ||
+        !Number.isFinite(Date.parse(stored.quote.expiresAt)) ||
         Date.parse(stored.quote.expiresAt) <= Date.now()) {
-      if (raw) await deps.checkoutQuoteKv.del(quoteKey).catch(() => undefined);
+      // Only delete malformed/expired data. A different buyer presenting a
+      // quote ID must not be able to invalidate the owner's still-live quote.
+      if (raw && (!stored || stored.userId === userId)) {
+        await deps.checkoutQuoteKv.del(quoteKey).catch(() => undefined);
+      }
+      throw conflict('Checkout quote expired. Review the latest total and try again.', {
+        code: 'CHECKOUT_QUOTE_EXPIRED',
+      });
+    }
+    if (stored.userId !== userId) {
       throw conflict('Checkout quote expired. Review the latest total and try again.', {
         code: 'CHECKOUT_QUOTE_EXPIRED',
       });
