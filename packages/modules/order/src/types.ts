@@ -121,4 +121,12 @@ export interface CreateOrderInput {
   deliveryNoteCode?: string;
   /** PREPAID (default) or COD — COD sets `codDuePaisa` to the order total. */
   paymentMethod?: 'PREPAID' | 'COD';
+  /** Internal cart-checkout invariant; not accepted by the public POST /orders schema. */
+  expectedPricing?: {
+    subtotalPaisa: number;
+    appliedDeliveryFeePaisa: number;
+    tipPaisa: number;
+    discountPaisa: number;
+    totalPaisa: number;
+  };
 }
