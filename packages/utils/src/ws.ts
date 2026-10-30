@@ -86,7 +86,10 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
         const base = opts.reconnectMs ?? 5_000;
         const delay = Math.min(base * 2 ** attempt, 60_000) + Math.random() * base * 0.3;
         attempt += 1;
-        timer = setTimeout(open, delay);
+        timer = setTimeout(() => {
+          timer = null;
+          open();
+        }, delay);
       }
     });
   }
@@ -102,6 +105,7 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
       }
       const previous = sock;
       sock = null;
+      opts.onStatus?.('closed', { code: 1000, reason: 'reconnecting' });
       // Detach before close so a superseded socket cannot schedule a retry.
       previous?.close();
       open();
