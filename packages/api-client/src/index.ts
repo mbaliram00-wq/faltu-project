@@ -462,6 +462,29 @@ export interface PromoPreview {
   [key: string]: unknown;
 }
 
+/** Server-priced buyer checkout preview. Quote IDs are short-lived and buyer-bound. */
+export interface CheckoutQuote {
+  quoteId: string;
+  expiresAt: string;
+  storeId: string;
+  itemCount: number;
+  pricing: {
+    subtotalPaisa: number;
+    deliveryFeePaisa: number;
+    appliedDeliveryFeePaisa: number;
+    freeDeliveryAbovePaisa: number;
+    freeDeliveryApplied: boolean;
+    tipPaisa: number;
+    promoCode: string | null;
+    discountPaisa: number;
+    surgeMultiplier: number;
+    surgeFeePaisa: number;
+    totalPaisa: number;
+    lines: { productId: string; quantity: number; unitPricePaisa: number; lineTotalPaisa: number }[];
+  };
+}
+
+
 /** Stage 19: saved product favorite. Stage 36: optional `name`. */
 export interface FavoriteLine {
   productId: string;
@@ -1442,6 +1465,18 @@ export interface FaltuApiClient {
     skipped: number;
     cleared?: number;
   }>;
+  quoteCartCheckout: (opts?: {
+    citySlug?: string;
+    lat?: number;
+    lng?: number;
+    tipPaisa?: number;
+    promoCode?: string;
+    deliveryNote?: string;
+    deliveryNoteCode?: string;
+    cookingInstructions?: string;
+    noCutlery?: boolean;
+    paymentMethod?: 'PREPAID' | 'COD';
+  }) => Promise<CheckoutQuote>;
   checkoutCart: (opts?: {
     citySlug?: string;
     /** Stage 8 lite — pin for serviceability gate */
@@ -3544,6 +3579,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         cleared?: number;
       }>('POST', '/favorites/to-cart', Object.keys(body).length ? body : {});
     },
+    quoteCartCheckout: (opts) =>
+      request<CheckoutQuote>('POST', '/cart/quote', opts ?? {}),
     checkoutCart: (opts) => {
       const body: {
         citySlug?: string;
@@ -3557,6 +3594,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         deliveryNote?: string;
         trimStock?: boolean;
         paymentMethod?: 'PREPAID' | 'COD';
+        quoteId?: string;
       } = {};
       if (opts?.citySlug) body.citySlug = opts.citySlug;
       if (opts?.lat !== undefined) body.lat = opts.lat;
@@ -3569,6 +3607,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
       if (opts?.trimStock) body.trimStock = true;
       if (opts?.paymentMethod) body.paymentMethod = opts.paymentMethod;
+      if (opts?.quoteId) body.quoteId = opts.quoteId;
       return request<{
         order: {
           id: string;
