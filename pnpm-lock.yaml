@@ -289,6 +289,9 @@ importers:
 
   apps/backend/ws-gateway:
     dependencies:
+      '@faltu/db':
+        specifier: workspace:*
+        version: link:../../../packages/db
       '@faltu/modules/event-bus':
         specifier: workspace:*
         version: link:../../../packages/modules/event-bus
