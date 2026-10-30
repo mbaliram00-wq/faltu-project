@@ -55,7 +55,19 @@ import { prisma } from '@faltu/db';
 import { createOrderRoutes } from './routes.js';
 
 /** One row reads resolve to; `status` advances as would happen in PG. */
-const row = {
+const row: {
+  id: string;
+  buyerId: string;
+  storeId: string;
+  status: string;
+  totalPaisa: number;
+  createdAt: Date;
+  updatedAt: Date;
+  version: number;
+  pickerId: string | null;
+  items: { id: string; productId: string; quantity: number; unitPricePaisa: number; substituteOfProductId: string | null }[];
+  store: { name: string; lat: number | null; lng: number | null };
+} = {
   id: 'order-1',
   buyerId: 'buyer-1',
   storeId: 'store-1',
