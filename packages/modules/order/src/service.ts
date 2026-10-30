@@ -473,6 +473,108 @@ export async function setStoreIntake(storeId: string, mode: string, resumeAt?: s
   return repo.setStoreIntake(storeId, normalized, resumeAt);
 }
 
+export interface OrderPricingQuote {
+  items: { productId: string; quantity: number; unitPricePaisa: number; customizations: { name: string; value: string; pricePaisa: number }[] }[];
+  subtotalPaisa: number;
+  appliedDeliveryFeePaisa: number;
+  tipPaisa: number;
+  discountPaisa: number;
+  totalPaisa: number;
+}
+
+async function resolvePricedOrderItems(input: CreateOrderInput): Promise<OrderPricingQuote['items']> {
+  return Promise.all(
+    input.items.map(async (item) => {
+      const price = await repo.lookupProductPrice(item.productId, input.storeId);
+      if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
+      // Add-on prices always come from the server catalog; client pricePaisa is ignored.
+      const addonPrices = await repo.lookupAddonPrices(input.storeId, item.productId);
+      const customizations = (item.customizations ?? []).map((c) => ({
+        name: c.name,
+        value: c.value,
+        pricePaisa: addonPrices.get(c.name) ?? 0,
+      }));
+      const addonPaisa = customizations.reduce((sum, c) => sum + Math.round(c.pricePaisa), 0);
+      return { ...item, customizations, unitPricePaisa: price + addonPaisa };
+    }),
+  );
+}
+
+async function assertStoreAccepting(storeId: string, allowScheduledResume: boolean): Promise<void> {
+  const storeIntake = await repo.getStoreIntake(storeId);
+  if (!storeIntake) throw badRequest(`Store not found: ${storeId}`);
+  const intakeMode = storeIntake.intakeMode ?? 'OPEN';
+  if (intakeMode === 'SCHEDULED') {
+    const resumeT = storeIntake.intakeResumeAt ? Date.parse(String(storeIntake.intakeResumeAt)) : NaN;
+    if (Number.isFinite(resumeT) && resumeT <= Date.now()) {
+      if (allowScheduledResume) await repo.setStoreIntake(storeId, 'OPEN');
+      return;
+    }
+    throw conflict(
+      `Store is scheduled to reopen at ${storeIntake.intakeResumeAt ?? 'unknown'}`,
+      { code: 'STORE_NOT_ACCEPTING', storeId, intakeMode },
+    );
+  }
+  if (!storeIntake.isOpen || intakeMode !== 'OPEN') {
+    throw conflict(
+      intakeMode === 'OPEN'
+        ? 'Store is closed'
+        : `Store is ${intakeMode.toLowerCase()} — new orders paused`,
+      { code: 'STORE_NOT_ACCEPTING', storeId, intakeMode },
+    );
+  }
+}
+
+/** Shared integer-paisa pricing calculation for preview and order creation. */
+function calculateOrderPricing(
+  input: CreateOrderInput,
+  items: OrderPricingQuote['items'],
+): Omit<OrderPricingQuote, 'items'> {
+  const tipPaisa = normalizeTipPaisa(input.tipPaisa);
+  const subtotalPaisa = items.reduce((sum, item) => sum + item.unitPricePaisa * item.quantity, 0);
+  const minPromo = input.promoMinSubtotalPaisa ?? 0;
+  if (minPromo > 0 && subtotalPaisa < minPromo) {
+    throw conflict(
+      `Promo requires minimum subtotal ${minPromo} paisa (got ${subtotalPaisa})`,
+      { code: 'PROMO_MIN_SUBTOTAL', minSubtotalPaisa: minPromo, subtotalPaisa, promoCode: input.promoCode ?? null },
+    );
+  }
+  const priced = applyDeliveryFee(
+    subtotalPaisa,
+    input.deliveryFeePaisa ?? 0,
+    input.freeDeliveryAbovePaisa ?? 0,
+  );
+  const rawDiscount = input.discountPaisa ?? 0;
+  if (rawDiscount !== 0 && (!Number.isFinite(rawDiscount) || !Number.isInteger(rawDiscount) || rawDiscount < 0)) {
+    throw badRequest('discountPaisa must be a non-negative integer');
+  }
+  const rawPct = input.discountPercent ?? 0;
+  if (rawPct !== 0 && (!Number.isFinite(rawPct) || !Number.isInteger(rawPct) || rawPct < 0 || rawPct > 100)) {
+    throw badRequest('discountPercent must be integer 0–100');
+  }
+  const fromPercent = rawPct > 0 ? Math.floor((subtotalPaisa * rawPct) / 100) : 0;
+  const discountPaisa = Math.min(Math.max(0, rawDiscount > 0 ? rawDiscount : fromPercent), subtotalPaisa);
+  return {
+    subtotalPaisa,
+    appliedDeliveryFeePaisa: priced.appliedDeliveryFeePaisa,
+    tipPaisa,
+    discountPaisa,
+    totalPaisa: Math.max(0, priced.totalPaisa - discountPaisa) + tipPaisa,
+  };
+}
+
+/**
+ * Side-effect-free buyer quote. Reads the current server catalog prices,
+ * modifier prices and store intake; does not reserve stock or create an order.
+ */
+export async function quoteOrder(
+  input: CreateOrderInput,
+): Promise<OrderPricingQuote> {
+  const items = await resolvePricedOrderItems(input);
+  await assertStoreAccepting(input.storeId, false);
+  return { items, ...calculateOrderPricing(input, items) };
+}
+
 export async function createOrder(
   input: CreateOrderInput,
   deps: CreateOrderDeps = {},
@@ -480,10 +582,7 @@ export async function createOrder(
   const tipPaisa = normalizeTipPaisa(input.tipPaisa);
   let noteMeta: DeliveryNoteMeta | null;
   try {
-    noteMeta = normalizeDeliveryNoteMeta({
-      note: input.deliveryNote,
-      code: input.deliveryNoteCode,
-    });
+    noteMeta = normalizeDeliveryNoteMeta({ note: input.deliveryNote, code: input.deliveryNoteCode });
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'invalid delivery note';
     if (msg.includes('code')) throw badRequest(msg);
@@ -494,110 +593,50 @@ export async function createOrder(
   const deliveryNote = formatDeliveryNote(noteMeta);
   const deliveryNoteCode = noteMeta?.code ?? null;
   const dropoff = normalizeDropoff(input.deliveryLat, input.deliveryLng);
-  const items = await Promise.all(
-    input.items.map(async (item) => {
-      const price = await repo.lookupProductPrice(item.productId, input.storeId);
-      if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
-      // Priced add-ons ride on the line: unit price = base + Σ add-on prices
-      // (integer paisa). Only the server's own Addon prices count — a
-      // client-sent pricePaisa is never trusted (checkout money boundary);
-      // unpriced modifiers (spice level) fold zero.
-      const addonPrices = await repo.lookupAddonPrices(input.storeId, item.productId);
-      const customizations = (item.customizations ?? []).map((c) => ({
-        name: c.name,
-        value: c.value,
-        pricePaisa: addonPrices.get(c.name) ?? 0,
-      }));
-      const addonPaisa = customizations.reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
-      return { ...item, customizations, unitPricePaisa: price + addonPaisa };
-    }),
-  );
-  const storeIntake = await repo.getStoreIntake(input.storeId);
-  if (!storeIntake) throw badRequest(`Store not found: ${input.storeId}`);
-  const intakeMode = storeIntake.intakeMode ?? 'OPEN';
-  if (intakeMode === 'SCHEDULED') {
-    const resumeT = storeIntake.intakeResumeAt ? Date.parse(String(storeIntake.intakeResumeAt)) : NaN;
-    if (Number.isFinite(resumeT) && resumeT <= Date.now()) {
-      await repo.setStoreIntake(input.storeId, 'OPEN');
-    } else {
-      throw conflict(
-        `Store is scheduled to reopen at ${storeIntake.intakeResumeAt ?? 'unknown'}`,
-        { code: 'STORE_NOT_ACCEPTING', storeId: input.storeId, intakeMode },
-      );
-    }
-  } else if (!storeIntake.isOpen || intakeMode !== 'OPEN') {
-    throw conflict(
-      intakeMode === 'OPEN'
-        ? 'Store is closed'
-        : `Store is ${intakeMode.toLowerCase()} — new orders paused`,
-      { code: 'STORE_NOT_ACCEPTING', storeId: input.storeId, intakeMode },
-    );
-  }
 
-  const lines = input.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
-  let reserved = false;
-  if (deps.reserveLines) {
-    const ok = await deps.reserveLines(input.storeId, lines, input.buyerId);
-    if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK', storeId: input.storeId });
-    reserved = true;
-  }
-
-  try {
-    const subtotalPaisa = items.reduce((sum, i) => sum + i.unitPricePaisa * i.quantity, 0);
-    const minPromo = input.promoMinSubtotalPaisa ?? 0;
-    if (minPromo > 0 && subtotalPaisa < minPromo) {
-      throw conflict(
-        `Promo requires minimum subtotal ${minPromo} paisa (got ${subtotalPaisa})`,
-        {
-          code: 'PROMO_MIN_SUBTOTAL',
-          minSubtotalPaisa: minPromo,
-          subtotalPaisa,
-          promoCode: input.promoCode ?? null,
-        },
-      );
-    }
-    const priced = applyDeliveryFee(
-      subtotalPaisa,
-      input.deliveryFeePaisa ?? 0,
-      input.freeDeliveryAbovePaisa ?? 0,
-    );
-    const rawDiscount = input.discountPaisa ?? 0;
-    if (
-      rawDiscount !== 0 &&
-      (!Number.isFinite(rawDiscount) || !Number.isInteger(rawDiscount) || rawDiscount < 0)
-    ) {
-      throw badRequest('discountPaisa must be a non-negative integer');
-    }
-    const rawPct = input.discountPercent ?? 0;
-    if (
-      rawPct !== 0 &&
-      (!Number.isFinite(rawPct) || !Number.isInteger(rawPct) || rawPct < 0 || rawPct > 100)
-    ) {
-      throw badRequest('discountPercent must be integer 0–100');
-    }
-    const fromPercent =
-      rawPct > 0 ? Math.floor((subtotalPaisa * rawPct) / 100) : 0;
-    const discountPaisa = Math.min(
-      Math.max(0, rawDiscount > 0 ? rawDiscount : fromPercent),
-      subtotalPaisa,
-    );
-    const totalPaisa = Math.max(0, priced.totalPaisa - discountPaisa) + tipPaisa;
-    const order = await repo.createOrder(
-      {
-        ...input,
-        deliveryLat: dropoff?.lat,
-        deliveryLng: dropoff?.lng,
+  const quote = await quoteOrder(input);
+  // Expired scheduled stores are re-opened only on the actual order path.
+  await assertStoreAccepting(input.storeId, true);
+  const expected = input.expectedPricing;
+  if (expected && (
+    expected.subtotalPaisa !== quote.subtotalPaisa ||
+    expected.appliedDeliveryFeePaisa !== quote.appliedDeliveryFeePaisa ||
+    expected.tipPaisa !== quote.tipPaisa ||
+    expected.discountPaisa !== quote.discountPaisa ||
+    expected.totalPaisa !== quote.totalPaisa
+  )) {
+    throw conflict('Checkout pricing changed. Review the updated total before paying.', {
+      code: 'CHECKOUT_QUOTE_CHANGED',
+      currentPricing: {
+        subtotalPaisa: quote.subtotalPaisa,
+        appliedDeliveryFeePaisa: quote.appliedDeliveryFeePaisa,
+        tipPaisa: quote.tipPaisa,
+        discountPaisa: quote.discountPaisa,
+        totalPaisa: quote.totalPaisa,
       },
-      items,
-      totalPaisa,
-      priced.appliedDeliveryFeePaisa,
+    });
+  }
+
+  const lines = input.items.map((item) => ({ productId: item.productId, quantity: item.quantity }));
+  let reserved = false;
+  try {
+    if (deps.reserveLines) {
+      const ok = await deps.reserveLines(input.storeId, lines, input.buyerId);
+      if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK', storeId: input.storeId });
+      reserved = true;
+    }
+    const order = await repo.createOrder(
+      { ...input, deliveryLat: dropoff?.lat, deliveryLng: dropoff?.lng },
+      quote.items,
+      quote.totalPaisa,
+      quote.appliedDeliveryFeePaisa,
     );
     if (deps.recordFraudScore) {
       try {
         await deps.recordFraudScore({
           orderId: order.id,
           buyerId: input.buyerId,
-          totalPaisa,
+          totalPaisa: quote.totalPaisa,
           deviceId: input.deviceId,
           deliveryAddress: input.deliveryAddress,
         });
@@ -605,7 +644,6 @@ export async function createOrder(
         /* fraud audit must never break order creation */
       }
     }
-    // Stage 20/38: best-effort note after durable order row exists
     if (noteMeta) {
       try {
         await saveDeliveryNoteMeta(order.id, noteMeta, noteStore(deps));
@@ -613,30 +651,26 @@ export async function createOrder(
         /* order still created */
       }
     }
-    // COD: no PSP capture happens later — confirm at creation, otherwise the
-    // order is stuck at CREATED and the store can never accept it
-    // (state machine allows STORE_ACCEPTED only from PAYMENT_CONFIRMED).
     const confirmed =
       input.paymentMethod === 'COD'
         ? (await advanceToPaymentConfirmed(order.id, input.buyerId, deps)) ?? order
         : order;
     return {
       ...confirmed,
-      subtotalPaisa: priced.subtotalPaisa,
-      appliedDeliveryFeePaisa: priced.appliedDeliveryFeePaisa,
+      subtotalPaisa: quote.subtotalPaisa,
+      appliedDeliveryFeePaisa: quote.appliedDeliveryFeePaisa,
       tipPaisa,
-      discountPaisa,
+      discountPaisa: quote.discountPaisa,
       promoCode: input.promoCode?.trim() ? input.promoCode.trim().toUpperCase() : null,
       deliveryNote,
       deliveryNoteCode,
     };
   } catch (err) {
-    // Compensating release so HARD stock does not leak when DB create fails after reserve.
     if (reserved && deps.releaseLines) {
       try {
         await deps.releaseLines(input.storeId, lines);
       } catch {
-        // best-effort; surface original create error
+        // best-effort compensation; preserve the original order error
       }
     }
     throw err;
