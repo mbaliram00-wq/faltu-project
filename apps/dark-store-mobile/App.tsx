@@ -2557,15 +2557,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         </Text>
       </View>
 
-      {moreSection('Operations', (
+      {opsMutations ? moreSection('Operations', (
         <>
           {moreRow('truck', 'Dispatch', 'Rider queue, offers, auto-assign', () => setMoreView('dispatch'))}
           {moreRow('box', 'Supply', 'Replenishment and stock', () => setMoreView('supply'))}
         </>
-      ))}
-      {moreSection('Business', (
+      )) : null}
+      {opsMutations ? moreSection('Business', (
         moreRow('file-text', 'Earnings', 'Settlement and payout history', () => setMoreView('statements'))
-      ))}
+      )) : null}
       {moreSection('Communication', (
         moreRow('bell', 'Notifications', 'Order and system alerts', () => setMoreView('alerts'), unread || undefined)
       ))}
@@ -2611,15 +2611,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       case 'catalog':
         return renderCatalog();
       case 'more':
-        if (moreView === 'dispatch') return moreBack('Dispatch', renderDispatch());
-        if (moreView === 'supply') return moreBack('Supply', renderSupply());
+        if (moreView === 'dispatch' && opsMutations) return moreBack('Dispatch', renderDispatch());
+        if (moreView === 'supply' && opsMutations) return moreBack('Supply', renderSupply());
         if (moreView === 'alerts') return moreBack('Notifications', renderAlerts());
         if (moreView === 'profile') return moreBack('Profile', renderProfile());
         if (moreView === 'edit-profile') return moreBack('Edit profile', renderEditProfile());
         if (moreView === 'notif-prefs') return moreBack('Notification preferences', renderNotifPrefs());
         if (moreView === 'help') return moreBack('Help & Support', renderHelp());
         if (moreView === 'devtools') return moreBack('Developer tools', renderDevTools());
-        if (moreView === 'statements') return moreBack('Earnings', renderStatements());
+        if (moreView === 'statements' && opsMutations) return moreBack('Earnings', renderStatements());
         return renderMore();
     }
   };
