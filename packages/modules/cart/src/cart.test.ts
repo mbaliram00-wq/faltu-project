@@ -239,10 +239,12 @@ describe('cart store', () => {
     await addItem('u1', storeId, productId, 1);
     const kv = checkoutQuoteKv();
     const quoteOrderPricing = vi.fn(fakeOrderQuote());
+    const softReserveStock = vi.fn();
 
     const quote = await quoteCheckout('u1', {
       quoteOrderPricing,
       checkoutQuoteKv: kv,
+      softReserveStock,
       getAvailableForCart: async () => ({ [productId]: 5 }),
       getCityDeliveryFees: async () => ({
         deliveryFeePaisa: 300,
@@ -269,6 +271,7 @@ describe('cart store', () => {
     });
     expect(kv.ttls.get(`faltu:checkout:quote:${quote.quoteId}`)).toBe(120);
     expect(quoteOrderPricing).toHaveBeenCalledTimes(1);
+    expect(softReserveStock).not.toHaveBeenCalled();
     expect((await getCart('u1')).items).toMatchObject([{ productId, quantity: 1 }]);
   });
 
@@ -328,6 +331,28 @@ describe('cart store', () => {
     });
     expect(kv.data.get(key)).toBe(original);
     expect(deps.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('rejects expired quotes before creating an order', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const createOrder = vi.fn();
+    const deps = { quoteOrderPricing: vi.fn(fakeOrderQuote()), checkoutQuoteKv: kv, createOrder };
+    const quote = await quoteCheckout('u1', deps, { citySlug: 'patna' });
+    const key = `faltu:checkout:quote:${quote.quoteId}`;
+    const saved = JSON.parse(kv.data.get(key)!);
+    saved.quote.expiresAt = new Date(Date.now() - 1_000).toISOString();
+    kv.data.set(key, JSON.stringify(saved));
+
+    await expect(checkout('u1', deps, { citySlug: 'patna', quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_QUOTE_EXPIRED' },
+    });
+    expect(createOrder).not.toHaveBeenCalled();
+    expect(kv.data.has(key)).toBe(false);
+    expect((await getCart('u1')).items).toHaveLength(1);
   });
 
   it('rejects a quote after cart contents change and creates no order', async () => {
