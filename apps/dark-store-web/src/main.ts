@@ -274,10 +274,19 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   // Bounded name cache only (first 200) — Stock tab does its own server search.
   try { products = await api.listStoreProducts(sid, { limit: 200 }); } catch { products = []; }
   try { store = await api.getStore(sid); } catch { store = null; }
-  try { dispatchQueue = await api.listDispatchQueue(); } catch { dispatchQueue = []; }
-  try { riderLoads = await api.listDispatchLoads(); } catch { riderLoads = []; }
-  try { supplyOrders = await api.listSupplyOrders(); supplyAvailable = true; } catch { supplyOrders = []; supplyAvailable = false; }
-  try { statements = await api.listSupplierStatements(); statementsAvailable = true; } catch { statements = []; statementsAvailable = false; }
+  if (showsOpsMutations(surfaceFor(me?.role))) {
+    try { dispatchQueue = await api.listDispatchQueue(); } catch { dispatchQueue = []; }
+    try { riderLoads = await api.listDispatchLoads(); } catch { riderLoads = []; }
+    try { supplyOrders = await api.listSupplyOrders(); supplyAvailable = true; } catch { supplyOrders = []; supplyAvailable = false; }
+    try { statements = await api.listSupplierStatements(); statementsAvailable = true; } catch { statements = []; statementsAvailable = false; }
+  } else {
+    dispatchQueue = [];
+    riderLoads = [];
+    supplyOrders = [];
+    supplyAvailable = false;
+    statements = [];
+    statementsAvailable = false;
+  }
   try { notifications = await api.listNotifications({ limit: 40 }); } catch { notifications = []; }
   // Reconciliation + audit trail (manager/partner/admin only; 403 → empty, never crash refresh).
   try { adjustments = await api.listInventoryAdjustments(sid, { limit: 50 }); } catch { adjustments = []; }
