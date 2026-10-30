@@ -5089,6 +5089,7 @@ paths:
       tags:
       - Orders
       summary: Set picked qty for one line
+      description: 'Picker only. The order must still be PICKING and Order.pickerId must equal the authenticated user id. Partner, manager, packer, admin and kitchen sessions may read where otherwise authorized but cannot write picked quantities.'
       operationId: setPickItemPickedQty
       security:
       - bearerAuth: []
@@ -5130,6 +5131,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '400':
           $ref: '#/components/responses/ValidationError'
   /products/{productId}:
