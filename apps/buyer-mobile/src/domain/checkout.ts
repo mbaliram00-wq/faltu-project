@@ -26,6 +26,27 @@ function isTransient(err: unknown): boolean {
   return TRANSIENT_PATTERNS.some((p) => msg.toLowerCase().includes(p));
 }
 
+/**
+ * The order total is computed by the backend at cart checkout. The payment
+ * amount is independently returned by the payment service. Never open/confirm
+ * a payment if those server-side amounts disagree.
+ */
+function assertPaymentMatchesOrder(order: Order, payment: Payment): void {
+  const orderTotal = Number(order.totalPaisa);
+  const paymentAmount = Number(payment.amountPaisa);
+  if (
+    !Number.isSafeInteger(orderTotal) ||
+    orderTotal < 0 ||
+    !Number.isSafeInteger(paymentAmount) ||
+    paymentAmount < 0 ||
+    orderTotal !== paymentAmount
+  ) {
+    throw new Error(
+      `Payment amount mismatch for order ${order.id}; payment was not started`,
+    );
+  }
+}
+
 async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
   let last: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -81,6 +102,8 @@ export async function runCheckoutCart(
 
   if (signal?.aborted) throw new Error('Checkout cancelled');
 
+  assertPaymentMatchesOrder(order, payment);
+
   const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
   if (rz?.orderId && rz?.keyId) {
     // Real PSP: open native Razorpay checkout. The order is marked paid only by
@@ -134,6 +157,7 @@ export async function runBuy(
   const payment = await api.createPaymentCheckout(order.id, {
     idempotencyKey: `checkout_${order.id}`,
   });
+  assertPaymentMatchesOrder(order, payment);
   await api.confirmPayment(payment.id, `confirm_${order.id}`);
   return api.getOrder(order.id);
 }
