@@ -94,6 +94,28 @@ describe('connectOpsSocket', () => {
     }
   });
 
+  it('forces an immediate reconnect and stops retries from the superseded socket', () => {
+    let token = 'first-token';
+    FakeSocket.instances.length = 0;
+    const sock = connectOpsSocket({
+      url: 'ws://gw',
+      getToken: () => token,
+      getChannel: () => 'ops:orders',
+      onEvent: () => undefined,
+      socketCtor: FakeSocket,
+    });
+    const first = FakeSocket.instances[0]!;
+    first.emit('open');
+    token = 'second-token';
+    sock.reconnect();
+    expect(first.closed).toBe(true);
+    expect(FakeSocket.instances).toHaveLength(2);
+    const second = FakeSocket.instances[1]!;
+    second.emit('open');
+    expect(second.sent).toEqual([JSON.stringify({ type: 'subscribe', channel: 'ops:orders' })]);
+    sock.close();
+  });
+
   it('reports connection lifecycle via onStatus', () => {
     FakeSocket.instances.length = 0;
     const onStatus = vi.fn();
