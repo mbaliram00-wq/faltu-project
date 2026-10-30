@@ -1477,7 +1477,7 @@ export interface FaltuApiClient {
     noCutlery?: boolean;
     paymentMethod?: 'PREPAID' | 'COD';
   }) => Promise<CheckoutQuote>;
-  checkoutCart: (opts?: {
+  checkoutCart: (opts: {
     citySlug?: string;
     /** Stage 8 lite — pin for serviceability gate */
     lat?: number;
@@ -1494,12 +1494,10 @@ export interface FaltuApiClient {
     cookingInstructions?: string;
     /** Zomato parity: "don't send cutlery". */
     noCutlery?: boolean;
-    /** Stage 46: auto-trim stock shortfalls before checkout */
-    trimStock?: boolean;
     /** COD = pay at delivery (order confirms without a PSP capture). */
     paymentMethod?: 'PREPAID' | 'COD';
-    /** Short-lived quote returned by quoteCartCheckout; required for mobile checkout. */
-    quoteId?: string;
+    /** Required short-lived server quote; revalidated before order creation. */
+    quoteId: string;
   }) => Promise<{
     order: {
       id: string;
@@ -3594,9 +3592,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         noCutlery?: boolean;
         promoCode?: string;
         deliveryNote?: string;
-        trimStock?: boolean;
         paymentMethod?: 'PREPAID' | 'COD';
-        quoteId?: string;
+        quoteId: string;
       } = {};
       if (opts?.citySlug) body.citySlug = opts.citySlug;
       if (opts?.lat !== undefined) body.lat = opts.lat;
@@ -3607,9 +3604,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.noCutlery) body.noCutlery = true;
       if (opts?.deliveryNote) body.deliveryNote = opts.deliveryNote;
       if (opts?.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
-      if (opts?.trimStock) body.trimStock = true;
       if (opts?.paymentMethod) body.paymentMethod = opts.paymentMethod;
-      if (opts?.quoteId) body.quoteId = opts.quoteId;
+      body.quoteId = opts.quoteId;
       return request<{
         order: {
           id: string;
