@@ -53,8 +53,16 @@ Full schemas: [API.md](./API.md) · [openapi.yml](./openapi.yml).
 1. Keep signature verification over the exact raw body.
 2. Refund callbacks use the provider refund ID and a PENDING → final ledger transition as the idempotency guard.
 3. Unknown or mismatched refund callbacks return non-2xx so delivery can retry; monitor repeated failures operationally.
-4. Move heavier order-side effects to a durable outbox before promising exactly-once delivery.
+4. Full-refund order transitions are written to `RefundOrderOutbox` in the same transaction as the refund/payment update. The monolith claims due rows with `FOR UPDATE SKIP LOCKED`, leases them, and retries failures with bounded exponential backoff; consumers must remain idempotent because a crash after the order transition can replay the same row.
 5. Add a durable provider-event inbox/DLQ when Stage 2+ event infrastructure is introduced.
+
+## 3a. Internal refund order-side-effect outbox (implemented)
+
+A fully processed refund must advance its order where the order state machine permits it. The payment/refund transaction inserts one `RefundOrderOutbox` row keyed uniquely by the refund ledger ID. Partial refund slices do not enqueue this transition.
+
+The monolith worker claims due rows in PostgreSQL using `FOR UPDATE SKIP LOCKED` and a two-minute lease, calls the idempotent `advanceToRefunded` order operation, and marks the row processed only after that operation returns successfully. Failures return the row to PENDING with exponential retry delay capped at 15 minutes. Expired PROCESSING leases are reclaimable after worker/process failure. Repeated failures are logged at error level after ten attempts; rows are not silently discarded.
+
+The outbox is distinct from `WebhookDelivery`: it is an internal database-to-domain side effect, not an outbound partner HTTP callback. A successful order transition followed by a worker crash can cause a replay, so the order operation remains idempotent.
 
 ## 4. Outbound webhooks (implemented)
 
