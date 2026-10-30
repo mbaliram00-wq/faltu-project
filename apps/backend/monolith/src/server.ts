@@ -123,6 +123,7 @@ import {
   getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
+import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
 import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries } from '@faltu/modules/dispatch';
 import type { DispatchSignal } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
@@ -2933,14 +2934,6 @@ const REFUND_ORDER_OUTBOX_INTERVAL_MS = 2_000;
 const REFUND_ORDER_OUTBOX_BATCH = 20;
 let refundOrderOutboxTimer: ReturnType<typeof setInterval> | null = null;
 
-type ClaimedRefundOrderSideEffect = {
-  id: string;
-  orderId: string;
-  actorId: string | null;
-  attempts: number;
-  leaseToken: string;
-};
-
 // Acceptance-SLA sweeper (ORDER_STATE_MACHINE.md) — cancels orders the store
 // never accepted within 90s. Batched per tick so a backlog cannot stall the loop.
 const ACCEPT_SWEEP_INTERVAL_MS = 15_000;
@@ -2965,81 +2958,11 @@ function startSurgePrecompute() {
   }, SURGE_PRECOMPUTE_INTERVAL_MS);
 }
 
-async function processRefundOrderSideEffects(): Promise<number> {
-  const claimed = await prisma.$transaction((tx) =>
-    tx.$queryRaw<ClaimedRefundOrderSideEffect[]>`
-      WITH due AS (
-        SELECT "id"
-        FROM "RefundOrderOutbox"
-        WHERE
-          ("status" = 'PENDING' AND "nextAttemptAt" <= NOW())
-          OR
-          ("status" = 'PROCESSING' AND "lockedUntil" IS NOT NULL AND "lockedUntil" <= NOW())
-        ORDER BY "createdAt" ASC
-        LIMIT ${REFUND_ORDER_OUTBOX_BATCH}
-        FOR UPDATE SKIP LOCKED
-      )
-      UPDATE "RefundOrderOutbox" AS outbox
-      SET
-        "status" = 'PROCESSING',
-        "lockedUntil" = NOW() + INTERVAL '2 minutes',
-        "leaseToken" = gen_random_uuid()::text,
-        "attempts" = outbox."attempts" + 1,
-        "updatedAt" = NOW()
-      FROM due
-      WHERE outbox."id" = due."id"
-      RETURNING outbox."id", outbox."orderId", outbox."actorId", outbox."attempts", outbox."leaseToken"
-    `,
-  );
-
-  let handled = 0;
-  for (const item of claimed) {
-    try {
-      // Idempotent: a crash after the order transition but before this
-      // acknowledgement safely replays under the next lease.
-      const order = await advanceToRefunded(
-        item.orderId,
-        item.actorId ?? 'system:refund-outbox',
-        orderStock,
-      );
-      if (!order) throw new Error('REFUND_ORDER_SIDE_EFFECT_ORDER_NOT_FOUND');
-      // Delivered/returned orders retain their physical lifecycle status; the
-      // order state machine intentionally does not rewind them to CANCELLED.
-      if (!['REFUNDED', 'DELIVERED', 'RETURNED', 'REJECTED', 'SETTLEMENT_PENDING', 'SETTLED'].includes(order.status)) {
-        throw new Error(`REFUND_ORDER_SIDE_EFFECT_NOT_APPLIED:${order.status}`);
-      }
-      const acknowledged = await prisma.refundOrderOutbox.updateMany({
-        where: { id: item.id, status: 'PROCESSING', leaseToken: item.leaseToken },
-        data: { status: 'PROCESSED', processedAt: new Date(), lockedUntil: null, leaseToken: null, lastError: null },
-      });
-      // A zero count means this worker's lease was superseded; the current
-      // lease owner will perform the acknowledgement after its own idempotent run.
-      if (acknowledged.count === 1) handled += 1;
-    } catch (err) {
-      const delayMs = Math.min(15 * 60_000, 1_000 * 2 ** Math.min(item.attempts, 10));
-      await prisma.refundOrderOutbox.updateMany({
-        where: { id: item.id, status: 'PROCESSING', leaseToken: item.leaseToken },
-        data: {
-          status: 'PENDING',
-          nextAttemptAt: new Date(Date.now() + delayMs),
-          lockedUntil: null,
-          leaseToken: null,
-          lastError: (err instanceof Error ? err.message : String(err)).slice(0, 500),
-        },
-      });
-      const fields = { outboxId: item.id, orderId: item.orderId, attempts: item.attempts, delayMs, err };
-      if (item.attempts >= 10) logger.error(fields, 'Refund order side effect repeatedly failing');
-      else logger.warn(fields, 'Refund order side effect will retry');
-    }
-  }
-  return handled;
-}
-
 function startRefundOrderOutboxWorker() {
   if (refundOrderOutboxTimer) return;
   refundOrderOutboxTimer = setInterval(async () => {
     try {
-      const handled = await processRefundOrderSideEffects();
+      const handled = await processRefundOrderSideEffects(orderStock);
       if (handled > 0) logger.info({ handled }, 'Refund order outbox processed rows');
     } catch (err) {
       logger.error({ err }, 'Refund order outbox worker failed');
