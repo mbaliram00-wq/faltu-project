@@ -1201,8 +1201,21 @@ async function checkoutCartAndPay() {
       ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
     });
     const q = quote.pricing;
+    const quotedLines = quote.items.map((quoted) => {
+      const line = cart?.items?.find((item) => item.productId === quoted.productId);
+      const product = products.find((item) => item.id === quoted.productId);
+      const name = product?.name ?? line?.productId ?? 'Item';
+      const currentUnitPaisa = line?.unitPricePaisa ?? ((product?.pricePaisa ?? 0) + addonPaisaOf(line?.customizations));
+      const currentLinePaisa = currentUnitPaisa * quoted.quantity;
+      const quotedLinePaisa = quoted.unitPricePaisa * quoted.quantity;
+      const update = currentLinePaisa !== quotedLinePaisa
+        ? ` (updated from ${fmtPaisa(currentLinePaisa)})`
+        : '';
+      return `${name} × ${quoted.quantity}: ${fmtPaisa(quotedLinePaisa)}${update}`;
+    });
     const breakdown = [
-      `Items: ${fmtPaisa(q.subtotalPaisa)}`,
+      ...quotedLines,
+      `Items subtotal: ${fmtPaisa(q.subtotalPaisa)}`,
       `Delivery: ${q.appliedDeliveryFeePaisa > 0 ? fmtPaisa(q.appliedDeliveryFeePaisa) : 'FREE'}`,
       ...(q.discountPaisa > 0 ? [`Discount: −${fmtPaisa(q.discountPaisa)}`] : []),
       ...(q.tipPaisa > 0 ? [`Rider tip: ${fmtPaisa(q.tipPaisa)}`] : []),
