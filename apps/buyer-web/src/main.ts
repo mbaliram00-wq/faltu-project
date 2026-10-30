@@ -2727,17 +2727,17 @@ function render() {
               ? '<div class="muted" style="font-size:.75rem">Server verified · expires ' + new Date(quote.expiresAt).toLocaleTimeString() + '</div>'
               : '<div class="muted" style="font-size:.75rem">Estimate only · verify live prices before paying</div>';
             const total = pricing?.totalPaisa ?? t.totalPaisa;
-            return \`<div class="cart-fee-summary" style="font-size:.85rem;border:1px solid var(--glass-border);border-radius:var(--radius-md);padding:.55rem .75rem;margin:.35rem 0;background:var(--glass-bg)">
+            return `<div class="cart-fee-summary" style="font-size:.85rem;border:1px solid var(--glass-border);border-radius:var(--radius-md);padding:.55rem .75rem;margin:.35rem 0;background:var(--glass-bg)">
               <div class="row u-row-between u-m0"><span class="muted">Items</span><span>${fmtPaisa(subtotal)}</span></div>
-              ${t.savingsPaisa > 0 ? \`<div class="row u-row-between u-m0"><span class="muted">You save</span><span style="color:var(--color-status-success);font-weight:600">${fmtPaisa(t.savingsPaisa)}</span></div>\` : ''}
+              ${t.savingsPaisa > 0 ? `<div class="row u-row-between u-m0"><span class="muted">You save</span><span style="color:var(--color-status-success);font-weight:600">${fmtPaisa(t.savingsPaisa)}</span></div>` : ''}
               <div class="row u-row-between u-m0"><span class="muted">Delivery</span><span>${delivery === 0 ? '<span style="color:var(--color-status-success)">Free</span>' : fmtPaisa(delivery)}</span></div>
               ${surgeLine}
-              ${tip > 0 ? \`<div class="row u-row-between u-m0"><span class="muted">Rider tip</span><span>${fmtPaisa(tip)}</span></div>\` : ''}
+              ${tip > 0 ? `<div class="row u-row-between u-m0"><span class="muted">Rider tip</span><span>${fmtPaisa(tip)}</span></div>` : ''}
               ${promoLine}
               ${discountLine}
               <div class="row" style="justify-content:space-between;margin:0;border-top:1px solid var(--glass-border);padding-top:.35rem;font-weight:600"><span>${quote ? 'Verified total' : 'Estimated total'}</span><span>${fmtPaisa(total)}</span></div>
               ${verificationLine}
-            </div>\`;
+            </div>`;
           })()}
           <div class="row u-row-between u-m0">
             <button type="button" id="reorder" class="ghost" title="Last DELIVERED → cart">Order again</button>
