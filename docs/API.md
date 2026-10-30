@@ -522,7 +522,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/orders/:id/cod` | rider/ops | COD status: due / collected / outstanding |
 | `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; partial allowed → PARTIAL/PAID. **Required `Idempotency-Key`** (8–128 chars): replay adds nothing; same key + different amount → 409 `IDEMPOTENCY_CONFLICT`; PAID/FAILED/terminal → 409; overpay → 400 |
 | `POST` | `/orders/:id/cod/fail` | rider/ops | Flag collection failed → RECONCILIATION path |
-| `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
+| `GET` | `/orders/:id/substitute-candidates` | assigned picker only | Ranked same-category candidates for an out-of-stock item (`?productId=` required); order must be `PICKING` and `Order.pickerId` must match caller |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
 | `POST` | `/orders/:id/return/photo` | owner/ops | D.1 lite: AI forensics verdict on return photo `{ photoUrl }`; verdict persisted to note store |
 | `POST` | `/orders/:id/cancel` | Buyer/ops (ACL) | Cancel + refund; Stage 29–31 `{ reason?, code? }`. On a menu store from STORE_ACCEPTED→PACKED a **buyer** cancel parks as `mac: "PENDING"` instead |
