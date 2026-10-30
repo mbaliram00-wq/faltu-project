@@ -650,7 +650,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` serviceability (Stage 7 lite; GeoHash tile path when index built) |
 | `POST` | `/config/serviceability/reload` | admin | Rebuild GeoHash coverage index (city anchors + per-store coords) |
 | `PATCH` | `/config/stores/:storeId/geo` | admin | Per-store serviceability center: `{ lat, lng, radiusKm? }` — overrides city anchor (reload to re-index) |
-| `POST` | `/orders/:id/substitute` | picker | Swap out-of-stock item during PICKING; same category, ≤1.3× price; total unchanged (delta reported); buyer notified |
+| `POST` | `/orders/:id/substitute` | assigned picker only | Swap out-of-stock item during PICKING; order `pickerId` must match caller; same category, ≤1.3× price; total unchanged (delta reported); buyer notified |
 | `GET` | `/orders/:id/picklist` | picker, partner, manager, admin | Server-owned pick list for the order; pick items with `pickedQty` |
 | `PATCH` | `/orders/:id/picklist/item` | assigned picker only | Body `{ productId, pickedQty, reason? }` — allowed only while order is `PICKING` and `Order.pickerId` matches the caller; short-pick `reason` (`DAMAGED` \| `EXPIRED` \| `NOT_STOCKED`) is cleared at full qty |
 | `PATCH` | `/config/cities/:slug` | admin | Hot-update Redis overlay: `{ deliveryFeePaisa?, freeDeliveryAbovePaisa?, slaMinutes?, openLocal?, closeLocal?, radiusKm?, peakBands? }` — effective immediately; `peakBands` = per-city surge windows `[{ startHour, endHour, multiplier }]` (endHour exclusive, ≤ startHour wraps midnight) |
