@@ -481,6 +481,12 @@ export interface CheckoutQuote {
   quoteId: string;
   expiresAt: string;
   totalPaisa: number;
+  items: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[];
   pricing: CheckoutQuotePricing;
 }
 
@@ -1477,27 +1483,6 @@ export interface FaltuApiClient {
     deliveryNoteCode?: string;
     cookingInstructions?: string;
     noCutlery?: boolean;
-    paymentMethod?: 'PREPAID' | 'COD';
-  }) => Promise<{
-    citySlug?: string;
-    /** Stage 8 lite — pin for serviceability gate */
-    lat?: number;
-    lng?: number;
-    /** Stage 14 lite — rider tip (paisa) */
-    tipPaisa?: number;
-    /** Stage 15 promo code */
-    promoCode?: string;
-    /** Stage 20 lite — delivery instruction */
-    deliveryNote?: string;
-    /** Stage 38 structured note type */
-    deliveryNoteCode?: string;
-    /** Zomato parity: buyer kitchen instructions (≤500). */
-    cookingInstructions?: string;
-    /** Zomato parity: "don't send cutlery". */
-    noCutlery?: boolean;
-    /** Stage 46: auto-trim stock shortfalls before checkout */
-    trimStock?: boolean;
-    /** COD = pay at delivery (order confirms without a PSP capture). */
     paymentMethod?: 'PREPAID' | 'COD';
   }) => Promise<{
     order: {
