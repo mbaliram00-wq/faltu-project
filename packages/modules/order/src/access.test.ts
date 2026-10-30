@@ -3,6 +3,7 @@ import {
   canAccessOrder,
   canRequestTransition,
   canUpdatePicklist,
+  ownsPickTask,
   listsStoreOrders,
   riderOwnsAssignment,
   pickFloorBlocked,
@@ -390,5 +391,27 @@ describe('canUpdatePicklist', () => {
     expect(canUpdatePicklist(picker, { status: 'PICKING', pickerId: 'picker-2' })).toBe(false);
     expect(canUpdatePicklist(picker, { status: 'PACKED', pickerId: 'picker-1' })).toBe(false);
     expect(canUpdatePicklist(picker, { status: 'STORE_ACCEPTED', pickerId: null })).toBe(false);
+  });
+});
+
+describe('ownsPickTask', () => {
+  it('allows the picker recorded on the order only', () => {
+    expect(ownsPickTask(
+      { sub: 'picker-1', role: 'picker', storeId: 'store-1' },
+      { pickerId: 'picker-1' },
+    )).toBe(true);
+    expect(ownsPickTask(
+      { sub: 'picker-1', role: 'picker', storeId: 'store-1' },
+      { pickerId: 'picker-2' },
+    )).toBe(false);
+  });
+
+  it('does not grant task ownership to partner, manager or packer', () => {
+    for (const role of ['partner', 'manager', 'packer'] as const) {
+      expect(ownsPickTask(
+        { sub: role, role, storeId: 'store-1' },
+        { pickerId: role },
+      )).toBe(false);
+    }
   });
 });
