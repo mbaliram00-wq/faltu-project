@@ -14,8 +14,8 @@ export type { WsGateway, WsGatewayOptions } from './gateway.js';
 
 /**
  * Minimal validated env read (no zod dep — plain checks, monolith-style fatal).
- * Vars: PORT, REDIS_URL, KAFKA_BROKER (optional), KAFKA_CONSUMER_GROUP_ID
- * WS_ALLOWED_ORIGINS (comma-separated; default localhost dev ports).
+ * Vars: DATABASE_URL, PORT, REDIS_URL, KAFKA_BROKER (optional),
+ * KAFKA_CONSUMER_GROUP_ID, WS_ALLOWED_ORIGINS (comma-separated; default localhost dev ports).
  */
 interface WsEnv {
   port: number;
@@ -113,7 +113,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
       await Promise.race([gw.close(), new Promise((resolve) => setTimeout(resolve, 5000))]);
       // Await the Redis teardown so the sockets close before exit (fire-and-forget
       // quit can be cut off by process.exit).
-      await Promise.allSettled([pub.quit(), sub.quit()]);
+      await Promise.allSettled([prisma.$disconnect(), pub.quit(), sub.quit()]);
       process.exit(0);
     })();
   });
