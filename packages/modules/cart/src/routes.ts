@@ -473,6 +473,62 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     }),
   );
 
+  /**
+   * Server-owned preview. The opaque quote is owner-bound, cart-bound and
+   * short-lived; it does not reserve stock or mutate the cart.
+   */
+  cartRoutes.post(
+    '/quote',
+    requireAuth,
+    validate(checkoutQuoteBodySchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const kv = deps.idempotencyKv;
+      if (!kv || !deps.quoteOrder) {
+        throw conflict('Checkout quotes are not configured', { code: 'CHECKOUT_QUOTE_NOT_CONFIGURED' });
+      }
+      const body = (req.body ?? {}) as {
+        citySlug?: string;
+        lat?: number;
+        lng?: number;
+        tipPaisa?: number;
+        promoCode?: string;
+      };
+      const result = await service.quoteCheckout(user.sub, deps, body);
+      const quoteId = randomUUID();
+      const expiresAt = new Date(Date.now() + 120_000).toISOString();
+      const expectedPricing = {
+        subtotalPaisa: result.pricing.subtotalPaisa,
+        appliedDeliveryFeePaisa: result.pricing.appliedDeliveryFeePaisa,
+        tipPaisa: result.pricing.tipPaisa,
+        discountPaisa: result.pricing.discountPaisa,
+        totalPaisa: result.totalPaisa,
+      };
+      const record = {
+        userId: user.sub,
+        quoteId,
+        expiresAt,
+        options: body,
+        expectedPricing,
+        cart: {
+          storeId: result.cart.storeId,
+          items: result.cart.items.map((line) => ({
+            productId: line.productId,
+            quantity: line.quantity,
+            customizations: line.customizations ?? [],
+          })),
+        },
+      };
+      await kv.set(`faltu:checkout-quote:${quoteId}`, JSON.stringify(record), 120);
+      res.status(201).json({
+        quoteId,
+        expiresAt,
+        totalPaisa: result.totalPaisa,
+        pricing: result.pricing,
+      });
+    }),
+  );
+
   cartRoutes.post(
     '/checkout',
     requireAuth,
@@ -480,11 +536,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const body = (req.body ?? {}) as {
-        citySlug?: string;
-        lat?: number;
-        lng?: number;
-        tipPaisa?: number;
-        promoCode?: string;
+        quoteId: string;
         deliveryNote?: string;
         deliveryNoteCode?: string;
         cookingInstructions?: string;
@@ -520,19 +572,62 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         }
       }
       try {
+        if (!kv) {
+          throw conflict('Checkout quotes are not configured', { code: 'CHECKOUT_QUOTE_NOT_CONFIGURED' });
+        }
+        if (body.trimStock) {
+          throw conflict('Stock trimming changes the cart. Refresh stock and request a new quote.', {
+            code: 'CHECKOUT_QUOTE_CART_CHANGED',
+          });
+        }
+        const quoteKey = `faltu:checkout-quote:${body.quoteId}`;
+        const quoteRaw = await kv.get(quoteKey);
+        if (!quoteRaw) {
+          throw conflict('Checkout quote expired or was already used. Review the cart again.', {
+            code: 'CHECKOUT_QUOTE_EXPIRED',
+          });
+        }
+        let quote: {
+          userId: string;
+          quoteId: string;
+          expiresAt: string;
+          options: { citySlug?: string; lat?: number; lng?: number; tipPaisa?: number; promoCode?: string };
+          expectedPricing: {
+            subtotalPaisa: number;
+            appliedDeliveryFeePaisa: number;
+            tipPaisa: number;
+            discountPaisa: number;
+            totalPaisa: number;
+          };
+          cart: { storeId: string; items: { productId: string; quantity: number; customizations: { name: string; value: string; pricePaisa?: number }[] }[] };
+        };
+        try {
+          quote = JSON.parse(quoteRaw) as typeof quote;
+        } catch {
+          throw conflict('Checkout quote is invalid. Review the cart again.', { code: 'CHECKOUT_QUOTE_INVALID' });
+        }
+        if (quote.quoteId !== body.quoteId || quote.userId !== user.sub) {
+          throw forbidden('Checkout quote does not belong to this buyer');
+        }
+        if (!Number.isFinite(Date.parse(quote.expiresAt)) || Date.parse(quote.expiresAt) <= Date.now()) {
+          throw conflict('Checkout quote expired. Review the cart again.', { code: 'CHECKOUT_QUOTE_EXPIRED' });
+        }
+        const quoteUseKey = `faltu:checkout-quote-use:${body.quoteId}`;
+        const quoteClaimed = await kv.setNx(quoteUseKey, user.sub, 120);
+        if (!quoteClaimed) {
+          throw conflict('Checkout quote is already being used or was used.', { code: 'CHECKOUT_QUOTE_USED' });
+        }
         const result = await service.checkout(user.sub, deps, {
-          citySlug: body.citySlug,
-          lat: body.lat,
-          lng: body.lng,
-          tipPaisa: body.tipPaisa,
-          promoCode: body.promoCode,
+          ...quote.options,
+          expectedPricing: quote.expectedPricing,
+          expectedCart: quote.cart,
           deliveryNote: body.deliveryNote,
           deliveryNoteCode: body.deliveryNoteCode,
           cookingInstructions: body.cookingInstructions,
           noCutlery: body.noCutlery,
-          trimStock: body.trimStock,
           paymentMethod: body.paymentMethod,
         });
+        await kv.del(quoteKey);
         // Double-tap only: hold key while pending. On success clear it so a
         // deliberate next checkout is not 409'd for 30s (in-flight losers
         // already got their 409 via setNx miss above).
