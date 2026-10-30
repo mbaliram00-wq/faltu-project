@@ -508,7 +508,9 @@ export function CheckoutScreen() {
           >
             {promo.checking
               ? 'Checking code…'
-              : promo.error
+              : activeQuote
+                ? (activeQuote.pricing.promoCode ? `Promo ${activeQuote.pricing.promoCode} verified by server` : 'No promo discount in server quote')
+                : promo.error
                 ? promo.error
                 : promo.missingPaisa > 0
                   ? `Add ${formatPaisa(promo.missingPaisa)} more for this promo`
@@ -523,14 +525,10 @@ export function CheckoutScreen() {
           discountPaisa={activeQuote?.pricing.discountPaisa ?? promo.discountPaisa}
           tipPaisa={activeQuote?.pricing.tipPaisa ?? selectedTipPaisa}
           discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
-          deliveryHint={!activeQuote && (
-            deliveryPaisa != null && freeGap > 0
-              ? `Add ${formatPaisa(freeGap)} more for free delivery`
-              : null
-          )}
+          deliveryHint={activeQuote ? null : (deliveryPaisa != null && freeGap > 0 ? `Add ${formatPaisa(freeGap)} more for free delivery` : null)}
         />
         {activeQuote ? <Text style={[type.caption, { color: colors.priceSavings, marginTop: 8 }]} accessibilityLiveRegion="polite">Price verified by Faltu. Quote expires {new Date(activeQuote.expiresAt).toLocaleTimeString()}.</Text> : null}
-        {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
+        {!activeQuote && needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
         {error ? (
           <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]} testID="checkout-error" accessibilityRole="alert">
             {error}
