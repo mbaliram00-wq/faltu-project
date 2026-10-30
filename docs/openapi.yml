@@ -7456,6 +7456,43 @@ paths:
                 $ref: '#/components/schemas/Cart'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /cart/quote:
+    post:
+      tags:
+      - Cart
+      summary: Create a server-priced checkout quote
+      description: 'Read-only checkout preview for the authenticated buyer and current cart.
+        Returns server catalogue/add-on prices, delivery fee and surge, promo discount,
+        rider tip and final payable amount. Quote is bound to the cart and checkout
+        options, expires after 120 seconds, and creates neither an order nor a HARD
+        inventory reservation. The buyer must submit quoteId to POST /cart/checkout.
+        Cart, options, stock, promo, fee and catalogue pricing are revalidated before
+        order creation. The response is private and no-store.'
+      operationId: quoteCheckout
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutQuoteRequest'
+      responses:
+        '200':
+          description: Buyer-bound server-priced quote, valid for 120 seconds
+          headers:
+            Cache-Control:
+              description: private, no-store
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutQuote'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Empty cart, store closed, pin not serviceable, invalid promo, or insufficient stock
   /cart/checkout:
     post:
       tags:
@@ -7547,6 +7584,10 @@ paths:
                   type: boolean
                   default: false
                   description: Stage 46 — auto-trim short stock before checkout
+                quoteId:
+                  type: string
+                  format: uuid
+                  description: Required for buyer checkout; references the short-lived quote from POST /cart/quote
                 paymentMethod:
                   type: string
                   enum:
@@ -15568,6 +15609,151 @@ components:
         updatedAt:
           type: string
           format: date-time
+    CheckoutQuoteRequest:
+      type: object
+      description: Optional checkout options; latitude and longitude must be provided together.
+      properties:
+        citySlug:
+          type: string
+          minLength: 1
+          maxLength: 48
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+        tipPaisa:
+          type: integer
+          minimum: 0
+          maximum: 50000
+        promoCode:
+          type: string
+          minLength: 1
+          maxLength: 32
+        deliveryNote:
+          type: string
+          maxLength: 200
+        deliveryNoteCode:
+          type: string
+          enum:
+          - LEAVE_AT_DOOR
+          - CALL_ON_ARRIVAL
+          - DO_NOT_RING
+          - OTHER
+        cookingInstructions:
+          type: string
+          maxLength: 500
+        noCutlery:
+          type: boolean
+          default: false
+        paymentMethod:
+          type: string
+          enum:
+          - PREPAID
+          - COD
+          default: PREPAID
+    CheckoutQuote:
+      type: object
+      required:
+      - quoteId
+      - expiresAt
+      - storeId
+      - itemCount
+      - pricing
+      properties:
+        quoteId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+        storeId:
+          type: string
+          format: uuid
+        itemCount:
+          type: integer
+          minimum: 1
+        pricing:
+          $ref: '#/components/schemas/CheckoutQuotePricing'
+    CheckoutQuotePricing:
+      type: object
+      required:
+      - subtotalPaisa
+      - deliveryFeePaisa
+      - appliedDeliveryFeePaisa
+      - freeDeliveryAbovePaisa
+      - freeDeliveryApplied
+      - tipPaisa
+      - discountPaisa
+      - surgeMultiplier
+      - surgeFeePaisa
+      - totalPaisa
+      - lines
+      properties:
+        subtotalPaisa:
+          type: integer
+          minimum: 0
+        deliveryFeePaisa:
+          type: integer
+          minimum: 0
+          description: Configured base delivery fee before free-delivery and surge application
+        appliedDeliveryFeePaisa:
+          type: integer
+          minimum: 0
+          description: Actual delivery amount charged, including any charged surge
+        freeDeliveryAbovePaisa:
+          type: integer
+          minimum: 0
+        freeDeliveryApplied:
+          type: boolean
+        tipPaisa:
+          type: integer
+          minimum: 0
+        promoCode:
+          type: string
+          nullable: true
+        discountPaisa:
+          type: integer
+          minimum: 0
+        surgeMultiplier:
+          type: number
+          minimum: 1
+          maximum: 3
+        surgeFeePaisa:
+          type: integer
+          minimum: 0
+          description: Surge amount actually charged; zero when delivery is waived
+        totalPaisa:
+          type: integer
+          minimum: 0
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckoutQuoteLine'
+    CheckoutQuoteLine:
+      type: object
+      required:
+      - productId
+      - quantity
+      - unitPricePaisa
+      - lineTotalPaisa
+      properties:
+        productId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+        unitPricePaisa:
+          type: integer
+          minimum: 0
+          description: Server price including server-resolved add-ons
+        lineTotalPaisa:
+          type: integer
+          minimum: 0
     CheckoutRequest:
       type: object
       required:
