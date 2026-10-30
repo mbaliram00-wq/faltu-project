@@ -156,7 +156,6 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
             opts.authorizeConnection!(user).then((allowed) => allowed === true, () => false),
             new Promise<boolean>((resolve) => {
               timeout = setTimeout(() => resolve(false), authorizationTimeoutMs);
-              timeout.unref?.();
             }),
           ]);
         } finally {
@@ -198,9 +197,18 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
               revokeConnection(conn);
               continue;
             }
-            const group = sessions.get(sessionId) ?? [];
+            // updateSession can change claims without changing the token hash;
+            // never let a fresh socket's valid claims mask an older socket's claims.
+            const identityKey = JSON.stringify([
+              sessionId,
+              conn.auth.sub,
+              conn.auth.role,
+              conn.auth.storeId ?? null,
+              conn.auth.jti ?? null,
+            ]);
+            const group = sessions.get(identityKey) ?? [];
             group.push(conn);
-            sessions.set(sessionId, group);
+            sessions.set(identityKey, group);
           }
         }
         await Promise.all(
