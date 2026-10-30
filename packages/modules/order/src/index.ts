@@ -7,6 +7,7 @@ export type {
   ReserveLines,
   StockLines,
   CreatedOrder,
+  OrderPricingQuote,
   AddItemsResult,
   SubstituteResult,
   RequestReturnResult,
@@ -33,6 +34,7 @@ export {
 } from './access.js';
 export {
   createOrder,
+  quoteOrder,
   requestReturn,
   completeReturn,
   rejectOrder,
