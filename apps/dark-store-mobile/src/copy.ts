@@ -51,6 +51,9 @@ const en = {
   confirmPack: 'Mark this order packed?',
   confirmPackShort: 'Some lines are short on stock. Mark packed anyway?',
   replaceTitle: 'Replace item?',
+  floorMovedTitle: 'Floor work moved to Faltu Picker',
+  floorMovedBody: 'Picking, substitutions, picked quantities and packing are handled in the dedicated Faltu Picker app. This console is read-only for floor tasks.',
+  floorReadOnly: 'Floor actions are handled in Faltu Picker. This order view is read-only for picking and packing.',
 };
 
 const hi: typeof en = {
@@ -98,6 +101,9 @@ const hi: typeof en = {
   confirmPack: 'इस ऑर्डर को पैक मार्क करें?',
   confirmPackShort: 'कुछ लाइनें स्टॉक में कम हैं। फिर भी पैक मार्क करें?',
   replaceTitle: 'आइटम बदलें?',
+  floorMovedTitle: 'फ्लोर का काम Faltu Picker ऐप में होगा',
+  floorMovedBody: 'पिकिंग, सामान बदलना, उठाई गई मात्रा और पैकिंग का काम Faltu Picker ऐप में होगा। इस ऐप में फ्लोर के काम केवल देखे जा सकते हैं।',
+  floorReadOnly: 'पिकिंग और पैकिंग का काम Faltu Picker ऐप में होगा। यहाँ इस ऑर्डर की जानकारी केवल देखी जा सकती है।',
 };
 
 const bho: typeof en = {
@@ -145,6 +151,9 @@ const bho: typeof en = {
   confirmPack: 'ई ऑर्डर के पैक मार्क करीं?',
   confirmPackShort: 'कुछ लाइन स्टॉक में कम बा। तबहु पैक मार्क करीं?',
   replaceTitle: 'चीज बदलीं?',
+  floorMovedTitle: 'फ्लोर के काम Faltu Picker ऐप में होई',
+  floorMovedBody: 'पिकिंग, सामान बदलल, उठावल मात्रा आ पैकिंग के काम अलग Faltu Picker ऐप में होई। एह ऐप में फ्लोर के काम खाली देख सकत बानी।',
+  floorReadOnly: 'पिकिंग आ पैकिंग के काम Faltu Picker ऐप में होई। एह ऑर्डर के जानकारी इहाँ खाली देख सकत बानी।'
 };
 
 const tables = { en, hi, bho };
