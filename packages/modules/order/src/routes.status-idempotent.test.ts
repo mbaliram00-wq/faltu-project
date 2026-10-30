@@ -27,6 +27,7 @@ vi.mock('@faltu/db', () => {
       orderEvent: { create: vi.fn().mockResolvedValue({}), findFirst: vi.fn().mockResolvedValue(null) },
       orderItem: { create: vi.fn(), update: vi.fn() },
       picklist: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() },
+      picklistItem: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       product: { findFirst: vi.fn(), findMany: vi.fn() },
       store: { findUnique: vi.fn().mockResolvedValue({ isOpen: true, partnerId: 'partner-1' }) },
       deliveryProof: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -134,8 +135,10 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
 
-  it('still refuses a different-order client claim: status transitions run the machine', async () => {
+  it('allows the picker who claimed the order to complete its floor transition', async () => {
+    actingAs = 'picker';
     row.status = 'PICKING';
+    row.pickerId = 'picker-1';
     const res = await fetch(`${base}/orders/order-1/status`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
@@ -143,6 +146,22 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     });
     expect(res.status).toBe(200);
     expect(prisma.orderEvent.create).toHaveBeenCalled();
+  });
+
+  it('denies partner and manager from starting or advancing floor work', async () => {
+    row.status = 'STORE_ACCEPTED';
+    row.pickerId = null;
+    for (const role of ['partner', 'manager']) {
+      actingAs = role;
+      const res = await fetch(`${base}/orders/order-1/status`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'PICKING' }),
+      });
+      expect(res.status).toBe(403);
+    }
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
 
   it('illegal edge is still forbidden (out-of-order retry is not a free pass)', async () => {
@@ -259,5 +278,87 @@ describe('POST /orders/:id/pickup-handover — store staff issue + ACL', () => {
     // without a handover row.
     expect([403, 404]).toContain(res.status);
     expect(prisma.pickupHandover.create).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('PATCH /orders/:id/picklist/item — assigned picker only', () => {
+  let server: Server;
+  let base = '';
+  const picklist = {
+    id: 'picklist-1',
+    orderId: 'order-1',
+    storeId: 'store-1',
+    status: 'IN_PROGRESS',
+    items: [{ id: 'line-1', productId: 'product-1', quantity: 2, pickedQty: 0, picked: false, reason: null }],
+  };
+
+  beforeEach(() => {
+    row.status = 'PICKING';
+    row.pickerId = 'picker-1';
+    actingAs = 'picker';
+    actingStore = 'store-1';
+    vi.clearAllMocks();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
+    vi.mocked(prisma.staff.findMany).mockResolvedValue([
+      { storeId: 'store-1', active: true },
+    ] as never);
+    vi.mocked(prisma.picklist.findUnique).mockResolvedValue(picklist as never);
+
+    const app: Express = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      (req as unknown as Record<string, unknown>).user = userFor(actingAs);
+      next();
+    });
+    app.use('/orders', createOrderRoutes({ isMenuStore: async () => false }) as never);
+    app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof AppError) {
+        res.status(err.statusCode).json(err.toJson());
+        return;
+      }
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+    });
+    server = app.listen(0);
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+
+  afterAll(() => {
+    server.close();
+  });
+
+  const writeLine = () => fetch(`${base}/orders/order-1/picklist/item`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ productId: 'product-1', pickedQty: 1 }),
+  });
+
+  it('denies partner, manager, packer, admin and kitchen line writes', async () => {
+    for (const role of ['partner', 'manager', 'packer', 'admin', 'kitchen']) {
+      actingAs = role;
+      const res = await writeLine();
+      expect(res.status).toBe(403);
+    }
+    expect(prisma.picklistItem.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('allows the assigned picker to write an absolute picked quantity', async () => {
+    const res = await writeLine();
+    expect(res.status).toBe(200);
+    expect(prisma.picklistItem.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('denies a different picker even when they belong to the same store', async () => {
+    row.pickerId = 'picker-2';
+    const res = await writeLine();
+    expect(res.status).toBe(403);
+    expect(prisma.picklistItem.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('denies line writes after the order leaves PICKING', async () => {
+    row.status = 'PACKED';
+    const res = await writeLine();
+    expect(res.status).toBe(403);
+    expect(prisma.picklistItem.updateMany).not.toHaveBeenCalled();
   });
 });
