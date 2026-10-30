@@ -14,6 +14,7 @@ import {
   canListStoreOrdersSecure,
   canRequestTransition,
   canUpdatePicklist,
+  ownsPickTask,
   listsStoreOrders,
   listsAllOrders,
   riderOwnsAssignment,
@@ -1245,6 +1246,18 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         void deps.onInvalidTransition?.(existing.status, req.body.status);
       }
       throw forbidden('Transition not allowed for this role');
+    }
+    // Once a picker has claimed the order, only that picker may advance
+    // the picker-owned floor stage. Packer has its separate pack transition.
+    if (
+      user.role === 'picker' &&
+      ['PICKING', 'PACKING'].includes(String(existing.status)) &&
+      !ownsPickTask(user, existing)
+    ) {
+      throw conflict('Order locked by another picker', {
+        code: 'ORDER_LOCKED',
+        pickerId: existing.pickerId ?? null,
+      });
     }
     // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.
     const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
