@@ -1,7 +1,9 @@
 import type { Order, Payment } from '@faltu/api-client';
 
 export interface CheckoutOptions {
-  citySlug: string;
+  citySlug?: string;
+  /** Required short-lived server quote; backend rechecks pricing before order creation. */
+  quoteId: string;
   deliveryNote?: string;
   /** Zomato parity — kitchen instructions passed through to the order. */
   cookingInstructions?: string;
