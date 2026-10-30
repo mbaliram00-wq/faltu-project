@@ -551,7 +551,9 @@ export function CheckoutScreen() {
           discountPaisa={activeQuote?.pricing.discountPaisa ?? promo.discountPaisa}
           tipPaisa={activeQuote?.pricing.tipPaisa ?? selectedTipPaisa}
           discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
-          deliveryHint={activeQuote ? null : (deliveryPaisa != null && freeGap > 0 ? `Add ${formatPaisa(freeGap)} more for free delivery` : null)}
+          deliveryHint={activeQuote
+            ? (activeQuote.pricing.surgeFeePaisa ? `Includes a demand-based surcharge of ${formatPaisa(activeQuote.pricing.surgeFeePaisa)}` : null)
+            : (deliveryPaisa != null && freeGap > 0 ? `Add ${formatPaisa(freeGap)} more for free delivery` : null)}
         />
         {activeQuote ? <Text style={[type.caption, { color: colors.priceSavings, marginTop: 8 }]} accessibilityLiveRegion="polite">Price verified by Faltu. Quote expires {new Date(activeQuote.expiresAt).toLocaleTimeString()}.</Text> : null}
         {!activeQuote && needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
