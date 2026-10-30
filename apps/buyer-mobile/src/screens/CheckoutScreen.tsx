@@ -318,15 +318,14 @@ export function CheckoutScreen() {
   const store = storeById.get(String(cart?.storeId ?? ''));
   const minOrderPaisa = store?.minOrderPaisa ?? 0;
   const minOrderGap = minOrderPaisa > 0 ? Math.max(0, minOrderPaisa - (checkoutQuote?.pricing.subtotalPaisa ?? subtotalPaisa)) : 0;
-  // The fee the server charges: the city's configured fee (free above the
-  // threshold, waived by a free-delivery promo). null = not loaded yet.
+  // Promo preview is for code feedback only; displayed and payable totals come from the quote.
   const promo = usePromoPreview(promoCode, subtotalPaisa);
   const toPayPaisa = checkoutQuote?.pricing.totalPaisa ?? 0;
   const needMore = Math.max(minOrderGap, checkoutQuote ? 0 : promo.missingPaisa);
   const blocked = checkoutBlocked({
     placing,
     lineCount: lines.length,
-    needMorePaisa: checkoutQuote ? 0 : needMore,
+    needMorePaisa: needMore,
     serviceable,
     pinsLoaded,
     hasPin: pin != null,
