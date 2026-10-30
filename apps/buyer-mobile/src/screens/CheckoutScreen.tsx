@@ -34,11 +34,8 @@ import { toast } from '../components/ToastContainer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { maxContentWidth } from '../theme/adaptive';
 import { NO_GPS_MESSAGE, NO_PIN_MESSAGE, checkoutBlocked, serviceabilityLabel } from '../utils/checkoutGate';
-import { useCityDelivery } from '../hooks/useCityDelivery';
 import { usePromoPreview } from '../hooks/usePromoPreview';
-import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../utils/deliveryFee';
 import { checkoutErrorCopy } from '../utils/checkoutError';
-import { pdpDiscount } from '../utils/pdpState';
 
 const METHODS = ['UPI', 'CARD', 'COD'] as const;
 // Tip presets in rupees — '0' clears the field (no tip), custom stays in the
@@ -113,19 +110,15 @@ export function CheckoutScreen() {
           products.find((x: any) => String(x.id) === String(line.productId)) ??
           menuProducts.find((x: any) => String(x.id) === String(line.productId));
         const unitPrice = line.unitPricePaisa ?? p?.pricePaisa ?? 0;
-        // Same MRP-derived savings rule as cart/PDP — bill agrees everywhere.
-        const discount = p ? pdpDiscount(unitPrice, p.mrpPaisa, p.savingsPaisa) : null;
         return {
           ...line,
           name: line.name ?? p?.name,
           unitPricePaisa: unitPrice,
-          savingsPaisa: line.savingsPaisa ?? discount?.savePaisa ?? 0,
         };
       }),
     [cart, products, menuProducts],
   );
   const subtotalPaisa = lines.reduce((s: number, i: any) => s + i.unitPricePaisa * (i.quantity ?? 0), 0);
-  const savingsPaisa = lines.reduce((s: number, i: any) => s + (i.savingsPaisa ?? 0) * (i.quantity ?? 0), 0);
   const pin =
     addresses.find(
       (a) =>
@@ -328,16 +321,12 @@ export function CheckoutScreen() {
   // The fee the server charges: the city's configured fee (free above the
   // threshold, waived by a free-delivery promo). null = not loaded yet.
   const promo = usePromoPreview(promoCode, subtotalPaisa);
-  const { city } = useCityDelivery();
-  const configFee = effectiveDeliveryFeePaisa(subtotalPaisa, cityFee(city));
-  const deliveryPaisa = promo.freeDelivery && configFee != null ? 0 : configFee;
-  const freeGap = freeDeliveryGapPaisa(subtotalPaisa, cityFee(city));
   const toPayPaisa = checkoutQuote?.pricing.totalPaisa ?? 0;
   const needMore = Math.max(minOrderGap, promo.missingPaisa);
   const blocked = checkoutBlocked({
     placing,
     lineCount: lines.length,
-    needMorePaisa: needMore,
+    needMorePaisa: checkoutQuote ? 0 : needMore,
     serviceable,
     pinsLoaded,
     hasPin: pin != null,
@@ -564,15 +553,17 @@ export function CheckoutScreen() {
 
         <BillSummary
           subtotalPaisa={checkoutQuote?.pricing.subtotalPaisa ?? 0}
-          savingsPaisa={checkoutQuote ? savingsPaisa : 0}
+          savingsPaisa={0}
           deliveryPaisa={checkoutQuote ? checkoutQuote.pricing.appliedDeliveryFeePaisa : null}
           discountPaisa={checkoutQuote?.pricing.discountPaisa ?? 0}
           tipPaisa={checkoutQuote?.pricing.tipPaisa ?? 0}
           discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
           deliveryHint={
-            deliveryPaisa != null && freeGap > 0
-              ? `Add ${formatPaisa(freeGap)} more for free delivery`
-              : null
+            checkoutQuote?.pricing.surgeFeePaisa
+              ? `Includes ${formatPaisa(checkoutQuote.pricing.surgeFeePaisa)} peak-demand fee`
+              : checkoutQuote && !checkoutQuote.pricing.freeDeliveryApplied && checkoutQuote.pricing.freeDeliveryAbovePaisa > checkoutQuote.pricing.subtotalPaisa
+                ? `Add ${formatPaisa(checkoutQuote.pricing.freeDeliveryAbovePaisa - checkoutQuote.pricing.subtotalPaisa)} more for free delivery`
+                : null
           }
         />
         {needMore > 0 && !checkoutQuote ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
