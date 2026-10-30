@@ -1034,6 +1034,14 @@ export async function checkout(
     expectedPricingFingerprint = stored.pricingFingerprint;
   }
 
+  // Re-read immediately before order creation. If a second device or tab
+  // changed the cart since the quote snapshot, do not place the stale basket.
+  const latestCart = await store.getCart(userId);
+  if (cartFingerprint(latestCart) !== prepared.cartFingerprint) {
+    throw conflict('Cart changed during checkout. Review your basket and request a new total.', {
+      code: 'CHECKOUT_QUOTE_CHANGED',
+    });
+  }
   const order = await deps.createOrder(prepared.orderInput, expectedPricingFingerprint);
   if (quoteKey && deps.checkoutQuoteKv) {
     await deps.checkoutQuoteKv.del(quoteKey).catch(() => undefined);
@@ -1053,7 +1061,10 @@ export async function checkout(
       // TTL sweeps leaked soft holds.
     }
   }
-  const cleared = await store.clearCart(userId);
+  // Clear only the exact cart snapshot that was ordered. If another add raced
+  // with order creation, leave those newer items intact.
+  await store.clearCartIfUnchanged(userId, prepared.cart);
+  const cleared = await store.getCart(userId);
   return {
     order: {
       id: order.id,
