@@ -3594,18 +3594,17 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         deliveryNote?: string;
         paymentMethod?: 'PREPAID' | 'COD';
         quoteId: string;
-      } = {};
-      if (opts?.citySlug) body.citySlug = opts.citySlug;
-      if (opts?.lat !== undefined) body.lat = opts.lat;
-      if (opts?.lng !== undefined) body.lng = opts.lng;
-      if (opts?.tipPaisa !== undefined) body.tipPaisa = opts.tipPaisa;
-      if (opts?.promoCode) body.promoCode = opts.promoCode;
-      if (opts?.cookingInstructions) body.cookingInstructions = opts.cookingInstructions;
-      if (opts?.noCutlery) body.noCutlery = true;
-      if (opts?.deliveryNote) body.deliveryNote = opts.deliveryNote;
-      if (opts?.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
-      if (opts?.paymentMethod) body.paymentMethod = opts.paymentMethod;
-      body.quoteId = opts.quoteId;
+      } = { quoteId: opts.quoteId };
+      if (opts.citySlug) body.citySlug = opts.citySlug;
+      if (opts.lat !== undefined) body.lat = opts.lat;
+      if (opts.lng !== undefined) body.lng = opts.lng;
+      if (opts.tipPaisa !== undefined) body.tipPaisa = opts.tipPaisa;
+      if (opts.promoCode) body.promoCode = opts.promoCode;
+      if (opts.cookingInstructions) body.cookingInstructions = opts.cookingInstructions;
+      if (opts.noCutlery) body.noCutlery = true;
+      if (opts.deliveryNote) body.deliveryNote = opts.deliveryNote;
+      if (opts.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
+      if (opts.paymentMethod) body.paymentMethod = opts.paymentMethod;
       return request<{
         order: {
           id: string;
