@@ -1498,6 +1498,8 @@ export interface FaltuApiClient {
     trimStock?: boolean;
     /** COD = pay at delivery (order confirms without a PSP capture). */
     paymentMethod?: 'PREPAID' | 'COD';
+    /** Short-lived quote returned by quoteCartCheckout; required for mobile checkout. */
+    quoteId?: string;
   }) => Promise<{
     order: {
       id: string;
