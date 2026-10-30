@@ -1954,7 +1954,7 @@ async function main() {
   // (uses existing city overlay merge — open all day for demo smoke)
   // Note: demo does not write Redis city directly; far pin distance fails regardless of hours.
 
-  const farRes = await fetchWithTimeout(`${API}/cart/checkout`, {
+  const farRes = await fetchWithTimeout(`${API}/cart/quote`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -1969,14 +1969,14 @@ async function main() {
   });
   if (farRes.status !== 409) {
     const t = await farRes.text();
-    throw new Error(`expected 409 out-of-range checkout, got ${farRes.status} ${t}`);
+    throw new Error(`expected 409 out-of-range quote, got ${farRes.status} ${t}`);
   }
   const farBody = await farRes.json();
   const farCode = farBody?.error?.details?.code ?? farBody?.error?.code;
   if (farCode !== 'NOT_SERVICEABLE' && farCode !== 'STORE_CLOSED') {
     throw new Error(`out-of-range code unexpected: ${JSON.stringify(farBody)}`);
   }
-  console.log('✓ checkout rejects far pin', farCode);
+  console.log('✓ checkout quote rejects far pin', farCode);
 
   // cart still has lines after failed checkout
   const cartStill = await json('GET', '/cart', { token: buyer });
@@ -1990,12 +1990,13 @@ async function main() {
     promoCode: 'FREEDEL',
     deliveryNote: 'Leave at door — demo-e2e',
     deliveryNoteCode: 'LEAVE_AT_DOOR',
-    // Stage 46: no-op when stock ok; ready if shortfalls appear
-    trimStock: true,
   };
-  let checked;
+  // Stage 46: trim explicitly before quote; any changed quantities are now part
+  // of the server quote the buyer must review.
+  await json('POST', '/cart/trim-stock', { token: buyer });
+  let checkoutQuote;
   try {
-    checked = await json('POST', '/cart/checkout', {
+    checkoutQuote = await json('POST', '/cart/quote', {
       token: buyer,
       body: checkoutBody,
     });
@@ -2006,8 +2007,8 @@ async function main() {
         token: adminTok,
         body: { enabled: false },
       });
-      console.log('! STORE_CLOSED — serviceability_enforcement off for happy checkout');
-      checked = await json('POST', '/cart/checkout', {
+      console.log('! STORE_CLOSED — serviceability_enforcement off for quote smoke');
+      checkoutQuote = await json('POST', '/cart/quote', {
         token: buyer,
         body: checkoutBody,
       });
@@ -2019,6 +2020,13 @@ async function main() {
       throw err;
     }
   }
+  if (!checkoutQuote.quoteId || checkoutQuote.pricing?.totalPaisa == null) {
+    throw new Error('checkout quote missing ID or server total');
+  }
+  const checked = await json('POST', '/cart/checkout', {
+    token: buyer,
+    body: { ...checkoutBody, quoteId: checkoutQuote.quoteId },
+  });
   if (!checked.order?.id) throw new Error('cart checkout missing order');
   if (checked.cart?.items?.length) throw new Error('cart not cleared after checkout');
   if (checked.pricing?.citySlug !== 'gurgaon') {
@@ -5451,7 +5459,7 @@ async function main() {
       token: buyer,
       body: { storeId: SEED.storeId, productId: SEED.productId, quantity: 1 },
     });
-    const pinRes = await fetchWithTimeout(`${API}/cart/checkout`, {
+    const pinRes = await fetchWithTimeout(`${API}/cart/quote`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -5460,12 +5468,12 @@ async function main() {
       body: JSON.stringify({ citySlug: 'gurgaon' }),
     });
     if (pinRes.status !== 400) {
-      throw new Error(`checkout without pin should 400, got ${pinRes.status} ${await pinRes.text()}`);
+      throw new Error(`checkout quote without pin should 400, got ${pinRes.status} ${await pinRes.text()}`);
     }
     const pinBody = await pinRes.json();
     const pinCode = pinBody?.error?.details?.code ?? pinBody?.error?.code;
     if (pinCode !== 'PIN_REQUIRED') {
-      throw new Error(`checkout no-pin code unexpected: ${JSON.stringify(pinBody)}`);
+      throw new Error(`checkout quote no-pin code unexpected: ${JSON.stringify(pinBody)}`);
     }
     const pinOff = await json('PATCH', '/config/flags/require_pin', {
       token: admin,
@@ -5474,7 +5482,7 @@ async function main() {
     if (pinOff.enabled !== false) {
       throw new Error(`require_pin restore failed: ${JSON.stringify(pinOff)}`);
     }
-    console.log('✓ require_pin flag: no-pin checkout → 400 PIN_REQUIRED, restored');
+    console.log('✓ require_pin flag: no-pin quote → 400 PIN_REQUIRED, restored');
   }
 
   // ── FEATURE_FLAGS.md: geo/device targeting — admin PATCH round-trip ──
