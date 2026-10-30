@@ -82,13 +82,6 @@ export const checkoutQuoteBodySchema = z
 export const checkoutBodySchema = z
   .object({
     quoteId: z.string().uuid(),
-    citySlug: z.string().min(1).max(48).optional(),
-    lat: z.number().min(-90).max(90).optional(),
-    lng: z.number().min(-180).max(180).optional(),
-    /** Rider tip in paisa (0–50000). */
-    tipPaisa: z.number().int().min(0).max(50_000).optional(),
-    /** Stage 15 promo code (e.g. FREEDEL, SAVE50). */
-    promoCode: z.string().trim().min(1).max(32).optional(),
     /** Stage 20 lite — delivery instruction (max 200). */
     deliveryNote: z.string().trim().max(200).optional(),
     /** Zomato parity — buyer kitchen instructions (max 500). */
@@ -99,15 +92,7 @@ export const checkoutBodySchema = z
     deliveryNoteCode: z
       .enum(['LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER'])
       .optional(),
-    /** Stage 46: auto-trim stock shortfalls before checkout */
-    trimStock: z.boolean().optional(),
     /** COD = pay at delivery (order advances without a PSP capture). */
     paymentMethod: z.enum(['PREPAID', 'COD']).optional(),
   })
-  .refine(
-    (b) =>
-      (b.lat === undefined && b.lng === undefined) ||
-      (b.lat !== undefined && b.lng !== undefined),
-    { message: 'lat and lng must both be set or both omitted' },
-  )
-  .default({});
+;
