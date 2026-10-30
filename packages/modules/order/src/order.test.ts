@@ -38,6 +38,7 @@ vi.mock('@faltu/db', () => {
 import { prisma } from '@faltu/db';
 import {
   createOrder,
+  quoteOrder,
   transitionOrder,
   advanceToPaymentConfirmed,
   applyDeliveryFee,
@@ -155,6 +156,70 @@ describe('normalizeTipPaisa', () => {
     expect(() => normalizeTipPaisa(-1)).toThrow();
     expect(() => normalizeTipPaisa(MAX_TIP_PAISA + 1)).toThrow();
     expect(() => normalizeTipPaisa(1.5)).toThrow();
+  });
+});
+
+describe('server checkout quote', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([{ name: 'Extra cheese', pricePaisa: 500 }] as never);
+  });
+
+  it('quotes current catalog add-ons and all paisa components without creating or reserving an order', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4_500 } as never);
+    const quote = await quoteOrder({
+      buyerId,
+      storeId,
+      items: [{
+        productId,
+        quantity: 2,
+        customizations: [{ name: 'Extra cheese', value: '', pricePaisa: 999_999 }],
+      }],
+      deliveryFeePaisa: 2_900,
+      freeDeliveryAbovePaisa: 19_900,
+      discountPaisa: 1_000,
+      tipPaisa: 300,
+    });
+
+    expect(quote).toMatchObject({
+      subtotalPaisa: 10_000,
+      appliedDeliveryFeePaisa: 2_900,
+      tipPaisa: 300,
+      discountPaisa: 1_000,
+      totalPaisa: 12_200,
+      items: [{ unitPricePaisa: 5_000, customizations: [{ name: 'Extra cheese', pricePaisa: 500 }] }],
+    });
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a changed amount before stock reservation or order creation', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4_500 } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    await expect(createOrder({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1 }],
+      expectedPricing: {
+        subtotalPaisa: 4_000,
+        appliedDeliveryFeePaisa: 0,
+        tipPaisa: 0,
+        discountPaisa: 0,
+        totalPaisa: 4_000,
+      },
+    }, { reserveLines })).rejects.toMatchObject({
+      statusCode: 409,
+      details: {
+        code: 'CHECKOUT_QUOTE_CHANGED',
+        currentPricing: { subtotalPaisa: 4_500, totalPaisa: 4_500 },
+      },
+    });
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(prisma.order.create).not.toHaveBeenCalled();
   });
 });
 
