@@ -317,12 +317,12 @@ export function CheckoutScreen() {
   }, [stores]);
   const store = storeById.get(String(cart?.storeId ?? ''));
   const minOrderPaisa = store?.minOrderPaisa ?? 0;
-  const minOrderGap = minOrderPaisa > 0 ? Math.max(0, minOrderPaisa - subtotalPaisa) : 0;
+  const minOrderGap = minOrderPaisa > 0 ? Math.max(0, minOrderPaisa - (checkoutQuote?.pricing.subtotalPaisa ?? subtotalPaisa)) : 0;
   // The fee the server charges: the city's configured fee (free above the
   // threshold, waived by a free-delivery promo). null = not loaded yet.
   const promo = usePromoPreview(promoCode, subtotalPaisa);
   const toPayPaisa = checkoutQuote?.pricing.totalPaisa ?? 0;
-  const needMore = Math.max(minOrderGap, promo.missingPaisa);
+  const needMore = Math.max(minOrderGap, checkoutQuote ? 0 : promo.missingPaisa);
   const blocked = checkoutBlocked({
     placing,
     lineCount: lines.length,
@@ -566,7 +566,7 @@ export function CheckoutScreen() {
                 : null
           }
         />
-        {needMore > 0 && !checkoutQuote ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
+        {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
         {quoteLoading ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">Calculating your latest total…</Text> : null}
         {quoteError ? (
           <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
