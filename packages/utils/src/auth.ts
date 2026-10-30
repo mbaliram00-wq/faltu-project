@@ -6,6 +6,8 @@ export interface AuthPayload {
   role: string;
   storeId?: string;
   jti?: string;
+  /** SHA-256 token session key; server-internal and never accepted from clients. */
+  sessionId?: string;
   cnf?: { jkt: string };
   restricted?: boolean;
 }
@@ -27,6 +29,9 @@ export interface SessionKv {
 }
 
 const SESSION_TTL_SEC = 24 * 3600;
+
+/** Shared deny-list prefix used by HTTP and WebSocket session validation. */
+export const SESSION_REVOKED_PREFIX = 'faltu:auth:revoked:';
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -78,6 +83,7 @@ export async function resolveSession(kv: SessionKv, token: string): Promise<Auth
       role: data.role ?? 'buyer',
       storeId: data.storeId,
       jti: data.jti ?? sessionId,
+      sessionId,
       restricted: data.restricted === true ? true : undefined,
       cnf: data.cnf,
     };
