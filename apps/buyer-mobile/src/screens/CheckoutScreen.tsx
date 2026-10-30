@@ -88,6 +88,7 @@ export function CheckoutScreen() {
   const [cookingNote, setCookingNote] = useState(String(route.params?.cookingNote ?? ''));
   const [noCutlery, setNoCutlery] = useState(false);
   const [tipRupees, setTipRupees] = useState(String(route.params?.tipRupees ?? ''));
+  const selectedTipPaisa = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
   const [method, setMethod] = useState<(typeof METHODS)[number]>('UPI');
   // A tap before AsyncStorage resolves must win (ServiceContext pattern) —
   // late hydration must not flip the chip the buyer just chose.
@@ -244,7 +245,6 @@ export function CheckoutScreen() {
   const configFee = effectiveDeliveryFeePaisa(subtotalPaisa, cityFee(city));
   const deliveryPaisa = promo.freeDelivery && configFee != null ? 0 : configFee;
   const freeGap = freeDeliveryGapPaisa(subtotalPaisa, cityFee(city));
-  const selectedTipPaisa = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
   const toPayPaisa = Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa + selectedTipPaisa);
   const needMore = Math.max(minOrderGap, promo.missingPaisa);
   const blocked = checkoutBlocked({
