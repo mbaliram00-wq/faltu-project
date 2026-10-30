@@ -10,6 +10,7 @@ CREATE TABLE "RefundOrderOutbox" (
   "attempts" INTEGER NOT NULL DEFAULT 0,
   "nextAttemptAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "lockedUntil" TIMESTAMP(3),
+  "leaseToken" TEXT,
   "lastError" TEXT,
   "processedAt" TIMESTAMP(3),
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
