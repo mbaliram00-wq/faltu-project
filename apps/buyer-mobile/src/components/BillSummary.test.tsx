@@ -123,6 +123,13 @@ describe('BillSummary', () => {
     expect(s[i + 1]).toBe('₹94'); // 4500 + 2900 + 2000
   });
 
+  it('includes rider tip in the payable total', () => {
+    const result = renderBill({ subtotalPaisa: 4_500, deliveryPaisa: 2_900, tipPaisa: 2_000 });
+    expect(result).toContain('Rider tip');
+    const i = result.indexOf('To pay');
+    expect(result[i + 1]).toBe('₹94');
+  });
+
   it('shows the promo code as the discount row label', () => {
     const s = renderBill({
       subtotalPaisa: 4_500,
