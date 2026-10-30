@@ -183,17 +183,26 @@ export async function addItem(
 ): Promise<Cart> {
   if (quantity < 1) throw badRequest('quantity must be positive');
 
+  // Never let an API add silently discard a buyer's existing basket. The buyer
+  // must explicitly clear/replace the cart first (the mobile conflict dialog
+  // does this); this guard also protects callers that bypass that UI.
+  const currentCart = await store.getCart(userId);
+  if (currentCart.storeId && currentCart.storeId !== storeId && currentCart.items.length > 0) {
+    throw conflict('Cart belongs to another store. Clear it before adding items from this store.', {
+      code: 'CART_STORE_MISMATCH',
+      currentStoreId: currentCart.storeId,
+      requestedStoreId: storeId,
+      currentItemCount: currentCart.items.reduce((count, line) => count + line.quantity, 0),
+    });
+  }
+
   // Stage 44: stock cap on resulting line qty after merge
   if (deps.getAvailableForCart) {
     const stockOn =
       !deps.isFeatureEnabled || (await deps.isFeatureEnabled('cart_stock_check'));
     if (stockOn) {
-      const current = await store.getCart(userId);
-      // store switch clears cart first in store.addItem — approximate resulting qty:
-      const sameStore = current.storeId === storeId;
-      const existing = sameStore
-        ? (current.items.find((i) => i.productId === productId)?.quantity ?? 0)
-        : 0;
+      const current = currentCart;
+      const existing = current.items.find((i) => i.productId === productId)?.quantity ?? 0;
       const resulting = existing + quantity;
       const map = await deps.getAvailableForCart(storeId, [productId]);
       const available = map[productId] ?? 0;
@@ -214,15 +223,7 @@ export async function addItem(
     const holdOn =
       !deps.isFeatureEnabled || (await deps.isFeatureEnabled('soft_stock_hold'));
     if (holdOn) {
-      const current = await store.getCart(userId);
-      // store switch clears the old cart in store.addItem — free its holds
-      if (current.storeId && current.storeId !== storeId && deps.releaseSoftStock) {
-        try {
-          await deps.releaseSoftStock(current.storeId, current.items, userId);
-        } catch {
-          // best-effort — expired holds are swept by TTL
-        }
-      }
+      const current = currentCart;
       const ok = await deps.softReserveStock(storeId, [{ productId, quantity }], userId);
       if (!ok) {
         throw conflict('Requested quantity exceeds available stock', {
