@@ -161,7 +161,7 @@ export function createOrderStatusReaction(deps: OrderReactionDeps) {
         deliverData: { orderId: order.id },
         event: 'order.status',
         wsData: { orderId: order.id, from: fromStatus, to: order.status },
-        opsData: { orderId: order.id, from: fromStatus, to: order.status },
+        opsData: { orderId: order.id, storeId: order.storeId, from: fromStatus, to: order.status },
         inbox: copy != null,
       });
     } catch (err) {
