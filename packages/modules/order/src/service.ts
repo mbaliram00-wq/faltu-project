@@ -567,12 +567,18 @@ function calculateOrderPricing(
  * Side-effect-free buyer quote. Reads the current server catalog prices,
  * modifier prices and store intake; does not reserve stock or create an order.
  */
-export async function quoteOrder(
+async function buildOrderQuote(
   input: CreateOrderInput,
+  allowScheduledResume: boolean,
 ): Promise<OrderPricingQuote> {
   const items = await resolvePricedOrderItems(input);
-  await assertStoreAccepting(input.storeId, false);
+  await assertStoreAccepting(input.storeId, allowScheduledResume);
   return { items, ...calculateOrderPricing(input, items) };
+}
+
+/** Side-effect-free server quote; unlike order creation it never resumes a scheduled store. */
+export async function quoteOrder(input: CreateOrderInput): Promise<OrderPricingQuote> {
+  return buildOrderQuote(input, false);
 }
 
 export async function createOrder(
@@ -594,9 +600,8 @@ export async function createOrder(
   const deliveryNoteCode = noteMeta?.code ?? null;
   const dropoff = normalizeDropoff(input.deliveryLat, input.deliveryLng);
 
-  const quote = await quoteOrder(input);
-  // Expired scheduled stores are re-opened only on the actual order path.
-  await assertStoreAccepting(input.storeId, true);
+  // Actual order path may reopen a scheduled store whose resume time passed.
+  const quote = await buildOrderQuote(input, true);
   const expected = input.expectedPricing;
   if (expected && (
     expected.subtotalPaisa !== quote.subtotalPaisa ||
