@@ -176,6 +176,28 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
 
+  it('packer may complete only an order that already has a picker claim', async () => {
+    actingAs = 'packer';
+    row.status = 'PICKING';
+    row.pickerId = null;
+    const unclaimed = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PACKED' }),
+    });
+    expect(unclaimed.status).toBe(403);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+
+    row.pickerId = 'picker-1';
+    const claimed = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PACKED' }),
+    });
+    expect(claimed.status).toBe(200);
+    expect(prisma.orderEvent.create).toHaveBeenCalled();
+  });
+
   it('prevents a different picker from advancing an order already claimed by another picker', async () => {
     actingAs = 'picker';
     row.status = 'PICKING';
