@@ -106,6 +106,7 @@ const EN: Record<string, string> = {
   'help.caseReplyPlaceholder': 'Write a reply…',
   'help.caseReplySend': 'Send reply',
   'help.caseReadOnly': 'This request is no longer open. Start a new request for another issue.',
+  'help.caseDismiss': 'Cancel',
   'help.noOrders': 'No orders yet',
   'help.cancelTitle': 'Cancel this order?',
   'help.cancelBody': 'This cannot be undone.',
@@ -251,6 +252,7 @@ const HI: Record<string, string> = {
   'help.caseReplyPlaceholder': 'जवाब लिखें…',
   'help.caseReplySend': 'जवाब भेजें',
   'help.caseReadOnly': 'यह अनुरोध अब खुला नहीं है। दूसरी समस्या के लिए नया अनुरोध खोलें।'
+  'help.caseDismiss': 'रद्द करें',
   'help.noOrders': 'अभी कोई ऑर्डर नहीं',
   'help.cancelTitle': 'यह ऑर्डर रद्द करें?',
   'help.cancelBody': 'इसे वापस नहीं किया जा सकता।',
@@ -397,6 +399,7 @@ const BHO: Record<string, string> = {
   'help.caseReplyPlaceholder': 'जवाब लिखीं…',
   'help.caseReplySend': 'जवाब भेजीं',
   'help.caseReadOnly': 'ई अनुरोध अब खुलल नइखे। दोसरा समस्या खातिर नया अनुरोध खोलीं।'
+  'help.caseDismiss': 'रद्द करीं',
   'help.noOrders': 'अबहीं कौनो ऑर्डर नइखे',
   'help.cancelTitle': 'ए ऑर्डर रद्द करीं?',
   'help.cancelBody': 'एकरा फेर नाहीं करल जा सके।',
