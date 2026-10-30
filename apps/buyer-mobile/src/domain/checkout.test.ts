@@ -11,8 +11,9 @@ describe('runCheckoutCart', () => {
       createPaymentCheckout: vi.fn().mockResolvedValue(mockPayment),
       confirmPayment: vi.fn().mockResolvedValue(mockPayment),
     };
-    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon' });
+    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
     expect(result.order.id).toBe('order_1');
+    expect(api.checkoutCart).toHaveBeenCalledWith(expect.objectContaining({ quoteId: 'quote_1' }));
     expect(api.checkoutCart).toHaveBeenCalledTimes(1);
     expect(api.createPaymentCheckout).toHaveBeenCalledWith('order_1', { idempotencyKey: 'checkout_order_1' });
     expect(api.confirmPayment).toHaveBeenCalledWith('pay_1', 'confirm_order_1');
@@ -26,6 +27,7 @@ describe('runCheckoutCart', () => {
     };
     const result = await runCheckoutCart(api as any, {
       citySlug: 'gurgaon',
+      quoteId: 'quote_1',
       paymentMethod: 'COD',
     });
     expect(result.order.id).toBe('order_1');
