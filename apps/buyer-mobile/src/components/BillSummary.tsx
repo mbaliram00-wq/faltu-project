@@ -17,6 +17,8 @@ interface BillSummaryProps {
   deliveryPaisa?: number | null;
   /** Promo preview discount in paisa (0 = none applied). */
   discountPaisa?: number;
+  /** Buyer-selected rider tip in paisa; included in the payable total. */
+  tipPaisa?: number;
   /** Row label for the discount line, e.g. "Promo (SAVE50)". */
   discountLabel?: string;
   /** Caption under Delivery, e.g. "Add ₹154 more for free delivery". */
@@ -30,6 +32,7 @@ export function BillSummary({
   savingsPaisa = 0,
   deliveryPaisa,
   discountPaisa = 0,
+  tipPaisa = 0,
   discountLabel = 'Discount',
   deliveryHint,
   freeDeliveryProgress,
@@ -37,7 +40,8 @@ export function BillSummary({
   const { colors, radius, space } = useTheme();
   const delivery = deliveryPaisa ?? 0;
   const discount = Math.max(0, discountPaisa);
-  const total = Math.max(0, subtotalPaisa + delivery - discount);
+  const tip = Math.max(0, Math.trunc(tipPaisa));
+  const total = Math.max(0, subtotalPaisa + delivery - discount + tip);
 
   const row = (label: string, value: string, valueColor?: string, bold = false) => (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 }}>
@@ -57,7 +61,7 @@ export function BillSummary({
         borderRadius: radius.md,
         padding: space.sm,
       }}
-      accessibilityLabel={`Bill details. Item total ${formatPaisa(subtotalPaisa)}, ${deliveryPaisa == null ? 'delivery calculated at checkout' : `delivery ${delivery === 0 ? 'free' : formatPaisa(delivery)}`}${discount > 0 ? `, discount ${formatPaisa(discount)}` : ''}, to pay ${formatPaisa(total)}`}
+      accessibilityLabel={`Bill details. Item total ${formatPaisa(subtotalPaisa)}, ${deliveryPaisa == null ? 'delivery calculated at checkout' : `delivery ${delivery === 0 ? 'free' : formatPaisa(delivery)}`}${discount > 0 ? `, discount ${formatPaisa(discount)}` : ''}${tip > 0 ? `, rider tip ${formatPaisa(tip)}` : ''}, to pay ${formatPaisa(total)}`}
     >
       <Text style={[type.label, { color: colors.text, marginBottom: 4 }]}>Bill details</Text>
       {row('Item total', formatPaisa(subtotalPaisa))}
@@ -89,6 +93,7 @@ export function BillSummary({
         </View>
       ) : null}
       {discount > 0 ? row(discountLabel, `− ${formatPaisa(discount)}`, colors.priceSavings) : null}
+      {tip > 0 ? row('Rider tip', formatPaisa(tip)) : null}
       {savingsPaisa > 0 ? row('Savings', `− ${formatPaisa(savingsPaisa)}`, colors.priceSavings) : null}
       <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 6 }} />
       {row('To pay', formatPaisa(total), undefined, true)}
