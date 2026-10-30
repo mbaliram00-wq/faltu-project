@@ -1,7 +1,8 @@
 import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
 import { requireAuth } from '@faltu/utils/auth';
 import { validate } from '@faltu/utils/validate';
-import { asyncHandler, badRequest, conflict } from '@faltu/utils/error';
+import { asyncHandler, badRequest, conflict, forbidden } from '@faltu/utils/error';
 import type { AuthPayload } from '@faltu/utils/auth';
 import * as service from './service.js';
 import { prisma } from '@faltu/db';
@@ -12,6 +13,7 @@ import {
   replaceCartBodySchema,
   reorderBodySchema,
   checkoutBodySchema,
+  checkoutQuoteBodySchema,
   deliveryPinBodySchema,
   applyPromoBodySchema,
 } from './validators.js';
