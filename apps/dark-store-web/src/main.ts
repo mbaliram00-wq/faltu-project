@@ -253,6 +253,9 @@ async function refresh(opts: { quiet?: boolean } = {}) {
       const returns = await api.listReturnRequests({ limit: 200 });
       returnsById = new Map(returns.map((r) => [r.orderId, r]));
     } catch { returnsById = new Map(); }
+  } else {
+    // Do not retain admin/support evidence in a browser after a role/session switch.
+    returnsById = new Map();
   }
   if (!sid) {
     // No store claim on the JWT → refuse store-scoped reads rather than guess.
