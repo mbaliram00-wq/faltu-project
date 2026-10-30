@@ -99,6 +99,7 @@ export function CheckoutScreen() {
   const [serviceable, setServiceable] = useState<boolean | null>(null);
   const [rangeLabel, setRangeLabel] = useState<string | null>(null);
   const [quote, setQuote] = useState<CheckoutQuote | null>(null);
+  const [quotedInputKey, setQuotedInputKey] = useState<string | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [error, setError] = useState('');
   const inFlight = useRef(false);
@@ -148,9 +149,20 @@ export function CheckoutScreen() {
       customizations: item.customizations ?? [],
     })),
   });
+  const quoteInputKey = JSON.stringify({
+    cartQuoteKey,
+    lat: pin?.lat ?? null,
+    lng: pin?.lng ?? null,
+    citySlug: citySlug ?? null,
+    promoCode,
+    tipPaisa: selectedTipPaisa,
+  });
+  const quoteInputKeyRef = useRef(quoteInputKey);
+  quoteInputKeyRef.current = quoteInputKey;
   useEffect(() => {
     setQuote(null);
-  }, [cartQuoteKey, pin?.lat, pin?.lng, citySlug, promoCode, selectedTipPaisa]);
+    setQuotedInputKey(null);
+  }, [quoteInputKey]);
 
   const loadPins = useCallback(async () => {
     try {
@@ -223,14 +235,21 @@ export function CheckoutScreen() {
         quote && Date.parse(quote.expiresAt) > Date.now() ? quote : null;
       if (!activeQuote) {
         setQuote(null);
+        setQuotedInputKey(null);
         setQuoteLoading(true);
+        const requestInputKey = quoteInputKey;
         const nextQuote = await api.raw.quoteCart({
           ...(citySlug?.trim() ? { citySlug: citySlug.trim() } : {}),
           ...(pin.lat != null && pin.lng != null ? { lat: Number(pin.lat), lng: Number(pin.lng) } : {}),
           ...(selectedTipPaisa > 0 ? { tipPaisa: selectedTipPaisa } : {}),
           ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
         });
+        if (quoteInputKeyRef.current !== requestInputKey) {
+          toast('info', 'Checkout details changed while checking the price. Review the total again.');
+          return;
+        }
         setQuote(nextQuote);
+        setQuotedInputKey(requestInputKey);
         setQuoteLoading(false);
         setError('');
         toast('info', `Server-confirmed total: ${formatPaisa(nextQuote.totalPaisa)}. Review it, then tap Pay.`);
@@ -247,6 +266,7 @@ export function CheckoutScreen() {
         ...(noCutlery ? { noCutlery: true } : {}),
       });
       setQuote(null);
+      setQuotedInputKey(null);
       await loadCart();
       void AsyncStorage.setItem(PAY_METHOD_KEY, method);
       toast('success', 'Order placed');
@@ -255,6 +275,7 @@ export function CheckoutScreen() {
       const code = (e as any)?.code ?? (e as any)?.details?.code;
       if (['CHECKOUT_QUOTE_CHANGED', 'CHECKOUT_CART_CHANGED', 'CHECKOUT_QUOTE_EXPIRED', 'CHECKOUT_QUOTE_USED'].includes(String(code))) {
         setQuote(null);
+        setQuotedInputKey(null);
       }
       toast('error', checkoutErrorCopy(e));
       setError(errorMessage(e));
@@ -262,7 +283,7 @@ export function CheckoutScreen() {
       setQuoteLoading(false);
       inFlight.current = false;
     }
-  }, [token, serviceable, selectedTipPaisa, doCheckout, deliveryNote, cookingNote, noCutlery, pin, loadCart, navigation, eta, citySlug, method, promoCode, quote, api]);
+  }, [token, serviceable, selectedTipPaisa, doCheckout, deliveryNote, cookingNote, noCutlery, pin, loadCart, navigation, eta, citySlug, method, promoCode, quote, api, quoteInputKey]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
@@ -281,7 +302,7 @@ export function CheckoutScreen() {
   const configFee = effectiveDeliveryFeePaisa(subtotalPaisa, cityFee(city));
   const deliveryPaisa = promo.freeDelivery && configFee != null ? 0 : configFee;
   const freeGap = freeDeliveryGapPaisa(subtotalPaisa, cityFee(city));
-  const activeQuote = quote && Date.parse(quote.expiresAt) > Date.now() ? quote : null;
+  const activeQuote = quote && quotedInputKey === quoteInputKey && Date.parse(quote.expiresAt) > Date.now() ? quote : null;
   const toPayPaisa = activeQuote?.totalPaisa ?? Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa + selectedTipPaisa);
   const needMore = Math.max(minOrderGap, promo.missingPaisa);
   const blocked = checkoutBlocked({
@@ -511,10 +532,10 @@ export function CheckoutScreen() {
             testID="checkout-promo-status"
             accessibilityLiveRegion="polite"
           >
-            {promo.checking
-              ? 'Checking code…'
-              : activeQuote
-                ? (activeQuote.pricing.promoCode ? `Promo ${activeQuote.pricing.promoCode} verified by server` : 'No promo discount in server quote')
+            {activeQuote
+              ? (activeQuote.pricing.promoCode ? `Promo ${activeQuote.pricing.promoCode} verified by server` : 'No promo discount in server quote')
+              : promo.checking
+                ? 'Checking code…'
                 : promo.error
                 ? promo.error
                 : promo.missingPaisa > 0
