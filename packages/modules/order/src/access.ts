@@ -33,9 +33,20 @@ export function canAccessOrder(
  */
 export function canUpdatePicklist(
   user: AuthPayload,
-  order: { status: string; pickerId: string | null },
+  order: { status: string; pickerId?: string | null },
 ): boolean {
   return user.role === 'picker' && order.status === 'PICKING' && order.pickerId === user.sub;
+}
+
+/**
+ * A picker may progress only the order they claimed at STORE_ACCEPTED → PICKING.
+ * A store-scoped picker token by itself is not ownership of another picker’s task.
+ */
+export function ownsPickTask(
+  user: AuthPayload,
+  order: { pickerId?: string | null },
+): boolean {
+  return user.role === 'picker' && order.pickerId === user.sub;
 }
 
 /**
