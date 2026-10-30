@@ -511,6 +511,7 @@ model RefundOrderOutbox {
   attempts      Int       @default(0)
   nextAttemptAt DateTime  @default(now())
   lockedUntil   DateTime?
+  leaseToken    String?
   lastError     String?
   processedAt   DateTime?
   createdAt     DateTime  @default(now())
