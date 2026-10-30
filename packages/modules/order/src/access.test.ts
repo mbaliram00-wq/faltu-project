@@ -117,9 +117,9 @@ describe('riderOwnsAssignment', () => {
 });
 
 describe('canRequestTransition', () => {
-  const order = { storeId: 'store-1' };
+  const order = { storeId: 'store-1', pickerId: 'picker-1' };
 
-  it('packer may pack a picking order and may not start a pick', () => {
+  it('packer may pack a picker-claimed order and may not start a pick', () => {
     expect(
       canRequestTransition(
         { sub: 'pk', role: 'packer', storeId: 'store-1' },
@@ -134,6 +134,18 @@ describe('canRequestTransition', () => {
         'STORE_ACCEPTED',
         'PICKING',
         order,
+      ),
+    ).toBe(false);
+  });
+
+  it('packer cannot pack a floor order before a picker has claimed it', () => {
+    const unclaimed = { storeId: 'store-1', pickerId: null };
+    expect(
+      canRequestTransition(
+        { sub: 'pk', role: 'packer', storeId: 'store-1' },
+        'PICKING',
+        'PACKED',
+        unclaimed,
       ),
     ).toBe(false);
   });
