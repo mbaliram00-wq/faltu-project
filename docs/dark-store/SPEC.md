@@ -57,7 +57,7 @@ Decline is ops-only, and confirms. It cancels. Do not hide that.
 
 Do not add `RIDER_ARRIVING`. Intake is two switches: `PATCH /stores/:storeId/open` sets `isOpen`; `PATCH /stores/:storeId/intake` sets `Store.intakeMode` (`OPEN` / `BUSY` / `PAUSED` / `CLOSED`). `createOrder` rejects non-`OPEN` with `STORE_NOT_ACCEPTING` (`docs/API.md`). Partner UI exposes Open/Close and Pause/Resume (→ `PAUSED`); `BUSY` is API-only for now. Hours-closed is a different label from a manual close.
 
-Picker lock: first actor to move `STORE_ACCEPTED → PICKING` records `Order.pickerId`; later pickers get 409 on pick/pack. One picklist per order, created at `STORE_ACCEPTED`. Per-line progress is `PicklistItem.pickedQty` (server, via `PATCH /orders/:id/picklist/item`) — never local-only.
+Picker lock: first picker to move `STORE_ACCEPTED → PICKING` records `Order.pickerId`; another picker gets 409 on pick/pack. A packer may complete the pack transition only after that picker claim exists. One picklist per order, created at `STORE_ACCEPTED`. Per-line progress is `PicklistItem.pickedQty` (server, via `PATCH /orders/:id/picklist/item`) — never local-only.
 
 ## SLA chip
 
