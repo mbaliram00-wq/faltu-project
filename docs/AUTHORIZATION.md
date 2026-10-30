@@ -97,7 +97,7 @@ Order transitions append `OrderEvent` with `actorId` ([ORDER_STATE_MACHINE.md](.
 
 - **Buyer:** may only `PATCH` to `CANCELLED` when the state machine allows; may request a return after delivery.
 - **Partner:** accepts/declines store orders and manages store-level operations for owned outlets. Does not start picking, advance packing, or write picklist quantities.
-- **Picker:** claims `STORE_ACCEPTED → PICKING`, updates the server picklist for an order where `Order.pickerId === user.sub`, and may complete the picker-owned floor transition.
+- **Picker:** claims `STORE_ACCEPTED → PICKING`, updates the server picklist for an order where `Order.pickerId === user.sub`, may complete the picker-owned floor transition, and alone may read/apply substitutions for that claimed order.
 - **Packer:** may perform the server-approved packing transition, but cannot claim a pick or rewrite the picker's per-line quantities.
 - **Rider:** `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY` for the rider's own active assignment.
 - **Kitchen:** restaurant-only accept/prep transitions; dark-store floor verbs are blocked for menu stores.
