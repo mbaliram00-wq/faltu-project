@@ -48,20 +48,25 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
   let sock: SocketLike | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
+  // Invalidates event handlers from sockets superseded by an explicit reconnect.
+  let generation = 0;
 
   function open(): void {
     const token = opts.getToken();
     if (closed || !token) return;
     const channel = opts.getChannel?.() ?? 'ops:orders';
+    const socketGeneration = generation;
     // Token rides as a subprotocol so it never lands in proxy/LB URL logs.
     const s = new (Ctor as new (url: string, protocols?: string | string[]) => SocketLike)(opts.url, ['faltu-auth', token]);
     sock = s;
     s.addEventListener('open', () => {
+      if (closed || generation !== socketGeneration) return;
       attempt = 0; // healthy connection resets the backoff ladder
       s.send(JSON.stringify({ type: 'subscribe', channel }));
       opts.onStatus?.('open');
     });
     s.addEventListener('message', (ev) => {
+      if (closed || generation !== socketGeneration) return;
       let msg: unknown;
       try {
         msg = JSON.parse(String(ev.data));
@@ -72,6 +77,7 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
       if (typeof m.event === 'string') opts.onEvent(m.event, m.data);
     });
     s.addEventListener('close', (ev) => {
+      if (generation !== socketGeneration) return;
       if (sock === s) sock = null;
       opts.onStatus?.('closed', { code: ev.code, reason: ev.reason });
       if (!closed && sock === null && opts.reconnectMs !== 0) {
@@ -89,6 +95,7 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
   return {
     reconnect(): void {
       if (closed) return;
+      generation += 1;
       if (timer) {
         clearTimeout(timer);
         timer = null;
@@ -101,6 +108,7 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
     },
     close(): void {
       closed = true;
+      generation += 1;
       if (timer) clearTimeout(timer);
       timer = null;
       const current = sock;
