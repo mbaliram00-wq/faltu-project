@@ -47,7 +47,7 @@ describe('runCheckoutCart', () => {
       createPaymentCheckout: vi.fn().mockResolvedValue(mockPayment),
       confirmPayment: vi.fn().mockResolvedValue(mockPayment),
     };
-    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon' });
+    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
     expect(result.order.id).toBe('order_1');
     expect(api.checkoutCart).toHaveBeenCalledTimes(2);
   });
@@ -58,7 +58,7 @@ describe('runCheckoutCart', () => {
       createPaymentCheckout: vi.fn(),
       confirmPayment: vi.fn(),
     };
-    await expect(runCheckoutCart(api as any, { citySlug: 'gurgaon' })).rejects.toThrow('insufficient inventory');
+    await expect(runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' })).rejects.toThrow('insufficient inventory');
     expect(api.checkoutCart).toHaveBeenCalledTimes(1);
   });
 
@@ -71,7 +71,7 @@ describe('runCheckoutCart', () => {
       createPaymentCheckout: vi.fn().mockResolvedValue(mockPayment),
       confirmPayment: vi.fn().mockResolvedValue(mockPayment),
     };
-    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon' });
+    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
     expect(result.order.id).toBe('order_1');
     expect(api.checkoutCart).toHaveBeenCalledTimes(2);
   });
@@ -83,7 +83,7 @@ describe('runCheckoutCart', () => {
       confirmPayment: vi.fn(),
     };
     try {
-      await runCheckoutCart(api as any, { citySlug: 'gurgaon' });
+      await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
     } catch (e) {
       expect((e as Error).message).toContain('Payment creation failed');
       expect(api.confirmPayment).not.toHaveBeenCalled();
@@ -99,7 +99,7 @@ describe('runCheckoutCart', () => {
       confirmPayment: vi.fn().mockRejectedValue(new Error('confirm error')),
     };
     try {
-      await runCheckoutCart(api as any, { citySlug: 'gurgaon' });
+      await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
     } catch (e) {
       expect((e as Error).message).toContain('Payment confirmation failed');
       return;
