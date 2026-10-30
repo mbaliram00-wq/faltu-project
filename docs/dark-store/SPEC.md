@@ -46,9 +46,12 @@ Primary action matches server state:
 | Server | Ops CTA | Floor CTA |
 |---|---|---|
 | `PAYMENT_CONFIRMED` | Accept | none |
-| `STORE_ACCEPTED` | Start picking | Start picking |
-| `PICKING` | Mark packed | Mark packed |
+| `STORE_ACCEPTED` | View / cancel | Start picking (picker) |
+| `PICKING` | View progress / resolve exception | Update lines and pack (picker); pack (packer) |
+| `PACKING` | View progress | Complete pack (packer) |
 | `PACKED` | Open dispatch | none |
+
+Partner/manager clients are read-only for floor progress. Picker line writes require the order's server-side `pickerId`; packers may complete the permitted pack transition but cannot change picked quantities.
 
 Decline is ops-only, and confirms. It cancels. Do not hide that.
 
