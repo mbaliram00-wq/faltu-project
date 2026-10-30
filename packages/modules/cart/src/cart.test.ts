@@ -37,7 +37,7 @@ import {
   configurePinBookKv,
   MAX_SAVED_ADDRESSES,
 } from './index.js';
-import { _resetCartsForTests } from './store.js';
+import { _resetCartsForTests, clearCartIfUnchanged } from './store.js';
 import { _resetFavoritesForTests } from './favorites.js';
 import { _resetPinsForTests } from './pin.js';
 import { _resetPinBookForTests } from './pin-book.js';
@@ -55,6 +55,11 @@ function memoryKv(): CartKv & { data: Map<string, string> } {
     },
     async del(k) {
       data.delete(k);
+    },
+    async compareAndDelete(k, expectedValue) {
+      if (data.get(k) !== expectedValue) return false;
+      data.delete(k);
+      return true;
     },
   };
 }
@@ -176,6 +181,30 @@ describe('cart store', () => {
       getAvailableForCart: async () => ({ [productId]: 0 }),
     });
     expect(cleared.items).toHaveLength(0);
+  });
+
+  it('conditionally clears only the exact cart snapshot that was ordered', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const first = '33333333-3333-4333-8333-333333333333';
+    const second = '33333333-3333-4333-8333-333333333334';
+    const kv = memoryKv();
+    configureCartKv(kv);
+    await addItem('u1', storeId, first, 1);
+    const orderedSnapshot = await getCart('u1');
+    await addItem('u1', storeId, second, 1);
+
+    expect(await clearCartIfUnchanged('u1', orderedSnapshot)).toBe(false);
+    expect(await getCart('u1')).toMatchObject({
+      storeId,
+      items: [
+        { productId: first, quantity: 1 },
+        { productId: second, quantity: 1 },
+      ],
+    });
+
+    const currentSnapshot = await getCart('u1');
+    expect(await clearCartIfUnchanged('u1', currentSnapshot)).toBe(true);
+    expect((await getCart('u1')).items).toHaveLength(0);
   });
 
   it('rejects a store switch without changing the existing cart', async () => {
