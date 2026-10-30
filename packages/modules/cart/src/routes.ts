@@ -503,6 +503,16 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         tipPaisa: result.pricing.tipPaisa,
         discountPaisa: result.pricing.discountPaisa,
         totalPaisa: result.totalPaisa,
+        items: result.items.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          unitPricePaisa: item.unitPricePaisa,
+          customizations: (item.customizations ?? []).map((customization) => ({
+            name: customization.name,
+            value: customization.value,
+            pricePaisa: customization.pricePaisa ?? 0,
+          })),
+        })),
       };
       const record = {
         userId: user.sub,
@@ -631,6 +641,12 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
             tipPaisa: number;
             discountPaisa: number;
             totalPaisa: number;
+            items?: {
+              productId: string;
+              quantity: number;
+              unitPricePaisa: number;
+              customizations: { name: string; value: string; pricePaisa: number }[];
+            }[];
           };
           cart: { storeId: string; items: { productId: string; quantity: number; customizations: { name: string; value: string; pricePaisa?: number }[] }[] };
         };
