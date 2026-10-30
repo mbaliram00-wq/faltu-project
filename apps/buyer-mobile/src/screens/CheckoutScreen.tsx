@@ -99,6 +99,7 @@ export function CheckoutScreen() {
   const [serviceable, setServiceable] = useState<boolean | null>(null);
   const [rangeLabel, setRangeLabel] = useState<string | null>(null);
   const [quote, setQuote] = useState<CheckoutQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
   const [error, setError] = useState('');
   const inFlight = useRef(false);
   const selectedTipPaisa = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
@@ -217,6 +218,7 @@ export function CheckoutScreen() {
         quote && Date.parse(quote.expiresAt) > Date.now() ? quote : null;
       if (!activeQuote) {
         setQuote(null);
+        setQuoteLoading(true);
         const nextQuote = await api.raw.quoteCart({
           ...(citySlug?.trim() ? { citySlug: citySlug.trim() } : {}),
           ...(pin.lat != null && pin.lng != null ? { lat: Number(pin.lat), lng: Number(pin.lng) } : {}),
@@ -224,6 +226,7 @@ export function CheckoutScreen() {
           ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
         });
         setQuote(nextQuote);
+        setQuoteLoading(false);
         setError('');
         toast('info', `Server-confirmed total: ${formatPaisa(nextQuote.totalPaisa)}. Review it, then tap Pay.`);
         return;
@@ -251,6 +254,7 @@ export function CheckoutScreen() {
       toast('error', checkoutErrorCopy(e));
       setError(errorMessage(e));
     } finally {
+      setQuoteLoading(false);
       inFlight.current = false;
     }
   }, [token, serviceable, selectedTipPaisa, doCheckout, deliveryNote, cookingNote, noCutlery, pin, loadCart, navigation, eta, citySlug, method, promoCode, quote, api]);
@@ -276,7 +280,7 @@ export function CheckoutScreen() {
   const toPayPaisa = activeQuote?.totalPaisa ?? Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa + selectedTipPaisa);
   const needMore = Math.max(minOrderGap, promo.missingPaisa);
   const blocked = checkoutBlocked({
-    placing,
+    placing: placing || quoteLoading,
     lineCount: lines.length,
     needMorePaisa: activeQuote ? 0 : needMore,
     serviceable,
@@ -545,10 +549,10 @@ export function CheckoutScreen() {
           disabled={blocked}
           onPress={() => void pay()}
           accessibilityRole="button"
-          accessibilityState={{ disabled: blocked, busy: placing }}
+          accessibilityState={{ disabled: blocked, busy: placing || quoteLoading }}
           accessibilityLabel={activeQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Review server-confirmed total'}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{placing ? 'Placing…' : activeQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Review final amount'}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{placing ? 'Placing…' : quoteLoading ? 'Checking price…' : activeQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Review final amount'}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
