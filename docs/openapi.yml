@@ -7498,7 +7498,9 @@ paths:
       tags:
       - Cart
       summary: Checkout cart to order
-      description: 'Creates order (stock reserve) and clears cart.
+      description: 'Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before
+
+        creating the order (stock reserve) and clearing the unchanged cart.
 
         Optional `citySlug` applies Stage 3 lite delivery fee from city config
 
@@ -7535,11 +7537,13 @@ paths:
       security:
       - bearerAuth: []
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
               type: object
+              required:
+              - quoteId
               properties:
                 citySlug:
                   type: string
@@ -7583,7 +7587,7 @@ paths:
                 trimStock:
                   type: boolean
                   default: false
-                  description: Stage 46 — auto-trim short stock before checkout
+                  description: Deprecated with required quotes. Call POST /cart/trim-stock, review the changed basket, then request a new quote.
                 quoteId:
                   type: string
                   format: uuid
