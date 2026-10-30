@@ -535,13 +535,12 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     validate(checkoutBodySchema),
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      const body = (req.body ?? {}) as {
+      const body = req.body as {
         quoteId: string;
         deliveryNote?: string;
         deliveryNoteCode?: string;
         cookingInstructions?: string;
         noCutlery?: boolean;
-        trimStock?: boolean;
         paymentMethod?: 'PREPAID' | 'COD';
       };
       // ponytail: idempotency guard — prevent double-tap creating duplicate orders.
@@ -575,12 +574,22 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         if (!kv) {
           throw conflict('Checkout quotes are not configured', { code: 'CHECKOUT_QUOTE_NOT_CONFIGURED' });
         }
-        if (body.trimStock) {
-          throw conflict('Stock trimming changes the cart. Refresh stock and request a new quote.', {
-            code: 'CHECKOUT_QUOTE_CART_CHANGED',
-          });
-        }
         const quoteKey = `faltu:checkout-quote:${body.quoteId}`;
+        const quoteUseKey = `faltu:checkout-quote-use:${body.quoteId}`;
+        const previousUse = await kv.get(quoteUseKey);
+        if (previousUse?.startsWith('completed:')) {
+          try {
+            res.status(200).json(JSON.parse(previousUse.slice('completed:'.length)));
+            return;
+          } catch {
+            throw conflict('Checkout replay record is invalid. Contact support before retrying payment.', {
+              code: 'CHECKOUT_QUOTE_REPLAY_INVALID',
+            });
+          }
+        }
+        if (previousUse) {
+          throw conflict('Checkout quote is already being used.', { code: 'CHECKOUT_QUOTE_USED' });
+        }
         const quoteRaw = await kv.get(quoteKey);
         if (!quoteRaw) {
           throw conflict('Checkout quote expired or was already used. Review the cart again.', {
@@ -612,8 +621,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         if (!Number.isFinite(Date.parse(quote.expiresAt)) || Date.parse(quote.expiresAt) <= Date.now()) {
           throw conflict('Checkout quote expired. Review the cart again.', { code: 'CHECKOUT_QUOTE_EXPIRED' });
         }
-        const quoteUseKey = `faltu:checkout-quote-use:${body.quoteId}`;
-        const quoteClaimed = await kv.setNx(quoteUseKey, user.sub, 120);
+        const quoteClaimed = await kv.setNx(quoteUseKey, `pending:${user.sub}`, 120);
         if (!quoteClaimed) {
           throw conflict('Checkout quote is already being used or was used.', { code: 'CHECKOUT_QUOTE_USED' });
         }
@@ -627,6 +635,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           noCutlery: body.noCutlery,
           paymentMethod: body.paymentMethod,
         });
+        await kv.set(quoteUseKey, `completed:${JSON.stringify(result)}`, 120);
         await kv.del(quoteKey);
         // Double-tap only: hold key while pending. On success clear it so a
         // deliberate next checkout is not 409'd for 30s (in-flight losers
