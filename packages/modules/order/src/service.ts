@@ -610,10 +610,19 @@ export async function createOrder(
   if (pricing.resumeScheduledStore) {
     await repo.setStoreIntake(input.storeId, 'OPEN');
   }
-  const noteMeta = normalizeDeliveryNoteMeta({
-    note: input.deliveryNote,
-    code: input.deliveryNoteCode,
-  });
+  let noteMeta: DeliveryNoteMeta | null;
+  try {
+    noteMeta = normalizeDeliveryNoteMeta({
+      note: input.deliveryNote,
+      code: input.deliveryNoteCode,
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'invalid delivery note';
+    if (msg.includes('code')) throw badRequest(msg);
+    throw badRequest(`deliveryNote must be ≤ ${MAX_DELIVERY_NOTE_LEN} characters`, {
+      maxLength: MAX_DELIVERY_NOTE_LEN,
+    });
+  }
   const deliveryNote = formatDeliveryNote(noteMeta);
   const deliveryNoteCode = noteMeta?.code ?? null;
   const dropoff = normalizeDropoff(input.deliveryLat, input.deliveryLng);
