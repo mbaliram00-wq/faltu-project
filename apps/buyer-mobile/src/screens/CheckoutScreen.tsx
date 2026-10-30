@@ -204,7 +204,6 @@ export function CheckoutScreen() {
     if (!authed) { toast('info', 'Checkout cancelled'); return; }
     inFlight.current = true;
     try {
-      const tip = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
       const order = await doCheckout({
         // citySlug = city ("gurgaon"), NOT storeId; '' lets server use its default
         citySlug: citySlug ?? '',
@@ -213,7 +212,7 @@ export function CheckoutScreen() {
         ...(cookingNote.trim() ? { cookingInstructions: cookingNote.trim() } : {}),
         ...(noCutlery ? { noCutlery: true } : {}),
         ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
-        ...(tip > 0 ? { tipPaisa: tip } : {}),
+        ...(selectedTipPaisa > 0 ? { tipPaisa: selectedTipPaisa } : {}),
         ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
       });
       await loadCart();
@@ -226,7 +225,7 @@ export function CheckoutScreen() {
     } finally {
       inFlight.current = false;
     }
-  }, [token, serviceable, tipRupees, doCheckout, cart, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method]);
+  }, [token, serviceable, tipRupees, doCheckout, cart, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
@@ -245,7 +244,8 @@ export function CheckoutScreen() {
   const configFee = effectiveDeliveryFeePaisa(subtotalPaisa, cityFee(city));
   const deliveryPaisa = promo.freeDelivery && configFee != null ? 0 : configFee;
   const freeGap = freeDeliveryGapPaisa(subtotalPaisa, cityFee(city));
-  const toPayPaisa = Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa);
+  const selectedTipPaisa = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
+  const toPayPaisa = Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa + selectedTipPaisa);
   const needMore = Math.max(minOrderGap, promo.missingPaisa);
   const blocked = checkoutBlocked({
     placing,
@@ -477,6 +477,7 @@ export function CheckoutScreen() {
           savingsPaisa={savingsPaisa}
           deliveryPaisa={deliveryPaisa}
           discountPaisa={promo.discountPaisa}
+          tipPaisa={selectedTipPaisa}
           discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
           deliveryHint={
             deliveryPaisa != null && freeGap > 0
