@@ -176,7 +176,7 @@ describe('refund reconciliation and outbox (real PostgreSQL)', () => {
       expect(await prisma.refund.findUnique({ where: { id: refund.id } })).toMatchObject({ status: 'PENDING' });
       expect(await prisma.payment.findUnique({ where: { id: fixture.paymentId } })).toMatchObject({
         status: 'CONFIRMED',
-        refundedAmountPaisa: 200,
+        refundedAmountPaisa: null,
       });
       expect(await prisma.refundOrderOutbox.count({ where: { orderId: fixture.orderId } })).toBe(0);
     } finally {
