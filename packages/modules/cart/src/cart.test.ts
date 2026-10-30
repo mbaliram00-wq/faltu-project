@@ -381,6 +381,35 @@ describe('cart store', () => {
     expect(result.pricing.appliedDeliveryFeePaisa).toBe(5220);
   });
 
+  it('does not disclose a demand surcharge when the free-delivery threshold waives the fee', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 5);
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'o-free-threshold',
+      status: 'CREATED',
+      totalPaisa: 22_500,
+      subtotalPaisa: 22_500,
+      appliedDeliveryFeePaisa: 0,
+    });
+    const result = await checkout('u1', {
+      createOrder,
+      getCityDeliveryFees: async () => ({
+        deliveryFeePaisa: 2_900,
+        freeDeliveryAbovePaisa: 19_900,
+      }),
+      getSurgeMultiplier: async () => 1.8,
+    }, { citySlug: 'patna' });
+
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
+      deliveryFeePaisa: 5_220,
+      surgeFeePaisa: 2_320,
+    }));
+    expect(result.pricing.appliedDeliveryFeePaisa).toBe(0);
+    expect(result.pricing.surgeFeePaisa).toBe(0);
+    expect(result.pricing.surgeMultiplier).toBe(1);
+  });
+
   it('checkout skips surge when fee is free (promo/free-delivery)', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const productId = '33333333-3333-4333-8333-333333333333';
