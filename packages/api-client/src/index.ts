@@ -469,6 +469,8 @@ export interface CheckoutQuotePricing {
   subtotalPaisa: number;
   appliedDeliveryFeePaisa: number;
   freeDeliveryApplied: boolean;
+  surgeMultiplier?: number;
+  surgeFeePaisa?: number;
   tipPaisa: number;
   promoCode: string | null;
   discountPaisa: number;
