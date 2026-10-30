@@ -137,6 +137,31 @@ describe('reconcileRefundWebhook repository transaction', () => {
     expect(tx.payment.updateMany).not.toHaveBeenCalled();
   });
 
+  it('repairs the once-per-order outbox on a replayed processed refund after full payment refund', async () => {
+    tx.refund.findMany.mockResolvedValue([{ ...pendingRefund, status: 'PROCESSED' }]);
+    tx.payment.findUnique.mockResolvedValue({ ...paymentRow, status: 'REFUNDED', refundedAmountPaisa: 1000 });
+
+    const result = await reconcileRefundWebhook({
+      pspRefundId: 'rfnd_provider_1',
+      paymentGatewayTxId: 'pay_provider_1',
+      amountPaisa: 300,
+      status: 'PROCESSED',
+    });
+
+    expect(result).toMatchObject({ outcome: 'FINAL', payment: { status: 'REFUNDED' } });
+    expect(tx.refundOrderOutbox.upsert).toHaveBeenCalledWith({
+      where: { orderId: 'order-1' },
+      create: {
+        refundId: 'refund-1',
+        orderId: 'order-1',
+        actorId: 'support-1',
+      },
+      update: {},
+    });
+    expect(tx.refund.updateMany).not.toHaveBeenCalled();
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+
   it('records a failed refund without increasing refunded payment totals', async () => {
     tx.refund.findUnique.mockResolvedValue({ ...pendingRefund, status: 'FAILED' });
 
