@@ -1194,17 +1194,31 @@ async function checkoutCartAndPay() {
     if (!pinLoaded && !checkoutAddress) await loadDeliveryPin();
     const lat = Number(pinLat);
     const lng = Number(pinLng);
-    const { order, pricing } = await api.checkoutCart({
-      citySlug: selectedCitySlug,
+    const quote = await api.quoteCart({
+      ...(selectedCitySlug ? { citySlug: selectedCitySlug } : {}),
       ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}),
       ...(tipPaisa > 0 ? { tipPaisa } : {}),
       ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
+    });
+    const q = quote.pricing;
+    const breakdown = [
+      `Items: ${fmtPaisa(q.subtotalPaisa)}`,
+      `Delivery: ${q.appliedDeliveryFeePaisa > 0 ? fmtPaisa(q.appliedDeliveryFeePaisa) : 'FREE'}`,
+      ...(q.discountPaisa > 0 ? [`Discount: −${fmtPaisa(q.discountPaisa)}`] : []),
+      ...(q.tipPaisa > 0 ? [`Rider tip: ${fmtPaisa(q.tipPaisa)}`] : []),
+      `Total: ${fmtPaisa(quote.totalPaisa)}`,
+    ].join('\\n');
+    if (!window.confirm(`Faltu verified your current cart price:\\n\\n${breakdown}\\n\\nThis quote expires at ${new Date(quote.expiresAt).toLocaleTimeString()}. Continue to payment?`)) {
+      setStatus('Checkout cancelled. Your cart is unchanged.');
+      return;
+    }
+    const { order, pricing } = await api.checkoutCart({
+      quoteId: quote.quoteId,
       ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
       ...(deliveryNoteCode ? { deliveryNoteCode } : {}),
       ...(cookingInstructions.trim() ? { cookingInstructions: cookingInstructions.trim() } : {}),
       ...(noCutlery ? { noCutlery: true } : {}),
-      // Stage 46: if stock short, auto-trim then pay
-      ...(cartStock && !cartStock.ok ? { trimStock: true } : {}),
+      paymentMethod: 'PREPAID',
     });
     const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
     const confirmed = await api.confirmPayment(payment.id, `confirm_${order.id}`);
