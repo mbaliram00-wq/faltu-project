@@ -11,6 +11,9 @@ const tx = vi.hoisted(() => ({
     findUnique: vi.fn(),
     updateMany: vi.fn(),
   },
+  refundOrderOutbox: {
+    upsert: vi.fn(),
+  },
   rootPaymentFindUnique: vi.fn(),
 }));
 
@@ -61,6 +64,7 @@ describe('reconcileRefundWebhook repository transaction', () => {
     tx.refund.findMany.mockResolvedValue([pendingRefund]);
     tx.payment.findUnique.mockResolvedValue(paymentRow);
     tx.refund.updateMany.mockResolvedValue({ count: 1 });
+    tx.refundOrderOutbox.upsert.mockResolvedValue({ id: 'outbox-1' });
   });
 
   it.each([
@@ -103,6 +107,19 @@ describe('reconcileRefundWebhook repository transaction', () => {
         refundRetryCount: 0,
       },
     });
+    if (status === 'REFUNDED') {
+      expect(tx.refundOrderOutbox.upsert).toHaveBeenCalledWith({
+        where: { refundId: 'refund-1' },
+        create: {
+          refundId: 'refund-1',
+          orderId: 'order-1',
+          actorId: 'support-1',
+        },
+        update: {},
+      });
+    } else {
+      expect(tx.refundOrderOutbox.upsert).not.toHaveBeenCalled();
+    }
   });
 
   it('does not update accounting when the ledger is already final', async () => {
@@ -192,6 +209,35 @@ describe('applyRefundSlice transaction', () => {
         refundedAmountPaisa: 200,
       },
       data: { refundedAmountPaisa: 500, status: 'CONFIRMED', refundRetryCount: 0 },
+    });
+  });
+
+  it('enqueues the order transition atomically for an immediate full refund', async () => {
+    tx.refund.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...pendingRefund, id: 'refund-full', status: 'PROCESSED' });
+    tx.rootPaymentFindUnique.mockResolvedValue({ ...paymentRow, refundedAmountPaisa: 1000, status: 'REFUNDED' });
+
+    await applyRefundSlice({
+      idempotencyKey: 'refund_payment-1',
+      paymentId: 'payment-1',
+      orderId: 'order-1',
+      amountPaisa: 800,
+      expectedPaymentAmountPaisa: 1000,
+      expectedPreviousRefundedPaisa: 200,
+      expectedNextRefundedPaisa: 1000,
+      status: 'REFUNDED',
+      actorId: 'support-1',
+    });
+
+    expect(tx.refundOrderOutbox.upsert).toHaveBeenCalledWith({
+      where: { refundId: 'refund-full' },
+      create: {
+        refundId: 'refund-full',
+        orderId: 'order-1',
+        actorId: 'support-1',
+      },
+      update: {},
     });
   });
 
