@@ -577,14 +577,35 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         }
         const quoteKey = `faltu:checkout-quote:${body.quoteId}`;
         const quoteUseKey = `faltu:checkout-quote-use:${body.quoteId}`;
+        const checkoutIntent = {
+          deliveryNote: body.deliveryNote ?? null,
+          deliveryNoteCode: body.deliveryNoteCode ?? null,
+          cookingInstructions: body.cookingInstructions ?? null,
+          noCutlery: body.noCutlery === true,
+          paymentMethod: body.paymentMethod ?? 'PREPAID',
+        };
         const previousUse = await kv.get(quoteUseKey);
         if (previousUse?.startsWith('completed:')) {
           try {
-            const replayed = JSON.parse(previousUse.slice('completed:'.length));
+            const replay = JSON.parse(previousUse.slice('completed:'.length)) as {
+              userId: string;
+              intent: typeof checkoutIntent;
+              result: unknown;
+            };
+            if (replay.userId !== user.sub) {
+              throw forbidden('Checkout quote does not belong to this buyer');
+            }
+            if (JSON.stringify(replay.intent) !== JSON.stringify(checkoutIntent)) {
+              throw conflict('Checkout quote was already used with different checkout details.', {
+                code: 'CHECKOUT_QUOTE_USED',
+              });
+            }
             await kv.del(idemKey);
-            res.status(200).json(replayed);
+            res.status(200).json(replay.result);
             return;
-          } catch {
+          } catch (err) {
+            // Preserve explicit auth/intent errors; convert only malformed JSON/record.
+            if (err && typeof err === 'object' && 'statusCode' in err) throw err;
             throw conflict('Checkout replay record is invalid. Contact support before retrying payment.', {
               code: 'CHECKOUT_QUOTE_REPLAY_INVALID',
             });
@@ -638,7 +659,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           noCutlery: body.noCutlery,
           paymentMethod: body.paymentMethod,
         });
-        await kv.set(quoteUseKey, `completed:${JSON.stringify(result)}`, 120);
+        await kv.set(quoteUseKey, `completed:${JSON.stringify({ userId: user.sub, intent: checkoutIntent, result })}`, 120);
         await kv.del(quoteKey);
         // Double-tap only: hold key while pending. On success clear it so a
         // deliberate next checkout is not 409'd for 30s (in-flight losers
