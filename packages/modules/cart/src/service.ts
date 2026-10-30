@@ -117,6 +117,12 @@ export interface CheckoutExpectedPricing {
   tipPaisa: number;
   discountPaisa: number;
   totalPaisa: number;
+  items?: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[];
 }
 
 export type QuoteOrderFromCart = (
