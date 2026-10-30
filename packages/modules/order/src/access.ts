@@ -27,6 +27,18 @@ export function canAccessOrder(
 }
 
 /**
+ * Picklist line writes belong to the picker who claimed the order.
+ * Store-wide manager access is read-only for floor progress; packers may seal
+ * an order but cannot rewrite the picker’s recorded quantities.
+ */
+export function canUpdatePicklist(
+  user: AuthPayload,
+  order: { status: string; pickerId: string | null },
+): boolean {
+  return user.role === 'picker' && order.status === 'PICKING' && order.pickerId === user.sub;
+}
+
+/**
  * Delivery-transition ownership. A rider may act only on the delivery assigned
  * to them — sharing a store with another rider is not ownership. Non-riders pass
  * through (their role matrix already gates them). `assignedRiderId` is the
@@ -77,9 +89,6 @@ export function reattemptBlocked(failedCount: number): boolean {
 
 const PARTNER_TO = new Set([
   'STORE_ACCEPTED',
-  'PICKING',
-  'PACKING',
-  'PACKED',
   'ASSIGNED',
   'RETURNED', // Stage 6: complete post-delivery return
   'CANCELLED', // decline paid order (machine gates legal from-states)
@@ -99,9 +108,6 @@ const KITCHEN_TO = new Set(['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'C
 const MANAGER_TO = new Set([
   'CANCELLED',
   'STORE_ACCEPTED',
-  'PICKING',
-  'PACKING',
-  'PACKED',
   'ASSIGNED',
   'FAILED_DELIVERY',
   'RETURNED',
