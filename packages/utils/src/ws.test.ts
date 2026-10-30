@@ -6,10 +6,12 @@ class FakeSocket {
   static instances: FakeSocket[] = [];
   url: string;
   sent: string[] = [];
+  protocols?: string | string[];
   handlers = new Map<string, (ev: { data?: unknown; code?: number; reason?: string }) => void>();
   closed = false;
-  constructor(url: string, _protocols?: string | string[]) {
+  constructor(url: string, protocols?: string | string[]) {
     this.url = url;
+    this.protocols = protocols;
     FakeSocket.instances.push(this);
   }
   send(data: string): void {
@@ -112,8 +114,30 @@ describe('connectOpsSocket', () => {
     expect(FakeSocket.instances).toHaveLength(2);
     const second = FakeSocket.instances[1]!;
     second.emit('open');
+    expect(second.protocols).toEqual(['faltu-auth', 'second-token']);
     expect(second.sent).toEqual([JSON.stringify({ type: 'subscribe', channel: 'ops:orders' })]);
     sock.close();
+  });
+
+  it('does not retry from a superseded socket after explicit reconnect', async () => {
+    vi.useFakeTimers();
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const { sock } = setup('tok');
+      const first = FakeSocket.instances[0]!;
+      sock.reconnect();
+      expect(FakeSocket.instances).toHaveLength(2);
+      first.emit('close');
+      first.emit('message', JSON.stringify({ event: 'stale', data: {} }));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(FakeSocket.instances).toHaveLength(2);
+      sock.close();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(FakeSocket.instances).toHaveLength(2);
+    } finally {
+      randomSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('reports connection lifecycle via onStatus', () => {
