@@ -38,8 +38,10 @@ export interface WsGatewayOptions {
   verifyToken?: (token: string) => Promise<AuthPayload | null>;
   /** Re-check the live session and database entitlement; errors are treated as denial. */
   authorizeConnection?: (user: AuthPayload) => Promise<boolean>;
-  /** Maximum interval between live entitlement checks. Defaults to 5 seconds. */
+  /** Maximum interval between live entitlement checks. Defaults to 3 seconds. */
   authorizationCheckMs?: number;
+  /** Slow authorization reads fail closed after this duration. Defaults to 1.5 seconds. */
+  authorizationTimeoutMs?: number;
   /** Publish surface — `broadcast()` publishes here. ioredis: subscriber mode rejects publish, so this must be a separate connection. */
   redis: RedisLike;
   /** Subscriber surface — subscribes to `ws:broadcast`. ioredis: must be its own connection (see above). */
@@ -142,9 +144,26 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   const kafkaConsumers = new Set<{ close(): Promise<void> }>();
   const allowedOrigins = new Set(opts.allowedOrigins ?? DEFAULT_ALLOWED_ORIGINS);
   const heartbeatMs = opts.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
-  const authorizationCheckMs = opts.authorizationCheckMs ?? 5_000;
+  const authorizationCheckMs = opts.authorizationCheckMs ?? 3_000;
+  const authorizationTimeoutMs = opts.authorizationTimeoutMs ?? 1_500;
   let authorizationTimer: ReturnType<typeof setInterval> | undefined;
   let authorizationCheckRunning = false;
+  const authorize = opts.authorizeConnection
+    ? async (user: AuthPayload): Promise<boolean> => {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        try {
+          return await Promise.race([
+            opts.authorizeConnection!(user).then((allowed) => allowed === true, () => false),
+            new Promise<boolean>((resolve) => {
+              timeout = setTimeout(() => resolve(false), authorizationTimeoutMs);
+              timeout.unref?.();
+            }),
+          ]);
+        } finally {
+          if (timeout) clearTimeout(timeout);
+        }
+      }
+    : undefined;
 
   /** Per-socket liveness (dead TCP sockets linger in `subs` otherwise). */
   const liveness = new WeakMap<WebSocket, { missedPongs: number }>();
@@ -188,7 +207,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
           [...sessions.values()].map(async (connections) => {
             const representative = connections[0]!;
             try {
-              if (!(await opts.authorizeConnection!(representative.auth))) {
+              if (!(await authorize!(representative.auth))) {
                 for (const conn of connections) revokeConnection(conn);
               }
             } catch {
@@ -333,7 +352,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
       else if (pending.length < 32) pending.push(msg);
     });
 
-    void authenticate(req, verify, opts.authorizeConnection).then((user) => {
+    void authenticate(req, verify, authorize).then((user) => {
       if (!user || ws.readyState !== WebSocket.OPEN) {
         ws.close(4001, 'unauthorized');
         return;
