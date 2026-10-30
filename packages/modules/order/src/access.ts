@@ -137,7 +137,7 @@ export function canRequestTransition(
   user: AuthPayload,
   fromStatus: string,
   toStatus: string,
-  order?: { storeId: string },
+  order?: { storeId: string; pickerId?: string | null },
 ): boolean {
   if (!canTransition(fromStatus, toStatus)) return false;
   // Admins may not manufacture fulfillment evidence: pickup/transit/delivery
@@ -159,7 +159,8 @@ export function canRequestTransition(
 
   if (user.role === 'partner') return PARTNER_TO.has(toStatus);
   if (user.role === 'picker') return PICKER_TO.has(toStatus);
-  if (user.role === 'packer') return PACKER_TO.has(toStatus);
+  // A packer may seal only work that has actually been claimed by a picker.
+  if (user.role === 'packer') return Boolean(order?.pickerId) && PACKER_TO.has(toStatus);
   if (user.role === 'kitchen') return KITCHEN_TO.has(toStatus);
   if (user.role === 'manager') return MANAGER_TO.has(toStatus);
   return false;
