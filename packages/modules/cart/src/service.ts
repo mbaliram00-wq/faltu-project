@@ -668,59 +668,103 @@ export interface CheckoutResult {
   };
 }
 
-export async function checkout(
+export interface CheckoutRequestOptions {
+  citySlug?: string;
+  lat?: number;
+  lng?: number;
+  tipPaisa?: number;
+  promoCode?: string;
+  deliveryNote?: string;
+  deliveryNoteCode?: string;
+  cookingInstructions?: string;
+  noCutlery?: boolean;
+  trimStock?: boolean;
+  paymentMethod?: 'PREPAID' | 'COD';
+  quoteId?: string;
+}
+
+interface PreparedCheckout {
+  cart: Cart;
+  orderInput: CreateOrderFromCartInput;
+  cartFingerprint: string;
+  optionsFingerprint: string;
+  stockTrimmed: number;
+  stockRemoved: number;
+  pinApplied: boolean;
+  configDeliveryFeePaisa: number;
+  freeDeliveryAbovePaisa: number;
+  freeDeliveryFromPromo: boolean;
+  surgeMultiplier: number;
+  surgeFeePaisa: number;
+}
+
+interface StoredCheckoutQuote {
+  userId: string;
+  storeId: string;
+  cartFingerprint: string;
+  optionsFingerprint: string;
+  pricingFingerprint: string;
+  quote: CheckoutQuote;
+}
+
+const CHECKOUT_QUOTE_TTL_SECONDS = 120;
+const checkoutQuoteKey = (quoteId: string) => 'faltu:checkout:quote:' + quoteId;
+
+function fingerprint(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function cartFingerprint(cart: Cart): string {
+  return fingerprint({
+    storeId: cart.storeId,
+    items: cart.items.map((line) => ({
+      productId: line.productId,
+      quantity: line.quantity,
+      customizations: line.customizations ?? [],
+    })),
+  });
+}
+
+function checkoutOptionsFingerprint(input: CreateOrderFromCartInput): string {
+  return fingerprint({
+    storeId: input.storeId,
+    citySlug: input.citySlug ?? null,
+    deliveryLat: input.deliveryLat ?? null,
+    deliveryLng: input.deliveryLng ?? null,
+    tipPaisa: input.tipPaisa ?? 0,
+    promoCode: input.promoCode?.trim().toUpperCase() ?? null,
+    deliveryNote: input.deliveryNote ?? null,
+    deliveryNoteCode: input.deliveryNoteCode ?? null,
+    cookingInstructions: input.cookingInstructions ?? null,
+    noCutlery: input.noCutlery ?? false,
+    paymentMethod: input.paymentMethod ?? 'PREPAID',
+  });
+}
+
+/** Shared read-only checkout preparation. No order or HARD stock is reserved. */
+async function prepareCheckout(
   userId: string,
-  deps: CartServiceDeps = {},
-  opts: {
-    citySlug?: string;
-    lat?: number;
-    lng?: number;
-    tipPaisa?: number;
-    promoCode?: string;
-    /** Stage 20 lite */
-    deliveryNote?: string;
-    /** Stage 38 */
-    deliveryNoteCode?: string;
-    /** Zomato parity — buyer kitchen instructions (≤500, persisted on order). */
-    cookingInstructions?: string;
-    /** Zomato parity — "don't send cutlery". */
-    noCutlery?: boolean;
-    /**
-     * Stage 46: if stock short, auto-trim to AVAILABLE then proceed
-     * (empty cart after trim → still EMPTY_CART / insufficient).
-     */
-    trimStock?: boolean;
-    /** COD = pay at delivery (default PREPAID). */
-    paymentMethod?: 'PREPAID' | 'COD';
-  } = {},
-): Promise<CheckoutResult> {
+  deps: CartServiceDeps,
+  opts: CheckoutRequestOptions,
+  allowStockTrim: boolean,
+): Promise<PreparedCheckout> {
   let cart = await store.getCart(userId);
   if (!cart.storeId || cart.items.length === 0) {
     throw conflict('Cart is empty', { code: 'EMPTY_CART' });
   }
-  if (!deps.createOrder) {
-    throw conflict('Checkout not wired', { code: 'CHECKOUT_NOT_CONFIGURED' });
-  }
 
   let stockTrimmed = 0;
   let stockRemoved = 0;
-
-  // Stage 25 lite — fail fast if AVAILABLE stock cannot cover cart lines
-  // Stage 46: optional auto-trim first
   if (deps.getAvailableForCart) {
-    const stockOn =
-      !deps.isFeatureEnabled || (await deps.isFeatureEnabled('cart_stock_check'));
+    const stockOn = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('cart_stock_check'));
     if (stockOn) {
-      let map = await deps.getAvailableForCart(
-        cart.storeId,
-        cart.items.map((i) => i.productId),
-      );
-      let evalResult = evaluateCartStock(cart.items, map);
-      if (!evalResult.ok && opts.trimStock) {
-        const trim = await trimCartToStock(userId, deps);
-        stockTrimmed = trim.trimmed;
-        stockRemoved = trim.removed;
-        cart = trim.cart;
+      const map = await deps.getAvailableForCart(cart.storeId, cart.items.map((item) => item.productId));
+      const checked = evaluateCartStock(cart.items, map);
+      if (!checked.ok && allowStockTrim && opts.trimStock) {
+        const trimmed = await trimCartToStock(userId, deps);
+        stockTrimmed = trimmed.trimmed;
+        stockRemoved = trimmed.removed;
+        cart = trimmed.cart;
         if (!cart.storeId || cart.items.length === 0) {
           throw conflict('Cart empty after stock trim', {
             code: 'EMPTY_CART',
@@ -728,28 +772,28 @@ export async function checkout(
             removed: stockRemoved,
           });
         }
-        map = await deps.getAvailableForCart(
-          cart.storeId,
-          cart.items.map((i) => i.productId),
-        );
-        evalResult = evaluateCartStock(cart.items, map);
-      }
-      if (!evalResult.ok) {
+        const afterTrim = await deps.getAvailableForCart(cart.storeId, cart.items.map((item) => item.productId));
+        const checkedAfterTrim = evaluateCartStock(cart.items, afterTrim);
+        if (!checkedAfterTrim.ok) {
+          throw conflict('Insufficient stock for one or more cart lines', {
+            code: 'CART_INSUFFICIENT_STOCK',
+            lines: checkedAfterTrim.lines.filter((line) => !line.ok),
+          });
+        }
+      } else if (!checked.ok) {
         throw conflict('Insufficient stock for one or more cart lines', {
           code: 'CART_INSUFFICIENT_STOCK',
-          lines: evalResult.lines.filter((l) => !l.ok),
+          lines: checked.lines.filter((line) => !line.ok),
         });
       }
     }
   }
 
-  // Stage 28: fill missing pin/city from saved delivery pin
   let lat = opts.lat;
   let lng = opts.lng;
   let citySlug = opts.citySlug?.trim() || '';
   let pinApplied = false;
-  const needPin =
-    (lat === undefined || lng === undefined) || !citySlug;
+  const needPin = lat === undefined || lng === undefined || !citySlug;
   if (needPin) {
     try {
       const saved = await pin.getDeliveryPin(userId);
@@ -765,27 +809,19 @@ export async function checkout(
         }
       }
     } catch {
-      /* pin store unavailable — continue without */
+      // Serviceability below still decides whether checkout is allowed.
     }
   }
   if (!citySlug) citySlug = deps.defaultCitySlug || 'gurgaon';
 
-  // Stage 8 lite — open hours (+ optional pin range) when flag on and hook wired
-  const enforce =
-    !deps.isFeatureEnabled ||
-    (await deps.isFeatureEnabled('serviceability_enforcement'));
+  const enforce = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('serviceability_enforcement'));
   if (enforce && deps.assertCheckoutAllowed) {
-    await deps.assertCheckoutAllowed({
-      citySlug,
-      lat,
-      lng,
-    });
+    await deps.assertCheckoutAllowed({ citySlug, lat, lng });
   }
 
   let deliveryFeePaisa = 0;
   let freeDeliveryAbovePaisa = 0;
-  const feesEnabled =
-    !deps.isFeatureEnabled || (await deps.isFeatureEnabled('city_delivery_fees'));
+  const feesEnabled = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('city_delivery_fees'));
   if (feesEnabled && deps.getCityDeliveryFees) {
     const fees = await deps.getCityDeliveryFees(citySlug);
     if (fees) {
@@ -793,40 +829,28 @@ export async function checkout(
       freeDeliveryAbovePaisa = fees.freeDeliveryAbovePaisa;
     }
   }
-  /** Config fee before promo (for pricing display). */
   const configDeliveryFeePaisa = deliveryFeePaisa;
 
-  // Stage 14 lite — tip (flag tips_enabled; missing = allow)
-  let tipPaisa = 0;  const tipsOn =
-    !deps.isFeatureEnabled || (await deps.isFeatureEnabled('tips_enabled'));
+  let tipPaisa = 0;
+  const tipsOn = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('tips_enabled'));
   if (tipsOn && opts.tipPaisa !== undefined) {
-    if (
-      !Number.isFinite(opts.tipPaisa) ||
-      !Number.isInteger(opts.tipPaisa) ||
-      opts.tipPaisa < 0 ||
-      opts.tipPaisa > 50_000
-    ) {
+    if (!Number.isFinite(opts.tipPaisa) || !Number.isInteger(opts.tipPaisa) || opts.tipPaisa < 0 || opts.tipPaisa > 50_000) {
       throw badRequest('tipPaisa must be an integer 0–50000');
     }
     tipPaisa = opts.tipPaisa;
   }
 
-  // Stage 15–16 lite — promo (flag promos_enabled)
   let discountPaisa = 0;
   let discountPercent = 0;
   let promoMinSubtotalPaisa = 0;
-  let promoCode: string | null = null;
+  let promoCode: string | undefined;
   let freeDeliveryFromPromo = false;
-  const promosOn =
-    !deps.isFeatureEnabled || (await deps.isFeatureEnabled('promos_enabled'));
+  const promosOn = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('promos_enabled'));
   const rawPromo = opts.promoCode?.trim();
   if (promosOn && rawPromo && deps.resolvePromo) {
     const resolved = await deps.resolvePromo({ code: rawPromo });
     if (!resolved) {
-      throw conflict(`Unknown or disabled promo: ${rawPromo}`, {
-        code: 'PROMO_INVALID',
-        promoCode: rawPromo.toUpperCase(),
-      });
+      throw conflict('Unknown or disabled promo', { code: 'PROMO_INVALID', promoCode: rawPromo.toUpperCase() });
     }
     promoCode = resolved.code;
     promoMinSubtotalPaisa = resolved.minSubtotalPaisa;
@@ -836,13 +860,11 @@ export async function checkout(
       freeDeliveryFromPromo = true;
     }
     discountPercent = Math.max(0, resolved.discountPercent ?? 0);
-    // fixed discount; percent computed in createOrder from subtotal
     discountPaisa = discountPercent > 0 ? 0 : Math.max(0, resolved.discountPaisa);
   } else if (promosOn && rawPromo && !deps.resolvePromo) {
     throw conflict('Promo not configured', { code: 'PROMO_NOT_CONFIGURED' });
   }
 
-  // DYNAMIC_PRICING.md — surge multiplier applied to the charged fee (post-promo).
   let surgeMultiplier = 1;
   let surgeFeePaisa = 0;
   if (deliveryFeePaisa > 0 && deps.getSurgeMultiplier) {
@@ -851,25 +873,16 @@ export async function checkout(
     deliveryFeePaisa += surgeFeePaisa;
   }
 
-  // Stage 20 — optional delivery note (max 200; createOrder normalizes)
   let deliveryNote: string | undefined;
   if (opts.deliveryNote !== undefined && opts.deliveryNote !== null) {
-    const n = String(opts.deliveryNote).trim();
-    if (n.length > 200) {
-      throw badRequest('deliveryNote must be ≤ 200 characters');
-    }
-    if (n) deliveryNote = n;
+    const normalized = String(opts.deliveryNote).trim();
+    if (normalized.length > 200) throw badRequest('deliveryNote must be ≤ 200 characters');
+    if (normalized) deliveryNote = normalized;
   }
-  // Stage 38 — structured note type (validated in createOrder)
-  let deliveryNoteCode: string | undefined;
-  if (opts.deliveryNoteCode !== undefined && opts.deliveryNoteCode !== null) {
-    const c = String(opts.deliveryNoteCode).trim().toUpperCase();
-    if (c) deliveryNoteCode = c;
-  }
-
-  const order = await deps.createOrder({
+  const deliveryNoteCode = opts.deliveryNoteCode?.trim().toUpperCase() || undefined;
+  const orderInput: CreateOrderFromCartInput = {
     buyerId: userId,
-    storeId: cart.storeId!,
+    storeId: cart.storeId,
     items: cart.items,
     deliveryFeePaisa,
     freeDeliveryAbovePaisa,
@@ -878,41 +891,156 @@ export async function checkout(
     citySlug,
     tipPaisa,
     discountPaisa,
-    discountPercent: discountPercent > 0 ? discountPercent : undefined,
+    ...(discountPercent > 0 ? { discountPercent } : {}),
     promoMinSubtotalPaisa,
-    promoCode: promoCode ?? undefined,
-    deliveryNote,
-    deliveryNoteCode,
-    cookingInstructions: opts.cookingInstructions,
-    noCutlery: opts.noCutlery,
+    ...(promoCode ? { promoCode } : {}),
+    ...(deliveryNote ? { deliveryNote } : {}),
+    ...(deliveryNoteCode ? { deliveryNoteCode } : {}),
+    ...(opts.cookingInstructions?.trim() ? { cookingInstructions: opts.cookingInstructions.trim() } : {}),
+    ...(opts.noCutlery ? { noCutlery: true } : {}),
     paymentMethod: opts.paymentMethod,
-    // The dropoff we already resolved (request pin or saved delivery pin) —
-    // travel-time scoring and the live customer ETA need it on the order.
     ...(lat !== undefined && lng !== undefined ? { deliveryLat: lat, deliveryLng: lng } : {}),
-  });
-  const tipApplied = order.tipPaisa ?? tipPaisa;
-  const discountApplied = order.discountPaisa ?? discountPaisa;
-  const subtotalPaisa =
-    order.subtotalPaisa ??
-    Math.max(
-      0,
-      order.totalPaisa -
-        (order.appliedDeliveryFeePaisa ?? 0) -
-        tipApplied +
-        discountApplied,
-    );
-  const appliedDeliveryFeePaisa =
-    order.appliedDeliveryFeePaisa ??
-    Math.max(0, order.totalPaisa - subtotalPaisa - tipApplied + discountApplied);
-  // Order now owns HARD stock for every line (promote-or-reserve at the root).
-  // Free any SOFT holds the cart still carries — including lines that fell
-  // back to a fresh AVAILABLE reserve (their holds would otherwise linger
-  // until TTL). Best-effort: nothing left to release is a no-op.
-  if (deps.releaseSoftStock && cart.storeId) {
+  };
+
+  return {
+    cart,
+    orderInput,
+    cartFingerprint: cartFingerprint(cart),
+    optionsFingerprint: checkoutOptionsFingerprint(orderInput),
+    stockTrimmed,
+    stockRemoved,
+    pinApplied,
+    configDeliveryFeePaisa,
+    freeDeliveryAbovePaisa,
+    freeDeliveryFromPromo,
+    surgeMultiplier,
+    surgeFeePaisa,
+  };
+}
+
+function toCheckoutQuotePricing(prepared: PreparedCheckout, pricing: CartOrderPricingQuote): CheckoutQuotePricing {
+  return {
+    subtotalPaisa: pricing.subtotalPaisa,
+    deliveryFeePaisa: prepared.configDeliveryFeePaisa,
+    appliedDeliveryFeePaisa: pricing.appliedDeliveryFeePaisa,
+    freeDeliveryAbovePaisa: prepared.freeDeliveryAbovePaisa,
+    freeDeliveryApplied:
+      (prepared.configDeliveryFeePaisa > 0 && pricing.appliedDeliveryFeePaisa === 0) ||
+      prepared.freeDeliveryFromPromo,
+    tipPaisa: pricing.tipPaisa,
+    promoCode: prepared.orderInput.promoCode ?? null,
+    discountPaisa: pricing.discountPaisa,
+    surgeMultiplier: prepared.surgeMultiplier,
+    surgeFeePaisa: prepared.surgeFeePaisa,
+    totalPaisa: pricing.totalPaisa,
+    lines: pricing.items.map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+      unitPricePaisa: item.unitPricePaisa,
+      lineTotalPaisa: item.unitPricePaisa * item.quantity,
+    })),
+  };
+}
+
+export async function quoteCheckout(
+  userId: string,
+  deps: CartServiceDeps = {},
+  opts: CheckoutRequestOptions = {},
+): Promise<CheckoutQuote> {
+  if (!deps.quoteOrderPricing || !deps.checkoutQuoteKv) {
+    throw conflict('Checkout quote is not configured', { code: 'CHECKOUT_QUOTE_NOT_CONFIGURED' });
+  }
+  if (opts.trimStock) throw badRequest('Stock trim must be completed before requesting a checkout quote');
+  const prepared = await prepareCheckout(userId, deps, opts, false);
+  const priced = await deps.quoteOrderPricing(prepared.orderInput);
+  const quoteId = randomUUID();
+  const expiresAt = new Date(Date.now() + CHECKOUT_QUOTE_TTL_SECONDS * 1000).toISOString();
+  const quote: CheckoutQuote = {
+    quoteId,
+    expiresAt,
+    storeId: prepared.cart.storeId!,
+    itemCount: prepared.cart.items.reduce((count, item) => count + item.quantity, 0),
+    pricing: toCheckoutQuotePricing(prepared, priced),
+  };
+  const stored: StoredCheckoutQuote = {
+    userId,
+    storeId: prepared.cart.storeId!,
+    cartFingerprint: prepared.cartFingerprint,
+    optionsFingerprint: prepared.optionsFingerprint,
+    pricingFingerprint: priced.pricingFingerprint,
+    quote,
+  };
+  await deps.checkoutQuoteKv.set(checkoutQuoteKey(quoteId), JSON.stringify(stored), CHECKOUT_QUOTE_TTL_SECONDS);
+  return quote;
+}
+
+export async function checkout(
+  userId: string,
+  deps: CartServiceDeps = {},
+  opts: CheckoutRequestOptions = {},
+): Promise<CheckoutResult> {
+  if (!deps.createOrder) throw conflict('Checkout not wired', { code: 'CHECKOUT_NOT_CONFIGURED' });
+  if (opts.quoteId && opts.trimStock) {
+    throw badRequest('A quoted checkout cannot auto-trim stock; review the updated cart and request a new quote');
+  }
+  const prepared = await prepareCheckout(userId, deps, opts, true);
+  let expectedPricingFingerprint: string | undefined;
+  let quoteKey: string | undefined;
+  if (opts.quoteId) {
+    if (!deps.checkoutQuoteKv || !deps.quoteOrderPricing) {
+      throw conflict('Checkout quote is not configured', { code: 'CHECKOUT_QUOTE_NOT_CONFIGURED' });
+    }
+    quoteKey = checkoutQuoteKey(opts.quoteId);
+    const raw = await deps.checkoutQuoteKv.get(quoteKey);
+    let stored: StoredCheckoutQuote | null = null;
     try {
-      await deps.releaseSoftStock(cart.storeId, cart.items, userId);
+      stored = raw ? (JSON.parse(raw) as StoredCheckoutQuote) : null;
     } catch {
-      // TTL sweeps leaks
+      stored = null;
+    }
+    if (!stored || stored.userId !== userId || stored.quote.quoteId !== opts.quoteId ||
+        Date.parse(stored.quote.expiresAt) <= Date.now()) {
+      if (raw) await deps.checkoutQuoteKv.del(quoteKey).catch(() => undefined);
+      throw conflict('Checkout quote expired. Review the latest total and try again.', {
+        code: 'CHECKOUT_QUOTE_EXPIRED',
+      });
+    }
+    if (
+      stored.storeId !== prepared.cart.storeId ||
+      stored.cartFingerprint !== prepared.cartFingerprint ||
+      stored.optionsFingerprint !== prepared.optionsFingerprint
+    ) {
+      throw conflict('Cart or checkout details changed. Review the latest total and request a new quote.', {
+        code: 'CHECKOUT_QUOTE_CHANGED',
+      });
+    }
+    const currentPricing = await deps.quoteOrderPricing(prepared.orderInput);
+    if (currentPricing.pricingFingerprint !== stored.pricingFingerprint) {
+      throw conflict('Prices, fees, stock or promotion changed. Review the updated total and request a new quote.', {
+        code: 'CHECKOUT_QUOTE_CHANGED',
+        pricing: toCheckoutQuotePricing(prepared, currentPricing),
+      });
+    }
+    expectedPricingFingerprint = stored.pricingFingerprint;
+  }
+
+  const order = await deps.createOrder(prepared.orderInput, expectedPricingFingerprint);
+  if (quoteKey && deps.checkoutQuoteKv) {
+    await deps.checkoutQuoteKv.del(quoteKey).catch(() => undefined);
+  }
+  const tipApplied = order.tipPaisa ?? prepared.orderInput.tipPaisa ?? 0;
+  const discountApplied = order.discountPaisa ?? prepared.orderInput.discountPaisa ?? 0;
+  const subtotalPaisa = order.subtotalPaisa ?? Math.max(
+    0,
+    order.totalPaisa - (order.appliedDeliveryFeePaisa ?? 0) - tipApplied + discountApplied,
+  );
+  const appliedDeliveryFeePaisa = order.appliedDeliveryFeePaisa ??
+    Math.max(0, order.totalPaisa - subtotalPaisa - tipApplied + discountApplied);
+  if (deps.releaseSoftStock && prepared.cart.storeId) {
+    try {
+      await deps.releaseSoftStock(prepared.cart.storeId, prepared.cart.items, userId);
+    } catch {
+      // TTL sweeps leaked soft holds.
     }
   }
   const cleared = await store.clearCart(userId);
@@ -921,31 +1049,30 @@ export async function checkout(
       id: order.id,
       status: order.status,
       totalPaisa: order.totalPaisa,
-      // DYNAMIC_PRICING.md fee itemization (persisted at order creation)
       deliveryFeePaisa: order.deliveryFeePaisa ?? 0,
       surgeMultiplier: order.surgeMultiplier ?? 1,
       surgeFeePaisa: order.surgeFeePaisa ?? 0,
-      deliveryNote: order.deliveryNote ?? deliveryNote ?? null,
-      deliveryNoteCode: order.deliveryNoteCode ?? deliveryNoteCode ?? null,
+      deliveryNote: order.deliveryNote ?? prepared.orderInput.deliveryNote ?? null,
+      deliveryNoteCode: order.deliveryNoteCode ?? prepared.orderInput.deliveryNoteCode ?? null,
     },
     cart: cleared,
     pricing: {
-      citySlug,
-      deliveryFeePaisa: configDeliveryFeePaisa,
-      freeDeliveryAbovePaisa,
+      citySlug: prepared.orderInput.citySlug ?? null,
+      deliveryFeePaisa: prepared.configDeliveryFeePaisa,
+      freeDeliveryAbovePaisa: prepared.freeDeliveryAbovePaisa,
       subtotalPaisa,
       appliedDeliveryFeePaisa,
       freeDeliveryApplied:
-        (configDeliveryFeePaisa > 0 && appliedDeliveryFeePaisa === 0) ||
-        freeDeliveryFromPromo,
+        (prepared.configDeliveryFeePaisa > 0 && appliedDeliveryFeePaisa === 0) ||
+        prepared.freeDeliveryFromPromo,
       tipPaisa: tipApplied,
-      promoCode: order.promoCode ?? promoCode,
+      promoCode: order.promoCode ?? prepared.orderInput.promoCode ?? null,
       discountPaisa: discountApplied,
-      pinApplied,
-      lat: lat ?? null,
-      lng: lng ?? null,
-      ...(stockTrimmed > 0 || stockRemoved > 0
-        ? { stockTrimmed, stockRemoved }
+      pinApplied: prepared.pinApplied,
+      lat: prepared.orderInput.deliveryLat ?? null,
+      lng: prepared.orderInput.deliveryLng ?? null,
+      ...(prepared.stockTrimmed > 0 || prepared.stockRemoved > 0
+        ? { stockTrimmed: prepared.stockTrimmed, stockRemoved: prepared.stockRemoved }
         : {}),
     },
   };
