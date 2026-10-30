@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-30 — server-authoritative buyer checkout quotes
+- Added `POST /cart/quote`: server-priced item/add-on rows and exact integer-paisa total, owner/cart-bound opaque quote ID, 120-second expiry; preview does not reserve stock or clear cart.
+- Changed `POST /cart/checkout` to require the one-time quote ID. Cart snapshot and current catalog/fee/promo pricing are rechecked before order stock reservation; changed amount/cart returns a conflict requiring a fresh quote.
+- Added buyer-mobile two-step review and buyer-web confirmation before order creation, with quote expiry and updated line prices surfaced to the buyer.
+- Updated API client, OpenAPI and checkout smoke fixtures. Local builds, device tests and full CI verification remain pending; do not treat this entry as a release verification.
+
+
 **Last Updated:** 2026-09-18
 **Status: Implemented** (release notes — spine honesty; not stage theater)
 
