@@ -232,7 +232,7 @@ export function CheckoutScreen() {
     inFlight.current = true;
     try {
       const activeQuote =
-        quote && Date.parse(quote.expiresAt) > Date.now() ? quote : null;
+        quote && quotedInputKey === quoteInputKey && Date.parse(quote.expiresAt) > Date.now() ? quote : null;
       if (!activeQuote) {
         setQuote(null);
         setQuotedInputKey(null);
@@ -283,7 +283,7 @@ export function CheckoutScreen() {
       setQuoteLoading(false);
       inFlight.current = false;
     }
-  }, [token, serviceable, selectedTipPaisa, doCheckout, deliveryNote, cookingNote, noCutlery, pin, loadCart, navigation, eta, citySlug, method, promoCode, quote, api, quoteInputKey]);
+  }, [token, serviceable, selectedTipPaisa, doCheckout, deliveryNote, cookingNote, noCutlery, pin, loadCart, navigation, eta, citySlug, method, promoCode, quote, quotedInputKey, api, quoteInputKey]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
