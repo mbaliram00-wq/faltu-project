@@ -87,7 +87,7 @@ export const checkoutBodySchema = z
     /** COD = pay at delivery (order advances without a PSP capture). */
     paymentMethod: z.enum(['PREPAID', 'COD']).optional(),
     /** Short-lived server quote; checkout revalidates it before order creation. */
-    quoteId: z.string().uuid().optional(),
+    quoteId: z.string().uuid(),
   })
   .refine(
     (b) =>
