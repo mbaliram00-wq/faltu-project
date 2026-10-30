@@ -1363,7 +1363,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Text style={{ color: colors.textMuted, fontSize: 13 }}>{t(locale, 'floorReadOnly')}</Text>
             </View>
           ) : null}
-          {st === 'PACKED' ? (
+          {opsMutations && st === 'PACKED' ? (
             <View style={{ marginTop: space.sm }}>
               <Btn
                 title={t(locale, 'openDispatch')}
