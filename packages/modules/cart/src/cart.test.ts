@@ -307,6 +307,29 @@ describe('cart store', () => {
     expect(kv.data.has(`faltu:checkout:quote:${quote.quoteId}`)).toBe(false);
   });
 
+  it('does not allow another buyer to consume or invalidate a checkout quote', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    await addItem('u2', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const deps = {
+      quoteOrderPricing: vi.fn(fakeOrderQuote()),
+      checkoutQuoteKv: kv,
+      createOrder: vi.fn(),
+    };
+    const quote = await quoteCheckout('u1', deps, { citySlug: 'patna' });
+    const key = `faltu:checkout:quote:${quote.quoteId}`;
+    const original = kv.data.get(key);
+
+    await expect(checkout('u2', deps, { citySlug: 'patna', quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_QUOTE_EXPIRED' },
+    });
+    expect(kv.data.get(key)).toBe(original);
+    expect(deps.createOrder).not.toHaveBeenCalled();
+  });
+
   it('rejects a quote after cart contents change and creates no order', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const productId = '33333333-3333-4333-8333-333333333333';
