@@ -374,7 +374,7 @@ function renderDashboard(): string {
       <h2 style="margin:0 0 .6rem;font-size:1rem">${ops ? 'Needs attention' : 'Floor work'}${attentionRows.length ? ` · ${attentionRows.length}` : ''}</h2>
       ${ops ? '' : '<p class="muted" style="margin:0 0 .5rem">Picking, substitutions, picked quantities and packing are handled in the dedicated Faltu Picker app. This console is read-only for floor work.</p>'}
       ${attentionRows.length === 0
-        ? `<p class="muted" style="margin:0">${ops ? 'Nothing waiting for accept.' : 'Nothing in your queue.'}</p>`
+        ? `<p class="muted" style="margin:0">${ops ? 'Nothing waiting for accept.' : 'Open the Faltu Picker app to view assigned floor work.'}</p>`
         : `<ul class="attn" style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.4rem">
             ${attentionRows.map((o) => `
               <li class="row" style="justify-content:space-between;gap:.5rem;align-items:center">
