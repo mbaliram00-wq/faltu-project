@@ -114,7 +114,7 @@
 | `apps/buyer-web/src/lib/toast.test.ts` | buyer-web | 6 tests |
 | `apps/buyer-web/src/lib/validate.test.ts` | buyer-web | 11 tests |
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
-| `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 1 tests |
+| `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 2 tests |
 | `apps/dark-store-web/src/main.test.ts` | dark-store-web | 1 tests |
 | `apps/delivery-app/src/availability-machine.test.ts` | delivery-app | 16 tests |
 | `apps/delivery-app/src/chrome.test.ts` | delivery-app | 5 tests |
