@@ -2650,8 +2650,8 @@ function render() {
             <button type="button" id="reorder" class="ghost" title="Last DELIVERED → cart">Order again</button>
             <button type="button" id="clearCart" class="ghost danger" aria-label="Clear cart">Clear</button>
             ${serviceMode === 'grocery' && cartStock && !cartStock.ok ? `<button type="button" id="trimStock" class="ghost">Trim stock</button>` : ''}
-            <button type="button" id="checkoutCart" title="${cartStock && !cartStock.ok ? 'Will auto-trim short stock (Stage 46)' : 'Checkout'}">
-              ${cartStock && !cartStock.ok ? 'Trim & checkout' : `Pay ${fmtPaisa(cartTotals().totalPaisa)} →`}
+            <button type="button" id="checkoutCart" ${cartStock && !cartStock.ok ? 'disabled aria-disabled="true"' : ''} title="${cartStock && !cartStock.ok ? 'Trim unavailable stock before checkout' : 'Review server-confirmed checkout total'}">
+              ${cartStock && !cartStock.ok ? 'Trim stock to continue' : `Review total · ${fmtPaisa(cartTotals().totalPaisa)} →`}
             </button>
           </div>
         </div>
