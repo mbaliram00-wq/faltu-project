@@ -213,7 +213,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `cart-set-qty-bulk` | PATCH | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantities` | Stage 50 bulk qty |
 | `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantity` | Stage 22/41 qty + stock cap |
 | `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `removeCartItem` | Drop line |
-| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | stock gate + Stage 28 pin fallback; forwards Zomato-parity `cookingInstructions`/`noCutlery` to the order |
+| `cart-checkout-quote` | POST | `/cart/quote` | `packages/modules/cart/src/routes.ts` | JWT | `quoteCheckout` | Read-only server price/fee/promo quote; buyer/cart/options bound; 120s expiry; no order/HARD stock reservation; no-store |
+| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | Optional quoteId revalidates cart/options/current server pricing before order create; stock gate + saved pin; buyer-mobile requires quote; order total is payment amount |
 | `cart-apply-promo` | POST | `/cart/apply-promo` | `packages/modules/cart/src/routes.ts` | JWT | `applyPromo` | Stage 15 preview promo discount |
 | `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | JWT | `listPromos` | Stage 15–16 promo list |
 | `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | JWT | `getPromo` | One promo |
