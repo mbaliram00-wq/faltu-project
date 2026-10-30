@@ -120,7 +120,7 @@ The backend slice is now implemented in source:
 - `PARTNER_TO` and `MANAGER_TO` no longer include `PICKING`, `PACKING`, or `PACKED`; store acceptance/cancellation and the other existing manager operations remain governed by the state machine.
 - `PATCH /orders/:id/picklist/item` now requires an authenticated `picker`, an order still in `PICKING`, and `Order.pickerId === user.sub`.
 - `GET /orders/:id/substitute-candidates` and `POST /orders/:id/substitute` require the same claimed picker in the service layer; another picker from the same store cannot view candidate prices or mutate the order.
-- Packer can still use the permitted pack transition but cannot claim a pick or rewrite per-line picked quantities.
+- Packer can use the permitted pack transition only after a picker claim exists (`Order.pickerId` is non-null); it cannot pack an unclaimed order, claim a pick, or rewrite per-line picked quantities.
 - Unit and route-level regression tests cover manager/partner transition denial, packer start/pack boundaries, denied non-picker line writes, assigned-picker success, wrong-picker denial, substitution candidate disclosure denial, substitution write denial, and writes after the order leaves `PICKING`.
 - API, OpenAPI, authorization, dark-store spec, and test-catalog docs are aligned.
 
