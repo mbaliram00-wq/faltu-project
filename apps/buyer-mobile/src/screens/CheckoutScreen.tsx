@@ -15,6 +15,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '@expo/vector-icons';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
+import type { CheckoutQuote } from '@faltu/api-client';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
@@ -99,6 +100,10 @@ export function CheckoutScreen() {
   const [serviceable, setServiceable] = useState<boolean | null>(null);
   const [rangeLabel, setRangeLabel] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState('');
+  const quoteRequestId = useRef(0);
   const inFlight = useRef(false);
 
   const lines = useMemo(
@@ -132,6 +137,76 @@ export function CheckoutScreen() {
         Math.abs(Number(a.lng) - locLng) < 1e-4,
     ) ?? addresses[0];
   const placing = checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING';
+
+  const quoteOptions = useMemo(() => ({
+    ...(citySlug?.trim() ? { citySlug: citySlug.trim() } : {}),
+    ...(pin?.lat != null && pin?.lng != null ? { lat: Number(pin.lat), lng: Number(pin.lng) } : {}),
+    ...(selectedTipPaisa > 0 ? { tipPaisa: selectedTipPaisa } : {}),
+    ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
+    ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
+    ...(cookingNote.trim() ? { cookingInstructions: cookingNote.trim() } : {}),
+    ...(noCutlery ? { noCutlery: true } : {}),
+    paymentMethod: method === 'COD' ? 'COD' as const : 'PREPAID' as const,
+  }), [citySlug, pin?.lat, pin?.lng, selectedTipPaisa, promoCode, deliveryNote, cookingNote, noCutlery, method]);
+
+  const cartQuoteKey = useMemo(() => JSON.stringify({
+    storeId: cart?.storeId ?? null,
+    items: (cart?.items ?? []).map((item: any) => ({
+      productId: String(item.productId),
+      quantity: item.quantity,
+      customizations: item.customizations ?? [],
+    })),
+  }), [cart?.storeId, cart?.items]);
+
+  const refreshQuote = useCallback(async (): Promise<CheckoutQuote | null> => {
+    const requestId = ++quoteRequestId.current;
+    setQuoteLoading(true);
+    setQuoteError('');
+    try {
+      const next = await api.quoteCartCheckout(quoteOptions);
+      if (requestId !== quoteRequestId.current) return null;
+      setCheckoutQuote(next);
+      return next;
+    } catch (e) {
+      if (requestId === quoteRequestId.current) {
+        setCheckoutQuote(null);
+        setQuoteError(errorMessage(e));
+      }
+      return null;
+    } finally {
+      if (requestId === quoteRequestId.current) setQuoteLoading(false);
+    }
+  }, [api, quoteOptions]);
+
+  useEffect(() => {
+    setCheckoutQuote(null);
+    setQuoteError('');
+    if (!token || !cart?.items?.length || !pinsLoaded || !pin || serviceable !== true) {
+      setQuoteLoading(false);
+      return;
+    }
+    setQuoteLoading(true);
+    const timer = setTimeout(() => { void refreshQuote(); }, 300);
+    return () => {
+      clearTimeout(timer);
+      quoteRequestId.current += 1;
+    };
+  }, [token, cartQuoteKey, pinsLoaded, pin?.lat, pin?.lng, serviceable, refreshQuote]);
+
+  useEffect(() => {
+    if (!checkoutQuote) return;
+    const remaining = Date.parse(checkoutQuote.expiresAt) - Date.now();
+    if (remaining <= 0) {
+      setCheckoutQuote(null);
+      setQuoteError('Your price quote expired. Refresh the total before paying.');
+      return;
+    }
+    const timer = setTimeout(() => {
+      setCheckoutQuote(null);
+      setQuoteError('Your price quote expired. Refresh the total before paying.');
+    }, remaining);
+    return () => clearTimeout(timer);
+  }, [checkoutQuote?.quoteId]);
 
   const loadPins = useCallback(async () => {
     try {
@@ -205,9 +280,14 @@ export function CheckoutScreen() {
     if (!authed) { toast('info', 'Checkout cancelled'); return; }
     inFlight.current = true;
     try {
+      if (!checkoutQuote || Date.parse(checkoutQuote.expiresAt) <= Date.now()) {
+        const refreshed = await refreshQuote();
+        toast('info', refreshed ? 'Updated total loaded. Review it before paying.' : 'Unable to refresh the total. Try again.');
+        return;
+      }
       const order = await doCheckout({
-        // citySlug = city ("gurgaon"), NOT storeId; '' lets server use its default
-        citySlug: citySlug ?? '',
+        quoteId: checkoutQuote.quoteId,
+        ...(citySlug?.trim() ? { citySlug: citySlug.trim() } : {}),
         paymentMethod: method === 'COD' ? 'COD' : 'PREPAID',
         ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
         ...(cookingNote.trim() ? { cookingInstructions: cookingNote.trim() } : {}),
@@ -221,12 +301,19 @@ export function CheckoutScreen() {
       toast('success', 'Order placed');
       (navigation as any).navigate('orderSuccess', { orderId: order.id, totalPaisa: order.totalPaisa ?? subtotalPaisa, eta });
     } catch (e) {
-      toast('error', checkoutErrorCopy(e));
+      const code = (e as { code?: string } | null)?.code;
+      if (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED') {
+        setCheckoutQuote(null);
+        const refreshed = await refreshQuote();
+        toast('info', refreshed ? 'The total changed. Review the updated bill and tap Pay again.' : 'The total changed. Refresh the quote before paying.');
+      } else {
+        toast('error', checkoutErrorCopy(e));
+      }
       setError(errorMessage(e));
     } finally {
       inFlight.current = false;
     }
-  }, [token, serviceable, tipRupees, doCheckout, cart, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa]);
+  }, [token, serviceable, doCheckout, cart, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
@@ -245,7 +332,7 @@ export function CheckoutScreen() {
   const configFee = effectiveDeliveryFeePaisa(subtotalPaisa, cityFee(city));
   const deliveryPaisa = promo.freeDelivery && configFee != null ? 0 : configFee;
   const freeGap = freeDeliveryGapPaisa(subtotalPaisa, cityFee(city));
-  const toPayPaisa = Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa + selectedTipPaisa);
+  const toPayPaisa = checkoutQuote?.pricing.totalPaisa ?? 0;
   const needMore = Math.max(minOrderGap, promo.missingPaisa);
   const blocked = checkoutBlocked({
     placing,
@@ -254,7 +341,7 @@ export function CheckoutScreen() {
     serviceable,
     pinsLoaded,
     hasPin: pin != null,
-  });
+  }) || quoteLoading || !checkoutQuote || Date.parse(checkoutQuote.expiresAt) <= Date.now();
   const pinCoords =
     pin && pin.lat != null && pin.lng != null ? `${Number(pin.lat).toFixed(3)}, ${Number(pin.lng).toFixed(3)}` : null;
   // AddressPicker stores "Label — line1"; show the line as the subtitle and
@@ -309,14 +396,17 @@ export function CheckoutScreen() {
         ) : null}
 
         <Text style={styles.section}>Items ({lines.length})</Text>
-        {lines.map((it: any) => (
-          <View key={String(it.productId)} style={styles.row}>
-            <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
-              {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
-            </Text>
-            <Text style={[type.caption, { color: colors.textSecondary }]}>{formatPaisa(it.unitPricePaisa * it.quantity)}</Text>
-          </View>
-        ))}
+        {lines.map((it: any) => {
+          const quoted = checkoutQuote?.pricing.lines.find((line) => line.productId === String(it.productId));
+          return (
+            <View key={String(it.productId)} style={styles.row}>
+              <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
+              </Text>
+              <Text style={[type.caption, { color: colors.textSecondary }]}>{quoted ? formatPaisa(quoted.lineTotalPaisa) : 'Updating price…'}</Text>
+            </View>
+          );
+        })}
 
         <View style={styles.row}>
           <TextInput
@@ -473,11 +563,11 @@ export function CheckoutScreen() {
         ) : null}
 
         <BillSummary
-          subtotalPaisa={subtotalPaisa}
-          savingsPaisa={savingsPaisa}
-          deliveryPaisa={deliveryPaisa}
-          discountPaisa={promo.discountPaisa}
-          tipPaisa={selectedTipPaisa}
+          subtotalPaisa={checkoutQuote?.pricing.subtotalPaisa ?? 0}
+          savingsPaisa={checkoutQuote ? savingsPaisa : 0}
+          deliveryPaisa={checkoutQuote ? checkoutQuote.pricing.appliedDeliveryFeePaisa : null}
+          discountPaisa={checkoutQuote?.pricing.discountPaisa ?? 0}
+          tipPaisa={checkoutQuote?.pricing.tipPaisa ?? 0}
           discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
           deliveryHint={
             deliveryPaisa != null && freeGap > 0
@@ -485,7 +575,16 @@ export function CheckoutScreen() {
               : null
           }
         />
-        {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
+        {needMore > 0 && !checkoutQuote ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
+        {quoteLoading ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">Calculating your latest total…</Text> : null}
+        {quoteError ? (
+          <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text style={[type.caption, { color: colors.statusError, flex: 1 }]} testID="checkout-quote-error" accessibilityRole="alert">{quoteError}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh checkout total" onPress={() => void refreshQuote()} disabled={quoteLoading}>
+              <Text style={[type.label, { color: colors.accent }]}>Refresh total</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
         {error ? (
           <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]} testID="checkout-error" accessibilityRole="alert">
             {error}
@@ -496,7 +595,7 @@ export function CheckoutScreen() {
       <View style={[styles.bar, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: 16 + Math.max(insets.bottom, 0) }, elevation(colors.shadow, 'sticky')]}>
         <View style={{ flex: 1 }}>
           <Text style={[type.caption, { color: colors.textMuted }]}>To pay</Text>
-          <Text style={[type.section, { color: colors.price }]}>{formatPaisa(toPayPaisa)}</Text>
+          <Text style={[type.section, { color: colors.price }]}>{checkoutQuote ? formatPaisa(toPayPaisa) : quoteLoading ? 'Calculating…' : '—'}</Text>
         </View>
         <TouchableOpacity
           style={[styles.payBtn, { backgroundColor: colors.accent, opacity: blocked ? DISABLED_OPACITY : 1, borderRadius: radius.sm }]}
@@ -505,9 +604,9 @@ export function CheckoutScreen() {
           onPress={() => void pay()}
           accessibilityRole="button"
           accessibilityState={{ disabled: blocked, busy: placing }}
-          accessibilityLabel={`Pay ${formatPaisa(toPayPaisa)}`}
+          accessibilityLabel={checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Checkout total not ready'}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{placing ? 'Placing…' : `Pay ${formatPaisa(toPayPaisa)}`}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{placing ? 'Placing…' : quoteLoading ? 'Calculating…' : checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Refresh total'}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
