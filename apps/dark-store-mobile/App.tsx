@@ -399,33 +399,37 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
         }
-        const [o, inv, q, loads, st] = await Promise.all([
+        const ops = showsOpsMutations(surfaceFor(u.role));
+        const [o, inv, st] = await Promise.all([
           api.listOrders(),
           api.listStoreInventory(sid),
-          api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
-          api.listDispatchLoads().catch(() => [] as RiderLoad[]),
           api.getStore(sid).catch(() => null),
         ]);
         setOrders(o);
         setInventory(inv);
-        setDispatchQueue(q);
-        setRiderLoads(loads);
         setStore(st);
         setDegraded(false);
         setLastSyncAt(new Date());
-        try {
-          setSupplyOrders(await api.listSupplyOrders());
-          setSupplyAvailable(true);
-        } catch {
-          setSupplyAvailable(false);
+        if (ops) {
+          const [q, loads, supply, statementRows] = await Promise.all([
+            api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
+            api.listDispatchLoads().catch(() => [] as RiderLoad[]),
+            api.listSupplyOrders().then((rows) => ({ available: true, rows })).catch(() => ({ available: false, rows: [] as SupplyOrder[] })),
+            api.listSupplierStatements().then((rows) => ({ available: true, rows })).catch(() => ({ available: false, rows: [] as Statement[] })),
+          ]);
+          setDispatchQueue(q);
+          setRiderLoads(loads);
+          setSupplyOrders(supply.rows);
+          setSupplyAvailable(supply.available);
+          setStatements(statementRows.rows);
+          setStatementsAvailable(statementRows.available);
+        } else {
+          setDispatchQueue([]);
+          setRiderLoads([]);
           setSupplyOrders([]);
-        }
-        try {
-          setStatements(await api.listSupplierStatements());
-          setStatementsAvailable(true);
-        } catch {
-          setStatementsAvailable(false);
+          setSupplyAvailable(false);
           setStatements([]);
+          setStatementsAvailable(false);
         }
         try {
           setNotifications(await api.listNotifications({ limit: 40 }));
