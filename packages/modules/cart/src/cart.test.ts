@@ -339,6 +339,43 @@ describe('cart store', () => {
     expect(kv.data.has(`faltu:checkout:quote:${quote.quoteId}`)).toBe(false);
   });
 
+  it('preserves items added by another session while an order is being created', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const first = '33333333-3333-4333-8333-333333333333';
+    const second = '33333333-3333-4333-8333-333333333334';
+    await addItem('u1', storeId, first, 1);
+    const kv = checkoutQuoteKv();
+    const createOrder = vi.fn(async () => {
+      // Simulate another device adding an item after the final pre-order check.
+      await addItem('u1', storeId, second, 1);
+      return {
+        id: 'o-concurrent-cart',
+        status: 'CREATED',
+        totalPaisa: 4_900,
+        subtotalPaisa: 4_500,
+        appliedDeliveryFeePaisa: 300,
+        tipPaisa: 100,
+        discountPaisa: 0,
+      };
+    });
+    const deps = {
+      quoteOrderPricing: vi.fn(fakeOrderQuote()),
+      checkoutQuoteKv: kv,
+      createOrder,
+      getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
+    };
+    const opts = { citySlug: 'patna', tipPaisa: 100 };
+    const quote = await quoteCheckout('u1', deps, opts);
+
+    const result = await checkout('u1', deps, { ...opts, quoteId: quote.quoteId });
+    expect(result.order.id).toBe('o-concurrent-cart');
+    expect(result.cart.items).toMatchObject([
+      { productId: first, quantity: 1 },
+      { productId: second, quantity: 1 },
+    ]);
+    expect((await getCart('u1')).items).toHaveLength(2);
+  });
+
   it('does not allow another buyer to consume or invalidate a checkout quote', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const productId = '33333333-3333-4333-8333-333333333333';
