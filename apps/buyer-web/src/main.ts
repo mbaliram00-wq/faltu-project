@@ -1216,7 +1216,7 @@ async function checkoutCartAndPay() {
     const breakdown = [
       ...quotedLines,
       `Items subtotal: ${fmtPaisa(q.subtotalPaisa)}`,
-      `Delivery: ${q.appliedDeliveryFeePaisa > 0 ? fmtPaisa(q.appliedDeliveryFeePaisa) : 'FREE'}`,
+      `Delivery: ${q.appliedDeliveryFeePaisa > 0 ? fmtPaisa(q.appliedDeliveryFeePaisa) : 'FREE'}${q.surgeFeePaisa ? ` (includes ${fmtPaisa(q.surgeFeePaisa)} demand surcharge)` : ''}`,
       ...(q.discountPaisa > 0 ? [`Discount: −${fmtPaisa(q.discountPaisa)}`] : []),
       ...(q.tipPaisa > 0 ? [`Rider tip: ${fmtPaisa(q.tipPaisa)}`] : []),
       `Total: ${fmtPaisa(quote.totalPaisa)}`,
@@ -1242,6 +1242,7 @@ async function checkoutCartAndPay() {
       feeNote = pricing.freeDeliveryApplied
         ? ` · free delivery (sub ${fmtPaisa(pricing.subtotalPaisa)} ≥ ${fmtPaisa(pricing.freeDeliveryAbovePaisa)})`
         : ` · delivery ${fmtPaisa(pricing.appliedDeliveryFeePaisa)} (sub ${fmtPaisa(pricing.subtotalPaisa)})`;
+      if (pricing.surgeFeePaisa) feeNote += ` · demand surcharge ${fmtPaisa(pricing.surgeFeePaisa)}`;
       if (pricing.tipPaisa) feeNote += ` · tip ${fmtPaisa(pricing.tipPaisa)}`;
       if (pricing.promoCode) {
         feeNote += ` · promo ${pricing.promoCode}`;
