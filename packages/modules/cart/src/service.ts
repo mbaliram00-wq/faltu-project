@@ -931,6 +931,7 @@ export async function checkout(
       id: order.id,
       status: order.status,
       totalPaisa: order.totalPaisa,
+      ...('items' in order ? { items: (order as typeof order & { items?: CheckoutQuoteResult['items'] }).items } : {}),
       // DYNAMIC_PRICING.md fee itemization (persisted at order creation)
       deliveryFeePaisa: order.deliveryFeePaisa ?? 0,
       surgeMultiplier: order.surgeMultiplier ?? 1,
@@ -964,6 +965,12 @@ export async function checkout(
 
 export interface CheckoutQuoteResult {
   cart: Cart;
+  items: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[];
   totalPaisa: number;
   pricing: CheckoutResult['pricing'];
 }
@@ -983,6 +990,7 @@ export async function quoteCheckout(
   const result = await checkout(userId, deps, { ...opts, preview: true });
   return {
     cart: result.cart,
+    items: (result.order as CheckoutResult['order'] & { items?: CheckoutQuoteResult['items'] }).items ?? [],
     totalPaisa: result.order.totalPaisa,
     pricing: result.pricing,
   };
