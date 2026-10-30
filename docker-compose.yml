@@ -93,12 +93,15 @@ services:
     ports:
       - "3001:3001"
     environment:
+      - DATABASE_URL=postgresql://faltu:werpassword@postgres:5432/faltudb
       - REDIS_URL=redis://redis-state:6379
       # Same secret the host .env uses (compose reads .env for substitution) —
       # otherwise the gateway rejects every token the monolith minted.
       - OTP_HMAC_SECRET=${OTP_HMAC_SECRET:-development-docker-secret-at-least-32-chars!!}
       - PORT=3001
     depends_on:
+      postgres:
+        condition: service_healthy
       redis-state:
         condition: service_healthy
     healthcheck:
