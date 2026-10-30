@@ -4,7 +4,7 @@ on:
   push:
     branches: [master, rebuild]
   pull_request:
-    branches: [master]
+    branches: [master, fix/payment-webhook-event-routing-2026-10-30]
 
 jobs:
   gate:
