@@ -1058,11 +1058,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       </Card>
       {surface !== 'ops' ? (
         <Card>
-          <Text style={{ color: colors.text, fontWeight: '700' }}>Floor work moved to Faltu Picker</Text>
-          <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 4 }}>
-            Picking, substitutions, picked quantities and packing are handled in the dedicated Picker app.
-            This console is read-only for floor tasks.
-          </Text>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>{t(locale, 'floorMovedTitle')}</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 4 }}>{t(locale, 'floorMovedBody')}</Text>
         </Card>
       ) : null}
       <SectionTitle>Needs attention</SectionTitle>
@@ -1363,9 +1360,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           ) : null}
           {['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
             <View style={{ marginTop: space.sm }}>
-              <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-                Floor actions are handled in Faltu Picker. This order view is read-only for picking and packing.
-              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: 13 }}>{t(locale, 'floorReadOnly')}</Text>
             </View>
           ) : null}
           {st === 'PACKED' ? (
