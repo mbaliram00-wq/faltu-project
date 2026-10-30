@@ -30,7 +30,7 @@
 | `POST` | `/favorites/to-cart` | JWT | Stage 23/42/45/48 → cart (+ `quantity?`) |
 | `DELETE` | `/favorites/:productId` | JWT | Stage 19 unsave |
 
-Switching `storeId` on add clears previous lines. Checkout uses composition-root `createOrder` (reserve + price).
+Adding an item from a different store returns **409 `CART_STORE_MISMATCH`** and preserves the existing cart. The buyer must explicitly clear/replace the cart first; UI conflict dialogs perform the clear only after confirmation. Reorder remains a separate explicit cart replacement operation. Checkout uses composition-root `createOrder` (reserve + price).
 Optional `citySlug` resolves fees via `getCityDeliveryFees` (config module). Fee is waived when subtotal ≥ free-delivery threshold; included in `order.totalPaisa`. Response `pricing` includes config fee, `subtotalPaisa`, `appliedDeliveryFeePaisa`, and `freeDeliveryApplied`.
 
 **Stage 8 lite gate** (flag `serviceability_enforcement`): injected `assertCheckoutAllowed` rejects with **409** `NOT_SERVICEABLE` (pin out of radius) or `STORE_CLOSED` (outside city hours). Failed gate leaves cart intact.
