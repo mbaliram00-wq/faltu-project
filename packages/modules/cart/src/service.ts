@@ -33,6 +33,8 @@ export type CreateOrderFromCart = (input: {
   /** Drop-off coordinates — travel-time scoring + live ETA input. */
   deliveryLat?: number;
   deliveryLng?: number;
+  /** Server quote values verified against fresh catalog pricing before reserve. */
+  expectedPricing?: CheckoutExpectedPricing;
 }) => Promise<{
   id: string;
   status: string;
@@ -109,8 +111,23 @@ export type GetAvailableForCart = (
   productIds: string[],
 ) => Promise<Record<string, number>>;
 
+export interface CheckoutExpectedPricing {
+  subtotalPaisa: number;
+  appliedDeliveryFeePaisa: number;
+  tipPaisa: number;
+  discountPaisa: number;
+  totalPaisa: number;
+}
+
+export type QuoteOrderFromCart = (
+  input: Omit<Parameters<CreateOrderFromCart>[0], 'expectedPricing'>,
+) => Promise<CheckoutExpectedPricing & {
+  items: { productId: string; quantity: number; unitPricePaisa: number; customizations: { name: string; value: string; pricePaisa: number }[] }[];
+}>;
+
 export interface CartServiceDeps {
   createOrder?: CreateOrderFromCart;
+  quoteOrder?: QuoteOrderFromCart;
   getOrderLinesForReorder?: GetOrderLinesForReorder;
   /** Roadmap 2.5 — AI reorder candidate source + picker. */
   listRecentOrdersForReorder?: ListRecentOrdersForReorder;
@@ -651,14 +668,35 @@ export async function checkout(
     trimStock?: boolean;
     /** COD = pay at delivery (default PREPAID). */
     paymentMethod?: 'PREPAID' | 'COD';
+    /** Internal only: run the checkout preflight without reserving stock or clearing cart. */
+    preview?: boolean;
+    expectedPricing?: CheckoutExpectedPricing;
+    expectedCart?: { storeId: string; items: CartLine[] };
   } = {},
 ): Promise<CheckoutResult> {
   let cart = await store.getCart(userId);
   if (!cart.storeId || cart.items.length === 0) {
     throw conflict('Cart is empty', { code: 'EMPTY_CART' });
   }
-  if (!deps.createOrder) {
-    throw conflict('Checkout not wired', { code: 'CHECKOUT_NOT_CONFIGURED' });
+  if (opts.expectedCart) {
+    const expectedLines = opts.expectedCart.items.map((line) => ({
+      productId: line.productId,
+      quantity: line.quantity,
+      customizations: line.customizations ?? [],
+    }));
+    const currentLines = cart.items.map((line) => ({
+      productId: line.productId,
+      quantity: line.quantity,
+      customizations: line.customizations ?? [],
+    }));
+    if (cart.storeId !== opts.expectedCart.storeId || JSON.stringify(currentLines) !== JSON.stringify(expectedLines)) {
+      throw conflict('Cart changed after the checkout quote. Review the cart and quote again.', {
+        code: 'CHECKOUT_CART_CHANGED',
+      });
+    }
+  }
+  if (opts.preview ? !deps.quoteOrder : !deps.createOrder) {
+    throw conflict('Checkout quote/order is not wired', { code: 'CHECKOUT_NOT_CONFIGURED' });
   }
 
   let stockTrimmed = 0;
@@ -826,7 +864,7 @@ export async function checkout(
     if (c) deliveryNoteCode = c;
   }
 
-  const order = await deps.createOrder({
+  const orderInput = {
     buyerId: userId,
     storeId: cart.storeId!,
     items: cart.items,
@@ -845,10 +883,23 @@ export async function checkout(
     cookingInstructions: opts.cookingInstructions,
     noCutlery: opts.noCutlery,
     paymentMethod: opts.paymentMethod,
-    // The dropoff we already resolved (request pin or saved delivery pin) —
-    // travel-time scoring and the live customer ETA need it on the order.
     ...(lat !== undefined && lng !== undefined ? { deliveryLat: lat, deliveryLng: lng } : {}),
-  });
+  };
+  const order = opts.preview
+    ? {
+        id: '',
+        status: 'QUOTE',
+        ...(await deps.quoteOrder!(orderInput)),
+        deliveryFeePaisa,
+        surgeMultiplier,
+        surgeFeePaisa,
+        deliveryNote: deliveryNote ?? null,
+        deliveryNoteCode: deliveryNoteCode ?? null,
+      }
+    : await deps.createOrder!({
+        ...orderInput,
+        ...(opts.expectedPricing ? { expectedPricing: opts.expectedPricing } : {}),
+      });
   const tipApplied = order.tipPaisa ?? tipPaisa;
   const discountApplied = order.discountPaisa ?? discountPaisa;
   const subtotalPaisa =
@@ -867,14 +918,14 @@ export async function checkout(
   // Free any SOFT holds the cart still carries — including lines that fell
   // back to a fresh AVAILABLE reserve (their holds would otherwise linger
   // until TTL). Best-effort: nothing left to release is a no-op.
-  if (deps.releaseSoftStock && cart.storeId) {
+  if (!opts.preview && deps.releaseSoftStock && cart.storeId) {
     try {
       await deps.releaseSoftStock(cart.storeId, cart.items, userId);
     } catch {
       // TTL sweeps leaks
     }
   }
-  const cleared = await store.clearCart(userId);
+  const cleared = opts.preview ? cart : await store.clearCart(userId);
   return {
     order: {
       id: order.id,
@@ -907,6 +958,33 @@ export async function checkout(
         ? { stockTrimmed, stockRemoved }
         : {}),
     },
+  };
+}
+
+
+export interface CheckoutQuoteResult {
+  cart: Cart;
+  totalPaisa: number;
+  pricing: CheckoutResult['pricing'];
+}
+
+/** Build a short-lived checkout preview from server catalog and fee data. */
+export async function quoteCheckout(
+  userId: string,
+  deps: CartServiceDeps = {},
+  opts: {
+    citySlug?: string;
+    lat?: number;
+    lng?: number;
+    tipPaisa?: number;
+    promoCode?: string;
+  } = {},
+): Promise<CheckoutQuoteResult> {
+  const result = await checkout(userId, deps, { ...opts, preview: true });
+  return {
+    cart: result.cart,
+    totalPaisa: result.order.totalPaisa,
+    pricing: result.pricing,
   };
 }
 
