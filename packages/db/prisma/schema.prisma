@@ -520,7 +520,6 @@ model RefundOrderOutbox {
 
   @@index([status, nextAttemptAt])
   @@index([status, lockedUntil])
-  @@index([orderId])
 }
 
 model ProcessedWebhook {
