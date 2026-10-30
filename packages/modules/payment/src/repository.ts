@@ -375,8 +375,21 @@ export async function applyRefundSlice(input: {
         throw new Error('REFUND_IDEMPOTENCY_KEY_CONFLICT');
       }
       // Another concurrent request already committed this exact chain. The
-      // ledger row is our idempotency guard; do not add the slice again.
-      if (existing.status === 'PROCESSED') return;
+      // ledger row is our idempotency guard; repair its durable side effect if
+      // this is the full-refund chain and the payment is already fully refunded.
+      if (existing.status === 'PROCESSED') {
+        if (input.status === 'REFUNDED') {
+          const currentPayment = await tx.payment.findUnique({ where: { id: input.paymentId } });
+          if (currentPayment?.status === 'REFUNDED') {
+            await enqueueRefundOrderSideEffect(tx, {
+              refundId: existing.id,
+              orderId: input.orderId,
+              actorId: input.actorId ?? existing.actorId ?? 'system:refund',
+            });
+          }
+        }
+        return;
+      }
     }
 
     // Acquire/advance the ledger row first; on a failed compare-and-set below,
@@ -434,6 +447,18 @@ export async function applyRefundSlice(input: {
       if (!sameCommittedSlice) {
         throw new Error('REFUND_PAYMENT_RECONCILIATION_RACE');
       }
+    }
+
+    if (input.status === 'REFUNDED') {
+      const committedRefund = await tx.refund.findUnique({
+        where: { idempotencyKey: input.idempotencyKey },
+      });
+      if (!committedRefund) throw new Error('Committed refund ledger row could not be reloaded');
+      await enqueueRefundOrderSideEffect(tx, {
+        refundId: committedRefund.id,
+        orderId: input.orderId,
+        actorId: input.actorId ?? committedRefund.actorId ?? 'system:refund',
+      });
     }
   });
 
@@ -597,6 +622,24 @@ export async function upsertRefundRow(input: {
 
 export type RefundWebhookStatus = 'PROCESSED' | 'FAILED';
 
+async function enqueueRefundOrderSideEffect(
+  tx: Prisma.TransactionClient,
+  input: { refundId: string; orderId: string; actorId?: string | null },
+): Promise<void> {
+  await tx.refundOrderOutbox.upsert({
+    // One payment/order lifecycle can produce multiple refund slices. The
+    // order transition is a once-per-order side effect, not once per slice.
+    where: { orderId: input.orderId },
+    create: {
+      refundId: input.refundId,
+      orderId: input.orderId,
+      actorId: input.actorId ?? 'system:refund',
+    },
+    // Preserve attempts/lease state on duplicate webhook or API replay.
+    update: {},
+  });
+}
+
 export type RefundWebhookReconcileResult =
   | { outcome: 'NOT_FOUND' }
   | { outcome: 'MISMATCH'; reason: string }
@@ -637,6 +680,15 @@ export async function reconcileRefundWebhook(input: {
     }
 
     if (ledger.status !== 'PENDING') {
+      // Repair older fully-refunded rows that predate this outbox. The unique
+      // refundId key makes duplicate callbacks safe and preserves worker state.
+      if (ledger.status === 'PROCESSED' && paymentRow.status === 'REFUNDED') {
+        await enqueueRefundOrderSideEffect(tx, {
+          refundId: ledger.id,
+          orderId: ledger.orderId,
+          actorId: ledger.actorId ?? 'system:refund-webhook',
+        });
+      }
       return {
         outcome: 'FINAL' as const,
         refund: toRefund(ledger),
@@ -704,6 +756,13 @@ export async function reconcileRefundWebhook(input: {
     ]);
     if (!updatedRefund || !updatedPayment) {
       throw new Error('Refund reconciliation rows could not be reloaded');
+    }
+    if (updatedPayment.status === 'REFUNDED') {
+      await enqueueRefundOrderSideEffect(tx, {
+        refundId: updatedRefund.id,
+        orderId: updatedRefund.orderId,
+        actorId: updatedRefund.actorId ?? 'system:refund-webhook',
+      });
     }
     return {
       outcome: 'APPLIED' as const,

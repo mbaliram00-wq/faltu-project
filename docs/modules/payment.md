@@ -148,14 +148,14 @@ sequenceDiagram
 
 ## Known limitations
 
-- No order status coupling.
+- Order transitions remain owned by the monolith composition root; full refunds enqueue a durable internal order-side-effect row in the same transaction as payment/refund accounting.
 - `Payment.gatewayTxId` is not unique in schema (dedupe via findFirst + ProcessedWebhook unique).
 - Refund engine (assessRefund) advisory only; `markRefunded` paths call it but the returned advice is not enforced as a gate.
 - Razorpay Payout API (fund accounts) not wired in monolith — `createPayout` accepts the injected provider, payout route runs ledger-only PENDING unless the provider is passed.
 
 ## Live (2026-08-08)
 
-- **Real Razorpay refunds (A3.5):** `markRefunded` calls `razorpay.createRefund` when configured and writes the provider refund ID to the ledger. Authenticated `refund.processed` / `refund.failed` callbacks now reconcile only a matching pending ledger row. Processed callbacks and immediate refund responses share the same ledger-first transaction: they atomically add the refund slice to `Payment.refundedAmountPaisa` and set `REFUNDED` only when the full captured amount has been returned. Duplicate or contradictory terminal callbacks do not double-count or regress ledger state. Unknown or mismatched callbacks return non-2xx for provider retry/operational investigation. Webhook route accepts `x-razorpay-signature` HMAC or the configured shared secret.
+- **Real Razorpay refunds (A3.5):** `markRefunded` calls `razorpay.createRefund` when configured and writes the provider refund ID to the ledger. Authenticated `refund.processed` / `refund.failed` callbacks reconcile only a matching pending ledger row. Processed callbacks and immediate refund responses share one ledger-first transaction: they atomically add the refund slice to `Payment.refundedAmountPaisa` and set `REFUNDED` only when the full captured amount has been returned. Full-refund commits also insert a unique `RefundOrderOutbox` row per order in that same transaction, preventing multiple partial refund ledger slices from creating duplicate order transitions. The monolith claims due rows with PostgreSQL `FOR UPDATE SKIP LOCKED`, advances the order idempotently, and retries failures with bounded exponential backoff; an expired processing lease recovers work after a crash, and a per-claim fencing token prevents a stale worker from acknowledging a lease it no longer owns. Duplicate or contradictory terminal callbacks do not double-count or regress ledger state. Unknown or mismatched callbacks return non-2xx for provider retry/operational investigation. Webhook route accepts `x-razorpay-signature` HMAC or the configured shared secret.
 - **Payout settlement (C1/C2):** new `@faltu/modules/payout-settlement` — weekly settlement calc, idempotent payouts, clawbacks, PSP report reconciliation. See [API.md](../API.md#1712-payout-settlement-c1c2).
 
 ## Planned (not live)

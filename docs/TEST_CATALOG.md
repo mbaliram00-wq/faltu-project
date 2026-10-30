@@ -240,7 +240,7 @@
 | `packages/modules/payment/src/razorpay-checkout.test.ts` | payment | 4 tests |
 | `packages/modules/payment/src/razorpay.test.ts` | payment | 9 tests |
 | `packages/modules/payment/src/refund-engine.test.ts` | payment | 6 tests |
-| `packages/modules/payment/src/repository.refund-webhook.test.ts` | payment | 6 tests |
+| `packages/modules/payment/src/repository.refund-webhook.test.ts` | payment | 8 tests |
 | `packages/modules/payment/src/routes.webhook-event.test.ts` | payment | 9 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-payload.test.ts` | payment | 4 tests |
@@ -283,6 +283,8 @@
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 4 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 5 tests |
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 11 tests |
+| `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
+| `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 4 tests |
 
 ## 4. Not present yet (Planned in TESTING_STRATEGY)
 

@@ -123,6 +123,7 @@ import {
   getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
+import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
 import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries } from '@faltu/modules/dispatch';
 import type { DispatchSignal } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
@@ -2927,6 +2928,10 @@ const WEBHOOK_WORKER_LOCK_KEY = 'faltu:webhooks:outbox-worker-lock';
 // idempotent — the lock's job is to stop the common 2x-delivery case.
 const WEBHOOK_WORKER_LOCK_TTL_SEC = 15;
 let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
+// Internal refund → order side-effect outbox. DB row locks/leases coordinate
+// replicas; Redis is deliberately not a dependency for this recovery path.
+const REFUND_ORDER_OUTBOX_INTERVAL_MS = 2_000;
+let refundOrderOutboxTimer: ReturnType<typeof setInterval> | null = null;
 
 // Acceptance-SLA sweeper (ORDER_STATE_MACHINE.md) — cancels orders the store
 // never accepted within 90s. Batched per tick so a backlog cannot stall the loop.
@@ -2952,6 +2957,18 @@ function startSurgePrecompute() {
   }, SURGE_PRECOMPUTE_INTERVAL_MS);
 }
 
+function startRefundOrderOutboxWorker() {
+  if (refundOrderOutboxTimer) return;
+  refundOrderOutboxTimer = setInterval(async () => {
+    try {
+      const handled = await processRefundOrderSideEffects(orderStock);
+      if (handled > 0) logger.info({ handled }, 'Refund order outbox processed rows');
+    } catch (err) {
+      logger.error({ err }, 'Refund order outbox worker failed');
+    }
+  }, REFUND_ORDER_OUTBOX_INTERVAL_MS);
+  refundOrderOutboxTimer.unref?.();
+}
 function startWebhookWorker() {
   if (webhookWorkerTimer) return;
   webhookWorkerTimer = setInterval(async () => {
@@ -3184,6 +3201,7 @@ const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, 'faltu monolith started');
   startSurgePrecompute();
   startWebhookWorker();
+  startRefundOrderOutboxWorker();
   startOrderEventsBusPublisher();
   startAcceptanceSweep();
   startSoftHoldSweep();
@@ -3196,6 +3214,7 @@ function shutdown(signal: string) {
   if (surgePrecomputeTimer) clearInterval(surgePrecomputeTimer);
 
   if (webhookWorkerTimer) clearInterval(webhookWorkerTimer);
+  if (refundOrderOutboxTimer) clearInterval(refundOrderOutboxTimer);
   if (orderEventsBusTimer) clearInterval(orderEventsBusTimer);
   if (acceptSweepTimer) clearInterval(acceptSweepTimer);
   if (softHoldSweepTimer) clearInterval(softHoldSweepTimer);
