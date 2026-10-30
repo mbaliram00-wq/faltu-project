@@ -128,5 +128,12 @@ export interface CreateOrderInput {
     tipPaisa: number;
     discountPaisa: number;
     totalPaisa: number;
+    /** The buyer-reviewed server-priced line breakdown, including add-ons. */
+    items?: {
+      productId: string;
+      quantity: number;
+      unitPricePaisa: number;
+      customizations?: { name: string; value: string; pricePaisa?: number }[];
+    }[];
   };
 }
