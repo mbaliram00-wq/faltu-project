@@ -129,6 +129,11 @@ export function HelpScreen() {
     }
   }, [api]);
 
+  const refreshSupport = useCallback(async () => {
+    setCaseRefreshKey((value) => value + 1);
+    await loadSupportCases();
+  }, [loadSupportCases]);
+
   useFocusEffect(
     useCallback(() => {
       void loadSupportCases();
@@ -284,7 +289,7 @@ export function HelpScreen() {
       refreshControl={
         <RefreshControl
           refreshing={supportLoading}
-          onRefresh={() => void loadSupportCases()}
+          onRefresh={() => void refreshSupport()}
           tintColor={colors.accent}
         />
       }
@@ -399,7 +404,7 @@ export function HelpScreen() {
               style={[styles.secondaryButton, { borderColor: colors.border }]}
               accessibilityRole="button"
             >
-              <Text style={[type.label, { color: colors.text }]}>{t('help.keep')}</Text>
+              <Text style={[type.label, { color: colors.text }]}>{t('help.caseDismiss')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => void createSupportCase()}
@@ -418,7 +423,7 @@ export function HelpScreen() {
         <View style={styles.sectionHeading}>
           <Text style={[type.section, { color: colors.text, flex: 1 }]}>{t('help.caseHistory')}</Text>
           <TouchableOpacity
-            onPress={() => void loadSupportCases()}
+            onPress={() => void refreshSupport()}
             disabled={supportLoading}
             accessibilityRole="button"
             accessibilityLabel={t('help.caseRefresh')}
