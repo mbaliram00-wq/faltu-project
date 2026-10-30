@@ -606,6 +606,12 @@ export interface CheckoutResult {
     id: string;
     status: string;
     totalPaisa: number;
+    items?: {
+      productId: string;
+      quantity: number;
+      unitPricePaisa: number;
+      customizations?: { name: string; value: string; pricePaisa?: number }[];
+    }[];
     /** DYNAMIC_PRICING.md fee itemization — persisted at order creation. */
     deliveryFeePaisa?: number;
     surgeMultiplier?: number;
