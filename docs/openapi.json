@@ -10775,7 +10775,7 @@
           "Cart"
         ],
         "summary": "Checkout cart to order",
-        "description": "Creates order (stock reserve) and clears cart.\nOptional `citySlug` applies Stage 3 lite delivery fee from city config\n(waived when subtotal ≥ freeDeliveryAbovePaisa). Fee is included in order.totalPaisa.\nStage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed\n(`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).\nOmitting pin still enforces open hours (uses city anchor for distance).\nStage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.\nStage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.\nStage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.\nStage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\nStage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines\n(`CART_INSUFFICIENT_STOCK`).\nStage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check\n(`pricing.stockTrimmed` / `stockRemoved` when applied).\nStage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;\nresponse `pricing.pinApplied` is true when pin filled missing fields.\n",
+        "description": "Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before creating the order (stock reserve) and clearing the unchanged cart.\nCreates order (stock reserve) and clears cart.\nOptional `citySlug` applies Stage 3 lite delivery fee from city config\n(waived when subtotal ≥ freeDeliveryAbovePaisa). Fee is included in order.totalPaisa.\nStage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed\n(`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).\nOmitting pin still enforces open hours (uses city anchor for distance).\nStage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.\nStage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.\nStage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.\nStage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\nStage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines\n(`CART_INSUFFICIENT_STOCK`).\nStage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check\n(`pricing.stockTrimmed` / `stockRemoved` when applied).\nStage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;\nresponse `pricing.pinApplied` is true when pin filled missing fields.\n",
         "operationId": "checkoutCart",
         "security": [
           {
@@ -10783,7 +10783,7 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -10841,7 +10841,7 @@
                   "trimStock": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Stage 46 — auto-trim short stock before checkout"
+                    "description": "Deprecated with required quotes. Call POST /cart/trim-stock, review the changed basket, then request a new quote."
                   },
                   "paymentMethod": {
                     "type": "string",
@@ -10857,7 +10857,10 @@
                     "format": "uuid",
                     "description": "Required for buyer checkout; references the short-lived quote from POST /cart/quote"
                   }
-                }
+                },
+                "required": [
+                  "quoteId"
+                ]
               }
             }
           }
