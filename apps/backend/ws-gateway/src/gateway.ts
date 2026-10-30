@@ -11,6 +11,7 @@ import {
 interface Subscription {
   userId: string;
   role: string;
+  auth: AuthPayload;
   channels: Set<string>;
   ws: WebSocket;
 }
@@ -35,6 +36,10 @@ interface RedisLike {
 
 export interface WsGatewayOptions {
   verifyToken?: (token: string) => Promise<AuthPayload | null>;
+  /** Re-check the live session and database entitlement; errors are treated as denial. */
+  authorizeConnection?: (user: AuthPayload) => Promise<boolean>;
+  /** Maximum interval between live entitlement checks. Defaults to 5 seconds. */
+  authorizationCheckMs?: number;
   /** Publish surface — `broadcast()` publishes here. ioredis: subscriber mode rejects publish, so this must be a separate connection. */
   redis: RedisLike;
   /** Subscriber surface — subscribes to `ws:broadcast`. ioredis: must be its own connection (see above). */
@@ -137,6 +142,9 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   const kafkaConsumers = new Set<{ close(): Promise<void> }>();
   const allowedOrigins = new Set(opts.allowedOrigins ?? DEFAULT_ALLOWED_ORIGINS);
   const heartbeatMs = opts.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
+  const authorizationCheckMs = opts.authorizationCheckMs ?? 5_000;
+  let authorizationTimer: ReturnType<typeof setInterval> | undefined;
+  let authorizationCheckRunning = false;
 
   /** Per-socket liveness (dead TCP sockets linger in `subs` otherwise). */
   const liveness = new WeakMap<WebSocket, { missedPongs: number }>();
@@ -145,6 +153,55 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     const set = subs.get(conn.userId);
     set?.delete(conn);
     if (set && set.size === 0) subs.delete(conn.userId);
+  }
+
+  function revokeConnection(conn: Subscription): void {
+    // Remove it from every fan-out path before beginning the close handshake.
+    dropConnection(conn);
+    if (conn.ws.readyState === WebSocket.OPEN) {
+      conn.ws.close(4001, 'authorization revoked');
+    } else if (conn.ws.readyState === WebSocket.CONNECTING) {
+      conn.ws.terminate();
+    }
+  }
+
+  if (opts.authorizeConnection && authorizationCheckMs > 0) {
+    authorizationTimer = setInterval(async () => {
+      if (authorizationCheckRunning) return;
+      authorizationCheckRunning = true;
+      try {
+        // One DB/Redis check per opaque session, not per browser tab/socket.
+        const sessions = new Map<string, Subscription[]>();
+        for (const connections of subs.values()) {
+          for (const conn of connections) {
+            const sessionId = conn.auth.sessionId;
+            if (!sessionId) {
+              revokeConnection(conn);
+              continue;
+            }
+            const group = sessions.get(sessionId) ?? [];
+            group.push(conn);
+            sessions.set(sessionId, group);
+          }
+        }
+        await Promise.all(
+          [...sessions.values()].map(async (connections) => {
+            const representative = connections[0]!;
+            try {
+              if (!(await opts.authorizeConnection!(representative.auth))) {
+                for (const conn of connections) revokeConnection(conn);
+              }
+            } catch {
+              // Database/Redis uncertainty is not authorization. Fail closed.
+              for (const conn of connections) revokeConnection(conn);
+            }
+          }),
+        );
+      } finally {
+        authorizationCheckRunning = false;
+      }
+    }, authorizationCheckMs);
+    authorizationTimer.unref?.();
   }
 
   if (heartbeatMs > 0) {
@@ -276,13 +333,13 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
       else if (pending.length < 32) pending.push(msg);
     });
 
-    void authenticate(req, verify).then((user) => {
+    void authenticate(req, verify, opts.authorizeConnection).then((user) => {
       if (!user || ws.readyState !== WebSocket.OPEN) {
         ws.close(4001, 'unauthorized');
         return;
       }
       const sub = user.sub;
-      const state: Subscription = { userId: sub, role: user.role ?? 'buyer', channels: new Set(), ws };
+      const state: Subscription = { userId: sub, role: user.role ?? 'buyer', auth: user, channels: new Set(), ws };
       subState = state;
       for (const msg of pending.splice(0)) {
         applyMessage(state, msg);
@@ -309,6 +366,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
       }
     },
     async close(): Promise<void> {
+      if (authorizationTimer) clearInterval(authorizationTimer);
       wss.close();
       await Promise.all([...kafkaConsumers].map((c) => c.close()));
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -328,6 +386,7 @@ function applyMessage(subState: Subscription, msg: IncomingMessage): void {
 async function authenticate(
   req: HttpIncomingMessage,
   verify: (token: string) => Promise<AuthPayload | null>,
+  authorize?: (user: AuthPayload) => Promise<boolean>,
 ): Promise<AuthPayload | null> {
   const proto = String(req.headers['sec-websocket-protocol'] ?? '');
   const parts = proto.split(',').map((p) => p.trim()).filter(Boolean);
@@ -335,9 +394,15 @@ async function authenticate(
   const token =
     parts[0] === 'faltu-auth' && parts[1] ? parts[1]! : parseQuery(req.url ?? '', 'token');
   if (!token) return null;
-  const user = await verify(token);
-  if (!user || !user.sub) return null;
-  return user;
+  try {
+    const user = await verify(token);
+    if (!user || !user.sub) return null;
+    if (authorize && !(await authorize(user))) return null;
+    return user;
+  } catch {
+    // Redis/database errors during authorization must reject the handshake.
+    return null;
+  }
 }
 
 function parseQuery(url: string, key: string): string | null {
