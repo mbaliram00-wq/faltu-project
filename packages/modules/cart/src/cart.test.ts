@@ -304,6 +304,44 @@ describe('cart store', () => {
     expect((await getCart('u1')).items).toMatchObject([{ productId, quantity: 1 }]);
   });
 
+  it('does not show a surge surcharge when the free-delivery threshold waives delivery', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const quoteOrderPricing = vi.fn(async (input: { deliveryFeePaisa?: number; freeDeliveryAbovePaisa?: number }) => {
+      expect(input.deliveryFeePaisa).toBe(600); // ₹3 base + ₹3 surge
+      expect(input.freeDeliveryAbovePaisa).toBe(4_500);
+      return {
+        items: [{ productId, quantity: 1, customizations: [], unitPricePaisa: 4_500 }],
+        subtotalPaisa: 4_500,
+        appliedDeliveryFeePaisa: 0,
+        tipPaisa: 0,
+        discountPaisa: 0,
+        totalPaisa: 4_500,
+        pricingFingerprint: 'free-delivery-threshold',
+        resumeScheduledStore: false,
+      };
+    });
+    const quote = await quoteCheckout('u1', {
+      quoteOrderPricing,
+      checkoutQuoteKv: checkoutQuoteKv(),
+      getCityDeliveryFees: async () => ({
+        deliveryFeePaisa: 300,
+        freeDeliveryAbovePaisa: 4_500,
+      }),
+      getSurgeMultiplier: async () => 2,
+    }, { citySlug: 'patna' });
+
+    expect(quote.pricing).toMatchObject({
+      deliveryFeePaisa: 300,
+      appliedDeliveryFeePaisa: 0,
+      freeDeliveryApplied: true,
+      surgeMultiplier: 2,
+      surgeFeePaisa: 0,
+      totalPaisa: 4_500,
+    });
+  });
+
   it('creates the order only when the cart and current server price still match its quote', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const productId = '33333333-3333-4333-8333-333333333333';
