@@ -504,7 +504,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         noCutlery?: boolean;
         trimStock?: boolean;
         paymentMethod?: 'PREPAID' | 'COD';
-        quoteId?: string;
+        quoteId: string;
       };
       // ponytail: idempotency guard — prevent double-tap creating duplicate orders.
       // Key scope: per-buyer, 30s TTL (long enough for checkout, short enough to free on crash).
