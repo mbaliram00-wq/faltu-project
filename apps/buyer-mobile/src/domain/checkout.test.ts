@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runCheckoutCart, runBuy } from './checkout';
 
-const mockOrder = { id: 'order_1', status: 'CONFIRMED' } as const;
-const mockPayment = { id: 'pay_1' } as const;
+const mockOrder = { id: 'order_1', status: 'CONFIRMED', totalPaisa: 1200 } as const;
+const mockPayment = { id: 'pay_1', amountPaisa: 1200 } as const;
 
 describe('runCheckoutCart', () => {
   it('happy path', async () => {
@@ -16,6 +16,28 @@ describe('runCheckoutCart', () => {
     expect(api.checkoutCart).toHaveBeenCalledTimes(1);
     expect(api.createPaymentCheckout).toHaveBeenCalledWith('order_1', { idempotencyKey: 'checkout_order_1' });
     expect(api.confirmPayment).toHaveBeenCalledWith('pay_1', 'confirm_order_1');
+  });
+
+
+  it('rejects invalid server order totals before creating a payment', async () => {
+    const api = {
+      checkoutCart: vi.fn().mockResolvedValue({ order: { ...mockOrder, totalPaisa: Number.NaN } }),
+      createPaymentCheckout: vi.fn(),
+      confirmPayment: vi.fn(),
+    };
+    await expect(runCheckoutCart(api as any, { citySlug: 'gurgaon' })).rejects.toThrow('invalid server order total');
+    expect(api.createPaymentCheckout).not.toHaveBeenCalled();
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it('stops when payment amount differs from the server order total', async () => {
+    const api = {
+      checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
+      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1', amountPaisa: 1199 }),
+      confirmPayment: vi.fn(),
+    };
+    await expect(runCheckoutCart(api as any, { citySlug: 'gurgaon' })).rejects.toThrow('Payment amount mismatch');
+    expect(api.confirmPayment).not.toHaveBeenCalled();
   });
 
   it('COD: skips payment create/confirm (server confirms at creation)', async () => {
@@ -93,7 +115,7 @@ describe('runCheckoutCart', () => {
   it('throws on payment confirmation failure (G1: no silent swallowing)', async () => {
     const api = {
       checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
-      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1' }),
+      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1', amountPaisa: 1200 }),
       confirmPayment: vi.fn().mockRejectedValue(new Error('confirm error')),
     };
     try {
