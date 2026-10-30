@@ -64,6 +64,19 @@ The monolith worker claims due rows in PostgreSQL using `FOR UPDATE SKIP LOCKED`
 
 `REFUNDED`, `DELIVERED`, `RETURNED`, `REJECTED`, `SETTLEMENT_PENDING` and `SETTLED` order states are acknowledged. Delivered/returned physical lifecycle states are intentionally not rewound to `CANCELLED`, and auto-settlement may advance returned orders before the worker runs; unexpected intermediate states remain retryable. The outbox is distinct from `WebhookDelivery`: it is an internal database-to-domain side effect, not an outbound partner HTTP callback. A successful order transition followed by a worker crash can cause a replay, so the order operation remains idempotent.
 
+Operational inspection (PostgreSQL):
+
+```sql
+SELECT "status", COUNT(*) AS rows, MAX("attempts") AS max_attempts,
+       MIN("nextAttemptAt") AS oldest_next_attempt,
+       MAX("lastError") FILTER (WHERE "lastError" IS NOT NULL) AS latest_error
+FROM "RefundOrderOutbox"
+GROUP BY "status"
+ORDER BY "status";
+```
+
+Alert on a growing PENDING backlog, repeated attempts, or any row remaining PROCESSING beyond its two-minute lease. Do not delete stuck rows to clear the backlog; inspect the order state and `lastError`, then repair the underlying condition so the worker can retry.
+
 ## 4. Outbound webhooks (implemented)
 
 Partner notification URLs — one webhook endpoint per store (`PartnerWebhook`), admin CRUD at `/webhooks`. Fired on every successful order status transition (`order.status.changed`).
