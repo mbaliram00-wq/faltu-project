@@ -524,6 +524,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         quoteId,
         expiresAt,
         totalPaisa: result.totalPaisa,
+        items: result.items,
         pricing: result.pricing,
       });
     }),
@@ -579,7 +580,9 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         const previousUse = await kv.get(quoteUseKey);
         if (previousUse?.startsWith('completed:')) {
           try {
-            res.status(200).json(JSON.parse(previousUse.slice('completed:'.length)));
+            const replayed = JSON.parse(previousUse.slice('completed:'.length));
+            await kv.del(idemKey);
+            res.status(200).json(replayed);
             return;
           } catch {
             throw conflict('Checkout replay record is invalid. Contact support before retrying payment.', {
