@@ -627,7 +627,9 @@ async function enqueueRefundOrderSideEffect(
   input: { refundId: string; orderId: string; actorId?: string | null },
 ): Promise<void> {
   await tx.refundOrderOutbox.upsert({
-    where: { refundId: input.refundId },
+    // One payment/order lifecycle can produce multiple refund slices. The
+    // order transition is a once-per-order side effect, not once per slice.
+    where: { orderId: input.orderId },
     create: {
       refundId: input.refundId,
       orderId: input.orderId,
