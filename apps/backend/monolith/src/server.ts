@@ -391,6 +391,15 @@ const redisKv = {
   del: async (k: string) => {
     await redis.del(k);
   },
+  compareAndDelete: async (k: string, expectedValue: string) => {
+    const deleted = await redis.eval(
+      "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
+      1,
+      k,
+      expectedValue,
+    );
+    return Number(deleted) === 1;
+  },
 };
 
 // Map-match daemon (DELIVERY_MATCHING.md): Valhalla /trace_route seam, fail-open
