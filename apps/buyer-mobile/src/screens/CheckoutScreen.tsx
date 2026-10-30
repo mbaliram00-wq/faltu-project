@@ -525,7 +525,7 @@ export function CheckoutScreen() {
 
         <BillSummary
           subtotalPaisa={activeQuote?.pricing.subtotalPaisa ?? subtotalPaisa}
-          savingsPaisa={savingsPaisa}
+          savingsPaisa={activeQuote ? 0 : savingsPaisa}
           deliveryPaisa={activeQuote?.pricing.appliedDeliveryFeePaisa ?? deliveryPaisa}
           discountPaisa={activeQuote?.pricing.discountPaisa ?? promo.discountPaisa}
           tipPaisa={activeQuote?.pricing.tipPaisa ?? selectedTipPaisa}
