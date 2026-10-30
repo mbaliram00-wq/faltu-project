@@ -21,4 +21,4 @@ CREATE TABLE "RefundOrderOutbox" (
 CREATE UNIQUE INDEX "RefundOrderOutbox_refundId_key" ON "RefundOrderOutbox"("refundId");
 CREATE INDEX "RefundOrderOutbox_status_nextAttemptAt_idx" ON "RefundOrderOutbox"("status", "nextAttemptAt");
 CREATE INDEX "RefundOrderOutbox_status_lockedUntil_idx" ON "RefundOrderOutbox"("status", "lockedUntil");
-CREATE INDEX "RefundOrderOutbox_orderId_idx" ON "RefundOrderOutbox"("orderId");
+CREATE UNIQUE INDEX "RefundOrderOutbox_orderId_key" ON "RefundOrderOutbox"("orderId");
