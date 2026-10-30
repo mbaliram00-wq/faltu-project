@@ -167,17 +167,28 @@ async function connectScopedClient(fixture: Fixture) {
   return client;
 }
 
-async function expectRevokedAndReconnectDenied(fixture: Fixture, client: ReturnType<typeof openClient>) {
-  const closed = waitForClose(client.ws);
+async function expectRevokedAndReconnectDenied(
+  fixture: Fixture,
+  client: ReturnType<typeof openClient>,
+  closed: Promise<{ code: number; reason: string }>,
+) {
   const close = await closed;
   expect(close.code).toBe(4001);
   const health = await fetch('http://127.0.0.1:' + fixture.port + '/health');
   expect((await health.json() as { connections: number }).connections).toBe(0);
 
   const reconnect = openClient(fixture.port, fixture.token);
+  const reconnectClosed = waitForClose(reconnect.ws);
   await reconnect.opened;
-  const reconnectClose = await waitForClose(reconnect.ws);
+  const reconnectClose = await reconnectClosed;
   expect(reconnectClose.code).toBe(4001);
+}
+
+async function closeClient(client: ReturnType<typeof openClient> | undefined): Promise<void> {
+  if (!client || client.ws.readyState === WebSocket.CLOSED) return;
+  const closed = waitForClose(client.ws).catch(() => undefined);
+  client.ws.close();
+  await closed;
 }
 
 describe('WebSocket live entitlement revocation (real Postgres + Redis)', () => {
@@ -186,10 +197,11 @@ describe('WebSocket live entitlement revocation (real Postgres + Redis)', () => 
     let client: ReturnType<typeof openClient> | undefined;
     try {
       client = await connectScopedClient(fixture);
+      const revoked = waitForClose(client.ws);
       await fixture.prisma.staff.update({ where: { id: fixture.staffId }, data: { active: false } });
-      await expectRevokedAndReconnectDenied(fixture, client);
+      await expectRevokedAndReconnectDenied(fixture, client, revoked);
     } finally {
-      client?.ws.close();
+      await closeClient(client);
       await fixture.cleanup();
     }
   });
@@ -199,10 +211,11 @@ describe('WebSocket live entitlement revocation (real Postgres + Redis)', () => 
     let client: ReturnType<typeof openClient> | undefined;
     try {
       client = await connectScopedClient(fixture);
+      const revoked = waitForClose(client.ws);
       await fixture.prisma.store.update({ where: { id: fixture.storeId }, data: { partnerId: null } });
-      await expectRevokedAndReconnectDenied(fixture, client);
+      await expectRevokedAndReconnectDenied(fixture, client, revoked);
     } finally {
-      client?.ws.close();
+      await closeClient(client);
       await fixture.cleanup();
     }
   });
