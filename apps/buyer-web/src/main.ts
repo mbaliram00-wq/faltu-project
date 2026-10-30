@@ -2780,6 +2780,11 @@ function render() {
                           : ` · <span class="badge">need ${st.quantity}, have ${st.available}</span>`;
                     const product = products.find((pr) => pr.id === i.productId);
                     const displayName = product?.name ?? `Item ${short(String(i.productId))}`;
+                    const quotedLine = currentCheckoutQuote()?.pricing.lines.find((line) => line.productId === String(i.productId));
+                    const estimatedUnitPaisa = (product?.pricePaisa ?? 0) + addonPaisaOf(i.customizations);
+                    const visibleLineTotal = quotedLine
+                      ? fmtPaisa(quotedLine.lineTotalPaisa)
+                      : fmtPaisa(estimatedUnitPaisa * i.quantity) + ' · estimate';
                     // Substitution suggestion for OOS items
                     let substitutionHtml = '';
                     if (isOOS && product) {
@@ -2809,6 +2814,7 @@ function render() {
               <div>
                 <span>${escapeHtml(displayName)}</span>
                 <span class="muted" aria-live="polite"> × ${i.quantity}</span>${stockNote}
+                <div class="muted" style="font-size:.8rem">${quotedLine ? 'Verified line total ' : 'Estimated line total '}${visibleLineTotal}</div>
                 ${(i.customizations ?? []).length ? `<div class="muted" style="font-size:.75rem">${escapeHtml((i.customizations ?? []).map((c) => (c.name && c.value ? `${c.name}: ${c.value}` : c.name || '')).filter(Boolean).join(' · '))}</div>` : ''}
               </div>
               <div class="row u-row u-m0">
