@@ -113,6 +113,18 @@ If the ownership matrix is accepted:
 - Verify the lock is acquired atomically and that a failed/expired claim cannot strand the order.
 - Do not add an override endpoint or permission by implication. It needs an owner, reason code, actor attribution, and dedicated allow/deny tests.
 
+### Phase 1 implementation status — server boundary added on this branch
+
+The backend slice is now implemented in source:
+
+- `PARTNER_TO` and `MANAGER_TO` no longer include `PICKING`, `PACKING`, or `PACKED`; store acceptance/cancellation and the other existing manager operations remain governed by the state machine.
+- `PATCH /orders/:id/picklist/item` now requires an authenticated `picker`, an order still in `PICKING`, and `Order.pickerId === user.sub`.
+- Packer can still use the permitted pack transition but cannot rewrite per-line picked quantities.
+- Unit and route-level regression tests cover manager/partner transition denial, denied non-picker line writes, assigned-picker success, wrong-picker denial, and writes after the order leaves `PICKING`.
+- API, OpenAPI, authorization, dark-store spec, and test-catalog docs are aligned.
+
+**Verification remains pending:** this GitHub connector cannot execute Vitest, the Postgres/Redis suite, or `pnpm verify`. The new code/tests are not marked as passing until CI actually executes them on this branch.
+
 ### Phase 2 — UI ownership
 
 - Dark Store Mobile/Web: retain order visibility, accept/decline, store intake, inventory, exceptions, and dispatch. Remove floor CTAs, pick quantity steppers, and substitution writes only after the server boundary is live.
