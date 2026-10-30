@@ -63,8 +63,25 @@ export const reorderBodySchema = z
 export const applyPromoBodySchema = z.object({
   code: z.string().trim().min(1).max(32),
 });
+export const checkoutQuoteBodySchema = z
+  .object({
+    citySlug: z.string().min(1).max(48).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+    tipPaisa: z.number().int().min(0).max(50_000).optional(),
+    promoCode: z.string().trim().min(1).max(32).optional(),
+  })
+  .refine(
+    (b) =>
+      (b.lat === undefined && b.lng === undefined) ||
+      (b.lat !== undefined && b.lng !== undefined),
+    { message: 'lat and lng must both be set or both omitted' },
+  )
+  .default({});
+
 export const checkoutBodySchema = z
   .object({
+    quoteId: z.string().uuid(),
     citySlug: z.string().min(1).max(48).optional(),
     lat: z.number().min(-90).max(90).optional(),
     lng: z.number().min(-180).max(180).optional(),
