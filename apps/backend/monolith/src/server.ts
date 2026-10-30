@@ -2931,7 +2931,6 @@ let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
 // Internal refund → order side-effect outbox. DB row locks/leases coordinate
 // replicas; Redis is deliberately not a dependency for this recovery path.
 const REFUND_ORDER_OUTBOX_INTERVAL_MS = 2_000;
-const REFUND_ORDER_OUTBOX_BATCH = 20;
 let refundOrderOutboxTimer: ReturnType<typeof setInterval> | null = null;
 
 // Acceptance-SLA sweeper (ORDER_STATE_MACHINE.md) — cancels orders the store
