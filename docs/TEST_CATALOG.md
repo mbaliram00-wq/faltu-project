@@ -284,6 +284,7 @@
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 5 tests |
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 11 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
+| `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 4 tests |
 
 ## 4. Not present yet (Planned in TESTING_STRATEGY)
 
