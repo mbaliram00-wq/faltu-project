@@ -122,6 +122,8 @@ function handleUnauthorized(msg = 'Session expired — sign in again') {
   if (!token && msg !== 'Signed out') return;
   token = '';
   tokenDraft = '';
+  opsSocket?.close();
+  opsSocket = null;
   me = null;
   orders = [];
   todayOrders = [];
@@ -607,6 +609,8 @@ function render() {
     void client().switchStore(val).then((r) => {
       token = r.token;
       tokenDraft = '';
+      // Store scope is captured at handshake; replace socket with the new JWT.
+      restartOpsSocket();
       return refresh();
     }).then(() => setStatus(`Switched store`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
   });
@@ -1293,24 +1297,33 @@ function renderNotifications(): string {
 }
 
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
+let opsSocket: ReturnType<typeof connectOpsSocket> | null = null;
+
+function restartOpsSocket(): void {
+  opsSocket?.close();
+  opsSocket = null;
+  if (!token) return;
+  opsSocket = connectOpsSocket({
+    url: WS_URL,
+    getToken: () => token || null,
+    onEvent: () => {
+      if (token) void refresh({ quiet: true }).catch(() => undefined);
+    },
+    onStatus: (state) => {
+      wsLive = state === 'open';
+      const badge = document.querySelector('#live');
+      if (badge) badge.textContent = wsLive ? 'LIVE' : 'SYNCING';
+    },
+  });
+}
+
 void restoreBrowserSession(API_BASE).then((restored) => {
   token = restored ?? '';
   render();
-  if (token) void refresh().catch((e) => setStatus(friendlyError(e)));
-connectOpsSocket({
-  url: WS_URL,
-  getToken: () => token || null,
-  onEvent: () => {
-    // Quiet refresh: never flip loading on background pushes — buttons stay
-    // enabled and focus is preserved by render().
-    if (token) void refresh({ quiet: true }).catch(() => undefined);
-  },
-  onStatus: (state) => {
-    wsLive = state === 'open';
-    const badge = document.querySelector('#live');
-    if (badge) badge.textContent = wsLive ? 'LIVE' : 'SYNCING';
-  },
-});
+  if (token) {
+    restartOpsSocket();
+    void refresh().catch((e) => setStatus(friendlyError(e)));
+  }
 });
 setInterval(() => {
   if (token) void refresh({ quiet: true }).catch(() => undefined);
