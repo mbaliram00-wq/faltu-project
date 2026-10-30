@@ -1954,7 +1954,7 @@ async function main() {
   // (uses existing city overlay merge — open all day for demo smoke)
   // Note: demo does not write Redis city directly; far pin distance fails regardless of hours.
 
-  const farRes = await fetchWithTimeout(`${API}/cart/checkout`, {
+  const farRes = await fetchWithTimeout(`${API}/cart/quote`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -1983,34 +1983,24 @@ async function main() {
   if (!cartStill.items?.length) throw new Error('cart cleared on failed checkout');
 
   // Stage 28: omit lat/lng — server uses saved pin (28.46, 77.03)
-  const checkoutBody = {
+  const quoteOptions = {
     citySlug: 'gurgaon',
     // Stage 39: non-preset custom tip (₹12.50 = 1250 paisa)
     tipPaisa: 1250,
     promoCode: 'FREEDEL',
-    deliveryNote: 'Leave at door — demo-e2e',
-    deliveryNoteCode: 'LEAVE_AT_DOOR',
-    // Stage 46: no-op when stock ok; ready if shortfalls appear
-    trimStock: true,
   };
-  let checked;
+  let quote;
   try {
-    checked = await json('POST', '/cart/checkout', {
-      token: buyer,
-      body: checkoutBody,
-    });
+    quote = await json('POST', '/cart/quote', { token: buyer, body: quoteOptions });
   } catch (err) {
-    // Outside open hours: disable gate briefly so the rest of the smoke can proceed
+    // Outside open hours: disable gate briefly so the rest of the smoke can proceed.
     if (String(err.message).includes('STORE_CLOSED')) {
       await json('PATCH', '/config/flags/serviceability_enforcement', {
         token: adminTok,
         body: { enabled: false },
       });
       console.log('! STORE_CLOSED — serviceability_enforcement off for happy checkout');
-      checked = await json('POST', '/cart/checkout', {
-        token: buyer,
-        body: checkoutBody,
-      });
+      quote = await json('POST', '/cart/quote', { token: buyer, body: quoteOptions });
       await json('PATCH', '/config/flags/serviceability_enforcement', {
         token: adminTok,
         body: { enabled: true, killSwitch: false },
@@ -2019,6 +2009,20 @@ async function main() {
       throw err;
     }
   }
+  if (!quote.quoteId || !Number.isInteger(quote.totalPaisa)) {
+    throw new Error(`cart quote missing server total: ${JSON.stringify(quote)}`);
+  }
+  console.log('✓ server checkout quote', quote.quoteId, quote.totalPaisa);
+
+  const checked = await json('POST', '/cart/checkout', {
+    token: buyer,
+    body: {
+      quoteId: quote.quoteId,
+      paymentMethod: 'PREPAID',
+      deliveryNote: 'Leave at door — demo-e2e',
+      deliveryNoteCode: 'LEAVE_AT_DOOR',
+    },
+  });
   if (!checked.order?.id) throw new Error('cart checkout missing order');
   if (checked.cart?.items?.length) throw new Error('cart not cleared after checkout');
   if (checked.pricing?.citySlug !== 'gurgaon') {
