@@ -3008,11 +3008,13 @@ async function processRefundOrderSideEffects(): Promise<number> {
       if (!['REFUNDED', 'DELIVERED', 'RETURNED', 'REJECTED'].includes(order.status)) {
         throw new Error(`REFUND_ORDER_SIDE_EFFECT_NOT_APPLIED:${order.status}`);
       }
-      await prisma.refundOrderOutbox.updateMany({
+      const acknowledged = await prisma.refundOrderOutbox.updateMany({
         where: { id: item.id, status: 'PROCESSING', leaseToken: item.leaseToken },
         data: { status: 'PROCESSED', processedAt: new Date(), lockedUntil: null, leaseToken: null, lastError: null },
       });
-      handled += 1;
+      // A zero count means this worker's lease was superseded; the current
+      // lease owner will perform the acknowledgement after its own idempotent run.
+      if (acknowledged.count === 1) handled += 1;
     } catch (err) {
       const delayMs = Math.min(15 * 60_000, 1_000 * 2 ** Math.min(item.attempts, 10));
       await prisma.refundOrderOutbox.updateMany({
