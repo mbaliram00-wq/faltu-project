@@ -2707,23 +2707,48 @@ function render() {
           ${(() => {
             const t = cartTotals();
             if (!cart?.items?.length) return '';
-            const promoLine = promoCode ? `<div class="row u-row-between u-m0"><span class="muted">Promo</span><span class="muted">applied at checkout</span></div>` : '';
-            return `<div class="cart-fee-summary" style="font-size:.85rem;border:1px solid var(--glass-border);border-radius:var(--radius-md);padding:.55rem .75rem;margin:.35rem 0;background:var(--glass-bg)">
-              <div class="row u-row-between u-m0"><span class="muted">Items</span><span>${fmtPaisa(t.subtotalPaisa)}</span></div>
-              ${t.savingsPaisa > 0 ? `<div class="row u-row-between u-m0"><span class="muted">You save</span><span style="color:var(--color-status-success);font-weight:600">${fmtPaisa(t.savingsPaisa)}</span></div>` : ''}
-              <div class="row u-row-between u-m0"><span class="muted">Delivery</span><span>${t.feePaisa === 0 && t.freeAbove > 0 ? '<span style="color:var(--color-status-success)">Free</span>' : fmtPaisa(t.feePaisa)}</span></div>
-              ${tipPaisa > 0 ? `<div class="row u-row-between u-m0"><span class="muted">Tip</span><span>${fmtPaisa(tipPaisa)}</span></div>` : ''}
-
+            const quote = currentCheckoutQuote();
+            const pricing = quote?.pricing;
+            const subtotal = pricing?.subtotalPaisa ?? t.subtotalPaisa;
+            const delivery = pricing?.appliedDeliveryFeePaisa ?? t.feePaisa;
+            const tip = pricing?.tipPaisa ?? tipPaisa;
+            const promoLine = pricing
+              ? (pricing.promoCode
+                ? '<div class="row u-row-between u-m0"><span class="muted">Promo (' + escapeHtml(pricing.promoCode) + ')</span><span style="color:var(--color-status-success)">Applied</span></div>'
+                : (promoCode ? '<div class="row u-row-between u-m0"><span class="muted">Promo</span><span class="muted">Not applied</span></div>' : ''))
+              : (promoCode ? '<div class="row u-row-between u-m0"><span class="muted">Promo</span><span class="muted">Verified at price review</span></div>' : '');
+            const discountLine = pricing?.discountPaisa
+              ? '<div class="row u-row-between u-m0"><span class="muted">Discount</span><span style="color:var(--color-status-success)">− ' + fmtPaisa(pricing.discountPaisa) + '</span></div>'
+              : '';
+            const surgeLine = pricing?.surgeFeePaisa
+              ? '<div class="muted" style="font-size:.75rem">Includes ' + fmtPaisa(pricing.surgeFeePaisa) + ' peak-demand fee</div>'
+              : '';
+            const verificationLine = quote
+              ? '<div class="muted" style="font-size:.75rem">Server verified · expires ' + new Date(quote.expiresAt).toLocaleTimeString() + '</div>'
+              : '<div class="muted" style="font-size:.75rem">Estimate only · verify live prices before paying</div>';
+            const total = pricing?.totalPaisa ?? t.totalPaisa;
+            return \`<div class="cart-fee-summary" style="font-size:.85rem;border:1px solid var(--glass-border);border-radius:var(--radius-md);padding:.55rem .75rem;margin:.35rem 0;background:var(--glass-bg)">
+              <div class="row u-row-between u-m0"><span class="muted">Items</span><span>${fmtPaisa(subtotal)}</span></div>
+              ${t.savingsPaisa > 0 ? \`<div class="row u-row-between u-m0"><span class="muted">You save</span><span style="color:var(--color-status-success);font-weight:600">${fmtPaisa(t.savingsPaisa)}</span></div>\` : ''}
+              <div class="row u-row-between u-m0"><span class="muted">Delivery</span><span>${delivery === 0 ? '<span style="color:var(--color-status-success)">Free</span>' : fmtPaisa(delivery)}</span></div>
+              ${surgeLine}
+              ${tip > 0 ? \`<div class="row u-row-between u-m0"><span class="muted">Rider tip</span><span>${fmtPaisa(tip)}</span></div>\` : ''}
               ${promoLine}
-              <div class="row" style="justify-content:space-between;margin:0;border-top:1px solid var(--glass-border);padding-top:.35rem;font-weight:600"><span>Total</span><span>${fmtPaisa(t.totalPaisa)}</span></div>
-            </div>`;
+              ${discountLine}
+              <div class="row" style="justify-content:space-between;margin:0;border-top:1px solid var(--glass-border);padding-top:.35rem;font-weight:600"><span>${quote ? 'Verified total' : 'Estimated total'}</span><span>${fmtPaisa(total)}</span></div>
+              ${verificationLine}
+            </div>\`;
           })()}
           <div class="row u-row-between u-m0">
             <button type="button" id="reorder" class="ghost" title="Last DELIVERED → cart">Order again</button>
             <button type="button" id="clearCart" class="ghost danger" aria-label="Clear cart">Clear</button>
             ${serviceMode === 'grocery' && cartStock && !cartStock.ok ? `<button type="button" id="trimStock" class="ghost">Trim stock</button>` : ''}
-            <button type="button" id="checkoutCart" title="${cartStock && !cartStock.ok ? 'Will auto-trim short stock (Stage 46)' : 'Checkout'}">
-              ${cartStock && !cartStock.ok ? 'Trim & checkout' : `Pay ${fmtPaisa(cartTotals().totalPaisa)} →`}
+            <button type="button" id="checkoutCart" title="${cartStock && !cartStock.ok ? 'Update stock, then review the revised basket' : (currentCheckoutQuote() ? 'Pay the server-verified total' : 'Review current server price before paying')}">
+              ${serviceMode === 'grocery' && cartStock && !cartStock.ok
+                ? 'Update stock & review total'
+                : currentCheckoutQuote()
+                  ? 'Pay ' + fmtPaisa(currentCheckoutQuote()!.pricing.totalPaisa) + ' →'
+                  : 'Review total ' + fmtPaisa(cartTotals().totalPaisa) + ' →'}
             </button>
           </div>
         </div>
