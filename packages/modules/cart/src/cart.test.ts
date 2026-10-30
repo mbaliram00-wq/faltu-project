@@ -9,6 +9,7 @@ import {
   clearCart,
   replaceCart,
   checkout,
+  quoteCheckout,
   reorderFromOrder,
   reorderBest,
   pickBestReorderCandidate,
@@ -56,6 +57,44 @@ function memoryKv(): CartKv & { data: Map<string, string> } {
       data.delete(k);
     },
   };
+}
+
+function checkoutQuoteKv() {
+  const data = new Map<string, string>();
+  const ttls = new Map<string, number>();
+  return {
+    data,
+    ttls,
+    async get(key: string) { return data.get(key) ?? null; },
+    async set(key: string, value: string, ttlSec: number) {
+      data.set(key, value);
+      ttls.set(key, ttlSec);
+    },
+    async del(key: string) { data.delete(key); },
+  };
+}
+
+function fakeOrderQuote(fingerprint = 'pricing-v1', totalPaisa = 4_900) {
+  return async (input: {
+    items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[];
+  }) => ({
+    items: input.items.map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+      customizations: (item.customizations ?? []).map((customization) => ({
+        ...customization,
+        pricePaisa: customization.pricePaisa ?? 0,
+      })),
+      unitPricePaisa: 4_500,
+    })),
+    subtotalPaisa: 4_500,
+    appliedDeliveryFeePaisa: 300,
+    tipPaisa: 100,
+    discountPaisa: 0,
+    totalPaisa,
+    pricingFingerprint: fingerprint,
+    resumeScheduledStore: false,
+  });
 }
 
 describe('cart store', () => {
@@ -192,6 +231,120 @@ describe('cart store', () => {
     configureCartKv(kv);
     const c = await getCart('u1');
     expect(c.items[0]?.quantity).toBe(2);
+  });
+
+  it('creates a buyer-bound, short-lived server quote without changing cart or creating an order', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const quoteOrderPricing = vi.fn(fakeOrderQuote());
+
+    const quote = await quoteCheckout('u1', {
+      quoteOrderPricing,
+      checkoutQuoteKv: kv,
+      getAvailableForCart: async () => ({ [productId]: 5 }),
+      getCityDeliveryFees: async () => ({
+        deliveryFeePaisa: 300,
+        freeDeliveryAbovePaisa: 10_000,
+      }),
+    }, {
+      citySlug: 'patna',
+      lat: 25.6,
+      lng: 85.1,
+      tipPaisa: 100,
+      paymentMethod: 'PREPAID',
+    });
+
+    expect(quote.quoteId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(Date.parse(quote.expiresAt)).toBeGreaterThan(Date.now());
+    expect(quote.storeId).toBe(storeId);
+    expect(quote.itemCount).toBe(1);
+    expect(quote.pricing).toMatchObject({
+      subtotalPaisa: 4_500,
+      appliedDeliveryFeePaisa: 300,
+      tipPaisa: 100,
+      totalPaisa: 4_900,
+      lines: [{ productId, quantity: 1, unitPricePaisa: 4_500, lineTotalPaisa: 4_500 }],
+    });
+    expect(kv.ttls.get(`faltu:checkout:quote:${quote.quoteId}`)).toBe(120);
+    expect(quoteOrderPricing).toHaveBeenCalledTimes(1);
+    expect((await getCart('u1')).items).toMatchObject([{ productId, quantity: 1 }]);
+  });
+
+  it('creates the order only when the cart and current server price still match its quote', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const quoteOrderPricing = vi.fn(fakeOrderQuote());
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'o-quoted',
+      status: 'CREATED',
+      totalPaisa: 4_900,
+      subtotalPaisa: 4_500,
+      appliedDeliveryFeePaisa: 300,
+      tipPaisa: 100,
+      discountPaisa: 0,
+    });
+    const deps = {
+      quoteOrderPricing,
+      checkoutQuoteKv: kv,
+      createOrder,
+      getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
+    };
+    const opts = { citySlug: 'patna', lat: 25.6, lng: 85.1, tipPaisa: 100, paymentMethod: 'PREPAID' as const };
+    const quote = await quoteCheckout('u1', deps, opts);
+    const result = await checkout('u1', deps, { ...opts, quoteId: quote.quoteId });
+
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
+      buyerId: 'u1',
+      storeId,
+      items: [{ productId, quantity: 1 }],
+    }), 'pricing-v1');
+    expect(result.order.id).toBe('o-quoted');
+    expect((await getCart('u1')).items).toHaveLength(0);
+    expect(kv.data.has(`faltu:checkout:quote:${quote.quoteId}`)).toBe(false);
+  });
+
+  it('rejects a quote after cart contents change and creates no order', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    const secondProductId = '33333333-3333-4333-8333-333333333334';
+    await addItem('u1', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const quoteOrderPricing = vi.fn(fakeOrderQuote());
+    const createOrder = vi.fn();
+    const deps = { quoteOrderPricing, checkoutQuoteKv: kv, createOrder };
+    const quote = await quoteCheckout('u1', deps, { citySlug: 'patna' });
+    await addItem('u1', storeId, secondProductId, 1);
+
+    await expect(checkout('u1', deps, { citySlug: 'patna', quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_QUOTE_CHANGED' },
+    });
+    expect(createOrder).not.toHaveBeenCalled();
+    expect((await getCart('u1')).items).toHaveLength(2);
+  });
+
+  it('rejects a quote when catalogue pricing changes before order creation', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const quoteOrderPricing = vi.fn()
+      .mockImplementationOnce(fakeOrderQuote('pricing-v1', 4_900))
+      .mockImplementationOnce(fakeOrderQuote('pricing-v2', 5_100));
+    const createOrder = vi.fn();
+    const deps = { quoteOrderPricing, checkoutQuoteKv: kv, createOrder };
+    const opts = { citySlug: 'patna' };
+    const quote = await quoteCheckout('u1', deps, opts);
+
+    await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_QUOTE_CHANGED' },
+    });
+    expect(createOrder).not.toHaveBeenCalled();
   });
 
   it('checkout creates order and clears', async () => {
