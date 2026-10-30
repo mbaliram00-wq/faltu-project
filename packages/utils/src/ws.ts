@@ -29,7 +29,10 @@ export interface OpsSocketOpts {
 }
 
 export interface OpsSocket {
+  /** Close the current socket and stop automatic reconnects. */
   close(): void;
+  /** Force an immediate reconnect using the latest token and channel. */
+  reconnect(): void;
 }
 
 interface SocketLike {
@@ -71,7 +74,7 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
     s.addEventListener('close', (ev) => {
       if (sock === s) sock = null;
       opts.onStatus?.('closed', { code: ev.code, reason: ev.reason });
-      if (!closed && opts.reconnectMs !== 0) {
+      if (!closed && sock === null && opts.reconnectMs !== 0) {
         // Exponential backoff + jitter — a gateway restart must not stampede
         // every console into a synchronized retry loop.
         const base = opts.reconnectMs ?? 5_000;
@@ -84,10 +87,25 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
 
   open();
   return {
+    reconnect(): void {
+      if (closed) return;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      const previous = sock;
+      sock = null;
+      // Detach before close so a superseded socket cannot schedule a retry.
+      previous?.close();
+      open();
+    },
     close(): void {
       closed = true;
       if (timer) clearTimeout(timer);
-      sock?.close();
+      timer = null;
+      const current = sock;
+      sock = null;
+      current?.close();
     },
   };
 }
