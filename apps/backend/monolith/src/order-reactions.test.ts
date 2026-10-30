@@ -177,7 +177,7 @@ describe('createOrderStatusReaction', () => {
       expect.objectContaining({
         event: 'order.status',
         inbox: false, // no duplicate buyer copy
-        opsData: { orderId: 'o4', from: 'PACKED', to: 'PACKED' },
+        opsData: { orderId: 'o4', storeId: 's1', from: 'PACKED', to: 'PACKED' },
       }),
     );
     expect(deps.offerOnReady).not.toHaveBeenCalled(); // no rider re-offer
