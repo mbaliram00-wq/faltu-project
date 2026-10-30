@@ -4,6 +4,7 @@ import type { AuthPayload } from '@faltu/utils/auth';
 import {
   FLEET_OPS_EVENTS,
   OPS_FLEET_CHANNEL,
+  OPS_ORDERS_CHANNEL,
   WS_BROADCAST_CHANNEL,
   userChannel,
 } from '@faltu/utils/ws-channels';
@@ -12,6 +13,7 @@ interface Subscription {
   userId: string;
   role: string;
   auth: AuthPayload;
+  storeId?: string;
   channels: Set<string>;
   ws: WebSocket;
 }
@@ -88,35 +90,32 @@ function isOwnChannel(sub: string, channel: string): boolean {
 }
 
 /**
- * Internal roles may subscribe to shared `ops:*` fan-out channels (order
- * transitions etc.). Buyers are limited to their own channel.
- *
- * ponytail: partner/supplier see the platform-wide order firehose — fine for
- * stage-1 staff consoles; per-store channels (store:{id}) when real partners
- * onboard.
+ * Only internal operational roles receive unscoped order and fleet events.
+ * Store consoles retain the existing ops:orders subscription, but the fan-out
+ * path enforces the JWT's validated storeId against each order event.
  */
-export const OPS_CHANNEL_ROLES = new Set([
-  'admin',
-  'ops',
-  'manager',
-  'support',
-  'picker',
-  'store',
-  'kitchen',
-  'partner',
-  'supplier',
-]);
+export const OPS_CHANNEL_ROLES = new Set(['admin', 'ops', 'support']);
+const STORE_ORDER_CHANNEL_ROLES = new Set(['manager', 'picker', 'kitchen', 'partner', 'supplier']);
+const FLEET_CHANNEL_ROLES = new Set(['admin', 'ops', 'support']);
 
-function canSubscribe(role: string, sub: string, channel: string): boolean {
+function canSubscribe(role: string, sub: string, channel: string, storeId?: string): boolean {
   if (isOwnChannel(sub, channel)) return true;
-  return channel.startsWith('ops:') && channelRoles(channel).has(role);
+  if (channel === OPS_ORDERS_CHANNEL) {
+    return OPS_CHANNEL_ROLES.has(role) || (STORE_ORDER_CHANNEL_ROLES.has(role) && Boolean(storeId));
+  }
+  if (channel === OPS_FLEET_CHANNEL) return FLEET_CHANNEL_ROLES.has(role);
+  // Fail closed for unrecognized shared channels; a role allowlist is not a wildcard.
+  return false;
 }
 
-/**
- * Fleet-ops bridge (REALTIME_OPS_DASHBOARD.md fleet map): channel-less bus
- * events from the location stream ride the ops:fleet fan-out for internal
- * consoles. Everything else without a channel stays off the wire.
- */
+function canReceive(payload: EventPayload, conn: Subscription): boolean {
+  if (!conn.channels.has(payload.channel)) return false;
+  if (payload.channel !== OPS_ORDERS_CHANNEL || OPS_CHANNEL_ROLES.has(conn.role)) return true;
+  if (!STORE_ORDER_CHANNEL_ROLES.has(conn.role) || !conn.storeId) return false;
+  if (!payload.data || typeof payload.data !== 'object' || Array.isArray(payload.data)) return false;
+  return (payload.data as Record<string, unknown>).storeId === conn.storeId;
+}
+
 /**
  * Fleet-ops bridge (REALTIME_OPS_DASHBOARD.md fleet map): channel-less bus
  * events from the location stream ride the ops:fleet fan-out for internal
@@ -124,16 +123,6 @@ function canSubscribe(role: string, sub: string, channel: string): boolean {
  */
 export function fleetOpsChannel(event: unknown): string | null {
   return typeof event === 'string' && FLEET_OPS_EVENTS.has(event) ? OPS_FLEET_CHANNEL : null;
-}
-
-/**
- * ops:fleet carries live rider GPS (surveillance-grade telemetry) — a tighter
- * circle than the general ops:* firehose: no partner/supplier/store roles.
- */
-const FLEET_CHANNEL_ROLES = new Set(['admin', 'ops', 'support', 'manager']);
-
-function channelRoles(channel: string): Set<string> {
-  return channel === OPS_FLEET_CHANNEL ? FLEET_CHANNEL_ROLES : OPS_CHANNEL_ROLES;
 }
 
 export function createWsGateway(opts: WsGatewayOptions): WsGateway {
@@ -172,7 +161,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     set?.delete(conn);
     if (set && set.size === 0) subs.delete(conn.userId);
   }
-
+  
   function revokeConnection(conn: Subscription): void {
     // Remove it from every fan-out path before beginning the close handshake.
     dropConnection(conn);
@@ -197,8 +186,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
               revokeConnection(conn);
               continue;
             }
-            // updateSession can change claims without changing the token hash;
-            // never let a fresh socket's valid claims mask an older socket's claims.
+            // Keep old tabs separate when claims change under a shared session family.
             const identityKey = JSON.stringify([
               sessionId,
               conn.auth.sub,
@@ -231,6 +219,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     authorizationTimer.unref?.();
   }
 
+
   if (heartbeatMs > 0) {
     const hb = setInterval(() => {
       for (const set of subs.values()) {
@@ -255,7 +244,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   function fanout(payload: EventPayload): void {
     for (const s of subs.values()) {
       for (const conn of s) {
-        if (conn.channels.has(payload.channel)) {
+        if (canReceive(payload, conn)) {
           conn.ws.send(JSON.stringify(payload));
         }
       }
@@ -366,7 +355,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
         return;
       }
       const sub = user.sub;
-      const state: Subscription = { userId: sub, role: user.role ?? 'buyer', auth: user, channels: new Set(), ws };
+      const state: Subscription = { userId: sub, role: user.role ?? 'buyer', storeId: user.storeId, auth: user, channels: new Set(), ws };
       subState = state;
       for (const msg of pending.splice(0)) {
         applyMessage(state, msg);
@@ -402,7 +391,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
 }
 
 function applyMessage(subState: Subscription, msg: IncomingMessage): void {
-  if (msg.type === 'subscribe' && msg.channel && canSubscribe(subState.role, subState.userId, msg.channel)) {
+  if (msg.type === 'subscribe' && msg.channel && canSubscribe(subState.role, subState.userId, msg.channel, subState.storeId)) {
     subState.channels.add(msg.channel);
   }
   if (msg.type === 'unsubscribe' && msg.channel) {
