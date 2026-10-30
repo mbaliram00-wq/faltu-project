@@ -931,7 +931,11 @@ function toCheckoutQuotePricing(prepared: PreparedCheckout, pricing: CartOrderPr
     promoCode: prepared.orderInput.promoCode ?? null,
     discountPaisa: pricing.discountPaisa,
     surgeMultiplier: prepared.surgeMultiplier,
-    surgeFeePaisa: prepared.surgeFeePaisa,
+    // A free-delivery threshold waives the full fee, including surge. Match
+    // the amount persisted on the order rather than displaying an uncharged uplift.
+    surgeFeePaisa: pricing.appliedDeliveryFeePaisa > 0
+      ? Math.max(0, Math.min(prepared.surgeFeePaisa, pricing.appliedDeliveryFeePaisa))
+      : 0,
     totalPaisa: pricing.totalPaisa,
     lines: pricing.items.map((item) => ({
       productId: item.productId,
