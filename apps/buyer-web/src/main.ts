@@ -15,6 +15,7 @@ import {
   type ServiceabilityResult,
   type OrderTimeline,
   type FavoritesList,
+  type CheckoutQuote,
   CANCEL_REASON_CODES,
   RETURN_REASON_CODES,
 } from '@faltu/api-client';
@@ -228,6 +229,8 @@ let addressBook: {
   label: string | null;
 }[] = [];
 let cart: Cart | null = null;
+/** Latest server quote is usable only for the exact local cart/options snapshot. */
+let activeCheckoutQuote: { quote: CheckoutQuote; requestKey: string } | null = null;
 // ponytail: sessionStorage, localStorage if cross-tab needed
 const CART_STORAGE_KEY = 'faltu:cart';
 function persistCart(c: Cart | null): void {
@@ -1170,75 +1173,158 @@ async function addToCart(
 
 let checkoutInFlight = false;
 
+function checkoutQuoteOptions() {
+  const lat = Number(pinLat);
+  const lng = Number(pinLng);
+  return {
+    citySlug: selectedCitySlug,
+    ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}),
+    ...(tipPaisa > 0 ? { tipPaisa } : {}),
+    ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
+    ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
+    ...(deliveryNoteCode ? { deliveryNoteCode } : {}),
+    ...(cookingInstructions.trim() ? { cookingInstructions: cookingInstructions.trim() } : {}),
+    ...(noCutlery ? { noCutlery: true } : {}),
+    paymentMethod: 'PREPAID' as const,
+  };
+}
+
+function checkoutQuoteRequestKey(options = checkoutQuoteOptions()): string {
+  return JSON.stringify({
+    storeId: cart?.storeId ?? null,
+    items: (cart?.items ?? []).map((line) => ({
+      productId: String(line.productId),
+      quantity: line.quantity,
+      customizations: (line.customizations ?? []).map((item) => ({
+        name: item.name,
+        value: item.value,
+        pricePaisa: item.pricePaisa ?? 0,
+      })),
+    })),
+    options,
+  });
+}
+
+function currentCheckoutQuote(): CheckoutQuote | null {
+  const active = activeCheckoutQuote;
+  if (!active || !cart?.items?.length) return null;
+  const expiry = Date.parse(active.quote.expiresAt);
+  if (!Number.isFinite(expiry) || expiry <= Date.now()) return null;
+  if (active.requestKey !== checkoutQuoteRequestKey()) return null;
+  if (active.quote.storeId !== cart.storeId) return null;
+  return active.quote;
+}
+
 async function checkoutCartAndPay() {
   if (checkoutInFlight) return;
   checkoutInFlight = true;
-  const btn = document.getElementById('checkoutCart') as HTMLButtonElement | null;
-  if (btn) { btn.disabled = true; btn.textContent = 'Processing…'; }
-  setSharedState({ paymentStatus: 'processing' });
   let overlay: HTMLElement | null = null;
-  if (!reactShell) {
-    overlay = document.createElement('div');
-    overlay.className = 'checkout-overlay';
-    overlay.setAttribute('role', 'dialog');
-    overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', 'Processing your order');
-    overlay.innerHTML = '<div class="checkout-spinner"><div class="spinner"></div><p>Processing your order…</p></div>';
-    document.body.appendChild(overlay);
-  }
-  setStatus('Checking out cart…');
+  let checkoutSubmitted = false;
+  let checkoutOptions = checkoutQuoteOptions();
   try {
     const api = client();
-    // Only consumer of the saved pin — fetch lazily here, never on boot (404 noise).
     // Selection wins: don't let the lazy pin refetch stomp a just-picked address.
     if (!pinLoaded && !checkoutAddress) await loadDeliveryPin();
-    const lat = Number(pinLat);
-    const lng = Number(pinLng);
+    checkoutOptions = checkoutQuoteOptions();
+
+    // Never auto-reduce an order and send it to payment without a review.
+    // Stage 26 runs first; the revised basket needs its own quote and buyer tap.
+    if (serviceMode === 'grocery' && cartStock && !cartStock.ok) {
+      const trimmed = await api.trimCartStock();
+      cart = trimmed.cart;
+      cartStock = trimmed.stock;
+      persistCart(cart);
+      activeCheckoutQuote = null;
+      invalidateCartTotalsCache();
+      setStatus(
+        trimmed.trimmed || trimmed.removed
+          ? 'Stock changed: ' + trimmed.trimmed + ' quantity adjustment(s), ' + trimmed.removed + ' item(s) unavailable. Review your updated cart and verify the total before paying.'
+          : 'Stock could not be confirmed. Review your cart and try again.',
+        'error',
+      );
+      return;
+    }
+
+    const requestKey = checkoutQuoteRequestKey(checkoutOptions);
+    const quote = currentCheckoutQuote();
+    if (!quote || activeCheckoutQuote?.requestKey !== requestKey) {
+      setStatus('Verifying current item prices, stock, delivery and offers…');
+      const freshQuote = await api.quoteCartCheckout(checkoutOptions);
+      activeCheckoutQuote = { quote: freshQuote, requestKey };
+      invalidateCartTotalsCache();
+      setStatus('Verified total ' + fmtPaisa(freshQuote.pricing.totalPaisa) + '. Review the itemized bill and press Pay again to place your order.');
+      return;
+    }
+
+    // Only show the processing state once a current quote is available and
+    // the buyer has explicitly tapped Pay against that amount.
+    setSharedState({ paymentStatus: 'processing' });
+    const btn = document.getElementById('checkoutCart') as HTMLButtonElement | null;
+    if (btn) { btn.disabled = true; btn.textContent = 'Processing…'; }
+    if (!reactShell) {
+      overlay = document.createElement('div');
+      overlay.className = 'checkout-overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-label', 'Processing your order');
+      overlay.innerHTML = '<div class="checkout-spinner"><div class="spinner"></div><p>Processing your order…</p></div>';
+      document.body.appendChild(overlay);
+    }
+    setStatus('Placing your quoted order…');
+    checkoutSubmitted = true;
     const { order, pricing } = await api.checkoutCart({
-      citySlug: selectedCitySlug,
-      ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}),
-      ...(tipPaisa > 0 ? { tipPaisa } : {}),
-      ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
-      ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
-      ...(deliveryNoteCode ? { deliveryNoteCode } : {}),
-      ...(cookingInstructions.trim() ? { cookingInstructions: cookingInstructions.trim() } : {}),
-      ...(noCutlery ? { noCutlery: true } : {}),
-      // Stage 46: if stock short, auto-trim then pay
-      ...(cartStock && !cartStock.ok ? { trimStock: true } : {}),
+      ...checkoutOptions,
+      quoteId: quote.quoteId,
     });
-    const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
-    const confirmed = await api.confirmPayment(payment.id, `confirm_${order.id}`);
+    activeCheckoutQuote = null;
+    const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: 'checkout_' + order.id });
+    const confirmed = await api.confirmPayment(payment.id, 'confirm_' + order.id);
     lastOrder = await api.getOrder(order.id);
     await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
     let feeNote = '';
     if (pricing) {
       feeNote = pricing.freeDeliveryApplied
-        ? ` · free delivery (sub ${fmtPaisa(pricing.subtotalPaisa)} ≥ ${fmtPaisa(pricing.freeDeliveryAbovePaisa)})`
-        : ` · delivery ${fmtPaisa(pricing.appliedDeliveryFeePaisa)} (sub ${fmtPaisa(pricing.subtotalPaisa)})`;
-      if (pricing.tipPaisa) feeNote += ` · tip ${fmtPaisa(pricing.tipPaisa)}`;
+        ? ' · free delivery (sub ' + fmtPaisa(pricing.subtotalPaisa) + ' ≥ ' + fmtPaisa(pricing.freeDeliveryAbovePaisa) + ')'
+        : ' · delivery ' + fmtPaisa(pricing.appliedDeliveryFeePaisa) + ' (sub ' + fmtPaisa(pricing.subtotalPaisa) + ')';
+      if (pricing.tipPaisa) feeNote += ' · tip ' + fmtPaisa(pricing.tipPaisa);
       if (pricing.promoCode) {
-        feeNote += ` · promo ${pricing.promoCode}`;
-        if (pricing.discountPaisa) feeNote += ` (-${fmtPaisa(pricing.discountPaisa)})`;
+        feeNote += ' · promo ' + pricing.promoCode;
+        if (pricing.discountPaisa) feeNote += ' (-' + fmtPaisa(pricing.discountPaisa) + ')';
       }
-      if (pricing.stockTrimmed) feeNote += ` · trimmed ${pricing.stockTrimmed}`;
+      if (pricing.stockTrimmed) feeNote += ' · trimmed ' + pricing.stockTrimmed;
     }
     if (order.deliveryNote) {
-      feeNote += ` · note “${String(order.deliveryNote).slice(0, 40)}”`;
+      feeNote += ' · note “' + String(order.deliveryNote).slice(0, 40) + '”';
     }
     setSharedState({ paymentStatus: 'success' });
-    setStatus(`Cart paid ${fmtPaisa(confirmed.amountPaisa)} · ${statusLabel(lastOrder.status)}${feeNote}`, 'success');
+    setStatus('Cart paid ' + fmtPaisa(confirmed.amountPaisa) + ' · ' + statusLabel(lastOrder.status) + feeNote, 'success');
     checkoutStep = null;
-    if (reactShell && lastOrder?.id) navigate(`/orders/${lastOrder.id}`);
+    if (reactShell && lastOrder?.id) navigate('/orders/' + lastOrder.id);
   } catch (e) {
+    const error = e as { code?: string; details?: { code?: string }; message?: string };
+    const code = error.code ?? error.details?.code ?? '';
     setSharedState({ paymentStatus: 'failed' });
-    setStatus(friendlyError(e), 'error');
+    if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
+      activeCheckoutQuote = null;
+      await loadCart();
+      try {
+        const options = checkoutQuoteOptions();
+        const freshQuote = await client().quoteCartCheckout(options);
+        activeCheckoutQuote = { quote: freshQuote, requestKey: checkoutQuoteRequestKey(options) };
+        setStatus('Your basket or price changed. New verified total: ' + fmtPaisa(freshQuote.pricing.totalPaisa) + '. Review it and press Pay again.');
+      } catch (quoteError) {
+        setStatus(friendlyError(quoteError), 'error');
+      }
+    } else {
+      if (checkoutSubmitted) activeCheckoutQuote = null;
+      setStatus(friendlyError(e), 'error');
+    }
   } finally {
     checkoutInFlight = false;
     overlay?.remove();
     render();
   }
 }
-
 
 
 /** Plan total from client catalog join — ghosts (absent this turn) price from the catalog, not 0. */
