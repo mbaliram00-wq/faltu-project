@@ -363,21 +363,16 @@ function renderDashboard(): string {
   const surface = surfaceFor(me?.role);
   const ops = showsOpsMutations(surface);
   const waiting = pendingAcceptance(orders);
-  const floor = orders.filter((o) =>
-    surface === 'floor-pick'
-      ? o.status === 'STORE_ACCEPTED' || o.status === 'PICKING'
-      : o.status === 'PICKING',
-  );
   const recent = [...orders].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 6);
   const stock = { outCount: stockSummary?.outCount ?? 0, lowCount: stockSummary?.lowCount ?? 0 };
   const unread = notifications.filter((n) => !n.read).length;
   const queue = dispatchQueue.length;
   const freeRiders = riderLoads.filter((r) => r.active === 0).length;
-  const attentionRows = (ops ? waiting : floor).slice(0, 8);
+  const attentionRows = ops ? waiting.slice(0, 8) : [];
   return `
     <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">${ops ? 'Needs attention' : surface === 'floor-pick' ? 'Pick next' : 'Pack next'}${attentionRows.length ? ` · ${attentionRows.length}` : ''}</h2>
-      ${ops ? '' : '<p class="muted" style="margin:0 0 .5rem">Barcode and shelf show only when the catalog sets them. Confirm each line from the list.</p>'}
+      <h2 style="margin:0 0 .6rem;font-size:1rem">${ops ? 'Needs attention' : 'Floor work'}${attentionRows.length ? ` · ${attentionRows.length}` : ''}</h2>
+      ${ops ? '' : '<p class="muted" style="margin:0 0 .5rem">Picking, substitutions, picked quantities and packing are handled in the dedicated Faltu Picker app. This console is read-only for floor work.</p>'}
       ${attentionRows.length === 0
         ? `<p class="muted" style="margin:0">${ops ? 'Nothing waiting for accept.' : 'Nothing in your queue.'}</p>`
         : `<ul class="attn" style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.4rem">
@@ -385,8 +380,7 @@ function renderDashboard(): string {
               <li class="row" style="justify-content:space-between;gap:.5rem;align-items:center">
                 <span><strong>${escapeHtml(orderGlance(o.items, (id) => products.find((p) => p.id === id)?.name ?? undefined) || short(String(o.id)))}</strong> <code title="${o.id}">${short(String(o.id))}</code> <span class="badge ${statusTone(String(o.status)) ? `status-${statusTone(String(o.status))}` : ''}">${escapeHtml(statusLabel(String(o.status)))}</span> <span class="muted">${escapeHtml(paisa(o.totalPaisa ?? 0))}</span></span>
                 ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">awaiting manager accept</span>' : ''}
-                ${!ops && o.status === 'STORE_ACCEPTED' ? `<button type="button" data-pick="${o.id}"${lock()}>Start picking</button>` : ''}
-                ${o.status === 'PICKING' ? `<button type="button" data-pack="${o.id}"${lock()}>Mark packed</button>` : ''}
+
               </li>`).join('')}
           </ul>`}
       <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
@@ -702,24 +696,8 @@ function render() {
       }).finally(() => { loading = false; render(); });
     });
   });
-  document.querySelectorAll('[data-pick]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['pick']!;
-      if (!window.confirm('Start picking this order?')) return;
-      loading = true;
-      void client().transitionOrderStatus(id, 'PICKING').then(() => refresh()).then(() => setStatus(`Picking ${short(id)}`)).catch((e) => setStatus(actionError(e))).finally(() => { loading = false; render(); });
-    });
-  });
-  document.querySelectorAll('[data-pack]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['pack']!;
-      const order = orders.find((o) => String(o.id) === id);
-      const shortStock = (order?.items ?? []).some((it) => (invFor(String(it.productId))?.available ?? 0) < it.quantity);
-      if (!window.confirm(shortStock ? 'Some lines are short on stock. Mark packed anyway? No barcode in this catalog.' : 'Mark this order packed? No barcode — confirm lines yourself.')) return;
-      loading = true;
-      void client().transitionOrderStatus(id, 'PACKED').then(() => refresh()).then(() => setStatus(`Packed ${short(id)}`)).catch((e) => setStatus(actionError(e))).finally(() => { loading = false; render(); });
-    });
-  });
+
+
   document.querySelectorAll('[data-decline]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['decline']!;
@@ -1011,8 +989,7 @@ function renderOrders(): string {
               <td class="muted nowrap">${escapeHtml(relativeTime(o.createdAt) || '—')}</td>
               <td class="row">
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
-                ${o.status === 'STORE_ACCEPTED' ? `<button type="button" data-pick="${o.id}" aria-label="Start picking ${short(oid)}"${lock()}>Start picking</button>` : ''}
-                ${o.status === 'PICKING' ? `<button type="button" data-pack="${o.id}" aria-label="Mark packed ${short(oid)}"${lock()}>Mark packed</button>` : ''}
+                ${['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(String(o.status)) ? '<span class="muted" title="Floor work is handled in Picker">Picker app</span>' : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && CANCELLABLE.includes(String(o.status)) ? `<button type="button" class="danger" data-decline="${o.id}" aria-label="Decline order ${short(oid)}"${lock()}>Decline</button>` : ''}
                 ${o.status === 'RETURN_REQUESTED' ? `${evidenceThumb(returnsById.get(oid))}<button type="button" data-complete-return="${o.id}" aria-label="Complete return for order ${short(oid)}"${lock()}>Complete return</button>` : ''}
                 <button type="button" class="ghost" data-timeline="${o.id}" aria-expanded="${open}"${open ? ` aria-controls="tl-${short(oid)}"` : ''} aria-label="Timeline — order ${short(oid)}"${lock()}>Timeline</button>
