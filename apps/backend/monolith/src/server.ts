@@ -2975,8 +2975,8 @@ async function processRefundOrderSideEffects(): Promise<number> {
           OR
           ("status" = 'PROCESSING' AND "lockedUntil" IS NOT NULL AND "lockedUntil" <= NOW())
         ORDER BY "createdAt" ASC
-        FOR UPDATE SKIP LOCKED
         LIMIT ${REFUND_ORDER_OUTBOX_BATCH}
+        FOR UPDATE SKIP LOCKED
       )
       UPDATE "RefundOrderOutbox" AS outbox
       SET
