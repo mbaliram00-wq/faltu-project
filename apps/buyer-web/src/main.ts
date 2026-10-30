@@ -1220,8 +1220,8 @@ async function checkoutCartAndPay() {
       ...(q.discountPaisa > 0 ? [`Discount: −${fmtPaisa(q.discountPaisa)}`] : []),
       ...(q.tipPaisa > 0 ? [`Rider tip: ${fmtPaisa(q.tipPaisa)}`] : []),
       `Total: ${fmtPaisa(quote.totalPaisa)}`,
-    ].join('\\n');
-    if (!window.confirm(`Faltu verified your current cart price:\\n\\n${breakdown}\\n\\nThis quote expires at ${new Date(quote.expiresAt).toLocaleTimeString()}. Continue to payment?`)) {
+    ].join('\n');
+    if (!window.confirm(`Faltu verified your current cart price:\n\n${breakdown}\n\nThis quote expires at ${new Date(quote.expiresAt).toLocaleTimeString()}. Continue to payment?`)) {
       setStatus('Checkout cancelled. Your cart is unchanged.');
       return;
     }
