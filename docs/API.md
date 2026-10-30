@@ -255,10 +255,10 @@ Authorization is role-based on the JWT `role` claim.
 
 | Operation | Rule |
 | --- | --- |
-| `GET /orders/:id` | Owner (`order.buyerId === user.sub`) or `admin` |
-| `GET /orders` | Non-admin: always scoped to `user.sub`. Admin: optional `buyerId` query. Partner: every outlet they own (Swiggy "All Outlets"), narrowed by `?storeIds=a,b` (ids they do not own are dropped). Store staff: their own store |
+| `GET /orders/:id` | Buyer owner, admin/support, partner owning the order's store, or store staff with an active assignment for that store |
+| `GET /orders` | Buyer: own orders. Admin/support: platform-wide subject to filters. Partner: owned outlets, narrowed by `?storeIds=a,b`. Store staff: only their assigned JWT store, with active Staff membership |
 | `POST /orders` | `buyerId` set from `user.sub` (client cannot override) |
-| `PATCH /orders/:id/status` | Owner or `admin`; actor recorded as `user.sub` |
+| `PATCH /orders/:id/status` | Actor-specific state-machine ACL: partner/manager store operations; picker owns the claimed floor order; packer may pack only after a picker claim exists; rider must own the delivery assignment; buyer/support/admin use their respective policy. Store ownership and actor identity are checked server-side. |
 
 ### Payment access
 
@@ -436,7 +436,7 @@ All application errors use:
 
 ### Order status transition failures
 
-`PATCH /orders/:id/status` calls the state machine. Buyers may only request **CANCELLED**; admins any legal edge. Illegal machine edge → **404**; role forbidden → **403**. CANCELLED releases stock; DELIVERED consumes. Payment confirm advances status without this PATCH.
+`PATCH /orders/:id/status` applies the state machine and actor-specific ACL in `packages/modules/order/src/access.ts`. Partner/manager cannot start or advance dark-store floor work. A picker must own the order recorded by `Order.pickerId` to advance a claimed pick; a packer may perform the allowed pack transition only when a picker claim already exists. Rider transitions require the active delivery assignment, while buyer/support/admin follow their separate policy. Illegal machine edge → **404**; role or ownership forbidden → **403** (or the documented locked-order **409** for a competing picker). CANCELLED releases stock; DELIVERED consumes. Payment confirmation advances status without this PATCH.
 
 ---
 
