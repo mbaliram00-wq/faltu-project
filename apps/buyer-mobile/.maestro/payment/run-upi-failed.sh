@@ -33,12 +33,17 @@ INV_BEFORE="$(curl -sf "$BASE/inventory/$STORE/$BUTTER" -H "Authorization: Beare
 curl -sf -X POST "$BASE/cart/items" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d "{\"storeId\":\"$STORE\",\"productId\":\"$BUTTER\",\"quantity\":1}" >/dev/null || fail "add item failed"
 
-# Cart checkout carries a per-buyer 30s idempotency key — retry through the
-# window (sibling flows may have just checked out).
+# A fresh quote is requested per attempt. This keeps retries safe when a
+# previous attempt failed before order creation; a successful quote itself is
+# single-use and checkout replay is idempotent for that quote.
 ORDER=''
 for attempt in 1 2 3 4 5; do
+  QUOTE="$(curl -sf -X POST "$BASE/cart/quote" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+    -d '{"citySlug":"gurgaon"}' \
+    | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).quoteId))')" || fail "quote request failed"
+  [ -n "$QUOTE" ] && [ "$QUOTE" != "undefined" ] || fail "quote returned no id"
   if ORDER="$(curl -sf -X POST "$BASE/cart/checkout" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-    -d '{"citySlug":"gurgaon","paymentMethod":"PREPAID"}' \
+    -d "{\"quoteId\":\"$QUOTE\",\"paymentMethod\":\"PREPAID\"}" \
     | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).order.id))')" && [ -n "$ORDER" ] && [ "$ORDER" != "undefined" ]; then
     break
   fi
