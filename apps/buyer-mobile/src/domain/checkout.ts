@@ -61,6 +61,13 @@ export async function runCheckoutCart(
 ): Promise<{ order: Order }> {
   const { order } = await withRetry(() => api.checkoutCart(opts));
 
+  // The checkout endpoint creates the order using server-side catalog, stock,
+  // promotion and delivery-fee data. Treat that total as the sole payable
+  // amount; never fall back to a client-computed cart estimate.
+  if (!order?.id || !Number.isSafeInteger(order.totalPaisa) || order.totalPaisa < 0) {
+    throw new Error('Checkout returned an invalid server order total. Refresh your cart and try again.');
+  }
+
   // Abort check between steps
   if (signal?.aborted) throw new Error('Checkout cancelled');
 
@@ -82,6 +89,15 @@ export async function runCheckoutCart(
   if (signal?.aborted) throw new Error('Checkout cancelled');
 
   const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
+  // Payment creation is a second server call. Its amount must exactly match
+  // the immutable order total before opening the PSP or confirming a mock
+  // payment. A mismatch is a hard stop, not a client-side adjustment.
+  if (!Number.isSafeInteger(payment.amountPaisa) || payment.amountPaisa !== order.totalPaisa) {
+    throw new Error(
+      `Payment amount mismatch for order ${order.id}: expected ${order.totalPaisa}, received ${payment.amountPaisa}`,
+    );
+  }
+
   if (rz?.orderId && rz?.keyId) {
     // Real PSP: open native Razorpay checkout. The order is marked paid only by
     // the backend (webhook or verified signature) — never by this callback.
