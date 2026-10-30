@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runCheckoutCart, runBuy } from './checkout';
 
-const mockOrder = { id: 'order_1', status: 'CONFIRMED' } as const;
-const mockPayment = { id: 'pay_1' } as const;
+const mockOrder = { id: 'order_1', status: 'CONFIRMED', totalPaisa: 12_345 } as const;
+const mockPayment = { id: 'pay_1', amountPaisa: 12_345 } as const;
 
 describe('runCheckoutCart', () => {
   it('happy path', async () => {
@@ -90,10 +90,35 @@ describe('runCheckoutCart', () => {
     expect('should have thrown').toBe(false);
   });
 
+  it('does not start payment when payment amount differs from server order total', async () => {
+    const api = {
+      checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
+      createPaymentCheckout: vi.fn().mockResolvedValue({ ...mockPayment, amountPaisa: 12_344 }),
+      confirmPayment: vi.fn(),
+      openRazorpay: vi.fn(),
+    };
+    await expect(runCheckoutCart(api as any, { citySlug: 'gurgaon' }))
+      .rejects.toThrow('Payment amount mismatch');
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+    expect(api.openRazorpay).not.toHaveBeenCalled();
+  });
+
+  it('does not confirm a one-tap buy when payment amount differs from order total', async () => {
+    const api = {
+      createOrder: vi.fn().mockResolvedValue(mockOrder),
+      createPaymentCheckout: vi.fn().mockResolvedValue({ ...mockPayment, amountPaisa: 1 }),
+      confirmPayment: vi.fn(),
+      getOrder: vi.fn(),
+    };
+    await expect(runBuy(api as any, 'store_1', 'prod_1'))
+      .rejects.toThrow('Payment amount mismatch');
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+  });
+
   it('throws on payment confirmation failure (G1: no silent swallowing)', async () => {
     const api = {
       checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
-      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1' }),
+      createPaymentCheckout: vi.fn().mockResolvedValue(mockPayment),
       confirmPayment: vi.fn().mockRejectedValue(new Error('confirm error')),
     };
     try {
@@ -110,9 +135,9 @@ describe('runBuy', () => {
   it('happy path', async () => {
     const api = {
       createOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED' }),
-      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1' }),
+      createPaymentCheckout: vi.fn().mockResolvedValue(mockPayment),
       confirmPayment: vi.fn().mockResolvedValue({ id: 'pay_1' }),
-      getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED' }),
+      getOrder: vi.fn().mockResolvedValue(mockOrder),
     };
     const result = await runBuy(api as any, 'store_1', 'prod_1');
     expect(result.id).toBe('order_1');
