@@ -63,6 +63,7 @@ import { prisma } from '@faltu/db';
 import {
   createOrderRoutes,
   createOrder,
+  quoteOrderPricing,
   getOrder,
   listOrders,
   transitionOrder,
@@ -2676,6 +2677,8 @@ app.use(
 
 const cartDeps = {
   defaultCitySlug: 'gurgaon',
+  checkoutQuoteKv: idempotencyKv,
+  quoteOrderPricing: (input: Parameters<typeof createOrder>[0]) => quoteOrderPricing(input),
   isFeatureEnabled,
   getAvailableForCart: storeAvailableMap,
   /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → per-holder SOFT w/ TTL. */
@@ -2767,9 +2770,9 @@ const cartDeps = {
       });
     }
   },
-  createOrder: (input: Parameters<typeof createOrder>[0]) => {
+  createOrder: (input: Parameters<typeof createOrder>[0], expectedPricingFingerprint?: string) => {
     incCounter('orders_total', {});
-    return createOrder(input, orderStock);
+    return createOrder(input, orderStock, expectedPricingFingerprint);
   },
   listRecentOrdersForReorder: async (buyerId: string, limit: number) => {
     const history = await listOrders(buyerId);
