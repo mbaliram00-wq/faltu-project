@@ -176,6 +176,20 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
 
+  it('prevents a different picker from advancing an order already claimed by another picker', async () => {
+    actingAs = 'picker';
+    row.status = 'PICKING';
+    row.pickerId = 'picker-2';
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PACKING' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: { details: { code: 'ORDER_LOCKED' } } });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('illegal edge is still forbidden (out-of-order retry is not a free pass)', async () => {
     row.status = 'DELIVERED';
     const res = await fetch(`${base}/orders/order-1/status`, {
