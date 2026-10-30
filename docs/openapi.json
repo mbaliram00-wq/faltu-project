@@ -10935,6 +10935,16 @@
                         "lng": {
                           "type": "number",
                           "nullable": true
+                        },
+                        "surgeMultiplier": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 3
+                        },
+                        "surgeFeePaisa": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Incremental demand-based delivery surcharge in paisa."
                         }
                       }
                     }
@@ -21777,6 +21787,16 @@
                         "lng": {
                           "type": "number",
                           "nullable": true
+                        },
+                        "surgeMultiplier": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 3
+                        },
+                        "surgeFeePaisa": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Incremental demand-based delivery surcharge in paisa."
                         }
                       }
                     }
