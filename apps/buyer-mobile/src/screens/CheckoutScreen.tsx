@@ -110,7 +110,12 @@ export function CheckoutScreen() {
         const p =
           products.find((x: any) => String(x.id) === String(line.productId)) ??
           menuProducts.find((x: any) => String(x.id) === String(line.productId));
-        const unitPrice = line.unitPricePaisa ?? p?.pricePaisa ?? 0;
+        const baseUnitPrice = line.unitPricePaisa ?? p?.pricePaisa ?? 0;
+        const customizationPaisa = (line.customizations ?? []).reduce(
+          (sum: number, customization: any) => sum + Math.max(0, Math.round(Number(customization.pricePaisa) || 0)),
+          0,
+        );
+        const unitPrice = baseUnitPrice + customizationPaisa;
         // Same MRP-derived savings rule as cart/PDP — bill agrees everywhere.
         const discount = p ? pdpDiscount(unitPrice, p.mrpPaisa, p.savingsPaisa) : null;
         return {
@@ -500,7 +505,7 @@ export function CheckoutScreen() {
               type.caption,
               {
                 marginTop: 4,
-                color: promo.error ? colors.statusError : promo.checking ? colors.textMuted : colors.priceSavings,
+                color: activeQuote ? colors.priceSavings : promo.error ? colors.statusError : promo.checking ? colors.textMuted : colors.priceSavings,
               },
             ]}
             testID="checkout-promo-status"
