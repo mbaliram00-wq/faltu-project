@@ -954,8 +954,8 @@ export async function checkout(
       freeDeliveryAbovePaisa,
       subtotalPaisa,
       appliedDeliveryFeePaisa,
-      surgeMultiplier: order.surgeMultiplier ?? surgeMultiplier,
-      surgeFeePaisa: order.surgeFeePaisa ?? surgeFeePaisa,
+      surgeMultiplier: order.surgeMultiplier ?? (appliedDeliveryFeePaisa > 0 ? surgeMultiplier : 1),
+      surgeFeePaisa: order.surgeFeePaisa ?? Math.min(surgeFeePaisa, appliedDeliveryFeePaisa),
       freeDeliveryApplied:
         (configDeliveryFeePaisa > 0 && appliedDeliveryFeePaisa === 0) ||
         freeDeliveryFromPromo,
