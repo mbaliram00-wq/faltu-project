@@ -23,7 +23,7 @@
 | `DELETE` | `/cart/items/:productId` | JWT | Remove line |
 | `DELETE` | `/cart` | JWT | Clear |
 | `POST` | `/cart/quote` | JWT | Read-only, buyer-bound server quote; 120s expiry; no order or HARD stock reservation |
-| `POST` | `/cart/checkout` | JWT | Create order + clear; accepts quoteId and revalidates cart/options/prices before order creation; legacy callers may omit it |
+| `POST` | `/cart/checkout` | JWT | Requires a valid `quoteId` from `/cart/quote`; revalidates cart/options/stock/prices before order creation; quote cannot be omitted |
 | `POST` | `/cart/reorder` | JWT | Fill cart from past order (optional `orderId`; else last DELIVERED) |
 | `GET` | `/favorites` | JWT | Stage 19/36/47 list; `name`; optional `?storeId=` |
 | `POST` | `/favorites` | JWT | Stage 19 save `{ storeId, productId }` |
