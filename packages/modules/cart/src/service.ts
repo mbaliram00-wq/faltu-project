@@ -1,14 +1,13 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import * as store from './store.js';
 import * as favorites from './favorites.js';
 import * as pin from './pin.js';
 import type { Cart, CartLine } from './types.js';
 
-/** Injected at composition root — creates order without cart→order package import. */
-export type CreateOrderFromCart = (input: {
+export interface CreateOrderFromCartInput {
   buyerId: string;
   storeId: string;
-  /** Cart lines; `customizations` (food modifiers) is forwarded to the order item. */
   items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[];
   deliveryFeePaisa?: number;
   freeDeliveryAbovePaisa?: number;
@@ -20,20 +19,30 @@ export type CreateOrderFromCart = (input: {
   discountPercent?: number;
   promoMinSubtotalPaisa?: number;
   promoCode?: string;
-  /** Stage 20 lite */
   deliveryNote?: string;
-  /** Stage 38 */
   deliveryNoteCode?: string;
-  /** Zomato parity — buyer kitchen instructions persisted on the order. */
   cookingInstructions?: string;
-  /** Zomato parity — "don't send cutlery". */
   noCutlery?: boolean;
-  /** COD = pay at delivery; order confirms without a PSP capture. */
   paymentMethod?: 'PREPAID' | 'COD';
-  /** Drop-off coordinates — travel-time scoring + live ETA input. */
   deliveryLat?: number;
   deliveryLng?: number;
-}) => Promise<{
+}
+
+export interface CartOrderPricingQuote {
+  items: { productId: string; quantity: number; unitPricePaisa: number; customizations: { name: string; value: string; pricePaisa: number }[] }[];
+  subtotalPaisa: number;
+  appliedDeliveryFeePaisa: number;
+  tipPaisa: number;
+  discountPaisa: number;
+  totalPaisa: number;
+  pricingFingerprint: string;
+  resumeScheduledStore: boolean;
+}
+
+export type CreateOrderFromCart = (
+  input: CreateOrderFromCartInput,
+  expectedPricingFingerprint?: string,
+) => Promise<{
   id: string;
   status: string;
   totalPaisa: number;
@@ -49,6 +58,36 @@ export type CreateOrderFromCart = (input: {
   deliveryNoteCode?: string | null;
 }>;
 
+export type QuoteOrderPricing = (input: CreateOrderFromCartInput) => Promise<CartOrderPricingQuote>;
+
+export interface CheckoutQuoteKv {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, ttlSec: number): Promise<void>;
+  del(key: string): Promise<void>;
+}
+
+export interface CheckoutQuotePricing {
+  subtotalPaisa: number;
+  deliveryFeePaisa: number;
+  appliedDeliveryFeePaisa: number;
+  freeDeliveryAbovePaisa: number;
+  freeDeliveryApplied: boolean;
+  tipPaisa: number;
+  promoCode: string | null;
+  discountPaisa: number;
+  surgeMultiplier: number;
+  surgeFeePaisa: number;
+  totalPaisa: number;
+  lines: { productId: string; quantity: number; unitPricePaisa: number; lineTotalPaisa: number }[];
+}
+
+export interface CheckoutQuote {
+  quoteId: string;
+  expiresAt: string;
+  storeId: string;
+  itemCount: number;
+  pricing: CheckoutQuotePricing;
+}
 /** Stage 15 — lookup promo without cart→config import. */
 export type ResolvePromo = (input: {
   code: string;
@@ -111,6 +150,8 @@ export type GetAvailableForCart = (
 
 export interface CartServiceDeps {
   createOrder?: CreateOrderFromCart;
+  quoteOrderPricing?: QuoteOrderPricing;
+  checkoutQuoteKv?: CheckoutQuoteKv;
   getOrderLinesForReorder?: GetOrderLinesForReorder;
   /** Roadmap 2.5 — AI reorder candidate source + picker. */
   listRecentOrdersForReorder?: ListRecentOrdersForReorder;
