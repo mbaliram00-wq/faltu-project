@@ -348,6 +348,14 @@ describe('canRequestTransition', () => {
   });
 
 
+  it('packer cannot claim a pick but can complete the approved pack transition', () => {
+    const packer = { sub: 'packer-1', role: 'packer' as const, storeId: 'store-1' };
+    expect(canRequestTransition(packer, 'STORE_ACCEPTED', 'PICKING', order)).toBe(false);
+    expect(canRequestTransition(packer, 'PICKING', 'PACKED', order)).toBe(true);
+    expect(canRequestTransition(packer, 'PACKING', 'PACKED', order)).toBe(true);
+    expect(canRequestTransition(packer, 'PACKED', 'CANCELLED', order)).toBe(false);
+  });
+
   it('partner and manager keep store acceptance but cannot execute floor transitions', () => {
     for (const role of ['partner', 'manager'] as const) {
       const user = { sub: role, role, storeId: 'store-1' };
