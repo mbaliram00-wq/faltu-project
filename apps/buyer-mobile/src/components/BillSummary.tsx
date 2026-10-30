@@ -17,8 +17,6 @@ interface BillSummaryProps {
   deliveryPaisa?: number | null;
   /** Promo preview discount in paisa (0 = none applied). */
   discountPaisa?: number;
-  /** Buyer-selected rider tip in paisa. */
-  tipPaisa?: number;
   /** Buyer-selected rider tip in paisa; included in the payable total. */
   tipPaisa?: number;
   /** Row label for the discount line, e.g. "Promo (SAVE50)". */
@@ -95,7 +93,6 @@ export function BillSummary({
         </View>
       ) : null}
       {discount > 0 ? row(discountLabel, `− ${formatPaisa(discount)}`, colors.priceSavings) : null}
-      {tip > 0 ? row('Rider tip', formatPaisa(tip)) : null}
       {tip > 0 ? row('Rider tip', formatPaisa(tip)) : null}
       {savingsPaisa > 0 ? row('Savings', `− ${formatPaisa(savingsPaisa)}`, colors.priceSavings) : null}
       <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 6 }} />
