@@ -677,7 +677,7 @@ export function useRiderData(): RiderData {
           // PICKED_UP may require a short-lived, one-use handover code. Never
           // queue this transition: the offline queue cannot safely retain the
           // code, and replay after expiry would create a misleading pickup.
-          if (requiresServerConfirm(to) || to === 'PICKED_UP') {
+          if (requiresServerConfirm(to)) {
             const needsPickupNetwork = to === 'PICKED_UP';
             const statusCode = needsPickupNetwork ? 'PICKUP_NEEDS_NETWORK' : 'COMPLETION_NEEDS_NETWORK';
             setStatus({
@@ -701,7 +701,7 @@ export function useRiderData(): RiderData {
         setPendingAction(null);
       }
     },
-    [client, queue, reload, chooseOrder, locale],
+    [client, queue, reload, chooseOrder, fail, locale],
   );
 
   const reportIssue = useCallback(
