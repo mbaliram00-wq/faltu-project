@@ -26,6 +26,8 @@ vi.mock('@faltu/db', () => {
       },
       orderEvent: { create: vi.fn().mockResolvedValue({}), findFirst: vi.fn().mockResolvedValue(null) },
       orderItem: { create: vi.fn(), update: vi.fn() },
+      // getUserRole() reads the auth-user's real role on the claimed PACKED seal.
+      user: { findUnique: vi.fn().mockImplementation(async ({ where }: { where?: { id?: string } }) => ({ role: String(where?.id ?? '').replace(/-1$/, '') })) },
       picklist: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() },
       picklistItem: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       product: { findFirst: vi.fn(), findMany: vi.fn() },

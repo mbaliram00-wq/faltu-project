@@ -264,3 +264,34 @@ Additional defects surfaced and fixed during the final evidence-based review:
 | Lint | `npx eslint <changed files>` | 0 errors (2 pre-existing unused-var warnings in order routes.ts, untouched) |
 | Builds | `pnpm build` (packages + all apps) | PASS |
 | Checks | `pnpm check:monorepo` | PASS — all critical checks |
+## Update 2026-10-31 — PR #60 merge + picker reliability hardening
+
+### Merge
+- Merged `origin/master` (ddfbedb) into PR #60 detached worktree via normal merge (no rebase/force-push).
+- Merge commit: `44906d4` (Merge branch 'master' into PR #60).
+- Conflicts resolved: `docs/TEST_CATALOG.md`, `docs/openapi.json` (regenerated), `apps/backend/monolith/src/server.ts` (comment consolidation).
+- Preserved pre-existing stashes (3) and local modifications.
+
+### Changed files (this pass)
+- `apps/picker-mobile/src/hooks/usePicker.ts` — refresh no longer converts failed reads into empty states; critical queue read separated from optional catalogue/stock/alerts/profile reads; last-known-good preserved; per-surface errors set; 401 triggers session recovery.
+- `apps/picker-mobile/src/hooks/usePicker.ts` — `scanBarcode` propagates network/auth/5xx errors; only 404 resolves to unknown SKU.
+- `apps/picker-mobile/src/components/ScanSheet.tsx` — duplicate-scan guard via processing ref; camera scanning disabled unless idle; typed GTIN fallback preserved.
+- `docs/audit/dark-store-audit-2026-10-25.md` — this update.
+
+### Tests
+- `pnpm --filter @faltu/picker-mobile build` — PASS.
+- `pnpm --filter @faltu/picker-mobile test` — PASS (7 files, 111 tests).
+- `pnpm --filter @faltu/modules/order test` — PASS (11 files, 314 tests).
+- `pnpm --filter @faltu/dark-store-mobile build` — PASS.
+- `pnpm --filter @faltu/dark-store-web build` — PASS.
+- `pnpm --filter @faltu/picker-web build` — PASS.
+- `pnpm verify` — PASS (184 checks, 0 failures).
+
+### Unresolved
+- Picker Web remains a supervisor/exception console (no camera/GTIN floor scanning) — documented as such; not equivalent to Picker Mobile.
+- No batch/expiry (FEFO/FIFO) metadata in Prisma schema; expiry validation not claimed.
+- Maestro journeys and Android connected-device tests not run in this environment.
+- Integration test suite in the worktree did not complete within timeout (environmental); master-level integration/demo previously verified.
+
+### Branch SHA
+- Worktree HEAD after merge + hardening: `44906d4700a1a9df2acde76337cb2d481770ef3e`

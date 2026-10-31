@@ -6,7 +6,7 @@
  * reported as a mismatch and writes nothing. Typed GTIN is the fallback for a
  * torn label or a denied camera, and it runs the same check.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -55,6 +55,7 @@ export function ScanSheet({
   const [feedback, setFeedback] = useState<Feedback>({ kind: 'idle' });
   const [typed, setTyped] = useState('');
   const [useCamera, setUseCamera] = useState(false);
+  const processingRef = useRef(false);
 
   const close = useCallback(() => {
     setFeedback({ kind: 'idle' });
@@ -66,7 +67,8 @@ export function ScanSheet({
   /** Resolve the code, then let the caller decide what the verdict means. */
   const check = useCallback(
     async (code: string) => {
-      if (!target) return;
+      if (!target || processingRef.current) return;
+      processingRef.current = true;
       setFeedback({ kind: 'busy' });
       let resolved: { id: string; name: string } | null = null;
       try {
@@ -74,6 +76,8 @@ export function ScanSheet({
       } catch (e) {
         setFeedback({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
         return;
+      } finally {
+        processingRef.current = false;
       }
       const verdict = scanVerdict(code, target, resolved?.id ?? null);
       if (verdict === 'MATCH') {
@@ -151,7 +155,7 @@ export function ScanSheet({
                     barcodeScannerSettings={{
                       barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128'],
                     }}
-                    onBarcodeScanned={feedback.kind === 'busy' ? undefined : ({ data }) => void check(data)}
+                    onBarcodeScanned={feedback.kind === 'idle' ? ({ data }) => void check(data) : undefined}
                   />
                   <View style={[styles.reticle, { borderColor: theme.colors.accent }]} />
                 </View>

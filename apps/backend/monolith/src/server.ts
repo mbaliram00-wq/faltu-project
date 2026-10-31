@@ -2916,8 +2916,8 @@ app.use((req, res) => {
 });
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  // JSON body-parse failures must surface as 400s in the AppError envelope
-  // (docs/ERROR_HANDLING.md) instead of a 500.
+  // Malformed request bodies are client errors (4xx), not crashes: keep them
+  // in the AppError envelope (docs/ERROR_HANDLING.md) instead of a 500.
   if ((err as NodeJS.ErrnoException & { type?: string }).type === 'entity.parse.failed') {
     res.status(400).json(new AppError(400, 'INVALID_JSON', err.message).toJson());
     return;

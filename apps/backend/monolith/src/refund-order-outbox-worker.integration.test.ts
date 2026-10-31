@@ -55,6 +55,9 @@ async function seedFixture() {
     async cleanup() {
       if (cleaned) return;
       cleaned = true;
+      // The worker advances the order (dispatch → delivered → refunded) and each
+      // transition writes an OrderEvent row FK'd to the order — clear events first.
+      await prisma.orderEvent.deleteMany({ where: { orderId } });
       await prisma.refundOrderOutbox.deleteMany({ where: { id: outbox.id } });
       await prisma.refund.deleteMany({ where: { id: refund.id } });
       await prisma.payment.deleteMany({ where: { id: paymentId } });

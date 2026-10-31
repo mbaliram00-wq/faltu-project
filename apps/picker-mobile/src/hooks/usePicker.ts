@@ -242,6 +242,23 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   }, []);
 
   /** Core reconciliation: identity, store, work queue, catalogue, stock, alerts. */
+  const disconnect = useCallback(() => {
+    void saveSetting(KEYS.token, null);
+    setToken('');
+    setMe(null);
+    setStore(null);
+    setOrders([]);
+    setProducts([]);
+    setInventory([]);
+    setNotifications([]);
+    setLastLoadedAt(null);
+    setNothingLoaded(true);
+    setLastAttemptFailed(false);
+    firstLoadDone.current = false;
+    knownStartable.current = new Set();
+    setCandidates(null);
+  }, []);
+
   const refresh = useCallback(
     async (opts: { silent?: boolean } = {}) => {
       if (!token) return;
@@ -275,39 +292,83 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
           return;
         }
 
-        const [o, p, inv, n, s] = await Promise.all([
-          api.listOrders({ limit: 200 }).catch(() => [] as Order[]),
-          api.listStoreProducts(sid).catch(() => [] as StoreProduct[]),
-          api.listStoreInventory(sid).catch(() => [] as InventoryLevel[]),
-          api.listNotifications({ limit: 30 }).catch(() => [] as Notification[]),
-          api.getStore(sid).catch(() => null),
-        ]);
-        setOrders(o);
-        setProducts(p);
-        setInventory(inv);
-        setNotifications(n);
-        setStore(s);
+        // Critical read: the work queue. A failure here must NOT be turned
+        // into an empty queue — last-known-good orders are preserved and the
+        // surface is marked stale with a per-surface error.
+        let ordersLoaded = false;
+        let o: Order[] = [];
+        try {
+          o = await api.listOrders({ limit: 200 });
+          setOrders(o);
+          setErrors((prev) => ({ ...prev, queue: null }));
+          ordersLoaded = true;
+        } catch (e) {
+          if (isUnauthorized(e)) {
+            disconnect();
+            return;
+          }
+          setLastAttemptFailed(true);
+          setErrors((prev) => ({ ...prev, queue: messageOf(e) }));
+          // Preserve last-known-good queue; do not overwrite with [].
+        }
 
-        setLastLoadedAt(Date.now());
-        setLastAttemptFailed(false);
-        setNothingLoaded(false);
-        setErrors(NO_ERRORS);
+        // Optional reads: each is independent. A failure keeps the previous
+        // value and records a per-surface error; it never masquerades as an
+        // empty catalogue/stock/alerts list.
+        const runOptional = async <T>(
+          surface: 'stock' | 'alerts' | 'profile',
+          fn: () => Promise<T>,
+          apply: (v: T) => void,
+        ) => {
+          try {
+            const v = await fn();
+            apply(v);
+            setErrors((prev) => ({ ...prev, [surface]: null }));
+          } catch (e) {
+            if (isUnauthorized(e)) {
+              disconnect();
+              throw e;
+            }
+            setLastAttemptFailed(true);
+            setErrors((prev) => ({ ...prev, [surface]: messageOf(e) }));
+          }
+        };
+
+        // stock surface covers both catalogue and inventory levels.
+        await Promise.all([
+          runOptional('stock', () => api.listStoreProducts(sid), (v) => setProducts(v)),
+          runOptional('stock', () => api.listStoreInventory(sid), (v) => setInventory(v)),
+          runOptional('alerts', () => api.listNotifications({ limit: 30 }), (v) => setNotifications(v)),
+          runOptional('profile', () => api.getStore(sid), (v) => setStore(v)),
+        ]).catch(() => {
+          /* unauthorized already handled inside runOptional */
+        });
+
+        if (ordersLoaded) {
+          setLastLoadedAt(Date.now());
+          setLastAttemptFailed(false);
+          setNothingLoaded(false);
+        } else {
+          setNothingLoaded(false);
+        }
 
         // Open work carries its pick record, and queue cards show progress per
         // order — so read it from the order just fetched, not from state that
-        // has not re-rendered yet.
-        void Promise.all(
-          o
-            .filter((x) => stageOf(String(x.status)) === 'PICKING' || stageOf(String(x.status)) === 'TO_START')
-            .map(async (x) => {
-              try {
-                const map = await readPicklist(x);
-                setPickProgress((prev) => ({ ...prev, [String(x.id)]: map }));
-              } catch {
-                /* progress stays absent → PENDING; never guessed */
-              }
-            }),
-        );
+        // has not re-rendered yet. Only re-read when the queue actually loaded.
+        if (ordersLoaded) {
+          void Promise.all(
+            o
+              .filter((x) => stageOf(String(x.status)) === 'PICKING' || stageOf(String(x.status)) === 'TO_START')
+              .map(async (x) => {
+                try {
+                  const map = await readPicklist(x);
+                  setPickProgress((prev) => ({ ...prev, [String(x.id)]: map }));
+                } catch {
+                  /* progress stays absent → PENDING; never guessed */
+                }
+              }),
+          );
+        }
 
         // A new order to pick earns a short buzz; the visual state always
         // accompanies it, so a silent device still shows the work.
@@ -331,7 +392,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         setRefreshing(false);
       }
     },
-    [api, token],
+    [api, token, disconnect, readPicklist],
   );
 
   const loadSurface = useCallback(
@@ -346,23 +407,6 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     const trimmed = jwt.trim();
     setToken(trimmed);
     void saveSetting(KEYS.token, trimmed);
-  }, []);
-
-  const disconnect = useCallback(() => {
-    void saveSetting(KEYS.token, null);
-    setToken('');
-    setMe(null);
-    setStore(null);
-    setOrders([]);
-    setProducts([]);
-    setInventory([]);
-    setNotifications([]);
-    setLastLoadedAt(null);
-    setNothingLoaded(true);
-    setLastAttemptFailed(false);
-    firstLoadDone.current = false;
-    knownStartable.current = new Set();
-    setCandidates(null);
   }, []);
 
   // Restore the device's token before showing anything.
@@ -608,8 +652,17 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     async (barcode: string) => {
       if (!storeId) throw new Error('No store on this token');
       const code = barcode.trim();
-      if (!code) return null;
-      return (await api.scanStoreBarcode(storeId, code).catch(() => null)) ?? null;
+      if (!code) throw new Error('Invalid barcode');
+      // Server-authoritative resolver: network/auth/5xx errors propagate so the
+      // UI can distinguish them from an unknown SKU. Only a confirmed 404
+      // (product not in this store's catalogue) resolves to null.
+      try {
+        return await api.scanStoreBarcode(storeId, code);
+      } catch (e) {
+        const status = (e as { status?: number } | null)?.status;
+        if (status === 404) return null;
+        throw e;
+      }
     },
     [api, storeId],
   );
