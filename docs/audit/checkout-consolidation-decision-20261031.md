@@ -1,4 +1,5 @@
 # Checkout consolidation — decision record
+**Status:** Partial (consolidation in progress — pending merge approval)
 
 Bases verified: origin/pr/{62..65} merge-bases ALL == origin/master == e0ee2242 (fresh fetch 2026-10-31). Endpoint diffs between these PR siblings are exact sibling deltas.
 
