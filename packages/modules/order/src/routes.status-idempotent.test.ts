@@ -9,7 +9,7 @@
  * Route checks do not survive a deleted guard in `routes.ts` — the service
  * tests in `order.test.ts` cannot catch that.
  */
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import type { Server } from 'node:http';
 import { AppError } from '@faltu/utils/error';
@@ -52,6 +52,7 @@ vi.mock('@faltu/db', () => {
 
 import { prisma } from '@faltu/db';
 import { createOrderRoutes } from './routes.js';
+import { hashHandoverCode } from './repository.js';
 
 /** One row reads resolve to; `status` advances as would happen in PG. */
 const row = {
@@ -79,7 +80,7 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
   let server: Server;
   let base = '';
 
-  beforeEach(() => {
+  beforeEach(async () => {
     row.status = 'PACKED';
     actingAs = 'manager';
     actingStore = 'store-1';
@@ -110,11 +111,16 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
       res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
     });
     server = app.listen(0);
-    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('test server did not bind a TCP port');
+    base = `http://127.0.0.1:${address.port}`;
   });
 
-  afterAll(() => {
-    server.close();
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
   });
 
   it('returns the committed order for a same-status retry (timeout after server success)', async () => {
@@ -196,7 +202,7 @@ describe('POST /orders/:id/pickup-handover — store staff issue + ACL', () => {
   let server: Server;
   let base = '';
 
-  beforeEach(() => {
+  beforeEach(async () => {
     row.status = 'ASSIGNED';
     actingAs = 'manager';
     actingStore = 'store-1';
@@ -218,11 +224,16 @@ describe('POST /orders/:id/pickup-handover — store staff issue + ACL', () => {
       assignedRiderOf: async () => 'rider-1',
     }) as never);
     server = app.listen(0);
-    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('test server did not bind a TCP port');
+    base = `http://127.0.0.1:${address.port}`;
   });
 
-  afterAll(() => {
-    server.close();
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
   });
 
   it('store staff with a matching store claim get a rotating single-active code', async () => {
@@ -267,7 +278,7 @@ describe('PATCH /orders/:id/status — pickup handover enforcement', () => {
   let base = '';
   let pickupGateEnabled = true;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     row.status = 'ASSIGNED';
     actingAs = 'rider';
     actingStore = 'store-1';
@@ -296,11 +307,16 @@ describe('PATCH /orders/:id/status — pickup handover enforcement', () => {
       res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
     });
     server = app.listen(0);
-    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('test server did not bind a TCP port');
+    base = `http://127.0.0.1:${address.port}`;
   });
 
-  afterAll(() => {
-    server.close();
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
   });
 
   it('blocks PICKED_UP when the flag is enabled and no handover code is supplied', async () => {
@@ -323,10 +339,18 @@ describe('PATCH /orders/:id/status — pickup handover enforcement', () => {
     });
     expect(res.status).toBe(200);
     expect(prisma.pickupHandover.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ orderId: 'order-1', redeemedAt: null }),
+      where: expect.objectContaining({
+        orderId: 'order-1',
+        code: hashHandoverCode('order-1', 'AB12CD'),
+        redeemedAt: null,
+        expiresAt: { gt: expect.any(Date) },
+      }),
       data: expect.objectContaining({ riderId: 'rider-1', redeemedAt: expect.any(Date) }),
     }));
     expect(prisma.order.updateMany).toHaveBeenCalled();
+    expect(prisma.pickupHandover.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.order.updateMany.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('preserves the existing pickup path while the feature flag is disabled', async () => {
