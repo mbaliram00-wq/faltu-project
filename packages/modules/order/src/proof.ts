@@ -214,7 +214,7 @@ export async function submitDeliveryProof(
       type: input.type,
       otpHash: null,
     });
-    await repo.verifyDeliveryProof(orderId, `/images/${photoId}`);
+    await repo.verifyDeliveryProof(orderId, `/orders/${orderId}/delivery-proof/photo/${photoId}`);
   } else {
     throw badRequest('Unknown proof type', { code: 'UNKNOWN_PROOF_TYPE' });
   }
