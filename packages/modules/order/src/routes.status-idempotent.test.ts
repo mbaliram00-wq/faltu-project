@@ -382,3 +382,98 @@ describe('POST /orders/:id/delivery-proof/photo — assigned rider evidence uplo
   });
 });
 
+describe('PATCH /orders/:id/status — verified pickup handover', () => {
+  let server: Server;
+  let base = '';
+  let assignedRider = 'rider-1';
+
+  beforeEach(() => {
+    row.status = 'ASSIGNED';
+    actingAs = 'rider';
+    actingStore = 'store-1';
+    assignedRider = 'rider-1';
+    vi.clearAllMocks();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
+    vi.mocked(prisma.pickupHandover.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.pickupHandover.findUnique).mockResolvedValue(null as never);
+
+    const app: Express = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      (req as unknown as Record<string, unknown>).user = userFor(actingAs);
+      next();
+    });
+    app.use('/orders', createOrderRoutes({
+      assignedRiderOf: async () => assignedRider,
+      isFeatureEnabled: async (key) => key === 'pickup_handover_verification',
+    }) as never);
+    app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof AppError) {
+        res.status(err.statusCode).json(err.toJson());
+        return;
+      }
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+    });
+    server = app.listen(0);
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+
+  afterAll(() => {
+    server.close();
+  });
+
+  it('requires a valid store-issued handover code before PICKED_UP', async () => {
+    vi.mocked(prisma.pickupHandover.updateMany).mockResolvedValue({ count: 0 } as never);
+    vi.mocked(prisma.pickupHandover.findUnique).mockResolvedValue(null as never);
+
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PICKED_UP', handoverCode: 'ABC123' }),
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: { details: { code: 'PICKUP_HANDOVER_REQUIRED' } },
+    });
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('accepts a single-use code only for the rider assigned to the order', async () => {
+    vi.mocked(prisma.pickupHandover.updateMany).mockResolvedValue({ count: 1 } as never);
+
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PICKED_UP', handoverCode: 'ABC123' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(prisma.pickupHandover.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          orderId: 'order-1',
+          redeemedAt: null,
+          expiresAt: expect.objectContaining({ gt: expect.any(Date) }),
+        }),
+        data: expect.objectContaining({ riderId: 'rider-1', redeemedAt: expect.any(Date) }),
+      }),
+    );
+    expect(prisma.order.updateMany).toHaveBeenCalled();
+  });
+
+  it('denies another rider before attempting to redeem the code', async () => {
+    assignedRider = 'rider-2';
+
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PICKED_UP', handoverCode: 'ABC123' }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: { message: 'Not your delivery' } });
+    expect(prisma.pickupHandover.updateMany).not.toHaveBeenCalled();
+  });
+});
+
