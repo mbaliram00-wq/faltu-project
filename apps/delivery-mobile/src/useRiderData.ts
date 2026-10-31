@@ -29,6 +29,7 @@ import {
   createOfflineQueue,
   detectLocale,
   errorCopy,
+  localizedErrorCopy,
   isActiveDelivery,
   isLocale,
   isWithinArrivalRadius,
@@ -312,7 +313,7 @@ export function useRiderData(): RiderData {
   const fail = useCallback((e: unknown) => {
     const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : errorCode(e);
     const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : errorMessage(e);
-    setStatus({ copy: errorCopy(code, message, locale), code });
+    setStatus({ copy: localizedErrorCopy(code, locale), code });
   }, [locale]);
 
   // Recover exact keyed COD attempts before a rider can start another tender.
@@ -330,6 +331,7 @@ export function useRiderData(): RiderData {
     });
     return () => { alive = false; };
   }, [fail]);
+>>>>>>> d289a135 (feat(rider): render operational errors in selected locale)
 
   const reload = useCallback(async () => {
     const [me, list, mine, offs, notifs] = await Promise.all([
@@ -1345,13 +1347,13 @@ export function useRiderData(): RiderData {
         setStatus({ copy: null });
         return true;
       }
-      setStatus({ code: 'LOCATION_PERMISSION', copy: errorCopy('LOCATION_PERMISSION') });
+      setStatus({ code: 'LOCATION_PERMISSION', copy: localizedErrorCopy('LOCATION_PERMISSION', locale) });
       return false;
     } catch (e) {
       fail(e);
       return false;
     }
-  }, [fail]);
+  }, [fail, locale]);
 
   const position: DeliveryPosition = useMemo(
     () => ({
