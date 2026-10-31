@@ -294,4 +294,4 @@ Additional defects surfaced and fixed during the final evidence-based review:
 - Integration test suite in the worktree did not complete within timeout (environmental); master-level integration/demo previously verified.
 
 ### Branch SHA
-- Worktree HEAD after merge + hardening: `44906d4700a1a9df2acde76337cb2d481770ef3e`
+- Worktree HEAD after merge + hardening: `6ca5860658ea4f7f6bd7391a253432ec2c30b38e`
