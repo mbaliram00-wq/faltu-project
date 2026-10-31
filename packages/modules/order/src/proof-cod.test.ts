@@ -186,6 +186,99 @@ describe('submitDeliveryProof', () => {
     })).rejects.toThrow(/EVIDENCE_REQUIRED|photoId/);
   });
 
+  it('refuses photo proof while the deployment flag is disabled', async () => {
+    vi.mocked(repo.findOrderById).mockResolvedValue(order());
+    const isFeatureEnabled = vi.fn(async () => false);
+    const resolveProofEvidence = vi.fn(async () => ({ orderId: ORDER_ID }));
+
+    await expect(
+      submitDeliveryProof(
+        ORDER_ID,
+        RIDER_ID,
+        { type: 'PHOTO', photoId: 'photo-1' },
+        { isFeatureEnabled, resolveProofEvidence },
+      ),
+    ).rejects.toMatchObject({ details: { code: 'PROOF_TYPE_DISABLED' } });
+
+    expect(resolveProofEvidence).not.toHaveBeenCalled();
+    expect(repo.upsertDeliveryProof).not.toHaveBeenCalled();
+    expect(repo.updateOrderStatus).not.toHaveBeenCalled();
+  });
+
+  it('requires OTP for COD even when photo proof is enabled', async () => {
+    vi.mocked(repo.findOrderById).mockResolvedValue(order({ paymentMethod: 'COD' }));
+    const isFeatureEnabled = vi.fn(async () => true);
+
+    await expect(
+      submitDeliveryProof(
+        ORDER_ID,
+        RIDER_ID,
+        { type: 'PHOTO', photoId: 'photo-1' },
+        { isFeatureEnabled, resolveProofEvidence: async () => ({ orderId: ORDER_ID }) },
+      ),
+    ).rejects.toMatchObject({ details: { code: 'OTP_REQUIRED_FOR_ORDER' } });
+
+    expect(isFeatureEnabled).not.toHaveBeenCalled();
+    expect(repo.upsertDeliveryProof).not.toHaveBeenCalled();
+  });
+
+  it('rejects evidence that belongs to a different order', async () => {
+    vi.mocked(repo.findOrderById).mockResolvedValue(order());
+    const resolveProofEvidence = vi.fn(async () => ({ orderId: 'another-order' }));
+
+    await expect(
+      submitDeliveryProof(
+        ORDER_ID,
+        RIDER_ID,
+        { type: 'PHOTO', photoId: 'photo-from-another-order' },
+        { isFeatureEnabled: async () => true, resolveProofEvidence },
+      ),
+    ).rejects.toMatchObject({ details: { code: 'EVIDENCE_OWNER_MISMATCH' } });
+
+    expect(resolveProofEvidence).toHaveBeenCalledWith('photo-from-another-order');
+    expect(repo.upsertDeliveryProof).not.toHaveBeenCalled();
+    expect(repo.verifyDeliveryProof).not.toHaveBeenCalled();
+    expect(repo.updateOrderStatus).not.toHaveBeenCalled();
+  });
+
+  it('accepts only server-resolved evidence for the same order and then delivers', async () => {
+    vi.mocked(repo.findOrderById).mockResolvedValue(order());
+    vi.mocked(repo.upsertDeliveryProof).mockResolvedValue(
+      proof({ type: 'PHOTO', otpHash: null }),
+    );
+    vi.mocked(repo.getDeliveryProof).mockResolvedValue(
+      proof({
+        type: 'PHOTO',
+        status: 'VERIFIED',
+        otpHash: null,
+        photoUrl: '/images/photo-1',
+        verifiedAt: '2026-10-31T10:05:00.000Z',
+      }),
+    );
+    vi.mocked(repo.updateOrderStatus).mockResolvedValue(order({ status: 'DELIVERED' }));
+    const resolveProofEvidence = vi.fn(async () => ({ orderId: ORDER_ID }));
+
+    const result = await submitDeliveryProof(
+      ORDER_ID,
+      RIDER_ID,
+      { type: 'PHOTO', photoId: 'photo-1' },
+      {
+        isFeatureEnabled: async (flag) => flag === 'photo_delivery_proof',
+        resolveProofEvidence,
+      },
+    );
+
+    expect(resolveProofEvidence).toHaveBeenCalledWith('photo-1');
+    expect(repo.upsertDeliveryProof).toHaveBeenCalledWith({
+      orderId: ORDER_ID,
+      riderId: RIDER_ID,
+      type: 'PHOTO',
+      otpHash: null,
+    });
+    expect(repo.verifyDeliveryProof).toHaveBeenCalledWith(ORDER_ID, '/images/photo-1');
+    expect(result).toMatchObject({ orderStatus: 'DELIVERED', proof: { type: 'PHOTO', status: 'VERIFIED' } });
+  });
+
   it('verifies a correct OTP and transitions the order to DELIVERED', async () => {
     vi.mocked(repo.findOrderById).mockResolvedValue(order());
     vi.mocked(repo.getDeliveryProof)
