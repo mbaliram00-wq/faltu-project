@@ -23,7 +23,7 @@ describe('apiClient singleton', () => {
     const coreMethods = [
       'me', 'searchCatalog', 'listStores', 'listCities',
       'addCartItem', 'setCartItemQuantity', 'removeCartItem', 'clearCart',
-      'checkoutCart', 'createPaymentCheckout', 'confirmPayment',
+      'quoteCartCheckout', 'checkoutCart', 'createPaymentCheckout', 'confirmPayment',
       'listOrders', 'getOrder', 'getOrderTimeline',
       'listFavorites', 'addFavorite', 'removeFavorite',
       'getHomeFeed', 'reorderCart',
