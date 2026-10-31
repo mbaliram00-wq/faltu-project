@@ -23,7 +23,6 @@ import {
   locationRecoveryAction,
   locationState,
   mapsUrl,
-  normalizePickupHandoverCode,
   maskPhone,
   nextAction,
   offerCountdownLabel,
@@ -158,8 +157,8 @@ export function AuthGate({ data }: { data: RiderData }) {
       setAuthStage('otp');
       setResendIn(policy.resendAfter);
       setAuthNotice(i18n('auth.otpSent', { phone: normalized }));
-    } catch (e) {
-      setAuthNotice(e instanceof Error ? e.message : i18n('auth.sendFailed'));
+    } catch {
+      setAuthNotice(i18n('auth.sendFailed'));
     } finally {
       setAuthBusy(false);
     }
@@ -180,8 +179,8 @@ export function AuthGate({ data }: { data: RiderData }) {
       setAuthStage('phone');
       setAuthOtp('');
       setAuthNotice('');
-    } catch (e) {
-      setAuthNotice(e instanceof Error ? e.message : i18n('auth.failed'));
+    } catch {
+      setAuthNotice(i18n('auth.failed'));
     } finally {
       setAuthBusy(false);
     }
@@ -280,7 +279,7 @@ export function AuthGate({ data }: { data: RiderData }) {
           label={i18n('auth.devButton')}
           loading={data.booting}
           onPress={() => void data.devSignIn()}
-          accessibilityHint="Signs in with the seeded demo rider account"
+          accessibilityHint={i18n('auth.devAccessibility')}
         />
       </Card> : null}
 
@@ -310,7 +309,7 @@ export function AuthGate({ data }: { data: RiderData }) {
             loading={data.booting}
             disabled={token.trim().length === 0}
             onPress={() => void data.signIn(token)}
-            accessibilityHint="Validates the token and loads your deliveries"
+            accessibilityHint={i18n('auth.tokenAccessibility')}
           />
         </Card>
       ) : null}
@@ -422,9 +421,9 @@ export function HomeScreen({
           <>
             <Big size="hero">{orderStatusText(String(active.status))}</Big>
             <Body muted>
-              Order {short(String(active.id))} · {formatPaisa(Number(active.totalPaisa ?? 0))}
+              {i18n('common.orderLabel', { id: short(String(active.id)) })} · {formatPaisa(Number(active.totalPaisa ?? 0))}
             </Body>
-            {typeof active.etaMinutes === 'number' ? <Body strong>ETA {active.etaMinutes} min</Body> : null}
+            {typeof active.etaMinutes === 'number' ? <Body strong>{i18n('deliver.eta', { minutes: active.etaMinutes })}</Body> : null}
             {/* One button, honest label: this opens the delivery, it does not
                 perform the step (that lives on the delivery screen footer). */}
             <ActionButton
@@ -433,11 +432,11 @@ export function HomeScreen({
               size="lg"
               testID="open-delivery"
               onPress={onOpenDelivery}
-              accessibilityHint="Opens the active delivery with its next action"
+              accessibilityHint={i18n('home.openDeliveryHint')}
             />
             {action && action.id !== 'NONE' ? (
               <Body muted>
-                Next: {action.label}
+                {i18n('home.nextAction', { action: action.label })}
               </Body>
             ) : null}
           </>
@@ -451,11 +450,11 @@ export function HomeScreen({
               size="lg"
               loading={data.pendingAction === 'availability'}
               onPress={() => void data.toggleAvailability(!online)}
-              accessibilityHint="Changes your dispatch availability"
+              accessibilityHint={i18n('home.availabilityHint')}
             />
             {data.offers.length > 0 ? (
               <ActionButton
-                label={i18n('offers.viewCount', { count: data.offers.length, s: data.offers.length === 1 ? '' : 's' })}
+                label={i18n(data.offers.length === 1 ? 'offers.viewCountOne' : 'offers.viewCountMany', { count: data.offers.length })}
                 icon="zap"
                 tone="neutral"
                 onPress={() => onNavigate('offers')}
@@ -522,7 +521,7 @@ export function HomeScreen({
               tone={online || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'warning' : 'neutral'}
               loading={data.location.pinging}
               onPress={() => void data.pingLocation(true)}
-              accessibilityHint="Opens the location permission prompt so dispatch can see you"
+              accessibilityHint={i18n('home.locationHint')}
             />
             {/* Permanently denied: the OS will never prompt again — Settings only. */}
             {data.location.permission === 'denied' && data.location.canAskAgain === false ? (
@@ -551,7 +550,7 @@ export function HomeScreen({
             label={online ? i18n('home.goOffline') : i18n('home.goOnline')}
             loading={data.pendingAction === 'availability'}
             onPress={() => void data.toggleAvailability(!online)}
-            accessibilityHint="Changes whether you receive new delivery offers"
+            accessibilityHint={i18n('home.availabilityHint')}
           />
         ) : null}
         {!data.location.deviceSupported ? (
@@ -592,7 +591,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
                   label={i18n('home.goOnline')}
                   loading={data.pendingAction === 'availability'}
                   onPress={() => void data.toggleAvailability(true)}
-                  accessibilityHint="Goes online so dispatch can send you delivery offers"
+                  accessibilityHint={i18n('home.goOnlineHint')}
                 />
               ) : undefined
             }
@@ -650,7 +649,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
                   {(o.order?.itemCount ?? 0) > 0
                     ? `${i18n((o.order?.itemCount ?? 0) === 1 ? 'offers.item' : 'offers.items', { count: o.order?.itemCount ?? 0 })} · `
                     : ''}
-                  Order {short(o.orderId)}
+                  {i18n('common.orderLabel', { id: short(o.orderId) })}
                 </Body>
               </View>
               {hasMetrics ? (
@@ -677,7 +676,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
                   loading={accepting}
                   disabled={seconds === 0 || state !== 'NEW'}
                   onPress={() => void data.acceptOffer(o.orderId)}
-                  accessibilityHint="Accepts this delivery assignment"
+                  accessibilityHint={i18n('offers.acceptHint')}
                 />
                 <ActionButton
                   label={i18n('offers.decline')}
@@ -685,7 +684,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
                   loading={declining}
                   disabled={seconds === 0 || state !== 'NEW'}
                   onPress={() => void data.declineOffer(o.orderId)}
-                  accessibilityHint="Declines this offer"
+                  accessibilityHint={i18n('offers.declineHint')}
                 />
               </Row>
             </Card>
@@ -758,8 +757,8 @@ function DeliveryProofSheet({
       if (res.canceled || !res.assets?.[0]?.base64) return;
       setPhotoUri(res.assets[0].uri);
       setPhotoBase64(res.assets[0].base64);
-    } catch (e) {
-      setPhotoError(String(e));
+    } catch {
+      setPhotoError(i18n('verify.photoCaptureFailed'));
     }
   };
 
@@ -771,8 +770,8 @@ function DeliveryProofSheet({
       const up = await data.uploadProofPhoto(orderId, photoBase64, 'image/jpeg');
       if (up) setPhotoId(up.id);
       else setPhotoError(i18n('verify.photoUploadFailed'));
-    } catch (e) {
-      setPhotoError(String(e));
+    } catch {
+      setPhotoError(i18n('verify.photoUploadFailed'));
     } finally {
       setPhotoUploading(false);
     }
@@ -808,7 +807,7 @@ function DeliveryProofSheet({
           tone="neutral"
           loading={data.pendingAction === 'proof:request'}
           onPress={request}
-          accessibilityHint="Sends a delivery code to the customer"
+          accessibilityHint={i18n('verify.requestCodeHint')}
         />
         {codeSent ? (
           <StatusChip label={i18n('verify.codeSent')} tone="success" />
@@ -829,11 +828,11 @@ function DeliveryProofSheet({
           loading={data.pendingAction === 'proof:submit'}
           disabled={otp.trim().length < 4}
           onPress={submit}
-          accessibilityHint="Verifies the customer code and completes the delivery"
+          accessibilityHint={i18n('verify.completeHint')}
         />
         <SectionTitle>{i18n('verify.photoTitle')}</SectionTitle>
         <Body muted>{i18n('verify.photoHint')}</Body>
-        {photoUri ? <Body muted>Photo captured — ready to upload.</Body> : null}
+        {photoUri ? <Body muted>{i18n('verify.photoReady')}</Body> : null}
         {photoError ? <Body muted>{photoError}</Body> : null}
         <Row>
           <ActionButton label={i18n('verify.photoCapture')} icon="camera" tone="neutral" onPress={capturePhoto} />
@@ -853,7 +852,7 @@ function DeliveryProofSheet({
           loading={data.pendingAction === 'proof:submit'}
           disabled={!photoId}
           onPress={submitPhoto}
-          accessibilityHint="Verifies the uploaded photo and completes the delivery"
+          accessibilityHint={i18n('verify.photoCompleteHint')}
         />
 
         <ActionButton
@@ -893,22 +892,7 @@ export function ActiveDeliveryScreen({
   const [proofOpen, setProofOpen] = useState(false);
   const [handoverCode, setHandoverCode] = useState('');
   const [codAmount, setCodAmount] = useState('');
-  const [codMethod, setCodMethod] = useState<'CASH' | 'UPI'>('CASH');
   const order = data.activeOrder;
-<<<<<<< HEAD
-  const pendingCodAttempt = order ? data.codPendingAttempts?.[String(order.id)] ?? null : null;
-  const codMethodLocked = Boolean(pendingCodAttempt && pendingCodAttempt.method !== codMethod);
-  useEffect(() => {
-    setCodMethod(pendingCodAttempt?.method ?? 'CASH');
-    setCodAmount(pendingCodAttempt ? (pendingCodAttempt.amountPaisa / 100).toFixed(2) : '');
-  }, [order?.id, pendingCodAttempt?.method, pendingCodAttempt?.amountPaisa]);
-  useEffect(() => { setHandoverCode(''); }, [order?.id]);
->>>>>>> 011d4d0d (fix(rider): preserve pickup code until pickup is confirmed)
-=======
-  useEffect(() => {
-    if (!order || String(order.status) !== 'ASSIGNED') setHandoverCode('');
-  }, [order?.id, order?.status]);
->>>>>>> cf07ba97 (fix(rider): clear pickup code when server advances order)
   const codError =
     codAmount.trim().length === 0
       ? null
@@ -974,12 +958,8 @@ export function ActiveDeliveryScreen({
 
   const run = (a: PrimaryAction) => {
     if (a.to === 'PICKED_UP') {
-      const code = normalizePickupHandoverCode(handoverCode);
-      void data.transition(String(order.id), a.to, code ? { handoverCode: code } : undefined).then((confirmed) => {
-        // Keep the value after validation/network failures so the rider can
-        // correct it or retry without asking store staff for the code again.
-        if (confirmed) setHandoverCode('');
-      });
+      void data.transition(String(order.id), a.to, handoverCode.trim() ? { handoverCode: handoverCode.trim() } : undefined);
+      setHandoverCode('');
     } else if (a.to) void data.transition(String(order.id), a.to);
     else if (a.id === 'ARRIVED_AT_PICKUP') data.markArrived('pickup');
     else if (a.id === 'ARRIVED_AT_CUSTOMER') data.markArrived('customer');
@@ -989,7 +969,7 @@ export function ActiveDeliveryScreen({
     <Screen
       refreshing={data.refreshing}
       onRefresh={() => void data.refresh()}
-      header={<ScreenHeader title={i18n('deliver.title')} onBack={onBack} subtitle={`Order ${short(String(order.id))}`} />}
+      header={<ScreenHeader title={i18n('deliver.title')} onBack={onBack} subtitle={i18n('common.orderLabel', { id: short(String(order.id)) })} />}
       footer={
         proofDue ? (
           <ActionButton
@@ -1009,7 +989,7 @@ export function ActiveDeliveryScreen({
             loading={busy}
             disabled={primary.id === 'NONE'}
             onPress={() => run(primary)}
-            accessibilityHint="Performs the next step of this delivery"
+            accessibilityHint={i18n('deliver.primaryActionHint')}
           />
         )
       }
@@ -1022,12 +1002,10 @@ export function ActiveDeliveryScreen({
         <Card>
           <LabeledInput
             id="handover-code"
-            testID="pickup-handover-input"
-            label={i18n('pickup.handoverCodeLabel')}
+            label={i18n('pickup.handoverCode')}
             value={handoverCode}
-            onChangeText={(value) => setHandoverCode(normalizePickupHandoverCode(value))}
-            placeholder={i18n('pickup.handoverCodePlaceholder')}
-            hint={i18n('pickup.handoverCodeHint')}
+            onChangeText={setHandoverCode}
+            placeholder={i18n('pickup.handoverPlaceholder')}
           />
         </Card>
       ) : null}
@@ -1093,7 +1071,7 @@ export function ActiveDeliveryScreen({
           </View>
           <View style={{ flex: 1, gap: 1 }}>
             <Big>{toStore ? (store?.name ?? i18n('deliver.store')) : i18n('deliver.customer')}</Big>
-            <Body muted>Order {short(String(order.id))} · {formatPaisa(Number(order.totalPaisa ?? 0))}</Body>
+            <Body muted>{i18n('common.orderLabel', { id: short(String(order.id)) })} · {formatPaisa(Number(order.totalPaisa ?? 0))}</Body>
           </View>
         </View>
         {!toStore && hasAddress ? <Body>{String(address)}</Body> : null}
@@ -1107,7 +1085,7 @@ export function ActiveDeliveryScreen({
             icon="navigation"
             tone="neutral"
             onPress={() => void Linking.openURL(navUrl)}
-            accessibilityHint="Opens the platform maps app with this destination"
+            accessibilityHint={i18n('deliver.openMapsHint')}
           />
         ) : null}
       </Card>
@@ -1122,7 +1100,7 @@ export function ActiveDeliveryScreen({
             icon="phone-call"
             tone="danger"
             onPress={() => void Linking.openURL(sosUrl())}
-            accessibilityHint="Dials the emergency helpline"
+            accessibilityHint={i18n('safety.sosHint')}
           />
           <ActionButton
             label={i18n('safety.shareTrip')}
@@ -1137,7 +1115,7 @@ export function ActiveDeliveryScreen({
                 }),
               });
             }}
-            accessibilityHint="Shares your delivery status with someone you trust"
+            accessibilityHint={i18n('safety.shareTripHint')}
           />
           <ActionButton
             label={i18n('safety.contactCustomer')}
@@ -1234,60 +1212,25 @@ export function ActiveDeliveryScreen({
             <Body muted>{i18n('cod.done')}</Body>
           ) : (
             <>
-              <SectionTitle>{i18n('cod.tenderMethod')}</SectionTitle>
-              <Row>
-                <ActionButton
-                  label={i18n('cod.cash')}
-                  tone={codMethod === 'CASH' ? 'primary' : 'neutral'}
-                  disabled={data.pendingAction === 'cod:collect' || Boolean(pendingCodAttempt && pendingCodAttempt.method !== 'CASH')}
-                  onPress={() => setCodMethod('CASH')}
-                  accessibilityHint={i18n('cod.tenderMethod')}
-                />
-                <ActionButton
-                  label={i18n('cod.upi')}
-                  tone={codMethod === 'UPI' ? 'primary' : 'neutral'}
-                  disabled={data.pendingAction === 'cod:collect' || Boolean(pendingCodAttempt && pendingCodAttempt.method !== 'UPI')}
-                  onPress={() => setCodMethod('UPI')}
-                  accessibilityHint={i18n('cod.tenderMethod')}
-                />
-              </Row>
-              {pendingCodAttempt ? (
-                <Body muted>
-                  {i18n('cod.pendingRetryHint', {
-                    method: i18n(pendingCodAttempt.method === 'CASH' ? 'cod.cash' : 'cod.upi'),
-                    amount: formatPaisa(pendingCodAttempt.amountPaisa),
-                  })}
-                </Body>
-              ) : codMethod === 'UPI' ? (
-                <Body muted>{i18n('cod.upiNote')}</Body>
-              ) : null}
               <ActionButton
-                label={
-                  pendingCodAttempt
-                    ? i18n('cod.retryAmount', {
-                        method: i18n(pendingCodAttempt.method === 'CASH' ? 'cod.cash' : 'cod.upi'),
-                        amount: formatPaisa(pendingCodAttempt.amountPaisa),
-                      })
-                    : i18n('cod.collectAmount', { amount: formatPaisa(data.cod.outstandingPaisa) })
-                }
+                label={i18n('cod.collectAmount', { amount: formatPaisa(data.cod.outstandingPaisa) })}
                 icon="dollar-sign"
                 size="lg"
-                disabled={codMethodLocked}
                 loading={data.pendingAction === 'cod:collect'}
-                onPress={() => void data.collectCod(String(order.id), undefined, codMethod)}
-                accessibilityHint={i18n('cod.recordTenderHint')}
+                onPress={() => void data.collectCod(String(order.id))}
+                accessibilityHint={i18n('cod.collectDueHint')}
               />
-              {/* A pending amount is immutable until its exact idempotency key is resolved. */}
+              {/* Partial collections are allowed by the backend; a rider who gets
+                  less cash must still be able to record what was handed over. */}
               <LabeledInput
                 id="cod-amount"
                 label={i18n('cod.differentAmount')}
                 value={codAmount}
                 onChangeText={setCodAmount}
                 placeholder={i18n('cod.amountPlaceholder')}
-                hint={pendingCodAttempt ? i18n('cod.pendingAmountLocked') : codError ?? undefined}
-                disabled={Boolean(pendingCodAttempt)}
+                hint={codError ?? undefined}
               />
-              {codError && !pendingCodAttempt ? (
+              {codError ? (
                 <Text
                   accessibilityRole="alert"
                   accessibilityLiveRegion="polite"
@@ -1299,29 +1242,23 @@ export function ActiveDeliveryScreen({
               <ActionButton
                 label={i18n('cod.recordAmount')}
                 tone="neutral"
-                disabled={
-                  codAmount.trim().length === 0 ||
-                  codError !== null ||
-                  codMethodLocked ||
-                  Boolean(pendingCodAttempt && parseRupeesToPaisa(codAmount) !== pendingCodAttempt.amountPaisa)
-                }
+                disabled={codAmount.trim().length === 0 || codError !== null}
                 loading={data.pendingAction === 'cod:collect'}
                 onPress={() => {
                   const paisa = parseRupeesToPaisa(codAmount);
                   if (paisa == null) return;
-                  void data.collectCod(String(order.id), paisa, codMethod).then((ok) => {
+                  void data.collectCod(String(order.id), paisa).then((ok) => {
                     if (ok) setCodAmount('');
                   });
                 }}
-                accessibilityHint={i18n('cod.recordTenderHint')}
+                accessibilityHint={i18n('cod.recordAmountHint')}
               />
               <ActionButton
                 label={i18n('cod.paymentFailed')}
                 tone="neutral"
-                disabled={Boolean(pendingCodAttempt)}
                 loading={data.pendingAction === 'cod:fail'}
                 onPress={() => void data.failCod(String(order.id))}
-                accessibilityHint="Flags the collection as failed for reconciliation"
+                accessibilityHint={i18n('cod.paymentFailedHint')}
               />
             </>
           )}
@@ -1381,7 +1318,7 @@ export function ActiveDeliveryScreen({
           label={i18n('deliver.reportProblem')}
           tone="neutral"
           onPress={() => setShowReasons(true)}
-          accessibilityHint="Opens a short reason picker for a failed delivery"
+          accessibilityHint={i18n('deliver.reportProblemHint')}
         />
       )}
 
@@ -1519,7 +1456,7 @@ export function InboxScreen({
               <TouchableOpacity
                 onPress={() => void data.markAllRead()}
                 accessibilityRole="button"
-                accessibilityLabel="Mark all notifications as read"
+                accessibilityLabel={data.t('inbox.markAllReadLabel')}
                 style={{ paddingVertical: t.space.xs, paddingHorizontal: t.space.sm }}
               >
                 <Text style={{ color: t.colors.accent, fontSize: 14, fontWeight: '700' }}>
@@ -1553,7 +1490,7 @@ export function InboxScreen({
                   void data.markRead(n.id);
                   onRoute(data.routeForNotification(n));
                 }}
-                accessibilityLabel={`${n.read ? '' : 'Unread. '}${n.title}. ${n.body}`}
+                accessibilityLabel={`${n.read ? '' : data.t('inbox.unreadPrefix')}${n.title}. ${n.body}`}
               />
             </Fragment>
           ))}
@@ -1796,20 +1733,20 @@ export function ProfileScreen({
                   label={i18n('profile.english')}
                   tone={data.locale === 'en' ? 'primary' : 'neutral'}
                   onPress={() => data.setLocale('en')}
-                  accessibilityHint="Switches the app language to English"
+                  accessibilityHint={i18n('profile.englishHint')}
                 />
                 <ActionButton
                   label={i18n('profile.hindi')}
                   tone={data.locale === 'hi' ? 'primary' : 'neutral'}
                   onPress={() => data.setLocale('hi')}
-                  accessibilityHint="ऐप की भाषा हिन्दी में बदलता है"
+                  accessibilityHint={i18n('profile.hindiHint')}
                 />
                 <ActionButton
                   label={i18n('profile.bhojpuri')}
                   tone="neutral"
                   disabled
                   onPress={() => undefined}
-                  accessibilityHint="Bhojpuri is not yet available"
+                  accessibilityHint={i18n('profile.bhojpuriHint')}
                 />
               </Row>
             </View>
