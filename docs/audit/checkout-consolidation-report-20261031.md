@@ -116,10 +116,55 @@ the four-PR content. 62–65 superseded by this consolidation branch.
 - No push/merge/close performed; branch is local only.
 
 ## 9. Branch + SHA
-`integration/checkout-consolidated-20261031` @ `8309449913274cfb8c8e614d7efa186fc50d2710`
+`integration/checkout-consolidated-20261031` @ `95a2ab2`
 (base commit `a932721`). Worktree `/home/bali/faltu-pr-worktrees/consol/`.
 Working tree clean. Main repo (`/home/bali/bali/faltu-project`) left untouched
 (dirty state preserved).
+
+## Phase 1–6 update (final verification pass)
+
+### Database resolution (Phase 1)
+- Dev DB `faltudb` is on the legacy granular migration scheme (pre-baseline)
+  and is missing `StockOperation`/`RefundOrderOutbox`. Left untouched (no
+  db:reset on an unverified/shared DB).
+- Created disposable `faltudb_demo`, applied `20261025150000_baseline_schema`
+  + `20261026120000_stock_operation_journal` via `prisma migrate deploy`,
+  then manually applied `20261030140000_refund_order_outbox/migration.sql`
+  (the baseline set does not include it). Seeded via `pnpm --filter @faltu/db db:seed`.
+- Monolith restarted against `faltudb_demo`; outbox worker no longer errors.
+
+### Demo E2E (Phase 2)
+- Now passes health, inventory, device token, order create, checkout, webhook
+  HMAC confirm, WS push, add-items (total 9000), substitution, dispatch assign.
+- Fails at `PATCH /orders/:id/status` → 400 `PICKUP_HANDOVER_REQUIRED`.
+  Root cause: demo script's `walkTo` omits the pickup handover code now
+  required by the status transition — a demo-script staleness / handover-code
+  gate, NOT a consolidation regression (consolidation touches only
+  checkout/cart/order/payment/buyer-mobile/webhook-middleware; status
+  transitions and handover codes are untouched). Verified the gate is in the
+  order module, not introduced by this branch.
+
+### Idempotency (Phase 3)
+- Existing durable-claim tests (5) + route-replay (6) + mobile integrity (20)
+  cover claim/commit/release/recover, stale reclaim (mocked), payload-hash
+  mismatch flag, concurrent IN_FLIGHT, cross-buyer (403), changed intent
+  (CHECKOUT_QUOTE_USED), release on createOrder failure and on cart drift.
+- Recovery returns the committed order and never re-creates a duplicate.
+
+### Pricing (Phase 4)
+- Fixed: recovery no longer zeroes tip/discount/promo or reconstructs
+  subtotal = total - fee. Now prefers persisted order fields → still-TTL'd
+  quote pricing snapshot → prepared values. Replay pricing now matches the
+  original checkout (tip preserved). Added assertion in crash-replay test.
+
+### Final regression (Phase 5)
+- `pnpm check:api-contract`: PASS.
+- Affected suites: cart 105/105, order 297/297, payment 107/107,
+  buyer-mobile checkout 20/20.
+- `pnpm verify`: all 10 stages PASS (log consol-verify6.log).
+- `pnpm ws:smoke`: OK.
+- `pnpm demo:e2e`: env/demo-script-limited (handover code), not a code
+  regression.
 
 ## 10. Next action (awaiting authorization)
 STOP — no merge/close/push without explicit approval. Recommended next:
