@@ -5,6 +5,8 @@
 
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
+> **Legal verification gate:** This is a planning document, not a legal opinion or an approved rider KYC checklist. Validate every statute, deadline, contribution rule, worker-data field and portal integration against current official primary sources and counsel before implementation. Do not infer that Aadhaar collection or any specific identity document is mandatory from this document. Rider identity verification is separate from worker welfare registration and contribution tracking.
+
 
 > India's gig worker regulatory landscape in 2026 is a multi-layered patchwork of central and state laws. This document defines Faltu's compliance architecture — registration, welfare contributions, grievance redressal, and reporting.
 
@@ -65,7 +67,7 @@ The central vs state overlap is unresolved. Karnataka HC is hearing a constituti
 interface GigWorkerRegistration {
   workerId: string;          // Faltu internal
   shramSuvidhaId?: string;    // Central portal ID (returned after registration)
-  aadhaarLinked: boolean;
+  // Identity evidence fields remain undefined until legal/privacy policy is approved.
   engagementDays: number;     // Running count for current FY
   totalEarnings: Paisa;       // Current FY earnings from Faltu
   status: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED' | 'EXITED';
@@ -151,18 +153,17 @@ The Compliance Service is a dedicated service responsible for:
 ### Rider Onboarding
 
 ```
-Rider signs up (rider-onboarding-app)
+Rider submits an application (onboarding app — planned, not implemented)
     │
-    ├─ Collect Aadhaar (DigiLocker), vehicle details
-    ├─ Vehicle type → determines welfare fee rate
-    ├─ City → determines applicable state laws
+    ├─ Verify phone ownership via OTP (not identity or rider eligibility)
+    ├─ Collect identity/vehicle evidence only after the approved policy matrix exists
+    ├─ Do not assume Aadhaar, liveness or background checks are required
+    ├─ Record the applicable vehicle/location facts only where approved for welfare rules
     │
     ▼
-Compliance Service
-    ├─ Register on Shram Suvidha portal (real-time API)
-    ├─ Return central registration ID
-    ├─ Add to state welfare registry if applicable
-    └─ Set compliance status = ACTIVE
+Separate workflows
+    ├─ Rider KYC review: policy-approved evidence, reviewer decision and audit trail
+    └─ Worker welfare compliance: applicable registration, engagement and contribution records
 ```
 
 ### Daily Engagement Tracking
@@ -229,3 +230,10 @@ Compliance Service
 - e-Shram Portal API Specifications (Shram Suvidha)
 - MediaNama analysis: Gig Worker 90-day threshold, May 2026
 - Forbes India: Gig workers enter social security net, May 2026
+
+
+## Rider identity policy boundary
+
+Rider identity verification is not the same workflow as statutory worker registration or state welfare-fee accounting. The legal evidence checklist, applicant identity/session model, verification providers, consent/privacy notice, document retention, reviewer roles and dispatch eligibility gate are not approved or implemented.
+
+See [Rider KYC policy and architecture gate](audit/rider-kyc-policy-and-architecture-gate-2026-10-31.md). Do not collect Aadhaar, PAN, driving licence, registration certificate, bank evidence, selfies or biometric/liveness data based solely on this planning document.
