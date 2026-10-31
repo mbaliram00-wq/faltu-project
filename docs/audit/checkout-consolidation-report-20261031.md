@@ -174,3 +174,17 @@ STOP — no merge/close/push without explicit approval. Recommended next:
    then close/supersede PRs 62–65 with a pointer to this branch.
 3. When `/tmp/opencode/rerun-legacy.log` finishes, finalize per-PR ledger
    (35/37/40/41/42/43/49/63) and the shared demo-e2e +122 patch follow-up.
+
+## Pickup handover fix (follow-up)
+
+- Demo E2E pickup-handover blocker RESOLVED: all four PICKED_UP transitions
+  (main, returns, partial, failed-delivery) now issue a real handover code via
+  `POST /orders/:id/pickup-handover` (picker token) and submit it in the
+  `PATCH /orders/:id/status` body. Security checks (ownership, expiry,
+  single-use) untouched; no middleware bypassed.
+- Remaining demo:e2e failure is unrelated to checkout: `weekly calc found no
+  payees for 2026-W44` (count=0) in the payouts module — the delivered order's
+  settlement is not picked up by the weekly calc. Pre-existing demo/payout
+  issue, not a checkout regression. Handover objective met.
+- Commit: `9618799` (demo-e2e handover fix).
+- verify: all 10 stages PASS (consol-verify7.log).
