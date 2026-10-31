@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canIssuePickupHandover,
   livePickupHandoverCode,
   pickupHandoverFlagEnabled,
 } from './pickup-handover.js';
@@ -47,5 +48,19 @@ describe('livePickupHandoverCode', () => {
     expect(livePickupHandoverCode(issued, 'order-1', Date.parse('2026-10-31T10:10:00.000Z'))).toBeNull();
     expect(livePickupHandoverCode({ ...issued, handoverCode: 'ABC' }, 'order-1', Date.parse('2026-10-31T10:05:00.000Z'))).toBeNull();
     expect(livePickupHandoverCode({ ...issued, expiresAt: 'bad-date' }, 'order-1')).toBeNull();
+  });
+});
+
+describe('canIssuePickupHandover', () => {
+  it('matches backend-allowed store roles', () => {
+    for (const role of ['admin', 'partner', 'manager', 'kitchen', 'picker', 'packer']) {
+      expect(canIssuePickupHandover(role)).toBe(true);
+    }
+  });
+
+  it('rejects rider, buyer, support and unknown roles', () => {
+    for (const role of ['rider', 'buyer', 'support', undefined, null]) {
+      expect(canIssuePickupHandover(role)).toBe(false);
+    }
   });
 });
