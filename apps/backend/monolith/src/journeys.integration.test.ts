@@ -564,4 +564,64 @@ describe('E2E journeys (optional, live server)', () => {
     expect(view.body.collectedPaisa).toBe(accepted * amount);
     expect(view.body.collectedPaisa).toBeLessThanOrEqual(view.body.duePaisa);
   });
+
+  it('J8 — grocery photo evidence uploads, but default-off photo proof cannot close the order', async (ctx) => {
+    if (!live || !buyer || !admin || !picker || !rider) {
+      ctx.skip();
+      return;
+    }
+
+    // This journey deliberately verifies the default-off rollout gate. Never
+    // flips a shared environment flag as part of an integration test.
+    const flag = await call('GET', '/config/flags/photo_delivery_proof', { token: admin });
+    expect(flag.status, JSON.stringify(flag.body)).toBe(200);
+    if (flag.body?.enabled === true && flag.body?.killSwitch !== true) {
+      ctx.skip();
+      return;
+    }
+
+    const { order } = await createPaidOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    expect(order.totalPaisa).toBeLessThan(50_000); // prepaid, below the OTP-only high-value threshold
+    const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
+
+    for (const status of ['PICKED_UP', 'IN_TRANSIT']) {
+      const moved = await call('PATCH', `/orders/${order.id}/status`, {
+        token: deliveryToken,
+        body: { status },
+      });
+      expect(moved.status, `${status} → ${JSON.stringify(moved.body)}`).toBe(200);
+    }
+
+    // A real, tiny PNG exercises JSON/base64 decoding, rider assignment ACL,
+    // image storage and server-issued evidence identity through the monolith.
+    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==';
+    const upload = await call('POST', `/orders/${order.id}/delivery-proof/photo`, {
+      token: deliveryToken,
+      body: { data: pngBase64, contentType: 'image/png' },
+    });
+    expect(upload.status, JSON.stringify(upload.body)).toBe(201);
+    expect(upload.body.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(upload.body.url).toContain('/images/');
+
+    // Storage success does not imply policy permission. With the flag off,
+    // PHOTO cannot become proof and the order must remain IN_TRANSIT.
+    const photoSubmit = await call('POST', `/orders/${order.id}/delivery-proof`, {
+      token: deliveryToken,
+      body: { type: 'PHOTO', photoId: upload.body.id },
+    });
+    expect(photoSubmit.status, JSON.stringify(photoSubmit.body)).toBe(409);
+    expect(photoSubmit.body.error?.details?.code).toBe('PROOF_TYPE_DISABLED');
+
+    const still = await call('GET', `/orders/${order.id}`, { token: buyer });
+    expect(still.body.status).toBe('IN_TRANSIT');
+    const noProof = await call('GET', `/orders/${order.id}/delivery-proof`, { token: deliveryToken });
+    expect(noProof.status).toBe(404);
+
+    // The safe OTP path remains usable and is the only completion route while
+    // photo proof is disabled.
+    await proveDelivery(order.id, deliveryToken, buyer);
+    const delivered = await call('GET', `/orders/${order.id}`, { token: buyer });
+    expect(delivered.body.status).toBe('DELIVERED');
+  });
+
 });
