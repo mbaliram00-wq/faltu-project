@@ -311,7 +311,6 @@ export function useRiderData(): RiderData {
   /** Every failure goes through here so the banner keeps its retry code. */
   const fail = useCallback((e: unknown) => {
     const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : errorCode(e);
-    const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : errorMessage(e);
     setStatus({ copy: localizedErrorCopy(code, locale), code });
   }, [locale]);
 
