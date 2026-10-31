@@ -187,6 +187,8 @@ const RETRYABLE = new Set([
   'NETWORK',
   'GPS_TIMEOUT',
   'LOCATION_UNAVAILABLE',
+  // Retry here is a server refresh, never a replay of the one-use pickup POST.
+  'PICKUP_NEEDS_NETWORK',
 ]);
 
 export function errorCopy(code: string | undefined, message?: string, locale: 'en' | 'hi' = 'en'): ErrorCopy {
