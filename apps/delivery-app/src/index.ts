@@ -78,9 +78,19 @@ export type { DeliveryStepId, StepState, TimelineStep } from './delivery-timelin
 export { formatPaisa, earningsRows, hasEarnings } from './earnings.js';
 export type { PayoutSummary, EarningRow } from './earnings.js';
 export { errorCopy, localizedErrorCopy, isRetryable } from './error-copy.js';
-export { normalizePickupHandoverCode } from './pickup-handover.js';
+export {
+  localizedActionLabel,
+  localizedFailedReason,
+  localizedLocationLabel,
+  localizedOfferCountdown,
+  localizedOfferState,
+  localizedOperationalLabel,
+  localizedOrderStatusText,
+  localizedSyncLabel,
+  localizedTimelineLabel,
+} from './rider-labels.js';
+
 export type { ErrorCopy, ErrorCopyLocale } from './error-copy.js';
->>>>>>> a11f3142 (feat(rider): export localized error copy helper)
 export { routeNotification } from './notification-route.js';
 export type { NotificationRoute, NotificationScreen, NotificationLike } from './notification-route.js';
 export { chromeCollapsed, CHROME_COLLAPSE_AT, CHROME_EXPAND_DELTA } from './chrome.js';
@@ -104,20 +114,3 @@ export {
   availabilitySummary,
 } from './profile-utils.js';
 export type { AvailabilitySummary } from './profile-utils.js';
-
-export {
-  isValidOffsetInstant,
-  validateShiftWindow,
-  compareShiftWindows,
-  applyAttendanceAction,
-} from './shift-attendance.js';
-export type {
-  ShiftWindow,
-  ShiftWindowError,
-  ShiftWindowValidation,
-  ShiftOverlapResult,
-  AttendanceState,
-  AttendanceAction,
-  AttendanceTransitionError,
-  AttendanceTransitionResult,
-} from './shift-attendance.js';
