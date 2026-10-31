@@ -9,7 +9,7 @@
  * Route checks do not survive a deleted guard in `routes.ts` — the service
  * tests in `order.test.ts` cannot catch that.
  */
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import type { Server } from 'node:http';
 import { AppError } from '@faltu/utils/error';
@@ -259,5 +259,96 @@ describe('POST /orders/:id/pickup-handover — store staff issue + ACL', () => {
     // without a handover row.
     expect([403, 404]).toContain(res.status);
     expect(prisma.pickupHandover.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /orders/:id/delivery-proof/photo — image validation and rider ACL', () => {
+  let server: Server;
+  let base = '';
+  const uploadProofEvidence = vi.fn(async (_input: { orderId: string; bytes: Buffer; contentType?: string }) => ({
+    id: 'evidence-1',
+    url: 'https://cdn.example.test/images/evidence-1',
+  }));
+
+  beforeEach(async () => {
+    row.status = 'IN_TRANSIT';
+    actingAs = 'rider';
+    actingStore = 'store-1';
+    vi.clearAllMocks();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
+    uploadProofEvidence.mockResolvedValue({
+      id: 'evidence-1',
+      url: 'https://cdn.example.test/images/evidence-1',
+    });
+
+    const app: Express = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      (req as unknown as Record<string, unknown>).user = userFor(actingAs);
+      next();
+    });
+    app.use('/orders', createOrderRoutes({
+      isMenuStore: async () => false,
+      assignedRiderOf: async () => 'rider-1',
+      uploadProofEvidence,
+    }) as never);
+    app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof AppError) {
+        res.status(err.statusCode).json(err.toJson());
+        return;
+      }
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+    });
+    server = app.listen(0);
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('test server did not bind a TCP port');
+    base = `http://127.0.0.1:${address.port}`;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  });
+
+  it('stores only a rider-assigned JPEG with a matching signature', async () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: jpeg.toString('base64'), contentType: 'image/jpeg' }),
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ id: 'evidence-1' });
+    expect(uploadProofEvidence).toHaveBeenCalledWith(expect.objectContaining({
+      orderId: 'order-1',
+      contentType: 'image/jpeg',
+      bytes: expect.any(Buffer),
+    }));
+  });
+
+  it('rejects HTML payloads and MIME mismatches before storage', async () => {
+    const html = Buffer.from('<html>not an image</html>');
+    const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: html.toString('base64'), contentType: 'image/jpeg' }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { details: { code: 'INVALID_EVIDENCE' } } });
+    expect(uploadProofEvidence).not.toHaveBeenCalled();
+  });
+
+  it('does not allow non-riders to upload proof evidence', async () => {
+    actingAs = 'manager';
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff]);
+    const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: jpeg.toString('base64'), contentType: 'image/jpeg' }),
+    });
+    expect(res.status).toBe(403);
+    expect(uploadProofEvidence).not.toHaveBeenCalled();
   });
 });
