@@ -683,6 +683,11 @@ export function useRiderData(): RiderData {
               code: statusCode,
               copy: errorCopy(statusCode, undefined, locale),
             });
+            if (needsPickupNetwork) {
+              // The request may have reached the server before the response was
+              // lost. Refresh server truth before the rider retries a one-use code.
+              void reload().then(() => setStatus({ copy: null })).catch(() => undefined);
+            }
             return false;
           }
           queue.enqueue({ orderId, to });
