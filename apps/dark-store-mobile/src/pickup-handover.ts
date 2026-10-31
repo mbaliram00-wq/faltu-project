@@ -44,3 +44,8 @@ export function livePickupHandoverCode(
   const code = issued.handoverCode.trim().toUpperCase();
   return /^[A-Z0-9]{6}$/.test(code) ? code : null;
 }
+
+/** Roles explicitly authorized by POST /orders/:id/pickup-handover. */
+export function canIssuePickupHandover(role: unknown): boolean {
+  return ['admin', 'partner', 'manager', 'kitchen', 'picker', 'packer'].includes(String(role ?? '').toLowerCase());
+}
