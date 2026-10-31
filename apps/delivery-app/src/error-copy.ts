@@ -8,6 +8,8 @@ export interface ErrorCopy {
   next: string;
 }
 
+export type ErrorCopyLocale = 'en' | 'hi';
+
 const COPY: Record<string, ErrorCopy> = {
   COD_ATTEMPT_STORAGE_UNAVAILABLE: {
     title: 'COD recovery storage unavailable',
