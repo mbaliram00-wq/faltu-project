@@ -40,6 +40,8 @@ const EN: Dict = {
   'auth.tokenButton': 'Use a rider token instead',
   'auth.tokenLabel': 'Rider token',
   'auth.signIn': 'Sign in',
+  'auth.devAccessibility': 'Signs in with the seeded demo rider account',
+  'auth.tokenAccessibility': 'Validates the token and loads your deliveries',
 
   'common.retry': 'Retry',
   'common.online': 'Online',
@@ -48,12 +50,18 @@ const EN: Dict = {
   'common.pendingSyncHint': "Actions replay automatically when you're back online.",
   'common.cancel': 'Cancel',
   'common.close': 'Close',
+  'common.orderLabel': 'Order {id}',
 
   'home.availability': 'AVAILABILITY',
   'home.activeDelivery': 'ACTIVE DELIVERY',
   'home.available': 'AVAILABLE',
   'home.offlineCard': 'OFFLINE',
   'home.openDelivery': 'Open delivery',
+  'home.openDeliveryHint': 'Opens the active delivery with its next action',
+  'home.availabilityHint': 'Changes your dispatch availability',
+  'home.locationHint': 'Opens the location permission prompt so dispatch can see you',
+  'home.sendLocationHint': 'Sends your current location to dispatch',
+  'home.goOnlineHint': 'Goes online so dispatch can send you delivery offers',
   'home.inbox': 'Inbox',
   'home.thisWeek': 'THIS WEEK',
   'home.waiting': 'Waiting for offers',
@@ -82,6 +90,8 @@ const EN: Dict = {
   'offers.newAnnouncement': '{count} new delivery offer. Open Offers now.',
   'offers.accept': 'Accept',
   'offers.decline': 'Decline',
+  'offers.acceptHint': 'Accepts this delivery assignment',
+  'offers.declineHint': 'Declines this offer',
   'offers.toStore': 'To store',
   'offers.toCustomer': 'To customer',
   'offers.surge': 'Surge',
@@ -98,6 +108,9 @@ const EN: Dict = {
   'deliver.noActiveHint': 'Accept an offer to start delivering.',
   'deliver.viewOffers': 'View offers',
   'deliver.openMaps': 'Open in Maps',
+  'deliver.openMapsHint': 'Opens the maps app with this destination',
+  'deliver.primaryActionHint': 'Performs the next step of this delivery',
+  'deliver.reportProblemHint': 'Opens a short reason picker for a failed delivery',
   'deliver.store': 'Store',
   'deliver.customer': 'Customer',
   'pickup.handoverCodeLabel': 'Pickup handover code (if issued)',
@@ -107,12 +120,16 @@ const EN: Dict = {
   'safety.sos': 'SOS',
   'safety.shareTrip': 'Share trip',
   'safety.heading': 'SAFETY',
+  'safety.sosHint': 'Dials the emergency helpline',
+  'safety.shareTripHint': 'Shares your delivery status with someone you trust',
   'safety.contactCustomer': 'Contact customer (unavailable)',
   'safety.contactCustomerHint': 'Customer contact is not available in this build (no backend relay). Use the delivery code or Share trip.',
 
   'earnings.heading': 'EARNINGS',
   'inbox.heading': 'Notifications',
   'inbox.markAllRead': 'Mark all read',
+  'inbox.markAllReadLabel': 'Mark all notifications as read',
+  'inbox.unreadPrefix': 'Unread. ',
   'inbox.empty': 'No notifications yet',
   'inbox.emptyHint': 'Dispatch and support messages appear here.',
   'earnings.empty': 'No settled earnings yet. Payouts are settled weekly.',
@@ -165,6 +182,11 @@ const EN: Dict = {
   'cod.pendingSafe': 'No second collection request was started.',
   'cod.pendingNext': 'Retry the same {amount} {method} collection. Do not take another payment.',
   'cod.recordTenderHint': 'Records the amount and the payment method selected above.',
+  'cod.collectAmount': 'Collect {amount}',
+  'cod.collectDueHint': 'Records the cash actually received from the customer',
+  'cod.recordAmountHint': 'Records the exact cash amount received from the customer',
+  'cod.paymentFailedHint': 'Reports a failed cash collection for reconciliation',
+>>>>>>> ae837566 (feat(i18n): complete rider action and accessibility copy in Hindi)
   'cod.differentAmount': 'Different amount (₹)',
   'cod.amountPlaceholder': 'e.g. 249.50',
   'cod.recordAmount': 'Record amount',
@@ -174,6 +196,8 @@ const EN: Dict = {
   'verify.hint': 'Ask the customer for the 4-digit code sent to their phone.',
   'verify.devCode': 'Dev code: {code}',
   'verify.requestCode': 'Request code',
+  'verify.requestCodeHint': 'Sends a delivery code to the customer',
+  'verify.completeHint': 'Verifies the customer code and completes the delivery',
   'verify.codeSent': 'Code sent to the customer.',
   'verify.customerCode': 'Customer code',
   'verify.codePlaceholder': '4-digit code',
@@ -186,6 +210,9 @@ const EN: Dict = {
   'verify.confirmYes': 'Complete delivery',
   'verify.photoTitle': 'Photo evidence',
   'verify.photoHint': 'Capture the delivered bag. The server stores and verifies the image.',
+  'verify.photoReady': 'Photo captured — ready to upload.',
+  'verify.photoCompleteHint': 'Verifies the uploaded photo and completes the delivery',
+  'verify.photoCaptureFailed': 'Could not capture the photo. Check camera access and try again.',
   'verify.photoCapture': 'Capture photo',
   'verify.photoUploading': 'Uploading…',
   'verify.photoUploadFailed': 'Upload failed — retry',
@@ -213,7 +240,13 @@ const EN: Dict = {
   'profile.receiveOffers': 'Receive offers',
   'profile.english': 'English',
   'profile.hindi': 'हिन्दी',
-  'profile.bhojpuri': 'भोजपुरी (soon)',
+  'profile.bhojpuri': 'भोजपुरी (जल्द)',
+  'profile.englishHint': 'ऐप की भाषा अंग्रेज़ी में बदलता है',
+  'profile.hindiHint': 'ऐप की भाषा हिन्दी में बदलता है',
+  'profile.bhojpuriHint': 'भोजपुरी भाषा अभी उपलब्ध नहीं है',
+  'profile.englishHint': 'Switches the app language to English',
+  'profile.hindiHint': 'Switches the app language to Hindi',
+  'profile.bhojpuriHint': 'Bhojpuri is not yet available',
 
   'profile.statusOnline': 'Online',
   'profile.statusOffline': 'Offline',
@@ -285,7 +318,8 @@ const EN: Dict = {
   'auth.pasteToken': 'Paste token',
   'auth.mintHint': 'Generate one with `pnpm mint-token rider`.',
 
-  'offers.viewCount': 'View {count} offer{s}',
+  'offers.viewCountOne': 'View {count} offer',
+  'offers.viewCountMany': 'View {count} offers',
   'deliver.eta': 'ETA {minutes} min',
   'deliver.deviceUnsupported': 'Device location is unavailable in this build (web only).',
   'deliver.noAddress': 'No address on this order — use your own maps app.',
@@ -337,6 +371,8 @@ const HI: Dict = {
   'auth.tokenButton': 'राइडर टोकन इस्तेमाल करें',
   'auth.tokenLabel': 'राइडर टोकन',
   'auth.signIn': 'साइन इन',
+  'auth.devAccessibility': 'सीड किए गए डेमो राइडर खाते से साइन इन करता है',
+  'auth.tokenAccessibility': 'टोकन जाँचकर आपकी डिलीवरी लोड करता है',
 
   'common.retry': 'फिर कोशिश करें',
   'common.online': 'ऑनलाइन',
@@ -345,12 +381,18 @@ const HI: Dict = {
   'common.pendingSyncHint': 'ऑनलाइन आते ही कार्य अपने आप भेजे जाएँगे।',
   'common.cancel': 'रद्द करें',
   'common.close': 'बंद करें',
+  'common.orderLabel': 'ऑर्डर {id}',
 
   'home.availability': 'उपलब्धता',
   'home.activeDelivery': 'सक्रिय डिलीवरी',
   'home.available': 'उपलब्ध',
   'home.offlineCard': 'ऑफ़लाइन',
   'home.openDelivery': 'डिलीवरी खोलें',
+  'home.openDeliveryHint': 'अगले कदम के साथ सक्रिय डिलीवरी खोलता है',
+  'home.availabilityHint': 'डिस्पैच के लिए आपकी उपलब्धता बदलता है',
+  'home.locationHint': 'डिस्पैच को आपकी लोकेशन दिखाने के लिए अनुमति माँगता है',
+  'home.sendLocationHint': 'आपकी मौजूदा लोकेशन डिस्पैच को भेजता है',
+  'home.goOnlineHint': 'ऑफ़र पाने के लिए आपको ऑनलाइन करता है',
   'home.inbox': 'इनबॉक्स',
   'home.thisWeek': 'इस हफ़्ते',
   'home.waiting': 'ऑफ़र का इंतज़ार',
@@ -379,6 +421,8 @@ const HI: Dict = {
   'offers.newAnnouncement': '{count} नया डिलीवरी ऑफ़र। अभी ऑफ़र खोलें।',
   'offers.accept': 'स्वीकारें',
   'offers.decline': 'अस्वीकारें',
+  'offers.acceptHint': 'यह डिलीवरी आपको सौंपने की पुष्टि करता है',
+  'offers.declineHint': 'इस ऑफ़र को अस्वीकार करता है',
   'offers.toStore': 'स्टोर तक',
   'offers.toCustomer': 'ग्राहक तक',
   'offers.surge': 'सर्ज',
@@ -395,6 +439,9 @@ const HI: Dict = {
   'deliver.noActiveHint': 'डिलीवरी शुरू करने के लिए ऑफ़र स्वीकारें।',
   'deliver.viewOffers': 'ऑफ़र देखें',
   'deliver.openMaps': 'मैप में खोलें',
+  'deliver.openMapsHint': 'इस पते को मैप्स ऐप में खोलता है',
+  'deliver.primaryActionHint': 'डिलीवरी का अगला चरण पूरा करता है',
+  'deliver.reportProblemHint': 'डिलीवरी की समस्या का कारण चुनने के विकल्प खोलता है',
   'deliver.store': 'स्टोर',
   'deliver.customer': 'ग्राहक',
   'pickup.handoverCodeLabel': 'पिकअप हैंडओवर कोड (यदि जारी किया गया हो)',
@@ -404,12 +451,16 @@ const HI: Dict = {
   'safety.sos': 'SOS',
   'safety.shareTrip': 'ट्रिप शेयर करें',
   'safety.heading': 'सुरक्षा',
+  'safety.sosHint': 'आपातकालीन सहायता नंबर पर कॉल करता है',
+  'safety.shareTripHint': 'आपकी डिलीवरी की स्थिति किसी भरोसेमंद व्यक्ति को भेजता है',
   'safety.contactCustomer': 'ग्राहक से संपर्क (उपलब्ध नहीं)',
   'safety.contactCustomerHint': 'इस बिल्ड में ग्राहक संपर्क उपलब्ध नहीं (कोई बैकएंड रिले नहीं). डिलीवरी कोड या ट्रिप शेयर का उपयोग करें।',
 
   'earnings.heading': 'कमाई',
   'inbox.heading': 'सूचनाएँ',
   'inbox.markAllRead': 'सभी पढ़ी हुई मार्क करें',
+  'inbox.markAllReadLabel': 'सभी सूचनाओं को पढ़ा हुआ मार्क करें',
+  'inbox.unreadPrefix': 'नई सूचना। ',
   'inbox.empty': 'अभी कोई सूचना नहीं',
   'inbox.emptyHint': 'डिस्पैच और सपोर्ट संदेश यहाँ दिखते हैं।',
   'earnings.empty': 'अभी कोई भुगतान तय नहीं। भुगतान हर हफ़्ते होता है।',
@@ -471,6 +522,8 @@ const HI: Dict = {
   'verify.hint': 'ग्राहक के फ़ोन पर भेजा गया 4 अंकों का कोड पूछें।',
   'verify.devCode': 'डेव कोड: {code}',
   'verify.requestCode': 'कोड माँगें',
+  'verify.requestCodeHint': 'ग्राहक को डिलीवरी कोड भेजता है',
+  'verify.completeHint': 'ग्राहक का कोड जाँचकर डिलीवरी पूरी करता है',
   'verify.codeSent': 'ग्राहक को कोड भेज दिया गया।',
   'verify.customerCode': 'ग्राहक कोड',
   'verify.codePlaceholder': '4-अंकों का कोड',
@@ -483,6 +536,9 @@ const HI: Dict = {
   'verify.confirmYes': 'डिलीवरी पूरी करें',
   'verify.photoTitle': 'फ़ोटो प्रमाण',
   'verify.photoHint': 'डिलीवर किया गया बैग कैप्चर करें। सर्वर इमेज स्टोर और वेरिफ़ाई करता है।',
+  'verify.photoReady': 'फ़ोटो खींच ली गई है — अपलोड के लिए तैयार।',
+  'verify.photoCompleteHint': 'अपलोड की गई फ़ोटो जाँचकर डिलीवरी पूरी करता है',
+  'verify.photoCaptureFailed': 'फ़ोटो नहीं ली जा सकी। कैमरा अनुमति जाँचें और फिर कोशिश करें।',
   'verify.photoCapture': 'फ़ोटो कैप्चर करें',
   'verify.photoUploading': 'अपलोड हो रहा है…',
   'verify.photoUploadFailed': 'अपलोड विफल — फिर से कोशिश करें',
@@ -579,7 +635,8 @@ const HI: Dict = {
   'auth.pasteToken': 'टोकन चिपकाएँ',
   'auth.mintHint': '`pnpm mint-token rider` से बनाएँ।',
 
-  'offers.viewCount': '{count} ऑफ़र देखें',
+  'offers.viewCountOne': '{count} ऑफ़र देखें',
+  'offers.viewCountMany': '{count} ऑफ़र देखें',
   'deliver.eta': 'ETA {minutes} मिनट',
   'deliver.deviceUnsupported': 'इस बिल्ड में डिवाइस लोकेशन उपलब्ध नहीं (सिर्फ़ वेब)।',
   'deliver.noAddress': 'इस ऑर्डर का पता नहीं — अपना मैप्स ऐप इस्तेमाल करें।',
@@ -620,4 +677,20 @@ export function t(locale: Locale, key: string, vars?: Record<string, string | nu
   return template.replace(/\{(\w+)\}/g, (_, name: string) =>
     vars[name] === undefined ? `{${name}}` : String(vars[name]),
   );
+}
+
+
+/** Sorted keys exposed for release-time translation completeness checks. */
+export function dictionaryKeys(locale: Locale): string[] {
+  return Object.keys(DICTS[locale]).sort();
+}
+
+/** Named interpolation tokens declared by a locale, without EN fallback. */
+export function interpolationKeys(locale: Locale, key: string): string[] {
+  const template = DICTS[locale][key] ?? '';
+  const names = new Set<string>();
+  for (const match of template.matchAll(/\{(\w+)\}/g)) {
+    if (match[1]) names.add(match[1]);
+  }
+  return [...names].sort();
 }
