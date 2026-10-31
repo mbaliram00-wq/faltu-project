@@ -285,7 +285,7 @@ describe('POST /orders/:id/delivery-proof/photo — assigned rider evidence uplo
   let assignedRider = 'rider-1';
   const uploadProofEvidence = vi.fn(
     async (input: { orderId: string; bytes: Buffer; contentType?: string }) => ({
-      url: `https://cdn.faltu.app/orders/${input.orderId}/proof.webp`,
+      url: `/orders/${input.orderId}/delivery-proof/photo/photo-1`,
       id: 'photo-1',
     }),
   );
@@ -334,7 +334,7 @@ describe('POST /orders/:id/delivery-proof/photo — assigned rider evidence uplo
 
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({
-      url: 'https://cdn.faltu.app/orders/order-1/proof.webp',
+      url: '/orders/order-1/delivery-proof/photo/photo-1',
       id: 'photo-1',
     });
     expect(uploadProofEvidence).toHaveBeenCalledTimes(1);
