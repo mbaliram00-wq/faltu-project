@@ -138,6 +138,8 @@ export interface StoredImageRecord {
   webp: boolean;
   createdAt: string;
   contentType: string | null;
+  /** Private delivery evidence never belongs on the public catalogue image route. */
+  isPrivate?: boolean;
 }
 
 /** UUID shape guard — also kills path traversal on disk-backed ids. */
@@ -157,7 +159,7 @@ export interface StoreImageDeps {
  */
 export async function storeImage(
   deps: StoreImageDeps,
-  input: { bytes: Buffer | Uint8Array; productId?: string; contentType?: string },
+  input: { bytes: Buffer | Uint8Array; productId?: string; contentType?: string; isPrivate?: boolean },
 ): Promise<{ url: string; id: string; webp: boolean }> {
   const id = randomUUID();
   const bytes = deps.encoder ? await deps.encoder(input.bytes) : input.bytes;
@@ -167,6 +169,7 @@ export async function storeImage(
     webp: Boolean(deps.encoder),
     createdAt: new Date().toISOString(),
     contentType: input.contentType ?? null,
+    ...(input.isPrivate ? { isPrivate: true } : {}),
   };
   await deps.kv.set(`faltu:img:${id}`, JSON.stringify(record));
   return { url: `${deps.baseUrl}/images/${id}`, id, webp: Boolean(deps.encoder) };
