@@ -39,6 +39,8 @@ export default defineConfig({
       // The suite must talk to the test database, not the working dev one.
       DATABASE_URL: testDbUrl ?? '',
       DEV_DATABASE_URL: devDbUrl ?? '',
+      // Refund suites re-check isolation via process.env.TEST_DATABASE_URL.
+      TEST_DATABASE_URL: testDbUrl ?? '',
       // Isolated Redis (logical DB 1) — matches the monolith the setup spawns.
       REDIS_URL: 'redis://localhost:6379/1',
       // Same resolver the spawned monolith uses — OTP HMAC digests and

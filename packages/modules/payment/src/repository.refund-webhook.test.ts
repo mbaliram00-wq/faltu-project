@@ -64,6 +64,7 @@ describe('reconcileRefundWebhook repository transaction', () => {
     tx.refund.findMany.mockResolvedValue([pendingRefund]);
     tx.payment.findUnique.mockResolvedValue(paymentRow);
     tx.refund.updateMany.mockResolvedValue({ count: 1 });
+    tx.payment.updateMany.mockResolvedValue({ count: 1 });
     tx.refundOrderOutbox.upsert.mockResolvedValue({ id: 'outbox-1' });
   });
 

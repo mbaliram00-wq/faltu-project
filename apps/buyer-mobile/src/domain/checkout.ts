@@ -1,7 +1,9 @@
 import type { Order, Payment } from '@faltu/api-client';
 
 export interface CheckoutOptions {
-  citySlug: string;
+  citySlug?: string;
+  /** Required short-lived server quote; backend rechecks pricing before order creation. */
+  quoteId: string;
   deliveryNote?: string;
   /** Zomato parity — kitchen instructions passed through to the order. */
   cookingInstructions?: string;
@@ -24,6 +26,32 @@ const TRANSIENT_PATTERNS = [
 function isTransient(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return TRANSIENT_PATTERNS.some((p) => msg.toLowerCase().includes(p));
+}
+
+function assertServerOrderTotal(order: Order): void {
+  // The checkout endpoint creates the order using server-side catalog, stock,
+  // promotion and delivery-fee data. Treat that total as the sole payable
+  // amount; never fall back to a client-computed cart estimate.
+  if (!order?.id || !Number.isSafeInteger(order.totalPaisa) || order.totalPaisa < 0) {
+    throw new Error('Checkout returned an invalid server order total. Refresh your cart and try again.');
+  }
+}
+
+/**
+ * The order total is computed by the backend at cart checkout. The payment
+ * amount is independently returned by the payment service. Never open/confirm
+ * a payment if those server-side amounts disagree.
+ */
+function assertPaymentMatchesOrder(order: Order, payment: Payment): void {
+  if (
+    !Number.isSafeInteger(payment.amountPaisa) ||
+    payment.amountPaisa < 0 ||
+    payment.amountPaisa !== order.totalPaisa
+  ) {
+    throw new Error(
+      `Payment amount mismatch for order ${order.id}: expected ${order.totalPaisa}, received ${payment.amountPaisa}; payment was not started`,
+    );
+  }
 }
 
 async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
@@ -61,6 +89,8 @@ export async function runCheckoutCart(
 ): Promise<{ order: Order }> {
   const { order } = await withRetry(() => api.checkoutCart(opts));
 
+  assertServerOrderTotal(order);
+
   // Abort check between steps
   if (signal?.aborted) throw new Error('Checkout cancelled');
 
@@ -80,6 +110,8 @@ export async function runCheckoutCart(
   }
 
   if (signal?.aborted) throw new Error('Checkout cancelled');
+
+  assertPaymentMatchesOrder(order, payment);
 
   const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
   if (rz?.orderId && rz?.keyId) {
@@ -131,9 +163,11 @@ export async function runBuy(
       { idempotencyKey: `order_${storeId}_${productId}:1` },
     ),
   );
+  assertServerOrderTotal(order);
   const payment = await api.createPaymentCheckout(order.id, {
     idempotencyKey: `checkout_${order.id}`,
   });
+  assertPaymentMatchesOrder(order, payment);
   await api.confirmPayment(payment.id, `confirm_${order.id}`);
   return api.getOrder(order.id);
 }

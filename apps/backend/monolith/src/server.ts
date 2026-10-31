@@ -63,6 +63,11 @@ import { prisma } from '@faltu/db';
 import {
   createOrderRoutes,
   createOrder,
+  claimCheckoutOrder,
+  commitCheckoutOrder,
+  releaseCheckoutOrder,
+  recoverCheckoutOrder,
+  quoteOrderPricing,
   getOrder,
   listOrders,
   transitionOrder,
@@ -389,6 +394,15 @@ const redisKv = {
   },
   del: async (k: string) => {
     await redis.del(k);
+  },
+  compareAndDelete: async (k: string, expectedValue: string) => {
+    const deleted = await redis.eval(
+      "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
+      1,
+      k,
+      expectedValue,
+    );
+    return Number(deleted) === 1;
   },
 };
 
@@ -2676,6 +2690,12 @@ app.use(
 
 const cartDeps = {
   defaultCitySlug: 'gurgaon',
+  checkoutQuoteKv: idempotencyKv,
+  quoteOrderPricing: (input: Parameters<typeof createOrder>[0]) => quoteOrderPricing(input),
+  claimCheckoutOrder: claimCheckoutOrder as (b: string, k: string, h: string) => Promise<unknown>,
+  commitCheckoutOrder,
+  releaseCheckoutOrder,
+  recoverCheckoutOrder: recoverCheckoutOrder as (b: string, k: string, h: string) => Promise<unknown>,
   isFeatureEnabled,
   getAvailableForCart: storeAvailableMap,
   /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → per-holder SOFT w/ TTL. */
@@ -2767,9 +2787,9 @@ const cartDeps = {
       });
     }
   },
-  createOrder: (input: Parameters<typeof createOrder>[0]) => {
+  createOrder: (input: Parameters<typeof createOrder>[0], expectedPricingFingerprint?: string) => {
     incCounter('orders_total', {});
-    return createOrder(input, orderStock);
+    return createOrder(input, orderStock, expectedPricingFingerprint);
   },
   listRecentOrdersForReorder: async (buyerId: string, limit: number) => {
     const history = await listOrders(buyerId);
@@ -2896,6 +2916,12 @@ app.use((req, res) => {
 });
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  // JSON body-parse failures must surface as 400s in the AppError envelope
+  // (docs/ERROR_HANDLING.md) instead of a 500.
+  if ((err as NodeJS.ErrnoException & { type?: string }).type === 'entity.parse.failed') {
+    res.status(400).json(new AppError(400, 'INVALID_JSON', err.message).toJson());
+    return;
+  }
   // Operational failure counters — bounded codes only (no order ids, no
   // payment references, no customer data).
   const failure = operationalFailureCounter(err);

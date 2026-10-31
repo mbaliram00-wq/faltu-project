@@ -157,10 +157,10 @@ async function payViaWebhook(token, orderId, tag) {
 /** Walk CREATED… through ops to a status (uses role tokens). */
 async function walkTo(orderId, tokens, steps) {
   let o;
-  for (const { token, status } of steps) {
+  for (const { token, status, handoverCode } of steps) {
     o = await json('PATCH', `/orders/${orderId}/status`, {
       token,
-      body: { status },
+      body: handoverCode ? { status, handoverCode } : { status },
     });
   }
   return o;
@@ -364,8 +364,11 @@ async function main() {
     body: { orderId: order.id, riderId: SEED.riderId },
   });
   console.log('✓ dispatch assign', assignment.status, assignment.riderId?.slice?.(0, 8));
+  const ho = await json('POST', `/orders/${order.id}/pickup-handover`, { token: picker, body: {} });
+  if (!ho?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(ho)}`);
+  console.log('✓ pickup handover code issued', ho.handoverCode);
   await walkTo(order.id, null, [
-    { token: rider, status: 'PICKED_UP' },
+    { token: rider, status: 'PICKED_UP', handoverCode: ho.handoverCode },
     { token: rider, status: 'IN_TRANSIT' },
   ]);
   o = await proveDelivery(order.id, rider, buyer);
@@ -510,8 +513,10 @@ async function main() {
     token: partner,
     body: { orderId: retOrder.id, riderId: SEED.riderId },
   });
+  const ho2 = await json('POST', `/orders/${retOrder.id}/pickup-handover`, { token: picker, body: {} });
+  if (!ho2?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(ho2)}`);
   await walkTo(retOrder.id, null, [
-    { token: rider, status: 'PICKED_UP' },
+    { token: rider, status: 'PICKED_UP', handoverCode: ho2.handoverCode },
     { token: rider, status: 'IN_TRANSIT' },
   ]);
   await proveDelivery(retOrder.id, rider, buyer);
@@ -593,8 +598,10 @@ async function main() {
     token: partner,
     body: { orderId: partialOrder.id, riderId: SEED.riderId },
   });
+  const hoP = await json('POST', `/orders/${partialOrder.id}/pickup-handover`, { token: picker, body: {} });
+  if (!hoP?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(hoP)}`);
   await walkTo(partialOrder.id, null, [
-    { token: rider, status: 'PICKED_UP' },
+    { token: rider, status: 'PICKED_UP', handoverCode: hoP.handoverCode },
     { token: rider, status: 'IN_TRANSIT' },
   ]);
   await proveDelivery(partialOrder.id, rider, buyer);
@@ -1551,8 +1558,14 @@ async function main() {
     role: 'rider',
     storeId: SEED.storeId,
   });
+  const hoFail = await json('POST', `/orders/${order2.id}/pickup-handover`, { token: picker, body: {} });
+  if (!hoFail?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(hoFail)}`);
+  await json('POST', '/dispatch/assign', {
+    token: partner,
+    body: { orderId: order2.id, riderId: autoHit.riderId },
+  });
   o = await walkTo(order2.id, null, [
-    { token: failRider, status: 'PICKED_UP' },
+    { token: failRider, status: 'PICKED_UP', handoverCode: hoFail.handoverCode },
     { token: failRider, status: 'IN_TRANSIT' },
     { token: failRider, status: 'FAILED_DELIVERY' },
   ]);
@@ -1954,7 +1967,7 @@ async function main() {
   // (uses existing city overlay merge — open all day for demo smoke)
   // Note: demo does not write Redis city directly; far pin distance fails regardless of hours.
 
-  const farRes = await fetchWithTimeout(`${API}/cart/checkout`, {
+  const farRes = await fetchWithTimeout(`${API}/cart/quote`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -1969,14 +1982,14 @@ async function main() {
   });
   if (farRes.status !== 409) {
     const t = await farRes.text();
-    throw new Error(`expected 409 out-of-range checkout, got ${farRes.status} ${t}`);
+    throw new Error(`expected 409 out-of-range quote, got ${farRes.status} ${t}`);
   }
   const farBody = await farRes.json();
   const farCode = farBody?.error?.details?.code ?? farBody?.error?.code;
   if (farCode !== 'NOT_SERVICEABLE' && farCode !== 'STORE_CLOSED') {
     throw new Error(`out-of-range code unexpected: ${JSON.stringify(farBody)}`);
   }
-  console.log('✓ checkout rejects far pin', farCode);
+  console.log('✓ checkout quote rejects far pin', farCode);
 
   // cart still has lines after failed checkout
   const cartStill = await json('GET', '/cart', { token: buyer });
@@ -1990,12 +2003,13 @@ async function main() {
     promoCode: 'FREEDEL',
     deliveryNote: 'Leave at door — demo-e2e',
     deliveryNoteCode: 'LEAVE_AT_DOOR',
-    // Stage 46: no-op when stock ok; ready if shortfalls appear
-    trimStock: true,
   };
-  let checked;
+  // Stage 46: trim explicitly before quote; any changed quantities are now part
+  // of the server quote the buyer must review.
+  await json('POST', '/cart/trim-stock', { token: buyer });
+  let checkoutQuote;
   try {
-    checked = await json('POST', '/cart/checkout', {
+    checkoutQuote = await json('POST', '/cart/quote', {
       token: buyer,
       body: checkoutBody,
     });
@@ -2006,8 +2020,8 @@ async function main() {
         token: adminTok,
         body: { enabled: false },
       });
-      console.log('! STORE_CLOSED — serviceability_enforcement off for happy checkout');
-      checked = await json('POST', '/cart/checkout', {
+      console.log('! STORE_CLOSED — serviceability_enforcement off for quote smoke');
+      checkoutQuote = await json('POST', '/cart/quote', {
         token: buyer,
         body: checkoutBody,
       });
@@ -2019,6 +2033,13 @@ async function main() {
       throw err;
     }
   }
+  if (!checkoutQuote.quoteId || checkoutQuote.pricing?.totalPaisa == null) {
+    throw new Error('checkout quote missing ID or server total');
+  }
+  const checked = await json('POST', '/cart/checkout', {
+    token: buyer,
+    body: { ...checkoutBody, quoteId: checkoutQuote.quoteId },
+  });
   if (!checked.order?.id) throw new Error('cart checkout missing order');
   if (checked.cart?.items?.length) throw new Error('cart not cleared after checkout');
   if (checked.pricing?.citySlug !== 'gurgaon') {
@@ -5451,7 +5472,7 @@ async function main() {
       token: buyer,
       body: { storeId: SEED.storeId, productId: SEED.productId, quantity: 1 },
     });
-    const pinRes = await fetchWithTimeout(`${API}/cart/checkout`, {
+    const pinRes = await fetchWithTimeout(`${API}/cart/quote`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -5460,12 +5481,12 @@ async function main() {
       body: JSON.stringify({ citySlug: 'gurgaon' }),
     });
     if (pinRes.status !== 400) {
-      throw new Error(`checkout without pin should 400, got ${pinRes.status} ${await pinRes.text()}`);
+      throw new Error(`checkout quote without pin should 400, got ${pinRes.status} ${await pinRes.text()}`);
     }
     const pinBody = await pinRes.json();
     const pinCode = pinBody?.error?.details?.code ?? pinBody?.error?.code;
     if (pinCode !== 'PIN_REQUIRED') {
-      throw new Error(`checkout no-pin code unexpected: ${JSON.stringify(pinBody)}`);
+      throw new Error(`checkout quote no-pin code unexpected: ${JSON.stringify(pinBody)}`);
     }
     const pinOff = await json('PATCH', '/config/flags/require_pin', {
       token: admin,
@@ -5474,7 +5495,7 @@ async function main() {
     if (pinOff.enabled !== false) {
       throw new Error(`require_pin restore failed: ${JSON.stringify(pinOff)}`);
     }
-    console.log('✓ require_pin flag: no-pin checkout → 400 PIN_REQUIRED, restored');
+    console.log('✓ require_pin flag: no-pin quote → 400 PIN_REQUIRED, restored');
   }
 
   // ── FEATURE_FLAGS.md: geo/device targeting — admin PATCH round-trip ──
@@ -5712,8 +5733,10 @@ async function main() {
       token: partner,
       body: { orderId: payOrder.id, riderId: SEED.riderId },
     });
+    const hoPay = await json('POST', `/orders/${payOrder.id}/pickup-handover`, { token: picker, body: {} });
+    if (!hoPay?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(hoPay)}`);
     await walkTo(payOrder.id, null, [
-      { token: rider, status: 'PICKED_UP' },
+      { token: rider, status: 'PICKED_UP', handoverCode: hoPay.handoverCode },
       { token: rider, status: 'IN_TRANSIT' },
     ]);
     const delivery = await proveDelivery(payOrder.id, rider, buyer);

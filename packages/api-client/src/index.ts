@@ -462,6 +462,29 @@ export interface PromoPreview {
   [key: string]: unknown;
 }
 
+/** Server-priced buyer checkout preview. Quote IDs are short-lived and buyer-bound. */
+export interface CheckoutQuote {
+  quoteId: string;
+  expiresAt: string;
+  storeId: string;
+  itemCount: number;
+  pricing: {
+    subtotalPaisa: number;
+    deliveryFeePaisa: number;
+    appliedDeliveryFeePaisa: number;
+    freeDeliveryAbovePaisa: number;
+    freeDeliveryApplied: boolean;
+    tipPaisa: number;
+    promoCode: string | null;
+    discountPaisa: number;
+    surgeMultiplier: number;
+    surgeFeePaisa: number;
+    totalPaisa: number;
+    lines: { productId: string; quantity: number; unitPricePaisa: number; lineTotalPaisa: number }[];
+  };
+}
+
+
 /** Stage 19: saved product favorite. Stage 36: optional `name`. */
 export interface FavoriteLine {
   productId: string;
@@ -1442,7 +1465,19 @@ export interface FaltuApiClient {
     skipped: number;
     cleared?: number;
   }>;
-  checkoutCart: (opts?: {
+  quoteCartCheckout: (opts?: {
+    citySlug?: string;
+    lat?: number;
+    lng?: number;
+    tipPaisa?: number;
+    promoCode?: string;
+    deliveryNote?: string;
+    deliveryNoteCode?: string;
+    cookingInstructions?: string;
+    noCutlery?: boolean;
+    paymentMethod?: 'PREPAID' | 'COD';
+  }) => Promise<CheckoutQuote>;
+  checkoutCart: (opts: {
     citySlug?: string;
     /** Stage 8 lite — pin for serviceability gate */
     lat?: number;
@@ -1459,10 +1494,10 @@ export interface FaltuApiClient {
     cookingInstructions?: string;
     /** Zomato parity: "don't send cutlery". */
     noCutlery?: boolean;
-    /** Stage 46: auto-trim stock shortfalls before checkout */
-    trimStock?: boolean;
     /** COD = pay at delivery (order confirms without a PSP capture). */
     paymentMethod?: 'PREPAID' | 'COD';
+    /** Required short-lived server quote; revalidated before order creation. */
+    quoteId: string;
   }) => Promise<{
     order: {
       id: string;
@@ -3544,6 +3579,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         cleared?: number;
       }>('POST', '/favorites/to-cart', Object.keys(body).length ? body : {});
     },
+    quoteCartCheckout: (opts) =>
+      request<CheckoutQuote>('POST', '/cart/quote', opts ?? {}),
     checkoutCart: (opts) => {
       const body: {
         citySlug?: string;
@@ -3555,20 +3592,19 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         noCutlery?: boolean;
         promoCode?: string;
         deliveryNote?: string;
-        trimStock?: boolean;
         paymentMethod?: 'PREPAID' | 'COD';
-      } = {};
-      if (opts?.citySlug) body.citySlug = opts.citySlug;
-      if (opts?.lat !== undefined) body.lat = opts.lat;
-      if (opts?.lng !== undefined) body.lng = opts.lng;
-      if (opts?.tipPaisa !== undefined) body.tipPaisa = opts.tipPaisa;
-      if (opts?.promoCode) body.promoCode = opts.promoCode;
-      if (opts?.cookingInstructions) body.cookingInstructions = opts.cookingInstructions;
-      if (opts?.noCutlery) body.noCutlery = true;
-      if (opts?.deliveryNote) body.deliveryNote = opts.deliveryNote;
-      if (opts?.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
-      if (opts?.trimStock) body.trimStock = true;
-      if (opts?.paymentMethod) body.paymentMethod = opts.paymentMethod;
+        quoteId: string;
+      } = { quoteId: opts.quoteId };
+      if (opts.citySlug) body.citySlug = opts.citySlug;
+      if (opts.lat !== undefined) body.lat = opts.lat;
+      if (opts.lng !== undefined) body.lng = opts.lng;
+      if (opts.tipPaisa !== undefined) body.tipPaisa = opts.tipPaisa;
+      if (opts.promoCode) body.promoCode = opts.promoCode;
+      if (opts.cookingInstructions) body.cookingInstructions = opts.cookingInstructions;
+      if (opts.noCutlery) body.noCutlery = true;
+      if (opts.deliveryNote) body.deliveryNote = opts.deliveryNote;
+      if (opts.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
+      if (opts.paymentMethod) body.paymentMethod = opts.paymentMethod;
       return request<{
         order: {
           id: string;
