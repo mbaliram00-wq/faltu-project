@@ -75,16 +75,6 @@ export function localizedOfferState(state: OfferState, t: RiderTranslate): strin
   return t(OFFER_STATE_KEYS[state]);
 }
 
-export function localizedCodStatus(status: string, t: RiderTranslate): string {
-  const keys: Record<string, string> = {
-    PAID: 'cod.statusPaid',
-    PARTIAL: 'cod.statusPartial',
-    FAILED: 'cod.statusFailed',
-    NONE: 'cod.statusNone',
-  };
-  return t(keys[status] ?? 'cod.statusPending');
-}
-
 export function localizedOfferCountdown(seconds: number, t: RiderTranslate): string {
   return seconds > 0 ? t('offers.secondsLeft', { seconds }) : t('offers.expired');
 }
