@@ -28,7 +28,28 @@ A new unknown phone cannot create a rider account through the generic OTP flow: 
 | Image storage | `packages/modules/images/src/routes.ts`: `POST /upload` is for admin/ops; `GET /:id` serves uploaded image bytes without authentication and sets public caching. `packages/modules/images/src/index.ts` stores image metadata and bytes through the configured storage adapter. | This image pipeline is unsuitable for identity documents. Do not upload IDs/selfies through it or expose them through public image URLs. |
 | Compliance module | `packages/modules/compliance` currently covers state/quarter welfare accrual and filing routes. | Gig-worker welfare compliance is a separate concern from rider identity verification. |
 | AuthZ / provisioning | `docs/STAFF_PROVISIONING_GAP_ANALYSIS.md` records missing rider approval/invitation provisioning; current code confirms no KYC model or dispatch gate. | Approval and role provisioning must be designed together. |
-| Planned documents | `docs/SCREEN_ARCHITECTURE.md` and `docs/GIG_WORKER_COMPLIANCE.md` are marked Planned. The planned Aadhaar/DigiLocker route is not a verified legal requirement or implemented workflow. | Do not copy planned document checklists into production UI. |
+| Planned documents | `docs/SCREEN_ARCHITECTURE.md` is a design plan. It is not an approved private KYC checklist. Separately, Central Social Security Code section 113 and Rule 48 of the 2026 Central Rules require eligible gig/platform workers to register through the designated government portal using Aadhaar and other prescribed information by self-declaration. | Keep statutory e-Shram registration separate from Faltu's private identity/vehicle review; do not retain raw Aadhaar copies in Faltu by default. |
+
+## 2A. Statutory worker registration is a separate workstream
+
+The Central Government's Code on Social Security, 2020 sections 17–141 (including sections 113 and 114) were brought into force on 21 November 2025 by S.O. 5319(E). The Social Security (Central) Rules, 2026 (G.S.R. 344(E)) were notified on 8 May 2026 and Rule 1(2) makes them effective on publication.
+
+Rule 48 of the Central Rules provides, in summary:
+- Gig/platform workers aged 16+ register on the designated Central Government portal using Aadhaar and other prescribed documents, on a self-declaration basis.
+- Aggregators must share existing worker details within 45 days of commencement of the Rules for UAN/unique-number generation/linking. Since the Rules commenced on 8 May 2026, that 45-day deadline fell on 22 June 2026.
+- New worker registration and worker exit updates must be sent in real time or daily.
+- Worker particulars must be updated monthly or at the portal-specified cadence.
+- The 90/120-day engagement test is a condition for certain social-security benefit eligibility; it is not a rider hiring or dispatch threshold.
+
+The Ministry's e-Shram portal already has an Aggregator module (launched 12 December 2024); PIB reported 12 aggregators onboarded by 29 January 2026. The repository has no Faltu aggregator onboarding, API contract/credentials, UAT, worker feed or successful worker-registration receipts.
+
+**P0 compliance action:** Compliance/Legal must confirm whether Faltu has registered as an aggregator and met the 22 June 2026 existing-worker feed deadline, obtain the approved portal specifications/credentials, and reconcile current/new/exit worker records. If the deadline was missed, get counsel's remediation instructions. Do not invent API endpoints or claim the integration is live.
+
+**Data boundary:** Rule 48's Aadhaar requirement belongs to government worker registration/self-declaration. Do not collect or store raw Aadhaar copies in Faltu's private KYC store by default. Prefer the designated portal/approved aggregator workflow; retain only the minimum UAN/registration reference and status needed for reconciliation, under a reviewed access/retention policy.
+
+Bihar's Act 08 of 2025 includes food and grocery delivery in Schedule I, but section 1(3) requires a separate Bihar Gazette commencement notification. The current source review did not verify that notification, the Board's operational status or the prescribed registration procedure. The state registration workflow therefore stays separate and must not be assumed live. Faltu must monitor this state gate.
+
+Vehicle compliance is another separate axis: section 3 of the Motor Vehicles Act requires an effective driving licence to drive a motor vehicle in a public place. This does not justify requiring a driving licence from every rider regardless of vehicle class, nor does it decide which copies Faltu must retain. Define vehicle categories and verification methods with Legal and Operations.
 
 ## 3. Severity-ranked findings
 
@@ -79,7 +100,7 @@ No document type should be hard-coded until the following are approved.
 | Decision | Required owner | Minimum decision output |
 |---|---|---|
 | Rider categories and jurisdiction | Legal + Operations | Where Faltu operates and which actual rider/vehicle types are supported (e.g. bicycle, motor vehicle, walking/other where applicable). |
-| Identity evidence | Legal | Whether evidence is required, the precise accepted document(s), alternatives and a non-document path where lawful. Do not assume Aadhaar is mandatory. |
+| Private identity evidence | Legal | Whether Faltu needs any separate private identity evidence beyond the central e-Shram worker-registration workflow; exact document(s), alternatives and lawful purpose. Central e-Shram registration has its own Aadhaar/self-declaration requirements under Rule 48; this is not permission to collect an Aadhaar copy for private KYC. |
 | Driving/vehicle evidence | Legal + Fleet/Ops | What is required for each supported vehicle class and which expiry/validity rules apply. |
 | DigiLocker / verification provider | Legal + Security | Approved provider, contract/DPA, API scopes, user consent flow, security review, verification response retained and vendor deletion terms. |
 | Bank/payee verification | Finance + Legal + Security | Separate purpose, provider, ownership verification method, permitted fields and payout-system boundary. Do not collect bank documents merely because they are convenient. |
@@ -101,6 +122,21 @@ No document type should be hard-coded until the following are approved.
 8. **Shared dispatch eligibility policy.** Once model/backfill are ready, require server approval and all current required checks at every dispatch path. Expired, suspended, missing or unknown states fail closed for new offers; define how active assignments are safely handled.
 9. **Human review first.** Do not add AI face matching, automated rejection or biometric/liveness capture without separate necessity, vendor and privacy approval. Provide a human review path.
 10. **Low-bandwidth capture UX.** Only after policy approval: resumable uploads, local preview, explicit permission requests, clear upload progress, retry after network loss, no duplicate submission, accessible Hindi/English copy and no long-lived document cache on shared devices.
+
+## 5A. Owner-approved engineering safeguards (2026-10-31)
+
+The project owner approved continuation of the Phase 5 engineering direction. This approval is recorded as approval of engineering safeguards, **not** as legal sign-off on document requirements, statutory filings, processor contracts or retention periods.
+
+Approved default controls for implementation:
+1. Keep Faltu private KYC and statutory e-Shram registration separate. Do not duplicate Aadhaar capture/storage in Faltu where the government portal/self-declaration workflow is available.
+2. Do not require Aadhaar copies, PAN, bank statements, selfies, face match, liveness or background checks for private KYC unless a documented, vehicle-/role-specific legal purpose and approved provider justify them.
+3. For motor-vehicle riders, verify the licence/vehicle/insurance obligations applicable to the actual vehicle class; do not impose motor-vehicle documents on bicycle or non-motorised riders.
+4. Use human review with written reason codes and a worker correction/appeal route. No AI/biometric auto-rejection.
+5. Identity evidence, if later approved, must use private encrypted storage, least-privilege reviewer access, expiring scoped access and lifecycle deletion; never use public `/images/:id`.
+6. Never make an existing rider ineligible solely because a new KYC field is null. Any eligibility rollout needs approved legacy backfill, notice, review SLA, active-assignment handling and rollback.
+7. Track the central e-Shram aggregator deadline and the Bihar Act commencement as separate compliance obligations. Do not represent either integration as complete until there is a government receipt/UAN/Board confirmation and reconciled records.
+
+Open legal/operations decisions remain: exact private KYC evidence matrix, vehicle categories, lawful purpose and notice, retention schedule, approved e-Shram aggregator data-sharing spec, Bihar commencement/Board procedure, reviewer role/MFA and final grievance/appeal policy.
 
 ## 6. Domain lifecycle scaffold added in this increment
 
@@ -143,11 +179,22 @@ Allowed transitions are explicit and unknown transitions fail closed. Suspended 
 
 ## 8. Explicit non-goals for this PR
 
-- No Aadhaar, PAN, driving licence, RC, insurance or bank-document collection.
+- No private Faltu Aadhaar-copy collection. Statutory e-Shram Aadhaar/self-declaration must run through the approved government workflow. No private PAN, bank statement or other document collection until its separate purpose and policy are approved.
 - No selfie, face match, liveness or background-check vendor.
 - No public or signed URL for any identity document.
 - No KYC Prisma migration, because the required data fields, processors, retention, reviewer role and existing-rider migration are not approved.
 - No production dispatch gate, because there is no reliable existing rider approval state to read or backfill.
 - No automatic approval or blanket blocking of current riders.
 
-**Next safe action:** obtain the Gate A policy decisions, then design the applicant identity, schema and private document boundary together. Do not start document upload UI before those decisions are approved.
+**Next safe action:** verify Faltu's e-Shram aggregator onboarding and existing-worker feed first. Obtain the government API specification/credentials. In parallel, obtain Bihar Act commencement/Board/rules confirmation. Continue private KYC design only after the per-vehicle evidence matrix and retention/reviewer policies are approved.
+
+
+## 9. Primary legal and government sources reviewed (2026-10-31)
+
+- [Code on Social Security commencement notification S.O. 5319(E), 21 Nov 2025](https://labour.gov.in/sites/default/files/e-_noti-ss_0.pdf)
+- [Social Security (Central) Rules, 2026, G.S.R. 344(E), Rule 48 and Rule 49, 8 May 2026](https://www.labour.gov.in/static/uploads/2026/05/49aa9b62c2125499c37399b90e969d67.pdf)
+- [Ministry/PIB: e-Shram Aggregator module and aggregator onboarding status, 29 Jan 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2220307)
+- [Official Bihar Gazette: Bihar Act 08 of 2025, 12 Aug 2025](https://vidhansabha.bihar.gov.in/pdf/enected%20bill/gudget2025/1339.pdf)
+- [Bihar CM Secretariat response, 30 Mar 2026, confirming enactment (not a commencement notification)](https://cmsonline.bihar.gov.in/viewletterdetailsuser.aspx?id=2025065057)
+- [Motor Vehicles Act section 3 — necessity for driving licence](https://indiacode.ecourtsindia.com/mv-act/section/3/)
+- [DPDP Act commencement notification G.S.R. 843(E), 13 Nov 2025](https://egazette.gov.in/WriteReadData/2025/267647.pdf)
