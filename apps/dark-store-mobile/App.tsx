@@ -170,7 +170,6 @@ export default function App() {
 function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeMode: ThemeMode; setThemeMode: (m: ThemeMode) => void }) {
   const theme = useOpsTheme();
   const { colors, space, radius, isDark } = theme;
-  const now = useNow();
   const insets = useSafeAreaInsets();
   // ponytail: native RNCSafeAreaView doesn't pad on this build — JS insets do.
   const safePad = { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right };
@@ -233,6 +232,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [selected, setSelected] = useState<Order | null>(null);
   const [pickupHandoverEnabled, setPickupHandoverEnabled] = useState(false);
   const [pickupHandover, setPickupHandover] = useState<IssuedPickupHandover | null>(null);
+  const pickupCodeNeedsClock = Boolean(
+    pickupHandover && Number.isFinite(Date.parse(pickupHandover.expiresAt)) && Date.now() < Date.parse(pickupHandover.expiresAt),
+  );
+  const now = useNow(pickupCodeNeedsClock ? 1_000 : 60_000);
   const [timeline, setTimeline] = useState<OrderTimeline | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [picklist, setPicklist] = useState<any>(null);
@@ -1475,6 +1478,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 title={t(locale, 'openDispatch')}
                 onPress={() => {
                   setSelected(null);
+                  setPickupHandover(null);
+                  setPickupHandoverEnabled(false);
                   setTab('more');
                   setMoreView('dispatch');
                 }}
