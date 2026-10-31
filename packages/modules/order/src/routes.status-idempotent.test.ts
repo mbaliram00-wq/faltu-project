@@ -546,6 +546,75 @@ describe('PATCH /orders/:id/status — verified pickup handover', () => {
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
   });
 
+  it('hides evidence belonging to a different order', async () => {
+    const readProofEvidence = vi.fn(async () => ({
+      orderId: 'another-order',
+      bytes: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+      contentType: 'image/jpeg',
+    }));
+    const secureApp: Express = express();
+    secureApp.use(express.json());
+    secureApp.use((req, _res, next) => {
+      (req as unknown as Record<string, unknown>).user = userFor(actingAs);
+      next();
+    });
+    secureApp.use('/orders', createOrderRoutes({
+      assignedRiderOf: async () => assignedRider,
+      readProofEvidence,
+    }) as never);
+    secureApp.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof AppError) {
+        res.status(err.statusCode).json(err.toJson());
+        return;
+      }
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+    });
+    const secureServer = secureApp.listen(0);
+    try {
+      const secureBase = `http://127.0.0.1:${(secureServer.address() as { port: number }).port}`;
+      const response = await fetch(`${secureBase}/orders/order-1/delivery-proof/photo/photo-2`);
+      expect(response.status).toBe(404);
+      expect(readProofEvidence).toHaveBeenCalledWith('photo-2');
+    } finally {
+      await new Promise<void>((resolve) => secureServer.close(() => resolve()));
+    }
+  });
+
+  it('denies an unassigned rider before reading private evidence', async () => {
+    const readProofEvidence = vi.fn(async () => ({
+      orderId: 'order-1',
+      bytes: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+      contentType: 'image/jpeg',
+    }));
+    assignedRider = 'rider-2';
+    const secureApp: Express = express();
+    secureApp.use(express.json());
+    secureApp.use((req, _res, next) => {
+      (req as unknown as Record<string, unknown>).user = userFor(actingAs);
+      next();
+    });
+    secureApp.use('/orders', createOrderRoutes({
+      assignedRiderOf: async () => assignedRider,
+      readProofEvidence,
+    }) as never);
+    secureApp.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof AppError) {
+        res.status(err.statusCode).json(err.toJson());
+        return;
+      }
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+    });
+    const secureServer = secureApp.listen(0);
+    try {
+      const secureBase = `http://127.0.0.1:${(secureServer.address() as { port: number }).port}`;
+      const response = await fetch(`${secureBase}/orders/order-1/delivery-proof/photo/photo-3`);
+      expect(response.status).toBe(403);
+      expect(readProofEvidence).not.toHaveBeenCalled();
+    } finally {
+      await new Promise<void>((resolve) => secureServer.close(() => resolve()));
+    }
+  });
+
   it('denies another rider before attempting to redeem the code', async () => {
     assignedRider = 'rider-2';
 
