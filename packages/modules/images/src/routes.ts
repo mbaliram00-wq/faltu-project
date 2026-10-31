@@ -68,7 +68,14 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
       return;
     }
-    const [bytes, record] = await Promise.all([deps.storage.get(id), deps.service.getRecord(id)]);
+    const record = await deps.service.getRecord(id);
+    // Delivery evidence is stored in the same blob store as catalogue images,
+    // but must never inherit the public cacheable /images/:id access path.
+    if (record?.isPrivate) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
+      return;
+    }
+    const bytes = await deps.storage.get(id);
     if (!bytes) {
       const fallback = await deps.placeholder?.(id);
       if (fallback) {
