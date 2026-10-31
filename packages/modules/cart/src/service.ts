@@ -1027,7 +1027,7 @@ export async function checkout(
         | { claimed: false; orderId: string; payloadHashMismatch: boolean };
       if (!claim.claimed && claim.orderId) {
         const placedOrder = await deps.recoverCheckoutOrder?.(userId, qid, payloadHash) as
-          | { id: string; status: string; totalPaisa: number; deliveryFeePaisa?: number; surgeMultiplier?: number; surgeFeePaisa?: number }
+          | { id: string; status: string; totalPaisa: number; deliveryFeePaisa?: number; surgeMultiplier?: number; surgeFeePaisa?: number; subtotalPaisa?: number; appliedDeliveryFeePaisa?: number; tipPaisa?: number; discountPaisa?: number; promoCode?: string | null; deliveryNote?: string | null; deliveryNoteCode?: string | null }
           | undefined;
         if (!placedOrder) {
           throw conflict('Recovered order is unavailable. Contact support quote the order id or retry checkout.', {
@@ -1036,30 +1036,38 @@ export async function checkout(
         }
         await store.clearCartIfUnchanged(userId, prepared.cart).catch(() => undefined);
         const liveCart = await store.getCart(userId);
+        // Durable pricing snapshot: prefer the persisted order fields, then the
+        // (still-TTL'd) quote pricing, then the current prepared values. Never
+        // zero out tip/discount/promo on recovery — that would hand the buyer a
+        // wrong breakdown and diverge from the original checkout response.
+        const quotePricing = stored?.quote?.pricing;
+        const recoveredDeliveryFeePaisa = placedOrder.deliveryFeePaisa ?? quotePricing?.appliedDeliveryFeePaisa ?? 0;
+        const recoveredTipPaisa = placedOrder.tipPaisa ?? quotePricing?.tipPaisa ?? prepared.orderInput.tipPaisa ?? 0;
+        const recoveredDiscountPaisa = placedOrder.discountPaisa ?? quotePricing?.discountPaisa ?? prepared.orderInput.discountPaisa ?? 0;
+        const recoveredPromoCode = placedOrder.promoCode ?? quotePricing?.promoCode ?? prepared.orderInput.promoCode ?? null;
+        const recoveredSubtotalPaisa = placedOrder.subtotalPaisa ?? quotePricing?.subtotalPaisa ?? Math.max(0, placedOrder.totalPaisa - recoveredDeliveryFeePaisa - recoveredTipPaisa + recoveredDiscountPaisa);
         return {
           order: {
             id: placedOrder.id,
             status: placedOrder.status,
             totalPaisa: placedOrder.totalPaisa,
-            deliveryFeePaisa: placedOrder.deliveryFeePaisa ?? 0,
-            surgeMultiplier: placedOrder.surgeMultiplier,
-            surgeFeePaisa: placedOrder.surgeFeePaisa,
-            deliveryNote: null,
-            deliveryNoteCode: null,
+            deliveryFeePaisa: recoveredDeliveryFeePaisa,
+            surgeMultiplier: placedOrder.surgeMultiplier ?? quotePricing?.surgeMultiplier,
+            surgeFeePaisa: placedOrder.surgeFeePaisa ?? quotePricing?.surgeFeePaisa,
+            deliveryNote: placedOrder.deliveryNote ?? prepared.orderInput.deliveryNote ?? null,
+            deliveryNoteCode: placedOrder.deliveryNoteCode ?? prepared.orderInput.deliveryNoteCode ?? null,
           },
           cart: liveCart,
           pricing: {
             citySlug: prepared.orderInput.citySlug ?? null,
-            // Persisted fee itemization is authoritative after recovery; subtotal/
-            // tip/discount collapse into the persistable fields (order row).
-            deliveryFeePaisa: placedOrder.deliveryFeePaisa ?? 0,
-            freeDeliveryAbovePaisa: prepared.freeDeliveryAbovePaisa,
-            subtotalPaisa: Math.max(0, placedOrder.totalPaisa - (placedOrder.deliveryFeePaisa ?? 0)),
-            appliedDeliveryFeePaisa: placedOrder.deliveryFeePaisa ?? 0,
-            freeDeliveryApplied: (placedOrder.deliveryFeePaisa ?? 0) === 0,
-            tipPaisa: 0,
-            promoCode: null,
-            discountPaisa: 0,
+            deliveryFeePaisa: quotePricing?.deliveryFeePaisa ?? recoveredDeliveryFeePaisa,
+            freeDeliveryAbovePaisa: quotePricing?.freeDeliveryAbovePaisa ?? prepared.freeDeliveryAbovePaisa,
+            subtotalPaisa: recoveredSubtotalPaisa,
+            appliedDeliveryFeePaisa: placedOrder.appliedDeliveryFeePaisa ?? quotePricing?.appliedDeliveryFeePaisa ?? recoveredDeliveryFeePaisa,
+            freeDeliveryApplied: (placedOrder.appliedDeliveryFeePaisa ?? quotePricing?.appliedDeliveryFeePaisa ?? recoveredDeliveryFeePaisa) === 0,
+            tipPaisa: recoveredTipPaisa,
+            promoCode: recoveredPromoCode,
+            discountPaisa: recoveredDiscountPaisa,
             pinApplied: prepared.pinApplied,
             lat: prepared.orderInput.deliveryLat ?? null,
             lng: prepared.orderInput.deliveryLng ?? null,

@@ -1728,6 +1728,10 @@ describe('durable order claims (checkout quote idempotency)', () => {
     const result = await checkout('u1', deps, { ...opts, quoteId: 'q-crash' });
     expect(result.order.id).toBe('o-durable-crash');
     expect(result.order.totalPaisa).toBe(4_900);
+    // Phase 4: recovery must preserve the buyer-facing pricing breakdown —
+    // never zero out tip/discount/promo on replay.
+    expect(result.pricing.tipPaisa).toBe(100);
+    expect(result.pricing.discountPaisa).toBe(0);
     expect(deps.createOrder).not.toHaveBeenCalled();
   });
 
