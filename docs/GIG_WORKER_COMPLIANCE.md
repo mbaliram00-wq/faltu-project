@@ -33,7 +33,7 @@
 
 The Ministry stated on 29 January 2026 that e-Shram's Aggregator module had been launched on 12 December 2024 and 12 major aggregators had been onboarded at that point. That is evidence the module exists, not evidence that Faltu has access or that a public API contract is available.
 
-**Contribution / reporting:** Rule 49 provides central contribution assessment/filing mechanics, including provisional contribution by 30 June and final return/outstanding payment by 31 October after financial-statement finalisation. The exact applicable contribution basis, rates, adjustments and current portal workflow must be reviewed by Finance/legal against Code section 114 and Rule 49 before any Faltu ledger is marked compliant.
+**Contribution / reporting — conditional, do not accrue speculatively:** Code section 114(4) sets a band of 1–2% of annual turnover for notified aggregator categories, capped at 5% of the amount paid/payable to gig/platform workers; the Central Government must notify the applicable rate. Section 114(5) separately says the commencement date of aggregator contributions must be notified. I did not verify a notification setting either the operative rate or contribution commencement date as at 31 Oct 2026. Rule 49 provides the assessment/filing machinery (provisional assessment by 30 June, final return/outstanding amount by 31 October after financial-statement finalisation), but those dates must not be treated as a currently payable Faltu levy until the section 114(4)/(5) notifications are verified. Finance/Legal must re-check the latest Gazette before accrual, collection or payment.
 
 **Portal access blocker:** This repository contains no Faltu e-Shram aggregator credentials, API contract, UAT result, worker feed or successful registration receipts. No integration endpoint has been inferred. Until MoLE provides approved access/specifications, use a tracked manual reconciliation process approved by Compliance; do not build a speculative API client.
 
@@ -62,7 +62,7 @@ The Ministry stated on 29 January 2026 that e-Shram's Aggregator module had been
 
 ### Key Legal Conflict
 
-The central vs state overlap is unresolved. Karnataka HC is hearing a constitutional challenge (IAMAI vs State of Karnataka). The central Code on Social Security, 2020 and state laws both claim jurisdiction. Article 254 (repugnancy) may ultimately decide. **Faltu must comply with both until the conflict is resolved.**
+Central and state worker-registration/welfare frameworks can overlap, but commencement dates, registration procedure, fees and non-duplication rules are instrument-specific. Do not simply stack contribution rates or assume every state Act is operational. Check the applicable Gazette commencement and rules, the Central aggregator contribution notification, and the state-specific Board/fee notices before configuring ledgers. Obtain counsel's advice on any repugnancy or double-contribution question.
 
 ---
 
