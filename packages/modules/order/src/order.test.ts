@@ -38,6 +38,7 @@ vi.mock('@faltu/db', () => {
 import { prisma } from '@faltu/db';
 import {
   createOrder,
+  quoteOrderPricing,
   transitionOrder,
   advanceToPaymentConfirmed,
   applyDeliveryFee,
@@ -168,6 +169,63 @@ describe('createOrder (service)', () => {
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
     vi.mocked(prisma.store.findUnique).mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' } as never);
     clearMemoryNotes();
+  });
+
+  it('quotes server catalogue pricing without creating an order or reserving inventory', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([
+      { name: 'Extra cheese', pricePaisa: 500 } as never,
+    ]);
+    const quote = await quoteOrderPricing({
+      buyerId,
+      storeId,
+      items: [{
+        productId,
+        quantity: 2,
+        customizations: [{ name: 'Extra cheese', value: '', pricePaisa: 1 }],
+      }],
+      deliveryFeePaisa: 300,
+      tipPaisa: 100,
+      discountPaisa: 200,
+    });
+
+    expect(quote).toMatchObject({
+      subtotalPaisa: 10_000,
+      appliedDeliveryFeePaisa: 300,
+      tipPaisa: 100,
+      discountPaisa: 200,
+      totalPaisa: 10_200,
+      items: [{
+        productId,
+        quantity: 2,
+        unitPricePaisa: 5_000,
+        customizations: [{ name: 'Extra cheese', value: '', pricePaisa: 500 }],
+      }],
+    });
+    expect(quote.pricingFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('changes the pricing fingerprint when catalogue price changes', async () => {
+    vi.mocked(prisma.product.findFirst)
+      .mockResolvedValueOnce({ pricePaisa: 4500 } as never)
+      .mockResolvedValueOnce({ pricePaisa: 4700 } as never);
+    const input = { buyerId, storeId, items: [{ productId, quantity: 1 }] };
+    const first = await quoteOrderPricing(input);
+    const second = await quoteOrderPricing(input);
+    expect(first.pricingFingerprint).not.toBe(second.pricingFingerprint);
+    expect(first.totalPaisa).toBe(4500);
+    expect(second.totalPaisa).toBe(4700);
+  });
+
+  it('refuses order creation when the quoted pricing fingerprint is stale', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const input = { buyerId, storeId, items: [{ productId, quantity: 1 }] };
+    await expect(createOrder(input, {}, 'stale-pricing-fingerprint')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_QUOTE_CHANGED' },
+    });
+    expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
   it('rejects a closed store instead of queueing an order it will not accept', async () => {

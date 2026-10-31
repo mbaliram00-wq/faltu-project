@@ -1,3 +1,4 @@
+- **Server-authoritative buyer checkout quote:** JWT `POST /cart/quote` returns a buyer/cart/options-bound quote with 120s expiry and no order or HARD stock reservation; `POST /cart/checkout` requires its `quoteId` and revalidates stock, promo, fee and pricing before order/payment. Buyer web/mobile review the quoted total; stock trim is a separate action followed by a new quote.
 # Changelog
 
 **Last Updated:** 2026-09-18

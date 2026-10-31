@@ -7,6 +7,7 @@ export type {
   ReserveLines,
   StockLines,
   CreatedOrder,
+  OrderPricingQuote,
   AddItemsResult,
   SubstituteResult,
   RequestReturnResult,
@@ -33,6 +34,7 @@ export {
 } from './access.js';
 export {
   createOrder,
+  quoteOrderPricing,
   requestReturn,
   completeReturn,
   rejectOrder,
@@ -79,3 +81,10 @@ export {
 export type { ProofDeps, ProofType, DeliveryOtpNotice, RequestOtpResult, SubmitProofInput, SubmitProofResult } from './proof.js';
 export { codView, getCod, collectCod, failCod } from './cod.js';
 export type { CodView, CodStatus } from './cod.js';
+export {
+  claimCheckoutOrder,
+  commitCheckoutOrder,
+  releaseCheckoutOrder,
+  recoverCheckoutOrder,
+} from './checkout-idem.js';
+export type { CheckoutClaimResult } from './checkout-idem.js';

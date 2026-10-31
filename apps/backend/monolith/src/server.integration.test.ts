@@ -203,9 +203,17 @@ describe('server integration', () => {
     it('rejects a malformed body before auth', async () => {
       const { status } = await fetchJson('/payments/webhook', {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: '{not json',
       });
       expect(status).toBe(400);
+    });
+
+    it('authenticates before validating body contents (auth-first webhook)', async () => {
+      const { status } = await fetchJson('/payments/webhook', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      expect(status).toBe(401);
     });
 
     it('rejects a missing secret', async () => {

@@ -2892,8 +2892,8 @@
         "tags": [
           "Orders"
         ],
-        "summary": "Substitute an out-of-stock item (assigned picker, PICKING only)",
-        "description": "Only the picker whose id matches Order.pickerId may substitute this order. Order must be PICKING. Same store + same category required; substitute price must be ≤ 1.3× the original. Order total stays as paid — the platform absorbs the price delta (reported as `substitutionDeltaPaisa`). Buyer gets a notification + live ws push. Substituting an already-substituted item is rejected.\n",
+        "summary": "Substitute an out-of-stock item (picker, PICKING only)",
+        "description": "Swaps the item's product in place. Same store + same category required; substitute price must be ≤ 1.3× the original. Order total stays as paid — the platform absorbs the price delta (reported as `substitutionDeltaPaisa`). Buyer gets a notification + live ws push. Substituting an already-substituted item is rejected.\n",
         "operationId": "substituteOrderItem",
         "security": [
           {
@@ -2980,8 +2980,8 @@
         "tags": [
           "Orders"
         ],
-        "summary": "Ranked substitution candidates (assigned picker)",
-        "description": "Only the picker whose id matches Order.pickerId may read candidate prices for this order. Order must be PICKING. Substitution V2 — ranked same-category candidates for an out-of-stock order item before swapping. Requires `productId` query param.\n",
+        "summary": "Ranked substitution candidates (picker)",
+        "description": "Substitution V2 — ranked same-category candidates for an out-of-stock order item before swapping. Requires `productId` query param.\n",
         "operationId": "suggestSubstituteCandidates",
         "security": [
           {
@@ -7341,14 +7341,10 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
-        },
-        "description": "Picker only. The order must still be PICKING and Order.pickerId must equal the authenticated user id. Partner, manager, packer, admin and kitchen sessions may read where otherwise authorized but cannot write picked quantities."
+        }
       }
     },
     "/products/{productId}": {
@@ -10779,7 +10775,7 @@
           "Cart"
         ],
         "summary": "Checkout cart to order",
-        "description": "Creates order (stock reserve) and clears cart.\nOptional `citySlug` applies Stage 3 lite delivery fee from city config\n(waived when subtotal ≥ freeDeliveryAbovePaisa). Fee is included in order.totalPaisa.\nStage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed\n(`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).\nOmitting pin still enforces open hours (uses city anchor for distance).\nStage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.\nStage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.\nStage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.\nStage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\nStage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines\n(`CART_INSUFFICIENT_STOCK`).\nStage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check\n(`pricing.stockTrimmed` / `stockRemoved` when applied).\nStage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;\nresponse `pricing.pinApplied` is true when pin filled missing fields.\n",
+        "description": "Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before creating the order (stock reserve) and clearing the unchanged cart.\nCreates order (stock reserve) and clears cart.\nOptional `citySlug` applies Stage 3 lite delivery fee from city config\n(waived when subtotal ≥ freeDeliveryAbovePaisa). Fee is included in order.totalPaisa.\nStage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed\n(`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).\nOmitting pin still enforces open hours (uses city anchor for distance).\nStage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.\nStage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.\nStage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.\nStage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\nStage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines\n(`CART_INSUFFICIENT_STOCK`).\nStage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check\n(`pricing.stockTrimmed` / `stockRemoved` when applied).\nStage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;\nresponse `pricing.pinApplied` is true when pin filled missing fields.\n",
         "operationId": "checkoutCart",
         "security": [
           {
@@ -10787,7 +10783,7 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -10845,7 +10841,7 @@
                   "trimStock": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Stage 46 — auto-trim short stock before checkout"
+                    "description": "Deprecated with required quotes. Call POST /cart/trim-stock, review the changed basket, then request a new quote."
                   },
                   "paymentMethod": {
                     "type": "string",
@@ -10855,8 +10851,16 @@
                     ],
                     "default": "PREPAID",
                     "description": "COD = pay at delivery; order confirms without a PSP capture"
+                  },
+                  "quoteId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Required for buyer checkout; references the short-lived quote from POST /cart/quote"
                   }
-                }
+                },
+                "required": [
+                  "quoteId"
+                ]
               }
             }
           }
@@ -21646,6 +21650,57 @@
           }
         }
       }
+    },
+    "/cart/quote": {
+      "post": {
+        "tags": [
+          "Cart"
+        ],
+        "summary": "Create a server-priced checkout quote",
+        "description": "Read-only checkout preview for the authenticated buyer and current cart. Returns server catalogue/add-on prices, delivery fee and surge, promo discount, rider tip and final payable amount. Quote is bound to the cart and checkout options, expires after 120 seconds, and creates neither an order nor a HARD inventory reservation. The buyer must submit quoteId to POST /cart/checkout. Cart, options, stock, promo, fee and catalogue pricing are revalidated before order creation. The response is private and no-store.",
+        "operationId": "quoteCheckout",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutQuoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Buyer-bound server-priced quote, valid for 120 seconds",
+            "headers": {
+              "Cache-Control": {
+                "description": "private, no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutQuote"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Empty cart, store closed, pin not serviceable, invalid promo, or insufficient stock"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -25259,6 +25314,196 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "CheckoutQuoteRequest": {
+        "type": "object",
+        "description": "Optional checkout options; latitude and longitude must be provided together.",
+        "properties": {
+          "citySlug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48
+          },
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "lng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "tipPaisa": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50000
+          },
+          "promoCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "deliveryNote": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "deliveryNoteCode": {
+            "type": "string",
+            "enum": [
+              "LEAVE_AT_DOOR",
+              "CALL_ON_ARRIVAL",
+              "DO_NOT_RING",
+              "OTHER"
+            ]
+          },
+          "cookingInstructions": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "noCutlery": {
+            "type": "boolean",
+            "default": false
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "PREPAID",
+              "COD"
+            ],
+            "default": "PREPAID"
+          }
+        }
+      },
+      "CheckoutQuote": {
+        "type": "object",
+        "required": [
+          "quoteId",
+          "expiresAt",
+          "storeId",
+          "itemCount",
+          "pricing"
+        ],
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemCount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pricing": {
+            "$ref": "#/components/schemas/CheckoutQuotePricing"
+          }
+        }
+      },
+      "CheckoutQuotePricing": {
+        "type": "object",
+        "required": [
+          "subtotalPaisa",
+          "deliveryFeePaisa",
+          "appliedDeliveryFeePaisa",
+          "freeDeliveryAbovePaisa",
+          "freeDeliveryApplied",
+          "tipPaisa",
+          "discountPaisa",
+          "surgeMultiplier",
+          "surgeFeePaisa",
+          "totalPaisa",
+          "lines"
+        ],
+        "properties": {
+          "subtotalPaisa": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deliveryFeePaisa": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Configured base delivery fee before free-delivery and surge application"
+          },
+          "appliedDeliveryFeePaisa": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Actual delivery amount charged, including any charged surge"
+          },
+          "freeDeliveryAbovePaisa": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "freeDeliveryApplied": {
+            "type": "boolean"
+          },
+          "tipPaisa": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "promoCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "discountPaisa": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "surgeMultiplier": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "surgeFeePaisa": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Surge amount actually charged; zero when delivery is waived"
+          },
+          "totalPaisa": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckoutQuoteLine"
+            }
+          }
+        }
+      },
+      "CheckoutQuoteLine": {
+        "type": "object",
+        "required": [
+          "productId",
+          "quantity",
+          "unitPricePaisa",
+          "lineTotalPaisa"
+        ],
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "unitPricePaisa": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Server price including server-resolved add-ons"
+          },
+          "lineTotalPaisa": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       }

@@ -1,6 +1,6 @@
 # Cart Module
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-10-30
 **Status: Partial** — Redis-backed cart (key `faltu:cart:{userId}`, TTL 7d) with in-process fallback
 
 **Implemented:** cart customizations (`POST /cart/items`, `PUT /cart`) — `CartItemCustomization[]` stored on cart lines and in `OrderItem.customizations` (Prisma `Json?` field). Schema validates `name` (1–64 chars), `value` (1–256 chars), `pricePaisa` (optional, nonnegative). Merge behavior: same `productId` adds quantities; customizations on new lines stored as-is.
@@ -22,7 +22,8 @@
 | `PATCH` | `/cart/items/:productId` | JWT | Stage 22/41 set qty (0 removes; stock cap) |
 | `DELETE` | `/cart/items/:productId` | JWT | Remove line |
 | `DELETE` | `/cart` | JWT | Clear |
-| `POST` | `/cart/checkout` | JWT | Create order + clear; Stage 28 pin fallback when lat/lng omitted |
+| `POST` | `/cart/quote` | JWT | Read-only, buyer-bound server quote; 120s expiry; no order or HARD stock reservation |
+| `POST` | `/cart/checkout` | JWT | Requires a valid `quoteId` from `/cart/quote`; revalidates cart/options/stock/prices before order creation; quote cannot be omitted |
 | `POST` | `/cart/reorder` | JWT | Fill cart from past order (optional `orderId`; else last DELIVERED) |
 | `GET` | `/favorites` | JWT | Stage 19/36/47 list; `name`; optional `?storeId=` |
 | `POST` | `/favorites` | JWT | Stage 19 save `{ storeId, productId }` |
@@ -30,8 +31,18 @@
 | `POST` | `/favorites/to-cart` | JWT | Stage 23/42/45/48 → cart (+ `quantity?`) |
 | `DELETE` | `/favorites/:productId` | JWT | Stage 19 unsave |
 
-Switching `storeId` on add clears previous lines. Checkout uses composition-root `createOrder` (reserve + price).
-Optional `citySlug` resolves fees via `getCityDeliveryFees` (config module). Fee is waived when subtotal ≥ free-delivery threshold; included in `order.totalPaisa`. Response `pricing` includes config fee, `subtotalPaisa`, `appliedDeliveryFeePaisa`, and `freeDeliveryApplied`.
+Adding an item from a different store returns **409 `CART_STORE_MISMATCH`** and preserves the existing cart. The buyer must explicitly clear/replace the cart first; UI conflict dialogs perform the clear only after confirmation. Reorder remains a separate explicit cart replacement operation. Checkout uses composition-root `createOrder` (reserve + price).
+Checkout quote flow:
+- Buyer requests `POST /cart/quote` with delivery pin/city, tip, promo and checkout instructions.
+- Server validates current AVAILABLE stock and serviceability, reads catalogue and active add-on prices, resolves delivery fee/surge/promo, and returns integer-paisa line totals + payable total.
+- Quote is bound to the authenticated buyer, store, cart fingerprint and checkout options; it expires after 120 seconds. Response is `Cache-Control: private, no-store`.
+- Quote creation is read-only: it does not create an order or reserve HARD stock.
+- Buyer places the order with the returned `quoteId`. Server recomputes current stock, fees, promo and catalogue/add-on price fingerprint before calling order creation. Order module checks that fingerprint again immediately before stock reservation / DB create.
+- Any cart/options/price/fee/promo drift fails with **409 `CHECKOUT_QUOTE_CHANGED`**; expired/missing/foreign quote fails with **409 `CHECKOUT_QUOTE_EXPIRED`**. Buyer must review a fresh quote and tap Pay again.
+- Quote is deleted after successful order creation. Payment creation still uses the order's persisted `totalPaisa`, not a client amount.
+- Legacy checkout callers may omit `quoteId` during migration; buyer-mobile supplies it.
+- **Durable demand layer (consolidation):** a quoted checkout first claims `(buyerId, quoteId)` in the `OrderCreationIdempotency` table (payload hash = cart+options fingerprints) before touching the TTL'd Redis quote. Commit after order creation; release on any pre-create failure; a committed claim replays the existing order instead of re-creating a duplicate after a crash between ORDER_COMMIT and the HTTP reply. Lost replies inside the 120s window also replay via the `faltu:checkout-quote-use:{quoteId}` marker (same intent) or fail `CHECKOUT_QUOTE_USED` (different intent / other buyer).
+
 
 **Stage 8 lite gate** (flag `serviceability_enforcement`): injected `assertCheckoutAllowed` rejects with **409** `NOT_SERVICEABLE` (pin out of radius) or `STORE_CLOSED` (outside city hours). Failed gate leaves cart intact.
 

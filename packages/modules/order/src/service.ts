@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as repo from './repository.js';
 import { canTransition } from './state-machine.js';
 import { canAccessOrder, canRequestTransition } from './access.js';
@@ -473,11 +474,142 @@ export async function setStoreIntake(storeId: string, mode: string, resumeAt?: s
   return repo.setStoreIntake(storeId, normalized, resumeAt);
 }
 
+export interface OrderPricingQuote {
+  items: { productId: string; quantity: number; customizations: { name: string; value: string; pricePaisa: number }[]; unitPricePaisa: number }[];
+  subtotalPaisa: number;
+  appliedDeliveryFeePaisa: number;
+  tipPaisa: number;
+  discountPaisa: number;
+  totalPaisa: number;
+  pricingFingerprint: string;
+  resumeScheduledStore: boolean;
+}
+
+/**
+ * Read-only pricing preview. It resolves the same catalog/add-on prices and
+ * integer-paisa arithmetic used by order creation, but never reserves stock
+ * or writes an order. A later createOrder call can require this fingerprint.
+ */
+export async function quoteOrderPricing(input: CreateOrderInput): Promise<OrderPricingQuote> {
+  const tipPaisa = normalizeTipPaisa(input.tipPaisa);
+  const items = await Promise.all(
+    input.items.map(async (item) => {
+      const price = await repo.lookupProductPrice(item.productId, input.storeId);
+      if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
+      // Client add-on prices are never trusted. Resolve active add-ons from DB.
+      const addonPrices = await repo.lookupAddonPrices(input.storeId, item.productId);
+      const customizations = (item.customizations ?? []).map((c) => ({
+        name: c.name,
+        value: c.value,
+        pricePaisa: addonPrices.get(c.name) ?? 0,
+      }));
+      const addonPaisa = customizations.reduce((sum, c) => sum + Math.round(c.pricePaisa), 0);
+      return { ...item, customizations, unitPricePaisa: price + addonPaisa };
+    }),
+  );
+
+  const storeIntake = await repo.getStoreIntake(input.storeId);
+  if (!storeIntake) throw badRequest(`Store not found: ${input.storeId}`);
+  const intakeMode = storeIntake.intakeMode ?? 'OPEN';
+  let resumeScheduledStore = false;
+  if (intakeMode === 'SCHEDULED') {
+    const resumeAt = storeIntake.intakeResumeAt ? Date.parse(String(storeIntake.intakeResumeAt)) : NaN;
+    if (Number.isFinite(resumeAt) && resumeAt <= Date.now()) {
+      resumeScheduledStore = true;
+    } else {
+      throw conflict(
+        `Store is scheduled to reopen at ${storeIntake.intakeResumeAt ?? 'unknown'}`,
+        { code: 'STORE_NOT_ACCEPTING', storeId: input.storeId, intakeMode },
+      );
+    }
+  } else if (!storeIntake.isOpen || intakeMode !== 'OPEN') {
+    throw conflict(
+      intakeMode === 'OPEN'
+        ? 'Store is closed'
+        : `Store is ${intakeMode.toLowerCase()} — new orders paused`,
+      { code: 'STORE_NOT_ACCEPTING', storeId: input.storeId, intakeMode },
+    );
+  }
+
+  const subtotalPaisa = items.reduce((sum, item) => sum + item.unitPricePaisa * item.quantity, 0);
+  const minPromo = input.promoMinSubtotalPaisa ?? 0;
+  if (minPromo > 0 && subtotalPaisa < minPromo) {
+    throw conflict(
+      `Promo requires minimum subtotal ${minPromo} paisa (got ${subtotalPaisa})`,
+      { code: 'PROMO_MIN_SUBTOTAL', minSubtotalPaisa: minPromo, subtotalPaisa, promoCode: input.promoCode ?? null },
+    );
+  }
+  const priced = applyDeliveryFee(
+    subtotalPaisa,
+    input.deliveryFeePaisa ?? 0,
+    input.freeDeliveryAbovePaisa ?? 0,
+  );
+  const rawDiscount = input.discountPaisa ?? 0;
+  if (rawDiscount !== 0 && (!Number.isFinite(rawDiscount) || !Number.isInteger(rawDiscount) || rawDiscount < 0)) {
+    throw badRequest('discountPaisa must be a non-negative integer');
+  }
+  const rawPercent = input.discountPercent ?? 0;
+  if (rawPercent !== 0 && (!Number.isFinite(rawPercent) || !Number.isInteger(rawPercent) || rawPercent < 0 || rawPercent > 100)) {
+    throw badRequest('discountPercent must be integer 0–100');
+  }
+  const percentDiscount = rawPercent > 0 ? Math.floor((subtotalPaisa * rawPercent) / 100) : 0;
+  const discountPaisa = Math.min(Math.max(0, rawDiscount > 0 ? rawDiscount : percentDiscount), subtotalPaisa);
+  const totalPaisa = Math.max(0, priced.totalPaisa - discountPaisa) + tipPaisa;
+  const fingerprintPayload = {
+    storeId: input.storeId,
+    items: items.map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+      unitPricePaisa: item.unitPricePaisa,
+      customizations: item.customizations,
+    })),
+    subtotalPaisa,
+    deliveryFeePaisa: input.deliveryFeePaisa ?? 0,
+    freeDeliveryAbovePaisa: input.freeDeliveryAbovePaisa ?? 0,
+    appliedDeliveryFeePaisa: priced.appliedDeliveryFeePaisa,
+    surgeMultiplier: input.surgeMultiplier ?? 1,
+    surgeFeePaisa: input.surgeFeePaisa ?? 0,
+    discountPaisa,
+    discountPercent: rawPercent,
+    promoMinSubtotalPaisa: minPromo,
+    promoCode: input.promoCode?.trim().toUpperCase() ?? null,
+    tipPaisa,
+    totalPaisa,
+  };
+  const pricingFingerprint = createHash('sha256').update(JSON.stringify(fingerprintPayload)).digest('hex');
+  return {
+    items,
+    subtotalPaisa,
+    appliedDeliveryFeePaisa: priced.appliedDeliveryFeePaisa,
+    tipPaisa,
+    discountPaisa,
+    totalPaisa,
+    pricingFingerprint,
+    resumeScheduledStore,
+  };
+}
+
 export async function createOrder(
   input: CreateOrderInput,
   deps: CreateOrderDeps = {},
+  expectedPricingFingerprint?: string,
 ): Promise<CreatedOrder> {
-  const tipPaisa = normalizeTipPaisa(input.tipPaisa);
+  const pricing = await quoteOrderPricing(input);
+  if (expectedPricingFingerprint && pricing.pricingFingerprint !== expectedPricingFingerprint) {
+    throw conflict('Checkout pricing changed after the quote was issued', {
+      code: 'CHECKOUT_QUOTE_CHANGED',
+      expectedFingerprint: expectedPricingFingerprint,
+      currentFingerprint: pricing.pricingFingerprint,
+      subtotalPaisa: pricing.subtotalPaisa,
+      appliedDeliveryFeePaisa: pricing.appliedDeliveryFeePaisa,
+      discountPaisa: pricing.discountPaisa,
+      tipPaisa: pricing.tipPaisa,
+      totalPaisa: pricing.totalPaisa,
+    });
+  }
+  if (pricing.resumeScheduledStore) {
+    await repo.setStoreIntake(input.storeId, 'OPEN');
+  }
   let noteMeta: DeliveryNoteMeta | null;
   try {
     noteMeta = normalizeDeliveryNoteMeta({
@@ -494,46 +626,6 @@ export async function createOrder(
   const deliveryNote = formatDeliveryNote(noteMeta);
   const deliveryNoteCode = noteMeta?.code ?? null;
   const dropoff = normalizeDropoff(input.deliveryLat, input.deliveryLng);
-  const items = await Promise.all(
-    input.items.map(async (item) => {
-      const price = await repo.lookupProductPrice(item.productId, input.storeId);
-      if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
-      // Priced add-ons ride on the line: unit price = base + Σ add-on prices
-      // (integer paisa). Only the server's own Addon prices count — a
-      // client-sent pricePaisa is never trusted (checkout money boundary);
-      // unpriced modifiers (spice level) fold zero.
-      const addonPrices = await repo.lookupAddonPrices(input.storeId, item.productId);
-      const customizations = (item.customizations ?? []).map((c) => ({
-        name: c.name,
-        value: c.value,
-        pricePaisa: addonPrices.get(c.name) ?? 0,
-      }));
-      const addonPaisa = customizations.reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
-      return { ...item, customizations, unitPricePaisa: price + addonPaisa };
-    }),
-  );
-  const storeIntake = await repo.getStoreIntake(input.storeId);
-  if (!storeIntake) throw badRequest(`Store not found: ${input.storeId}`);
-  const intakeMode = storeIntake.intakeMode ?? 'OPEN';
-  if (intakeMode === 'SCHEDULED') {
-    const resumeT = storeIntake.intakeResumeAt ? Date.parse(String(storeIntake.intakeResumeAt)) : NaN;
-    if (Number.isFinite(resumeT) && resumeT <= Date.now()) {
-      await repo.setStoreIntake(input.storeId, 'OPEN');
-    } else {
-      throw conflict(
-        `Store is scheduled to reopen at ${storeIntake.intakeResumeAt ?? 'unknown'}`,
-        { code: 'STORE_NOT_ACCEPTING', storeId: input.storeId, intakeMode },
-      );
-    }
-  } else if (!storeIntake.isOpen || intakeMode !== 'OPEN') {
-    throw conflict(
-      intakeMode === 'OPEN'
-        ? 'Store is closed'
-        : `Store is ${intakeMode.toLowerCase()} — new orders paused`,
-      { code: 'STORE_NOT_ACCEPTING', storeId: input.storeId, intakeMode },
-    );
-  }
-
   const lines = input.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
   let reserved = false;
   if (deps.reserveLines) {
@@ -543,45 +635,7 @@ export async function createOrder(
   }
 
   try {
-    const subtotalPaisa = items.reduce((sum, i) => sum + i.unitPricePaisa * i.quantity, 0);
-    const minPromo = input.promoMinSubtotalPaisa ?? 0;
-    if (minPromo > 0 && subtotalPaisa < minPromo) {
-      throw conflict(
-        `Promo requires minimum subtotal ${minPromo} paisa (got ${subtotalPaisa})`,
-        {
-          code: 'PROMO_MIN_SUBTOTAL',
-          minSubtotalPaisa: minPromo,
-          subtotalPaisa,
-          promoCode: input.promoCode ?? null,
-        },
-      );
-    }
-    const priced = applyDeliveryFee(
-      subtotalPaisa,
-      input.deliveryFeePaisa ?? 0,
-      input.freeDeliveryAbovePaisa ?? 0,
-    );
-    const rawDiscount = input.discountPaisa ?? 0;
-    if (
-      rawDiscount !== 0 &&
-      (!Number.isFinite(rawDiscount) || !Number.isInteger(rawDiscount) || rawDiscount < 0)
-    ) {
-      throw badRequest('discountPaisa must be a non-negative integer');
-    }
-    const rawPct = input.discountPercent ?? 0;
-    if (
-      rawPct !== 0 &&
-      (!Number.isFinite(rawPct) || !Number.isInteger(rawPct) || rawPct < 0 || rawPct > 100)
-    ) {
-      throw badRequest('discountPercent must be integer 0–100');
-    }
-    const fromPercent =
-      rawPct > 0 ? Math.floor((subtotalPaisa * rawPct) / 100) : 0;
-    const discountPaisa = Math.min(
-      Math.max(0, rawDiscount > 0 ? rawDiscount : fromPercent),
-      subtotalPaisa,
-    );
-    const totalPaisa = Math.max(0, priced.totalPaisa - discountPaisa) + tipPaisa;
+    const { subtotalPaisa, appliedDeliveryFeePaisa, tipPaisa, discountPaisa, totalPaisa, items } = pricing;
     const order = await repo.createOrder(
       {
         ...input,
@@ -590,7 +644,7 @@ export async function createOrder(
       },
       items,
       totalPaisa,
-      priced.appliedDeliveryFeePaisa,
+      appliedDeliveryFeePaisa,
     );
     if (deps.recordFraudScore) {
       try {
@@ -622,8 +676,8 @@ export async function createOrder(
         : order;
     return {
       ...confirmed,
-      subtotalPaisa: priced.subtotalPaisa,
-      appliedDeliveryFeePaisa: priced.appliedDeliveryFeePaisa,
+      subtotalPaisa,
+      appliedDeliveryFeePaisa,
       tipPaisa,
       discountPaisa,
       promoCode: input.promoCode?.trim() ? input.promoCode.trim().toUpperCase() : null,

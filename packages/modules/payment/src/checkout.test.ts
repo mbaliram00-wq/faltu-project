@@ -2,15 +2,39 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const refundDbMocks = vi.hoisted(() => ({
   paymentUpdateMany: vi.fn().mockResolvedValue({ count: 1 }),
-  refundUpsert: vi.fn().mockImplementation(async ({ create, update }: { create?: Record<string, unknown>; update?: Record<string, unknown> }) => ({
+  // Fake ledger keyed off recorded upsert calls: the engine reloads a committed
+  // row by idempotency key inside its transaction, and a plain mockResolvedValue
+  // override must still leave a visible committed row. Scanning the recorded
+  // calls keeps replay semantics across overridden implementations and tests.
+  refundUpsert: vi.fn().mockImplementation(async ({ where, create, update }: { where?: { idempotencyKey?: string }; create?: Record<string, unknown>; update?: Record<string, unknown> }) => ({
+    id: 'refund-row-1',
     ...(create ?? {}),
     ...(update ?? {}),
+    idempotencyKey: where?.idempotencyKey,
     createdAt: create?.['createdAt'] ?? new Date(),
     updatedAt: new Date(),
   })),
-  refundFindUnique: vi.fn().mockResolvedValue(null),
+  refundFindUnique: vi.fn().mockImplementation(async ({ where }: { where?: { idempotencyKey?: string; id?: string } }) => {
+    if (where?.idempotencyKey === undefined) return null;
+    const committed = refundDbMocks.refundUpsert.mock.calls
+      .reverse()
+      .find((call) => call[0]?.where?.idempotencyKey === where.idempotencyKey);
+    refundDbMocks.refundUpsert.mock.calls.reverse();
+    if (!committed) return null;
+    return {
+      id: 'refund-row-1',
+      ...committed[0]?.create,
+      ...committed[0]?.update,
+      idempotencyKey: where.idempotencyKey,
+      reason: committed[0]?.create?.['reason'] ?? null,
+      actorId: committed[0]?.create?.['actorId'] ?? committed[0]?.update?.['actorId'] ?? null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as Record<string, unknown>;
+  }),
   refundFindMany: vi.fn().mockResolvedValue([]),
   refundUpdateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  orderOutboxUpsert: vi.fn().mockResolvedValue({ id: 'outbox-1' }),
 }));
 
 vi.mock('@faltu/db', () => ({
@@ -58,6 +82,7 @@ vi.mock('@faltu/db', () => ({
           }),
         },
         processedWebhook: { upsert: vi.fn().mockResolvedValue({}) },
+        refundOrderOutbox: { upsert: refundDbMocks.orderOutboxUpsert },
         refund: {
           upsert: refundDbMocks.refundUpsert,
           findUnique: refundDbMocks.refundFindUnique,
@@ -629,7 +654,7 @@ describe('markRefunded', () => {
     expect(payment.status).toBe('CONFIRMED');
     expect(payment.refundedAmountPaisa).toBe(300);
     expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 'pay-1', status: 'CONFIRMED', refundedAmountPaisa: null },
+      where: { id: 'pay-1', orderId: 'ord-1', status: 'CONFIRMED', amountPaisa: 1000, refundedAmountPaisa: null },
       data: { status: 'CONFIRMED', refundedAmountPaisa: 300, refundRetryCount: 0 },
     });
     expect(onRefunded).not.toHaveBeenCalled();

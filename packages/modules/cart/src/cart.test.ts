@@ -9,6 +9,7 @@ import {
   clearCart,
   replaceCart,
   checkout,
+  quoteCheckout,
   reorderFromOrder,
   reorderBest,
   pickBestReorderCandidate,
@@ -36,7 +37,7 @@ import {
   configurePinBookKv,
   MAX_SAVED_ADDRESSES,
 } from './index.js';
-import { _resetCartsForTests } from './store.js';
+import { _resetCartsForTests, clearCartIfUnchanged } from './store.js';
 import { _resetFavoritesForTests } from './favorites.js';
 import { _resetPinsForTests } from './pin.js';
 import { _resetPinBookForTests } from './pin-book.js';
@@ -55,7 +56,50 @@ function memoryKv(): CartKv & { data: Map<string, string> } {
     async del(k) {
       data.delete(k);
     },
+    async compareAndDelete(k, expectedValue) {
+      if (data.get(k) !== expectedValue) return false;
+      data.delete(k);
+      return true;
+    },
   };
+}
+
+function checkoutQuoteKv() {
+  const data = new Map<string, string>();
+  const ttls = new Map<string, number>();
+  return {
+    data,
+    ttls,
+    async get(key: string) { return data.get(key) ?? null; },
+    async set(key: string, value: string, ttlSec: number) {
+      data.set(key, value);
+      ttls.set(key, ttlSec);
+    },
+    async del(key: string) { data.delete(key); },
+  };
+}
+
+function fakeOrderQuote(fingerprint = 'pricing-v1', totalPaisa = 4_900) {
+  return async (input: {
+    items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[];
+  }) => ({
+    items: input.items.map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+      customizations: (item.customizations ?? []).map((customization) => ({
+        ...customization,
+        pricePaisa: customization.pricePaisa ?? 0,
+      })),
+      unitPricePaisa: 4_500,
+    })),
+    subtotalPaisa: 4_500,
+    appliedDeliveryFeePaisa: 300,
+    tipPaisa: 100,
+    discountPaisa: 0,
+    totalPaisa,
+    pricingFingerprint: fingerprint,
+    resumeScheduledStore: false,
+  });
 }
 
 describe('cart store', () => {
@@ -139,14 +183,58 @@ describe('cart store', () => {
     expect(cleared.items).toHaveLength(0);
   });
 
-  it('clears cart on store switch', async () => {
+  it('conditionally clears only the exact cart snapshot that was ordered', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const first = '33333333-3333-4333-8333-333333333333';
+    const second = '33333333-3333-4333-8333-333333333334';
+    const kv = memoryKv();
+    configureCartKv(kv);
+    await addItem('u1', storeId, first, 1);
+    const orderedSnapshot = await getCart('u1');
+    await addItem('u1', storeId, second, 1);
+
+    expect(await clearCartIfUnchanged('u1', orderedSnapshot)).toBe(false);
+    expect(await getCart('u1')).toMatchObject({
+      storeId,
+      items: [
+        { productId: first, quantity: 1 },
+        { productId: second, quantity: 1 },
+      ],
+    });
+
+    const currentSnapshot = await getCart('u1');
+    expect(await clearCartIfUnchanged('u1', currentSnapshot)).toBe(true);
+    expect((await getCart('u1')).items).toHaveLength(0);
+  });
+
+  it('rejects a store switch without changing the existing cart', async () => {
     const s1 = '22222222-2222-4222-8222-222222222222';
     const s2 = '22222222-2222-4222-8222-222222222221';
     const p1 = '33333333-3333-4333-8333-333333333333';
+    const p2 = '33333333-3333-4333-8333-333333333334';
     await addItem('u1', s1, p1, 1);
-    const c = await addItem('u1', s2, p1, 1);
-    expect(c.storeId).toBe(s2);
-    expect(c.items).toHaveLength(1);
+
+    await expect(addItem('u1', s2, p2, 1)).rejects.toMatchObject({
+      statusCode: 409,
+      details: {
+        code: 'CART_STORE_MISMATCH',
+        currentStoreId: s1,
+        requestedStoreId: s2,
+        currentItemCount: 1,
+      },
+    });
+    expect(await getCart('u1')).toMatchObject({
+      storeId: s1,
+      items: [{ productId: p1, quantity: 1 }],
+    });
+
+    // Explicit buyer confirmation clears the old basket before adding.
+    await clearCart('u1');
+    const replacement = await addItem('u1', s2, p2, 1);
+    expect(replacement).toMatchObject({
+      storeId: s2,
+      items: [{ productId: p2, quantity: 1 }],
+    });
   });
 
   it('removes and clears', async () => {
@@ -172,6 +260,243 @@ describe('cart store', () => {
     configureCartKv(kv);
     const c = await getCart('u1');
     expect(c.items[0]?.quantity).toBe(2);
+  });
+
+  it('creates a buyer-bound, short-lived server quote without changing cart or creating an order', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const quoteOrderPricing = vi.fn(fakeOrderQuote());
+    const softReserveStock = vi.fn();
+
+    const quote = await quoteCheckout('u1', {
+      quoteOrderPricing,
+      checkoutQuoteKv: kv,
+      softReserveStock,
+      getAvailableForCart: async () => ({ [productId]: 5 }),
+      getCityDeliveryFees: async () => ({
+        deliveryFeePaisa: 300,
+        freeDeliveryAbovePaisa: 10_000,
+      }),
+    }, {
+      citySlug: 'patna',
+      lat: 25.6,
+      lng: 85.1,
+      tipPaisa: 100,
+      paymentMethod: 'PREPAID',
+    });
+
+    expect(quote.quoteId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(Date.parse(quote.expiresAt)).toBeGreaterThan(Date.now());
+    expect(quote.storeId).toBe(storeId);
+    expect(quote.itemCount).toBe(1);
+    expect(quote.pricing).toMatchObject({
+      subtotalPaisa: 4_500,
+      appliedDeliveryFeePaisa: 300,
+      tipPaisa: 100,
+      totalPaisa: 4_900,
+      lines: [{ productId, quantity: 1, unitPricePaisa: 4_500, lineTotalPaisa: 4_500 }],
+    });
+    expect(kv.ttls.get(`faltu:checkout:quote:${quote.quoteId}`)).toBe(120);
+    expect(quoteOrderPricing).toHaveBeenCalledTimes(1);
+    expect(softReserveStock).not.toHaveBeenCalled();
+    expect((await getCart('u1')).items).toMatchObject([{ productId, quantity: 1 }]);
+  });
+
+  it('does not show a surge surcharge when the free-delivery threshold waives delivery', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const quoteOrderPricing = vi.fn(async (input: { deliveryFeePaisa?: number; freeDeliveryAbovePaisa?: number }) => {
+      expect(input.deliveryFeePaisa).toBe(600); // ₹3 base + ₹3 surge
+      expect(input.freeDeliveryAbovePaisa).toBe(4_500);
+      return {
+        items: [{ productId, quantity: 1, customizations: [], unitPricePaisa: 4_500 }],
+        subtotalPaisa: 4_500,
+        appliedDeliveryFeePaisa: 0,
+        tipPaisa: 0,
+        discountPaisa: 0,
+        totalPaisa: 4_500,
+        pricingFingerprint: 'free-delivery-threshold',
+        resumeScheduledStore: false,
+      };
+    });
+    const quote = await quoteCheckout('u1', {
+      quoteOrderPricing,
+      checkoutQuoteKv: checkoutQuoteKv(),
+      getCityDeliveryFees: async () => ({
+        deliveryFeePaisa: 300,
+        freeDeliveryAbovePaisa: 4_500,
+      }),
+      getSurgeMultiplier: async () => 2,
+    }, { citySlug: 'patna' });
+
+    expect(quote.pricing).toMatchObject({
+      deliveryFeePaisa: 300,
+      appliedDeliveryFeePaisa: 0,
+      freeDeliveryApplied: true,
+      surgeMultiplier: 2,
+      surgeFeePaisa: 0,
+      totalPaisa: 4_500,
+    });
+  });
+
+  it('creates the order only when the cart and current server price still match its quote', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const quoteOrderPricing = vi.fn(fakeOrderQuote());
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'o-quoted',
+      status: 'CREATED',
+      totalPaisa: 4_900,
+      subtotalPaisa: 4_500,
+      appliedDeliveryFeePaisa: 300,
+      tipPaisa: 100,
+      discountPaisa: 0,
+    });
+    const deps = {
+      quoteOrderPricing,
+      checkoutQuoteKv: kv,
+      createOrder,
+      getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
+    };
+    const opts = { citySlug: 'patna', lat: 25.6, lng: 85.1, tipPaisa: 100, paymentMethod: 'PREPAID' as const };
+    const quote = await quoteCheckout('u1', deps, opts);
+    const result = await checkout('u1', deps, { ...opts, quoteId: quote.quoteId });
+
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
+      buyerId: 'u1',
+      storeId,
+      items: [{ productId, quantity: 1 }],
+    }), 'pricing-v1');
+    expect(result.order.id).toBe('o-quoted');
+    expect((await getCart('u1')).items).toHaveLength(0);
+    expect(kv.data.has(`faltu:checkout:quote:${quote.quoteId}`)).toBe(false);
+  });
+
+  it('preserves items added by another session while an order is being created', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const first = '33333333-3333-4333-8333-333333333333';
+    const second = '33333333-3333-4333-8333-333333333334';
+    await addItem('u1', storeId, first, 1);
+    const kv = checkoutQuoteKv();
+    const createOrder = vi.fn(async () => {
+      // Simulate another device adding an item after the final pre-order check.
+      await addItem('u1', storeId, second, 1);
+      return {
+        id: 'o-concurrent-cart',
+        status: 'CREATED',
+        totalPaisa: 4_900,
+        subtotalPaisa: 4_500,
+        appliedDeliveryFeePaisa: 300,
+        tipPaisa: 100,
+        discountPaisa: 0,
+      };
+    });
+    const deps = {
+      quoteOrderPricing: vi.fn(fakeOrderQuote()),
+      checkoutQuoteKv: kv,
+      createOrder,
+      getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
+    };
+    const opts = { citySlug: 'patna', tipPaisa: 100 };
+    const quote = await quoteCheckout('u1', deps, opts);
+
+    const result = await checkout('u1', deps, { ...opts, quoteId: quote.quoteId });
+    expect(result.order.id).toBe('o-concurrent-cart');
+    expect(result.cart.items).toMatchObject([
+      { productId: first, quantity: 1 },
+      { productId: second, quantity: 1 },
+    ]);
+    expect((await getCart('u1')).items).toHaveLength(2);
+  });
+
+  it('does not allow another buyer to consume or invalidate a checkout quote', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    await addItem('u2', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const deps = {
+      quoteOrderPricing: vi.fn(fakeOrderQuote()),
+      checkoutQuoteKv: kv,
+      createOrder: vi.fn(),
+    };
+    const quote = await quoteCheckout('u1', deps, { citySlug: 'patna' });
+    const key = `faltu:checkout:quote:${quote.quoteId}`;
+    const original = kv.data.get(key);
+
+    await expect(checkout('u2', deps, { citySlug: 'patna', quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_QUOTE_EXPIRED' },
+    });
+    expect(kv.data.get(key)).toBe(original);
+    expect(deps.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('rejects expired quotes before creating an order', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const createOrder = vi.fn();
+    const deps = { quoteOrderPricing: vi.fn(fakeOrderQuote()), checkoutQuoteKv: kv, createOrder };
+    const quote = await quoteCheckout('u1', deps, { citySlug: 'patna' });
+    const key = `faltu:checkout:quote:${quote.quoteId}`;
+    const saved = JSON.parse(kv.data.get(key)!);
+    saved.quote.expiresAt = new Date(Date.now() - 1_000).toISOString();
+    kv.data.set(key, JSON.stringify(saved));
+
+    await expect(checkout('u1', deps, { citySlug: 'patna', quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_QUOTE_EXPIRED' },
+    });
+    expect(createOrder).not.toHaveBeenCalled();
+    expect(kv.data.has(key)).toBe(false);
+    expect((await getCart('u1')).items).toHaveLength(1);
+  });
+
+  it('rejects a quote after cart contents change and creates no order', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    const secondProductId = '33333333-3333-4333-8333-333333333334';
+    await addItem('u1', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const quoteOrderPricing = vi.fn(fakeOrderQuote());
+    const createOrder = vi.fn();
+    const deps = { quoteOrderPricing, checkoutQuoteKv: kv, createOrder };
+    const quote = await quoteCheckout('u1', deps, { citySlug: 'patna' });
+    await addItem('u1', storeId, secondProductId, 1);
+
+    await expect(checkout('u1', deps, { citySlug: 'patna', quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_QUOTE_CHANGED' },
+    });
+    expect(createOrder).not.toHaveBeenCalled();
+    expect((await getCart('u1')).items).toHaveLength(2);
+  });
+
+  it('rejects a quote when catalogue pricing changes before order creation', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const kv = checkoutQuoteKv();
+    const quoteOrderPricing = vi.fn()
+      .mockImplementationOnce(fakeOrderQuote('pricing-v1', 4_900))
+      .mockImplementationOnce(fakeOrderQuote('pricing-v2', 5_100));
+    const createOrder = vi.fn();
+    const deps = { quoteOrderPricing, checkoutQuoteKv: kv, createOrder };
+    const opts = { citySlug: 'patna' };
+    const quote = await quoteCheckout('u1', deps, opts);
+
+    await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_QUOTE_CHANGED' },
+    });
+    expect(createOrder).not.toHaveBeenCalled();
   });
 
   it('checkout creates order and clears', async () => {
@@ -1142,13 +1467,20 @@ describe('soft stock hold', () => {
     });
   });
 
-  it('addItem releases old holds on store switch', async () => {
+  it('addItem does not swap stores silently — releases no holds, cart unchanged', async () => {
     const s2 = '22222222-2222-4222-8222-222222222221';
     await addItem('u1', storeId, productId, 1);
     const releaseSoftStock = vi.fn().mockResolvedValue(true);
     const softReserveStock = vi.fn().mockResolvedValue(true);
-    await addItem('u1', s2, productId, 2, { softReserveStock, releaseSoftStock });
-    expect(releaseSoftStock).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], 'u1');
+    // Store-switch guard (CART_STORE_MISMATCH): buyer must clear explicitly.
+    await expect(
+      addItem('u1', s2, productId, 2, { softReserveStock, releaseSoftStock }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CART_STORE_MISMATCH' },
+    });
+    expect(releaseSoftStock).not.toHaveBeenCalled();
+    expect((await getCart('u1')).storeId).toBe(storeId);
   });
 
   it('addItem soft hold skipped when feature flag off', async () => {
@@ -1332,5 +1664,134 @@ describe('checkout promo edge cases', () => {
     expect(createOrder).toHaveBeenCalledWith(
       expect.objectContaining({ citySlug: 'gurgaon' }),
     );
+  });
+});
+
+describe('durable order claims (checkout quote idempotency)', () => {
+  const storeId = '22222222-2222-4222-8222-222222222222';
+  const productId = '33333333-3333-4333-8333-333333333333';
+  const opts = { citySlug: 'patna', lat: 25.6, lng: 85.1, tipPaisa: 100, paymentMethod: 'PREPAID' as const };
+  const committedOrder = {
+    id: 'o-durable-crash',
+    status: 'CREATED',
+    totalPaisa: 4_900,
+    deliveryFeePaisa: 300,
+    surgeMultiplier: 1,
+    surgeFeePaisa: 0,
+  };
+  const baseDeps = () => ({
+    quoteOrderPricing: vi.fn(fakeOrderQuote()),
+    checkoutQuoteKv: checkoutQuoteKv(),
+    getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
+  });
+
+  it('commits the durable claim with the created orderId after a quoted checkout', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'o-durable-1',
+      status: 'CREATED',
+      totalPaisa: 4_900,
+      subtotalPaisa: 4_500,
+      appliedDeliveryFeePaisa: 300,
+      tipPaisa: 100,
+      discountPaisa: 0,
+    });
+    const deps = {
+      ...baseDeps(),
+      createOrder,
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      commitCheckoutOrder: vi.fn(async () => undefined),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
+    };
+    const quote = await quoteCheckout('u1', deps, opts);
+    await checkout('u1', deps, { ...opts, quoteId: quote.quoteId });
+    expect(deps.commitCheckoutOrder).toHaveBeenCalledWith('u1', quote.quoteId, 'o-durable-1');
+    expect(deps.releaseCheckoutOrder).not.toHaveBeenCalled();
+  });
+
+  it('replays the committed order after a crash instead of creating a duplicate', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const deps = {
+      ...baseDeps(),
+      // Quote already TTL'd out (checkoutQuoteKv empty) — recovery relies on
+      // the durable claim, which is the entire point of this test.
+      createOrder: vi.fn().mockResolvedValue(committedOrder),
+      claimCheckoutOrder: vi.fn(async () => ({
+        claimed: false,
+        orderId: committedOrder.id,
+        payloadHashMismatch: false,
+      })),
+      recoverCheckoutOrder: vi.fn(async () => committedOrder),
+      commitCheckoutOrder: vi.fn(async () => undefined),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
+    };
+    const result = await checkout('u1', deps, { ...opts, quoteId: 'q-crash' });
+    expect(result.order.id).toBe('o-durable-crash');
+    expect(result.order.totalPaisa).toBe(4_900);
+    // Phase 4: recovery must preserve the buyer-facing pricing breakdown —
+    // never zero out tip/discount/promo on replay.
+    expect(result.pricing.tipPaisa).toBe(100);
+    expect(result.pricing.discountPaisa).toBe(0);
+    expect(deps.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('releases the durable claim when order creation fails so the buyer can retry', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const deps = {
+      ...baseDeps(),
+      createOrder: vi.fn().mockRejectedValue(new Error('insufficient stock')),
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      commitCheckoutOrder: vi.fn(async () => undefined),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
+    };
+    const quote = await quoteCheckout('u1', deps, opts);
+    await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toThrow('insufficient stock');
+    expect(deps.releaseCheckoutOrder).toHaveBeenCalledWith('u1', quote.quoteId);
+    expect(deps.commitCheckoutOrder).not.toHaveBeenCalled();
+  });
+
+  it('a concurrent checkout on the same quote gets 409 IN FLIGHT and creates no order', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const deps = {
+      ...baseDeps(),
+      createOrder: vi.fn(),
+      claimCheckoutOrder: vi.fn(async () => {
+        // Real seam behaviour: claimCheckoutOrder throws when the quote is
+        // claimed by an in-flight sibling request with no committed order.
+        throw Object.assign(new Error('Checkout already in progress'), {
+          statusCode: 409,
+          details: { code: 'CHECKOUT_IN_FLIGHT' },
+        });
+      }),
+      commitCheckoutOrder: vi.fn(async () => undefined),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
+    };
+    const quote = await quoteCheckout('u1', deps, opts);
+    await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_IN_FLIGHT' },
+    });
+    expect(deps.createOrder).not.toHaveBeenCalled();
+    expect(deps.commitCheckoutOrder).not.toHaveBeenCalled();
+    expect(deps.releaseCheckoutOrder).not.toHaveBeenCalled();
+  });
+
+  it('releases the durable claim when the cart changed after the quote snapshot', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const deps = {
+      ...baseDeps(),
+      createOrder: vi.fn(),
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      commitCheckoutOrder: vi.fn(async () => undefined),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
+    };
+    const quote = await quoteCheckout('u1', deps, opts);
+    // Second device adds a new line after the quote snapshot.
+    await addItem('u1', storeId, '33333333-3333-4333-8333-333333333334', 1);
+    await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(deps.releaseCheckoutOrder).toHaveBeenCalledWith('u1', quote.quoteId);
+    expect(deps.createOrder).not.toHaveBeenCalled();
   });
 });

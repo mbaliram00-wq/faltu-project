@@ -28,9 +28,9 @@
 | B2 | Get city | `GET /config/cities/gurgaon` → fees + SLA |
 | B3 | Redis overlay | Optional `SET faltu:city:gurgaon '{"deliveryFeePaisa":100}'` |
 | B4 | Buyer UI | buyer-web/mobile city picker + fee/SLA |
-| B5 | Checkout fee | `POST /cart/checkout` `{ citySlug }` → `pricing.subtotalPaisa` + `appliedDeliveryFeePaisa` |
+| B5 | Checkout quote | `POST /cart/quote` `{ citySlug }` → server-priced `pricing.subtotalPaisa` + `appliedDeliveryFeePaisa` + `totalPaisa`; no order or HARD stock reservation |
 | B6 | Free delivery | Subtotal ≥ freeDeliveryAbove → applied fee 0, `freeDeliveryApplied: true` |
-| B7 | Smoke | `pnpm demo:e2e` lists cities + cart pricing breakdown |
+| B7 | Smoke | `pnpm demo:e2e` obtains a quote, submits its `quoteId` to `POST /cart/checkout`, then verifies the order pricing breakdown |
 
 ---
 

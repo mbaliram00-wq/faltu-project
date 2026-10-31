@@ -33,16 +33,20 @@ INV_BEFORE="$(curl -sf "$BASE/inventory/$STORE/$BUTTER" -H "Authorization: Beare
 curl -sf -X POST "$BASE/cart/items" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d "{\"storeId\":\"$STORE\",\"productId\":\"$BUTTER\",\"quantity\":1}" >/dev/null || fail "add item failed"
 
-# Cart checkout carries a per-buyer 30s idempotency key — retry through the
-# window (sibling flows may have just checked out).
+# Every checkout attempt obtains a fresh buyer/cart/options-bound quote.
+# The per-buyer checkout idempotency guard may reject a competing flow.
 ORDER=''
 for attempt in 1 2 3 4 5; do
-  if ORDER="$(curl -sf -X POST "$BASE/cart/checkout" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-    -d '{"citySlug":"gurgaon","paymentMethod":"PREPAID"}' \
-    | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).order.id))')" && [ -n "$ORDER" ] && [ "$ORDER" != "undefined" ]; then
-    break
+  QUOTE_ID="$(curl -sf -X POST "$BASE/cart/quote" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+    -d '{"citySlug":"gurgaon","paymentMethod":"PREPAID"}' | jfield quoteId)" || QUOTE_ID=''
+  if [ -n "$QUOTE_ID" ]; then
+    if ORDER="$(curl -sf -X POST "$BASE/cart/checkout" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+      -d "{\\"citySlug\\":\\"gurgaon\\",\\"paymentMethod\\":\\"PREPAID\\",\\"quoteId\\":\\"$QUOTE_ID\\"}" \
+      | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).order.id))')" && [ -n "$ORDER" ] && [ "$ORDER" != "undefined" ]; then
+      break
+    fi
   fi
-  [ "$attempt" = 5 ] && fail "checkout failed after retries"
+  [ "$attempt" = 5 ] && fail "quoted checkout failed after retries"
   sleep 10
 done
 

@@ -14,7 +14,7 @@
 | Hours | City `openLocal`/`closeLocal` in `timezone` (closed → not serviceable) |
 | Response | `{ serviceable, best, hits[] }` with ETA = city `slaMinutes` when open+in range |
 | Client / UI | `checkServiceability` · buyer-web pin check |
-| Checkout gate (Stage 8) | `POST /cart/checkout` enforces hours; optional pin range (`serviceability_enforcement` flag) |
+| Checkout gate (Stage 8) | `POST /cart/quote` and `POST /cart/checkout` enforce hours and optional pin range (`serviceability_enforcement` flag); checkout requires a valid quoteId |
 | GeoHash index | Redis HASH buckets `faltu:geo:store:{cell}` (res 7, fallback 6), coverage = city anchor + `radiusKm`, overridden per-store via `PATCH /config/stores/:storeId/geo`; `POST /config/serviceability/reload` (admin) rebuilds; index miss fails open to haversine scan |
 
 **Not yet:** CDC/Redpanda pipeline.
