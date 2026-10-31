@@ -60,6 +60,8 @@ const en = {
   pickupHandoverExpired: 'Previous code expired. Generate a new one.',
   pickupHandoverExpires: 'Expires',
   pickupHandoverInstruction: 'Read this code to the assigned rider in person.',
+  pickupHandoverAssigned: 'Rider assigned',
+  pickupHandoverCodeLabel: 'Pickup handover code',
 };
 
 const hi: typeof en = {
@@ -116,6 +118,8 @@ const hi: typeof en = {
   pickupHandoverExpired: 'पिछला कोड समाप्त हो गया। नया कोड जारी करें।',
   pickupHandoverExpires: 'समय सीमा',
   pickupHandoverInstruction: 'यह कोड केवल उसी ऑर्डर के राइडर को आमने-सामने बताएँ।',
+  pickupHandoverAssigned: 'राइडर को सौंपा गया',
+  pickupHandoverCodeLabel: 'पिकअप हैंडओवर कोड',
 };
 
 const bho: typeof en = {
