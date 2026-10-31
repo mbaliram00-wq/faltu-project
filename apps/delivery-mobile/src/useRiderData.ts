@@ -312,8 +312,8 @@ export function useRiderData(): RiderData {
   const fail = useCallback((e: unknown) => {
     const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : errorCode(e);
     const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : errorMessage(e);
-    setStatus({ copy: errorCopy(code, message), code });
-  }, []);
+    setStatus({ copy: errorCopy(code, message, locale), code });
+  }, [locale]);
 
   // Recover exact keyed COD attempts before a rider can start another tender.
   useEffect(() => {
@@ -674,8 +674,16 @@ export function useRiderData(): RiderData {
         // the server never recorded stops chasing a live order, so those fail
         // loudly instead of being queued.
         if (code === undefined || code === 'NETWORK') {
-          if (requiresServerConfirm(to)) {
-            setStatus({ code: 'COMPLETION_NEEDS_NETWORK', copy: errorCopy('COMPLETION_NEEDS_NETWORK') });
+          // PICKED_UP may require a short-lived, one-use handover code. Never
+          // queue this transition: the offline queue cannot safely retain the
+          // code, and replay after expiry would create a misleading pickup.
+          if (requiresServerConfirm(to) || to === 'PICKED_UP') {
+            const needsPickupNetwork = to === 'PICKED_UP';
+            const statusCode = needsPickupNetwork ? 'PICKUP_NEEDS_NETWORK' : 'COMPLETION_NEEDS_NETWORK';
+            setStatus({
+              code: statusCode,
+              copy: errorCopy(statusCode, undefined, locale),
+            });
             return false;
           }
           queue.enqueue({ orderId, to });
@@ -693,7 +701,7 @@ export function useRiderData(): RiderData {
         setPendingAction(null);
       }
     },
-    [client, queue, reload, chooseOrder],
+    [client, queue, reload, chooseOrder, locale],
   );
 
   const reportIssue = useCallback(
