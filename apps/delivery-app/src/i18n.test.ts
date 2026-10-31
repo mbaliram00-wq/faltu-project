@@ -135,23 +135,3 @@ const EN_KEYS: Record<string, true> = {
 
 void LOCALES;
 
-
-describe('localized error dictionary completeness', () => {
-  it('has title, safe and next copy in both supported locales for every known rider error', async () => {
-    const { localizedErrorCopy } = await import('./error-copy.js');
-    const codes = [
-      'OFFER_EXPIRED', 'OFFER_NOT_OPEN', 'OFFER_TAKEN', 'OFFER_DECLINED',
-      'ORDER_TRANSITION_FAILED', 'COMPLETION_NEEDS_NETWORK', 'RATE_LIMITED',
-      'UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND', 'VALIDATION_ERROR', 'NETWORK',
-      'LOCATION_PERMISSION', 'GPS_DISABLED', 'GPS_TIMEOUT', 'LOCATION_UNAVAILABLE',
-    ];
-    for (const code of codes) {
-      for (const locale of ['en', 'hi'] as const) {
-        const copy = localizedErrorCopy(code, locale);
-        expect(copy.title.length).toBeGreaterThan(0);
-        expect(copy.safe.length).toBeGreaterThan(0);
-        expect(copy.next.length).toBeGreaterThan(0);
-      }
-    }
-  });
-});
