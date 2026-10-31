@@ -80,6 +80,7 @@ export type { PayoutSummary, EarningRow } from './earnings.js';
 export { errorCopy, localizedErrorCopy, isRetryable } from './error-copy.js';
 export {
   localizedActionLabel,
+  localizedCodStatus,
   localizedFailedReason,
   localizedLocationLabel,
   localizedOfferCountdown,
