@@ -20,6 +20,15 @@ import {
   isLocationUsable,
   locationRecoveryAction,
   locationState,
+  localizedActionLabel,
+  localizedFailedReason,
+  localizedLocationLabel,
+  localizedOfferCountdown,
+  localizedOfferState,
+  localizedOperationalLabel,
+  localizedOrderStatusText,
+  localizedSyncLabel,
+  localizedTimelineLabel,
   mapsUrl,
   maskPhone,
   nextAction,
@@ -37,7 +46,6 @@ import {
   toSettlementSummary,
   type DeliveryPhase,
   type NotificationRoute,
-  type PrimaryAction,
   type OperationalState,
 } from '@faltu/delivery-app';
 import type { RiderData } from './useRiderData';
@@ -118,115 +126,6 @@ function phaseLabel(phase: DeliveryPhase, t: (key: string) => string): string {
     case 'EXCEPTION': return t('phase.problem');
     case 'COMPLETE': return t('phase.complete');
   }
-}
-
-type RiderTranslate = (key: string, vars?: Record<string, string | number>) => string;
-
-function localizedLocationLabel(state: ReturnType<typeof locationState>, t: RiderTranslate): string {
-  const keys = {
-    LIVE: 'location.live',
-    UPDATING: 'location.updating',
-    STALE: 'location.stale',
-    UNAVAILABLE: 'location.unavailable',
-    GPS_DISABLED: 'location.gpsDisabled',
-    PERMISSION_DENIED: 'location.permissionDenied',
-  } as const;
-  return t(keys[state]);
-}
-
-function localizedSyncLabel(status: { state: string }, t: RiderTranslate): string {
-  switch (status.state) {
-    case 'SYNCING': return t('sync.syncing');
-    case 'CONFIRMED': return t('sync.confirmed');
-    case 'FAILED': return t('sync.failed');
-    case 'LOCAL':
-    default: return t('sync.local');
-  }
-}
-
-function localizedOperationalLabel(state: OperationalState, t: RiderTranslate): string {
-  const keys: Record<OperationalState, string> = {
-    OFFLINE: 'ops.offline',
-    CHECKING: 'ops.checking',
-    PERMISSION_REQUIRED: 'ops.permissionRequired',
-    GPS_DISABLED: 'ops.gpsDisabled',
-    ACQUIRING: 'ops.acquiring',
-    READY: 'ops.ready',
-    GOING_ONLINE: 'ops.goingOnline',
-    ONLINE: 'ops.online',
-    RECONNECTING: 'ops.reconnecting',
-    GOING_OFFLINE: 'ops.goingOffline',
-    FAILED: 'ops.failed',
-  };
-  return t(keys[state]);
-}
-
-function localizedOrderStatusText(status: string, t: RiderTranslate): string {
-  const keys: Record<string, string> = {
-    ASSIGNED: 'orderStatus.assigned',
-    PICKED_UP: 'orderStatus.pickedUp',
-    IN_TRANSIT: 'orderStatus.inTransit',
-    DELIVERED: 'orderStatus.delivered',
-    FAILED_DELIVERY: 'orderStatus.failed',
-    RETURNED: 'orderStatus.returned',
-  };
-  return t(keys[status] ?? 'orderStatus.unknown');
-}
-
-function localizedOfferState(state: string, t: RiderTranslate): string {
-  const keys: Record<string, string> = {
-    NEW: 'offerState.new',
-    ACCEPTING: 'offerState.accepting',
-    ACCEPTED: 'offerState.accepted',
-    REJECTED: 'offerState.rejected',
-    EXPIRED: 'offerState.expired',
-    REASSIGNED: 'offerState.reassigned',
-    CANCELLED: 'offerState.cancelled',
-  };
-  return t(keys[state] ?? 'offerState.cancelled');
-}
-
-function localizedOfferCountdown(seconds: number, t: RiderTranslate): string {
-  return seconds > 0 ? t('offers.secondsLeft', { seconds }) : t('offers.expired');
-}
-
-function localizedFailedReason(code: string, t: RiderTranslate): string {
-  const keys: Record<string, string> = {
-    CUSTOMER_UNAVAILABLE: 'failedReason.customerUnavailable',
-    WRONG_ADDRESS: 'failedReason.wrongAddress',
-    CUSTOMER_REFUSED: 'failedReason.customerRefused',
-    PAYMENT_ISSUE: 'failedReason.paymentIssue',
-    OPERATIONAL_ISSUE: 'failedReason.operationalIssue',
-  };
-  return t(keys[code] ?? 'failedReason.other');
-}
-
-function localizedActionLabel(id: PrimaryAction['id'], t: RiderTranslate): string {
-  const keys: Record<PrimaryAction['id'], string> = {
-    NAVIGATE_TO_PICKUP: 'action.navigateToPickup',
-    ARRIVED_AT_PICKUP: 'action.arrivedAtPickup',
-    CONFIRM_PICKUP: 'action.confirmPickup',
-    START_DELIVERY: 'action.startDelivery',
-    ARRIVED_AT_CUSTOMER: 'action.arrivedAtCustomer',
-    COMPLETE_DELIVERY: 'action.completeDelivery',
-    RE_ATTEMPT: 'action.reAttempt',
-    RETURN_TO_STORE: 'action.returnToStore',
-    NONE: 'action.none',
-  };
-  return t(keys[id]);
-}
-
-function localizedTimelineLabel(id: string, t: RiderTranslate): string {
-  const keys: Record<string, string> = {
-    ASSIGNED: 'timeline.assigned',
-    GOING_TO_PICKUP: 'timeline.goingToPickup',
-    ARRIVED_PICKUP: 'timeline.arrivedPickup',
-    PICKED_UP: 'timeline.pickedUp',
-    IN_TRANSIT: 'timeline.inTransit',
-    ARRIVED_CUSTOMER: 'timeline.arrivedCustomer',
-    DELIVERED: 'timeline.delivered',
-  };
-  return t(keys[id] ?? 'timeline.assigned');
 }
 
 /* ── Auth ─────────────────────────────────────────────────────────────── */
