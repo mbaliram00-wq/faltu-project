@@ -198,3 +198,53 @@ STOP — no merge/close/push without explicit approval. Recommended next:
 - `pnpm check:api-contract`: PASS.
 - `pnpm check:docs`: PASS.
 - Final HEAD: `0cad015` (plus this report commit).
+
+## Independent senior-engineer review (final)
+
+### Git integrity
+- Branch: `integration/checkout-consolidated-20261031`, HEAD `eee7739e7983f152632d59df8966febd87c72949`, working tree clean (0 dirty).
+- Remote: `git@github.com:mbaliram00-wq/faltu-project.git` (origin). Baseline `e0ee2242`.
+- 8 commits ahead of baseline; 41 files changed (3549+/816-). No secrets or generated artifacts committed (secret scan clean).
+- Main repo `/home/bali/bali/faltu-project` preserved (dirty: Dockerfile + untracked agent dirs; branch `integration/pr23-pr24-20261028`).
+
+### Severity-ranked findings
+
+**Critical (none).** No data-loss, auth-bypass, or payment-integrity defect found in the consolidated code. Server order total is authoritative in both mobile (`assertServerOrderTotal`, `assertPaymentMatchesOrder`) and backend; payment amount equality enforced; COD skips PSP; Razorpay opened only after match; mock confirm only after match.
+
+**High**
+- H1. Dev DB `faltudb` is on the legacy granular migration scheme and lacks `StockOperation`/`RefundOrderOutbox` (and possibly others). `prisma migrate deploy` against it fails (`StockSlotStatus` already exists). Demo E2E cannot run against it without a DB rebuild. *Evidence:* migrate status shows divergence; migrate deploy errored. *Impact:* local dev friction, not CI (CI uses disposable DBs). *Fix:* operator runs `pnpm db:reset` or reconciles migrations; document in ENV.md. Does not block merge.
+- H2. `Order` model does not persist `tipPaisa`/`discountPaisa`/`promoCode`/`subtotalPaisa`. Recovery pricing falls back to the still-TTL'd quote snapshot or prepared values (fixed in `95a2ab2`), so tip/discount are preserved only within the 120s quote window. After quote expiry, recovery cannot reconstruct the original tip. *Fix (follow-up):* persist a durable pricing snapshot on `Order` or `OrderCreationIdempotency` (additive migration). Not a blocker for merge; documented.
+
+**Medium**
+- M1. Legacy PR verification: 7 of the 8 env-broken trees (35/37/40/41/42/43/49) fail `pnpm verify` at the `check:docs`/TEST_CATALOG sync gate ("Stale — run: node scripts/sync-test-catalog.mjs"), not a compile failure. PR63 fails at build (validators `.default({})`, TS2769) — its own CI root cause, fixed in consol. *Evidence:* rerun log `/tmp/opencode/rerun-legacy.log`. Pre-existing docs-hygiene gate issue on PR branches.
+- M2. Demo E2E reset block previously targeted the wrong DB (`faltudb` vs `faltudb_demo`) because pnpm loads `.env`. Fixed by pointing consol `.env` DATABASE_URL at the migrated demo DB. The reset is dev-environment-specific; CI is unaffected.
+- M3. Integration suite has 7 pre-existing failures identical on 8 PR trees: refund-order-outbox-worker FK teardown ×4 and db-deploy parity ×3. *Evidence:* consol-int-final.log + t5-45/50/52/56/60/62/64/65/66 logs. Not consolidation regressions.
+
+**Low**
+- L1. `refund-order-outbox-worker.ts` lint conformance (type→interface, de-semicolon) applied; harmless.
+- L2. `stored = null` useless reassignment removed in cart service; harmless.
+- L3. Legacy PRs 62/65 CI failures are CI-only (logs expired upstream, `BlobNotFound`); both verify clean locally on identical code. Not reproducible.
+
+### Independent test evidence (reproduced this session)
+- `pnpm verify`: all 10 stages PASS (consol-verify-task4.log).
+- `pnpm test:integration`: 2 failed | 11 passed files; 7 failed | 98 passed tests (only the two pre-existing families).
+- `pnpm demo:e2e`: Demo e2e OK (full lifecycle including payouts).
+- `pnpm ws:smoke`: WS smoke OK.
+- `pnpm check:api-contract`: PASS.
+- `pnpm check:docs`: PASS.
+- Unit suites: cart 105, order 297, payment 107, buyer-mobile 20 — all green.
+
+### Operational readiness
+- Migrations: `OrderCreationIdempotency` exists in schema + `20261025120000` migration; baseline squashes earlier migrations. Disposable DB `faltudb_demo` migrated + seeded successfully. Rollback: revert commit; new table is additive.
+- Redis: existing `faltu:cart:*`, `faltu:geo:*`, `faltu:fraud:*` keyspaces; no new prefix added.
+- Env vars: no new env vars required by consolidation. OTP_HMAC_SECRET must be ≥32 chars (existing requirement).
+- Mobile build: buyer-mobile `tsc --noEmit` passes; `tipPaisa`/`promoCode` preserved in `CheckoutOptions`.
+- Rollback: revert commit `0cad015`..`9e1e2c4`..`95a2ab2`..`8309449`..`a932721`; additive table can remain.
+
+### Final decision
+
+**APPROVE WITH DOCUMENTED FOLLOW-UPS**
+
+The consolidated checkout implementation is correct, verified and ready for human review/merge. The two High findings (dev DB migration hygiene, durable pricing snapshot beyond the quote TTL) are documented follow-ups that do not block merge: CI uses disposable databases and the recovery window matches the quote TTL (120s). Original PRs #62–#65 remain open/draft; no merge, close or push performed. Main repo untouched.
+
+Final commit SHA: `eee7739e7983f152632d59df8966febd87c72949`
