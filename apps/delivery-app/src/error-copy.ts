@@ -163,14 +163,14 @@ const PICKUP_HANDOVER_COPY: Record<string, Record<'en' | 'hi', ErrorCopy>> = {
   },
   PICKUP_NEEDS_NETWORK: {
     en: {
-      title: 'Pickup not confirmed',
-      safe: 'The server has not confirmed the pickup. The order was not advanced offline.',
-      next: 'Reconnect and retry. Keep the code; ask store staff for a new one if it expires.',
+      title: 'Pickup status not confirmed',
+      safe: 'The last response was lost. The server may have processed the pickup request.',
+      next: 'Reconnect and refresh before retrying. Keep the code; ask store staff for a fresh one only if the order is still assigned and the code has expired.',
     },
     hi: {
-      title: 'पिकअप की पुष्टि नहीं हुई',
-      safe: 'सर्वर ने पिकअप की पुष्टि नहीं की। ऑफ़लाइन ऑर्डर आगे नहीं बढ़ाया गया।',
-      next: 'इंटरनेट जुड़ने पर फिर कोशिश करें। कोड संभालकर रखें; अवधि समाप्त हो तो नया कोड लें।',
+      title: 'पिकअप की स्थिति की पुष्टि नहीं हुई',
+      safe: 'आख़िरी जवाब नहीं मिला। सर्वर ने पिकअप अनुरोध पूरा किया हो सकता है।',
+      next: 'दोबारा कोशिश करने से पहले इंटरनेट जोड़कर रिफ्रेश करें। ऑर्डर अभी भी असाइन हो और कोड की अवधि समाप्त हो तभी नया कोड लें।'
     },
   },
 };
