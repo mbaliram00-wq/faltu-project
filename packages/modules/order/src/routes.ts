@@ -1368,6 +1368,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       if (user.role !== 'rider') throw forbidden('Only the assigned rider may upload proof evidence');
       await assertRiderOrOps(user, id);
+      if (!deps.isFeatureEnabled || !(await deps.isFeatureEnabled('photo_delivery_proof'))) {
+        throw conflict('Photo delivery proof is not enabled for this deployment', {
+          code: 'PROOF_TYPE_DISABLED',
+        });
+      }
       const body = (req.body ?? {}) as { data?: unknown; contentType?: unknown };
       const evidence = decodeProofImage(body.data, body.contentType);
       if (!deps.uploadProofEvidence) {
