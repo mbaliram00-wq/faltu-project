@@ -28,7 +28,6 @@ import {
   confirmAvailability,
   createOfflineQueue,
   detectLocale,
-  errorCopy,
   localizedErrorCopy,
   isActiveDelivery,
   isLocale,
