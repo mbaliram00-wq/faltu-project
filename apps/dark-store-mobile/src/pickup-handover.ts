@@ -1,36 +1,29 @@
-export interface PickupHandoverFlagSnapshot {
-  enabled: boolean;
-  killSwitch: boolean;
-  rolloutPercentage?: number;
-  userIds?: unknown[];
-  cohorts?: unknown[];
-  devices?: unknown[];
-  geoAreas?: unknown[];
-  afterDate?: string | null;
-}
-
 /**
- * Mirrors the backend flag evaluation for the no-context store app caller.
- * This intentionally hides the action for partial rollouts and targeted flags:
- * the backend cannot resolve a user/device/geo context in its current
- * pickup-handover check, so showing the control would imply a guarantee it
- * cannot provide.
+ * Mirrors the backend flag evaluation when the backend supplies no user,
+ * device, cohort or geo context to the pickup-handover check. Targeted and
+ * partial-rollout flags therefore stay hidden rather than promising a gate
+ * that the server will not enforce for this caller.
  */
-export function pickupHandoverFlagEnabled(
-  flag: PickupHandoverFlagSnapshot | null | undefined,
-  now = Date.now(),
-): boolean {
-  if (!flag || flag.killSwitch) return false;
+export function pickupHandoverFlagEnabled(flag: unknown, now = Date.now()): boolean {
+  if (!flag || typeof flag !== 'object' || Array.isArray(flag)) return false;
+  const value = flag as Record<string, unknown>;
+  if (value['killSwitch'] === true) return false;
 
-  if (flag.afterDate) {
-    const after = Date.parse(flag.afterDate);
+  if (typeof value['afterDate'] === 'string') {
+    const after = Date.parse(value['afterDate']);
     if (Number.isFinite(after) && now >= after) return true;
   }
 
-  if (!flag.enabled || (flag.rolloutPercentage ?? 100) < 100) return false;
-  return ![flag.userIds, flag.cohorts, flag.devices, flag.geoAreas].some(
-    (values) => Array.isArray(values) && values.length > 0,
-  );
+  if (value['enabled'] !== true) return false;
+  const rollout = typeof value['rolloutPercentage'] === 'number'
+    ? value['rolloutPercentage']
+    : 100;
+  if (!Number.isFinite(rollout) || rollout < 100) return false;
+
+  return !['userIds', 'cohorts', 'devices', 'geoAreas'].some((key) => {
+    const entries = value[key];
+    return Array.isArray(entries) && entries.length > 0;
+  });
 }
 
 export interface IssuedPickupHandover {
