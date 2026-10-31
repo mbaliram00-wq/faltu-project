@@ -155,24 +155,25 @@ All routes are `PascalCase` strings used with `react-navigation` native stack + 
 
 ### rider-onboarding-app
 
+**Status: Planned only — no app directory or runtime screens currently exist.** The route names below are design placeholders, not a shipped or approved KYC flow.
+
 | Route | Type | Navigates To |
 |-------|------|-------------|
 | `Welcome` | Stack root | Language selection, intro |
-| `VerifyPhone` | Stack | OTP verification |
-| `Documents` | Stack | Document upload (Aadhaar, DL, RC) |
-| `Liveness` | Stack | Selfie + liveness check |
-| `Training` | Stack | Training video playlist |
-| `BackgroundCheck` | Stack | Background verification status |
-| `BankInfo` | Stack | Bank account, IFSC, UPI |
-| `Review` | Stack | Application summary, submit |
-| `Status` | Stack | Application status after submit |
+| `VerifyPhone` | Stack | OTP verification (phone ownership only) |
+| `Documents` | Stack | Evidence types approved by the legal/operations policy matrix |
+| `Liveness` | Optional stack | Only if necessity, provider, consent, retention and security are separately approved |
+| `Training` | Stack | Training content (curriculum and completion rules pending operations) |
+| `BackgroundCheck` | Optional stack | Only if legally justified and an approved provider/process exists |
+| `BankInfo` | Stack | Payout destination workflow, governed by separate Finance/security requirements |
+| `Review` | Stack | Application summary, consent and submit |
+| `Status` | Stack | Application status after submission |
 
-Flow is linear: Welcome → VerifyPhone → Documents → Liveness → Training → BackgroundCheck → BankInfo → Review → Status.
-No back-skip. Status is the terminal screen.
+The final route order, required/optional steps, back-navigation rules and document checklist are not yet approved. Do not assume Aadhaar, driving licence, RC, bank documents, face/liveness or background checks are mandatory based on this design map. OTP proves phone ownership only; it does not approve the rider or grant dispatch eligibility.
 
 ### Cross-App Transition
 
-After the terminal `Status` screen confirms approval, the rider transitions to the delivery-app via a deep link with an embedded onboarding token: `faltu://onboard-complete?token={jwt}`. The delivery-app receives the token, validates it via the BFF, auto-authenticates the rider, and skips the login screen — a seamless handoff from onboarding to earning.
+**Planned only; not an implemented auth contract.** Do not issue a dispatch-capable rider JWT or embed a bearer token in a deep link merely because the onboarding screen displays approval. A reviewed server-side provisioning/eligibility transaction, short-lived handoff mechanism, session audience/scope and migration plan must exist first.
 
 ### supplier-app
 
