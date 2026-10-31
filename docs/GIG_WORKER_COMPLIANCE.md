@@ -5,7 +5,7 @@
 
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
-> **Legal verification gate:** This is a planning document, not a legal opinion or an approved rider KYC checklist. Validate every statute, deadline, contribution rule, worker-data field and portal integration against current official primary sources and counsel before implementation. Do not infer that Aadhaar collection or any specific identity document is mandatory from this document. Rider identity verification is separate from worker welfare registration and contribution tracking.
+> **Legal verification gate:** This is a planning document, not a legal opinion or an approved rider KYC checklist. Validate every statute, deadline, contribution rule, worker-data field and portal integration against current official primary sources and counsel before implementation. Do not use this planning document as a private Faltu KYC checklist. Central worker registration under Social Security Code section 113 / Central Rules Rule 48 has its own Aadhaar and self-declaration requirements on the designated government portal; that does not by itself authorize Faltu to collect or retain raw Aadhaar copies for a separate private KYC purpose. Rider identity/vehicle review remains separate from worker welfare registration and contribution tracking.
 
 
 > India's gig worker regulatory landscape in 2026 is a multi-layered patchwork of central and state laws. This document defines Faltu's compliance architecture — registration, welfare contributions, grievance redressal, and reporting.
