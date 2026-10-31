@@ -669,10 +669,9 @@ export function useRiderData(): RiderData {
         return true;
       } catch (e) {
         const code = errorCode(e);
-        // Offline: keep the tap, advance the UI optimistically, replay later.
-        // Outcome transitions are the exception — a rider told "delivered" that
-        // the server never recorded stops chasing a live order, so those fail
-        // loudly instead of being queued.
+        // Offline: intermediate navigation taps may replay later. Pickup,
+        // completion and exception transitions require a server decision so
+        // one-use pickup codes and delivery outcomes are never lost in a queue.
         if (code === undefined || code === 'NETWORK') {
           // PICKED_UP may require a short-lived, one-use handover code. Never
           // queue this transition: the offline queue cannot safely retain the
