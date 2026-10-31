@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LOCALES, t } from './copy.js';
 import {
   canIssuePickupHandover,
   livePickupHandoverCode,
@@ -61,6 +62,18 @@ describe('canIssuePickupHandover', () => {
   it('rejects rider, buyer, support and unknown roles', () => {
     for (const role of ['rider', 'buyer', 'support', undefined, null]) {
       expect(canIssuePickupHandover(role)).toBe(false);
+    }
+  });
+});
+
+describe('pickup handover copy', () => {
+  it('provides issue, confirmation and instruction copy in every store locale', () => {
+    const keys = ['handoverTitle', 'handoverIssued', 'handoverGenerate', 'handoverInstruction'] as const;
+    for (const locale of LOCALES) {
+      for (const key of keys) {
+        expect(t(locale.id, key).trim().length).toBeGreaterThan(0);
+        if (locale.id !== 'en') expect(t(locale.id, key)).not.toBe(t('en', key));
+      }
     }
   });
 });
