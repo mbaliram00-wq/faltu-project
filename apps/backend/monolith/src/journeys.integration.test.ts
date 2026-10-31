@@ -602,7 +602,16 @@ describe('E2E journeys (optional, live server)', () => {
     });
     expect(upload.status, JSON.stringify(upload.body)).toBe(201);
     expect(upload.body.id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(upload.body.url).toContain('/images/');
+    expect(upload.body.url).toBe(`/orders/${order.id}/delivery-proof/photo/${upload.body.id}`);
+
+    // Public catalog image URLs must not reveal the stored evidence.
+    const publicImage = await call('GET', `/images/${upload.body.id}`);
+    expect(publicImage.status).toBe(404);
+
+    // The assigned rider can read evidence only via the order-scoped route.
+    const privateImage = await call('GET', upload.body.url, { token: deliveryToken });
+    expect(privateImage.status).toBe(200);
+    expect(String(privateImage.body ?? '')).toBeTruthy();
 
     // Storage success does not imply policy permission. With the flag off,
     // PHOTO cannot become proof and the order must remain IN_TRANSIT.
