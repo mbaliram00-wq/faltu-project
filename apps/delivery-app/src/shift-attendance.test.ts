@@ -19,6 +19,15 @@ describe('offset-aware shift windows', () => {
     expect(isValidOffsetInstant('not-a-time')).toBe(false);
   });
 
+  it('compares offset timestamps as absolute instants', () => {
+    expect(
+      compareShiftWindows(
+        { startsAt: '2026-10-31T08:00:00+05:30', endsAt: '2026-10-31T10:00:00+05:30' },
+        { startsAt: '2026-10-31T02:45:00Z', endsAt: '2026-10-31T04:00:00Z' },
+      ),
+    ).toEqual({ ok: true, overlaps: true });
+  });
+
   it('requires the shift end to be later than the start', () => {
     expect(
       validateShiftWindow({
@@ -124,6 +133,15 @@ describe('single-session attendance lifecycle', () => {
         at: '2026-10-31T18:00:00Z',
       }),
     ).toEqual({ ok: false, reason: 'SESSION_ALREADY_CLOSED' });
+  });
+
+  it('fails closed when persisted check-in time is malformed', () => {
+    expect(
+      applyAttendanceAction(
+        { status: 'CHECKED_IN', checkedInAt: 'not-a-timestamp' },
+        { type: 'CHECK_OUT', at: '2026-10-31T17:00:00Z' },
+      ),
+    ).toEqual({ ok: false, reason: 'INVALID_EXISTING_TIMESTAMP' });
   });
 
   it('rejects invalid timestamps', () => {
