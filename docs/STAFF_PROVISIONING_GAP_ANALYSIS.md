@@ -15,9 +15,9 @@
 
 ### What does NOT exist
 - No invitation or approval API for riders, pickers, packers, kitchen, managers, or suppliers.
-- No `Rider` model (rider is just a `User` with `role='rider'`).
+- No `Rider`, `RiderApplication`, `RiderDocument` or KYC review model (rider is just a `User` with `role='rider'`).
 - No `Invitation` model.
-- No approval workflow for riders (rider can log in via OTP but cannot accept deliveries until approved — but there's no approval mechanism).
+- No rider application/approval state or KYC document model. An existing `User(role='rider')` can sign in; `GET/POST /dispatch/availability` and `POST /dispatch/offers/:orderId/accept` currently check the rider role but do not check an approval record. The OTP flow will not create an unknown phone as a rider (it creates buyers only); existing rider identities are currently provisioned by seed or `pnpm mint-token`.
 - No deactivation/suspension API for individual users (only `deletedAt` for self-deletion).
 - No audit trail for role changes or provisioning.
 
@@ -42,8 +42,8 @@
 1. Authorized admin creates an invitation (phone + role + store).
 2. Invitation is single-use, time-limited, stored securely.
 3. User accepts invitation via OTP (proves phone ownership).
-4. System binds user to the invited role and store.
-5. Admin approves the account.
+4. System binds the invitation to the verified identity; a rider applicant must remain non-dispatch-capable before approval.
+5. An authorized reviewer approves the rider application; only then may the server provision/activate rider dispatch access after a safe migration/backfill.
 6. Deactivation sets `Staff.active=false` or `User.deletedAt`.
 
 ### Blockers
@@ -51,3 +51,15 @@
 - No invitation creation/approval endpoints.
 - No audit trail for provisioning actions.
 - No rider approval state separate from authentication.
+
+## Rider KYC / dispatch gate audit (2026-10-31)
+
+Verified against the current source:
+- `packages/db/prisma/schema.prisma`: `User.role` is a single string role; no rider application, rider profile or KYC document model exists.
+- `apps/backend/monolith/src/server.ts`: unknown phones requesting rider OTP verification are not created as rider users; generic OTP creates a buyer only.
+- `packages/modules/dispatch/src/routes.ts`: rider availability and offer acceptance endpoints check `user.role === 'rider'`; no KYC approval state is read.
+- `packages/modules/dispatch/src/service.ts`: offer ownership, expiry, CAS and unique assignment protections exist, but do not constitute KYC review.
+
+**Important correction:** the previous statement that a rider could not accept deliveries until approved was not true in the current route implementation. Existing provisioned rider-role users can pass the role checks without a KYC approval record. Do not add a naive approval check until a schema migration, existing-rider backfill policy and safe treatment of active assignments are approved.
+
+See [rider KYC policy and architecture gate](audit/rider-kyc-policy-and-architecture-gate-2026-10-31.md).
