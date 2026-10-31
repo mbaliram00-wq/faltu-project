@@ -53,6 +53,7 @@ import { relativeTime } from '@faltu/utils/time';
 import { paisa } from '@faltu/utils/ui';
 import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t, LOCALES, type Locale } from './src/copy';
+import { livePickupHandoverCode, pickupHandoverFlagEnabled, type IssuedPickupHandover } from './src/pickup-handover';
 import { showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
 import {
   Btn,
@@ -230,6 +231,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [replacingId, setReplacingId] = useState('');
   const [candidates, setCandidates] = useState<{ productId: string; name?: string | null; pricePaisa: number; score: number }[]>([]);
   const [selected, setSelected] = useState<Order | null>(null);
+  const [pickupHandoverEnabled, setPickupHandoverEnabled] = useState(false);
+  const [pickupHandover, setPickupHandover] = useState<IssuedPickupHandover | null>(null);
   const [timeline, setTimeline] = useState<OrderTimeline | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [picklist, setPicklist] = useState<any>(null);
@@ -263,6 +266,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setSupplyOrders([]);
     setStatements([]);
     setSelected(null);
+    setPickupHandover(null);
+    setPickupHandoverEnabled(false);
   }, []);
 
   // Mock dev mode: replace the real client behind one env flag. No mock in prod.
@@ -576,6 +581,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const openTimeline = (o: Order) =>
     run(`timeline:${o.id}`, async () => {
       setSelected(o);
+      setPickupHandover(null);
+      setPickupHandoverEnabled(false);
       setTimeline(null);
       setTimelineLoading(true);
       try {
@@ -583,7 +590,26 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       } finally {
         setTimelineLoading(false);
       }
+      if (String(o.status) === 'ASSIGNED' && !MOCK && ['partner', 'manager'].includes(String(me?.role))) {
+        try {
+          const flag = await api.getFlag('pickup_handover_verification');
+          setPickupHandoverEnabled(pickupHandoverFlagEnabled(flag));
+        } catch {
+          // Fail closed: do not offer a code when flag state cannot be confirmed.
+          setPickupHandoverEnabled(false);
+        }
+      }
       return '';
+    });
+
+  const issuePickupHandover = (orderId: string) =>
+    run(`handover:${orderId}`, async () => {
+      if (!pickupHandoverEnabled || String(selected?.id) !== orderId || String(selected?.status) !== 'ASSIGNED') {
+        throw new Error('Pickup handover is not available for this order');
+      }
+      const issued = await api.issuePickupHandover(orderId);
+      setPickupHandover({ orderId: issued.orderId, handoverCode: issued.handoverCode, expiresAt: issued.expiresAt });
+      return t(locale, 'handoverIssued');
     });
 
   const dispatchOrder = (id: string) =>
@@ -1363,7 +1389,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const canReturn = ['admin', 'support'].includes(String(me?.role)) && st === 'RETURN_REQUESTED';
     return (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}>
-        <Press onPress={() => setSelected(null)} accessibilityLabel="Back to orders" style={{ marginBottom: space.xs }}>
+        <Press onPress={() => { setSelected(null); setPickupHandover(null); setPickupHandoverEnabled(false); }} accessibilityLabel="Back to orders" style={{ marginBottom: space.xs }}>
           <Text style={{ color: colors.accent, fontWeight: '600' }}>← Back to orders</Text>
         </Press>
         {st === 'PICKING' ? (
@@ -1453,6 +1479,32 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   setMoreView('dispatch');
                 }}
               />
+            </View>
+          ) : null}
+          {st === 'ASSIGNED' && pickupHandoverEnabled && ['partner', 'manager'].includes(String(me?.role)) ? (
+            <View style={{ marginTop: space.md, gap: space.xs }}>
+              <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>
+                {t(locale, 'handoverTitle')}
+              </Text>
+              {(() => {
+                const code = livePickupHandoverCode(pickupHandover, String(o.id), now);
+                return code ? (
+                  <Text accessibilityLabel={'Pickup handover code ' + code} selectable
+                    style={{ color: colors.text, fontSize: 26, fontWeight: '800', letterSpacing: 5, textAlign: 'center', paddingVertical: space.sm }}>
+                    {code}
+                  </Text>
+                ) : (
+                  <Btn title={t(locale, 'handoverGenerate')} compact disabled={degraded}
+                    loading={busy === 'handover:' + o.id}
+                    onPress={() => void issuePickupHandover(String(o.id))}
+                    accessibilityHint={t(locale, 'handoverInstruction')}
+                    testID={'pickup-handover-' + String(o.id)}
+                  />
+                );
+              })()}
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                {t(locale, 'handoverInstruction')}
+              </Text>
             </View>
           ) : null}
           {canReturn ? (
