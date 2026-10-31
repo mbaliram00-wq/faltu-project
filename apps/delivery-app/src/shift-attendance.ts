@@ -44,8 +44,9 @@ export function isValidOffsetInstant(value: unknown): value is string {
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  if (day > lastDay) return false;
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysByMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (day > daysByMonth[month - 1]!) return false;
 
   return Number.isFinite(Date.parse(value));
 }
@@ -95,6 +96,7 @@ export type AttendanceAction =
 
 export type AttendanceTransitionError =
   | 'INVALID_TIMESTAMP'
+  | 'INVALID_EXISTING_TIMESTAMP'
   | 'ALREADY_CHECKED_IN'
   | 'CHECK_IN_REQUIRED'
   | 'CHECK_OUT_BEFORE_CHECK_IN'
@@ -122,6 +124,10 @@ export function applyAttendanceAction(
 
   if (state.status === 'CHECKED_OUT') {
     return { ok: false, reason: 'SESSION_ALREADY_CLOSED' };
+  }
+
+  if (!isValidOffsetInstant(state.checkedInAt)) {
+    return { ok: false, reason: 'INVALID_EXISTING_TIMESTAMP' };
   }
 
   if (action.type === 'CHECK_IN') {
