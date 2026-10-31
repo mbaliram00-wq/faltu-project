@@ -265,6 +265,7 @@ describe('POST /orders/:id/pickup-handover — store staff issue + ACL', () => {
 describe('POST /orders/:id/delivery-proof/photo — image validation and rider ACL', () => {
   let server: Server;
   let base = '';
+  let photoProofEnabled = true;
   const uploadProofEvidence = vi.fn(async (_input: { orderId: string; bytes: Buffer; contentType?: string }) => ({
     id: 'evidence-1',
     url: 'https://cdn.example.test/images/evidence-1',
@@ -275,6 +276,7 @@ describe('POST /orders/:id/delivery-proof/photo — image validation and rider A
     actingAs = 'rider';
     actingStore = 'store-1';
     vi.clearAllMocks();
+    photoProofEnabled = true;
     vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
     uploadProofEvidence.mockResolvedValue({
       id: 'evidence-1',
@@ -290,6 +292,7 @@ describe('POST /orders/:id/delivery-proof/photo — image validation and rider A
     app.use('/orders', createOrderRoutes({
       isMenuStore: async () => false,
       assignedRiderOf: async () => 'rider-1',
+      isFeatureEnabled: async (key) => key === 'photo_delivery_proof' && photoProofEnabled,
       uploadProofEvidence,
     }) as never);
     app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
@@ -337,6 +340,19 @@ describe('POST /orders/:id/delivery-proof/photo — image validation and rider A
     });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: { details: { code: 'INVALID_EVIDENCE' } } });
+    expect(uploadProofEvidence).not.toHaveBeenCalled();
+  });
+
+  it('does not store evidence while photo proof is disabled', async () => {
+    photoProofEnabled = false;
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff]);
+    const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: jpeg.toString('base64'), contentType: 'image/jpeg' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: { details: { code: 'PROOF_TYPE_DISABLED' } } });
     expect(uploadProofEvidence).not.toHaveBeenCalled();
   });
 
