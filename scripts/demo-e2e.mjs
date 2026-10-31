@@ -157,10 +157,10 @@ async function payViaWebhook(token, orderId, tag) {
 /** Walk CREATED… through ops to a status (uses role tokens). */
 async function walkTo(orderId, tokens, steps) {
   let o;
-  for (const { token, status } of steps) {
+  for (const { token, status, handoverCode } of steps) {
     o = await json('PATCH', `/orders/${orderId}/status`, {
       token,
-      body: { status },
+      body: handoverCode ? { status, handoverCode } : { status },
     });
   }
   return o;
@@ -364,8 +364,11 @@ async function main() {
     body: { orderId: order.id, riderId: SEED.riderId },
   });
   console.log('✓ dispatch assign', assignment.status, assignment.riderId?.slice?.(0, 8));
+  const ho = await json('POST', `/orders/${order.id}/pickup-handover`, { token: picker, body: {} });
+  if (!ho?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(ho)}`);
+  console.log('✓ pickup handover code issued', ho.handoverCode);
   await walkTo(order.id, null, [
-    { token: rider, status: 'PICKED_UP' },
+    { token: rider, status: 'PICKED_UP', handoverCode: ho.handoverCode },
     { token: rider, status: 'IN_TRANSIT' },
   ]);
   o = await proveDelivery(order.id, rider, buyer);
@@ -510,8 +513,10 @@ async function main() {
     token: partner,
     body: { orderId: retOrder.id, riderId: SEED.riderId },
   });
+  const ho2 = await json('POST', `/orders/${retOrder.id}/pickup-handover`, { token: picker, body: {} });
+  if (!ho2?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(ho2)}`);
   await walkTo(retOrder.id, null, [
-    { token: rider, status: 'PICKED_UP' },
+    { token: rider, status: 'PICKED_UP', handoverCode: ho2.handoverCode },
     { token: rider, status: 'IN_TRANSIT' },
   ]);
   await proveDelivery(retOrder.id, rider, buyer);
@@ -593,8 +598,10 @@ async function main() {
     token: partner,
     body: { orderId: partialOrder.id, riderId: SEED.riderId },
   });
+  const hoP = await json('POST', `/orders/${partialOrder.id}/pickup-handover`, { token: picker, body: {} });
+  if (!hoP?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(hoP)}`);
   await walkTo(partialOrder.id, null, [
-    { token: rider, status: 'PICKED_UP' },
+    { token: rider, status: 'PICKED_UP', handoverCode: hoP.handoverCode },
     { token: rider, status: 'IN_TRANSIT' },
   ]);
   await proveDelivery(partialOrder.id, rider, buyer);
@@ -1551,8 +1558,14 @@ async function main() {
     role: 'rider',
     storeId: SEED.storeId,
   });
+  const hoFail = await json('POST', `/orders/${order2.id}/pickup-handover`, { token: picker, body: {} });
+  if (!hoFail?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(hoFail)}`);
+  await json('POST', '/dispatch/assign', {
+    token: partner,
+    body: { orderId: order2.id, riderId: autoHit.riderId },
+  });
   o = await walkTo(order2.id, null, [
-    { token: failRider, status: 'PICKED_UP' },
+    { token: failRider, status: 'PICKED_UP', handoverCode: hoFail.handoverCode },
     { token: failRider, status: 'IN_TRANSIT' },
     { token: failRider, status: 'FAILED_DELIVERY' },
   ]);
@@ -5720,8 +5733,10 @@ async function main() {
       token: partner,
       body: { orderId: payOrder.id, riderId: SEED.riderId },
     });
+    const hoPay = await json('POST', `/orders/${payOrder.id}/pickup-handover`, { token: picker, body: {} });
+    if (!hoPay?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(hoPay)}`);
     await walkTo(payOrder.id, null, [
-      { token: rider, status: 'PICKED_UP' },
+      { token: rider, status: 'PICKED_UP', handoverCode: hoPay.handoverCode },
       { token: rider, status: 'IN_TRANSIT' },
     ]);
     const delivery = await proveDelivery(payOrder.id, rider, buyer);
