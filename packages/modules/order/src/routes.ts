@@ -13,8 +13,6 @@ import {
   canAccessOrderSecure,
   canListStoreOrdersSecure,
   canRequestTransition,
-  canUpdatePicklist,
-  ownsPickTask,
   listsStoreOrders,
   listsAllOrders,
   riderOwnsAssignment,
@@ -42,10 +40,9 @@ import {
 } from './validators.js';
 import { isValidStatus, canTransition } from './state-machine.js';
 import { createHash } from 'node:crypto';
-import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof, toPublicDeliveryProof } from './proof.js';
-import { decodeProofImage } from './proof-evidence.js';
+import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
 import type { DeliveryOtpNotice } from './proof.js';
-import { collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
+import { collectCod, failCod, getCod } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
@@ -77,6 +74,21 @@ export type OrderRouteDeps = OrderServiceDeps & {
 const MERCHANT_ROLES = ['kitchen', 'partner', 'manager', 'admin'];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const PROOF_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+function proofImageTypeMatches(bytes: Buffer, contentType: string): boolean {
+  if (contentType === 'image/jpeg') {
+    return bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (contentType === 'image/png') {
+    return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  }
+  if (contentType === 'image/webp') {
+    return bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+  }
+  return false;
+}
+
 
 /**
  * `?storeIds=a,b` — the partner's selected outlets. Only well-formed uuids
@@ -609,9 +621,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   const orderRoutes: ReturnType<typeof Router> = Router();
 
   /**
-   * Phase 4 — proof/COD mutations and rider/ops reads: rider must own the
-   * active assignment; ops (admin/support/manager) may act for reconciliation.
-   * Buyer-owned proof reads are handled separately and scoped to their order.
+   * Phase 4 — proof/COD access: rider must own the active assignment; ops
+   * (admin/support/manager) may act for reconciliation. Buyers are not allowed.
    */
   const assertRiderOrOps = async (user: AuthPayload, orderId: string): Promise<void> => {
     const existing = await service.getOrder(orderId);
@@ -1242,11 +1253,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       res.json(existing);
       return;
     }
-    // ETERNAL_SPLIT: partner preparation edges differ by store type. A
-    // restaurant partner owns accept/prep/ready; a grocery store partner does
-    // not own the dedicated picker/packer floor.
-    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
-    if (!canRequestTransition(user, existing.status, req.body.status, existing, menuStore)) {
+    if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
       // An edge the state machine does not allow is an operational signal
       // (client or integration bug) — the role check above reports 403 either
       // way, so the two cases are distinguished here.
@@ -1255,23 +1262,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       throw forbidden('Transition not allowed for this role');
     }
-    // An authorized role still cannot complete delivery through the generic
-    // status endpoint; only the verified proof workflow may set DELIVERED.
-    if (req.body.status === 'DELIVERED') {
-      throw conflict('Delivery completion requires verified proof', { code: 'PROOF_REQUIRED' });
-    }
-    // A claimed floor task can only be progressed by the picker who owns it.
-    if (
-      user.role === 'picker' &&
-      ['PICKING', 'PACKING'].includes(String(existing.status)) &&
-      !ownsPickTask(user, existing)
-    ) {
-      throw conflict('Order locked by another picker', {
-        code: 'ORDER_LOCKED',
-        pickerId: existing.pickerId ?? null,
-      });
-    }
     // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.
+    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
     if (pickFloorBlocked(user.role, menuStore)) throw forbidden('Menu store has no pick floor');
     if (kitchenFloorBlocked(user.role, menuStore, req.body.status)) throw forbidden('Dark store has no kitchen accept');
     if (req.body.status === 'RE_ATTEMPT') {
@@ -1319,8 +1311,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
     if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
-    if (!canUpdatePicklist(user, existing)) {
-      throw forbidden('Only the assigned picker may update picklist lines');
+    if (!['picker', 'packer', 'partner', 'manager', 'admin', 'kitchen'].includes(user.role)) {
+      throw forbidden('Only store staff can update the picklist');
     }
     // ETERNAL_SPLIT: a menu store has no picklist line to write against.
     const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
@@ -1349,7 +1341,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       await assertRiderOrOps(user, id);
       const result = await requestDeliveryOtp(id, user.sub, deps);
-      res.status(201).json({ ...result, proof: toPublicDeliveryProof(result.proof) });
+      res.status(201).json(result);
     }),
   );
 
@@ -1364,7 +1356,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       await assertRiderOrOps(user, id);
       const body = deliveryProofSchema.parse(req.body);
       const result = await submitDeliveryProof(id, user.sub, body, deps);
-      res.status(200).json({ ...result, proof: toPublicDeliveryProof(result.proof) });
+      res.status(200).json(result);
     }),
   );
 
@@ -1374,16 +1366,10 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
-      const existing = await service.getOrder(id);
-      if (!existing) throw notFound('Order');
-      if (user.role === 'buyer') {
-        if (existing.buyerId !== user.sub) throw notFound('Order');
-      } else {
-        await assertRiderOrOps(user, id);
-      }
+      await assertRiderOrOps(user, id);
       const proof = await getDeliveryProof(id);
       if (!proof) throw notFound('DeliveryProof');
-      res.json(toPublicDeliveryProof(proof));
+      res.json(proof);
     }),
   );
 
@@ -1398,15 +1384,27 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       if (user.role !== 'rider') throw forbidden('Only the assigned rider may upload proof evidence');
       await assertRiderOrOps(user, id);
-      if (!deps.isFeatureEnabled || !(await deps.isFeatureEnabled('photo_delivery_proof'))) {
-        throw conflict('Photo delivery proof is not enabled for this deployment', { code: 'PROOF_TYPE_DISABLED' });
+      const body = (req.body ?? {}) as { data?: unknown; contentType?: string };
+      const data = body.data;
+      if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+        throw badRequest('data must be a base64 string', { code: 'INVALID_EVIDENCE' });
       }
-      const body = (req.body ?? {}) as { data?: unknown; contentType?: unknown };
-      const evidence = decodeProofImage(body.data, body.contentType);
+      const bytes = Buffer.from(data, 'base64');
+      if (
+        bytes.byteLength === 0 ||
+        bytes.byteLength > 5 * 1024 * 1024 ||
+        bytes.toString('base64').replace(/=+$/, '') !== data.replace(/=+$/, '')
+      ) {
+        throw badRequest('evidence empty, malformed or exceeds 5MB', { code: 'INVALID_EVIDENCE' });
+      }
+      const contentType = String(body.contentType ?? 'image/jpeg').toLowerCase();
+      if (!PROOF_IMAGE_TYPES.has(contentType) || !proofImageTypeMatches(bytes, contentType)) {
+        throw badRequest('evidence content type does not match a supported image', { code: 'INVALID_EVIDENCE' });
+      }
       if (!deps.uploadProofEvidence) {
         throw conflict('Evidence upload is not configured', { code: 'EVIDENCE_UPLOAD_UNAVAILABLE' });
       }
-      const stored = await deps.uploadProofEvidence({ orderId: id, bytes: evidence.bytes, contentType: evidence.contentType });
+      const stored = await deps.uploadProofEvidence({ orderId: id, bytes, contentType });
       res.status(201).json(stored);
     }),
   );
@@ -1419,29 +1417,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       const photoId = req.params['photoId'] as string;
-      const existing = await service.getOrder(id);
-      if (!existing) throw notFound('Order');
-
-      // Buyers may view proof photos only for their own order. Riders still
-      // need the active assignment, while admin/support/manager use the
-      // existing order-scoped ops ACL.
-      if (user.role === 'buyer') {
-        if (existing.buyerId !== user.sub) throw notFound('Order');
-      } else {
-        await assertRiderOrOps(user, id);
-      }
-
-      const proof = await getDeliveryProof(id);
-      const privateUrl = `/orders/${id}/delivery-proof/photo/${photoId}`;
-      const legacyUrl = `/images/${photoId}`;
-      if (
-        !proof ||
-        proof.status !== 'VERIFIED' ||
-        (proof.photoUrl !== privateUrl && proof.photoUrl !== legacyUrl)
-      ) {
-        throw notFound('DeliveryProof evidence');
-      }
-
+      await assertRiderOrOps(user, id);
       if (!deps.readProofEvidence) throw notFound('DeliveryProof evidence');
       const evidence = await deps.readProofEvidence(photoId);
       if (!evidence || evidence.orderId !== id) throw notFound('DeliveryProof evidence');
@@ -1495,23 +1471,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     }),
   );
 
-  /** Phase 9: recover an exact COD collection after timeout or app restart. */
-  orderRoutes.get(
-    '/:id/cod/collections/:key',
-    requireAuth,
-    asyncHandler(async (req, res) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      const id = req.params['id'] as string;
-      await assertRiderOrOps(user, id);
-      const idempotencyKey = String(req.params['key'] ?? '');
-      if (!IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
-        throw badRequest('COD collection key must be 8–128 chars of [A-Za-z0-9._:-]');
-      }
-      res.json(await getCodCollectionAttempt(id, idempotencyKey));
-    }),
-  );
-
-  /** Phase 9: record a (possibly partial) COD collection and its reported tender. */
+  /** Phase 4: record a (possibly partial) COD collection. */
   orderRoutes.post(
     '/:id/cod/collect',
     requireAuth,
@@ -1529,11 +1489,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
       }
       const body = codCollectSchema.parse(req.body);
-      res.json(await collectCod(id, body.amountPaisa, {
-        idempotencyKey,
-        actorId: user.sub,
-        method: body.method ?? 'CASH',
-      }));
+      res.json(await collectCod(id, body.amountPaisa, { idempotencyKey, actorId: user.sub }));
     }),
   );
 
