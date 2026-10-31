@@ -251,7 +251,7 @@ describe('submitDeliveryProof', () => {
         type: 'PHOTO',
         status: 'VERIFIED',
         otpHash: null,
-        photoUrl: '/images/photo-1',
+        photoUrl: '/orders/22222222-2222-4222-8222-222222222222/delivery-proof/photo/photo-1',
         verifiedAt: '2026-10-31T10:05:00.000Z',
       }),
     );
@@ -275,7 +275,7 @@ describe('submitDeliveryProof', () => {
       type: 'PHOTO',
       otpHash: null,
     });
-    expect(repo.verifyDeliveryProof).toHaveBeenCalledWith(ORDER_ID, '/images/photo-1');
+    expect(repo.verifyDeliveryProof).toHaveBeenCalledWith(ORDER_ID, `/orders/${ORDER_ID}/delivery-proof/photo/photo-1`);
     expect(result).toMatchObject({ orderStatus: 'DELIVERED', proof: { type: 'PHOTO', status: 'VERIFIED' } });
   });
 
