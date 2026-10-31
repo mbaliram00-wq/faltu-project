@@ -116,6 +116,13 @@ describe('BillSummary', () => {
     expect(s).toContain('− ₹50');
   });
 
+  it('includes rider tip in the bill and payable total', () => {
+    const s = renderBill({ subtotalPaisa: 4_500, deliveryPaisa: 2_900, tipPaisa: 2_000 });
+    expect(s).toContain('Rider tip');
+    const i = s.indexOf('To pay');
+    expect(s[i + 1]).toBe('₹94'); // 4500 + 2900 + 2000
+  });
+
   it('shows the promo code as the discount row label', () => {
     const s = renderBill({
       subtotalPaisa: 4_500,

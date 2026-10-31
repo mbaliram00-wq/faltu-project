@@ -63,6 +63,7 @@ import { prisma } from '@faltu/db';
 import {
   createOrderRoutes,
   createOrder,
+  quoteOrderPricing,
   getOrder,
   listOrders,
   transitionOrder,
@@ -389,6 +390,15 @@ const redisKv = {
   },
   del: async (k: string) => {
     await redis.del(k);
+  },
+  compareAndDelete: async (k: string, expectedValue: string) => {
+    const deleted = await redis.eval(
+      "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
+      1,
+      k,
+      expectedValue,
+    );
+    return Number(deleted) === 1;
   },
 };
 
@@ -2676,6 +2686,8 @@ app.use(
 
 const cartDeps = {
   defaultCitySlug: 'gurgaon',
+  checkoutQuoteKv: idempotencyKv,
+  quoteOrderPricing: (input: Parameters<typeof createOrder>[0]) => quoteOrderPricing(input),
   isFeatureEnabled,
   getAvailableForCart: storeAvailableMap,
   /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → per-holder SOFT w/ TTL. */
@@ -2767,9 +2779,9 @@ const cartDeps = {
       });
     }
   },
-  createOrder: (input: Parameters<typeof createOrder>[0]) => {
+  createOrder: (input: Parameters<typeof createOrder>[0], expectedPricingFingerprint?: string) => {
     incCounter('orders_total', {});
-    return createOrder(input, orderStock);
+    return createOrder(input, orderStock, expectedPricingFingerprint);
   },
   listRecentOrdersForReorder: async (buyerId: string, limit: number) => {
     const history = await listOrders(buyerId);

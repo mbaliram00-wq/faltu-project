@@ -12,6 +12,7 @@ import {
   replaceCartBodySchema,
   reorderBodySchema,
   checkoutBodySchema,
+  checkoutQuoteBodySchema,
   deliveryPinBodySchema,
   applyPromoBodySchema,
 } from './validators.js';
@@ -471,6 +472,20 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     }),
   );
 
+  /** Server-authoritative quote preview; read-only, short-lived and buyer-bound. */
+  cartRoutes.post(
+    '/quote',
+    requireAuth,
+    validate(checkoutQuoteBodySchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const body = (req.body ?? {}) as Parameters<typeof service.quoteCheckout>[2];
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.json(await service.quoteCheckout(user.sub, deps, body));
+    }),
+  );
+
   cartRoutes.post(
     '/checkout',
     requireAuth,
@@ -489,6 +504,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         noCutlery?: boolean;
         trimStock?: boolean;
         paymentMethod?: 'PREPAID' | 'COD';
+        quoteId: string;
       };
       // ponytail: idempotency guard — prevent double-tap creating duplicate orders.
       // Key scope: per-buyer, 30s TTL (long enough for checkout, short enough to free on crash).
@@ -530,6 +546,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           noCutlery: body.noCutlery,
           trimStock: body.trimStock,
           paymentMethod: body.paymentMethod,
+          quoteId: body.quoteId,
         });
         // Double-tap only: hold key while pending. On success clear it so a
         // deliberate next checkout is not 409'd for 30s (in-flight losers

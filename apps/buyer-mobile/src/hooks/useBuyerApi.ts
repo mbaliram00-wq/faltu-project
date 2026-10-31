@@ -18,6 +18,7 @@ import type {
   CityConfig,
   OrderTimeline,
   FavoriteLine,
+  CheckoutQuote,
 } from '@faltu/api-client';
 
 export { normalizeError, errorMessage } from '../errors/normalizeError';
@@ -45,6 +46,18 @@ export function useBuyerApi() {
       api.setCartItemQuantity(productId, Math.min(Math.max(next, 0), 99)),
     removeFromCart: (productId: string): Promise<Cart> => api.removeCartItem(productId),
     clearCart: (): Promise<Cart> => api.clearCart(),
+    quoteCartCheckout: (opts: {
+      citySlug?: string;
+      lat?: number;
+      lng?: number;
+      tipPaisa?: number;
+      promoCode?: string;
+      deliveryNote?: string;
+      deliveryNoteCode?: string;
+      cookingInstructions?: string;
+      noCutlery?: boolean;
+      paymentMethod?: 'PREPAID' | 'COD';
+    }): Promise<CheckoutQuote> => api.quoteCartCheckout(opts),
     // orders
     loadOrders: (opts?: { limit?: number; offset?: number }): Promise<Order[]> =>
       api.listOrders(opts) as Promise<Order[]>,

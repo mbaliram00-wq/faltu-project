@@ -86,11 +86,32 @@ export const checkoutBodySchema = z
     trimStock: z.boolean().optional(),
     /** COD = pay at delivery (order advances without a PSP capture). */
     paymentMethod: z.enum(['PREPAID', 'COD']).optional(),
+    /** Short-lived server quote; checkout revalidates it before order creation. */
+    quoteId: z.string().uuid(),
   })
   .refine(
     (b) =>
       (b.lat === undefined && b.lng === undefined) ||
       (b.lat !== undefined && b.lng !== undefined),
+    { message: 'lat and lng must both be set or both omitted' },
+  )
+  .default({});
+/** Preview a server-authoritative checkout quote. No order or stock reservation is created. */
+export const checkoutQuoteBodySchema = z
+  .object({
+    citySlug: z.string().min(1).max(48).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+    tipPaisa: z.number().int().min(0).max(50_000).optional(),
+    promoCode: z.string().trim().min(1).max(32).optional(),
+    deliveryNote: z.string().trim().max(200).optional(),
+    cookingInstructions: z.string().trim().max(500).optional(),
+    noCutlery: z.boolean().optional(),
+    deliveryNoteCode: z.enum(['LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER']).optional(),
+    paymentMethod: z.enum(['PREPAID', 'COD']).optional(),
+  })
+  .refine(
+    (b) => (b.lat === undefined && b.lng === undefined) || (b.lat !== undefined && b.lng !== undefined),
     { message: 'lat and lng must both be set or both omitted' },
   )
   .default({});
