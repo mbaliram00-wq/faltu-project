@@ -53,7 +53,7 @@ import { relativeTime } from '@faltu/utils/time';
 import { paisa } from '@faltu/utils/ui';
 import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t, LOCALES, type Locale } from './src/copy';
-import { livePickupHandoverCode, pickupHandoverFlagEnabled, type IssuedPickupHandover } from './src/pickup-handover';
+import { canIssuePickupHandover, livePickupHandoverCode, pickupHandoverFlagEnabled, type IssuedPickupHandover } from './src/pickup-handover';
 import { showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
 import {
   Btn,
@@ -593,7 +593,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       } finally {
         setTimelineLoading(false);
       }
-      if (String(o.status) === 'ASSIGNED' && !MOCK && ['partner', 'manager'].includes(String(me?.role))) {
+      if (String(o.status) === 'ASSIGNED' && !MOCK && canIssuePickupHandover(me?.role)) {
         try {
           const flag = await api.getFlag('pickup_handover_verification');
           setPickupHandoverEnabled(pickupHandoverFlagEnabled(flag));
@@ -1486,7 +1486,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               />
             </View>
           ) : null}
-          {st === 'ASSIGNED' && pickupHandoverEnabled && ['partner', 'manager'].includes(String(me?.role)) ? (
+          {st === 'ASSIGNED' && pickupHandoverEnabled && canIssuePickupHandover(me?.role) ? (
             <View style={{ marginTop: space.md, gap: space.xs }}>
               <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>
                 {t(locale, 'handoverTitle')}
