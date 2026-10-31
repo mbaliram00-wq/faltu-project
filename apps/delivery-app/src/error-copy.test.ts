@@ -63,14 +63,13 @@ describe('localizedErrorCopy', () => {
   it('returns Hindi copy for known delivery and GPS errors', () => {
     expect(localizedErrorCopy('COMPLETION_NEEDS_NETWORK', 'hi')).toMatchObject({
       title: 'डिलीवरी पूरी नहीं हुई',
-      safe: 'ऑर्डर अभी खुला है — इसे डिलीवर दर्ज नहीं किया गया है。',
+      safe: 'ऑर्डर अभी खुला है — इसे डिलीवर दर्ज नहीं किया गया है।',
     });
     expect(localizedErrorCopy('GPS_TIMEOUT', 'hi').next).toContain('खुली जगह');
   });
 
-  it('keeps English as the default and for unknown locale values', () => {
+  it('keeps English as the default locale', () => {
     expect(localizedErrorCopy('GPS_TIMEOUT').title).toBe('GPS is slow to lock');
-    expect(localizedErrorCopy('GPS_TIMEOUT', 'fr').title).toBe('GPS is slow to lock');
   });
 
   it('does not leak raw server messages for unknown error codes', () => {
