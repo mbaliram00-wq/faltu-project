@@ -261,3 +261,83 @@ describe('POST /orders/:id/pickup-handover — store staff issue + ACL', () => {
     expect(prisma.pickupHandover.create).not.toHaveBeenCalled();
   });
 });
+
+describe('PATCH /orders/:id/status — pickup handover enforcement', () => {
+  let server: Server;
+  let base = '';
+  let pickupGateEnabled = true;
+
+  beforeEach(() => {
+    row.status = 'ASSIGNED';
+    actingAs = 'rider';
+    actingStore = 'store-1';
+    pickupGateEnabled = true;
+    vi.clearAllMocks();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
+    vi.mocked(prisma.pickupHandover.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.pickupHandover.findUnique).mockResolvedValue(null);
+
+    const app: Express = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      (req as unknown as Record<string, unknown>).user = userFor(actingAs);
+      next();
+    });
+    app.use('/orders', createOrderRoutes({
+      isMenuStore: async () => false,
+      isFeatureEnabled: async (key) => key === 'pickup_handover_verification' && pickupGateEnabled,
+      assignedRiderOf: async () => 'rider-1',
+    }) as never);
+    app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof AppError) {
+        res.status(err.statusCode).json(err.toJson());
+        return;
+      }
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+    });
+    server = app.listen(0);
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+
+  afterAll(() => {
+    server.close();
+  });
+
+  it('blocks PICKED_UP when the flag is enabled and no handover code is supplied', async () => {
+    vi.mocked(prisma.pickupHandover.updateMany).mockResolvedValue({ count: 0 } as never);
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PICKED_UP' }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { details: { code: 'PICKUP_HANDOVER_REQUIRED' } } });
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('redeems the handover code for the assigned rider before recording PICKED_UP', async () => {
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PICKED_UP', handoverCode: 'AB12CD' }),
+    });
+    expect(res.status).toBe(200);
+    expect(prisma.pickupHandover.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ orderId: 'order-1', redeemedAt: null }),
+      data: expect.objectContaining({ riderId: 'rider-1', redeemedAt: expect.any(Date) }),
+    }));
+    expect(prisma.order.updateMany).toHaveBeenCalled();
+  });
+
+  it('preserves the existing pickup path while the feature flag is disabled', async () => {
+    pickupGateEnabled = false;
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PICKED_UP' }),
+    });
+    expect(res.status).toBe(200);
+    expect(prisma.pickupHandover.updateMany).not.toHaveBeenCalled();
+    expect(prisma.order.updateMany).toHaveBeenCalled();
+  });
+});
