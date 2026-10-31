@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LOCALES, t } from './i18n.js';
 import {
   localizedActionLabel,
+  localizedCodStatus,
   localizedFailedReason,
   localizedLocationLabel,
   localizedOfferCountdown,
@@ -36,6 +37,12 @@ describe('localized rider state labels', () => {
       }
       for (const state of ['LOCAL', 'SYNCING', 'CONFIRMED', 'FAILED'] as const) {
         expect(localizedSyncLabel({ state }, tr)).not.toMatch(/^sync\./);
+      }
+    });
+
+    it(`localizes COD collection states in ${locale}`, () => {
+      for (const status of ['PAID', 'PARTIAL', 'FAILED', 'NONE', 'UNKNOWN']) {
+        expect(localizedCodStatus(status, tr)).not.toMatch(/^cod\./);
       }
     });
 
