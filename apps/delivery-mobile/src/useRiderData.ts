@@ -538,7 +538,7 @@ export function useRiderData(): RiderData {
           // pops a dialog mid-toggle (the rider would lose context).
           if (ready.permission !== 'granted' || !ready.gpsEnabled) {
             const code = ready.permission !== 'granted' ? 'LOCATION_PERMISSION' : 'GPS_DISABLED';
-            setStatus({ code, copy: errorCopy(code) });
+            setStatus({ code, copy: localizedErrorCopy(code, locale) });
             return;
           }
           // Acquire a fresh fix while the machine is watching it.
