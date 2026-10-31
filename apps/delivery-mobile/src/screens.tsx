@@ -895,6 +895,7 @@ export function ActiveDeliveryScreen({
   const [codAmount, setCodAmount] = useState('');
   const [codMethod, setCodMethod] = useState<'CASH' | 'UPI'>('CASH');
   const order = data.activeOrder;
+<<<<<<< HEAD
   const pendingCodAttempt = order ? data.codPendingAttempts?.[String(order.id)] ?? null : null;
   const codMethodLocked = Boolean(pendingCodAttempt && pendingCodAttempt.method !== codMethod);
   useEffect(() => {
@@ -903,6 +904,11 @@ export function ActiveDeliveryScreen({
   }, [order?.id, pendingCodAttempt?.method, pendingCodAttempt?.amountPaisa]);
   useEffect(() => { setHandoverCode(''); }, [order?.id]);
 >>>>>>> 011d4d0d (fix(rider): preserve pickup code until pickup is confirmed)
+=======
+  useEffect(() => {
+    if (!order || String(order.status) !== 'ASSIGNED') setHandoverCode('');
+  }, [order?.id, order?.status]);
+>>>>>>> cf07ba97 (fix(rider): clear pickup code when server advances order)
   const codError =
     codAmount.trim().length === 0
       ? null
