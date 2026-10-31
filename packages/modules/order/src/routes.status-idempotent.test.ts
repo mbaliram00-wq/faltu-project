@@ -324,7 +324,7 @@ describe('POST /orders/:id/delivery-proof/photo — assigned rider evidence uplo
   });
 
   it('stores the bytes for the assigned rider and returns a server-issued evidence id', async () => {
-    const bytes = Buffer.from('sample-jpeg-bytes');
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
     const data = bytes.toString('base64');
     const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
       method: 'POST',
@@ -356,6 +356,56 @@ describe('POST /orders/:id/delivery-proof/photo — assigned rider evidence uplo
       expect(await res.json()).toMatchObject({ error: { details: { code: 'INVALID_EVIDENCE' } } });
     }
     expect(uploadProofEvidence).not.toHaveBeenCalled();
+  });
+
+  it('rejects a MIME declaration that does not match the image signature', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: png.toString('base64'), contentType: 'image/jpeg' }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { details: { code: 'INVALID_EVIDENCE' } } });
+    expect(uploadProofEvidence).not.toHaveBeenCalled();
+  });
+
+  it('serves private proof bytes only through the assigned order route', async () => {
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    const readProofEvidence = vi.fn(async () => ({
+      orderId: 'order-1',
+      bytes,
+      contentType: 'image/jpeg',
+    }));
+    const secureApp: Express = express();
+    secureApp.use(express.json());
+    secureApp.use((req, _res, next) => {
+      (req as unknown as Record<string, unknown>).user = userFor(actingAs);
+      next();
+    });
+    secureApp.use('/orders', createOrderRoutes({
+      assignedRiderOf: async () => assignedRider,
+      readProofEvidence,
+    }) as never);
+    secureApp.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof AppError) {
+        res.status(err.statusCode).json(err.toJson());
+        return;
+      }
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+    });
+    const secureServer = secureApp.listen(0);
+    try {
+      const secureBase = `http://127.0.0.1:${(secureServer.address() as { port: number }).port}`;
+      const response = await fetch(`${secureBase}/orders/order-1/delivery-proof/photo/photo-1`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      expect(response.headers.get('content-type')).toContain('image/jpeg');
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+      expect(readProofEvidence).toHaveBeenCalledWith('photo-1');
+    } finally {
+      await new Promise<void>((resolve) => secureServer.close(() => resolve()));
+    }
   });
 
   it('denies a rider who does not own the active assignment', async () => {
