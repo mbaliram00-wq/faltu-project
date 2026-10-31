@@ -278,3 +278,107 @@ describe('POST /orders/:id/pickup-handover — store staff issue + ACL', () => {
     expect(prisma.pickupHandover.create).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /orders/:id/delivery-proof/photo — assigned rider evidence upload', () => {
+  let server: Server;
+  let base = '';
+  let assignedRider = 'rider-1';
+  const uploadProofEvidence = vi.fn(
+    async (input: { orderId: string; bytes: Buffer; contentType?: string }) => ({
+      url: `https://cdn.faltu.app/orders/${input.orderId}/proof.webp`,
+      id: 'photo-1',
+    }),
+  );
+
+  beforeEach(() => {
+    row.status = 'IN_TRANSIT';
+    actingAs = 'rider';
+    actingStore = 'store-1';
+    assignedRider = 'rider-1';
+    vi.clearAllMocks();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
+
+    const app: Express = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      (req as unknown as Record<string, unknown>).user = userFor(actingAs);
+      next();
+    });
+    app.use('/orders', createOrderRoutes({
+      assignedRiderOf: async () => assignedRider,
+      uploadProofEvidence,
+    }) as never);
+    app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof AppError) {
+        res.status(err.statusCode).json(err.toJson());
+        return;
+      }
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+    });
+    server = app.listen(0);
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+
+  afterAll(() => {
+    server.close();
+  });
+
+  it('stores the bytes for the assigned rider and returns a server-issued evidence id', async () => {
+    const bytes = Buffer.from('sample-jpeg-bytes');
+    const data = bytes.toString('base64');
+    const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data, contentType: 'image/jpeg' }),
+    });
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({
+      url: 'https://cdn.faltu.app/orders/order-1/proof.webp',
+      id: 'photo-1',
+    });
+    expect(uploadProofEvidence).toHaveBeenCalledTimes(1);
+    expect(uploadProofEvidence).toHaveBeenCalledWith({
+      orderId: 'order-1',
+      bytes,
+      contentType: 'image/jpeg',
+    });
+  });
+
+  it('rejects invalid or empty base64 before calling the storage seam', async () => {
+    for (const data of ['***', '']) {
+      const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ data, contentType: 'image/jpeg' }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: { details: { code: 'INVALID_EVIDENCE' } } });
+    }
+    expect(uploadProofEvidence).not.toHaveBeenCalled();
+  });
+
+  it('denies a rider who does not own the active assignment', async () => {
+    assignedRider = 'rider-2';
+    const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: Buffer.from('sample').toString('base64') }),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: { message: 'Not your delivery' } });
+    expect(uploadProofEvidence).not.toHaveBeenCalled();
+  });
+
+  it('does not accept a store-staff token for rider proof upload', async () => {
+    actingAs = 'manager';
+    const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: Buffer.from('sample').toString('base64') }),
+    });
+    expect(res.status).toBe(403);
+    expect(uploadProofEvidence).not.toHaveBeenCalled();
+  });
+});
+
