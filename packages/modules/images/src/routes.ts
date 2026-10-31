@@ -69,6 +69,11 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
       return;
     }
     const [bytes, record] = await Promise.all([deps.storage.get(id), deps.service.getRecord(id)]);
+    // Delivery proof images are private evidence, not public catalog assets.
+    if (record?.private === true) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
+      return;
+    }
     if (!bytes) {
       const fallback = await deps.placeholder?.(id);
       if (fallback) {
