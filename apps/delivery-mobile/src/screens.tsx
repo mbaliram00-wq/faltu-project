@@ -23,6 +23,7 @@ import {
   locationRecoveryAction,
   locationState,
   mapsUrl,
+  normalizePickupHandoverCode,
   maskPhone,
   nextAction,
   offerCountdownLabel,
@@ -900,6 +901,8 @@ export function ActiveDeliveryScreen({
     setCodMethod(pendingCodAttempt?.method ?? 'CASH');
     setCodAmount(pendingCodAttempt ? (pendingCodAttempt.amountPaisa / 100).toFixed(2) : '');
   }, [order?.id, pendingCodAttempt?.method, pendingCodAttempt?.amountPaisa]);
+  useEffect(() => { setHandoverCode(''); }, [order?.id]);
+>>>>>>> 011d4d0d (fix(rider): preserve pickup code until pickup is confirmed)
   const codError =
     codAmount.trim().length === 0
       ? null
@@ -965,8 +968,12 @@ export function ActiveDeliveryScreen({
 
   const run = (a: PrimaryAction) => {
     if (a.to === 'PICKED_UP') {
-      void data.transition(String(order.id), a.to, handoverCode.trim() ? { handoverCode: handoverCode.trim() } : undefined);
-      setHandoverCode('');
+      const code = normalizePickupHandoverCode(handoverCode);
+      void data.transition(String(order.id), a.to, code ? { handoverCode: code } : undefined).then((confirmed) => {
+        // Keep the value after validation/network failures so the rider can
+        // correct it or retry without asking store staff for the code again.
+        if (confirmed) setHandoverCode('');
+      });
     } else if (a.to) void data.transition(String(order.id), a.to);
     else if (a.id === 'ARRIVED_AT_PICKUP') data.markArrived('pickup');
     else if (a.id === 'ARRIVED_AT_CUSTOMER') data.markArrived('customer');
@@ -1009,10 +1016,12 @@ export function ActiveDeliveryScreen({
         <Card>
           <LabeledInput
             id="handover-code"
-            label="Pickup handover code (if issued)"
+            testID="pickup-handover-input"
+            label={i18n('pickup.handoverCodeLabel')}
             value={handoverCode}
-            onChangeText={setHandoverCode}
-            placeholder="6-char code"
+            onChangeText={(value) => setHandoverCode(normalizePickupHandoverCode(value))}
+            placeholder={i18n('pickup.handoverCodePlaceholder')}
+            hint={i18n('pickup.handoverCodeHint')}
           />
         </Card>
       ) : null}
