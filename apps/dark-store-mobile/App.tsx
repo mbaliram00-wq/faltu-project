@@ -1712,7 +1712,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                           Order {short(id)}…
                         </Text>
                         <Pill label={t(locale, 'pickupHandoverAssigned')} tone="success" />
-                        {activeCode ? (
+                        {activeCode && issued ? (
                           <>
                             <Text
                               selectable
