@@ -41,6 +41,7 @@ import {
 import { isValidStatus, canTransition } from './state-machine.js';
 import { createHash } from 'node:crypto';
 import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
+import { decodeProofImage } from './proof-evidence.js';
 import type { DeliveryOtpNotice } from './proof.js';
 import { collectCod, failCod, getCod } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
@@ -1367,19 +1368,16 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       if (user.role !== 'rider') throw forbidden('Only the assigned rider may upload proof evidence');
       await assertRiderOrOps(user, id);
-      const body = (req.body ?? {}) as { data?: unknown; contentType?: string };
-      const data = body.data;
-      if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
-        throw badRequest('data must be a base64 string', { code: 'INVALID_EVIDENCE' });
-      }
-      const bytes = Buffer.from(data, 'base64');
-      if (bytes.byteLength === 0 || bytes.byteLength > 5 * 1024 * 1024) {
-        throw badRequest('evidence empty or exceeds 5MB', { code: 'INVALID_EVIDENCE' });
-      }
+      const body = (req.body ?? {}) as { data?: unknown; contentType?: unknown };
+      const evidence = decodeProofImage(body.data, body.contentType);
       if (!deps.uploadProofEvidence) {
         throw conflict('Evidence upload is not configured', { code: 'EVIDENCE_UPLOAD_UNAVAILABLE' });
       }
-      const stored = await deps.uploadProofEvidence({ orderId: id, bytes, contentType: body.contentType });
+      const stored = await deps.uploadProofEvidence({
+        orderId: id,
+        bytes: evidence.bytes,
+        contentType: evidence.contentType,
+      });
       res.status(201).json(stored);
     }),
   );
