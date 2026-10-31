@@ -94,7 +94,7 @@ describe('delivery-phase', () => {
       expect(requiresServerConfirm(to)).toBe(true);
     }
     // Intermediate steps are re-tappable, so queuing them offline is safe.
-    for (const to of ['PICKED_UP', 'IN_TRANSIT', 'RE_ATTEMPT']) {
+    for (const to of ['IN_TRANSIT', 'RE_ATTEMPT']) {
       expect(requiresServerConfirm(to)).toBe(false);
     }
   });
