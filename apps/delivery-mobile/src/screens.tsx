@@ -21,6 +21,7 @@ import {
   locationRecoveryAction,
   locationState,
   localizedActionLabel,
+  localizedCodStatus,
   localizedFailedReason,
   localizedLocationLabel,
   localizedOfferCountdown,
@@ -1198,7 +1199,7 @@ export function ActiveDeliveryScreen({
           <SectionTitle
             right={
               <StatusChip
-                label={data.cod.status}
+                label={localizedCodStatus(data.cod.status, i18n)}
                 tone={data.cod.status === 'PAID' ? 'success' : 'warning'}
               />
             }
@@ -1307,7 +1308,7 @@ export function ActiveDeliveryScreen({
           {FAILED_DELIVERY_REASONS.map((r) => (
             <ListRow
               key={r.code}
-              title={r.label}
+              title={localizedFailedReason(r.code, i18n)}
               onPress={() => {
                 setShowReasons(false);
                 void data.reportIssue(String(order.id), r.code);
