@@ -304,8 +304,6 @@ const EN: Dict = {
   'app.loading': 'Loading your shift…',
   'ui.working': 'Working…',
   'ui.retry': 'Retry',
-
-
 };
 
 const HI: Dict = {
@@ -600,8 +598,7 @@ const HI: Dict = {
   'app.loading': 'आपकी शिफट लोड हो रही है…',
   'ui.working': 'काम हो रहा है…',
   'ui.retry': 'फिर कोशिश करें',
-
-
+};
 
 const DICTS: Record<Locale, Dict> = { en: EN, hi: HI };
 
