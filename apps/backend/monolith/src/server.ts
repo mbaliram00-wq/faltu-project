@@ -1446,13 +1446,13 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
       onError: (err) => logger.warn({ err, orderId }, 'Delivery OTP notification failed'),
     });
   },
-  // P0: server-side evidence storage for delivery proof photos. Reuses the
-  // existing image pipeline (disk storage + CDN-shaped URL) — no new storage.
+  // P0: server-side private evidence storage for delivery proof photos. Reuses
+  // the image pipeline without exposing proof bytes through the public CDN route.
   uploadProofEvidence: async ({ orderId, bytes, contentType }) => {
     const stored = await storeImage(
       {
         kv: redisKv,
-        storage: diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads'),
+        storage: imageStorage,
         baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
         encoder: await loadWebpEncoder(),
       },
