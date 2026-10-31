@@ -152,6 +152,11 @@ export interface CartServiceDeps {
   createOrder?: CreateOrderFromCart;
   quoteOrderPricing?: QuoteOrderPricing;
   checkoutQuoteKv?: CheckoutQuoteKv;
+  /** Durable idempotency seams (order module via composition root; optional — legacy paths skip). */
+  claimCheckoutOrder?: (buyerId: string, key: string, payloadHash: string) => Promise<unknown>;
+  commitCheckoutOrder?: (buyerId: string, key: string, orderId: string) => Promise<void>;
+  releaseCheckoutOrder?: (buyerId: string, key: string) => Promise<void>;
+  recoverCheckoutOrder?: (buyerId: string, key: string, payloadHash: string) => Promise<unknown>;
   getOrderLinesForReorder?: GetOrderLinesForReorder;
   /** Roadmap 2.5 — AI reorder candidate source + picker. */
   listRecentOrdersForReorder?: ListRecentOrdersForReorder;
@@ -990,6 +995,7 @@ export async function checkout(
   const prepared = await prepareCheckout(userId, deps, opts, true);
   let expectedPricingFingerprint: string | undefined;
   let quoteKey: string | undefined;
+  let durableClaimed = false;
   if (opts.quoteId) {
     if (!deps.checkoutQuoteKv || !deps.quoteOrderPricing) {
       throw conflict('Checkout quote is not configured', { code: 'CHECKOUT_QUOTE_NOT_CONFIGURED' });
@@ -1000,11 +1006,74 @@ export async function checkout(
     try {
       stored = raw ? (JSON.parse(raw) as StoredCheckoutQuote) : null;
     } catch {
-      stored = null;
+      // Malformed record: fall through as absent (never trust the payload).
     }
-    if (!stored || !stored.quote || stored.quote.quoteId !== opts.quoteId ||
+    if (stored && stored.quote && stored.quote.quoteId !== opts.quoteId) {
+      stored = null; // malformed record: do not trust the payload shape
+    }
+    if (stored && stored.userId !== userId) {
+      // Ownership before anything else; never leak/act on another buyer's quote.
+      throw conflict('Checkout quote expired. Review the latest total and try again.', {
+        code: 'CHECKOUT_QUOTE_EXPIRED',
+      });
+    }
+    const qid = opts.quoteId;
+    // Durable claim before the TTL'd Redis copy: a crash after ORDER_COMMIT
+    // replays the already-created order instead of re-creating a duplicate.
+    if (deps.claimCheckoutOrder) {
+      const payloadHash = fingerprint({ c: prepared.cartFingerprint, o: prepared.optionsFingerprint });
+      const claim = (await deps.claimCheckoutOrder(userId, qid, payloadHash)) as
+        | { claimed: true }
+        | { claimed: false; orderId: string; payloadHashMismatch: boolean };
+      if (!claim.claimed && claim.orderId) {
+        const placedOrder = await deps.recoverCheckoutOrder?.(userId, qid, payloadHash) as
+          | { id: string; status: string; totalPaisa: number; deliveryFeePaisa?: number; surgeMultiplier?: number; surgeFeePaisa?: number }
+          | undefined;
+        if (!placedOrder) {
+          throw conflict('Recovered order is unavailable. Contact support quote the order id or retry checkout.', {
+            code: 'CHECKOUT_RECOVERY_UNAVAILABLE',
+          });
+        }
+        await store.clearCartIfUnchanged(userId, prepared.cart).catch(() => undefined);
+        const liveCart = await store.getCart(userId);
+        return {
+          order: {
+            id: placedOrder.id,
+            status: placedOrder.status,
+            totalPaisa: placedOrder.totalPaisa,
+            deliveryFeePaisa: placedOrder.deliveryFeePaisa ?? 0,
+            surgeMultiplier: placedOrder.surgeMultiplier,
+            surgeFeePaisa: placedOrder.surgeFeePaisa,
+            deliveryNote: null,
+            deliveryNoteCode: null,
+          },
+          cart: liveCart,
+          pricing: {
+            citySlug: prepared.orderInput.citySlug ?? null,
+            // Persisted fee itemization is authoritative after recovery; subtotal/
+            // tip/discount collapse into the persistable fields (order row).
+            deliveryFeePaisa: placedOrder.deliveryFeePaisa ?? 0,
+            freeDeliveryAbovePaisa: prepared.freeDeliveryAbovePaisa,
+            subtotalPaisa: Math.max(0, placedOrder.totalPaisa - (placedOrder.deliveryFeePaisa ?? 0)),
+            appliedDeliveryFeePaisa: placedOrder.deliveryFeePaisa ?? 0,
+            freeDeliveryApplied: (placedOrder.deliveryFeePaisa ?? 0) === 0,
+            tipPaisa: 0,
+            promoCode: null,
+            discountPaisa: 0,
+            pinApplied: prepared.pinApplied,
+            lat: prepared.orderInput.deliveryLat ?? null,
+            lng: prepared.orderInput.deliveryLng ?? null,
+          },
+        };
+      }
+      durableClaimed = true;
+    }
+    if (!stored || !stored.quote ||
         !Number.isFinite(Date.parse(stored.quote.expiresAt)) ||
         Date.parse(stored.quote.expiresAt) <= Date.now()) {
+      // Claim is freshly created: release it so a later re-quote is not
+      // blocked by a pending row for a quote that never proceeds.
+      if (durableClaimed) await deps.releaseCheckoutOrder?.(userId, qid).catch(() => undefined);
       // Only delete malformed/expired data. A different buyer presenting a
       // quote ID must not be able to invalidate the owner's still-live quote.
       if (raw && (!stored || stored.userId === userId)) {
@@ -1014,39 +1083,53 @@ export async function checkout(
         code: 'CHECKOUT_QUOTE_EXPIRED',
       });
     }
-    if (stored.userId !== userId) {
-      throw conflict('Checkout quote expired. Review the latest total and try again.', {
-        code: 'CHECKOUT_QUOTE_EXPIRED',
-      });
+    durableClaimed = !!deps.claimCheckoutOrder;
+    try {
+      if (
+        stored.storeId !== prepared.cart.storeId ||
+        stored.cartFingerprint !== prepared.cartFingerprint ||
+        stored.optionsFingerprint !== prepared.optionsFingerprint
+      ) {
+        throw conflict('Cart or checkout details changed. Review the latest total and request a new quote.', {
+          code: 'CHECKOUT_QUOTE_CHANGED',
+        });
+      }
+      const currentPricing = await deps.quoteOrderPricing(prepared.orderInput);
+      if (currentPricing.pricingFingerprint !== stored.pricingFingerprint) {
+        throw conflict('Prices, fees, stock or promotion changed. Review the updated total and request a new quote.', {
+          code: 'CHECKOUT_QUOTE_CHANGED',
+          pricing: toCheckoutQuotePricing(prepared, currentPricing),
+        });
+      }
+      expectedPricingFingerprint = stored.pricingFingerprint;
+    } catch (e) {
+      if (durableClaimed) await deps.releaseCheckoutOrder?.(userId, qid).catch(() => undefined);
+      throw e;
     }
-    if (
-      stored.storeId !== prepared.cart.storeId ||
-      stored.cartFingerprint !== prepared.cartFingerprint ||
-      stored.optionsFingerprint !== prepared.optionsFingerprint
-    ) {
-      throw conflict('Cart or checkout details changed. Review the latest total and request a new quote.', {
-        code: 'CHECKOUT_QUOTE_CHANGED',
-      });
-    }
-    const currentPricing = await deps.quoteOrderPricing(prepared.orderInput);
-    if (currentPricing.pricingFingerprint !== stored.pricingFingerprint) {
-      throw conflict('Prices, fees, stock or promotion changed. Review the updated total and request a new quote.', {
-        code: 'CHECKOUT_QUOTE_CHANGED',
-        pricing: toCheckoutQuotePricing(prepared, currentPricing),
-      });
-    }
-    expectedPricingFingerprint = stored.pricingFingerprint;
   }
 
   // Re-read immediately before order creation. If a second device or tab
   // changed the cart since the quote snapshot, do not place the stale basket.
   const latestCart = await store.getCart(userId);
   if (cartFingerprint(latestCart) !== prepared.cartFingerprint) {
+    if (durableClaimed && opts.quoteId) await deps.releaseCheckoutOrder?.(userId, opts.quoteId).catch(() => undefined);
     throw conflict('Cart changed during checkout. Review your basket and request a new total.', {
       code: 'CHECKOUT_QUOTE_CHANGED',
     });
   }
-  const order = await deps.createOrder(prepared.orderInput, expectedPricingFingerprint);
+  let order;
+  try {
+    // Legacy (non-quote) callers still see the one-argument call shape.
+    order = expectedPricingFingerprint === undefined
+      ? await deps.createOrder(prepared.orderInput)
+      : await deps.createOrder(prepared.orderInput, expectedPricingFingerprint);
+  } catch (err) {
+    if (durableClaimed && opts.quoteId) await deps.releaseCheckoutOrder?.(userId, opts.quoteId).catch(() => undefined);
+    throw err;
+  }
+  if (durableClaimed && opts.quoteId) {
+    await deps.commitCheckoutOrder?.(userId, opts.quoteId, order.id).catch(() => undefined);
+  }
   if (quoteKey && deps.checkoutQuoteKv) {
     await deps.checkoutQuoteKv.del(quoteKey).catch(() => undefined);
   }

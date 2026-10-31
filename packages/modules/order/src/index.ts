@@ -81,3 +81,10 @@ export {
 export type { ProofDeps, ProofType, DeliveryOtpNotice, RequestOtpResult, SubmitProofInput, SubmitProofResult } from './proof.js';
 export { codView, getCod, collectCod, failCod } from './cod.js';
 export type { CodView, CodStatus } from './cod.js';
+export {
+  claimCheckoutOrder,
+  commitCheckoutOrder,
+  releaseCheckoutOrder,
+  recoverCheckoutOrder,
+} from './checkout-idem.js';
+export type { CheckoutClaimResult } from './checkout-idem.js';

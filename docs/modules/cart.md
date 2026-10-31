@@ -41,6 +41,7 @@ Checkout quote flow:
 - Any cart/options/price/fee/promo drift fails with **409 `CHECKOUT_QUOTE_CHANGED`**; expired/missing/foreign quote fails with **409 `CHECKOUT_QUOTE_EXPIRED`**. Buyer must review a fresh quote and tap Pay again.
 - Quote is deleted after successful order creation. Payment creation still uses the order's persisted `totalPaisa`, not a client amount.
 - Legacy checkout callers may omit `quoteId` during migration; buyer-mobile supplies it.
+- **Durable demand layer (consolidation):** a quoted checkout first claims `(buyerId, quoteId)` in the `OrderCreationIdempotency` table (payload hash = cart+options fingerprints) before touching the TTL'd Redis quote. Commit after order creation; release on any pre-create failure; a committed claim replays the existing order instead of re-creating a duplicate after a crash between ORDER_COMMIT and the HTTP reply. Lost replies inside the 120s window also replay via the `faltu:checkout-quote-use:{quoteId}` marker (same intent) or fail `CHECKOUT_QUOTE_USED` (different intent / other buyer).
 
 
 **Stage 8 lite gate** (flag `serviceability_enforcement`): injected `assertCheckoutAllowed` rejects with **409** `NOT_SERVICEABLE` (pin out of radius) or `STORE_CLOSED` (outside city hours). Failed gate leaves cart intact.

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '@faltu/utils/auth';
 import { validate } from '@faltu/utils/validate';
-import { asyncHandler, badRequest, conflict } from '@faltu/utils/error';
+import { asyncHandler, badRequest, conflict, forbidden } from '@faltu/utils/error';
 import type { AuthPayload } from '@faltu/utils/auth';
 import * as service from './service.js';
 import { prisma } from '@faltu/db';
@@ -509,6 +509,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
       // ponytail: idempotency guard — prevent double-tap creating duplicate orders.
       // Key scope: per-buyer, 30s TTL (long enough for checkout, short enough to free on crash).
       const idemKey = `faltu:idem:cart-checkout:${user.sub}`;
+      const useKey = body.quoteId ? `faltu:checkout-quote-use:${body.quoteId}` : null;
       const kv = deps.idempotencyKv;
       if (kv) {
         const existing = await kv.get(idemKey);
@@ -534,6 +535,57 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         }
       }
       try {
+        // Quote-use markers (PR64 carry-forward): reply-loss retries replay the
+        // stored result; concurrent use of the same quoteId is rejected. The
+        // durable claim layer inside service.checkout covers the post-commit
+        // crash window even once this TTL'd marker is gone.
+        const intent = {
+          deliveryNote: body.deliveryNote ?? null,
+          deliveryNoteCode: body.deliveryNoteCode ?? null,
+          cookingInstructions: body.cookingInstructions ?? null,
+          noCutlery: body.noCutlery === true,
+          paymentMethod: body.paymentMethod ?? 'PREPAID',
+        };
+        if (kv && useKey) {
+          const useRaw = await kv.get(useKey);
+          if (useRaw?.startsWith('completed:')) {
+            try {
+              const replay = JSON.parse(useRaw.slice('completed:'.length)) as {
+                userId: string;
+                intent: typeof intent;
+                result: unknown;
+              };
+              if (replay.userId !== user.sub) {
+                throw forbidden('Checkout quote does not belong to this buyer');
+              }
+              if (JSON.stringify(replay.intent) !== JSON.stringify(intent)) {
+                throw conflict('Checkout quote was already used with different checkout details.', {
+                  code: 'CHECKOUT_QUOTE_USED',
+                });
+              }
+              kv.del(idemKey).catch(() => undefined);
+              res.status(200).json(replay.result);
+              return;
+            } catch (err) {
+              // Preserve explicit auth/intent errors; only malformed JSON/record
+              // falls through to the durable claim layer, which is authoritative.
+              if (err && typeof err === 'object' && 'statusCode' in err) throw err;
+            }
+          } else if (useRaw?.startsWith('pending:')) {
+            res.status(409).json({
+              error: { code: 'CHECKOUT_QUOTE_USED', message: 'Checkout quote is already being used.' },
+            });
+            return;
+          } else {
+            const useClaimed = await kv.setNx(useKey, `pending:${user.sub}`, 120);
+            if (!useClaimed) {
+              res.status(409).json({
+                error: { code: 'CHECKOUT_QUOTE_USED', message: 'Checkout quote is already being used.' },
+              });
+              return;
+            }
+          }
+        }
         const result = await service.checkout(user.sub, deps, {
           citySlug: body.citySlug,
           lat: body.lat,
@@ -548,6 +600,10 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           paymentMethod: body.paymentMethod,
           quoteId: body.quoteId,
         });
+        if (kv && useKey) {
+          kv.set(useKey, `completed:${JSON.stringify({ userId: user.sub, intent, result })}`, 120)
+            .catch(() => undefined);
+        }
         // Double-tap only: hold key while pending. On success clear it so a
         // deliberate next checkout is not 409'd for 30s (in-flight losers
         // already got their 409 via setNx miss above).
@@ -556,8 +612,12 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         }
         res.status(201).json(result);
       } catch (err) {
-        // On failure, remove key so user can retry (don't block on a failed attempt)
-        if (kv) { kv.del(idemKey).catch(() => { /* best-effort */ }); }
+        // On failure, remove keys so the buyer can retry (a leaked pending
+        // quote-use marker would 409 the same quote for its whole TTL).
+        if (kv) {
+          if (useKey) kv.del(useKey).catch(() => undefined);
+          kv.del(idemKey).catch(() => { /* best-effort */ });
+        }
         throw err;
       }
     }),

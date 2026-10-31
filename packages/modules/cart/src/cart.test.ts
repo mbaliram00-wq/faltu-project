@@ -1467,13 +1467,20 @@ describe('soft stock hold', () => {
     });
   });
 
-  it('addItem releases old holds on store switch', async () => {
+  it('addItem does not swap stores silently — releases no holds, cart unchanged', async () => {
     const s2 = '22222222-2222-4222-8222-222222222221';
     await addItem('u1', storeId, productId, 1);
     const releaseSoftStock = vi.fn().mockResolvedValue(true);
     const softReserveStock = vi.fn().mockResolvedValue(true);
-    await addItem('u1', s2, productId, 2, { softReserveStock, releaseSoftStock });
-    expect(releaseSoftStock).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], 'u1');
+    // Store-switch guard (CART_STORE_MISMATCH): buyer must clear explicitly.
+    await expect(
+      addItem('u1', s2, productId, 2, { softReserveStock, releaseSoftStock }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CART_STORE_MISMATCH' },
+    });
+    expect(releaseSoftStock).not.toHaveBeenCalled();
+    expect((await getCart('u1')).storeId).toBe(storeId);
   });
 
   it('addItem soft hold skipped when feature flag off', async () => {
@@ -1657,5 +1664,130 @@ describe('checkout promo edge cases', () => {
     expect(createOrder).toHaveBeenCalledWith(
       expect.objectContaining({ citySlug: 'gurgaon' }),
     );
+  });
+});
+
+describe('durable order claims (checkout quote idempotency)', () => {
+  const storeId = '22222222-2222-4222-8222-222222222222';
+  const productId = '33333333-3333-4333-8333-333333333333';
+  const opts = { citySlug: 'patna', lat: 25.6, lng: 85.1, tipPaisa: 100, paymentMethod: 'PREPAID' as const };
+  const committedOrder = {
+    id: 'o-durable-crash',
+    status: 'CREATED',
+    totalPaisa: 4_900,
+    deliveryFeePaisa: 300,
+    surgeMultiplier: 1,
+    surgeFeePaisa: 0,
+  };
+  const baseDeps = () => ({
+    quoteOrderPricing: vi.fn(fakeOrderQuote()),
+    checkoutQuoteKv: checkoutQuoteKv(),
+    getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
+  });
+
+  it('commits the durable claim with the created orderId after a quoted checkout', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'o-durable-1',
+      status: 'CREATED',
+      totalPaisa: 4_900,
+      subtotalPaisa: 4_500,
+      appliedDeliveryFeePaisa: 300,
+      tipPaisa: 100,
+      discountPaisa: 0,
+    });
+    const deps = {
+      ...baseDeps(),
+      createOrder,
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      commitCheckoutOrder: vi.fn(async () => undefined),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
+    };
+    const quote = await quoteCheckout('u1', deps, opts);
+    await checkout('u1', deps, { ...opts, quoteId: quote.quoteId });
+    expect(deps.commitCheckoutOrder).toHaveBeenCalledWith('u1', quote.quoteId, 'o-durable-1');
+    expect(deps.releaseCheckoutOrder).not.toHaveBeenCalled();
+  });
+
+  it('replays the committed order after a crash instead of creating a duplicate', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const deps = {
+      ...baseDeps(),
+      // Quote already TTL'd out (checkoutQuoteKv empty) — recovery relies on
+      // the durable claim, which is the entire point of this test.
+      createOrder: vi.fn().mockResolvedValue(committedOrder),
+      claimCheckoutOrder: vi.fn(async () => ({
+        claimed: false,
+        orderId: committedOrder.id,
+        payloadHashMismatch: false,
+      })),
+      recoverCheckoutOrder: vi.fn(async () => committedOrder),
+      commitCheckoutOrder: vi.fn(async () => undefined),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
+    };
+    const result = await checkout('u1', deps, { ...opts, quoteId: 'q-crash' });
+    expect(result.order.id).toBe('o-durable-crash');
+    expect(result.order.totalPaisa).toBe(4_900);
+    expect(deps.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('releases the durable claim when order creation fails so the buyer can retry', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const deps = {
+      ...baseDeps(),
+      createOrder: vi.fn().mockRejectedValue(new Error('insufficient stock')),
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      commitCheckoutOrder: vi.fn(async () => undefined),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
+    };
+    const quote = await quoteCheckout('u1', deps, opts);
+    await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toThrow('insufficient stock');
+    expect(deps.releaseCheckoutOrder).toHaveBeenCalledWith('u1', quote.quoteId);
+    expect(deps.commitCheckoutOrder).not.toHaveBeenCalled();
+  });
+
+  it('a concurrent checkout on the same quote gets 409 IN FLIGHT and creates no order', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const deps = {
+      ...baseDeps(),
+      createOrder: vi.fn(),
+      claimCheckoutOrder: vi.fn(async () => {
+        // Real seam behaviour: claimCheckoutOrder throws when the quote is
+        // claimed by an in-flight sibling request with no committed order.
+        throw Object.assign(new Error('Checkout already in progress'), {
+          statusCode: 409,
+          details: { code: 'CHECKOUT_IN_FLIGHT' },
+        });
+      }),
+      commitCheckoutOrder: vi.fn(async () => undefined),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
+    };
+    const quote = await quoteCheckout('u1', deps, opts);
+    await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_IN_FLIGHT' },
+    });
+    expect(deps.createOrder).not.toHaveBeenCalled();
+    expect(deps.commitCheckoutOrder).not.toHaveBeenCalled();
+    expect(deps.releaseCheckoutOrder).not.toHaveBeenCalled();
+  });
+
+  it('releases the durable claim when the cart changed after the quote snapshot', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const deps = {
+      ...baseDeps(),
+      createOrder: vi.fn(),
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      commitCheckoutOrder: vi.fn(async () => undefined),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
+    };
+    const quote = await quoteCheckout('u1', deps, opts);
+    // Second device adds a new line after the quote snapshot.
+    await addItem('u1', storeId, '33333333-3333-4333-8333-333333333334', 1);
+    await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(deps.releaseCheckoutOrder).toHaveBeenCalledWith('u1', quote.quoteId);
+    expect(deps.createOrder).not.toHaveBeenCalled();
   });
 });

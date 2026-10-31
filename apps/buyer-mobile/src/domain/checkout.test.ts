@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runCheckoutCart, runBuy } from './checkout';
 
-const mockOrder = { id: 'order_1', status: 'CONFIRMED' } as const;
-const mockPayment = { id: 'pay_1' } as const;
+const ORDER_TOTAL = 4500;
+const mockOrder = { id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL } as const;
+const mockPayment = { id: 'pay_1', amountPaisa: ORDER_TOTAL } as const;
 
 describe('runCheckoutCart', () => {
   it('happy path', async () => {
@@ -95,7 +96,7 @@ describe('runCheckoutCart', () => {
   it('throws on payment confirmation failure (G1: no silent swallowing)', async () => {
     const api = {
       checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
-      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1' }),
+      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1', amountPaisa: ORDER_TOTAL }),
       confirmPayment: vi.fn().mockRejectedValue(new Error('confirm error')),
     };
     try {
@@ -111,10 +112,10 @@ describe('runCheckoutCart', () => {
 describe('runBuy', () => {
   it('happy path', async () => {
     const api = {
-      createOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED' }),
-      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1' }),
+      createOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
+      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1', amountPaisa: ORDER_TOTAL }),
       confirmPayment: vi.fn().mockResolvedValue({ id: 'pay_1' }),
-      getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED' }),
+      getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
     };
     const result = await runBuy(api as any, 'store_1', 'prod_1');
     expect(result.id).toBe('order_1');
@@ -129,13 +130,81 @@ describe('runBuy', () => {
       createOrder: vi
         .fn()
         .mockRejectedValueOnce(new Error('ECONNREFUSED'))
-        .mockResolvedValue({ id: 'order_1', status: 'CONFIRMED' }),
-      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1' }),
+        .mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
+      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1', amountPaisa: ORDER_TOTAL }),
       confirmPayment: vi.fn().mockResolvedValue({ id: 'pay_1' }),
-      getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED' }),
+      getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
     };
     const result = await runBuy(api as any, 'store_1', 'prod_1');
     expect(result.id).toBe('order_1');
     expect(api.createOrder).toHaveBeenCalledTimes(2);
+  });
+
+  it('runBuy refuses to confirm when payment amount mismatches the order', async () => {
+    const api = {
+      createOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
+      createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1', amountPaisa: 4300 }),
+      confirmPayment: vi.fn(),
+      getOrder: vi.fn(),
+    };
+    await expect(runBuy(api as any, 'store_1', 'prod_1')).rejects.toThrow('Payment amount mismatch');
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+  });
+});
+
+describe('payment integrity (server totals only)', () => {
+  const baseApi = (order: unknown, payment: unknown) => ({
+    checkoutCart: vi.fn().mockResolvedValue({ order }),
+    createPaymentCheckout: vi.fn().mockResolvedValue(payment),
+    confirmPayment: vi.fn().mockResolvedValue({ id: 'pay_1' }),
+  });
+
+  it('rejects a missing order total', async () => {
+    await expect(
+      runCheckoutCart(baseApi({ id: 'o' }, mockPayment) as any, { citySlug: 'gurgaon', quoteId: 'q' }),
+    ).rejects.toThrow('invalid server order total');
+  });
+
+  it.each([
+    ['NaN', NaN],
+    ['fractional', 4500.5],
+    ['negative', -4500],
+    ['unsafe', Number.MAX_SAFE_INTEGER + 1],
+  ])('rejects a %s order total', async (_name, total) => {
+    await expect(
+      runCheckoutCart(baseApi({ id: 'o1', totalPaisa: total }, mockPayment) as any, {
+        citySlug: 'gurgaon',
+        quoteId: 'q',
+      }),
+    ).rejects.toThrow('invalid server order total');
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['negative', -1],
+    ['fractional', 4500.5],
+    ['unsafe', Number.MAX_SAFE_INTEGER + 1],
+  ])('rejects a %s payment amount before opening the PSP', async (_name, amount) => {
+    const api = {
+      ...baseApi(mockOrder, { id: 'pay_1', amountPaisa: amount }),
+      openRazorpay: vi.fn(),
+    };
+    await expect(
+      runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'q' } as any),
+    ).rejects.toThrow(/Payment amount mismatch/);
+    expect(api.openRazorpay).not.toHaveBeenCalled();
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it('refuses an order/payment cross-total mismatch before Razorpay or mock confirm', async () => {
+    const api = {
+      ...baseApi({ ...mockOrder, totalPaisa: 4500 }, { id: 'pay_1', amountPaisa: 4700 }),
+      openRazorpay: vi.fn(),
+    };
+    await expect(
+      runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'q' } as any),
+    ).rejects.toThrow('Payment amount mismatch');
+    expect(api.openRazorpay).not.toHaveBeenCalled();
+    expect(api.confirmPayment).not.toHaveBeenCalled();
   });
 });

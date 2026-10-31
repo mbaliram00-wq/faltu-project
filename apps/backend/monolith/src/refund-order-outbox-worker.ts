@@ -4,13 +4,13 @@ import { logger } from '@faltu/utils/logger';
 
 const REFUND_ORDER_OUTBOX_BATCH = 20;
 
-type ClaimedRefundOrderSideEffect = {
+interface ClaimedRefundOrderSideEffect {
   id: string;
   orderId: string;
   actorId: string | null;
   attempts: number;
   leaseToken: string;
-};
+}
 
 type WorkerDatabase = Pick<typeof prisma, '$transaction' | 'refundOrderOutbox'>;
 type WorkerLogger = Pick<typeof logger, 'warn' | 'error'>;

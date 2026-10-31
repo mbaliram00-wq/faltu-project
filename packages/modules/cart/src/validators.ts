@@ -94,8 +94,7 @@ export const checkoutBodySchema = z
       (b.lat === undefined && b.lng === undefined) ||
       (b.lat !== undefined && b.lng !== undefined),
     { message: 'lat and lng must both be set or both omitted' },
-  )
-  .default({});
+  );
 /** Preview a server-authoritative checkout quote. No order or stock reservation is created. */
 export const checkoutQuoteBodySchema = z
   .object({
