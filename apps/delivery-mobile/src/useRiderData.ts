@@ -561,7 +561,7 @@ export function useRiderData(): RiderData {
               setPermission('denied');
               dispatchOperational({ type: 'READINESS', permission: 'denied', gpsEnabled: true });
             }
-            setStatus({ copy: errorCopy('NETWORK', msg) });
+            setStatus({ copy: localizedErrorCopy('NETWORK', locale), code: 'NETWORK' });
             return;
           } finally {
             setPinging(false);
@@ -575,7 +575,7 @@ export function useRiderData(): RiderData {
           setAvailabilityState(confirmAvailability(rec.online));
           setStatus({ copy: null });
         } catch (e) {
-          const copy = errorCopy(errorCode(e), errorMessage(e));
+          const copy = localizedErrorCopy(errorCode(e), locale);
           const last = confirmedOnlineRef.current ?? false;
           dispatchOperational({ type: 'SERVER_FAIL', online: true, message: copy.title });
           setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
@@ -597,7 +597,7 @@ export function useRiderData(): RiderData {
         setAvailabilityState(confirmAvailability(rec.online));
         setStatus({ copy: null });
       } catch (e) {
-        const copy = errorCopy(errorCode(e), errorMessage(e));
+        const copy = localizedErrorCopy(errorCode(e), locale);
         const last = confirmedOnlineRef.current ?? true;
         dispatchOperational({ type: 'SERVER_FAIL', online: false, message: copy.title });
         setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
@@ -622,7 +622,7 @@ export function useRiderData(): RiderData {
         if (code && OFFER_GONE_CODES.has(code)) {
           // Another rider won / expired — drop it locally, no scary banner.
           setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
-          setStatus({ copy: errorCopy(code) });
+          setStatus({ copy: localizedErrorCopy(code, locale), code });
         } else {
           fail(e);
         }
@@ -645,7 +645,7 @@ export function useRiderData(): RiderData {
         const code = errorCode(e);
         if (code && OFFER_GONE_CODES.has(code)) {
           setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
-          setStatus({ copy: errorCopy(code) });
+          setStatus({ copy: localizedErrorCopy(code, locale), code });
         } else {
           fail(e);
         }
@@ -707,13 +707,14 @@ export function useRiderData(): RiderData {
             const statusCode = needsPickupNetwork ? 'PICKUP_NEEDS_NETWORK' : 'COMPLETION_NEEDS_NETWORK';
             setStatus({
               code: statusCode,
-              copy: errorCopy(statusCode, undefined, locale),
+              copy: localizedErrorCopy(statusCode, locale),
             });
             if (needsPickupNetwork) {
               // The request may have reached the server before the response was
               // lost. Refresh server truth before the rider retries a one-use code.
               void reload().then(() => setStatus({ copy: null })).catch(() => undefined);
             }
+>>>>>>> d4706bdb (fix(rider): localize all operational error banners)
             return false;
           }
           queue.enqueue({ orderId, to });
