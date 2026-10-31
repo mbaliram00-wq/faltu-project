@@ -21,9 +21,9 @@ describe('errorCopy — pickup handover', () => {
     expect(errorCopy('PICKUP_NEEDS_NETWORK').safe).toContain('server may have processed');
   });
 
-  it('does not treat pickup-code errors as tap-to-retry failures', () => {
+  it('offers refresh-only retry for ambiguous network results, not invalid codes', () => {
     expect(isRetryable('PICKUP_HANDOVER_INVALID')).toBe(false);
-    expect(isRetryable('PICKUP_NEEDS_NETWORK')).toBe(false);
+    expect(isRetryable('PICKUP_NEEDS_NETWORK')).toBe(true);
   });
 });
 
