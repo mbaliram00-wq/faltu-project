@@ -89,6 +89,7 @@ describe('delivery-phase', () => {
 
   it('never queues or optimistically shows an outcome transition', () => {
     // Outcome transitions claim money and delivery outcome — server must confirm.
+    expect(requiresServerConfirm('PICKED_UP')).toBe(true);
     for (const to of ['DELIVERED', 'RETURNED', 'CANCELLED', 'REFUNDED', 'SETTLED', 'FAILED_DELIVERY']) {
       expect(requiresServerConfirm(to)).toBe(true);
     }
