@@ -81,3 +81,23 @@ describe('localizedErrorCopy', () => {
     });
   });
 });
+
+
+describe('localizedErrorCopy', () => {
+  it('returns Hindi copy for known delivery and GPS errors', () => {
+    expect(localizedErrorCopy('COMPLETION_NEEDS_NETWORK', 'hi')).toMatchObject({
+      title: 'डिलीवरी पूरी नहीं हुई',
+      safe: 'ऑर्डर अभी खुला है — इसे डिलीवर दर्ज नहीं किया गया है।',
+    });
+    expect(localizedErrorCopy('GPS_TIMEOUT', 'hi').next).toContain('खुली जगह');
+  });
+
+  it('keeps English as the default and for unknown error codes', () => {
+    expect(localizedErrorCopy('GPS_TIMEOUT').title).toBe('GPS is slow to lock');
+    expect(localizedErrorCopy('UNRECOGNIZED_PRIVATE_ERROR', 'hi')).toEqual({
+      title: 'कुछ गड़बड़ हो गई',
+      safe: 'आपकी जानकारी सुरक्षित है।',
+      next: 'फिर कोशिश करें या सहायता टीम से संपर्क करें।',
+    });
+  });
+});
