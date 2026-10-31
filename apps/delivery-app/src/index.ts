@@ -77,9 +77,10 @@ export { timelineSteps, activeStepIndex, DELIVERY_STEP_IDS } from './delivery-ti
 export type { DeliveryStepId, StepState, TimelineStep } from './delivery-timeline.js';
 export { formatPaisa, earningsRows, hasEarnings } from './earnings.js';
 export type { PayoutSummary, EarningRow } from './earnings.js';
-export { errorCopy, isRetryable } from './error-copy.js';
+export { errorCopy, localizedErrorCopy, isRetryable } from './error-copy.js';
 export { normalizePickupHandoverCode } from './pickup-handover.js';
-export type { ErrorCopy } from './error-copy.js';
+export type { ErrorCopy, ErrorCopyLocale } from './error-copy.js';
+>>>>>>> a11f3142 (feat(rider): export localized error copy helper)
 export { routeNotification } from './notification-route.js';
 export type { NotificationRoute, NotificationScreen, NotificationLike } from './notification-route.js';
 export { chromeCollapsed, CHROME_COLLAPSE_AT, CHROME_EXPAND_DELTA } from './chrome.js';
