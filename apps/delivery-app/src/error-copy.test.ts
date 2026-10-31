@@ -1,6 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { errorCopy, isRetryable } from './error-copy.js';
 
+describe('errorCopy — pickup handover', () => {
+  it('tells the rider to ask store staff for a missing code', () => {
+    expect(errorCopy('PICKUP_HANDOVER_REQUIRED')).toMatchObject({
+      title: 'Pickup code required',
+      next: 'Ask store staff to generate a code, enter all six characters, and retry.',
+    });
+  });
+
+  it('distinguishes invalid, expired and already-used codes', () => {
+    expect(errorCopy('PICKUP_HANDOVER_INVALID').title).toBe('Pickup code does not match');
+    expect(errorCopy('PICKUP_HANDOVER_EXPIRED').title).toBe('Pickup code expired');
+    expect(errorCopy('PICKUP_HANDOVER_USED').title).toBe('Pickup code already used');
+  });
+
+  it('provides Hindi copy for pickup code failures and network blocking', () => {
+    expect(errorCopy('PICKUP_HANDOVER_REQUIRED', undefined, 'hi').title).toBe('पिकअप कोड ज़रूरी है');
+    expect(errorCopy('PICKUP_NEEDS_NETWORK', undefined, 'hi').title).toBe('पिकअप की पुष्टि नहीं हुई');
+  });
+
+  it('does not treat pickup-code errors as tap-to-retry failures', () => {
+    expect(isRetryable('PICKUP_HANDOVER_INVALID')).toBe(false);
+    expect(isRetryable('PICKUP_NEEDS_NETWORK')).toBe(false);
+  });
+});
+
 describe('errorCopy — GPS states', () => {
   it('GPS_DISABLED keeps its dedicated copy', () => {
     expect(errorCopy('GPS_DISABLED')).toMatchObject({ title: 'Turn on GPS' });
