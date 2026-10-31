@@ -14,31 +14,25 @@ import {
   countCompletedInWindow,
   deliveryPhase,
   earningsRows,
-  failedReasonLabel,
   formatPaisa,
   isRetryable,
   hasEarnings,
   isLocationUsable,
-  locationLabel,
   locationRecoveryAction,
   locationState,
   mapsUrl,
   maskPhone,
   nextAction,
-  offerCountdownLabel,
   offerSecondsRemaining,
   offerState,
   offerUrgency,
-  operationalLabel,
   operationalRecovery,
-  orderStatusText,
   parseRupeesToPaisa,
   riderDisplayName,
   riderInitials,
   secondaryActions,
   shareTripText,
   sosUrl,
-  syncLabel,
   timelineSteps,
   toSettlementSummary,
   type DeliveryPhase,
@@ -89,15 +83,17 @@ function short(id: string): string {
   return id.slice(0, 8);
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-
-/** `2026-09-24T04:41:12Z` → `24 Sep 04:41`; raw string if unparsable. */
-function compactDate(iso: string): string {
+/** Compact local date/time, formatted in the selected app language. */
+function compactDate(iso: string, locale: 'en' | 'hi' = 'en'): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace('T', ' ');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${hh}:${mm}`;
+  return new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d);
 }
 
 function offerFactors(o: DispatchOffer): { etaStore?: number; etaBuyer?: number; surge?: number } {
@@ -122,6 +118,115 @@ function phaseLabel(phase: DeliveryPhase, t: (key: string) => string): string {
     case 'EXCEPTION': return t('phase.problem');
     case 'COMPLETE': return t('phase.complete');
   }
+}
+
+type RiderTranslate = (key: string, vars?: Record<string, string | number>) => string;
+
+function localizedLocationLabel(state: ReturnType<typeof locationState>, t: RiderTranslate): string {
+  const keys = {
+    LIVE: 'location.live',
+    UPDATING: 'location.updating',
+    STALE: 'location.stale',
+    UNAVAILABLE: 'location.unavailable',
+    GPS_DISABLED: 'location.gpsDisabled',
+    PERMISSION_DENIED: 'location.permissionDenied',
+  } as const;
+  return t(keys[state]);
+}
+
+function localizedSyncLabel(status: { state: string }, t: RiderTranslate): string {
+  switch (status.state) {
+    case 'SYNCING': return t('sync.syncing');
+    case 'CONFIRMED': return t('sync.confirmed');
+    case 'FAILED': return t('sync.failed');
+    case 'LOCAL':
+    default: return t('sync.local');
+  }
+}
+
+function localizedOperationalLabel(state: OperationalState, t: RiderTranslate): string {
+  const keys: Record<OperationalState, string> = {
+    OFFLINE: 'ops.offline',
+    CHECKING: 'ops.checking',
+    PERMISSION_REQUIRED: 'ops.permissionRequired',
+    GPS_DISABLED: 'ops.gpsDisabled',
+    ACQUIRING: 'ops.acquiring',
+    READY: 'ops.ready',
+    GOING_ONLINE: 'ops.goingOnline',
+    ONLINE: 'ops.online',
+    RECONNECTING: 'ops.reconnecting',
+    GOING_OFFLINE: 'ops.goingOffline',
+    FAILED: 'ops.failed',
+  };
+  return t(keys[state]);
+}
+
+function localizedOrderStatusText(status: string, t: RiderTranslate): string {
+  const keys: Record<string, string> = {
+    ASSIGNED: 'orderStatus.assigned',
+    PICKED_UP: 'orderStatus.pickedUp',
+    IN_TRANSIT: 'orderStatus.inTransit',
+    DELIVERED: 'orderStatus.delivered',
+    FAILED_DELIVERY: 'orderStatus.failed',
+    RETURNED: 'orderStatus.returned',
+  };
+  return t(keys[status] ?? 'orderStatus.unknown');
+}
+
+function localizedOfferState(state: string, t: RiderTranslate): string {
+  const keys: Record<string, string> = {
+    NEW: 'offerState.new',
+    ACCEPTING: 'offerState.accepting',
+    ACCEPTED: 'offerState.accepted',
+    REJECTED: 'offerState.rejected',
+    EXPIRED: 'offerState.expired',
+    REASSIGNED: 'offerState.reassigned',
+    CANCELLED: 'offerState.cancelled',
+  };
+  return t(keys[state] ?? 'offerState.cancelled');
+}
+
+function localizedOfferCountdown(seconds: number, t: RiderTranslate): string {
+  return seconds > 0 ? t('offers.secondsLeft', { seconds }) : t('offers.expired');
+}
+
+function localizedFailedReason(code: string, t: RiderTranslate): string {
+  const keys: Record<string, string> = {
+    CUSTOMER_UNAVAILABLE: 'failedReason.customerUnavailable',
+    WRONG_ADDRESS: 'failedReason.wrongAddress',
+    CUSTOMER_REFUSED: 'failedReason.customerRefused',
+    PAYMENT_ISSUE: 'failedReason.paymentIssue',
+    OPERATIONAL_ISSUE: 'failedReason.operationalIssue',
+  };
+  return t(keys[code] ?? 'failedReason.other');
+}
+
+function localizedActionLabel(id: PrimaryAction['id'], t: RiderTranslate): string {
+  const keys: Record<PrimaryAction['id'], string> = {
+    NAVIGATE_TO_PICKUP: 'action.navigateToPickup',
+    ARRIVED_AT_PICKUP: 'action.arrivedAtPickup',
+    CONFIRM_PICKUP: 'action.confirmPickup',
+    START_DELIVERY: 'action.startDelivery',
+    ARRIVED_AT_CUSTOMER: 'action.arrivedAtCustomer',
+    COMPLETE_DELIVERY: 'action.completeDelivery',
+    RE_ATTEMPT: 'action.reAttempt',
+    RETURN_TO_STORE: 'action.returnToStore',
+    NONE: 'action.none',
+  };
+  return t(keys[id]);
+}
+
+function localizedTimelineLabel(id: string, t: RiderTranslate): string {
+  const keys: Record<string, string> = {
+    ASSIGNED: 'timeline.assigned',
+    GOING_TO_PICKUP: 'timeline.goingToPickup',
+    ARRIVED_PICKUP: 'timeline.arrivedPickup',
+    PICKED_UP: 'timeline.pickedUp',
+    IN_TRANSIT: 'timeline.inTransit',
+    ARRIVED_CUSTOMER: 'timeline.arrivedCustomer',
+    DELIVERED: 'timeline.delivered',
+  };
+  return t(keys[id] ?? 'timeline.assigned');
 }
 
 /* ── Auth ─────────────────────────────────────────────────────────────── */
@@ -375,13 +480,13 @@ export function HomeScreen({
           tone={online ? 'success' : 'info'}
         />
         <StatusChip
-          label={locationLabel(loc)}
+          label={localizedLocationLabel(loc, i18n)}
           tone={isLocationUsable(loc) ? 'success' : 'warning'}
         />
         {/* Operational state beyond online/offline: blocked, reconnecting, etc. */}
         {ops !== 'ONLINE' && ops !== 'OFFLINE' ? (
           <StatusChip
-            label={operationalLabel(ops)}
+            label={localizedOperationalLabel(ops, i18n)}
             tone={ops === 'FAILED' || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'error' : 'warning'}
           />
         ) : null}
@@ -419,7 +524,7 @@ export function HomeScreen({
         </SectionTitle>
         {active ? (
           <>
-            <Big size="hero">{orderStatusText(String(active.status))}</Big>
+            <Big size="hero">{localizedOrderStatusText(String(active.status), i18n)}</Big>
             <Body muted>
               {i18n('common.orderLabel', { id: short(String(active.id)) })} · {formatPaisa(Number(active.totalPaisa ?? 0))}
             </Body>
@@ -436,7 +541,7 @@ export function HomeScreen({
             />
             {action && action.id !== 'NONE' ? (
               <Body muted>
-                {i18n('home.nextAction', { action: action.label })}
+                {i18n('home.nextAction', { action: localizedActionLabel(action.id, i18n) })}
               </Body>
             ) : null}
           </>
@@ -506,7 +611,7 @@ export function HomeScreen({
           value={operationalLabel(ops)}
           tone={online ? 'success' : ops === 'FAILED' || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'danger' : 'muted'}
         />
-        <KeyValue label={i18n('home.sync')} value={syncLabel(data.availability.status)} />
+        <KeyValue label={i18n('home.sync')} value={localizedSyncLabel(data.availability.status, i18n)} />
         <KeyValue
           label={i18n('home.location')}
           value={locationLabel(loc)}
@@ -621,11 +726,11 @@ export function OffersScreen({ data }: { data: RiderData }) {
               <Row>
                 {/* The countdown chip carries the urgency: grey → amber → red. */}
                 <StatusChip
-                  label={offerCountdownLabel(seconds)}
+                  label={localizedOfferCountdown(seconds, i18n)}
                   tone={seconds === 0 ? 'error' : urgent === 'red' ? 'error' : urgent === 'amber' ? 'warning' : 'info'}
                 />
                 <StatusChip
-                  label={state}
+                  label={localizedOfferState(state, i18n)}
                   tone={state === 'ACCEPTED' ? 'success' : state === 'NEW' ? 'info' : 'warning'}
                 />
               </Row>
@@ -996,7 +1101,7 @@ export function ActiveDeliveryScreen({
     >
       <Row>
         <StatusChip label={phaseLabel(phase, i18n)} tone={phase === 'EXCEPTION' ? 'error' : 'info'} />
-        <StatusChip label={orderStatusText(status)} tone="info" />
+        <StatusChip label={localizedOrderStatusText(status, i18n)} tone="info" />
       </Row>
       {status === 'ASSIGNED' ? (
         <Card>
@@ -1140,7 +1245,7 @@ export function ActiveDeliveryScreen({
                 key={s.id}
                 accessible
                 // State is carried by colour and shape — spell it out for AT.
-                accessibilityLabel={`${s.label}: ${done ? i18n('deliver.stepCompleted') : current ? i18n('deliver.stepCurrent') : i18n('deliver.stepPending')}`}
+                accessibilityLabel={`${localizedTimelineLabel(s.id, i18n)}: ${done ? i18n('deliver.stepCompleted') : current ? i18n('deliver.stepCurrent') : i18n('deliver.stepPending')}`}
                 style={{ flexDirection: 'row', gap: t.space.sm }}
               >
                 {/* Connector column: dot for this step, line to the next. */}
@@ -1181,7 +1286,7 @@ export function ActiveDeliveryScreen({
                     fontWeight: current ? '800' : '500',
                   }}
                 >
-                  {s.label}
+                  {localizedTimelineLabel(s.id, i18n)}
                 </Text>
               </View>
             );
@@ -1308,7 +1413,7 @@ export function ActiveDeliveryScreen({
                 setShowReasons(false);
                 void data.reportIssue(String(order.id), r.code);
               }}
-              accessibilityLabel={failedReasonLabel(r.code)}
+              accessibilityLabel={localizedFailedReason(r.code, i18n)}
             />
           ))}
           <ActionButton label={i18n('common.cancel')} tone="neutral" onPress={() => setShowReasons(false)} />
@@ -1415,7 +1520,7 @@ export function EarningsScreen({ data }: { data: RiderData }) {
                 }
                 tone={h.status === 'DELIVERED' ? 'success' : h.status === 'RETURNED' ? 'warning' : 'danger'}
                 title={i18n('earnings.orderLabel', { id: short(h.orderId) })}
-                subtitle={`${orderStatusText(h.status)} · ${compactDate(h.deliveredAt ?? h.updatedAt)}`}
+                subtitle={`${localizedOrderStatusText(h.status, i18n)} · ${compactDate(h.deliveredAt ?? h.updatedAt, data.locale)}`}
                 right={typeof h.totalPaisa === 'number' && h.totalPaisa > 0 ? i18n('earnings.orderValue', { amount: formatPaisa(h.totalPaisa) }) : undefined}
               />
             </Fragment>
@@ -1485,7 +1590,7 @@ export function InboxScreen({
                 badge={!n.read}
                 title={n.title}
                 subtitle={n.body}
-                right={compactDate(String(n.createdAt))}
+                right={compactDate(String(n.createdAt), data.locale)}
                 onPress={() => {
                   void data.markRead(n.id);
                   onRoute(data.routeForNotification(n));
@@ -1948,7 +2053,7 @@ export function SupportScreen({ data, onBack }: { data: RiderData; onBack: () =>
               <ListRow
                 icon="life-buoy"
                 title={c.subject}
-                subtitle={`${c.intent} · ${compactDate(String(c.createdAt))}`}
+                subtitle={`${c.intent} · ${compactDate(String(c.createdAt), data.locale)}`}
                 right={c.status === 'OPEN' ? i18n('support.open') : c.status === 'RESOLVED' ? i18n('support.resolved') : i18n('support.closed')}
               />
             </Fragment>
