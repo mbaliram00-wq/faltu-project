@@ -170,7 +170,7 @@ export default function App() {
 function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeMode: ThemeMode; setThemeMode: (m: ThemeMode) => void }) {
   const theme = useOpsTheme();
   const { colors, space, radius, isDark } = theme;
-  const now = useNow(15_000);
+  const now = useNow();
   const insets = useSafeAreaInsets();
   // ponytail: native RNCSafeAreaView doesn't pad on this build — JS insets do.
   const safePad = { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right };
@@ -1734,6 +1734,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                       <Btn
                         title={activeCode ? t(locale, 'pickupHandoverIssued') : issued ? t(locale, 'pickupHandoverNew') : t(locale, 'pickupHandoverIssue')}
                         compact
+                        testID={`pickup-handover-${short(id)}`}
+                        accessibilityLabel={`${t(locale, 'pickupHandoverIssue')} · ${short(id)}`}
                         variant={activeCode ? 'ghost' : 'soft'}
                         disabled={Boolean(activeCode) || degraded}
                         loading={busy === `handover:${id}`}
