@@ -17,7 +17,8 @@ describe('errorCopy — pickup handover', () => {
 
   it('provides Hindi copy for pickup code failures and network blocking', () => {
     expect(errorCopy('PICKUP_HANDOVER_REQUIRED', undefined, 'hi').title).toBe('पिकअप कोड ज़रूरी है');
-    expect(errorCopy('PICKUP_NEEDS_NETWORK', undefined, 'hi').title).toBe('पिकअप की पुष्टि नहीं हुई');
+    expect(errorCopy('PICKUP_NEEDS_NETWORK', undefined, 'hi').title).toBe('पिकअप की स्थिति की पुष्टि नहीं हुई');
+    expect(errorCopy('PICKUP_NEEDS_NETWORK').safe).toContain('server may have processed');
   });
 
   it('does not treat pickup-code errors as tap-to-retry failures', () => {
