@@ -462,6 +462,40 @@ describe('PATCH /orders/:id/status — verified pickup handover', () => {
     expect(prisma.order.updateMany).toHaveBeenCalled();
   });
 
+  it.each([
+    {
+      name: 'used',
+      handover: { redeemedAt: new Date(), expiresAt: new Date(Date.now() + 60_000) },
+      code: 'PICKUP_HANDOVER_USED',
+      status: 409,
+    },
+    {
+      name: 'expired',
+      handover: { redeemedAt: null, expiresAt: new Date(Date.now() - 60_000) },
+      code: 'PICKUP_HANDOVER_EXPIRED',
+      status: 409,
+    },
+    {
+      name: 'wrong',
+      handover: { redeemedAt: null, expiresAt: new Date(Date.now() + 60_000) },
+      code: 'PICKUP_HANDOVER_INVALID',
+      status: 409,
+    },
+  ])('rejects a $name handover code without moving the order', async ({ handover, code, status }) => {
+    vi.mocked(prisma.pickupHandover.updateMany).mockResolvedValue({ count: 0 } as never);
+    vi.mocked(prisma.pickupHandover.findUnique).mockResolvedValue(handover as never);
+
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PICKED_UP', handoverCode: 'ABC123' }),
+    });
+
+    expect(res.status).toBe(status);
+    expect(await res.json()).toMatchObject({ error: { details: { code } } });
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+  });
+
   it('denies another rider before attempting to redeem the code', async () => {
     assignedRider = 'rider-2';
 
