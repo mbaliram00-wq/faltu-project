@@ -203,6 +203,38 @@ export function errorCopy(code: string | undefined, message?: string, locale: 'e
   return GENERIC;
 }
 
+
+const HI_COPY: Record<string, ErrorCopy> = {
+  OFFER_EXPIRED: { title: 'ऑफ़र की समय-सीमा समाप्त हो गई', safe: 'इससे आपको कोई नुकसान नहीं हुआ।', next: 'अगले ऑफ़र का इंतज़ार करें।' },
+  OFFER_NOT_OPEN: { title: 'यह ऑफ़र पहले ही लिया जा चुका है', safe: 'आपकी डिलीवरी कतार में कोई बदलाव नहीं हुआ।', next: 'ऑफ़र सूची में वापस जाएँ।' },
+  OFFER_TAKEN: { title: 'दूसरे राइडर ने यह ऑर्डर ले लिया', safe: 'आपको कोई नुकसान नहीं हुआ — आपने इसे अस्वीकार नहीं किया है।', next: 'अगले ऑफ़र का इंतज़ार करें।' },
+  OFFER_DECLINED: { title: 'ऑफ़र अस्वीकार किया गया', safe: 'आपकी डिलीवरी कतार में कोई बदलाव नहीं हुआ।', next: 'नए ऑफ़र अपने-आप दिखेंगे।' },
+  ORDER_TRANSITION_FAILED: { title: 'अपडेट की पुष्टि नहीं हुई', safe: 'आपका पिछला पक्का चरण सुरक्षित है।', next: 'यह कार्रवाई फिर से करें।' },
+  COMPLETION_NEEDS_NETWORK: { title: 'डिलीवरी पूरी नहीं हुई', safe: 'ऑर्डर अभी खुला है — इसे डिलीवर दर्ज नहीं किया गया है।', next: 'नेटवर्क मिलने पर पूरा करने का चरण फिर दबाएँ।' },
+  RATE_LIMITED: { title: 'बहुत ज़्यादा अपडेट', safe: 'कोई जानकारी नहीं खोई है।', next: 'कुछ सेकंड रुककर फिर कोशिश करें।' },
+  UNAUTHORIZED: { title: 'सत्र समाप्त हो गया', safe: 'डिलीवरी अभी भी आपको ही सौंपी गई है।', next: 'दोबारा साइन इन करें।' },
+  FORBIDDEN: { title: 'इसकी अनुमति नहीं है', safe: 'ऑर्डर में कोई बदलाव नहीं हुआ।', next: 'गलत लगने पर सहायता टीम से संपर्क करें।' },
+  NOT_FOUND: { title: 'नहीं मिला', safe: 'कोई बदलाव नहीं हुआ।', next: 'रिफ़्रेश करके फिर कोशिश करें।' },
+  VALIDATION_ERROR: { title: 'अपनी जानकारी जाँचें', safe: 'कोई बदलाव नहीं हुआ।', next: 'दिखाई गई गलती ठीक करें।' },
+  NETWORK: { title: 'नेटवर्क नहीं है', safe: 'आपकी मौजूदा डिलीवरी इस डिवाइस पर सुरक्षित दिख रही है।', next: 'ऑनलाइन आने पर फिर कोशिश करें।' },
+  LOCATION_PERMISSION: { title: 'लोकेशन की अनुमति चाहिए', safe: 'आप अभी ऑफ़लाइन हैं — डिस्पैच आपकी लोकेशन नहीं देख सकता।', next: 'लोकेशन की अनुमति दें और फिर कोशिश करें।' },
+  GPS_DISABLED: { title: 'GPS चालू करें', safe: 'आप अभी ऑफ़लाइन हैं — डिस्पैच आपकी लोकेशन नहीं देख सकता।', next: 'फ़ोन की लोकेशन चालू करके फिर कोशिश करें।' },
+  GPS_TIMEOUT: { title: 'GPS सिग्नल मिलने में देर हो रही है', safe: 'अभी कोई लोकेशन नहीं भेजी गई है।', next: 'खुली जगह पर जाकर फिर कोशिश करें।' },
+  LOCATION_UNAVAILABLE: { title: 'लोकेशन नहीं मिल रही', safe: 'अभी कोई लोकेशन नहीं भेजी गई है।', next: 'फ़ोन की लोकेशन चालू करें, बाहर जाएँ और फिर कोशिश करें।' },
+};
+
+const GENERIC_HI: ErrorCopy = {
+  title: 'कुछ गड़बड़ हो गई',
+  safe: 'आपकी जानकारी सुरक्षित है।',
+  next: 'फिर कोशिश करें या सहायता टीम से संपर्क करें।',
+};
+
+/** Resolve safe, reviewed rider-facing error copy for the selected UI language. */
+export function localizedErrorCopy(code: string | undefined, locale: ErrorCopyLocale = 'en'): ErrorCopy {
+  if (locale === 'hi') return HI_COPY[(code ?? '').toUpperCase()] ?? GENERIC_HI;
+  return errorCopy(code);
+}
+
 export function isRetryable(code: string | undefined): boolean {
   return RETRYABLE.has((code ?? '').toUpperCase());
 }
