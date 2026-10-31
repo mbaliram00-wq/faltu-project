@@ -188,3 +188,13 @@ STOP — no merge/close/push without explicit approval. Recommended next:
   issue, not a checkout regression. Handover objective met.
 - Commit: `9618799` (demo-e2e handover fix).
 - verify: all 10 stages PASS (consol-verify7.log).
+
+## Final verification (payout + handover complete)
+
+- Demo E2E: `Demo e2e OK` (full lifecycle including payouts).
+- `pnpm verify`: all 10 stages PASS (consol-verify-task4.log).
+- `pnpm test:integration`: 2 failed | 11 passed (13 files); 7 failed | 98 passed (105 tests) — only the two pre-existing families (refund-worker FK ×4, db-deploy parity ×3).
+- `pnpm ws:smoke`: WS smoke OK.
+- `pnpm check:api-contract`: PASS.
+- `pnpm check:docs`: PASS.
+- Final HEAD: `0cad015` (plus this report commit).
