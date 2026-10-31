@@ -67,6 +67,11 @@ export type OrderRouteDeps = OrderServiceDeps & {
   /** P0: server-side evidence storage for delivery proof photos. */
   uploadProofEvidence?: (input: { orderId: string; bytes: Buffer; contentType?: string }) => Promise<{ url: string; id: string }>;
   resolveProofEvidence?: (id: string) => Promise<{ orderId: string } | null>;
+  /** Read private proof bytes only after this order route authorizes the caller. */
+  readProofEvidence?: (input: {
+    orderId: string;
+    photoId: string;
+  }) => Promise<{ bytes: Buffer | Uint8Array; contentType: string } | null>;
 };
 
 /** Roles allowed to refuse an order or answer a parked buyer cancel. */
@@ -1344,6 +1349,37 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     }),
   );
 
+  /** Private proof bytes are served only to an authorized rider or operations user. */
+  orderRoutes.get(
+    '/:id/delivery-proof/photo/:photoId',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const photoId = req.params['photoId'] as string;
+      await assertRiderOrOps(user, id);
+
+      const expectedPath = `/orders/${id}/delivery-proof/photo/${photoId}`;
+      const proof = await getDeliveryProof(id);
+      if (
+        !proof ||
+        proof.status !== 'VERIFIED' ||
+        (proof.type !== 'PHOTO' && proof.type !== 'SIGNATURE') ||
+        proof.photoUrl !== expectedPath ||
+        !deps.readProofEvidence
+      ) {
+        throw notFound('DeliveryProof');
+      }
+
+      const evidence = await deps.readProofEvidence({ orderId: id, photoId });
+      if (!evidence) throw notFound('DeliveryProof');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.type(evidence.contentType).send(evidence.bytes);
+    }),
+  );
+
   orderRoutes.get(
     '/:id/delivery-proof',
     requireAuth,
@@ -1383,7 +1419,10 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         bytes: evidence.bytes,
         contentType: evidence.contentType,
       });
-      res.status(201).json(stored);
+      res.status(201).json({
+        id: stored.id,
+        url: `/orders/${id}/delivery-proof/photo/${stored.id}`,
+      });
     }),
   );
 
