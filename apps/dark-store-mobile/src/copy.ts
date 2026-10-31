@@ -51,13 +51,15 @@ const en = {
   confirmPack: 'Mark this order packed?',
   confirmPackShort: 'Some lines are short on stock. Mark packed anyway?',
   replaceTitle: 'Replace item?',
-  floorMovedTitle: 'Floor work moved to Faltu Picker',
-  floorMovedBody: 'Picking, substitutions, picked quantities and packing are handled in the dedicated Faltu Picker app. This console is read-only for floor tasks.',
-  floorReadOnly: 'Floor actions are handled in Faltu Picker. This order view is read-only for picking and packing.',
-  handoverTitle: 'Pickup handover',
-  handoverIssued: 'Pickup code issued',
-  handoverGenerate: 'Generate pickup code',
-  handoverInstruction: 'Share this code with the rider only at the physical handoff. It expires in 10 minutes and can be used once.',
+  pickupHandoverTitle: 'Pickup handover — assigned orders',
+  pickupHandoverEmpty: 'No assigned grocery orders yet.',
+  pickupHandoverHint: 'Issue a short-lived code when the rider is physically collecting the order.',
+  pickupHandoverIssue: 'Issue code',
+  pickupHandoverNew: 'New code',
+  pickupHandoverIssued: 'Code issued',
+  pickupHandoverExpired: 'Previous code expired. Generate a new one.',
+  pickupHandoverExpires: 'Expires',
+  pickupHandoverInstruction: 'Read this code to the assigned rider in person.',
 };
 
 const hi: typeof en = {
@@ -105,16 +107,20 @@ const hi: typeof en = {
   confirmPack: 'इस ऑर्डर को पैक मार्क करें?',
   confirmPackShort: 'कुछ लाइनें स्टॉक में कम हैं। फिर भी पैक मार्क करें?',
   replaceTitle: 'आइटम बदलें?',
-  floorMovedTitle: 'फ्लोर का काम Faltu Picker ऐप में होगा',
-  floorMovedBody: 'पिकिंग, सामान बदलना, उठाई गई मात्रा और पैकिंग का काम Faltu Picker ऐप में होगा। इस ऐप में फ्लोर के काम केवल देखे जा सकते हैं।',
-  floorReadOnly: 'पिकिंग और पैकिंग का काम Faltu Picker ऐप में होगा। यहाँ इस ऑर्डर की जानकारी केवल देखी जा सकती है.',
-  handoverTitle: 'पिकअप हैंडओवर',
-  handoverIssued: 'पिकअप कोड जारी किया गया',
-  handoverGenerate: 'पिकअप कोड बनाएं',
-  handoverInstruction: 'राइडर आने पर ही यह कोड बताएं। यह 10 मिनट में समाप्त होगा और एक बार ही इस्तेमाल हो सकता है।',
+  pickupHandoverTitle: 'पिकअप हैंडओवर — सौंपे गए ऑर्डर',
+  pickupHandoverEmpty: 'अभी कोई किराना ऑर्डर राइडर को नहीं सौंपा गया है।',
+  pickupHandoverHint: 'राइडर के ऑर्डर लेने आने पर थोड़ी देर के लिए मान्य कोड जारी करें।',
+  pickupHandoverIssue: 'कोड जारी करें',
+  pickupHandoverNew: 'नया कोड',
+  pickupHandoverIssued: 'कोड जारी हो गया',
+  pickupHandoverExpired: 'पिछला कोड समाप्त हो गया। नया कोड जारी करें।',
+  pickupHandoverExpires: 'समय सीमा',
+  pickupHandoverInstruction: 'यह कोड केवल उसी ऑर्डर के राइडर को आमने-सामने बताएँ।',
 };
 
 const bho: typeof en = {
+  ...en,
+  // Existing Bhojpuri translations override English; new handover/security copy stays in English pending native-speaker review.
   signInTitle: 'स्टोर साइन-इन',
   signInHint: 'पार्टनर भा मैनेजर नंबर। लॉगिन से स्टोर नाहीं मिलत।',
   continue: 'आगे बढ़ीं',
@@ -159,13 +165,6 @@ const bho: typeof en = {
   confirmPack: 'ई ऑर्डर के पैक मार्क करीं?',
   confirmPackShort: 'कुछ लाइन स्टॉक में कम बा। तबहु पैक मार्क करीं?',
   replaceTitle: 'चीज बदलीं?',
-  floorMovedTitle: 'फ्लोर के काम Faltu Picker ऐप में होई',
-  floorMovedBody: 'पिकिंग, सामान बदलल, उठावल मात्रा आ पैकिंग के काम Faltu Picker ऐप में होई। एह ऐप में फ्लोर के काम खाली देखल जा सकेला।',
-  floorReadOnly: 'पिकिंग आ पैकिंग के काम Faltu Picker ऐप में होई। इहाँ ऑर्डर के जानकारी खाली देखल जा सकेला.',
-  handoverTitle: 'पिकअप हैंडओवर',
-  handoverIssued: 'पिकअप कोड जारी हो गइल',
-  handoverGenerate: 'पिकअप कोड बनाईं',
-  handoverInstruction: 'राइडर अइला पर ही ई कोड बताईं। ई 10 मिनट में खतम होई आ एके बेर इस्तेमाल हो सकेला।',
 };
 
 const tables = { en, hi, bho };
