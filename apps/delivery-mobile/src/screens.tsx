@@ -608,13 +608,13 @@ export function HomeScreen({
         <SectionTitle>{i18n('home.availability')}</SectionTitle>
         <KeyValue
           label={i18n('home.dispatch')}
-          value={operationalLabel(ops)}
+          value={localizedOperationalLabel(ops, i18n)}
           tone={online ? 'success' : ops === 'FAILED' || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'danger' : 'muted'}
         />
         <KeyValue label={i18n('home.sync')} value={localizedSyncLabel(data.availability.status, i18n)} />
         <KeyValue
           label={i18n('home.location')}
-          value={locationLabel(loc)}
+          value={localizedLocationLabel(loc, i18n)}
           tone={isLocationUsable(loc) ? 'success' : 'warning'}
         />
         {operationalRecovery(ops) === 'ENABLE_LOCATION' || locationRecoveryAction(loc) ? (
@@ -736,7 +736,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
               </Row>
               <ProgressBar
                 ratio={ratio}
-                label={offerCountdownLabel(seconds)}
+                label={localizedOfferCountdown(seconds, i18n)}
                 tone={urgent === 'red' ? 'danger' : urgent === 'amber' ? 'warning' : 'accent'}
               />
               {/* Money only when the server hydrated the order — /my-offers
@@ -1864,7 +1864,7 @@ export function ProfileScreen({
               icon={summary.needsAttention ? 'alert-triangle' : 'check-circle'}
               title={summary.label}
               titleLines={2}
-              subtitle={summary.needsAttention ? i18n('profile.manageAvailabilityHint') : locationLabel(loc)}
+              subtitle={summary.needsAttention ? i18n('profile.manageAvailabilityHint') : localizedLocationLabel(loc, i18n)}
               tone={summary.needsAttention ? 'warning' : 'success'}
               right={i18n('profile.manageAvailability')}
               onPress={() => onNavigate?.('home')}
