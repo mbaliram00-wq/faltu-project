@@ -52,6 +52,7 @@ const en = {
   confirmPackShort: 'Some lines are short on stock. Mark packed anyway?',
   replaceTitle: 'Replace item?',
   handoverTitle: 'Pickup handover',
+  handoverIssued: 'Pickup code issued',
   handoverGenerate: 'Generate pickup code',
   handoverInstruction: 'Share this code with the rider only at the physical handoff. It expires in 10 minutes and can be used once.',
 };
@@ -102,6 +103,8 @@ const hi: typeof en = {
   confirmPackShort: 'कुछ लाइनें स्टॉक में कम हैं। फिर भी पैक मार्क करें?',
   replaceTitle: 'आइटम बदलें?',
   handoverTitle: 'पिकअप हैंडओवर',
+  handoverIssued: 'पिकअप कोड जारी हो गइल',
+  handoverIssued: 'पिकअप कोड जारी किया गया',
   handoverGenerate: 'पिकअप कोड बनाएं',
   handoverInstruction: 'राइडर आने पर ही यह कोड बताएं। यह 10 मिनट में समाप्त होगा और एक बार ही इस्तेमाल हो सकता है।',
 };
