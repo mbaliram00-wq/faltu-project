@@ -169,7 +169,7 @@ export default function App() {
 function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeMode: ThemeMode; setThemeMode: (m: ThemeMode) => void }) {
   const theme = useOpsTheme();
   const { colors, space, radius, isDark } = theme;
-  const now = useNow();
+  const now = useNow(15_000);
   const insets = useSafeAreaInsets();
   // ponytail: native RNCSafeAreaView doesn't pad on this build — JS insets do.
   const safePad = { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right };
@@ -413,6 +413,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           api.getStore(sid).catch(() => null),
         ]);
         setOrders(o);
+        const assignedIds = new Set(o.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
+        setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
         setInventory(inv);
         setDispatchQueue(q);
         setRiderLoads(loads);
@@ -1689,10 +1691,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
       {opsMutations ? (
         <>
-          <SectionTitle>Pickup handover — assigned orders</SectionTitle>
+          <SectionTitle>{t(locale, 'pickupHandoverTitle')}</SectionTitle>
           {orders.filter((o) => String(o.status) === 'ASSIGNED').length === 0 ? (
             <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.sm }}>
-              Assigned grocery orders appear here so store staff can issue the handover code to the rider.
+              {t(locale, 'pickupHandoverEmpty')} {t(locale, 'pickupHandoverHint')}
             </Text>
           ) : (
             orders
@@ -1719,17 +1721,17 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                               {issued.code}
                             </Text>
                             <Text style={{ color: colors.textMuted, fontSize: 11 }}>
-                              Expires {new Date(issued.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Read this code to the assigned rider in person.
+                              {t(locale, 'pickupHandoverExpires')} {new Date(issued.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. {t(locale, 'pickupHandoverInstruction')}
                             </Text>
                           </>
                         ) : issued ? (
-                          <Text style={{ color: colors.statusWarning, fontSize: 11 }}>Previous code expired. Generate a new one.</Text>
+                          <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t(locale, 'pickupHandoverExpired')}</Text>
                         ) : (
                           <Text style={{ color: colors.textMuted, fontSize: 11 }}>Issue a short-lived code when the rider is physically collecting the order.</Text>
                         )}
                       </View>
                       <Btn
-                        title={activeCode ? 'Code issued' : issued ? 'New code' : 'Issue code'}
+                        title={activeCode ? t(locale, 'pickupHandoverIssued') : issued ? t(locale, 'pickupHandoverNew') : t(locale, 'pickupHandoverIssue')}
                         compact
                         variant={activeCode ? 'ghost' : 'soft'}
                         disabled={Boolean(activeCode) || degraded}
