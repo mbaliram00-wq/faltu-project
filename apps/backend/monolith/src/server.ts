@@ -434,6 +434,7 @@ const mapMatchService = new MapMatchService({
 // 10-min idle expiry: a rider stalling under 4 fixes cannot leak a window key.
 const mapMatchWindow = new MatchWindow(redisKv, { windowTtlSec: 600 });
 const imageService = new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' });
+const imageStorage = diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads');
 
 /** WebP encoder (sharp, max 1024px, quality 80) — lazy import so sharp absence never breaks boot. */
 let webpEncoderPromise: Promise<ImageEncoder | undefined> | undefined;
@@ -956,7 +957,7 @@ app.use(
   },
   imageRoutes({
     service: imageService,
-    storage: diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads'),
+    storage: imageStorage,
     baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
     encoder: loadWebpEncoder(),
     placeholder: async (productId) => {
@@ -1455,14 +1456,23 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
         baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
         encoder: await loadWebpEncoder(),
       },
-      { bytes, productId: orderId, contentType: contentType ?? 'image/jpeg' },
+      { bytes, productId: orderId, contentType: contentType ?? 'image/jpeg', private: true },
     );
-    return { url: stored.url, id: stored.id };
+    return { url: `/orders/${orderId}/delivery-proof/photo/${stored.id}`, id: stored.id };
   },
   resolveProofEvidence: async (id: string) => {
     const record = await imageService.getRecord(id);
-    if (!record) return null;
+    if (!record?.private) return null;
     return { orderId: record.productId ?? '' };
+  },
+  readProofEvidence: async (id: string) => {
+    const [record, bytes] = await Promise.all([imageService.getRecord(id), imageStorage.get(id)]);
+    if (!record?.private || !bytes || !record.productId) return null;
+    return {
+      orderId: record.productId,
+      bytes: Buffer.from(bytes),
+      contentType: record.webp ? 'image/webp' : (record.contentType ?? 'application/octet-stream'),
+    };
   },
   // Order-create idempotency is now durable (OrderCreationIdempotency table);
   // Redis is no longer on this path. Kept as a no-op seam for compatibility.
