@@ -34,6 +34,7 @@ import { Feather } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { makeMockClient } from './src/mock/mockClient';
+import { isPickupHandoverDisplayCodeActive } from './src/pickup-handover';
 import {
   createApiClient,
   type AuthUser,
@@ -1702,7 +1703,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               .map((o) => {
                 const id = String(o.id);
                 const issued = pickupHandoverCodes[id];
-                const activeCode = issued && Date.parse(issued.expiresAt) > now;
+                const activeCode = isPickupHandoverDisplayCodeActive(issued, now);
                 return (
                   <Card key={id} style={{ marginBottom: space.xs }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
@@ -1710,12 +1711,12 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         <Text style={{ color: colors.text, fontFamily: 'monospace', fontWeight: '700' }}>
                           Order {short(id)}…
                         </Text>
-                        <Pill label="Rider assigned" tone="success" />
+                        <Pill label={t(locale, 'pickupHandoverAssigned')} tone="success" />
                         {activeCode ? (
                           <>
                             <Text
                               selectable
-                              accessibilityLabel="Pickup handover code"
+                              accessibilityLabel={t(locale, 'pickupHandoverCodeLabel')}
                               style={{ color: colors.text, fontSize: 20, fontWeight: '800', letterSpacing: 3 }}
                             >
                               {issued.code}
@@ -1727,7 +1728,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         ) : issued ? (
                           <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t(locale, 'pickupHandoverExpired')}</Text>
                         ) : (
-                          <Text style={{ color: colors.textMuted, fontSize: 11 }}>Issue a short-lived code when the rider is physically collecting the order.</Text>
+                          <Text style={{ color: colors.textMuted, fontSize: 11 }}>{t(locale, 'pickupHandoverHint')}</Text>
                         )}
                       </View>
                       <Btn
