@@ -70,6 +70,11 @@ const row = {
 
 let actingAs = 'manager';
 let actingStore = 'store-1';
+let assignedRiderId = 'rider-1';
+const uploadProofEvidence = vi.fn(async ({ orderId }: { orderId: string }) => ({
+  id: 'photo-1',
+  url: `/orders/${orderId}/delivery-proof/photo/photo-1`,
+}));
 
 function userFor(role: string) {
   return { sub: `${role}-1`, role, storeId: actingStore } as never;
@@ -83,6 +88,7 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     row.status = 'PACKED';
     actingAs = 'manager';
     actingStore = 'store-1';
+    assignedRiderId = 'rider-1';
     vi.clearAllMocks();
     vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
     // Secure order access now requires an active Staff mapping for managers.
@@ -98,7 +104,8 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     });
     app.use('/orders', createOrderRoutes({
       isMenuStore: async () => false,
-      assignedRiderOf: async () => (actingAs === 'rider' ? 'rider-2' : 'rider-1'),
+      assignedRiderOf: async () => assignedRiderId,
+      uploadProofEvidence,
     }) as never);
     // Match the API's AppError serialization so assertions exercise JSON
     // authorization errors instead of Express's default HTML error page.
@@ -185,8 +192,22 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('fails closed on proof photo upload when no feature-flag evaluator is configured', async () => {
+    actingAs = 'rider';
+    row.status = 'IN_TRANSIT';
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64');
+    const res = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: jpeg, contentType: 'image/jpeg' }),
+    });
+    expect(res.status).toBe(409);
+    expect(uploadProofEvidence).not.toHaveBeenCalled();
+  });
+
   it('denies same-status replay from a rider who is not assigned to the order', async () => {
     actingAs = 'rider';
+    assignedRiderId = 'rider-2';
     row.status = 'PACKED';
     const res = await fetch(`${base}/orders/order-1/status`, {
       method: 'PATCH',
