@@ -1238,6 +1238,12 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       res.json(existing);
       return;
     }
+    // Delivery completion has one trusted entry point: POST /delivery-proof.
+    // This blocks rider bypasses (including the old "complete without code" UI)
+    // and prevents any other role from manufacturing fulfillment evidence.
+    if (req.body.status === 'DELIVERED') {
+      throw forbidden('Delivery completion requires verified proof');
+    }
     if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
       // An edge the state machine does not allow is an operational signal
       // (client or integration bug) — the role check above reports 403 either
