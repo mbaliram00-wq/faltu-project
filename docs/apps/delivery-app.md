@@ -46,15 +46,17 @@ rider's GPS feed powers the entire logistics layer.
 
 ## Performance Budgets
 
+These are **product targets, not measured results**. Establish device/network baselines with [the Phase 7 field protocol](../audit/rider-gps-reliability-phase7-2026-11-01.md) before using them as release evidence.
+
 | Metric                         | Target (p95)     | Measurement                                |
 | ------------------------------ | ---------------- | ------------------------------------------ |
-| Cold start                     | < 2.0s           | Metro profiler + Sentry tracing            |
-| Time to online (app → GPS fix) | < 5s             | `expo-location` watch callback             |
-| Dispatch offer → modal visible | < 500ms          | Firestore onSnapshot latency               |
-| GPS batch write latency        | < 1s per batch   | TanStack Query timing                      |
+| Cold start                     | < 2.0s           | Android Macrobenchmark / startup trace      |
+| Time to online (app → accepted GPS fix) | < 5s     | Rider app + server timestamps               |
+| Dispatch offer → modal visible | < 500ms          | Socket/poll receipt to rendered offer       |
+| GPS POST response latency      | < 1s             | Network profiler + server request timing    |
 | Navigation instruction latency | < 200ms per turn | Map SDK callback                           |
-| Battery drain (8h shift)       | < 30%            | Android Battery Historian / iOS Energy Log |
-| Data usage (8h shift)          | < 50MB           | Network profiler                           |
+| Battery drain (8h field session) | < 30%           | Android Battery Historian / device stats   |
+| Data usage (8h field session)  | < 50MB           | Android data usage / network profiler      |
 | JS bundle size                 | < 10MB           | Metro bundle analyzer                      |
 
 ---
@@ -79,8 +81,7 @@ See [UI_UX_SYSTEM.md](../UI_UX_SYSTEM.md#lee-matrix--per-app) for delivery-app L
 
 ### Critical LEE Rules for Rider App
 
-1. **Offline is critical** — rider loses income without connectivity. `WOfflineBanner` persistent at top. GPS queued
-   locally.
+1. **Offline is critical** — keep `WOfflineBanner` persistent. Non-terminal order-status actions queue in memory for retry; GPS fixes are **not** queued locally. After reconnect, the next fresh fix restores live location. Do not present a missed GPS interval as replayed history.
 2. **Offer modal must never lag** — 30s acceptance window. Show skeleton immediately, populate as offer data streams in.
 3. **Navigation survives offline** — cached route displayed with "Offline — ETA may be delayed" banner. GPS continues
    tracking.
@@ -174,49 +175,43 @@ export function useRiderAnalytics() {
 The rider's GPS location is the backbone of dispatch, ETA, and live tracking. This is the most performance-sensitive
 data path in the app.
 
-### Rate Limiting
+### Rate Limiting and request contract
 
-- **Max 1 GPS write / 5 seconds** (enforced client-side and server-side)
-- Batching: accumulate GPS points, flush every 5s via `PATCH /v1/logistics/location`
-- Payload: `{ riderId, lat, lng, speed, heading, timestamp, accuracy, batteryLevel }`
-- Queue size monitor: if batch grows > 50 points (250s of offline), drop oldest 10
+- Server throttles rider location writes to **1 request per 5 seconds**.
+- Foreground app cadence: **15 seconds during an active delivery**, **60 seconds while online and idle**.
+- Native background tracking is started only for an active delivery when foreground and background location permission are granted. It requests high accuracy every **15 seconds** with a **30m distance interval**.
+- Live route: `POST /dispatch/location` (not the planned `/v1/location/ingest` service). The rider sends `lat`, `lng`, source capture time `at`, and optional `accuracy`.
+- The server accepts `at` only within 30 seconds old / 5 seconds future. Server `updatedAt` remains the receipt/update time; client capture time is not treated as server time.
+- The rider client sends one latest fix per foreground/background callback. It does **not** persist a GPS history queue or replay stale points after a network outage. A failed background POST is dropped; a subsequent fresh callback can recover.
 
-### GPS Lifecycle
+### Current GPS lifecycle (code-verified)
 
+```text
+Foreground (online)
+  active delivery: getDevicePosition → POST /dispatch/location every 15s
+  idle online:     getDevicePosition → POST /dispatch/location every 60s
+
+Native background (active delivery + both permissions)
+  expo-location: Accuracy.High, timeInterval 15s, distanceInterval 30m
+       → headless task → POST /dispatch/location
+
+Server
+  validate coordinates + optional capture time + optional accuracy
+       → rate guard (1/5s) → Redis/KV location with 60s TTL
+       → dispatch / order tracking reads latest live fix
 ```
-expo-location (background)
-    │
-    ├─── GPS point every 5s (significant-change on iOS)
-    │
-    ├─── Queue in AsyncStorage (offline resilience)
-    │
-    ├─── Flush queue via PATCH /v1/logistics/location ──► Logistics Service
-    │                                                         │
-    │                                                         ├─── H3 encode (res 12)
-    │                                                         ├─── Write to Firestore: riders/{riderId}
-    │                                                         ├─── Write to ScyllaDB (time-series)
-    │                                                         └─── Publish to Redpanda (rider.location.updated)
-    │
-    └─── Firestore onSnapshot ◄── Buyer app, Dispatch, Eagle Eye
-```
 
-### Accuracy Degradation Handling
+### Accuracy and offline behavior
 
-| GPS Accuracy          | Action                                                      | User Feedback                                  |
-| --------------------- | ----------------------------------------------------------- | ---------------------------------------------- |
-| < 10m (GPS high)      | Normal operation                                            | —                                              |
-| 10-50m (GPS medium)   | Accept with accuracy metadata in payload                    | —                                              |
-| 50-200m (GPS low)     | Request higher accuracy via `expo-location`                 | "GPS signal weak — move to open area" toast    |
-| > 200m or unavailable | Fall back to last known location + cell tower triangulation | "GPS lost — using approximate location" banner |
+The current app passes the OS-reported horizontal accuracy radius through to the backend and keeps the source capture timestamp for freshness validation. It does not yet classify accuracy into quality bands, force a second high-accuracy acquisition, use cell-tower triangulation, or persist GPS samples for offline replay. Treat a weak/stale fix as a location-quality issue; do not fabricate movement or treat an unaccepted point as live.
 
-### Battery Optimization
+The dispatch location record expires after 60 seconds without a fresh write. Availability has a separate 300-second heartbeat TTL. These are distinct signals: a rider may remain in an active delivery after their dispatch availability changes, and background tracking follows the active delivery rather than the online toggle.
 
-- Foreground service with low-power geofence (Android) — 500m radius before waking GPS
-- Significant-change location updates (iOS) — only fires when cell tower changes
-- GPS pauses when rider is stationary > 2 min — resumes on motion detection
-- Geofence triggers high-frequency GPS (1s) when approaching store/Buyer (within 200m)
-- Fallback to last known location if GPS unavailable
-- **Target: 8h shift consumes < 30% battery**
+### Battery and connectivity
+
+The native background service uses a foreground notification while sharing location during an active delivery. There is no verified 500m geofence wake-up, stationary pause, 1-second approach cadence, or battery-saving motion algorithm in the current code. Those remain experiments pending Battery Historian and field-device evidence.
+
+A network outage does not create a local GPS backlog. The rider sees stale/unavailable location and the next accepted live fix restores tracking. The delivery state flow and its in-memory non-terminal action queue are separate from GPS ingestion.
 
 ### Dispatch Offer Flow
 
