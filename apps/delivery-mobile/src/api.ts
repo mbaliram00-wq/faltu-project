@@ -618,9 +618,10 @@ export async function getDevicePosition(opts?: {
     });
 
   const { latitude, longitude } = fix.coords;
-  const capturedAtMs = Number.isFinite(fix.timestamp) ? fix.timestamp : Date.now();
+  const rawCapturedAtMs = Number.isFinite(fix.timestamp) ? fix.timestamp : Date.now();
+  const capturedAtMs = Number.isFinite(new Date(rawCapturedAtMs).getTime()) ? rawCapturedAtMs : Date.now();
   const accuracyM =
-    typeof fix.coords.accuracy === 'number' && Number.isFinite(fix.coords.accuracy)
+    typeof fix.coords.accuracy === 'number' && Number.isFinite(fix.coords.accuracy) && fix.coords.accuracy >= 0
       ? fix.coords.accuracy
       : null;
   const capturedAt = new Date(capturedAtMs).toISOString();
