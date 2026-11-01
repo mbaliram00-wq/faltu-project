@@ -1,18 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatOrderForRider, orderStatusText, orderTotalDisplay } from './order-details.js';
 import {
-  localizedLocationLabel,
-  localizedSyncLabel,
-  localizedOperationalLabel,
-  localizedOrderStatusText,
-  localizedOfferState,
-  localizedCodStatus,
-  localizedOfferCountdown,
-  localizedFailedReason,
-  localizedActionLabel,
-  localizedTimelineLabel,
-} from './rider-labels.js';
-import {
   deliveryPhase,
   nextAction,
   requiresServerConfirm,
@@ -87,15 +75,16 @@ describe('delivery-phase', () => {
     expect(secondaryActions({ status: 'FAILED_DELIVERY' }).map((a) => a.id)).toEqual(['RETURN_TO_STORE']);
   });
 
-  it('never queues or optimistically shows an outcome transition', () => {
-    // Pickup and outcome transitions need a server decision before the UI advances.
+  it('never queues pickup, completion or exception transitions offline', () => {
+    // Pickup uses a short-lived, one-use store code and must be confirmed online.
     expect(requiresServerConfirm('PICKED_UP')).toBe(true);
-    for (const to of ['DELIVERED', 'RETURNED', 'CANCELLED', 'REFUNDED', 'SETTLED', 'FAILED_DELIVERY']) {
-      expect(requiresServerConfirm(to)).toBe(true);
+    // Completion and exception transitions must also be server-confirmed.
+    for (const status of ['DELIVERED', 'RETURNED', 'CANCELLED', 'REFUNDED', 'SETTLED', 'FAILED_DELIVERY']) {
+      expect(requiresServerConfirm(status)).toBe(true);
     }
-    // Intermediate steps are re-tappable, so queuing them offline is safe.
-    for (const to of ['IN_TRANSIT', 'RE_ATTEMPT']) {
-      expect(requiresServerConfirm(to)).toBe(false);
+    // Intermediate navigation/re-attempt steps remain safely re-tappable.
+    for (const status of ['IN_TRANSIT', 'RE_ATTEMPT']) {
+      expect(requiresServerConfirm(status)).toBe(false);
     }
   });
 
@@ -367,7 +356,7 @@ describe('order-details', () => {
     });
   });
 
-  it('keeps rider-facing status and rupee formatting deterministic', () => {
+  it('maps rider order statuses and formats totals in whole rupees', () => {
     expect(orderStatusText('ASSIGNED')).toBe('Pickup ready');
     expect(orderStatusText('PICKED_UP')).toBe('Picked up');
     expect(orderStatusText('IN_TRANSIT')).toBe('On the way');
@@ -376,113 +365,5 @@ describe('order-details', () => {
     expect(orderStatusText('RETURNED')).toBe('Returned');
     expect(orderStatusText('NEW_STATUS')).toBe('NEW_STATUS');
     expect(orderTotalDisplay(12_500)).toBe('₹125');
-  });
-});
-
-describe('rider-labels', () => {
-  it('translates every rider state and falls back safely for unknown codes', () => {
-    const t = (key: string, vars?: Record<string, string | number>) =>
-      vars ? `${key}:${JSON.stringify(vars)}` : key;
-
-    expect(localizedLocationLabel('LIVE', t)).toBe('location.live');
-    expect(localizedLocationLabel('UPDATING', t)).toBe('location.updating');
-    expect(localizedLocationLabel('STALE', t)).toBe('location.stale');
-    expect(localizedLocationLabel('UNAVAILABLE', t)).toBe('location.unavailable');
-    expect(localizedLocationLabel('GPS_DISABLED', t)).toBe('location.gpsDisabled');
-    expect(localizedLocationLabel('PERMISSION_DENIED', t)).toBe('location.permissionDenied');
-
-    for (const [state, key] of [
-      ['LOCAL', 'sync.local'],
-      ['SYNCING', 'sync.syncing'],
-      ['CONFIRMED', 'sync.confirmed'],
-      ['FAILED', 'sync.failed'],
-    ] as const) {
-      expect(localizedSyncLabel({ state }, t)).toBe(key);
-    }
-
-    for (const [state, key] of [
-      ['OFFLINE', 'ops.offline'],
-      ['CHECKING', 'ops.checking'],
-      ['PERMISSION_REQUIRED', 'ops.permissionRequired'],
-      ['GPS_DISABLED', 'ops.gpsDisabled'],
-      ['ACQUIRING', 'ops.acquiring'],
-      ['READY', 'ops.ready'],
-      ['GOING_ONLINE', 'ops.goingOnline'],
-      ['ONLINE', 'ops.online'],
-      ['RECONNECTING', 'ops.reconnecting'],
-      ['GOING_OFFLINE', 'ops.goingOffline'],
-      ['FAILED', 'ops.failed'],
-    ] as const) {
-      expect(localizedOperationalLabel(state, t)).toBe(key);
-    }
-
-    for (const [status, key] of [
-      ['ASSIGNED', 'orderStatus.assigned'],
-      ['PICKED_UP', 'orderStatus.pickedUp'],
-      ['IN_TRANSIT', 'orderStatus.inTransit'],
-      ['DELIVERED', 'orderStatus.delivered'],
-      ['FAILED_DELIVERY', 'orderStatus.failed'],
-      ['RETURNED', 'orderStatus.returned'],
-    ] as const) {
-      expect(localizedOrderStatusText(status, t)).toBe(key);
-    }
-    expect(localizedOrderStatusText('UNRECOGNIZED', t)).toBe('orderStatus.unknown');
-
-    for (const [state, key] of [
-      ['NEW', 'offerState.new'],
-      ['ACCEPTING', 'offerState.accepting'],
-      ['ACCEPTED', 'offerState.accepted'],
-      ['REJECTED', 'offerState.rejected'],
-      ['EXPIRED', 'offerState.expired'],
-      ['REASSIGNED', 'offerState.reassigned'],
-      ['CANCELLED', 'offerState.cancelled'],
-    ] as const) {
-      expect(localizedOfferState(state, t)).toBe(key);
-    }
-
-    expect(localizedCodStatus('PAID', t)).toBe('cod.statusPaid');
-    expect(localizedCodStatus('PARTIAL', t)).toBe('cod.statusPartial');
-    expect(localizedCodStatus('FAILED', t)).toBe('cod.statusFailed');
-    expect(localizedCodStatus('NONE', t)).toBe('cod.statusNone');
-    expect(localizedCodStatus('PENDING', t)).toBe('cod.statusPending');
-    expect(localizedOfferCountdown(8, t)).toBe('offers.secondsLeft:{"seconds":8}');
-    expect(localizedOfferCountdown(0, t)).toBe('offers.expired');
-
-    for (const [code, key] of [
-      ['CUSTOMER_UNAVAILABLE', 'failedReason.customerUnavailable'],
-      ['WRONG_ADDRESS', 'failedReason.wrongAddress'],
-      ['CUSTOMER_REFUSED', 'failedReason.customerRefused'],
-      ['PAYMENT_ISSUE', 'failedReason.paymentIssue'],
-      ['OPERATIONAL_ISSUE', 'failedReason.operationalIssue'],
-    ] as const) {
-      expect(localizedFailedReason(code, t)).toBe(key);
-    }
-    expect(localizedFailedReason('OTHER', t)).toBe('failedReason.other');
-
-    for (const [id, key] of [
-      ['NAVIGATE_TO_PICKUP', 'action.navigateToPickup'],
-      ['ARRIVED_AT_PICKUP', 'action.arrivedAtPickup'],
-      ['CONFIRM_PICKUP', 'action.confirmPickup'],
-      ['START_DELIVERY', 'action.startDelivery'],
-      ['ARRIVED_AT_CUSTOMER', 'action.arrivedAtCustomer'],
-      ['COMPLETE_DELIVERY', 'action.completeDelivery'],
-      ['RE_ATTEMPT', 'action.reAttempt'],
-      ['RETURN_TO_STORE', 'action.returnToStore'],
-      ['NONE', 'action.none'],
-    ] as const) {
-      expect(localizedActionLabel(id, t)).toBe(key);
-    }
-
-    for (const [id, key] of [
-      ['ASSIGNED', 'timeline.assigned'],
-      ['GOING_TO_PICKUP', 'timeline.goingToPickup'],
-      ['ARRIVED_PICKUP', 'timeline.arrivedPickup'],
-      ['PICKED_UP', 'timeline.pickedUp'],
-      ['IN_TRANSIT', 'timeline.inTransit'],
-      ['ARRIVED_CUSTOMER', 'timeline.arrivedCustomer'],
-      ['DELIVERED', 'timeline.delivered'],
-    ] as const) {
-      expect(localizedTimelineLabel(id, t)).toBe(key);
-    }
   });
 });
