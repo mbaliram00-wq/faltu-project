@@ -205,6 +205,19 @@ describe('submitDeliveryProof', () => {
     expect(repo.updateOrderStatus).not.toHaveBeenCalled();
   });
 
+  it('fails closed when the photo-proof flag evaluator is not configured', async () => {
+    vi.mocked(repo.findOrderById).mockResolvedValue(order());
+    const resolveProofEvidence = vi.fn(async () => ({ orderId: ORDER_ID }));
+
+    await expect(
+      submitDeliveryProof(ORDER_ID, RIDER_ID, { type: 'PHOTO', photoId: 'photo-1' }),
+    ).rejects.toMatchObject({ details: { code: 'PROOF_TYPE_DISABLED' } });
+
+    expect(resolveProofEvidence).not.toHaveBeenCalled();
+    expect(repo.upsertDeliveryProof).not.toHaveBeenCalled();
+    expect(repo.updateOrderStatus).not.toHaveBeenCalled();
+  });
+
   it('requires OTP for COD even when photo proof is enabled', async () => {
     vi.mocked(repo.findOrderById).mockResolvedValue(order({ paymentMethod: 'COD' }));
     const isFeatureEnabled = vi.fn(async () => true);
