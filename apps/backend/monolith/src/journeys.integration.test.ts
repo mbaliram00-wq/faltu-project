@@ -622,3 +622,5 @@ describe('E2E journeys (optional, live server)', () => {
     const delivered = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(delivered.body.status).toBe('DELIVERED');
   });
+
+});
