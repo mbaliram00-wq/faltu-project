@@ -15,7 +15,7 @@ vi.mock('expo-location', () => ({
   requestForegroundPermissionsAsync: (...a: unknown[]) => requestPerm(...a),
   hasServicesEnabledAsync: (...a: unknown[]) => services(...a),
   getCurrentPositionAsync: (...a: unknown[]) => fix(...a),
-  Accuracy: { Balanced: 3 },
+  Accuracy: { Balanced: 3, High: 4 },
 }));
 
 import {
@@ -24,6 +24,7 @@ import {
   GPS_TIMEOUT_CODE,
   getDevicePosition,
   canUseDeviceLocation,
+  sanitizeGpsDiagnostics,
 } from './api';
 
 type PermResult = { status: string; canAskAgain?: boolean };
@@ -33,7 +34,10 @@ const denied: PermResult = { status: 'denied', canAskAgain: true };
 beforeEach(() => {
   perm.mockResolvedValue(granted);
   services.mockResolvedValue(true);
-  fix.mockResolvedValue({ coords: { latitude: 12.9716, longitude: 77.5946, accuracy: 20 } });
+  fix.mockResolvedValue({
+    coords: { latitude: 12.9716, longitude: 77.5946, accuracy: 20 },
+    timestamp: Date.parse('2026-10-31T03:00:00.000Z'),
+  });
 });
 
 afterEach(() => {
@@ -43,7 +47,12 @@ afterEach(() => {
 
 describe('getDevicePosition', () => {
   it('granted + services on → returns coordinates', async () => {
-    await expect(getDevicePosition()).resolves.toEqual({ lat: 12.9716, lng: 77.5946 });
+    await expect(getDevicePosition()).resolves.toEqual({
+      lat: 12.9716,
+      lng: 77.5946,
+      accuracyM: 20,
+      capturedAt: '2026-10-31T03:00:00.000Z',
+    });
     // No permission dialog when already granted.
     expect(requestPerm).not.toHaveBeenCalled();
   });
@@ -74,7 +83,7 @@ describe('getDevicePosition', () => {
   it('undetermined → asks once then fixes', async () => {
     perm.mockResolvedValue({ status: 'undetermined' });
     requestPerm.mockResolvedValue(granted);
-    await expect(getDevicePosition()).resolves.toEqual({ lat: 12.9716, lng: 77.5946 });
+    await expect(getDevicePosition()).resolves.toMatchObject({ lat: 12.9716, lng: 77.5946, accuracyM: 20 });
     expect(fix).toHaveBeenCalledTimes(1);
   });
 
@@ -85,6 +94,13 @@ describe('getDevicePosition', () => {
     const failure = expect(attempt).rejects.toMatchObject({ code: GPS_TIMEOUT_CODE });
     await vi.advanceTimersByTimeAsync(GPS_FIX_TIMEOUT_MS + 1);
     await failure;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('clears the 30-second timeout after a fast GPS fix', async () => {
+    vi.useFakeTimers();
+    await expect(getDevicePosition()).resolves.toMatchObject({ accuracyM: 20 });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('does not pop the Android accuracy dialog mid-shift', async () => {
@@ -111,6 +127,20 @@ describe('getDevicePosition', () => {
       Object.assign(new Error('Not authorized to use location services'), { code: 'ERR_LOCATION_UNAUTHORIZED' }),
     );
     await expect(getDevicePosition()).rejects.toMatchObject({ code: 'LOCATION_PERMISSION' });
+  });
+
+  it('GPS diagnostics strip coordinates, credentials and free-form messages', () => {
+    expect(
+      sanitizeGpsDiagnostics({
+        accuracyM: 12.5,
+        latencyMs: 80,
+        lat: 26.7,
+        lng: 85.1,
+        token: 'secret',
+        message: 'private native message',
+        code: 'GPS_TIMEOUT',
+      }),
+    ).toEqual({ accuracyM: 12.5, latencyMs: 80, code: 'GPS_TIMEOUT' });
   });
 
   it('device location is supported on this build', () => {
