@@ -327,6 +327,7 @@ describe('POST /orders/:id/delivery-proof/photo — assigned rider evidence uplo
     });
     app.use('/orders', createOrderRoutes({
       assignedRiderOf: async () => assignedRider,
+      isFeatureEnabled: async (key) => key === 'photo_delivery_proof',
       uploadProofEvidence,
     }) as never);
     app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
