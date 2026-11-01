@@ -372,4 +372,37 @@ describe('createApiClient', () => {
       expect.anything(),
     );
   });
+  it('records the selected COD tender and supports exact receipt lookup', async () => {
+    const orderId = '11111111-1111-4111-8111-111111111111';
+    const key = 'cod:attempt_0001';
+    const createdAt = '2026-11-01T10:00:00.000Z';
+    const mockFetch = vi.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify(
+        url.includes('/collections/')
+          ? { amountPaisa: 400, method: 'UPI', createdAt }
+          : { orderId, paymentMethod: 'COD', duePaisa: 1000, collectedPaisa: 400, outstandingPaisa: 600, status: 'PARTIAL' },
+      ),
+    }));
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    const receipt = await client.getOrderCodCollectionAttempt(orderId, key);
+    expect(receipt).toEqual({ amountPaisa: 400, method: 'UPI', createdAt });
+    expect(mockFetch).toHaveBeenCalledWith(
+      `http://localhost:3000/orders/${orderId}/cod/collections/cod%3Aattempt_0001`,
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    await client.collectOrderCod(orderId, 400, { idempotencyKey: key, method: 'UPI' });
+    const init = mockFetch.mock.calls[1]?.[1] as unknown as { headers: Record<string, string>; body: string };
+    expect(init.headers['Idempotency-Key']).toBe(key);
+    expect(JSON.parse(init.body)).toEqual({ amountPaisa: 400, method: 'UPI' });
+  });
+
 });
