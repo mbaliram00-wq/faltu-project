@@ -192,6 +192,22 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('prevents the assigned rider from bypassing OTP/photo proof with a direct DELIVERED status update', async () => {
+    actingAs = 'rider';
+    assignedRiderId = 'rider-1';
+    row.status = 'IN_TRANSIT';
+    const res = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'DELIVERED' }),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      error: { message: 'Delivery completion requires verified proof' },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('fails closed on proof photo upload when no feature-flag evaluator is configured', async () => {
     actingAs = 'rider';
     row.status = 'IN_TRANSIT';
