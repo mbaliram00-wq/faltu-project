@@ -450,26 +450,36 @@ describe('E2E journeys (optional, live server)', () => {
     expect(due).toBe(order.totalPaisa);
     const first = Math.floor(due / 2);
     const key = `cod.int.${order.id.slice(0, 8)}.a`;
-    const collect = (amountPaisa: number, idempotencyKey?: string) =>
+    const collect = (amountPaisa: number, idempotencyKey?: string, method?: 'CASH' | 'UPI') =>
       call('POST', `/orders/${order.id}/cod/collect`, {
         token: deliveryToken,
         headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
-        body: { amountPaisa },
+        body: { amountPaisa, ...(method ? { method } : {}) },
       });
 
     // Required header — an unkeyed collect is refused, not guessed.
     const unkeyed = await collect(first);
     expect(unkeyed.status).toBe(400);
 
-    const partial = await collect(first, key);
+    const partial = await collect(first, key, 'UPI');
     expect(partial.status, JSON.stringify(partial.body)).toBe(200);
     expect(partial.body.collectedPaisa).toBe(first);
     expect(partial.body.status).toBe('PARTIAL');
 
     // Same key + same amount = the committed collection, not a second one.
-    const replay = await collect(first, key);
+    const replay = await collect(first, key, 'UPI');
     expect(replay.status).toBe(200);
     expect(replay.body.collectedPaisa).toBe(first);
+
+    const receipt = await call('GET', `/orders/${order.id}/cod/collections/${encodeURIComponent(key)}`, {
+      token: deliveryToken,
+    });
+    expect(receipt.status).toBe(200);
+    expect(receipt.body).toMatchObject({ amountPaisa: first, method: 'UPI' });
+
+    const tenderConflict = await collect(first, key, 'CASH');
+    expect(tenderConflict.status).toBe(409);
+    expect(tenderConflict.body.error?.details?.code).toBe('IDEMPOTENCY_CONFLICT');
 
     // Same key naming different money is a conflict.
     const conflict = await collect(1, key);
@@ -477,7 +487,7 @@ describe('E2E journeys (optional, live server)', () => {
     expect(conflict.body.error?.details?.code).toBe('IDEMPOTENCY_CONFLICT');
 
     // A fresh key completes the balance.
-    const paid = await collect(due - first, `${key}.b`);
+    const paid = await collect(due - first, `${key}.b`, 'CASH');
     expect(paid.status, JSON.stringify(paid.body)).toBe(200);
     expect(paid.body.collectedPaisa).toBe(due);
     expect(paid.body.status).toBe('PAID');
