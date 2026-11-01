@@ -212,6 +212,7 @@ describe('COD collection', () => {
     expect(repo.recordCodCollection).toHaveBeenCalledWith({
       orderId: ORDER_ID,
       amountPaisa: 4_000,
+      method: 'CASH',
       idempotencyKey: KEY,
       actorId: RIDER_ID,
     });
@@ -220,6 +221,21 @@ describe('COD collection', () => {
       collectedPaisa: 4_000,
       outstandingPaisa: 6_000,
       status: 'PARTIAL',
+    });
+  });
+
+  it('forwards a rider-reported UPI tender without claiming PSP verification', async () => {
+    vi.mocked(repo.recordCodCollection).mockResolvedValue({
+      order: codOrder(4_000, 'PARTIAL'),
+      replayed: false,
+    });
+    await collectCod(ORDER_ID, 4_000, { idempotencyKey: KEY, actorId: RIDER_ID, method: 'UPI' });
+    expect(repo.recordCodCollection).toHaveBeenCalledWith({
+      orderId: ORDER_ID,
+      amountPaisa: 4_000,
+      method: 'UPI',
+      idempotencyKey: KEY,
+      actorId: RIDER_ID,
     });
   });
 
