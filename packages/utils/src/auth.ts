@@ -27,6 +27,8 @@ export interface SessionKv {
 }
 
 const SESSION_TTL_SEC = 24 * 3600;
+// Preserve token → session-family lookup for the full refresh-token window.
+const SESSION_FAMILY_TTL_SEC = 7 * 24 * 3600;
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -36,6 +38,10 @@ export function sessionKey(sessionId: string): string {
   return `faltu:auth:session:${sessionId}`;
 }
 
+export function sessionFamilyKey(sessionId: string): string {
+  return `faltu:auth:session-family:${sessionId}`;
+}
+
 export async function createSession(
   kv: SessionKv,
   payload: Omit<AuthPayload, 'jti'> & { jti?: string },
@@ -43,18 +49,22 @@ export async function createSession(
 ): Promise<{ token: string; sessionId: string }> {
   const token = randomBytes(32).toString('base64url');
   const sessionId = hashToken(token);
+  const familyId = payload.jti ?? sessionId;
   const record = JSON.stringify({
     sub: payload.sub,
     role: payload.role,
     storeId: payload.storeId,
     // jti identifies the revocable login/session family. Older sessions
     // without this field continue to use their token-specific session ID.
-    jti: payload.jti ?? sessionId,
+    jti: familyId,
     restricted: payload.restricted ?? false,
     cnf: payload.cnf,
     createdAt: Date.now(),
   });
   await kv.set(sessionKey(sessionId), record, ttlSec);
+  // Logout may race with refresh, which removes the access-session record.
+  // Retain a short-lived family index so logout can still revoke the family.
+  await kv.set(sessionFamilyKey(sessionId), familyId, SESSION_FAMILY_TTL_SEC);
   return { token, sessionId };
 }
 
@@ -81,6 +91,22 @@ export async function resolveSession(kv: SessionKv, token: string): Promise<Auth
       restricted: data.restricted === true ? true : undefined,
       cnf: data.cnf,
     };
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveSessionFamily(kv: SessionKv, token: string): Promise<string | null> {
+  if (!token) return null;
+  const sessionId = hashToken(token);
+  const familyId = await kv.get(sessionFamilyKey(sessionId));
+  if (familyId) return familyId;
+  // Compatibility for sessions created before the family index existed.
+  const raw = await kv.get(sessionKey(sessionId));
+  if (!raw) return null;
+  try {
+    const data = JSON.parse(raw) as { jti?: unknown };
+    return typeof data.jti === 'string' ? data.jti : sessionId;
   } catch {
     return null;
   }
