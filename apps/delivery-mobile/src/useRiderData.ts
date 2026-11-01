@@ -811,6 +811,20 @@ export function useRiderData(): RiderData {
           ? String((e as { code: unknown }).code)
           : undefined;
       };
+      const assertReceiptMatchesAttempt = (
+        receipt: { amountPaisa: number; method: 'CASH' | 'UPI' | null },
+        expected: StoredCodAttempt,
+      ) => {
+        if (
+          receipt.amountPaisa !== expected.amountPaisa ||
+          (receipt.method !== null && receipt.method !== expected.method)
+        ) {
+          throw Object.assign(
+            new Error('The saved COD request does not match the server receipt. Do not collect again; contact operations.'),
+            { code: 'COD_RECEIPT_MISMATCH' },
+          );
+        }
+      };
 
       try {
         let pending = codAttemptRef.current[orderId];
@@ -844,7 +858,8 @@ export function useRiderData(): RiderData {
           // lookup is authoritative; aggregate COD totals are not proof that
           // this specific idempotency key landed.
           try {
-            await client.getOrderCodCollectionAttempt(orderId, pending.idempotencyKey);
+            const receipt = await client.getOrderCodCollectionAttempt(orderId, pending.idempotencyKey);
+            assertReceiptMatchesAttempt(receipt, pending);
             const current = await client.getOrderCod(orderId);
             await clearPersistedAttempt();
             setCod(current);
@@ -896,17 +911,21 @@ export function useRiderData(): RiderData {
         if (requestSent && attempt && (code === undefined || code === 'NETWORK')) {
           // The POST response was ambiguous. Resolve only by the exact key.
           try {
-            await client.getOrderCodCollectionAttempt(orderId, attempt.idempotencyKey);
+            const receipt = await client.getOrderCodCollectionAttempt(orderId, attempt.idempotencyKey);
+            assertReceiptMatchesAttempt(receipt, attempt);
             const after = await client.getOrderCod(orderId);
             await clearPersistedAttempt();
             setCod(after);
             setStatus({ copy: null });
             return true;
           } catch (lookupError) {
-            // 404: the request is not committed yet. Keep its original key so
-            // a later tap replays the same operation. Other failures are also
-            // unresolved and must not create a fresh key.
+            // 404 or a mismatched/unavailable receipt must not release the key:
+            // no new payment attempt is allowed until this one is resolved.
             setPendingAttempt(attempt);
+            if (errorCodeOf(lookupError) === 'COD_RECEIPT_MISMATCH') {
+              fail(lookupError);
+              return false;
+            }
           }
         } else if (
           attempt &&
