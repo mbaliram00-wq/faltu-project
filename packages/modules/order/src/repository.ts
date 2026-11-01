@@ -1105,6 +1105,7 @@ export async function updateCod(
 export interface CodCollectionInput {
   orderId: string;
   amountPaisa: number;
+  method: 'CASH' | 'UPI';
   idempotencyKey: string;
   actorId: string;
 }
@@ -1112,6 +1113,24 @@ export interface CodCollectionInput {
 export interface CodCollectionOutcome {
   order: Order;
   replayed: boolean;
+}
+
+export interface CodCollectionAttempt {
+  orderId: string;
+  amountPaisa: number;
+  method: 'CASH' | 'UPI' | null;
+  createdAt: Date;
+}
+
+/** Exact lookup for recovering a timed-out rider collection after an app restart. */
+export async function findCodCollectionAttempt(
+  orderId: string,
+  idempotencyKey: string,
+): Promise<CodCollectionAttempt | null> {
+  return prisma.codCollection.findUnique({
+    where: { orderId_idempotencyKey: { orderId, idempotencyKey } },
+    select: { orderId: true, amountPaisa: true, method: true, createdAt: true },
+  });
 }
 
 /**
@@ -1130,8 +1149,13 @@ export async function recordCodCollection(input: CodCollectionInput): Promise<Co
     return await prisma.$transaction(async (tx) => {
       const existing = await tx.codCollection.findUnique({ where: { orderId_idempotencyKey: key } });
       if (existing) {
-        if (existing.amountPaisa !== input.amountPaisa) {
-          throw conflict('Idempotency-Key reused with a different amount', {
+        // Older rows have method=null because the tender was not captured.
+        // Preserve those replays as unknown; do not invent CASH/UPI history.
+        if (
+          existing.amountPaisa !== input.amountPaisa ||
+          (existing.method != null && existing.method !== input.method)
+        ) {
+          throw conflict('Idempotency-Key reused with a different amount or tender method', {
             code: 'IDEMPOTENCY_CONFLICT',
             idempotencyKey: input.idempotencyKey,
           });
@@ -1149,6 +1173,7 @@ export async function recordCodCollection(input: CodCollectionInput): Promise<Co
         data: {
           ...key,
           amountPaisa: input.amountPaisa,
+          method: input.method,
           actorId: input.actorId,
         },
       });
@@ -1210,8 +1235,11 @@ export async function recordCodCollection(input: CodCollectionInput): Promise<Co
     if ((err as { code?: string }).code === 'P2002') {
       const winner = await prisma.codCollection.findUnique({ where: { orderId_idempotencyKey: key } });
       if (winner) {
-        if (winner.amountPaisa !== input.amountPaisa) {
-          throw conflict('Idempotency-Key reused with a different amount', {
+        if (
+          winner.amountPaisa !== input.amountPaisa ||
+          (winner.method != null && winner.method !== input.method)
+        ) {
+          throw conflict('Idempotency-Key reused with a different amount or tender method', {
             code: 'IDEMPOTENCY_CONFLICT',
             idempotencyKey: input.idempotencyKey,
           });
