@@ -230,8 +230,22 @@ export async function saveLocalePref(locale: string): Promise<void> {
  * amount and tender must survive an OS kill so the next process can replay the
  * exact operation instead of creating a second collection.
  */
+async function readStoredChecked(key: string): Promise<string | null> {
+  try {
+    const web = webStore();
+    if (web) return web.getItem(key);
+    const store = await nativeStore();
+    if (!store) throw new Error('Secure store module is unavailable');
+    return await store.getItemAsync(key);
+  } catch {
+    throw Object.assign(new Error('Secure COD recovery storage is unavailable. Do not collect COD until storage is restored.'), {
+      code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE',
+    });
+  }
+}
+
 export async function loadCodAttempts(): Promise<Record<string, StoredCodAttempt>> {
-  const raw = await readStored(COD_ATTEMPTS_KEY);
+  const raw = await readStoredChecked(COD_ATTEMPTS_KEY);
   if (!raw) return {};
   let parsed: unknown;
   try {
