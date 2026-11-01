@@ -1242,7 +1242,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     // This blocks rider bypasses (including the old "complete without code" UI)
     // and prevents any other role from manufacturing fulfillment evidence.
     if (req.body.status === 'DELIVERED') {
-      throw forbidden('Delivery completion requires verified proof');
+      throw conflict('Delivery completion requires verified proof', { code: 'PROOF_REQUIRED' });
     }
     if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
       // An edge the state machine does not allow is an operational signal
