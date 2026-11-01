@@ -721,7 +721,6 @@ function DeliveryProofSheet({
   const [otp, setOtp] = useState('');
   const [devOtp, setDevOtp] = useState<string | null>(null);
   const [codeSent, setCodeSent] = useState(false);
-  const [confirmNoCode, setConfirmNoCode] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [photoId, setPhotoId] = useState<string | null>(null);
@@ -780,13 +779,6 @@ function DeliveryProofSheet({
   const submitPhoto = () => {
     if (!photoId) return;
     void data.submitPhotoProof(orderId, photoId).then((ok) => {
-      if (ok) onCompleted();
-    });
-  };
-
-  const completeWithoutCode = () => {
-    setConfirmNoCode(false);
-    void data.transition(orderId, 'DELIVERED').then((ok) => {
       if (ok) onCompleted();
     });
   };
@@ -859,21 +851,6 @@ function DeliveryProofSheet({
           </>
         ) : null}
 
-        <ActionButton
-          label={i18n('verify.noCode')}
-          tone="neutral"
-          onPress={() => setConfirmNoCode(true)}
-        />
-
-        <ConfirmDialog
-          visible={confirmNoCode}
-          title={i18n('verify.confirmTitle')}
-          message={i18n('verify.confirmMessage')}
-          confirmLabel={i18n('verify.confirmYes')}
-          cancelLabel={i18n('common.cancel')}
-          onConfirm={completeWithoutCode}
-          onCancel={() => setConfirmNoCode(false)}
-        />
       </View>
     </Modal>
   );
