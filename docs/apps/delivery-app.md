@@ -83,8 +83,7 @@ See [UI_UX_SYSTEM.md](../UI_UX_SYSTEM.md#lee-matrix--per-app) for delivery-app L
 
 1. **Offline is critical** — keep `WOfflineBanner` persistent. Non-terminal order-status actions queue in memory for retry; GPS fixes are **not** queued locally. After reconnect, the next fresh fix restores live location. Do not present a missed GPS interval as replayed history.
 2. **Offer modal must never lag** — 30s acceptance window. Show skeleton immediately, populate as offer data streams in.
-3. **Navigation survives offline** — cached route displayed with "Offline — ETA may be delayed" banner. GPS continues
-   tracking.
+3. **Navigation survives offline** — keep the cached route visible with an "Offline — ETA may be delayed" banner. Remote live location becomes stale while network writes fail; it resumes on the next accepted fresh GPS fix.
 4. **Delivery proof cached** — photo stored locally if upload fails. Retried on reconnect.
 5. **Error boundary** — navigation and dispatch offer screens wrapped individually. A crash in navigation must not kill
    the dispatch offer listener.
@@ -110,7 +109,7 @@ Sentry.setUser({ id: pseudonymizedRiderId });
 
 | Scenario                                         | Capture Point                                  | Severity |
 | ------------------------------------------------ | ---------------------------------------------- | -------- |
-| GPS batch write consistently fails               | `PATCH /v1/logistics/location` retry exhausted | error    |
+| Foreground/background `POST /dispatch/location` repeatedly fails | GPS/network error code + HTTP status | error |
 | Dispatch offer accept fails after rider confirms | `PATCH /v1/dispatch/accept` error              | error    |
 | Navigation SDK crashes                           | `react-native-maps` error boundary             | fatal    |
 | Photo capture for delivery proof fails           | Camera callback error                          | warning  |
