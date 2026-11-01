@@ -103,7 +103,6 @@ const hi: typeof en = {
   confirmPackShort: 'कुछ लाइनें स्टॉक में कम हैं। फिर भी पैक मार्क करें?',
   replaceTitle: 'आइटम बदलें?',
   handoverTitle: 'पिकअप हैंडओवर',
-  handoverIssued: 'पिकअप कोड जारी हो गइल',
   handoverIssued: 'पिकअप कोड जारी किया गया',
   handoverGenerate: 'पिकअप कोड बनाएं',
   handoverInstruction: 'राइडर आने पर ही यह कोड बताएं। यह 10 मिनट में समाप्त होगा और एक बार ही इस्तेमाल हो सकता है।',
@@ -155,6 +154,7 @@ const bho: typeof en = {
   confirmPackShort: 'कुछ लाइन स्टॉक में कम बा। तबहु पैक मार्क करीं?',
   replaceTitle: 'चीज बदलीं?',
   handoverTitle: 'पिकअप हैंडओवर',
+  handoverIssued: 'पिकअप कोड जारी हो गइल',
   handoverGenerate: 'पिकअप कोड बनाईं',
   handoverInstruction: 'राइडर अइला पर ही ई कोड बताईं। ई 10 मिनट में खतम होई आ एके बेर इस्तेमाल हो सकेला।',
 };
