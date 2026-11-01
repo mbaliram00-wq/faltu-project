@@ -2171,7 +2171,12 @@ export interface FaltuApiClient {
   /** SLA breach list — open actives stuck > 45 min, worst first (admin). */
   getOpsAlerts: () => Promise<{ slaBreaches: SlaBreach[]; moneyExceptions?: MoneyException[] }>;
   /** Rider GPS ping (self). */
-  updateDispatchLocation: (lat: number, lng: number, vehicleType?: string) => Promise<RiderLocation>;
+  updateDispatchLocation: (
+    lat: number,
+    lng: number,
+    vehicleType?: string,
+    telemetry?: { at?: string; accuracy?: number; speed?: number; heading?: number; batteryLevel?: number },
+  ) => Promise<RiderLocation>;
   getDispatchLocation: (riderId: string) => Promise<RiderLocation>;
   listDispatchLocations: (opts?: {
     limit?: number;
@@ -4062,8 +4067,13 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     },
     getOpsMetrics: () => request('GET', '/ops/metrics'),
     getOpsAlerts: () => request('GET', '/ops/alerts'),
-    updateDispatchLocation: (lat: number, lng: number, vehicleType?: string) =>
-      request<RiderLocation>('POST', '/dispatch/location', { lat, lng, ...(vehicleType !== undefined ? { vehicleType } : {}) }),
+    updateDispatchLocation: (lat: number, lng: number, vehicleType?: string, telemetry?) =>
+      request<RiderLocation>('POST', '/dispatch/location', {
+        lat,
+        lng,
+        ...(vehicleType !== undefined ? { vehicleType } : {}),
+        ...(telemetry ?? {}),
+      }),
     getDispatchLocation: (riderId) =>
       request<RiderLocation>('GET', `/dispatch/location/${riderId}`),
     listDispatchLocations: (opts) => {
