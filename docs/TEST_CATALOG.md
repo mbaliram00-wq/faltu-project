@@ -132,6 +132,7 @@
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 7 tests |
 | `apps/delivery-mobile/src/backgroundLocation.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/backgroundLocationStart.test.ts` | delivery-mobile | 4 tests |
+| `apps/delivery-mobile/src/cod-attempt-storage.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/backgroundLocationTask.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/gps.test.ts` | delivery-mobile | 11 tests |
 | `apps/delivery-mobile/src/phone.test.ts` | delivery-mobile | 2 tests |
