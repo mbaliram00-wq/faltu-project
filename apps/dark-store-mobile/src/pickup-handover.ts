@@ -13,7 +13,9 @@ export function isPickupHandoverDisplayCodeActive(
   value: PickupHandoverDisplayCode | null | undefined,
   nowMs = Date.now(),
 ): boolean {
-  if (!value || !value.code.trim()) return false;
+  if (!value) return false;
+  const code = value.code.trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return false;
   const expiresAt = Date.parse(value.expiresAt);
   return Number.isFinite(expiresAt) && expiresAt > nowMs;
 }
