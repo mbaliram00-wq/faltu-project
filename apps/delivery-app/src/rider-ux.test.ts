@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatOrderForRider, orderStatusText, orderTotalDisplay } from './order-details.js';
 import {
   deliveryPhase,
   nextAction,
@@ -301,5 +302,66 @@ describe('exception-reasons', () => {
     expect(FAILED_DELIVERY_REASONS.length).toBeGreaterThan(3);
     expect(failedReasonLabel('WRONG_ADDRESS')).toBe('Wrong address');
     expect(failedReasonLabel('???')).toBe('Other');
+  });
+});
+
+
+describe('order-details', () => {
+  it('formats complete and minimal order payloads for the rider', () => {
+    expect(formatOrderForRider({ id: 'o-min', status: 'ASSIGNED' })).toEqual({
+      id: 'o-min',
+      status: 'ASSIGNED',
+      storeName: 'Store',
+      storeAddress: '',
+      customerName: 'Customer',
+      customerAddress: '',
+      items: [],
+      totalPaisa: 0,
+      deliveryFeePaisa: 0,
+      tipPaisa: 0,
+      distanceKm: 0,
+      etaMinutes: 0,
+    });
+
+    expect(formatOrderForRider({
+      id: 'o-full',
+      status: 'IN_TRANSIT',
+      storeName: 'Patna Mart',
+      storeAddress: 'Boring Road',
+      customerName: 'Asha',
+      customerAddress: 'Kankarbagh',
+      items: [
+        { name: 'Rice', quantity: 2, unitPricePaisa: 4_500 },
+        { quantity: 1 },
+      ],
+      totalPaisa: 9_000,
+      deliveryFeePaisa: 1_000,
+      tipPaisa: 500,
+      distanceKm: 3.2,
+      etaMinutes: 18,
+    })).toMatchObject({
+      storeName: 'Patna Mart',
+      customerName: 'Asha',
+      items: [
+        { name: 'Rice', quantity: 2, pricePaisa: 4_500 },
+        { name: 'Item', quantity: 1, pricePaisa: 0 },
+      ],
+      totalPaisa: 9_000,
+      deliveryFeePaisa: 1_000,
+      tipPaisa: 500,
+      distanceKm: 3.2,
+      etaMinutes: 18,
+    });
+  });
+
+  it('maps rider order statuses and formats totals in whole rupees', () => {
+    expect(orderStatusText('ASSIGNED')).toBe('Pickup ready');
+    expect(orderStatusText('PICKED_UP')).toBe('Picked up');
+    expect(orderStatusText('IN_TRANSIT')).toBe('On the way');
+    expect(orderStatusText('DELIVERED')).toBe('Delivered');
+    expect(orderStatusText('FAILED_DELIVERY')).toBe('Failed');
+    expect(orderStatusText('RETURNED')).toBe('Returned');
+    expect(orderStatusText('NEW_STATUS')).toBe('NEW_STATUS');
+    expect(orderTotalDisplay(12_500)).toBe('₹125');
   });
 });
