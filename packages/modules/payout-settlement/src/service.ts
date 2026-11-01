@@ -414,6 +414,18 @@ export async function createClawback(
 ): Promise<PayoutClawback> {
   const payout = await prisma.payout.findUnique({ where: { id: input.payoutId } });
   if (!payout) throw notFound('Payout');
+  if (payout.status !== 'SUCCESS') {
+    throw conflict('Clawbacks can only originate from a successfully paid payout', {
+      code: 'CLAWBACK_ORIGIN_NOT_PAID',
+      status: payout.status,
+    });
+  }
+  if (input.amountPaisa > payout.amountPaisa) {
+    throw conflict('Clawback cannot exceed the original paid amount', {
+      code: 'CLAWBACK_EXCEEDS_ORIGINAL',
+      originalAmountPaisa: payout.amountPaisa,
+    });
+  }
 
   // CONTEXT.md §Payout (exception — Payout Reversal): legal escalation for
   // amounts > ₹10,000 — clawback needs a demand-notice reference first.
@@ -438,14 +450,13 @@ export async function createClawback(
   return clawback as PayoutClawback;
 }
 
-/** C1.5: Apply clawback to next payout. */
+/** C1.5: Apply clawback to a future, not-yet-submitted payout. */
 export async function applyClawback(
   clawbackId: string,
   nextPayoutId: string,
 ): Promise<PayoutClawback> {
-  // Single transaction: check-then-act on PENDING + decrement + APPLIED-mark
-  // are atomic — concurrent double-apply or crash-between-steps can't double
-  // deduct or lose the APPLIED marker.
+  // The transaction plus conditional updateMany claims make this safe against
+  // concurrent retries: only one request can move a PENDING clawback to APPLIED.
   const updated = await prisma.$transaction(async (tx) => {
     const clawback = await tx.payoutClawback.findUnique({ where: { id: clawbackId } });
     if (!clawback) throw notFound('Clawback');
@@ -455,11 +466,29 @@ export async function applyClawback(
 
     const nextPayout = await tx.payout.findUnique({ where: { id: nextPayoutId } });
     if (!nextPayout) throw notFound('Next payout');
-    // CONTEXT.md: clawback deducts from the NEXT payout to the SAME recipient —
-    // rider A's clawback must never decrement rider B's payout.
     const originPayout = await tx.payout.findUnique({ where: { id: clawback.payoutId } });
     if (!originPayout) throw notFound('Origin payout');
-    if (nextPayout.payeeId !== originPayout.payeeId) {
+
+    // Re-check the origin at apply time; it may have been reversed after the
+    // clawback was created.
+    if (originPayout.status !== 'SUCCESS') {
+      throw conflict('Clawback origin is no longer a successfully paid payout', {
+        code: 'CLAWBACK_ORIGIN_NOT_PAID',
+        status: originPayout.status,
+      });
+    }
+    // Never rewrite an already submitted, processed, failed or reversed payout.
+    // A clawback only adjusts a future payout before it is sent to the PSP.
+    if (nextPayout.status !== 'PENDING') {
+      throw conflict('Clawback target must be a pending payout that has not been submitted', {
+        code: 'CLAWBACK_TARGET_NOT_PENDING',
+        status: nextPayout.status,
+      });
+    }
+    if (
+      nextPayout.payeeId !== originPayout.payeeId ||
+      nextPayout.payeeType !== originPayout.payeeType
+    ) {
       throw conflict('Clawback payout and next payout must be to the same recipient', {
         code: 'CLAWBACK_RECIPIENT_MISMATCH',
       });
@@ -468,15 +497,33 @@ export async function applyClawback(
       throw conflict('Clawback exceeds next payout amount', { code: 'CLAWBACK_EXCEEDS_PAYOUT' });
     }
 
-    await tx.payout.update({
-      where: { id: nextPayoutId },
-      data: { amountPaisa: { decrement: clawback.amountPaisa } },
-    });
-
-    return tx.payoutClawback.update({
-      where: { id: clawbackId },
+    // Compare-and-set both records inside one DB transaction. If either record
+    // changed after it was read, throw so the transaction rolls back both writes.
+    const claimed = await tx.payoutClawback.updateMany({
+      where: { id: clawbackId, status: 'PENDING' },
       data: { status: 'APPLIED', appliedToPayoutId: nextPayoutId },
     });
+    if (claimed.count !== 1) {
+      throw conflict('Clawback already processed', { code: 'CLAWBACK_NOT_PENDING' });
+    }
+
+    const adjusted = await tx.payout.updateMany({
+      where: {
+        id: nextPayoutId,
+        status: 'PENDING',
+        payeeId: originPayout.payeeId,
+        payeeType: originPayout.payeeType,
+        amountPaisa: { gte: clawback.amountPaisa },
+      },
+      data: { amountPaisa: { decrement: clawback.amountPaisa } },
+    });
+    if (adjusted.count !== 1) {
+      throw conflict('Clawback target changed before it could be adjusted', {
+        code: 'CLAWBACK_TARGET_CHANGED',
+      });
+    }
+
+    return { ...clawback, status: 'APPLIED', appliedToPayoutId: nextPayoutId };
   });
 
   return updated as PayoutClawback;
