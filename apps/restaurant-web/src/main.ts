@@ -37,6 +37,7 @@ import { paisa } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
+import { isStaleOrderVersion } from './order-errors.js';
 import { ticketPrintHtml } from './ticket-print.js';
 import {
   endPartnerSession,
@@ -87,6 +88,7 @@ let authCuisine = '';
 let me: AuthUser | null = null;
 let store: Store | null = null;
 let orders: Order[] = [];
+let ordersSyncError = '';
 let outletSyncError = '';
 let notifications: Notification[] = [];
 let tokenDraft = token;
@@ -229,6 +231,7 @@ function setStatus(msg: string) {
 
 function friendlyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
+  if (isStaleOrderVersion(e)) return 'Order updated elsewhere — refreshing. Review its current status before retrying.';
   if (/403|forbidden/i.test(msg)) return `Not permitted for the ${String(me?.role ?? 'signed-in')} role`;
   if (/401|unauthor/i.test(msg)) return 'Session expired — sign in again';
   return msg;
@@ -339,6 +342,7 @@ async function refresh() {
   // 90 pending rows must not drive the chime. The notice stands in for the board.
   if (!CONSOLE_ROLES.has(String(me?.role ?? ''))) {
     orders = [];
+    ordersSyncError = '';
     notifications = [];
     store = null;
     render();
@@ -354,6 +358,7 @@ async function refresh() {
     } catch {
       // Outlet membership determines which partner orders may be queried.
       // Do not turn an access/sync failure into an empty scope and continue.
+      ordersSyncError = '';
       outletSyncError = myStores.length
         ? "Couldn't refresh outlet access. The order board was not refreshed; retry before acting."
         : "Couldn't load outlet access. The order board is paused until outlets can be verified.";
@@ -372,6 +377,7 @@ async function refresh() {
   // A partner with no verified outlet scope must never fall through to an
   // unscoped listOrders() request. This also handles an empty/stale selection.
   if (String(me?.role ?? '') === 'partner' && scope.length === 0) {
+    ordersSyncError = '';
     outletSyncError = myStores.length
       ? 'No selected outlets could be verified. Choose an available outlet and retry.'
       : 'No authorized outlets are available for this partner account. Contact support if this is unexpected.';
@@ -379,9 +385,19 @@ async function refresh() {
     return;
   }
   const boardScope = String(me?.role ?? '') === 'partner' ? scope : undefined;
-  const fetchedOrders = await api
-    .listOrders(boardScope ? { storeIds: boardScope } : undefined)
-    .catch(() => []);
+  let fetchedOrders: Order[];
+  try {
+    fetchedOrders = await api.listOrders(boardScope ? { storeIds: boardScope } : undefined);
+    ordersSyncError = '';
+  } catch {
+    // Never convert a failed request into an empty-looking kitchen board.
+    // Preserve the last server-confirmed snapshot and require an explicit retry.
+    ordersSyncError = orders.length
+      ? "Couldn't refresh orders. Showing the last loaded orders; refresh before acting."
+      : "Couldn't load orders. Check the connection and retry.";
+    render();
+    return;
+  }
   if (boardScope) {
     business = await api.getBusinessReport({ days: reportDays, storeIds: boardScope }).catch(() => null);
   } else {
@@ -1704,6 +1720,9 @@ function render() {
       ${outletSyncError && me && (String(me.role) === 'partner' || String(me.role) === 'admin')
         ? `<p class="partner-outlet-warning" role="alert" aria-live="assertive">${escapeHtml(outletSyncError)} <button type="button" class="ghost" id="retry-outlets">Retry outlet sync</button></p>`
         : ''}
+      ${ordersSyncError && me && CONSOLE_ROLES.has(String(me.role))
+        ? `<p class="partner-sync-warning" role="alert" aria-live="assertive">${escapeHtml(ordersSyncError)} <button type="button" class="ghost" id="retry-orders">Refresh orders</button></p>`
+        : ''}
 
       ${renderScopeHeader()}
       ${renderBusinessCard()}
@@ -1737,6 +1756,9 @@ function render() {
     tokenDraft = (document.querySelector('#token') as HTMLTextAreaElement).value;
   });
   bindEvent(document.querySelector('#retry-outlets'), 'click', () => {
+    void refresh().catch((e) => setStatus(friendlyError(e)));
+  });
+  bindEvent(document.querySelector('#retry-orders'), 'click', () => {
     void refresh().catch((e) => setStatus(friendlyError(e)));
   });
   // Sign-in card: phone -> OTP -> session.
@@ -1996,7 +2018,19 @@ function render() {
         .transitionOrderStatus(id, to, prep)
         .then(() => refresh())
         .then(() => { loading = false; render(); setStatus(`Order ${to}`); })
-        .catch(actionFailed);
+        .catch((e) => {
+          actionFailed(e);
+          if (isStaleOrderVersion(e)) {
+            // A stale CAS must refresh server truth, never replay the mutation.
+            void refresh()
+              .then(() => setStatus(
+                ordersSyncError
+                  ? 'Order changed elsewhere; refresh failed. Use Refresh before retrying.'
+                  : 'Order refreshed — review its current status before acting again.',
+              ))
+              .catch(() => setStatus('Order changed elsewhere; refresh failed. Use Refresh before retrying.'));
+          }
+        });
     });
   });
   document.querySelectorAll('[data-ioos-start]').forEach((btn) => {
