@@ -327,12 +327,17 @@ export function useRiderData(): RiderData {
    */
   const codAttemptRef = useRef<Record<string, { key: string; amountPaisa: number }>>({});
 
+  // Keep the handler stable for existing async callbacks while always using
+  // the currently selected rider locale when an error is surfaced.
+  const failLocaleRef = useRef<Locale>(locale);
+  failLocaleRef.current = locale;
+
   /** Every failure goes through here so the banner keeps its retry code. */
   const fail = useCallback((e: unknown) => {
     const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : errorCode(e);
     const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : errorMessage(e);
-    setStatus({ copy: errorCopy(code, message, locale), code });
-  }, [locale]);
+    setStatus({ copy: errorCopy(code, message, failLocaleRef.current), code });
+  }, []);
 
   const reload = useCallback(async () => {
     const [me, list, mine, offs, notifs] = await Promise.all([
