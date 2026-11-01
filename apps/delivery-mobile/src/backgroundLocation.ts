@@ -57,7 +57,10 @@ function pickFix(data: BackgroundFix | undefined): BackgroundFixSample | null {
   return {
     latitude: eff.latitude,
     longitude: eff.longitude,
-    accuracy: typeof eff.accuracy === 'number' && Number.isFinite(eff.accuracy) ? eff.accuracy : undefined,
+    accuracy:
+      typeof eff.accuracy === 'number' && Number.isFinite(eff.accuracy) && eff.accuracy >= 0
+        ? eff.accuracy
+        : undefined,
     timestamp: location?.timestamp ?? data?.timestamp,
   };
 }
