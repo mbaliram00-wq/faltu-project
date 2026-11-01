@@ -21701,6 +21701,86 @@
           }
         }
       }
+    },
+    "/orders/{id}/cod/collections/{key}": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Look up an exact keyed COD collection (rider/ops)",
+        "description": "Returns the committed receipt for the supplied idempotency key. A 404 means that key has not been recorded.",
+        "operationId": "getOrderCodCollectionAttempt",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exact committed collection receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "amountPaisa",
+                    "method",
+                    "createdAt"
+                  ],
+                  "properties": {
+                    "amountPaisa": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "method": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        "CASH",
+                        "UPI",
+                        null
+                      ],
+                      "description": "Null for legacy collections whose tender was not captured."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
