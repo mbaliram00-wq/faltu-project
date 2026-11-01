@@ -34,7 +34,7 @@ import { Feather } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { makeMockClient } from './src/mock/mockClient';
-import { isPickupHandoverDisplayCodeActive } from './src/pickup-handover';
+import { canIssuePickupHandover, isPickupHandoverDisplayCodeActive, pickupHandoverFlagEnabled } from './src/pickup-handover';
 import {
   createApiClient,
   type AuthUser,
@@ -170,7 +170,6 @@ export default function App() {
 function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeMode: ThemeMode; setThemeMode: (m: ThemeMode) => void }) {
   const theme = useOpsTheme();
   const { colors, space, radius, isDark } = theme;
-  const now = useNow();
   const insets = useSafeAreaInsets();
   // ponytail: native RNCSafeAreaView doesn't pad on this build — JS insets do.
   const safePad = { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right };
@@ -233,6 +232,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [selected, setSelected] = useState<Order | null>(null);
   /** Short-lived store-issued pickup codes; memory only, never logged or persisted. */
   const [pickupHandoverCodes, setPickupHandoverCodes] = useState<Record<string, { code: string; expiresAt: string }>>({});
+  const pickupCodeNeedsClock = Object.values(pickupHandoverCodes).some((value) =>
+    isPickupHandoverDisplayCodeActive(value, Date.now()),
+  );
+  const now = useNow(pickupCodeNeedsClock ? 1_000 : 60_000);
+  const [pickupHandoverEnabled, setPickupHandoverEnabled] = useState(false);
   const [timeline, setTimeline] = useState<OrderTimeline | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [picklist, setPicklist] = useState<any>(null);
@@ -267,6 +271,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setStatements([]);
     setSelected(null);
     setPickupHandoverCodes({});
+    setPickupHandoverEnabled(false);
   }, []);
 
   // Mock dev mode: replace the real client behind one env flag. No mock in prod.
@@ -289,6 +294,31 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     },
     [MOCK, mockScenario, token, clearSession, say],
   );
+
+  useEffect(() => {
+    let stale = false;
+    setPickupHandoverEnabled(false);
+    setPickupHandoverCodes({});
+
+    if (!token || MOCK || !canIssuePickupHandover(me?.role)) {
+      return () => {
+        stale = true;
+      };
+    }
+
+    void api.getFlag('pickup_handover_verification')
+      .then((flag) => {
+        if (!stale) setPickupHandoverEnabled(pickupHandoverFlagEnabled(flag));
+      })
+      .catch(() => {
+        // Fail closed when the rollout state cannot be confirmed.
+        if (!stale) setPickupHandoverEnabled(false);
+      });
+
+    return () => {
+      stale = true;
+    };
+  }, [api, token, MOCK, me?.role]);
 
   useEffect(() => {
     if (!MOCK || token) return;
@@ -610,10 +640,32 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   /** Issue a single-use, ten-minute pickup code for an assigned grocery order. */
   const issuePickupHandover = (id: string) =>
     run(`handover:${id}`, async () => {
+      const assigned = orders.some((order) => String(order.id) === id && String(order.status) === 'ASSIGNED');
+      if (!pickupHandoverEnabled || !canIssuePickupHandover(me?.role) || !assigned) {
+        throw new Error('Pickup handover is not available for this assigned order');
+      }
+
+      // Re-check the authoritative rollout before every issuance. A stale open
+      // screen must not keep issuing codes after an admin disables the flag.
+      const flag = await api.getFlag('pickup_handover_verification');
+      const enabled = pickupHandoverFlagEnabled(flag);
+      setPickupHandoverEnabled(enabled);
+      if (!enabled) {
+        setPickupHandoverCodes((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        throw new Error('Pickup handover verification is disabled');
+      }
+
       const result = await api.issuePickupHandover(id);
+      if (String(result.orderId) !== id || !/^[A-Z0-9]{6}$/.test(String(result.handoverCode))) {
+        throw new Error('Server returned an invalid pickup handover code');
+      }
       setPickupHandoverCodes((prev) => ({
         ...prev,
-        [id]: { code: result.handoverCode, expiresAt: result.expiresAt },
+        [id]: { code: String(result.handoverCode).toUpperCase(), expiresAt: result.expiresAt },
       }));
       return `Pickup code issued for ${short(id)} — show it only to the assigned rider`;
     });
@@ -1690,7 +1742,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         })
       )}
 
-      {opsMutations ? (
+      {opsMutations && pickupHandoverEnabled && canIssuePickupHandover(me?.role) ? (
         <>
           <SectionTitle>{t(locale, 'pickupHandoverTitle')}</SectionTitle>
           {orders.filter((o) => String(o.status) === 'ASSIGNED').length === 0 ? (
