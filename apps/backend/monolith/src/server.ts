@@ -21,7 +21,7 @@ import {
   serializeOrderEventsCursor,
   orderEventsKeysetWhere,
 } from './order-events-cursor.js';
-import { expressAuth, requireAuth, requireRole, requireUnrestricted, createSession, resolveSession, revokeSession, updateSession, STORE_SCOPED_ROLES, type SessionKv } from '@faltu/utils/auth';
+import { expressAuth, requireAuth, requireRole, requireUnrestricted, createSession, resolveSession, resolveSessionFamily, revokeSession, updateSession, STORE_SCOPED_ROLES, type SessionKv } from '@faltu/utils/auth';
 import { forbidden } from '@faltu/utils/error';
 import {
   acceptedRoles,
@@ -1992,10 +1992,11 @@ app.post(
       readCookie(req, SESSION_COOKIE);
     if (presented) {
       const session = await resolveSession(otpKv as unknown as SessionKv, presented);
-      if (session?.jti) {
+      const familyId = session?.jti ?? await resolveSessionFamily(otpKv as unknown as SessionKv, presented);
+      if (familyId) {
         // Write the family deny-list marker so both current and future access
         // credentials and any refresh successor fail closed after logout.
-        await revokeSessionFamily(otpKv, session.jti);
+        await revokeSessionFamily(otpKv, familyId);
       }
       // Always remove the exact access credential presented to logout.
       await revokeSession(otpKv as unknown as SessionKv, presented);
