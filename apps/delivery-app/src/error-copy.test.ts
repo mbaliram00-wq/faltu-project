@@ -20,6 +20,13 @@ describe('errorCopy — GPS states', () => {
     expect(isRetryable('GPS_DISABLED')).toBe(false);
   });
 
+  it('COD receipt mismatch keeps the rider from collecting a second time', () => {
+    expect(errorCopy('COD_RECEIPT_MISMATCH')).toMatchObject({
+      title: 'COD receipt does not match',
+      safe: 'The previous collection remains unresolved. No new collection was started.',
+    });
+  });
+
   it('unknown codes fall back to generic copy', () => {
     expect(errorCopy(undefined)).toMatchObject({ title: 'Something went wrong' });
   });
