@@ -1110,6 +1110,7 @@ export function LabeledInput({
   id,
   testID,
   hint,
+  disabled = false,
 }: {
   label: string;
   value: string;
@@ -1121,6 +1122,8 @@ export function LabeledInput({
   testID?: string;
   /** Validation copy, announced with the field instead of floating loose. */
   hint?: string;
+  /** Prevent edits while a persisted operation is awaiting reconciliation. */
+  disabled?: boolean;
 }) {
   const t = useAppTheme();
   return (
@@ -1131,6 +1134,8 @@ export function LabeledInput({
         testID={testID}
         value={value}
         onChangeText={onChangeText}
+        editable={!disabled}
+        accessibilityState={{ disabled }}
         placeholder={placeholder}
         placeholderTextColor={t.colors.textMuted}
         secureTextEntry={secureTextEntry}
@@ -1147,6 +1152,7 @@ export function LabeledInput({
           paddingVertical: t.space.xs,
           color: t.colors.text,
           backgroundColor: t.colors.bgRaised,
+          opacity: disabled ? 0.55 : 1,
           fontSize: 14,
         }}
       />
