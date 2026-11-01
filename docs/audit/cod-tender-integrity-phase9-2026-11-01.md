@@ -19,7 +19,7 @@
 - Same-key replay now requires the same amount and, where the historical row has a captured method, the same tender. A legacy NULL method is replayed as unknown without rewriting it.
 - Add `GET /orders/:id/cod/collections/:key` (rider/ops) for exact receipt lookup. It returns amount, tender (nullable for legacy) and creation time; it never returns the idempotency key or actor identity.
 - Rider app stores each pending tuple (key, amount, tender, creation time) before POST, using its existing device-secure storage mechanism.
-- After a timeout or app restart, the client checks the exact key. A found receipt is reconciled; a 404 causes a retry using the same immutable key/amount/tender. If the lookup itself fails, the app keeps the pending tuple and does not generate a new key.
+- After a timeout or app restart, the client checks the exact key and verifies the returned amount and any known tender against the saved tuple before clearing it. A 404 causes a retry using the same immutable key/amount/tender. A missing, unavailable or mismatched receipt leaves the tuple locked; a mismatch explicitly directs the rider to operations. The client never generates a replacement key while an attempt is unresolved.
 - The rider can select CASH or UPI. An unresolved attempt locks tender selection to its original method until the exact receipt has been resolved.
 - The UI labels UPI as rider-reported only; it is not gateway/bank verification.
 
