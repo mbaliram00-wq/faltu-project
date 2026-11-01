@@ -157,7 +157,14 @@ describe('submitDeliveryProof', () => {
 
   it('requires a server-issued photo id for PHOTO proof', async () => {
     vi.mocked(repo.findOrderById).mockResolvedValue(order());
-    await expect(submitDeliveryProof(ORDER_ID, RIDER_ID, { type: 'PHOTO' })).rejects.toThrow(/EVIDENCE_REQUIRED|photoId/);
+    await expect(
+      submitDeliveryProof(
+        ORDER_ID,
+        RIDER_ID,
+        { type: 'PHOTO' },
+        { isFeatureEnabled: async (key) => key === 'photo_delivery_proof' },
+      ),
+    ).rejects.toMatchObject({ details: { code: 'EVIDENCE_REQUIRED' } });
   });
 
   it('verifies a correct OTP and transitions the order to DELIVERED', async () => {
