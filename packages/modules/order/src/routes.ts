@@ -41,6 +41,7 @@ import {
 import { isValidStatus, canTransition } from './state-machine.js';
 import { createHash } from 'node:crypto';
 import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
+import { decodeProofImage } from './proof-evidence.js';
 import type { DeliveryOtpNotice } from './proof.js';
 import { collectCod, failCod, getCod } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
@@ -74,22 +75,6 @@ export type OrderRouteDeps = OrderServiceDeps & {
 const MERCHANT_ROLES = ['kitchen', 'partner', 'manager', 'admin'];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const PROOF_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-
-function proofImageTypeMatches(bytes: Buffer, contentType: string): boolean {
-  if (contentType === 'image/jpeg') {
-    return bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  }
-  if (contentType === 'image/png') {
-    return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  }
-  if (contentType === 'image/webp') {
-    return bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
-  }
-  return false;
-}
-
-
 /**
  * `?storeIds=a,b` — the partner's selected outlets. Only well-formed uuids
  * survive; the list is still narrowed to the outlets the caller owns.
@@ -1384,27 +1369,21 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       if (user.role !== 'rider') throw forbidden('Only the assigned rider may upload proof evidence');
       await assertRiderOrOps(user, id);
-      const body = (req.body ?? {}) as { data?: unknown; contentType?: string };
-      const data = body.data;
-      if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
-        throw badRequest('data must be a base64 string', { code: 'INVALID_EVIDENCE' });
+      if (!deps.isFeatureEnabled || !(await deps.isFeatureEnabled('photo_delivery_proof'))) {
+        throw conflict('Photo delivery proof is not enabled for this deployment', {
+          code: 'PROOF_TYPE_DISABLED',
+        });
       }
-      const bytes = Buffer.from(data, 'base64');
-      if (
-        bytes.byteLength === 0 ||
-        bytes.byteLength > 5 * 1024 * 1024 ||
-        bytes.toString('base64').replace(/=+$/, '') !== data.replace(/=+$/, '')
-      ) {
-        throw badRequest('evidence empty, malformed or exceeds 5MB', { code: 'INVALID_EVIDENCE' });
-      }
-      const contentType = String(body.contentType ?? 'image/jpeg').toLowerCase();
-      if (!PROOF_IMAGE_TYPES.has(contentType) || !proofImageTypeMatches(bytes, contentType)) {
-        throw badRequest('evidence content type does not match a supported image', { code: 'INVALID_EVIDENCE' });
-      }
+      const body = (req.body ?? {}) as { data?: unknown; contentType?: unknown };
+      const evidence = decodeProofImage(body.data, body.contentType);
       if (!deps.uploadProofEvidence) {
         throw conflict('Evidence upload is not configured', { code: 'EVIDENCE_UPLOAD_UNAVAILABLE' });
       }
-      const stored = await deps.uploadProofEvidence({ orderId: id, bytes, contentType });
+      const stored = await deps.uploadProofEvidence({
+        orderId: id,
+        bytes: evidence.bytes,
+        contentType: evidence.contentType,
+      });
       res.status(201).json(stored);
     }),
   );
