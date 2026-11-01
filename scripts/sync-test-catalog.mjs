@@ -29,7 +29,7 @@ function collectTests(dir, out, depth = 0) {
     if (e.name === 'node_modules' || e.name === 'dist') continue;
     const p = join(dir, e.name);
     if (e.isDirectory()) collectTests(p, out, depth + 1);
-    else if (e.name.endsWith('.test.ts') || e.name.endsWith('.test.tsx')) out.push(p);
+    else if (e.name.endsWith('.test.ts')) out.push(p);
   }
 }
 
@@ -86,7 +86,6 @@ function render() {
 | --- | --- |
 | Unit | \`pnpm test\` (Vitest, with coverage gate: \`pnpm verify\`) |
 | Integration | \`pnpm test:integration\` (needs Postgres/Redis as in CI) |
-| Buyer mobile TSX UI | \`pnpm --filter @faltu/buyer-mobile test:tsx\` |
 | Full verify | \`pnpm verify\` |
 
 ## 2. Unit tests (workspace)
@@ -126,21 +125,14 @@ const checkMode = process.argv.includes('--check');
 if (checkMode) {
   const tmp = join(mkdtempSync(join(tmpdir(), 'catalog-')), 'TEST_CATALOG.md');
   writeFileSync(tmp, render());
-  const a = readFileSync(CATALOG, 'utf8');
-  const b = readFileSync(tmp, 'utf8');
-
-  // The date records when the catalog was regenerated, not when CI ran.
-  // Ignore only this generated field so crossing UTC midnight cannot fail an
-  // otherwise unchanged catalog. Test paths, counts and prose remain exact.
-  const normalizeForCheck = (text) =>
-text.replace(/^\*\*Last Updated:\*\* \d{4}-\d{2}-\d{2}$/m, '**Last Updated:** <generated-date>');
-  const comparableActual = normalizeForCheck(a);
-  const comparableExpected = normalizeForCheck(b);
-
-  if (comparableActual !== comparableExpected) {
+  const normalizeGeneratedDate = (text) =>
+    text.replace(/^\\*\\*Last Updated:\\*\\* \\d{4}-\\d{2}-\\d{2}$/m, '**Last Updated:** <generated-date>');
+  const a = normalizeGeneratedDate(readFileSync(CATALOG, 'utf8'));
+  const b = normalizeGeneratedDate(readFileSync(tmp, 'utf8'));
+  if (a !== b) {
     console.error('TEST_CATALOG.md is stale — run: node scripts/sync-test-catalog.mjs');
-    const actual = comparableActual.split(/\r?\n/);
-    const expected = comparableExpected.split(/\r?\n/);
+    const actual = a.split(/\r?\n/);
+    const expected = b.split(/\r?\n/);
     const max = Math.max(actual.length, expected.length);
     let shown = 0;
     for (let i = 0; i < max && shown < 20; i += 1) {
