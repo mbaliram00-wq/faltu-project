@@ -566,14 +566,14 @@ describe('E2E journeys (optional, live server)', () => {
     expect(view.body.collectedPaisa).toBeLessThanOrEqual(view.body.duePaisa);
   });
 
-  it('J8 — grocery photo evidence uploads, but default-off photo proof cannot close the order', async (ctx) => {
+  it('J8 — default-off photo proof rejects evidence upload and cannot close the order', async (ctx) => {
     if (!live || !buyer || !admin || !picker || !rider) {
       ctx.skip();
       return;
     }
 
-    // This journey deliberately verifies the default-off rollout gate. Never
-    // flips a shared environment flag as part of an integration test.
+    // This journey verifies the default-off rollout gate. It never flips a
+    // shared environment flag or stores evidence the client cannot use.
     const flag = await call('GET', '/config/flags/photo_delivery_proof', { token: admin });
     expect(flag.status, JSON.stringify(flag.body)).toBe(200);
     if (flag.body?.enabled === true && flag.body?.killSwitch !== true) {
@@ -593,31 +593,21 @@ describe('E2E journeys (optional, live server)', () => {
       expect(moved.status, `${status} → ${JSON.stringify(moved.body)}`).toBe(200);
     }
 
-    // A real, tiny PNG exercises JSON/base64 decoding, rider assignment ACL,
-    // image storage and server-issued evidence identity through the monolith.
+    // The upload route itself is flag-gated. Default-off means no storage write
+    // and no server-issued evidence ID is returned.
     const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==';
     const upload = await call('POST', `/orders/${order.id}/delivery-proof/photo`, {
       token: deliveryToken,
       body: { data: pngBase64, contentType: 'image/png' },
     });
-    expect(upload.status, JSON.stringify(upload.body)).toBe(201);
-    expect(upload.body.id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(upload.body.url).toBe(`/orders/${order.id}/delivery-proof/photo/${upload.body.id}`);
+    expect(upload.status, JSON.stringify(upload.body)).toBe(409);
+    expect(upload.body.error?.details?.code).toBe('PROOF_TYPE_DISABLED');
+    expect(upload.body.id).toBeUndefined();
 
-    // Public catalog image URLs must not reveal the stored evidence.
-    const publicImage = await call('GET', `/images/${upload.body.id}`);
-    expect(publicImage.status).toBe(404);
-
-    // The assigned rider can read evidence only via the order-scoped route.
-    const privateImage = await call('GET', upload.body.url, { token: deliveryToken });
-    expect(privateImage.status).toBe(200);
-    expect(String(privateImage.body ?? '')).toBeTruthy();
-
-    // Storage success does not imply policy permission. With the flag off,
-    // PHOTO cannot become proof and the order must remain IN_TRANSIT.
+    // A guessed or stale ID cannot bypass the same server-side policy.
     const photoSubmit = await call('POST', `/orders/${order.id}/delivery-proof`, {
       token: deliveryToken,
-      body: { type: 'PHOTO', photoId: upload.body.id },
+      body: { type: 'PHOTO', photoId: '00000000-0000-4000-8000-000000000000' },
     });
     expect(photoSubmit.status, JSON.stringify(photoSubmit.body)).toBe(409);
     expect(photoSubmit.body.error?.details?.code).toBe('PROOF_TYPE_DISABLED');
@@ -627,11 +617,8 @@ describe('E2E journeys (optional, live server)', () => {
     const noProof = await call('GET', `/orders/${order.id}/delivery-proof`, { token: deliveryToken });
     expect(noProof.status).toBe(404);
 
-    // The safe OTP path remains usable and is the only completion route while
-    // photo proof is disabled.
+    // OTP is the safe supported completion path while photo proof is disabled.
     await proveDelivery(order.id, deliveryToken, buyer);
     const delivered = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(delivered.body.status).toBe('DELIVERED');
   });
-
-});
