@@ -17,3 +17,34 @@ export function isPickupHandoverDisplayCodeActive(
   const expiresAt = Date.parse(value.expiresAt);
   return Number.isFinite(expiresAt) && expiresAt > nowMs;
 }
+
+/**
+ * Mirror the backend's context-free flag evaluation. The store client cannot
+ * evaluate user/device/cohort/geo targeting, so those rollouts must stay hidden.
+ */
+export function pickupHandoverFlagEnabled(flag: unknown, now = Date.now()): boolean {
+  if (!flag || typeof flag !== 'object' || Array.isArray(flag)) return false;
+  const value = flag as Record<string, unknown>;
+  if (value['killSwitch'] === true) return false;
+
+  if (typeof value['afterDate'] === 'string') {
+    const after = Date.parse(value['afterDate']);
+    if (Number.isFinite(after) && now >= after) return true;
+  }
+
+  if (value['enabled'] !== true) return false;
+  const rollout = typeof value['rolloutPercentage'] === 'number'
+    ? value['rolloutPercentage']
+    : 100;
+  if (!Number.isFinite(rollout) || rollout < 100) return false;
+
+  return !['userIds', 'cohorts', 'devices', 'geoAreas'].some((key) => {
+    const entries = value[key];
+    return Array.isArray(entries) && entries.length > 0;
+  });
+}
+
+/** Roles explicitly authorized by POST /orders/:id/pickup-handover. */
+export function canIssuePickupHandover(role: unknown): boolean {
+  return ['admin', 'partner', 'manager', 'kitchen', 'picker', 'packer'].includes(String(role ?? '').toLowerCase());
+}
