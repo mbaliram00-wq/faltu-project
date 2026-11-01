@@ -551,17 +551,19 @@ export function useRiderData(): RiderData {
           setPinging(true);
           try {
             const pos = await getDevicePosition();
+            const fixAgeMs = Date.now() - Date.parse(pos.capturedAt);
+            // Server acceptance is the point at which the fix becomes live.
+            await client.updateDispatchLocation(pos.lat, pos.lng, undefined, {
+        at: pos.capturedAt,
+        accuracy: pos.accuracyM ?? undefined,
+      });
             const at = Date.now();
             pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
             setLastPingAt(at);
             setPermission('granted');
             if (!gpsEnabled) setGpsEnabled(true); // a real fix proves the switch is on
             setLastFix(pos);
-            dispatchOperational({ type: 'FIX', ok: true, ageMs: 0 });
-            await client.updateDispatchLocation(pos.lat, pos.lng, undefined, {
-              at: pos.capturedAt,
-              accuracy: pos.accuracyM ?? undefined,
-            });
+            dispatchOperational({ type: 'FIX', ok: true, ageMs: fixAgeMs });
           } catch (e) {
             dispatchOperational({ type: 'FIX', ok: false });
             const msg = errorMessage(e);
@@ -570,7 +572,8 @@ export function useRiderData(): RiderData {
               setPermission('denied');
               dispatchOperational({ type: 'READINESS', permission: 'denied', gpsEnabled: true });
             }
-            setStatus({ copy: errorCopy('NETWORK', msg) });
+            const code = errorCode(e) ?? 'NETWORK';
+            setStatus({ code, copy: errorCopy(code, msg) });
             return;
           } finally {
             setPinging(false);
