@@ -331,8 +331,8 @@ export function useRiderData(): RiderData {
   const fail = useCallback((e: unknown) => {
     const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : errorCode(e);
     const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : errorMessage(e);
-    setStatus({ copy: errorCopy(code, message), code });
-  }, []);
+    setStatus({ copy: errorCopy(code, message, locale), code });
+  }, [locale]);
 
   const reload = useCallback(async () => {
     const [me, list, mine, offs, notifs] = await Promise.all([
@@ -661,24 +661,60 @@ export function useRiderData(): RiderData {
     async (orderId: string, to: string, opts?: { reason?: string; handoverCode?: string }) => {
       setPendingAction(`transition:${to}`);
       try {
-        await client.transitionOrderStatus(orderId, to, opts);
-        await reload();
+        const updated = await client.transitionOrderStatus(orderId, to, opts);
+
+        // The mutation response is authoritative. Reflect it immediately so a
+        // subsequent GET failure cannot undo a server-confirmed pickup or keep
+        // the rider on an ASSIGNED screen with an already-redeemed code.
+        setOrders((prev) =>
+          prev.map((order) =>
+            String(order.id) === String(updated.id) ? { ...order, ...updated } : order,
+          ),
+        );
+        setMyJobs((prev) =>
+          prev.map((job) =>
+            String(job.id) === String(updated.id) ? { ...job, status: updated.status } : job,
+          ),
+        );
+        setOptimisticStatus((prev) => {
+          if (!(String(updated.id) in prev)) return prev;
+          const next = { ...prev };
+          delete next[String(updated.id)];
+          return next;
+        });
+
         if (to === 'PICKED_UP') setArrivedPickup(false);
         if (to === 'DELIVERED' || to === 'RETURNED') {
           setArrivedCustomer(false);
           chooseOrder(null);
         }
         setStatus({ copy: null });
+
+        // A read failure after a successful mutation is a refresh problem, not
+        // a failed transition. Keep the confirmed server snapshot on screen.
+        try {
+          await reload();
+        } catch (e) {
+          fail(e);
+        }
         return true;
       } catch (e) {
         const code = errorCode(e);
-        // Offline: keep the tap, advance the UI optimistically, replay later.
-        // Outcome transitions are the exception — a rider told "delivered" that
-        // the server never recorded stops chasing a live order, so those fail
-        // loudly instead of being queued.
+        // Pickup may require a short-lived, one-use code. Never queue it:
+        // an offline replay would lose the code or redeem it after expiry.
         if (code === undefined || code === 'NETWORK') {
           if (requiresServerConfirm(to)) {
-            setStatus({ code: 'COMPLETION_NEEDS_NETWORK', copy: errorCopy('COMPLETION_NEEDS_NETWORK') });
+            const needsPickupNetwork = to === 'PICKED_UP';
+            const statusCode = needsPickupNetwork ? 'PICKUP_NEEDS_NETWORK' : 'COMPLETION_NEEDS_NETWORK';
+            setStatus({
+              code: statusCode,
+              copy: errorCopy(statusCode, undefined, locale),
+            });
+            if (needsPickupNetwork) {
+              // The request may have reached the server before the response was
+              // lost. Refresh server truth before the rider retries a one-use code.
+              void reload().then(() => setStatus({ copy: null })).catch(() => undefined);
+            }
             return false;
           }
           queue.enqueue({ orderId, to });
@@ -687,16 +723,15 @@ export function useRiderData(): RiderData {
           return true;
         }
         fail(e);
-        // The server may have applied the transition and failed a side effect
-        // (e.g. stock consume) — refetch so the UI shows server truth, not a
-        // stale phase the rider cannot act on.
+        // Refresh after a rejected response because the server may have applied
+        // the transition before a downstream side effect failed.
         void reload().catch(() => undefined);
         return false;
       } finally {
         setPendingAction(null);
       }
     },
-    [client, queue, reload, chooseOrder],
+    [client, queue, reload, chooseOrder, fail, locale],
   );
 
   const reportIssue = useCallback(
