@@ -180,7 +180,7 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 15 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 16 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 6 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 99 tests |
 | `packages/modules/cart/src/routes-checkout-replay.test.ts` | cart | 6 tests |
@@ -230,12 +230,12 @@
 | `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |
 | `packages/modules/order/src/access-secure.test.ts` | order | 12 tests |
 | `packages/modules/order/src/access.test.ts` | order | 28 tests |
-| `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
+| `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
 | `packages/modules/order/src/order.test.ts` | order | 153 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
-| `packages/modules/order/src/proof-cod.test.ts` | order | 23 tests |
+| `packages/modules/order/src/proof-cod.test.ts` | order | 26 tests |
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 9 tests |
