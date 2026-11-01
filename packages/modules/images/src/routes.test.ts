@@ -28,7 +28,7 @@ describe('public image route privacy boundary', () => {
   const app = express();
   app.use('/images', imageRoutes({ service, storage, baseUrl: 'https://cdn.faltu.app' }));
   const server = app.listen(0);
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/images`;
 
   afterAll(() => {
     server.close();
