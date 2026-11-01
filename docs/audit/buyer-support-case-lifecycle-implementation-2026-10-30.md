@@ -1,8 +1,8 @@
 # Buyer support case lifecycle — implementation note
 
-**Date:** 2026-10-30  
-**Baseline:** \`master\` at \`e0ee2242ff940defd0a215e29d8bbdc63b79eb14\`  
-**Branch:** \`feat/buyer-support-case-lifecycle-2026-10-30\`  
+**Date:** 2026-11-01  
+**Baseline:** \`master\` at \`8394ca7d12b7d19ab0ce0170b06ba835c6804f3e\`  
+**Branch:** \`feat/buyer-support-case-lifecycle-current-master-2026-11-01\`  
 **Scope:** Buyer-mobile order-linked support only. No Swiggy private APIs or internals are used.
 
 ## What was missing
