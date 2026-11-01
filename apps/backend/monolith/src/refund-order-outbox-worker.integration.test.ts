@@ -58,6 +58,7 @@ async function seedFixture() {
       await prisma.refundOrderOutbox.deleteMany({ where: { id: outbox.id } });
       await prisma.refund.deleteMany({ where: { id: refund.id } });
       await prisma.payment.deleteMany({ where: { id: paymentId } });
+      await prisma.orderEvent.deleteMany({ where: { orderId } });
       await prisma.order.deleteMany({ where: { id: orderId } });
       await prisma.store.deleteMany({ where: { id: storeId } });
       await prisma.user.deleteMany({ where: { id: userId } });
