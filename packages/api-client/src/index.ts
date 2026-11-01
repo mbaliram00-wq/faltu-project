@@ -2242,6 +2242,7 @@ export interface FaltuApiClient {
   uploadDeliveryProofPhoto: (orderId: string, data: string, contentType?: string) => Promise<{ url: string; id: string }>;
   getDeliveryProof: (orderId: string) => Promise<DeliveryProof>;
   getOrderCod: (orderId: string) => Promise<CodView>;
+  getOrderCodCollectionAttempt: (orderId: string, idempotencyKey: string) => Promise<CodCollectionAttempt>;
   collectOrderCod: (
     orderId: string,
     amountPaisa: number,
@@ -2491,6 +2492,13 @@ export interface DeliveryProof {
   attempts: number;
   photoUrl: string | null;
   verifiedAt: string | null;
+  createdAt: string;
+}
+
+/** Exact receipt for a keyed COD collection. */
+export interface CodCollectionAttempt {
+  amountPaisa: number;
+  method: 'CASH' | 'UPI' | null;
   createdAt: string;
 }
 
@@ -4110,6 +4118,11 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       ),
     getDeliveryProof: (orderId) => request<DeliveryProof>('GET', `/orders/${orderId}/delivery-proof`),
     getOrderCod: (orderId) => request<CodView>('GET', `/orders/${orderId}/cod`),
+    getOrderCodCollectionAttempt: (orderId, idempotencyKey) =>
+      request<CodCollectionAttempt>(
+        'GET',
+        `/orders/${orderId}/cod/collections/${encodeURIComponent(idempotencyKey)}`,
+      ),
     collectOrderCod: (orderId, amountPaisa, opts) =>
       request<CodView>(
         'POST',
