@@ -17,6 +17,7 @@ describe('isPickupHandoverDisplayCodeActive', () => {
   it('fails closed for missing, blank or malformed codes', () => {
     expect(isPickupHandoverDisplayCodeActive(null, expiry - 1)).toBe(false);
     expect(isPickupHandoverDisplayCodeActive({ code: ' ', expiresAt: code.expiresAt }, expiry - 1)).toBe(false);
+    expect(isPickupHandoverDisplayCodeActive({ code: 'ABC', expiresAt: code.expiresAt }, expiry - 1)).toBe(false);
     expect(isPickupHandoverDisplayCodeActive({ code: 'ABC123', expiresAt: 'not-a-date' }, expiry - 1)).toBe(false);
   });
 });
