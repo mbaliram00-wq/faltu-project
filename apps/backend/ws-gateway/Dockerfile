@@ -8,7 +8,10 @@ COPY apps/backend/ws-gateway/package.json apps/backend/ws-gateway/
 RUN pnpm fetch
 
 COPY . .
-RUN pnpm install --offline && pnpm --filter @faltu/ws-gateway build
+RUN pnpm install --offline \
+    && pnpm --filter @faltu/utils build \
+    && pnpm --filter @faltu/modules/event-bus build \
+    && pnpm --filter @faltu/ws-gateway build
 
 FROM node:24-slim
 WORKDIR /app
