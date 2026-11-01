@@ -292,17 +292,44 @@ export async function loadCodAttempts(): Promise<Record<string, StoredCodAttempt
 }
 
 async function writeStoredChecked(key: string, value: string): Promise<void> {
-  const web = webStore();
-  if (web) {
-    web.setItem(key, value);
-    if (web.getItem(key) !== value) throw Object.assign(new Error('Secure COD recovery storage is unavailable.'), { code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE' });
-    return;
-  }
-  const store = await nativeStore();
-  if (!store) throw Object.assign(new Error('Secure COD recovery storage is unavailable.'), { code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE' });
-  await store.setItemAsync(key, value);
-  if ((await store.getItemAsync(key)) !== value) {
-    throw Object.assign(new Error('Could not confirm secure COD recovery storage.'), { code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE' });
+  try {
+    const web = webStore();
+    if (web) {
+      web.setItem(key, value);
+      if (web.getItem(key) !== value) {
+        throw Object.assign(new Error('Could not confirm COD recovery storage.'), {
+          code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE',
+        });
+      }
+      return;
+    }
+
+    const store = await nativeStore();
+    if (!store) {
+      throw Object.assign(new Error('Secure COD recovery storage is unavailable.'), {
+        code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE',
+      });
+    }
+    await store.setItemAsync(key, value);
+    if ((await store.getItemAsync(key)) !== value) {
+      throw Object.assign(new Error('Could not confirm secure COD recovery storage.'), {
+        code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE',
+      });
+    }
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: unknown }).code === 'COD_ATTEMPT_STORAGE_UNAVAILABLE'
+    ) {
+      throw error;
+    }
+    // Normalize native Keychain/SecureStore and browser storage exceptions.
+    // Callers must receive one stable code and must not send the COD POST.
+    throw Object.assign(new Error('COD recovery storage is unavailable. No collection request was sent.'), {
+      code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE',
+    });
   }
 }
 
