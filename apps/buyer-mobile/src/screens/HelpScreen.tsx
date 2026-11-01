@@ -1,7 +1,16 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -37,6 +46,31 @@ const ACTION_ICON: Record<HelpActionId, keyof typeof Feather.glyphMap> = {
   openCase: 'message-circle',
 };
 
+function caseStatusKey(status: SupportCase['status']): string {
+  if (status === 'RESOLVED') return 'help.caseResolved';
+  if (status === 'CLOSED') return 'help.caseClosed';
+  return 'help.caseOpen';
+}
+
+function timelineActor(entry: SupportTimelineEntry): string {
+  if (entry.kind === 'order') return 'Order update';
+  if (entry.label === 'buyer') return 'You';
+  if (entry.label === 'support' || entry.label === 'admin') return 'Faltu Support';
+  if (entry.label === 'rider') return 'Delivery partner';
+  return 'Support update';
+}
+
+function formatTimelineTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export function HelpScreen() {
   const { colors, radius } = useTheme();
   const { t } = useLocale();
@@ -59,13 +93,65 @@ export function HelpScreen() {
     ? helpActions(String(selected.status), selected.returnWindowMsRemaining)
     : [];
 
-  const selectOrder = useCallback(
-    (id: string) => {
-      setSelectedId(id);
-      setPayment(undefined);
-    },
-    [],
+  const selectOrder = useCallback((id: string) => {
+    setSelectedId(id);
+    setPayment(undefined);
+  }, []);
+
+  const loadSupportCases = useCallback(async () => {
+    setSupportLoading(true);
+    setSupportError('');
+    try {
+      const rows = await api.raw.listSupportCases({ limit: 50 });
+      setSupportCases(Array.isArray(rows) ? rows : []);
+    } catch (e) {
+      setSupportError(errorMessage(e));
+    } finally {
+      setSupportLoading(false);
+    }
+  }, [api]);
+
+  const refreshSupport = useCallback(async () => {
+    setCaseRefreshKey((value) => value + 1);
+    await loadSupportCases();
+  }, [loadSupportCases]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadSupportCases();
+      return undefined;
+    }, [loadSupportCases]),
   );
+
+  useEffect(() => {
+    if (!activeCaseId) {
+      setActiveCase(null);
+      setCaseTimeline([]);
+      setCaseError('');
+      return undefined;
+    }
+    let cancelled = false;
+    setCaseLoading(true);
+    setCaseError('');
+    Promise.all([
+      api.raw.getSupportCase(activeCaseId),
+      api.raw.getSupportCaseTimeline(activeCaseId),
+    ])
+      .then(([caseRow, timeline]) => {
+        if (cancelled) return;
+        setActiveCase(caseRow);
+        setCaseTimeline(Array.isArray(timeline.entries) ? timeline.entries : []);
+      })
+      .catch((e) => {
+        if (!cancelled) setCaseError(errorMessage(e));
+      })
+      .finally(() => {
+        if (!cancelled) setCaseLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, activeCaseId, caseRefreshKey]);
 
   const openRefundStatus = useCallback(async () => {
     if (!selected || paymentLoading) return;
@@ -128,19 +214,28 @@ export function HelpScreen() {
           void openRefundStatus();
           break;
         case 'openCase':
-          void openCase();
+          openCaseComposer();
           break;
         case 'delay':
           break;
       }
     },
-    [navigation, openCase, openRefundStatus, selected],
+    [navigation, openCaseComposer, openRefundStatus, selected],
   );
 
   const faq = [0, 1, 2, 3, 4];
 
   return (
-    <ScrollView style={styles.root}>
+    <ScrollView
+      style={styles.root}
+      refreshControl={
+        <RefreshControl
+          refreshing={supportLoading}
+          onRefresh={() => void refreshSupport()}
+          tintColor={colors.accent}
+        />
+      }
+    >
       <ScreenHeader title={t('help.title')} onBack={() => navigation.goBack()} />
 
       {selected ? (
@@ -203,7 +298,7 @@ export function HelpScreen() {
             <Feather name={ACTION_ICON[id]} size={16} color={colors.accent} />
             <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{t(ACTION_KEY[id])}</Text>
             {id === 'refundStatus' && paymentLoading ? (
-              <Feather name="loader" size={16} color={colors.textMuted} />
+              <ActivityIndicator size="small" color={colors.textMuted} />
             ) : (
               <Feather name="chevron-right" size={16} color={colors.textMuted} />
             )}
@@ -242,15 +337,15 @@ export function HelpScreen() {
           onPress={() => setOpen(open === i ? null : i)}
           style={[styles.item, { borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface }]}
           accessibilityRole="button"
-          accessibilityLabel={t(`help.q${i + 1}`)}
+          accessibilityLabel={t('help.q' + (i + 1))}
           accessibilityState={{ expanded: open === i }}
         >
           <View style={styles.qRow}>
-            <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{t(`help.q${i + 1}`)}</Text>
+            <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{t('help.q' + (i + 1))}</Text>
             <Feather name={open === i ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textMuted} />
           </View>
           {open === i ? (
-            <Text style={[type.body, { color: colors.textSecondary, marginTop: 8 }]}>{t(`help.a${i + 1}`)}</Text>
+            <Text style={[type.body, { color: colors.textSecondary, marginTop: 8 }]}>{t('help.a' + (i + 1))}</Text>
           ) : null}
         </TouchableOpacity>
       ))}
