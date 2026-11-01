@@ -132,7 +132,7 @@ if (checkMode) {
   // Ignore only this generated field so crossing UTC midnight cannot fail an
   // otherwise unchanged catalog. Test paths, counts and prose remain exact.
   const normalizeForCheck = (text) =>
-    text.replace(/^\\*\\*Last Updated:\\*\\* \\d{4}-\\d{2}-\\d{2}$/m, '**Last Updated:** <generated-date>');
+text.replace(/^\*\*Last Updated:\*\* \d{4}-\d{2}-\d{2}$/m, '**Last Updated:** <generated-date>');
   const comparableActual = normalizeForCheck(a);
   const comparableExpected = normalizeForCheck(b);
 
