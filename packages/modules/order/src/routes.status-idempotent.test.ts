@@ -194,7 +194,10 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ status: 'DELIVERED' }),
     });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      error: { details: { code: 'PROOF_REQUIRED' } },
+    });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -207,9 +210,9 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ status: 'DELIVERED' }),
     });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
-      error: { message: 'Delivery completion requires verified proof' },
+      error: { details: { code: 'PROOF_REQUIRED' } },
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
