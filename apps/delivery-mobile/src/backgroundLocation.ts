@@ -20,15 +20,46 @@ export const RIDER_LOCATION_TASK = 'faltu-rider-location';
 /** Task payload shape expo hands us. expo-location delivers
  *  `{ locations: [LocationObject] }`; older builds used `{ coords }`. */
 interface BackgroundFix {
-  locations?: Array<{ coords: { latitude: number; longitude: number; accuracy?: number | null } }>;
+  locations?: Array<{
+    coords: { latitude: number; longitude: number; accuracy?: number | null };
+    /** Expo LocationObject timestamp (epoch milliseconds). */
+    timestamp?: number;
+  }>;
   coords?: { latitude: number; longitude: number; accuracy?: number | null };
+  /** Legacy flat payload timestamp, when supplied by an older task wrapper. */
+  timestamp?: number;
 }
 
-/** First usable fix from either payload shape. */
-function pickFix(data: BackgroundFix | undefined): { latitude: number; longitude: number; accuracy?: number | null } | null {
-  const eff = data?.locations?.[0]?.coords ?? data?.coords;
-  if (typeof eff?.latitude === 'number' && typeof eff?.longitude === 'number') return eff;
-  return null;
+interface BackgroundFixSample {
+  latitude: number;
+  longitude: number;
+  accuracy?: number | null;
+  timestamp?: number;
+}
+
+/** First usable fix from either payload shape; reject NaN and out-of-range points. */
+function pickFix(data: BackgroundFix | undefined): BackgroundFixSample | null {
+  const location = data?.locations?.[0];
+  const eff = location?.coords ?? data?.coords;
+  if (
+    typeof eff?.latitude !== 'number' ||
+    !Number.isFinite(eff.latitude) ||
+    eff.latitude < -90 ||
+    eff.latitude > 90 ||
+    typeof eff?.longitude !== 'number' ||
+    !Number.isFinite(eff.longitude) ||
+    eff.longitude < -180 ||
+    eff.longitude > 180
+  ) {
+    return null;
+  }
+
+  return {
+    latitude: eff.latitude,
+    longitude: eff.longitude,
+    accuracy: typeof eff.accuracy === 'number' && Number.isFinite(eff.accuracy) ? eff.accuracy : undefined,
+    timestamp: location?.timestamp ?? data?.timestamp,
+  };
 }
 
 export type BackgroundPermission = 'granted' | 'denied' | 'undetermined';
@@ -61,23 +92,33 @@ async function readToken(): Promise<string> {
   }
 }
 
-/** Post one fix to the real ingest endpoint. */
-async function postFix(lat: number, lng: number): Promise<boolean> {
+/** Post one fix to the real ingest endpoint without retaining a location backlog. */
+async function postFix(fix: BackgroundFixSample): Promise<boolean> {
   const token = await readToken();
   if (!token) {
     logGps('background_no_token');
     return false;
   }
+  const body: Record<string, unknown> = {
+    lat: fix.latitude,
+    lng: fix.longitude,
+  };
+  if (fix.accuracy !== undefined) body['accuracy'] = fix.accuracy;
+  if (typeof fix.timestamp === 'number' && Number.isFinite(fix.timestamp)) {
+    const capturedAt = new Date(fix.timestamp);
+    if (Number.isFinite(capturedAt.getTime())) body['at'] = capturedAt.toISOString();
+  }
+
   try {
     const res = await fetch(`${API_BASE}/dispatch/location`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ lat, lng }),
+      body: JSON.stringify(body),
     });
-    logGps('background_post', { status: res.status });
+    logGps(res.ok ? 'background_post' : 'background_post_failed', { httpStatus: res.status });
     return res.ok;
   } catch (e) {
-    logGps('background_post_failed', { message: e instanceof Error ? e.message.slice(0, 120) : 'unknown' });
+    logGps('background_post_failed', { code: e instanceof TypeError ? 'NETWORK' : 'UNKNOWN' });
     return false;
   }
 }
@@ -91,17 +132,25 @@ export async function handleBackgroundLocationUpdate(
   error?: unknown,
 ): Promise<void> {
   if (error) {
-    logGps('background_error', { message: String(error).slice(0, 120) });
+    logGps('background_error', { code: 'OS_LOCATION_ERROR' });
     return;
   }
   const fix = pickFix(data);
   if (!fix) {
     // Not a location delivery (e.g. task-manager heartbeat) — drop quietly.
-    logGps('background_task_fire', { hasData: !!data, hasCoords: !!data?.coords, hasError: !!error });
+    logGps('background_task_fire', { hasData: !!data, hasCoords: !!data?.coords, code: error ? 'OS_LOCATION_ERROR' : 'NO_FIX' });
     return;
   }
-  logGps('background_fix', { lat: Number(fix.latitude.toFixed(5)), lng: Number(fix.longitude.toFixed(5)) });
-  await postFix(fix.latitude, fix.longitude);
+  const fixAgeMs =
+    typeof fix.timestamp === 'number' && Number.isFinite(fix.timestamp)
+      ? Date.now() - fix.timestamp
+      : undefined;
+  logGps('background_fix', {
+    accuracyM: fix.accuracy ?? null,
+    fixAgeMs,
+    source: 'background',
+  });
+  await postFix(fix);
 }
 
 /**
