@@ -558,7 +558,10 @@ export function useRiderData(): RiderData {
             if (!gpsEnabled) setGpsEnabled(true); // a real fix proves the switch is on
             setLastFix(pos);
             dispatchOperational({ type: 'FIX', ok: true, ageMs: 0 });
-            await client.updateDispatchLocation(pos.lat, pos.lng);
+            await client.updateDispatchLocation(pos.lat, pos.lng, undefined, {
+              at: pos.capturedAt,
+              accuracy: pos.accuracyM ?? undefined,
+            });
           } catch (e) {
             dispatchOperational({ type: 'FIX', ok: false });
             const msg = errorMessage(e);
@@ -903,7 +906,10 @@ export function useRiderData(): RiderData {
     setPinging(true);
     try {
       const pos = await getDevicePosition({ requestIfDenied });
-      await client.updateDispatchLocation(pos.lat, pos.lng);
+      await client.updateDispatchLocation(pos.lat, pos.lng, undefined, {
+              at: pos.capturedAt,
+              accuracy: pos.accuracyM ?? undefined,
+            });
       const at = Date.now();
       pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
       setLastPingAt(at);
@@ -930,7 +936,7 @@ export function useRiderData(): RiderData {
       // switch can set it back to true (readiness probe on next online/retry).
       if (eCode === GPS_DISABLED_CODE) setGpsEnabled(false);
       // Dev telemetry: failure stage + code, no tokens (§4).
-      logGps('fix_failed', { code: eCode ?? 'UNKNOWN', message: msg.slice(0, 120) });
+      logGps('fix_failed', { code: eCode ?? 'UNKNOWN' });
       // Keep the typed code (GPS_DISABLED/GPS_TIMEOUT/LOCATION_PERMISSION)
       // so the banner shows the right copy — fail() drops it.
       if (eCode) fail({ code: eCode, message: msg });
