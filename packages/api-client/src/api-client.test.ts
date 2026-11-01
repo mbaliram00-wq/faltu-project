@@ -376,7 +376,7 @@ describe('createApiClient', () => {
     const orderId = '11111111-1111-4111-8111-111111111111';
     const key = 'cod:attempt_0001';
     const createdAt = '2026-11-01T10:00:00.000Z';
-    const mockFetch = vi.fn(async (url: string) => ({
+    const mockFetch = vi.fn(async (url: string, _init?: { method?: string; headers?: Record<string, string>; body?: string }) => ({
       ok: true,
       status: 200,
       statusText: 'OK',
