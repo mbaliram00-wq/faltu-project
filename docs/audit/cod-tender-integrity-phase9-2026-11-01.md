@@ -18,7 +18,7 @@
 - Historical rows remain `NULL`/unknown. The migration does not invent their tender type.
 - Same-key replay now requires the same amount and, where the historical row has a captured method, the same tender. A legacy NULL method is replayed as unknown without rewriting it.
 - Add `GET /orders/:id/cod/collections/:key` (rider/ops) for exact receipt lookup. It returns amount, tender (nullable for legacy) and creation time; it never returns the idempotency key or actor identity.
-- Rider app stores each pending tuple (key, amount, tender, creation time) before POST, using its existing device-secure storage mechanism.
+- Rider app stores each pending tuple (key, amount, tender, creation time) before POST. Native Android/iOS uses Expo SecureStore; the browser preview falls back to localStorage. The collection is blocked if its storage write or read-back check fails.
 - After a timeout or app restart, the client checks the exact key and verifies the returned amount and any known tender against the saved tuple before clearing it. A 404 causes a retry using the same immutable key/amount/tender. A missing, unavailable or mismatched receipt leaves the tuple locked; a mismatch explicitly directs the rider to operations. The client never generates a replacement key while an attempt is unresolved.
 - The rider can select CASH or UPI. An unresolved attempt locks tender selection to its original method until the exact receipt has been resolved.
 - The UI labels UPI as rider-reported only; it is not gateway/bank verification.
@@ -38,7 +38,7 @@
 - Same-key replays reject changed amount or changed known tender.
 - Legacy NULL-tender row replay remains compatible and stays NULL.
 - Integration J5 verifies UPI capture, exact receipt lookup, replay, and same-key tender conflict.
-- Mobile attempt persistence is written before POST and exact-key recovery is covered by the new API path.
+- Mobile attempt persistence is written before POST; native storage round-trip, targeted clearing, malformed/corrupt data and keychain write failure have dedicated tests. Exact-key recovery is covered by service/API and integration tests.
 
 ## Verification
 
