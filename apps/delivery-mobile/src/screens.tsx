@@ -23,6 +23,7 @@ import {
   locationRecoveryAction,
   locationState,
   mapsUrl,
+  normalizePickupHandoverCode,
   maskPhone,
   nextAction,
   offerCountdownLabel,
