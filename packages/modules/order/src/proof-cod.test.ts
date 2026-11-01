@@ -9,6 +9,7 @@ vi.mock('./repository.js', () => ({
   verifyDeliveryProof: vi.fn(),
   failDeliveryProof: vi.fn(),
   recordCodCollection: vi.fn(),
+  findCodCollectionAttempt: vi.fn(),
   markCodFailed: vi.fn(),
 }));
 
@@ -23,7 +24,7 @@ import {
   type DeliveryOtpNotice,
 } from './proof.js';
 import type { DeliveryProofRow } from './repository.js';
-import { codView, collectCod, failCod, getCod } from './cod.js';
+import { codView, collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
 import type { Order } from './types.js';
 
 const ORDER_ID = '22222222-2222-4222-8222-222222222222';
@@ -212,6 +213,7 @@ describe('COD collection', () => {
     expect(repo.recordCodCollection).toHaveBeenCalledWith({
       orderId: ORDER_ID,
       amountPaisa: 4_000,
+      method: 'CASH',
       idempotencyKey: KEY,
       actorId: RIDER_ID,
     });
@@ -220,6 +222,21 @@ describe('COD collection', () => {
       collectedPaisa: 4_000,
       outstandingPaisa: 6_000,
       status: 'PARTIAL',
+    });
+  });
+
+  it('forwards a rider-reported UPI tender without claiming PSP verification', async () => {
+    vi.mocked(repo.recordCodCollection).mockResolvedValue({
+      order: codOrder(4_000, 'PARTIAL'),
+      replayed: false,
+    });
+    await collectCod(ORDER_ID, 4_000, { idempotencyKey: KEY, actorId: RIDER_ID, method: 'UPI' });
+    expect(repo.recordCodCollection).toHaveBeenCalledWith({
+      orderId: ORDER_ID,
+      amountPaisa: 4_000,
+      method: 'UPI',
+      idempotencyKey: KEY,
+      actorId: RIDER_ID,
     });
   });
 
@@ -274,6 +291,27 @@ describe('COD collection', () => {
     vi.mocked(repo.markCodFailed).mockResolvedValue(null);
     const view = await failCod(ORDER_ID);
     expect(view.status).toBe('FAILED');
+  });
+
+  it('returns an exact keyed collection receipt without actor or key data', async () => {
+    const createdAt = new Date('2026-11-01T10:00:00.000Z');
+    vi.mocked(repo.findCodCollectionAttempt).mockResolvedValue({
+      orderId: ORDER_ID,
+      amountPaisa: 400,
+      method: 'UPI',
+      createdAt,
+    } as never);
+    await expect(getCodCollectionAttempt(ORDER_ID, KEY)).resolves.toEqual({
+      amountPaisa: 400,
+      method: 'UPI',
+      createdAt: createdAt.toISOString(),
+    });
+    expect(repo.findCodCollectionAttempt).toHaveBeenCalledWith(ORDER_ID, KEY);
+  });
+
+  it('404s when the exact keyed collection is not recorded', async () => {
+    vi.mocked(repo.findCodCollectionAttempt).mockResolvedValue(null);
+    await expect(getCodCollectionAttempt(ORDER_ID, KEY)).rejects.toMatchObject({ statusCode: 404 });
   });
 
   it('404s an unknown order', async () => {
