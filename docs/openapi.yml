@@ -3000,18 +3000,67 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /orders/{id}/cod/collections/{key}:
+    get:
+      tags:
+      - Orders
+      summary: Look up an exact keyed COD collection (rider/ops)
+      description: Returns the committed receipt for the supplied idempotency key. A 404 means that key has not been recorded.
+      operationId: getOrderCodCollectionAttempt
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]{8,128}$'
+      responses:
+        '200':
+          description: Exact committed collection receipt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [amountPaisa, method, createdAt]
+                properties:
+                  amountPaisa:
+                    type: integer
+                    minimum: 1
+                  method:
+                    type: string
+                    nullable: true
+                    enum: [CASH, UPI, null]
+                    description: Null for legacy collections whose tender was not captured.
+                  createdAt:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /orders/{id}/cod/collect:
     post:
       tags:
       - Orders
       summary: Record a COD collection (rider)
       description: 'Partial collections allowed; status becomes PAID when the full
-        amount is in.
+        amount is in. Optional method is CASH or UPI; omitted method defaults to
+        CASH for older rider clients. Tender is rider-reported, not PSP-verified.
 
-        Idempotency-Key is REQUIRED: retrying with the same key and amount returns
-        the committed view without adding the cash again (safe after a timeout).
-        The same key with a different amount → 409 IDEMPOTENCY_CONFLICT. A fully
-        paid order → 409 COD_ALREADY_PAID; a failed collection must be reconciled
+        Idempotency-Key is REQUIRED: retries must use the same key, amount and
+        tender. Reusing a key with a different amount or known tender → 409
+        IDEMPOTENCY_CONFLICT. Use GET /orders/{id}/cod/collections/{key} to
+        resolve ambiguous outcomes after a timeout or app restart. A fully paid
+        order → 409 COD_ALREADY_PAID; a failed collection must be reconciled
         first (COD_FAILED); a terminal order → 409 COD_ORDER_TERMINAL; collecting
         more than the outstanding balance → 400 COD_OVERPAY.
 
