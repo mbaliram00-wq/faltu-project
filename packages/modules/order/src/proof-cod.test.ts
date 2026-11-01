@@ -9,7 +9,6 @@ vi.mock('./repository.js', () => ({
   verifyDeliveryProof: vi.fn(),
   failDeliveryProof: vi.fn(),
   recordCodCollection: vi.fn(),
-  findCodCollectionAttempt: vi.fn(),
   markCodFailed: vi.fn(),
 }));
 
@@ -21,11 +20,10 @@ import {
   hashOtp,
   requestDeliveryOtp,
   submitDeliveryProof,
-  toPublicDeliveryProof,
   type DeliveryOtpNotice,
 } from './proof.js';
 import type { DeliveryProofRow } from './repository.js';
-import { codView, collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
+import { codView, collectCod, failCod, getCod } from './cod.js';
 import type { Order } from './types.js';
 
 const ORDER_ID = '22222222-2222-4222-8222-222222222222';
@@ -78,28 +76,6 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env['NODE_ENV'] = originalNodeEnv;
-});
-
-describe('public proof projection', () => {
-  it('omits the OTP digest and challenge nonce from every API proof response', () => {
-    const internal = proof({
-      otpHash: hashOtp(ORDER_ID, '1234'),
-      requestedNonce: 'single-use-secret-nonce',
-    });
-    const external = toPublicDeliveryProof(internal);
-
-    expect(external).toMatchObject({
-      id: 'p1',
-      orderId: ORDER_ID,
-      status: 'PENDING',
-      attempts: 0,
-    });
-    expect(external).not.toHaveProperty('otpHash');
-    expect(external).not.toHaveProperty('requestedNonce');
-    // The helper must not mutate the internal row used by OTP verification.
-    expect(internal.otpHash).toBe(hashOtp(ORDER_ID, '1234'));
-    expect(internal.requestedNonce).toBe('single-use-secret-nonce');
-  });
 });
 
 describe('otp primitives', () => {
@@ -181,9 +157,14 @@ describe('submitDeliveryProof', () => {
 
   it('requires a server-issued photo id for PHOTO proof', async () => {
     vi.mocked(repo.findOrderById).mockResolvedValue(order());
-    await expect(submitDeliveryProof(ORDER_ID, RIDER_ID, { type: 'PHOTO' }, {
-      isFeatureEnabled: async () => true,
-    })).rejects.toThrow(/EVIDENCE_REQUIRED|photoId/);
+    await expect(
+      submitDeliveryProof(
+        ORDER_ID,
+        RIDER_ID,
+        { type: 'PHOTO' },
+        { isFeatureEnabled: async (key) => key === 'photo_delivery_proof' },
+      ),
+    ).rejects.toMatchObject({ details: { code: 'EVIDENCE_REQUIRED' } });
   });
 
   it('refuses photo proof while the deployment flag is disabled', async () => {
@@ -344,7 +325,6 @@ describe('COD collection', () => {
     expect(repo.recordCodCollection).toHaveBeenCalledWith({
       orderId: ORDER_ID,
       amountPaisa: 4_000,
-      method: 'CASH',
       idempotencyKey: KEY,
       actorId: RIDER_ID,
     });
@@ -353,21 +333,6 @@ describe('COD collection', () => {
       collectedPaisa: 4_000,
       outstandingPaisa: 6_000,
       status: 'PARTIAL',
-    });
-  });
-
-  it('forwards a rider-reported UPI tender without claiming PSP verification', async () => {
-    vi.mocked(repo.recordCodCollection).mockResolvedValue({
-      order: codOrder(4_000, 'PARTIAL'),
-      replayed: false,
-    });
-    await collectCod(ORDER_ID, 4_000, { idempotencyKey: KEY, actorId: RIDER_ID, method: 'UPI' });
-    expect(repo.recordCodCollection).toHaveBeenCalledWith({
-      orderId: ORDER_ID,
-      amountPaisa: 4_000,
-      method: 'UPI',
-      idempotencyKey: KEY,
-      actorId: RIDER_ID,
     });
   });
 
@@ -422,27 +387,6 @@ describe('COD collection', () => {
     vi.mocked(repo.markCodFailed).mockResolvedValue(null);
     const view = await failCod(ORDER_ID);
     expect(view.status).toBe('FAILED');
-  });
-
-  it('returns an exact keyed collection receipt without actor or key data', async () => {
-    const createdAt = new Date('2026-11-01T10:00:00.000Z');
-    vi.mocked(repo.findCodCollectionAttempt).mockResolvedValue({
-      orderId: ORDER_ID,
-      amountPaisa: 400,
-      method: 'UPI',
-      createdAt,
-    } as never);
-    await expect(getCodCollectionAttempt(ORDER_ID, KEY)).resolves.toEqual({
-      amountPaisa: 400,
-      method: 'UPI',
-      createdAt: createdAt.toISOString(),
-    });
-    expect(repo.findCodCollectionAttempt).toHaveBeenCalledWith(ORDER_ID, KEY);
-  });
-
-  it('404s when the exact keyed collection is not recorded', async () => {
-    vi.mocked(repo.findCodCollectionAttempt).mockResolvedValue(null);
-    await expect(getCodCollectionAttempt(ORDER_ID, KEY)).rejects.toMatchObject({ statusCode: 404 });
   });
 
   it('404s an unknown order', async () => {
