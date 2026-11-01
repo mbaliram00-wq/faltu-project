@@ -875,6 +875,9 @@ export function ActiveDeliveryScreen({
   const [handoverCode, setHandoverCode] = useState('');
   const [codAmount, setCodAmount] = useState('');
   const order = data.activeOrder;
+  useEffect(() => {
+    if (!order || String(order.status) !== 'ASSIGNED') setHandoverCode('');
+  }, [order?.id, order?.status]);
   const codError =
     codAmount.trim().length === 0
       ? null
@@ -932,16 +935,19 @@ export function ActiveDeliveryScreen({
     Platform.OS,
   );
   /**
-   * At the door, proof of delivery is the primary action — the code is the
-   * only thing that makes the server mark the order DELIVERED on the rider's
-   * behalf. A code-less completion stays available, behind a confirmation.
+   * Delivery completion must use the verified OTP/photo proof flow.
+   * Generic status updates are blocked server-side.
    */
   const proofDue = ENABLE_COD_PROOF && phase === 'AT_DELIVERY';
 
   const run = (a: PrimaryAction) => {
     if (a.to === 'PICKED_UP') {
-      void data.transition(String(order.id), a.to, handoverCode.trim() ? { handoverCode: handoverCode.trim() } : undefined);
-      setHandoverCode('');
+      const code = normalizePickupHandoverCode(handoverCode);
+      void data.transition(String(order.id), a.to, code ? { handoverCode: code } : undefined).then((confirmed) => {
+        // Keep the code after validation/network failures so the rider can
+        // correct it or retry without asking store staff for another code.
+        if (confirmed) setHandoverCode('');
+      });
     } else if (a.to) void data.transition(String(order.id), a.to);
     else if (a.id === 'ARRIVED_AT_PICKUP') data.markArrived('pickup');
     else if (a.id === 'ARRIVED_AT_CUSTOMER') data.markArrived('customer');
@@ -984,10 +990,12 @@ export function ActiveDeliveryScreen({
         <Card>
           <LabeledInput
             id="handover-code"
-            label="Pickup handover code (if issued)"
+            testID="pickup-handover-input"
+            label={i18n('pickup.handoverCodeLabel')}
             value={handoverCode}
-            onChangeText={setHandoverCode}
-            placeholder="6-char code"
+            onChangeText={(value) => setHandoverCode(normalizePickupHandoverCode(value))}
+            placeholder={i18n('pickup.handoverCodePlaceholder')}
+            hint={i18n('pickup.handoverCodeHint')}
           />
         </Card>
       ) : null}
