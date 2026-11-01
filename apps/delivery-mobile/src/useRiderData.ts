@@ -23,7 +23,6 @@ import {
   PING_INTERVAL_MS,
   shouldPingLocation,
   COD_MIN_PAISA,
-  codRetryOutcome,
   newCodIdempotencyKey,
   confirmAvailability,
   createOfflineQueue,
@@ -52,6 +51,10 @@ import {
   canUseDeviceLocation,
   checkLocationReadiness,
   clearToken,
+  clearCodAttempt,
+  loadCodAttempts,
+  saveCodAttempt,
+  type StoredCodAttempt,
   createClient,
   devLogin,
   errorCode,
@@ -104,6 +107,8 @@ export interface RiderData {
   notifications: Notification[];
   payout: PayoutSummary | null;
   cod: CodView | null;
+  /** Unresolved, durable COD requests keyed by order; tender/amount lock retry. */
+  codPendingAttempts?: Record<string, Pick<StoredCodAttempt, 'method' | 'amountPaisa'>>;
   history: DispatchHistoryItem[];
   selectedOrderId: string | null;
   activeOrder: Order | null;
@@ -144,7 +149,7 @@ export interface RiderData {
   uploadProofPhoto(orderId: string, base64: string, contentType?: string): Promise<{ id: string; url: string } | null>;
   /** Complete delivery using a server-issued evidence id. */
   submitPhotoProof(orderId: string, photoId: string): Promise<boolean>;
-  collectCod(orderId: string, amountPaisa?: number): Promise<boolean>;
+  collectCod(orderId: string, amountPaisa?: number, method?: 'CASH' | 'UPI'): Promise<boolean>;
   failCod(orderId: string): Promise<boolean>;
   pingLocation(requestIfDenied?: boolean): Promise<void>;
   /** Android "Allow all the time" state for background tracking. */
@@ -229,6 +234,7 @@ export function useRiderData(): RiderData {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [payout, setPayout] = useState<PayoutSummary | null>(null);
   const [cod, setCod] = useState<CodView | null>(null);
+  const [codPendingAttempts, setCodPendingAttempts] = useState<Record<string, Pick<StoredCodAttempt, 'method' | 'amountPaisa'>>>({});
   const [history, setHistory] = useState<DispatchHistoryItem[]>([]);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [arrivedPickup, setArrivedPickup] = useState(false);
@@ -299,7 +305,7 @@ export function useRiderData(): RiderData {
    * amount, so a retry after a timeout is a server-side replay, never a
    * second collection. Cleared once the outcome is settled.
    */
-  const codAttemptRef = useRef<Record<string, { key: string; amountPaisa: number }>>({});
+  const codAttemptRef = useRef<Record<string, StoredCodAttempt>>({});
 
   /** Every failure goes through here so the banner keeps its retry code. */
   const fail = useCallback((e: unknown) => {
@@ -307,6 +313,22 @@ export function useRiderData(): RiderData {
     const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : errorMessage(e);
     setStatus({ copy: errorCopy(code, message), code });
   }, []);
+
+  // Recover exact keyed COD attempts before a rider can start another tender.
+  useEffect(() => {
+    let alive = true;
+    void loadCodAttempts().then((attempts) => {
+      if (!alive) return;
+      const merged = { ...attempts, ...codAttemptRef.current };
+      codAttemptRef.current = merged;
+      setCodPendingAttempts(Object.fromEntries(
+        Object.entries(merged).map(([id, attempt]) => [id, { method: attempt.method, amountPaisa: attempt.amountPaisa }]),
+      ));
+    }).catch((e: unknown) => {
+      if (alive) fail(e);
+    });
+    return () => { alive = false; };
+  }, [fail]);
 
   const reload = useCallback(async () => {
     const [me, list, mine, offs, notifs] = await Promise.all([
@@ -757,61 +779,154 @@ export function useRiderData(): RiderData {
   );
 
   const collectCod = useCallback(
-    async (orderId: string, amountPaisa?: number): Promise<boolean> => {
+    async (orderId: string, amountPaisa?: number, method: 'CASH' | 'UPI' = 'CASH'): Promise<boolean> => {
       setPendingAction('cod:collect');
-      let collectedBefore = 0;
-      let attempted = false;
+      let attempt: StoredCodAttempt | undefined;
+      let requestSent = false;
+      const setPendingAttempt = (value: StoredCodAttempt | null) => {
+        if (value) {
+          codAttemptRef.current[orderId] = value;
+          setCodPendingAttempts((current) => ({
+            ...current,
+            [orderId]: { method: value.method, amountPaisa: value.amountPaisa },
+          }));
+        } else {
+          delete codAttemptRef.current[orderId];
+          setCodPendingAttempts((current) => {
+            const next = { ...current };
+            delete next[orderId];
+            return next;
+          });
+        }
+      };
+      const clearPersistedAttempt = async () => {
+        // If device storage cannot be cleared after a confirmed receipt, a
+        // stale key is harmless: the next process will verify it via the API.
+        await clearCodAttempt(orderId).catch(() => undefined);
+        setPendingAttempt(null);
+      };
+      const errorCodeOf = (e: unknown): string | undefined => {
+        if (errorCode(e)) return errorCode(e);
+        return typeof e === 'object' && e !== null && 'code' in e
+          ? String((e as { code: unknown }).code)
+          : undefined;
+      };
+
       try {
-        const view = await client.getOrderCod(orderId);
-        collectedBefore = view.collectedPaisa;
-        // Partial collections are allowed server-side; default to the full
-        // outstanding amount so the one-tap path needs no typing.
-        const amount = Math.min(
-          Math.max(COD_MIN_PAISA, Math.round(amountPaisa ?? view.outstandingPaisa)),
-          view.outstandingPaisa,
-        );
-        attempted = true;
-        // Reuse the in-flight key only for the same amount: a retry is then an
-        // idempotent replay on the server instead of a second collection.
-        const pending = codAttemptRef.current[orderId];
-        const attempt =
-          pending && pending.amountPaisa === amount
-            ? pending
-            : { key: newCodIdempotencyKey(), amountPaisa: amount };
-        codAttemptRef.current[orderId] = attempt;
-        const updated = await client.collectOrderCod(orderId, amount, {
-          idempotencyKey: attempt.key,
+        let pending = codAttemptRef.current[orderId];
+        if (!pending) {
+          const stored = await loadCodAttempts();
+          pending = stored[orderId];
+          if (pending) setPendingAttempt(pending);
+        }
+
+        if (pending) {
+          attempt = pending;
+          // Never silently change tender or amount while a prior request may
+          // still be in flight or may have committed without its response.
+          if (
+            pending.method !== method ||
+            (amountPaisa !== undefined && Math.round(amountPaisa) !== pending.amountPaisa)
+          ) {
+            setPendingAttempt(pending);
+            setStatus({
+              code: 'COD_METHOD_LOCKED',
+              copy: {
+                title: t('cod.pendingTitle'),
+                safe: t('cod.pendingSafe'),
+                next: t('cod.pendingNext', { method: pending.method, amount: (pending.amountPaisa / 100).toFixed(2) }),
+              },
+            });
+            return false;
+          }
+
+          // A prior process may have committed the collection. This exact
+          // lookup is authoritative; aggregate COD totals are not proof that
+          // this specific idempotency key landed.
+          try {
+            await client.getOrderCodCollectionAttempt(orderId, pending.idempotencyKey);
+            const current = await client.getOrderCod(orderId);
+            await clearPersistedAttempt();
+            setCod(current);
+            setStatus({ copy: null });
+            return true;
+          } catch (lookupError) {
+            const lookupCode = errorCodeOf(lookupError);
+            if (lookupCode !== 'NOT_FOUND') throw lookupError;
+            // 404 proves this key is not recorded yet. Retry the same immutable
+            // tuple; if an earlier POST is still completing, the unique key
+            // serializes it on the server.
+          }
+        } else {
+          const view = await client.getOrderCod(orderId);
+          const amount = Math.min(
+            Math.max(COD_MIN_PAISA, Math.round(amountPaisa ?? view.outstandingPaisa)),
+            view.outstandingPaisa,
+          );
+          if (amount <= 0) {
+            setCod(view);
+            setStatus({ copy: null });
+            return false;
+          }
+          attempt = {
+            idempotencyKey: newCodIdempotencyKey(),
+            amountPaisa: amount,
+            method,
+            createdAt: Date.now(),
+          };
+          // Durable write must succeed before the collection request is sent.
+          // If SecureStore is unavailable, fail closed rather than send an
+          // amount whose idempotency key cannot survive an OS kill.
+          await saveCodAttempt(orderId, attempt);
+          setPendingAttempt(attempt);
+        }
+
+        if (!attempt) throw new Error('COD attempt could not be prepared');
+        requestSent = true;
+        const updated = await client.collectOrderCod(orderId, attempt.amountPaisa, {
+          idempotencyKey: attempt.idempotencyKey,
+          method: attempt.method,
         });
-        delete codAttemptRef.current[orderId];
+        await clearPersistedAttempt();
         setCod(updated);
         setStatus({ copy: null });
         return true;
       } catch (e) {
-        // The server ADDS the amount. A timed-out collect may have landed, so a
-        // blind retry would record the same cash twice — re-read before
-        // deciding. Only an ambiguous transport failure is worth reconciling.
-        // `attempted` matters: if the initial read failed too, a later non-zero
-        // total is someone else's collection, not proof that this one landed.
-        const code = errorCode(e);
-        if (attempted && (code === undefined || code === 'NETWORK')) {
-          const after = await client.getOrderCod(orderId).catch(() => null);
-          if (codRetryOutcome(collectedBefore, after?.collectedPaisa ?? null) === 'LANDED' && after) {
-            delete codAttemptRef.current[orderId];
+        const code = errorCodeOf(e);
+        if (requestSent && attempt && (code === undefined || code === 'NETWORK')) {
+          // The POST response was ambiguous. Resolve only by the exact key.
+          try {
+            await client.getOrderCodCollectionAttempt(orderId, attempt.idempotencyKey);
+            const after = await client.getOrderCod(orderId);
+            await clearPersistedAttempt();
             setCod(after);
             setStatus({ copy: null });
             return true;
+          } catch (lookupError) {
+            // 404: the request is not committed yet. Keep its original key so
+            // a later tap replays the same operation. Other failures are also
+            // unresolved and must not create a fresh key.
+            setPendingAttempt(attempt);
           }
+        } else if (
+          attempt &&
+          ['COD_OVERPAY', 'COD_ALREADY_PAID', 'COD_FAILED', 'NOT_COD', 'COD_ORDER_TERMINAL', 'VALIDATION_ERROR'].includes(code ?? '')
+        ) {
+          // These responses guarantee the transaction was rejected. Refresh
+          // the aggregate and release the saved tuple for a corrected attempt.
+          await clearPersistedAttempt();
+          const refreshed = await client.getOrderCod(orderId).catch(() => null);
+          if (refreshed) setCod(refreshed);
+        } else if (attempt) {
+          setPendingAttempt(attempt);
         }
-        // A definitive server rejection means nothing was recorded: the next
-        // attempt (possibly another amount) is a new operation, not a retry.
-        if (code !== undefined && code !== 'NETWORK') delete codAttemptRef.current[orderId];
         fail(e);
         return false;
       } finally {
         setPendingAction(null);
       }
     },
-    [client],
+    [client, fail, t],
   );
 
   const failCod = useCallback(
@@ -1341,6 +1456,7 @@ export function useRiderData(): RiderData {
     notifications,
     payout,
     cod,
+    codPendingAttempts,
     history,
     selectedOrderId,
     activeOrder,
