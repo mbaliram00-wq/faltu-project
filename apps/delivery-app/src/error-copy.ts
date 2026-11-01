@@ -19,6 +19,11 @@ const COPY: Record<string, ErrorCopy> = {
     safe: 'A previous collection may still be unresolved.',
     next: 'Do not collect COD again until operations checks the order.',
   },
+  COD_RECEIPT_MISMATCH: {
+    title: 'COD receipt does not match',
+    safe: 'The previous collection remains unresolved. No new collection was started.',
+    next: 'Do not collect again. Ask operations to reconcile the saved attempt.',
+  },
   OFFER_EXPIRED: {
     title: 'Offer expired',
     safe: 'You were not penalised for this one.',
