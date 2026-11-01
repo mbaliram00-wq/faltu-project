@@ -617,6 +617,8 @@ model CodCollection {
    */
   idempotencyKey String
   amountPaisa    Int
+  /** Self-reported collection tender. Null only for legacy rows whose method was not captured. */
+  method         String?
   /** Rider/ops actor that recorded the cash. */
   actorId        String
   createdAt      DateTime @default(now())
