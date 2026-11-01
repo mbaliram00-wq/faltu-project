@@ -1127,10 +1127,20 @@ export async function findCodCollectionAttempt(
   orderId: string,
   idempotencyKey: string,
 ): Promise<CodCollectionAttempt | null> {
-  return prisma.codCollection.findUnique({
+  const row = await prisma.codCollection.findUnique({
     where: { orderId_idempotencyKey: { orderId, idempotencyKey } },
     select: { orderId: true, amountPaisa: true, method: true, createdAt: true },
   });
+  if (!row) return null;
+  // Prisma models this legacy-compatible nullable column as string|null;
+  // narrow to the only values allowed by the DB CHECK constraint.
+  const method = row.method === 'CASH' || row.method === 'UPI' ? row.method : null;
+  return {
+    orderId: row.orderId,
+    amountPaisa: row.amountPaisa,
+    method,
+    createdAt: row.createdAt,
+  };
 }
 
 /**
