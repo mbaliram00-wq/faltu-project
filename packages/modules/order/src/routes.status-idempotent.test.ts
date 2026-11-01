@@ -348,8 +348,8 @@ describe('PATCH /orders/:id/status — pickup handover enforcement', () => {
       data: expect.objectContaining({ riderId: 'rider-1', redeemedAt: expect.any(Date) }),
     }));
     expect(prisma.order.updateMany).toHaveBeenCalled();
-    expect(prisma.pickupHandover.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
-      prisma.order.updateMany.mock.invocationCallOrder[0]!,
+    expect(vi.mocked(prisma.pickupHandover.updateMany).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(prisma.order.updateMany).mock.invocationCallOrder[0]!,
     );
   });
 
