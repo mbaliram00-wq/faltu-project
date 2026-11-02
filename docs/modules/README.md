@@ -75,7 +75,7 @@ flowchart TB
 | Ads | `@faltu/modules/ads` | `/ads` | [ads.md](./ads.md) |
 | ETA | `@faltu/modules/eta` | library | [eta.md](./eta.md) |
 | Risk engine | `@faltu/modules/risk-engine` | library | [risk-engine.md](./risk-engine.md) |
-| Event bus | `@faltu/modules/event-bus` | library | [event-bus.md](./event-bus.md) |
+| Event bus | `@faltu/event-bus` | library | [event-bus.md](./event-bus.md) |
 | Web tokens | `@faltu/web-tokens` (`packages/modules/web-tokens`) | library | [web-tokens.md](./web-tokens.md) |
 
 ## Removed prototype modules
