@@ -6,6 +6,13 @@ import { join, resolve } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret, type IsolatedTestDb } from './test-db-guard.js';
 
+// Node timer handles expose unref(); the timer type can be widened to number
+// when DOM and Node globals are merged in the workspace TypeScript program.
+function unrefNodeTimer(timer: unknown): void {
+  if (typeof timer !== 'object' || timer === null || !('unref' in timer)) return;
+  if (typeof timer.unref === 'function') unrefNodeTimer(timer);
+}
+
 /**
  * Integration global setup/teardown — ISOLATED test database.
  *
@@ -382,7 +389,7 @@ export async function setup(): Promise<void> {
   // Riders with a delivery history, so the matcher can clear its threshold.
   await seedDispatchHistory();
   riderPingTimer = setNodeInterval(() => void pingRiderPositions(), 15_000);
-  riderPingTimer.unref();
+  unrefNodeTimer(riderPingTimer);
 }
 
 export async function teardown(): Promise<void> {
