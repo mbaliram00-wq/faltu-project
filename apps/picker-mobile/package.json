@@ -38,8 +38,6 @@
     "react-native-web": "~0.21.2"
   },
   "devDependencies": {
-    "@expo/cli": "0.22.28",
-    "expo-modules-autolinking": "2.0.8",
     "@types/react": "~19.1.17",
     "typescript": "~5.9.3",
     "vitest": "^4.1.10"
