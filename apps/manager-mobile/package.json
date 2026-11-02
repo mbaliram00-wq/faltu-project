@@ -20,7 +20,8 @@
     "react-native-screens": "~4.30.1",
     "expo": "~58.0.22",
     "react": "19.3.0",
-    "react-native": "0.88.1"
+    "react-native": "0.88.1",
+    "expo-font": "~58.0.11"
   },
   "optionalDependencies": {
     "expo-status-bar": "~58.0.4"
