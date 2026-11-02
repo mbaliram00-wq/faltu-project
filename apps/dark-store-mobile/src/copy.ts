@@ -51,6 +51,10 @@ const en = {
   confirmPack: 'Mark this order packed?',
   confirmPackShort: 'Some lines are short on stock. Mark packed anyway?',
   replaceTitle: 'Replace item?',
+  handoverTitle: 'Pickup handover',
+  handoverIssued: 'Pickup code issued',
+  handoverGenerate: 'Generate pickup code',
+  handoverInstruction: 'Share this code with the rider only at the physical handoff. It expires in 10 minutes and can be used once.',
 };
 
 const hi: typeof en = {
@@ -98,6 +102,10 @@ const hi: typeof en = {
   confirmPack: 'इस ऑर्डर को पैक मार्क करें?',
   confirmPackShort: 'कुछ लाइनें स्टॉक में कम हैं। फिर भी पैक मार्क करें?',
   replaceTitle: 'आइटम बदलें?',
+  handoverTitle: 'पिकअप हैंडओवर',
+  handoverIssued: 'पिकअप कोड जारी किया गया',
+  handoverGenerate: 'पिकअप कोड बनाएं',
+  handoverInstruction: 'राइडर आने पर ही यह कोड बताएं। यह 10 मिनट में समाप्त होगा और एक बार ही इस्तेमाल हो सकता है।',
 };
 
 const bho: typeof en = {
@@ -145,6 +153,10 @@ const bho: typeof en = {
   confirmPack: 'ई ऑर्डर के पैक मार्क करीं?',
   confirmPackShort: 'कुछ लाइन स्टॉक में कम बा। तबहु पैक मार्क करीं?',
   replaceTitle: 'चीज बदलीं?',
+  handoverTitle: 'पिकअप हैंडओवर',
+  handoverIssued: 'पिकअप कोड जारी हो गइल',
+  handoverGenerate: 'पिकअप कोड बनाईं',
+  handoverInstruction: 'राइडर अइला पर ही ई कोड बताईं। ई 10 मिनट में खतम होई आ एके बेर इस्तेमाल हो सकेला।',
 };
 
 const tables = { en, hi, bho };
