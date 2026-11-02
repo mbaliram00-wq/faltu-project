@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyEarnings,
   countCompletedInWindow,
+  orderValueLabel,
   reconciliationErrors,
   type HistoryRow,
   type SettlementSummary,
@@ -121,5 +122,19 @@ describe('reconciliationErrors', () => {
 
   it('returns empty for a missing summary', () => {
     expect(reconciliationErrors(null, [])).toEqual([]);
+  });
+});
+
+describe('orderValueLabel', () => {
+  it('never exposes the order value as rider pay — positive values included', () => {
+    // Deliberate: the order total is the CUSTOMER's value, not earnings. It must
+    // never render as money on the earnings screen even when present.
+    expect(orderValueLabel({ totalPaisa: 25_000 })).toBeNull();
+  });
+
+  it('returns null for absent or non-positive order values', () => {
+    expect(orderValueLabel({})).toBeNull();
+    expect(orderValueLabel({ totalPaisa: 0 })).toBeNull();
+    expect(orderValueLabel({ totalPaisa: -5 })).toBeNull();
   });
 });

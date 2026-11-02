@@ -67,4 +67,14 @@ describe('createOfflineQueue', () => {
     await Promise.all([q.flush(), q.flush()]);
     expect(send).toHaveBeenCalledTimes(1);
   });
+
+  it('clear() discards pending actions and reports the drop', () => {
+    const sizes: number[] = [];
+    const q = createOfflineQueue<string>({ send: async () => {}, onChange: (n) => sizes.push(n) });
+    q.enqueue('a');
+    q.enqueue('b');
+    q.clear();
+    expect(q.size()).toBe(0);
+    expect(sizes.at(-1)).toBe(0);
+  });
 });
