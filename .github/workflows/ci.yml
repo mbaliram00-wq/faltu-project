@@ -24,6 +24,7 @@ jobs:
       - run: pnpm install --no-frozen-lockfile
       - name: Commit generated lockfile to this PR branch
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 91 && github.event.pull_request.head.repo.full_name == github.repository
+        timeout-minutes: 3
         env:
           PR_BRANCH: ${{ github.head_ref }}
         run: |
@@ -31,6 +32,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           cp pnpm-lock.yaml /tmp/faltu-generated-pnpm-lock.yaml
+          git checkout -- pnpm-lock.yaml
           git fetch origin "$PR_BRANCH"
           git checkout -B "$PR_BRANCH" "origin/$PR_BRANCH"
           cp /tmp/faltu-generated-pnpm-lock.yaml pnpm-lock.yaml
