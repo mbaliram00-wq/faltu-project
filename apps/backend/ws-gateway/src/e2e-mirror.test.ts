@@ -4,7 +4,7 @@ import WebSocket from 'ws';
 import type { AddressInfo } from 'node:net';
 import { createWsGateway } from './gateway.js';
 // signToken removed (opaque sessions); this e2e is skipped in CI.
-import { createBusProducer, BUS_TOPIC } from '@faltu/modules/event-bus';
+import { createBusProducer, BUS_TOPIC } from '@faltu/event-bus';
 
 const brokers = process.env['KAFKA_BROKER']?.split(',');
 const redisUrl = process.env['REDIS_URL'];
