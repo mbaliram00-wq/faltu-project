@@ -8,8 +8,6 @@ on:
 
 jobs:
   gate:
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -21,28 +19,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
-      - run: pnpm install --no-frozen-lockfile
-      - name: Commit generated lockfile to this PR branch
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 91 && github.event.pull_request.head.repo.full_name == github.repository
-        timeout-minutes: 3
-        env:
-          PR_BRANCH: ${{ github.head_ref }}
-        run: |
-          set -euo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          cp pnpm-lock.yaml /tmp/faltu-generated-pnpm-lock.yaml
-          git checkout -- pnpm-lock.yaml
-          git fetch origin "$PR_BRANCH"
-          git checkout -B "$PR_BRANCH" "origin/$PR_BRANCH"
-          cp /tmp/faltu-generated-pnpm-lock.yaml pnpm-lock.yaml
-          git add pnpm-lock.yaml
-          if git diff --cached --quiet; then
-            echo 'Lockfile already current; no commit required.'
-            exit 0
-          fi
-          git commit -m 'chore: regenerate pnpm lockfile for SDK 54 alignment'
-          git push origin "HEAD:$PR_BRANCH"
+      - run: pnpm install
       - name: Full gate
         run: pnpm verify
       - name: Upload test artifacts
@@ -88,7 +65,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm install
       - run: pnpm build:packages
       - name: Initialize database from baseline migrations
         run: node scripts/init-database.mjs
