@@ -28,6 +28,7 @@ import {
   bumpPhoneLimit,
   checkOtp,
   classifyStaffAssignment,
+  staffAssignmentAllowsAuthentication,
   decideOtpIdentity,
   issueOtp,
   issueRefreshToken,
@@ -1856,7 +1857,7 @@ app.post(
     }
     if (!user) throw new AppError(403, 'ROLE_MISMATCH', 'This phone is not authorized for this app');
     const assignment = classifyStaffAssignment(user.role, await staffRowsFor(user.id, user.role));
-    if (assignment.state === 'disabled') throw new AppError(403, 'ACCOUNT_DISABLED', 'This account is disabled');
+    if (!staffAssignmentAllowsAuthentication(user.role, assignment)) throw new AppError(403, 'ACCOUNT_DISABLED', 'This account has no active store assignment');
     let storeId: string | undefined;
     if (user.role === 'partner') {
       const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
@@ -1885,7 +1886,7 @@ app.post(
     // session must not renew — this is the only server-side choke point.
     if (user.deletedAt) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     const assignment = classifyStaffAssignment(user.role, await staffRowsFor(user.id, user.role));
-    if (assignment.state === 'disabled') throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    if (!staffAssignmentAllowsAuthentication(user.role, assignment)) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     let storeId: string | undefined;
     if (user.role === 'partner') {
       const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
