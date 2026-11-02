@@ -32,6 +32,18 @@ jobs:
         run: pnpm install --no-frozen-lockfile
       - name: Build delivery workspace dependencies
         run: pnpm --filter "@faltu/delivery-mobile^..." build
+      - name: Verify all mobile apps share SDK 54 core versions
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const apps = ["admin-mobile", "buyer-mobile", "dark-store-mobile", "delivery-mobile", "manager-mobile", "picker-mobile", "restaurant-mobile", "supplier-mobile", "support-mobile"];
+          for (const app of apps) {
+            const p = require("./apps/" + app + "/package.json");
+            const actual = [p.dependencies?.expo, p.dependencies?.react, p.dependencies?.["react-native"]];
+            const expected = ["~54.0.38", "19.1.0", "0.81.5"];
+            if (actual.some((value, i) => value !== expected[i])) throw new Error(app + ": expected " + expected.join("/") + ", got " + actual.join("/"));
+          }
+          console.log("All nine mobile apps use Expo 54.0.38 / React 19.1.0 / RN 0.81.5.");
+          NODE
       - name: Verify delivery app is explicitly on New Architecture
         run: |
           node --input-type=commonjs <<'NODE'
