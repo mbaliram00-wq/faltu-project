@@ -30,12 +30,5 @@
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3",
     "vitest": "^4.1.10"
-  },
-  "expo": {
-    "doctor": {
-      "appConfigFieldsNotSyncedCheck": {
-        "enabled": false
-      }
-    }
   }
 }
