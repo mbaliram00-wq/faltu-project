@@ -46,7 +46,7 @@ Add to `.env` (monolith + ws-gateway read these at boot):
 
 | Variable | Value | Consumed by |
 | --- | --- | --- |
-| `REDPANDA_BROKERS` | `localhost:19092` | `@faltu/modules/event-bus` bus sink (injected at monolith; ws:broadcast mirror + domain events) |
+| `REDPANDA_BROKERS` | `localhost:19092` | `@faltu/event-bus` bus sink (injected at monolith; ws:broadcast mirror + domain events) |
 | `KAFKA_BROKER` | `localhost:19092` | already declared in `docs/ENV.md` (Stage 1 table); Kafka-API compatible → Redpanda |
 | `VALHALLA_URL` | `http://localhost:8002` | monolith `server.ts` → `createEtaProvider` (`packages/modules/eta`) |
 | `TEMPORAL_URL` | `http://localhost:7233` | Temporal worker `apps/backend/temporal-worker` (ADRs 035) |
@@ -89,7 +89,7 @@ docker compose exec redis-state redis-cli --scan --pattern 'faltu:ads:*'
 Nothing in TS source was changed this pass — services are infra-only. The
 consumer code is already wired:
 
-- **Redpanda producer seam:** live via `@faltu/modules/event-bus` — bus sink injected at monolith composition root (`apps/backend/monolith/src/server.ts`); mirrors Redis `ws:broadcast` (`order.substituted`, `order.status`, `dispatch.assigned`) and emits domain events (`location.ping`, `notification.created`, `fraud.verdict`, `werone.analytics`). `ws-gateway` still consumes Redis pub/sub (`apps/backend/ws-gateway/src/gateway.ts:55`).
+- **Redpanda producer seam:** live via `@faltu/event-bus` — bus sink injected at monolith composition root (`apps/backend/monolith/src/server.ts`); mirrors Redis `ws:broadcast` (`order.substituted`, `order.status`, `dispatch.assigned`) and emits domain events (`location.ping`, `notification.created`, `fraud.verdict`, `werone.analytics`). `ws-gateway` still consumes Redis pub/sub (`apps/backend/ws-gateway/src/gateway.ts:55`).
 - **Valhalla ETA seam:** live. `server.ts:1634` wires
   `createEtaProvider({ valhallaUrl: process.env['VALHALLA_URL'] })`; road ETA
   when set, haversine fail-open otherwise (`packages/modules/eta/src/index.ts`).
