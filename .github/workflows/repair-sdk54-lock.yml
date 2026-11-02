@@ -1,0 +1,35 @@
+name: Repair Expo SDK 54 lockfile (temporary)
+on:
+  push:
+    branches:
+      - chore/expo-sdk-54-alignment-picker-support
+    paths:
+      - .github/workflows/repair-sdk54-lock.yml
+permissions:
+  contents: write
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/expo-sdk-54-alignment-picker-support
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Repair lockfile and resolve complete workspace
+        run: pnpm install --fix-lockfile --no-frozen-lockfile
+      - name: Commit repaired lockfile
+        run: |
+          if git diff --quiet -- pnpm-lock.yaml; then
+            echo "No lockfile repair was necessary."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pnpm-lock.yaml
+          git commit -m "fix(deps): repair workspace lockfile snapshots [lockfile-sync]"
+          git push origin HEAD:chore/expo-sdk-54-alignment-picker-support
