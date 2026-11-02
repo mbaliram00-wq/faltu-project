@@ -7,6 +7,7 @@ on:
       - .github/workflows/expo-sdk58-verify.yml
       - apps/*-mobile/shims.d.ts
       - scripts/setup-integration.ts
+      - apps/picker-mobile/src/screens/*.tsx
 permissions:
   contents: write
 concurrency:
