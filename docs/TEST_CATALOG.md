@@ -162,6 +162,8 @@
 | `apps/restaurant-web/src/alerts.test.ts` | restaurant-web | 10 tests |
 | `apps/restaurant-web/src/labels.test.ts` | restaurant-web | 18 tests |
 | `apps/restaurant-web/src/login.test.ts` | restaurant-web | 9 tests |
+| `apps/restaurant-web/src/order-errors.test.ts` | restaurant-web | 5 tests |
+| `apps/restaurant-web/src/order-sync.test.ts` | restaurant-web | 2 tests |
 | `apps/restaurant-web/src/outlets.test.ts` | restaurant-web | 3 tests |
 | `apps/restaurant-web/src/owner-hub.test.ts` | restaurant-web | 7 tests |
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
