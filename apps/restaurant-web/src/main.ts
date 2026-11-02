@@ -38,6 +38,7 @@ import { connectOpsSocket } from '@faltu/utils/ws';
 import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
 import { isStaleOrderVersion } from './order-errors.js';
+import { buildOrdersScopeKey, snapshotForScope } from './order-sync.js';
 import { ticketPrintHtml } from './ticket-print.js';
 import {
   endPartnerSession,
@@ -88,6 +89,7 @@ let authCuisine = '';
 let me: AuthUser | null = null;
 let store: Store | null = null;
 let orders: Order[] = [];
+let ordersScopeKey: string | null = null;
 let ordersSyncError = '';
 let outletSyncError = '';
 let notifications: Notification[] = [];
@@ -342,6 +344,7 @@ async function refresh() {
   // 90 pending rows must not drive the chime. The notice stands in for the board.
   if (!CONSOLE_ROLES.has(String(me?.role ?? ''))) {
     orders = [];
+    ordersScopeKey = null;
     ordersSyncError = '';
     notifications = [];
     store = null;
@@ -358,6 +361,10 @@ async function refresh() {
     } catch {
       // Outlet membership determines which partner orders may be queried.
       // Do not turn an access/sync failure into an empty scope and continue.
+      // The current outlet authorization scope cannot be verified. Do not keep
+      // rendering a previously loaded order board while membership is unknown.
+      orders = [];
+      ordersScopeKey = null;
       ordersSyncError = '';
       outletSyncError = myStores.length
         ? "Couldn't refresh outlet access. The order board was not refreshed; retry before acting."
@@ -377,6 +384,8 @@ async function refresh() {
   // A partner with no verified outlet scope must never fall through to an
   // unscoped listOrders() request. This also handles an empty/stale selection.
   if (String(me?.role ?? '') === 'partner' && scope.length === 0) {
+    orders = [];
+    ordersScopeKey = null;
     ordersSyncError = '';
     outletSyncError = myStores.length
       ? 'No selected outlets could be verified. Choose an available outlet and retry.'
@@ -385,6 +394,22 @@ async function refresh() {
     return;
   }
   const boardScope = String(me?.role ?? '') === 'partner' ? scope : undefined;
+  const requestedOrdersScopeKey = buildOrdersScopeKey({
+    userId: String(me?.sub ?? ''),
+    role: String(me?.role ?? ''),
+    storeId: sid,
+    storeIds: boardScope,
+  });
+  const cachedSnapshot = snapshotForScope(
+    ordersScopeKey ? { scopeKey: ordersScopeKey, orders } : null,
+    requestedOrdersScopeKey,
+  );
+  if (!cachedSnapshot) {
+    // Outlet, account or role scope changed. Cached rows from the prior scope
+    // must disappear before this scope's request is attempted.
+    orders = [];
+    ordersScopeKey = null;
+  }
   let fetchedOrders: Order[];
   try {
     fetchedOrders = await api.listOrders(boardScope ? { storeIds: boardScope } : undefined);
@@ -418,6 +443,7 @@ async function refresh() {
     const b = bucketOf(String(o.status));
     return b === 'NEW' || b === 'ACCEPTED' || b === 'PREPARING' || b === 'READY' || b === 'HANDED_OFF' || b === 'UNKNOWN';
   });
+  ordersScopeKey = requestedOrdersScopeKey;
   for (const id of [...prepDrafts.keys()]) {
     if (!orders.some((o) => String(o.id) === id)) prepDrafts.delete(id);
   }
