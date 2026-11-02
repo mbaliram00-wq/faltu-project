@@ -171,7 +171,7 @@ import {
   createAnalyticsEmitter,
   BUS_TOPIC,
   ANALYTICS_TOPIC,
-} from '@faltu/modules/event-bus';
+} from '@faltu/event-bus';
 import { cardVelocityScore, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
 import { pushWindowItem, windowItems, windowItemsSince } from '@faltu/utils/window-kv';
 import type { DeviceEvent, VelocityKv } from '@faltu/modules/risk-engine';
