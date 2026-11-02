@@ -21,7 +21,7 @@
     "@faltu/delivery-app": "workspace:*",
     "@faltu/web-tokens": "workspace:*",
     "@react-navigation/bottom-tabs": "^7.18.18",
-    "@react-navigation/native": "^7.3.18",
+    "@react-navigation/native": "^7.4.1",
     "expo": "~58.0.22",
     "expo-asset": "~58.0.19",
     "expo-blur": "~58.0.5",
@@ -48,12 +48,5 @@
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3",
     "vitest": "^4.1.10"
-  },
-  "expo": {
-    "doctor": {
-      "appConfigFieldsNotSyncedCheck": {
-        "enabled": false
-      }
-    }
   }
 }
