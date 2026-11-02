@@ -274,10 +274,19 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   // Bounded name cache only (first 200) — Stock tab does its own server search.
   try { products = await api.listStoreProducts(sid, { limit: 200 }); } catch { products = []; }
   try { store = await api.getStore(sid); } catch { store = null; }
-  try { dispatchQueue = await api.listDispatchQueue(); } catch { dispatchQueue = []; }
-  try { riderLoads = await api.listDispatchLoads(); } catch { riderLoads = []; }
-  try { supplyOrders = await api.listSupplyOrders(); supplyAvailable = true; } catch { supplyOrders = []; supplyAvailable = false; }
-  try { statements = await api.listSupplierStatements(); statementsAvailable = true; } catch { statements = []; statementsAvailable = false; }
+  if (showsOpsMutations(surfaceFor(me?.role))) {
+    try { dispatchQueue = await api.listDispatchQueue(); } catch { dispatchQueue = []; }
+    try { riderLoads = await api.listDispatchLoads(); } catch { riderLoads = []; }
+    try { supplyOrders = await api.listSupplyOrders(); supplyAvailable = true; } catch { supplyOrders = []; supplyAvailable = false; }
+    try { statements = await api.listSupplierStatements(); statementsAvailable = true; } catch { statements = []; statementsAvailable = false; }
+  } else {
+    dispatchQueue = [];
+    riderLoads = [];
+    supplyOrders = [];
+    supplyAvailable = false;
+    statements = [];
+    statementsAvailable = false;
+  }
   try { notifications = await api.listNotifications({ limit: 40 }); } catch { notifications = []; }
   // Reconciliation + audit trail (manager/partner/admin only; 403 → empty, never crash refresh).
   try { adjustments = await api.listInventoryAdjustments(sid, { limit: 50 }); } catch { adjustments = []; }
@@ -363,30 +372,24 @@ function renderDashboard(): string {
   const surface = surfaceFor(me?.role);
   const ops = showsOpsMutations(surface);
   const waiting = pendingAcceptance(orders);
-  const floor = orders.filter((o) =>
-    surface === 'floor-pick'
-      ? o.status === 'STORE_ACCEPTED' || o.status === 'PICKING'
-      : o.status === 'PICKING',
-  );
   const recent = [...orders].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 6);
   const stock = { outCount: stockSummary?.outCount ?? 0, lowCount: stockSummary?.lowCount ?? 0 };
   const unread = notifications.filter((n) => !n.read).length;
   const queue = dispatchQueue.length;
   const freeRiders = riderLoads.filter((r) => r.active === 0).length;
-  const attentionRows = (ops ? waiting : floor).slice(0, 8);
+  const attentionRows = ops ? waiting.slice(0, 8) : [];
   return `
     <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">${ops ? 'Needs attention' : surface === 'floor-pick' ? 'Pick next' : 'Pack next'}${attentionRows.length ? ` · ${attentionRows.length}` : ''}</h2>
-      ${ops ? '' : '<p class="muted" style="margin:0 0 .5rem">Barcode and shelf show only when the catalog sets them. Confirm each line from the list.</p>'}
+      <h2 style="margin:0 0 .6rem;font-size:1rem">${ops ? 'Needs attention' : 'Floor work'}${attentionRows.length ? ` · ${attentionRows.length}` : ''}</h2>
+      ${ops ? '' : '<p class="muted" style="margin:0 0 .5rem">Picking, substitutions, picked quantities and packing are handled in the dedicated Faltu Picker app. This console is read-only for floor work.</p>'}
       ${attentionRows.length === 0
-        ? `<p class="muted" style="margin:0">${ops ? 'Nothing waiting for accept.' : 'Nothing in your queue.'}</p>`
+        ? `<p class="muted" style="margin:0">${ops ? 'Nothing waiting for accept.' : 'Open the Faltu Picker app to view assigned floor work.'}</p>`
         : `<ul class="attn" style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.4rem">
             ${attentionRows.map((o) => `
               <li class="row" style="justify-content:space-between;gap:.5rem;align-items:center">
                 <span><strong>${escapeHtml(orderGlance(o.items, (id) => products.find((p) => p.id === id)?.name ?? undefined) || short(String(o.id)))}</strong> <code title="${o.id}">${short(String(o.id))}</code> <span class="badge ${statusTone(String(o.status)) ? `status-${statusTone(String(o.status))}` : ''}">${escapeHtml(statusLabel(String(o.status)))}</span> <span class="muted">${escapeHtml(paisa(o.totalPaisa ?? 0))}</span></span>
                 ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">awaiting manager accept</span>' : ''}
-                ${!ops && o.status === 'STORE_ACCEPTED' ? `<button type="button" data-pick="${o.id}"${lock()}>Start picking</button>` : ''}
-                ${o.status === 'PICKING' ? `<button type="button" data-pack="${o.id}"${lock()}>Mark packed</button>` : ''}
+
               </li>`).join('')}
           </ul>`}
       <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
@@ -700,24 +703,6 @@ function render() {
         setStatus(actionError(e));
         return undefined;
       }).finally(() => { loading = false; render(); });
-    });
-  });
-  document.querySelectorAll('[data-pick]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['pick']!;
-      if (!window.confirm('Start picking this order?')) return;
-      loading = true;
-      void client().transitionOrderStatus(id, 'PICKING').then(() => refresh()).then(() => setStatus(`Picking ${short(id)}`)).catch((e) => setStatus(actionError(e))).finally(() => { loading = false; render(); });
-    });
-  });
-  document.querySelectorAll('[data-pack]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['pack']!;
-      const order = orders.find((o) => String(o.id) === id);
-      const shortStock = (order?.items ?? []).some((it) => (invFor(String(it.productId))?.available ?? 0) < it.quantity);
-      if (!window.confirm(shortStock ? 'Some lines are short on stock. Mark packed anyway? No barcode in this catalog.' : 'Mark this order packed? No barcode — confirm lines yourself.')) return;
-      loading = true;
-      void client().transitionOrderStatus(id, 'PACKED').then(() => refresh()).then(() => setStatus(`Packed ${short(id)}`)).catch((e) => setStatus(actionError(e))).finally(() => { loading = false; render(); });
     });
   });
   document.querySelectorAll('[data-decline]').forEach((btn) => {
