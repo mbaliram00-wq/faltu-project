@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
-      - run: pnpm install
+      - run: pnpm install --no-frozen-lockfile # Temporary lockfile regeneration; revert after committing generated lockfile
       - name: Full gate
         run: pnpm verify
       - name: Upload test artifacts
@@ -28,6 +28,7 @@ jobs:
         with:
           name: gate-artifacts
           path: |
+            pnpm-lock.yaml
             test-results.xml
             coverage/coverage-summary.json
 
@@ -65,7 +66,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install
+      - run: pnpm install --no-frozen-lockfile # Temporary lockfile regeneration; revert after committing generated lockfile
       - run: pnpm build:packages
       - name: Initialize database from baseline migrations
         run: node scripts/init-database.mjs
