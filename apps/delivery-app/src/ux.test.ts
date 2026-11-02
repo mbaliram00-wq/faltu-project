@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { THUMB_ZONE, insideThumbZone, MIN_TAP_TARGET } from './thumb-zone.js';
+import { THUMB_ZONE, insideThumbZone, MIN_TAP_TARGET, thumbZoneCss } from './thumb-zone.js';
 import { urgencyBorder, URGENCY_WARNING, URGENCY_ERROR } from './urgency.js';
 
 describe('S1.6 — one-handed operation zone', () => {
@@ -17,6 +17,14 @@ describe('S1.6 — one-handed operation zone', () => {
 
   it('enforces the 48dp minimum tap-target size', () => {
     expect(MIN_TAP_TARGET).toBe(48);
+  });
+
+  it('emits a shell constraint string: header display-only, interactive ≥48dp', () => {
+    const css = thumbZoneCss();
+    expect(css).toContain('main{min-height:100vh}');
+    expect(css).toContain('header{pointer-events:none}');
+    expect(css).toContain(`min-height:${THUMB_ZONE.ratio * 100}vh`);
+    expect(css).toContain('min-height:48px');
   });
 });
 

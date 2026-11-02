@@ -58,6 +58,8 @@ async function seedFixture() {
       await prisma.refundOrderOutbox.deleteMany({ where: { id: outbox.id } });
       await prisma.refund.deleteMany({ where: { id: refund.id } });
       await prisma.payment.deleteMany({ where: { id: paymentId } });
+      // OrderEvents (order-module domain events) FK-reference the order with no
+      // cascade — delete dependents first or the FK blocks order removal.
       await prisma.orderEvent.deleteMany({ where: { orderId } });
       await prisma.order.deleteMany({ where: { id: orderId } });
       await prisma.store.deleteMany({ where: { id: storeId } });

@@ -4,7 +4,7 @@ on:
   push:
     branches: [master, rebuild]
   pull_request:
-    branches: [master, fix/payment-webhook-event-routing-2026-10-30, fix/test-catalog-date-determinism-master-2026-11-01]
+    branches: [master, fix/payment-webhook-event-routing-2026-10-30, fix/baseline-ci-20261102]
 
 jobs:
   gate:
