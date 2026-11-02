@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@faltu/utils": "workspace:*",
-    "@faltu/modules/event-bus": "workspace:*",
+    "@faltu/event-bus": "workspace:*",
     "ioredis": "^5.0.0",
     "ws": "^8.18.0",
     "@faltu/db": "workspace:*"
