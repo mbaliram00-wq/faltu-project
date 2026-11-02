@@ -124,7 +124,7 @@ production data volume._
 _Focus: Fault tolerance and automated recovery._
 
 - [x] **Redpanda Integration**: Event-driven communication on Redpanda (Kafka API-compatible, dev compose platform
-      profile :19092) — `@faltu/modules/event-bus` (kafkajs producer/consumer wrappers, lazy + best-effort, single
+      profile :19092) — `@faltu/event-bus` (kafkajs producer/consumer wrappers, lazy + best-effort, single
       `faltu.events` topic). Live producers: **Order** ws-events mirror (`bcast()` — order.status, order.substituted,
       dispatch.assigned) and **domain events from the production paths of Notification, Location, and Fraud Detection**
       (`notification.created`, `location.ping`, `fraud.verdict` via an injected bus sink — modules stay leaf packages
