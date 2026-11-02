@@ -132,6 +132,8 @@ jobs:
             cd "$GITHUB_WORKSPACE"
             echo "::endgroup::"
           done
+      - name: Verify Node timer API typing in integration setup
+        run: grep -q "setInterval as setNodeInterval" scripts/setup-integration.ts
       - name: Verify frozen lockfile and full monorepo gate
         run: |
           pnpm install --lockfile-only --no-frozen-lockfile
