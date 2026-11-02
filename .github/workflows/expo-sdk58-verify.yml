@@ -80,6 +80,7 @@ jobs:
               if (actual !== expected) throw new Error(app + ': expected ' + name + ' ' + expected + ', got ' + actual);
             }
             if (p.dependencies?.['expo-av']) throw new Error(app + ': deprecated expo-av dependency remains');
+            if (p.dependencies?.['expo-modules-core'] || p.devDependencies?.['expo-modules-autolinking']) throw new Error(app + ': Expo internal modules must remain transitive dependencies');
             if (p.expo?.doctor?.appConfigFieldsNotSyncedCheck?.enabled !== false) throw new Error(app + ': native config sync check must remain disabled while native folders are committed and regenerated in CI');
           }
           const delivery = require('./apps/delivery-mobile/app.json');
