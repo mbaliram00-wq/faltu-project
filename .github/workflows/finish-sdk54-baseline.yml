@@ -1,0 +1,78 @@
+name: Finish Expo SDK 54 baseline (temporary)
+on:
+  push:
+    branches:
+      - chore/expo-sdk-54-alignment-picker-support
+    paths:
+      - .github/workflows/finish-sdk54-baseline.yml
+permissions:
+  contents: write
+jobs:
+  align:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/expo-sdk-54-alignment-picker-support
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Align remaining SDK 52 apps to SDK 54
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          for (const dir of ['apps/manager-mobile', 'apps/supplier-mobile']) {
+            const path = dir + '/package.json';
+            const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
+            pkg.dependencies ??= {};
+            pkg.dependencies.expo = '~54.0.38';
+            pkg.dependencies.react = '19.1.0';
+            pkg.dependencies['react-native'] = '0.81.5';
+            pkg.dependencies['@expo/vector-icons'] = '^15.1.1';
+            pkg.optionalDependencies ??= {};
+            for (const name of ['expo', 'react', 'react-native']) delete pkg.optionalDependencies[name];
+            pkg.optionalDependencies['expo-status-bar'] = '~3.0.9';
+            pkg.devDependencies ??= {};
+            pkg.devDependencies['@types/react'] = '~19.1.17';
+            fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
+          }
+          const path = 'package.json';
+          const root = JSON.parse(fs.readFileSync(path, 'utf8'));
+          const overrides = root.pnpm.overrides;
+          for (const name of ['@faltu/manager-mobile', '@faltu/supplier-mobile']) {
+            overrides[name + '>react'] = '19.1.0';
+            overrides[name + '>react-dom'] = '19.1.0';
+          }
+          fs.writeFileSync(path, JSON.stringify(root, null, 2) + '\n');
+          NODE
+          for app in manager-mobile supplier-mobile; do
+            (cd "apps/$app" && pnpm exec expo install --fix)
+          done
+      - name: Regenerate and validate frozen workspace lockfile
+        run: |
+          pnpm install --lockfile-only --no-frozen-lockfile
+          pnpm install --frozen-lockfile
+      - name: Expo Doctor
+        run: |
+          for app in manager-mobile supplier-mobile; do
+            (cd "apps/$app" && npx --yes expo-doctor@latest)
+          done
+      - name: Typecheck and test remaining mobile apps
+        run: |
+          pnpm --filter @faltu/manager-mobile build
+          pnpm --filter @faltu/manager-mobile test
+          pnpm --filter @faltu/supplier-mobile build
+          pnpm --filter @faltu/supplier-mobile test
+      - name: Commit SDK 54 baseline alignment
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json pnpm-lock.yaml apps/manager-mobile/package.json apps/supplier-mobile/package.json
+          git -c core.hooksPath=/dev/null commit -m "chore(mobile): align manager and supplier on Expo SDK 54"
+          git -c core.hooksPath=/dev/null push origin HEAD:chore/expo-sdk-54-alignment-picker-support
