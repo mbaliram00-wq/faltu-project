@@ -2008,6 +2008,7 @@ async function main() {
   // of the server quote the buyer must review.
   await json('POST', '/cart/trim-stock', { token: buyer });
   let checkoutQuote;
+  let serviceabilityGateOff = false;
   try {
     checkoutQuote = await json('POST', '/cart/quote', {
       token: buyer,
@@ -2020,14 +2021,11 @@ async function main() {
         token: adminTok,
         body: { enabled: false },
       });
+      serviceabilityGateOff = true;
       console.log('! STORE_CLOSED — serviceability_enforcement off for quote smoke');
       checkoutQuote = await json('POST', '/cart/quote', {
         token: buyer,
         body: checkoutBody,
-      });
-      await json('PATCH', '/config/flags/serviceability_enforcement', {
-        token: adminTok,
-        body: { enabled: true, killSwitch: false },
       });
     } else {
       throw err;
@@ -2036,10 +2034,23 @@ async function main() {
   if (!checkoutQuote.quoteId || checkoutQuote.pricing?.totalPaisa == null) {
     throw new Error('checkout quote missing ID or server total');
   }
-  const checked = await json('POST', '/cart/checkout', {
-    token: buyer,
-    body: { ...checkoutBody, quoteId: checkoutQuote.quoteId },
-  });
+  let checked;
+  try {
+    checked = await json('POST', '/cart/checkout', {
+      token: buyer,
+      body: { ...checkoutBody, quoteId: checkoutQuote.quoteId },
+    });
+  } finally {
+    // Restore before assertions: an out-of-hours run must not leave the flag off,
+    // and the checkout itself is gated by the same flag.
+    if (serviceabilityGateOff) {
+      await json('PATCH', '/config/flags/serviceability_enforcement', {
+        token: adminTok,
+        body: { enabled: true, killSwitch: false },
+      });
+      console.log('! serviceability_enforcement restored after checkout');
+    }
+  }
   if (!checked.order?.id) throw new Error('cart checkout missing order');
   if (checked.cart?.items?.length) throw new Error('cart not cleared after checkout');
   if (checked.pricing?.citySlug !== 'gurgaon') {
