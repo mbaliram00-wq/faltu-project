@@ -5,6 +5,7 @@ on:
       - chore/expo-sdk-58-upgrade
     paths:
       - .github/workflows/expo-sdk58-verify.yml
+      - apps/dark-store-mobile/shims.d.ts
 permissions:
   contents: write
 concurrency:
