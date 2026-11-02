@@ -414,12 +414,23 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
     const packerEvents: { channel: string; event: string; data: unknown }[] = [];
     const managerEvents: { channel: string; event: string; data: unknown }[] = [];
     const opsEvents: { channel: string; event: string; data: unknown }[] = [];
-    p.ws.on('message', (d) => partnerEvents.push(JSON.parse(String(d)) as typeof partnerEvents[number]));
-    pu.ws.on('message', (d) => unscopedPartnerEvents.push(JSON.parse(String(d)) as typeof unscopedPartnerEvents[number]));
-    ls.ws.on('message', (d) => legacyStoreEvents.push(JSON.parse(String(d)) as typeof legacyStoreEvents[number]));
-    pk.ws.on('message', (d) => packerEvents.push(JSON.parse(String(d)) as typeof packerEvents[number]));
-    m.ws.on('message', (d) => managerEvents.push(JSON.parse(String(d)) as typeof managerEvents[number]));
-    o.ws.on('message', (d) => opsEvents.push(JSON.parse(String(d)) as typeof opsEvents[number]));
+    // Control frames (subscribed/denied/unsubscribed) are handshake state,
+    // not business events. Keep this assertion focused on actual fan-out data.
+    const collectEvent = (
+      target: { channel: string; event: string; data: unknown }[],
+      raw: unknown,
+    ) => {
+      const message = JSON.parse(String(raw)) as { channel?: string; event?: string; data?: unknown };
+      if (typeof message.event === 'string' && typeof message.channel === 'string') {
+        target.push(message as { channel: string; event: string; data: unknown });
+      }
+    };
+    p.ws.on('message', (d) => collectEvent(partnerEvents, d));
+    pu.ws.on('message', (d) => collectEvent(unscopedPartnerEvents, d));
+    ls.ws.on('message', (d) => collectEvent(legacyStoreEvents, d));
+    pk.ws.on('message', (d) => collectEvent(packerEvents, d));
+    m.ws.on('message', (d) => collectEvent(managerEvents, d));
+    o.ws.on('message', (d) => collectEvent(opsEvents, d));
 
     p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
     p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
