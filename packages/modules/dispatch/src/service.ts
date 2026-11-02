@@ -234,7 +234,7 @@ export type DispatchSignal =
   /** Ops force-assigned an escalated order to another rider. */
   | { kind: 'REASSIGNED'; orderId: string; previousRiderId: string | null; riderId: string };
 
-/** Domain-event sink contract (structural match with @faltu/modules/event-bus). */
+/** Domain-event sink contract (structural match with @faltu/event-bus). */
 export interface BusEvents {
   emit(event: string, data: unknown): Promise<void>;
 }
