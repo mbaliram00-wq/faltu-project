@@ -41,8 +41,10 @@ jobs:
             cd "$GITHUB_WORKSPACE"
             echo "::endgroup::"
           done
-      - name: Regenerate workspace lockfile
-        run: pnpm install --no-frozen-lockfile
+      - name: Regenerate workspace lockfile and clean hoisted install
+        run: |
+          pnpm install --force --no-frozen-lockfile
+          pnpm dedupe
       - name: Regenerate Android native projects from app config
         shell: bash
         run: |
