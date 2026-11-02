@@ -85,6 +85,8 @@ async function seedFixture() {
       await prisma.refundOrderOutbox.deleteMany({ where: { orderId } });
       await prisma.refund.deleteMany({ where: { paymentId } });
       await prisma.payment.deleteMany({ where: { id: paymentId } });
+      // OrderEvent has a restrictive FK to Order; remove the audit trail fixture first.
+      await prisma.orderEvent.deleteMany({ where: { orderId } });
       await prisma.order.deleteMany({ where: { id: orderId } });
       await prisma.store.deleteMany({ where: { id: storeId } });
       await prisma.user.deleteMany({ where: { id: userId } });
