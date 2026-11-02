@@ -35,7 +35,7 @@
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/auth-account.test.ts` | monolith | 3 tests |
-| `apps/backend/monolith/src/auth-otp.test.ts` | monolith | 24 tests |
+| `apps/backend/monolith/src/auth-otp.test.ts` | monolith | 26 tests |
 | `apps/backend/monolith/src/auth-partner.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/auth-revoke.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 10 tests |
@@ -114,6 +114,7 @@
 | `apps/buyer-web/src/lib/toast.test.ts` | buyer-web | 6 tests |
 | `apps/buyer-web/src/lib/validate.test.ts` | buyer-web | 11 tests |
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
+| `apps/dark-store-mobile/src/pickup-handover.test.ts` | dark-store-mobile | 8 tests |
 | `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 2 tests |
 | `apps/dark-store-web/src/main.test.ts` | dark-store-web | 1 tests |
 | `apps/delivery-app/src/availability-machine.test.ts` | delivery-app | 28 tests |
@@ -131,6 +132,7 @@
 | `apps/delivery-app/src/profile-utils.test.ts` | delivery-app | 19 tests |
 | `apps/delivery-app/src/rider-labels.test.ts` | delivery-app | 8 tests |
 | `apps/delivery-app/src/rider-ux.test.ts` | delivery-app | 30 tests |
+| `apps/delivery-app/src/shift-attendance.test.ts` | delivery-app | 13 tests |
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 8 tests |
 | `apps/delivery-mobile/src/backgroundLocation.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/backgroundLocationStart.test.ts` | delivery-mobile | 4 tests |
@@ -162,6 +164,8 @@
 | `apps/restaurant-web/src/alerts.test.ts` | restaurant-web | 10 tests |
 | `apps/restaurant-web/src/labels.test.ts` | restaurant-web | 18 tests |
 | `apps/restaurant-web/src/login.test.ts` | restaurant-web | 9 tests |
+| `apps/restaurant-web/src/order-errors.test.ts` | restaurant-web | 5 tests |
+| `apps/restaurant-web/src/order-sync.test.ts` | restaurant-web | 2 tests |
 | `apps/restaurant-web/src/outlets.test.ts` | restaurant-web | 3 tests |
 | `apps/restaurant-web/src/owner-hub.test.ts` | restaurant-web | 7 tests |
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
@@ -190,6 +194,7 @@
 | `packages/modules/catalog/src/routes.auth.test.ts` | catalog | 20 tests |
 | `packages/modules/catalog/src/staff-linking.test.ts` | catalog | 1 tests |
 | `packages/modules/catalog/src/staff-reactivation.auth.test.ts` | catalog | 3 tests |
+| `packages/modules/catalog/src/staff-role-allowlist.auth.test.ts` | catalog | 3 tests |
 | `packages/modules/compliance/src/compliance.test.ts` | compliance | 12 tests |
 | `packages/modules/config/src/config.test.ts` | config | 59 tests |
 | `packages/modules/config/src/store-geo.test.ts` | config | 6 tests |
@@ -230,6 +235,7 @@
 | `packages/modules/notification/src/notify.test.ts` | notification | 9 tests |
 | `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |
 | `packages/modules/order/src/access-secure.test.ts` | order | 12 tests |
+| `packages/modules/order/src/access.secure.test.ts` | order | 7 tests |
 | `packages/modules/order/src/access.test.ts` | order | 37 tests |
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
@@ -253,7 +259,7 @@
 | `packages/modules/payment/src/routes.webhook-event.test.ts` | payment | 9 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-payload.test.ts` | payment | 4 tests |
-| `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 45 tests |
+| `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 52 tests |
 | `packages/modules/returns/src/metrics.test.ts` | returns | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 36 tests |
@@ -288,7 +294,7 @@
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 9 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 5 tests |
-| `apps/backend/monolith/src/server.integration.test.ts` | monolith | 23 tests |
+| `apps/backend/monolith/src/server.integration.test.ts` | monolith | 24 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 4 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 5 tests |

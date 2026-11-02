@@ -54,6 +54,10 @@ const en = {
   floorMovedTitle: 'Floor work moved to Faltu Picker',
   floorMovedBody: 'Picking, substitutions, picked quantities and packing are handled in the dedicated Faltu Picker app. This console is read-only for floor tasks.',
   floorReadOnly: 'Floor actions are handled in Faltu Picker. This order view is read-only for picking and packing.',
+  handoverTitle: 'Pickup handover',
+  handoverIssued: 'Pickup code issued',
+  handoverGenerate: 'Generate pickup code',
+  handoverInstruction: 'Share this code with the rider only at the physical handoff. It expires in 10 minutes and can be used once.',
 };
 
 const hi: typeof en = {
@@ -104,6 +108,10 @@ const hi: typeof en = {
   floorMovedTitle: 'फ्लोर का काम Faltu Picker ऐप में होगा',
   floorMovedBody: 'पिकिंग, सामान बदलना, उठाई गई मात्रा और पैकिंग का काम Faltu Picker ऐप में होगा। इस ऐप में फ्लोर के काम केवल देखे जा सकते हैं।',
   floorReadOnly: 'पिकिंग और पैकिंग का काम Faltu Picker ऐप में होगा। यहाँ इस ऑर्डर की जानकारी केवल देखी जा सकती है.',
+  handoverTitle: 'पिकअप हैंडओवर',
+  handoverIssued: 'पिकअप कोड जारी किया गया',
+  handoverGenerate: 'पिकअप कोड बनाएं',
+  handoverInstruction: 'राइडर आने पर ही यह कोड बताएं। यह 10 मिनट में समाप्त होगा और एक बार ही इस्तेमाल हो सकता है।',
 };
 
 const bho: typeof en = {
@@ -154,6 +162,10 @@ const bho: typeof en = {
   floorMovedTitle: 'फ्लोर के काम Faltu Picker ऐप में होई',
   floorMovedBody: 'पिकिंग, सामान बदलल, उठावल मात्रा आ पैकिंग के काम Faltu Picker ऐप में होई। एह ऐप में फ्लोर के काम खाली देखल जा सकेला।',
   floorReadOnly: 'पिकिंग आ पैकिंग के काम Faltu Picker ऐप में होई। इहाँ ऑर्डर के जानकारी खाली देखल जा सकेला.',
+  handoverTitle: 'पिकअप हैंडओवर',
+  handoverIssued: 'पिकअप कोड जारी हो गइल',
+  handoverGenerate: 'पिकअप कोड बनाईं',
+  handoverInstruction: 'राइडर अइला पर ही ई कोड बताईं। ई 10 मिनट में खतम होई आ एके बेर इस्तेमाल हो सकेला।',
 };
 
 const tables = { en, hi, bho };

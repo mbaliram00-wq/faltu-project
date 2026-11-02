@@ -74,7 +74,7 @@ Cross-cutting principles that recur in every heuristic evaluation:
 
 | Screen | Route | Backing APIs | Status |
 |---|---|---|---|
-| Checkout | `checkout` | `checkoutCart`, `checkServiceability`, `listDeliveryPins`, `getPromo` | ✅ implemented |
+| Checkout | `checkout` | `quoteCartCheckout` → buyer review → `checkoutCart` with `quoteId`, `checkServiceability`, `listDeliveryPins`, `getPromo` | ✅ server quote flow wired; verification pending |
 | Order success | `orderSuccess` | `getOrder`, `getOrderTimeline` | ✅ implemented |
 | Order tracking | `orderTracking` | `getOrderTimeline`, `getDispatchAssignment`, `getDispatchLocation`, `getDeliveryProof`, `getOrderCod` | ✅ implemented |
 | Offers / coupons | `offers` | `listPromos`, `getPromo` | ✅ implemented |

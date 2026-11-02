@@ -212,3 +212,9 @@ export function classifyStaffAssignment(
   if (rows.length > 0) return { state: 'disabled' };
   return { state: 'unassigned' };
 }
+
+
+/** Store-scoped identities must have an active persisted Staff assignment. */
+export function staffAssignmentAllowsAuthentication(role: string, assignment: StaffAssignmentState): boolean {
+  return !STORE_SCOPED_ROLES.has(role) || assignment.state === 'active';
+}
