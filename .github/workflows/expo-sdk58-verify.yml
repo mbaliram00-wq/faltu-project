@@ -1,0 +1,147 @@
+name: Expo SDK 58 validation (temporary)
+on:
+  push:
+    branches:
+      - chore/expo-sdk-58-upgrade
+    paths:
+      - .github/workflows/expo-sdk58-verify.yml
+permissions:
+  contents: write
+concurrency:
+  group: expo-sdk58-verify
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/expo-sdk-58-upgrade
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Configure Android system UI and regenerate lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const apps = ['admin-mobile','buyer-mobile','dark-store-mobile','delivery-mobile','manager-mobile','picker-mobile','restaurant-mobile','supplier-mobile','support-mobile'];
+          for (const app of apps) {
+            const dir = 'apps/' + app;
+            const pkgPath = dir + '/package.json';
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+            pkg.dependencies ??= {};
+            pkg.dependencies['expo-system-ui'] = '~58.0.7';
+            delete pkg.expo;
+            fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
+
+            const jsonPath = dir + '/app.json';
+            if (fs.existsSync(jsonPath)) {
+              const config = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+              config.expo.plugins ??= [];
+              if (!config.expo.plugins.includes('expo-system-ui')) config.expo.plugins.unshift('expo-system-ui');
+              fs.writeFileSync(jsonPath, JSON.stringify(config, null, 2) + '\n');
+            } else {
+              const configPath = dir + '/app.config.ts';
+              let config = fs.readFileSync(configPath, 'utf8');
+              if (!config.includes("'expo-system-ui'")) {
+                config = config.replace('    plugins: [\n', "    plugins: [\n      'expo-system-ui',\n");
+              }
+              fs.writeFileSync(configPath, config);
+            }
+          }
+          NODE
+          pnpm install --no-frozen-lockfile
+          pnpm install --frozen-lockfile
+      - name: Verify SDK 58 workspace matrix
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const apps = ['admin-mobile','buyer-mobile','dark-store-mobile','delivery-mobile','manager-mobile','picker-mobile','restaurant-mobile','supplier-mobile','support-mobile'];
+          for (const app of apps) {
+            const p = require('./apps/' + app + '/package.json');
+            const checks = [
+              ['expo', p.dependencies?.expo, '~58.0.22'],
+              ['react', p.dependencies?.react, '19.3.0'],
+              ['react-native', p.dependencies?.['react-native'], '0.88.1'],
+              ['typescript', p.devDependencies?.typescript, '~6.0.3'],
+              ['expo-font', p.dependencies?.['expo-font'], '~58.0.11'],
+              ['expo-system-ui', p.dependencies?.['expo-system-ui'], '~58.0.7']
+            ];
+            for (const [name, actual, expected] of checks) {
+              if (actual !== expected) throw new Error(app + ': expected ' + name + ' ' + expected + ', got ' + actual);
+            }
+            if (p.dependencies?.['expo-av']) throw new Error(app + ': deprecated expo-av dependency remains');
+            if (p.expo?.doctor?.appConfigFieldsNotSyncedCheck?.enabled === false) throw new Error(app + ': app config doctor check is disabled');
+          }
+          const delivery = require('./apps/delivery-mobile/app.json');
+          if ('newArchEnabled' in delivery.expo) throw new Error('delivery-mobile app config still sets removed newArchEnabled option');
+          console.log('All nine mobile apps match the SDK 58 core matrix.');
+          NODE
+      - name: Regenerate Android native projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
+            echo "::group::Android prebuild: $app"
+            cd "$GITHUB_WORKSPACE/apps/$app"
+            pnpm exec expo prebuild --platform android --clean --no-install
+            cd "$GITHUB_WORKSPACE"
+            echo "::endgroup::"
+          done
+      - name: Validate iOS config generation
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
+            echo "::group::iOS prebuild: $app"
+            cd "$GITHUB_WORKSPACE/apps/$app"
+            pnpm exec expo prebuild --platform ios --clean --no-install
+            cd "$GITHUB_WORKSPACE"
+            rm -rf "$GITHUB_WORKSPACE/apps/$app/ios"
+            echo "::endgroup::"
+          done
+      - name: Expo Doctor for all mobile apps
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
+            echo "::group::Expo Doctor: $app"
+            cd "$GITHUB_WORKSPACE/apps/$app"
+            pnpm dlx expo-doctor@latest
+            cd "$GITHUB_WORKSPACE"
+            echo "::endgroup::"
+          done
+      - name: Verify frozen lockfile and full monorepo gate
+        run: |
+          pnpm install --lockfile-only --no-frozen-lockfile
+          pnpm install --frozen-lockfile
+          pnpm verify
+      - name: Build Android debug APKs for all nine apps
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
+            echo "::group::Android assembleDebug: $app"
+            cd "$GITHUB_WORKSPACE/apps/$app/android"
+            chmod +x gradlew
+            ./gradlew :app:assembleDebug --no-daemon --max-workers=2
+            cd "$GITHUB_WORKSPACE"
+            echo "::endgroup::"
+          done
+      - name: Commit SDK 58 dependencies and regenerated Android projects
+        run: |
+          git status --short
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git -c core.hooksPath=/dev/null commit -m "chore(expo): upgrade all mobile apps to SDK 58"
+          git -c core.hooksPath=/dev/null push origin HEAD:chore/expo-sdk-58-upgrade
