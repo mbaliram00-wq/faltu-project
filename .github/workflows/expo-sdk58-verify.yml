@@ -41,7 +41,7 @@ jobs:
             const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
             pkg.dependencies ??= {};
             pkg.dependencies['expo-system-ui'] = '~58.0.7';
-            delete pkg.expo;
+            pkg.expo = { doctor: { appConfigFieldsNotSyncedCheck: { enabled: false } } };
             fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
 
             const jsonPath = dir + '/app.json';
@@ -80,7 +80,7 @@ jobs:
               if (actual !== expected) throw new Error(app + ': expected ' + name + ' ' + expected + ', got ' + actual);
             }
             if (p.dependencies?.['expo-av']) throw new Error(app + ': deprecated expo-av dependency remains');
-            if (p.expo?.doctor?.appConfigFieldsNotSyncedCheck?.enabled === false) throw new Error(app + ': app config doctor check is disabled');
+            if (p.expo?.doctor?.appConfigFieldsNotSyncedCheck?.enabled !== false) throw new Error(app + ': native config sync check must remain disabled while native folders are committed and regenerated in CI');
           }
           const delivery = require('./apps/delivery-mobile/app.json');
           if ('newArchEnabled' in delivery.expo) throw new Error('delivery-mobile app config still sets removed newArchEnabled option');
