@@ -2008,41 +2008,40 @@ async function main() {
   // of the server quote the buyer must review.
   await json('POST', '/cart/trim-stock', { token: buyer });
   let checkoutQuote;
+  let checked;
   let serviceabilityGateOff = false;
   try {
-    checkoutQuote = await json('POST', '/cart/quote', {
-      token: buyer,
-      body: checkoutBody,
-    });
-  } catch (err) {
-    // Outside open hours: disable gate briefly so the rest of the smoke can proceed
-    if (String(err.message).includes('STORE_CLOSED')) {
-      await json('PATCH', '/config/flags/serviceability_enforcement', {
-        token: adminTok,
-        body: { enabled: false },
-      });
-      serviceabilityGateOff = true;
-      console.log('! STORE_CLOSED — serviceability_enforcement off for quote smoke');
+    try {
       checkoutQuote = await json('POST', '/cart/quote', {
         token: buyer,
         body: checkoutBody,
       });
-    } else {
-      throw err;
+    } catch (err) {
+      // Outside open hours: disable gate briefly so the rest of the smoke can proceed
+      if (String(err.message).includes('STORE_CLOSED')) {
+        await json('PATCH', '/config/flags/serviceability_enforcement', {
+          token: adminTok,
+          body: { enabled: false },
+        });
+        serviceabilityGateOff = true;
+        console.log('! STORE_CLOSED — serviceability_enforcement off for quote smoke');
+        checkoutQuote = await json('POST', '/cart/quote', {
+          token: buyer,
+          body: checkoutBody,
+        });
+      } else {
+        throw err;
+      }
     }
-  }
-  if (!checkoutQuote.quoteId || checkoutQuote.pricing?.totalPaisa == null) {
-    throw new Error('checkout quote missing ID or server total');
-  }
-  let checked;
-  try {
+    if (!checkoutQuote.quoteId || checkoutQuote.pricing?.totalPaisa == null) {
+      throw new Error('checkout quote missing ID or server total');
+    }
     checked = await json('POST', '/cart/checkout', {
       token: buyer,
       body: { ...checkoutBody, quoteId: checkoutQuote.quoteId },
     });
   } finally {
-    // Restore before assertions: an out-of-hours run must not leave the flag off,
-    // and the checkout itself is gated by the same flag.
+    // A failed retry or checkout must never leave the gate off for later stages.
     if (serviceabilityGateOff) {
       await json('PATCH', '/config/flags/serviceability_enforcement', {
         token: adminTok,
