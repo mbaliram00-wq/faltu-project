@@ -30,6 +30,25 @@ jobs:
           java-version: '17'
       - name: Resolve workspace and generate lockfile
         run: pnpm install --no-frozen-lockfile
+      - name: Verify SDK 58 core dependency matrix
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const apps = ["admin-mobile", "buyer-mobile", "dark-store-mobile", "delivery-mobile", "manager-mobile", "picker-mobile", "restaurant-mobile", "supplier-mobile", "support-mobile"];
+          for (const app of apps) {
+            const p = require("./apps/" + app + "/package.json");
+            const checks = [
+              ["expo", p.dependencies?.expo, "~58.0.22"],
+              ["react", p.dependencies?.react, "19.3.0"],
+              ["react-native", p.dependencies?.["react-native"], "0.88.1"],
+              ["typescript", p.devDependencies?.typescript, "~6.0.3"],
+              ["expo-font", p.dependencies?.["expo-font"], "~58.0.11"]
+            ];
+            for (const [name, actual, expected] of checks) {
+              if (actual !== expected) throw new Error(app + ": expected " + name + " " + expected + ", got " + actual);
+            }
+          }
+          console.log("All nine mobile apps match the SDK 58 core matrix.");
+          NODE
       - name: Regenerate Android native projects from app config
         shell: bash
         run: |
