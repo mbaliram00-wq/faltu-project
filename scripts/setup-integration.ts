@@ -408,7 +408,7 @@ export async function teardown(): Promise<void> {
       exited,
       new Promise<boolean>((r) => {
         const timer = setNodeTimeout(() => r(false), 2000);
-        timer.unref();
+        unrefNodeTimer(timer);
       }),
     ]);
     if (!soft) {
