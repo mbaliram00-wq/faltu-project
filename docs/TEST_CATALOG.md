@@ -128,7 +128,7 @@
 | `apps/delivery-app/src/offer-state.test.ts` | delivery-app | 7 tests |
 | `apps/delivery-app/src/offline-queue.test.ts` | delivery-app | 5 tests |
 | `apps/delivery-app/src/profile-utils.test.ts` | delivery-app | 19 tests |
-| `apps/delivery-app/src/rider-ux.test.ts` | delivery-app | 27 tests |
+| `apps/delivery-app/src/rider-ux.test.ts` | delivery-app | 30 tests |
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 7 tests |
 | `apps/delivery-mobile/src/backgroundLocation.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/backgroundLocationStart.test.ts` | delivery-mobile | 4 tests |
