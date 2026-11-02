@@ -1,4 +1,4 @@
-name: Expo SDK 58 dependency alignment (temporary)
+name: Expo SDK 58 dependency and native alignment (temporary)
 on:
   push:
     branches:
@@ -13,7 +13,7 @@ concurrency:
 jobs:
   align:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +24,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: Resolve workspace and generate lockfile
         run: pnpm install --no-frozen-lockfile
       - name: Align Expo-managed dependencies for every mobile app
@@ -37,7 +41,7 @@ jobs:
             cd "$GITHUB_WORKSPACE"
             echo "::endgroup::"
           done
-      - name: Regenerate frozen workspace lockfile
+      - name: Regenerate workspace lockfile
         run: pnpm install --no-frozen-lockfile
       - name: Expo Doctor for every mobile app
         shell: bash
@@ -50,15 +54,38 @@ jobs:
             cd "$GITHUB_WORKSPACE"
             echo "::endgroup::"
           done
-      - name: Commit aligned manifests and lockfile
+      - name: Regenerate Android native projects from app config
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
+            echo "::group::Expo prebuild Android: $app"
+            cd "$GITHUB_WORKSPACE/apps/$app"
+            pnpm exec expo prebuild --platform android --clean --no-install
+            cd "$GITHUB_WORKSPACE"
+            echo "::endgroup::"
+          done
+      - name: Build Android debug variants
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
+            echo "::group::Android assembleDebug: $app"
+            cd "$GITHUB_WORKSPACE/apps/$app/android"
+            chmod +x gradlew
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            cd "$GITHUB_WORKSPACE"
+            echo "::endgroup::"
+          done
+      - name: Commit aligned manifests, lockfile and native projects
         run: |
           git status --short
           if git diff --quiet; then
-            echo "Expo dependencies already aligned."
+            echo "Expo dependencies and native projects already aligned."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/*-mobile/package.json pnpm-lock.yaml package.json
-          git -c core.hooksPath=/dev/null commit -m "chore(expo): align SDK 58 dependencies and lockfile"
+          git add apps/*-mobile/package.json apps/*-mobile/android packages/modules/web-tokens/package.json pnpm-lock.yaml package.json
+          git -c core.hooksPath=/dev/null commit -m "chore(expo): align SDK 58 dependencies and Android projects"
           git -c core.hooksPath=/dev/null push origin HEAD:chore/expo-sdk-58-upgrade
