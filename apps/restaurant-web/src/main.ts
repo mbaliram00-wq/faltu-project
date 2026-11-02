@@ -90,7 +90,16 @@ let me: AuthUser | null = null;
 let store: Store | null = null;
 let orders: Order[] = [];
 let ordersScopeKey: string | null = null;
+let ordersRefreshSequence = 0;
 let ordersSyncError = '';
+
+/** Invalidate in-flight refreshes before an account, token or outlet switch. */
+function invalidateOrdersRefresh(): void {
+  ordersRefreshSequence += 1;
+  orders = [];
+  ordersScopeKey = null;
+  ordersSyncError = '';
+}
 let outletSyncError = '';
 let notifications: Notification[] = [];
 let tokenDraft = token;
@@ -201,6 +210,7 @@ async function sessionExpired(): Promise<void> {
       /* refresh failed — fall through to a full sign-out */
     }
   }
+  invalidateOrdersRefresh();
   token = '';
   refreshToken = '';
   tokenDraft = '';
@@ -338,8 +348,11 @@ function chimeTick(): void {
 }
 
 async function refresh() {
+  const refreshSequence = ++ordersRefreshSequence;
   const api = client();
-  me = await api.me();
+  const refreshedMe = await api.me();
+  if (refreshSequence !== ordersRefreshSequence) return;
+  me = refreshedMe;
   // Wrong-role token: a buyer's own orders must not render as a board, and its
   // 90 pending rows must not drive the chime. The notice stands in for the board.
   if (!CONSOLE_ROLES.has(String(me?.role ?? ''))) {
@@ -356,9 +369,12 @@ async function refresh() {
   // (Swiggy "All Outlets"). Store staff still see only their own store.
   if (String(me?.role ?? '') === 'partner' || String(me?.role ?? '') === 'admin') {
     try {
-      myStores = (await api.listMyStores()).stores ?? [];
+      const refreshedStores = (await api.listMyStores()).stores ?? [];
+      if (refreshSequence !== ordersRefreshSequence) return;
+      myStores = refreshedStores;
       outletSyncError = '';
     } catch {
+      if (refreshSequence !== ordersRefreshSequence) return;
       // Outlet membership determines which partner orders may be queried.
       // Do not turn an access/sync failure into an empty scope and continue.
       // The current outlet authorization scope cannot be verified. Do not keep
@@ -413,8 +429,10 @@ async function refresh() {
   let fetchedOrders: Order[];
   try {
     fetchedOrders = await api.listOrders(boardScope ? { storeIds: boardScope } : undefined);
+    if (refreshSequence !== ordersRefreshSequence) return;
     ordersSyncError = '';
   } catch {
+    if (refreshSequence !== ordersRefreshSequence) return;
     // Never convert a failed request into an empty-looking kitchen board.
     // Preserve the last server-confirmed snapshot and require an explicit retry.
     ordersSyncError = orders.length
@@ -425,6 +443,7 @@ async function refresh() {
   }
   if (boardScope) {
     business = await api.getBusinessReport({ days: reportDays, storeIds: boardScope }).catch(() => null);
+    if (refreshSequence !== ordersRefreshSequence) return;
   } else {
     business = null;
   }
@@ -434,6 +453,7 @@ async function refresh() {
   const realCounts = buyerIds.length
     ? await api.customerOrderCounts(sid, buyerIds).catch(() => null)
     : null;
+  if (refreshSequence !== ordersRefreshSequence) return;
   customerCounts = realCounts
     ? new Map(Object.entries(realCounts).map(([k, v]) => [k, Number(v)]))
     : customerOrderCounts(fetchedOrders);
@@ -1877,6 +1897,7 @@ function render() {
     render();
     void verifyPartnerOtp(API_BASE, authPhone, authCode)
       .then((session) => {
+        invalidateOrdersRefresh();
         token = session.token;
         refreshToken = session.refreshToken;
         tokenDraft = session.token;
@@ -1902,6 +1923,8 @@ function render() {
     render();
   });
   bindEvent(document.querySelector('#signout'), 'click', () => {
+    invalidateOrdersRefresh();
+    render();
     void endPartnerSession(API_BASE, token, refreshToken).then(() => {
       token = '';
       refreshToken = '';
@@ -1922,6 +1945,7 @@ function render() {
     });
   });
   bindEvent(document.querySelector('#save'), 'click', () => {
+    invalidateOrdersRefresh();
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     tokenDraft = token;
     // A pasted dev token is its own session — drop the OTP refresh token.
@@ -2304,6 +2328,8 @@ function render() {
   document.querySelectorAll('[data-switch-store]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['switchStore']!;
+      invalidateOrdersRefresh();
+      render();
       void client()
         .switchStore(id)
         .then(async (r) => {
