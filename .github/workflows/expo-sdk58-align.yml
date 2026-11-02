@@ -1,0 +1,64 @@
+name: Expo SDK 58 dependency alignment (temporary)
+on:
+  push:
+    branches:
+      - chore/expo-sdk-58-upgrade
+    paths:
+      - .github/workflows/expo-sdk58-align.yml
+permissions:
+  contents: write
+concurrency:
+  group: expo-sdk58-align
+  cancel-in-progress: true
+jobs:
+  align:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/expo-sdk-58-upgrade
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Resolve workspace and generate lockfile
+        run: pnpm install --no-frozen-lockfile
+      - name: Align Expo-managed dependencies for every mobile app
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
+            echo "::group::Expo install --fix: $app"
+            cd "$GITHUB_WORKSPACE/apps/$app"
+            pnpm exec expo install --fix
+            cd "$GITHUB_WORKSPACE"
+            echo "::endgroup::"
+          done
+      - name: Regenerate frozen workspace lockfile
+        run: pnpm install --no-frozen-lockfile
+      - name: Expo Doctor for every mobile app
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
+            echo "::group::Expo Doctor: $app"
+            cd "$GITHUB_WORKSPACE/apps/$app"
+            pnpm dlx expo-doctor@latest
+            cd "$GITHUB_WORKSPACE"
+            echo "::endgroup::"
+          done
+      - name: Commit aligned manifests and lockfile
+        run: |
+          git status --short
+          if git diff --quiet; then
+            echo "Expo dependencies already aligned."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/*-mobile/package.json pnpm-lock.yaml package.json
+          git -c core.hooksPath=/dev/null commit -m "chore(expo): align SDK 58 dependencies and lockfile"
+          git -c core.hooksPath=/dev/null push origin HEAD:chore/expo-sdk-58-upgrade
