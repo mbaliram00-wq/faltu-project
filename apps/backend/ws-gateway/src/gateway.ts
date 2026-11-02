@@ -392,11 +392,21 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
 }
 
 function applyMessage(subState: Subscription, msg: IncomingMessage): void {
-  if (msg.type === 'subscribe' && msg.channel && canSubscribe(subState.role, subState.userId, msg.channel, subState.storeId)) {
-    subState.channels.add(msg.channel);
+  if (msg.type === 'subscribe' && msg.channel) {
+    if (canSubscribe(subState.role, subState.userId, msg.channel, subState.storeId)) {
+      subState.channels.add(msg.channel);
+      subState.ws.send(JSON.stringify({ type: 'subscribed', channel: msg.channel }));
+    } else {
+      subState.ws.send(JSON.stringify({
+        type: 'subscription_denied',
+        channel: msg.channel,
+        reason: 'not_allowed',
+      }));
+    }
   }
   if (msg.type === 'unsubscribe' && msg.channel) {
     subState.channels.delete(msg.channel);
+    subState.ws.send(JSON.stringify({ type: 'unsubscribed', channel: msg.channel }));
   }
 }
 

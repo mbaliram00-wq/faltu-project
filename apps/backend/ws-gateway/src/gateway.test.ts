@@ -87,6 +87,7 @@ function fakeRedisBus(): {
 interface Client {
   ws: WebSocket;
   next(): Promise<string>;
+  nextRaw(): Promise<string>;
 }
 
 function connect(port: number, qs: string, headers?: Record<string, string>): Promise<Client> {
@@ -100,15 +101,29 @@ function connect(port: number, qs: string, headers?: Record<string, string>): Pr
       if (w) w(m);
       else queue.push(m);
     });
-    ws.on('open', () =>
-      resolve({
-        ws,
-        next: () =>
-          queue.length > 0
-            ? Promise.resolve(queue.shift()!)
-            : new Promise<string>((r) => waiters.push(r)),
-      }),
-    );
+    ws.on('open', () => {
+      const nextRaw = () =>
+        queue.length > 0
+          ? Promise.resolve(queue.shift()!)
+          : new Promise<string>((r) => waiters.push(r));
+      const next = async (): Promise<string> => {
+        while (true) {
+          const raw = await nextRaw();
+          let message: unknown;
+          try {
+            message = JSON.parse(raw);
+          } catch {
+            return raw;
+          }
+          const type = (message as { type?: string } | null)?.type;
+          if (type === 'subscribed' || type === 'subscription_denied' || type === 'unsubscribed') {
+            continue;
+          }
+          return raw;
+        }
+      };
+      resolve({ ws, next, nextRaw });
+    });
     ws.on('error', reject);
   });
 }
@@ -157,6 +172,30 @@ describe('ws-gateway', () => {
     const { ws, next } = await connect(port, '?token=good-token');
     const msg = JSON.parse(await next()) as { type: string; userId: string };
     expect(msg).toEqual({ type: 'connected', userId: 'u1' });
+    ws.close();
+  });
+
+  it('acknowledges allowed subscriptions and denies unowned shared channels', async () => {
+    const { port } = await startGateway(verifyValid);
+    const { ws, nextRaw } = await connect(port, '?token=good-token');
+
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:u1' }));
+    let allowed: { type?: string; channel?: string } | undefined;
+    while (!allowed || allowed.type !== 'subscribed') {
+      allowed = JSON.parse(await nextRaw()) as { type?: string; channel?: string };
+    }
+    expect(allowed).toMatchObject({ type: 'subscribed', channel: 'user:u1' });
+
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    let denied: { type?: string; channel?: string; reason?: string } | undefined;
+    while (!denied || denied.type !== 'subscription_denied') {
+      denied = JSON.parse(await nextRaw()) as { type?: string; channel?: string; reason?: string };
+    }
+    expect(denied).toMatchObject({
+      type: 'subscription_denied',
+      channel: 'ops:fleet',
+      reason: 'not_allowed',
+    });
     ws.close();
   });
 

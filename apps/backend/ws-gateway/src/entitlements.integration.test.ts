@@ -125,19 +125,28 @@ function openClient(port: number, token: string) {
     ws.once('open', resolve);
     ws.once('error', reject);
   });
+  const nextRaw = (timeoutMs = 2_000): Promise<string> => {
+    if (queue.length) return Promise.resolve(queue.shift()!);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for WebSocket message')), timeoutMs);
+      waiters.push((message) => {
+        clearTimeout(timer);
+        resolve(message);
+      });
+    });
+  };
   return {
     ws,
     opened,
-    next(timeoutMs = 2_000): Promise<string> {
-      if (queue.length) return Promise.resolve(queue.shift()!);
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('Timed out waiting for WebSocket message')), timeoutMs);
-        waiters.push((message) => {
-          clearTimeout(timer);
-          resolve(message);
-        });
-      });
+    next: async (timeoutMs = 2_000): Promise<string> => {
+      while (true) {
+        const raw = await nextRaw(timeoutMs);
+        const parsed = JSON.parse(raw) as { type?: string };
+        if (parsed.type === 'subscribed' || parsed.type === 'subscription_denied' || parsed.type === 'unsubscribed') continue;
+        return raw;
+      }
     },
+    nextRaw,
   };
 }
 
