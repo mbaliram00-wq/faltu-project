@@ -1435,15 +1435,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     {it.substituteOfProductId ? ' · substitute' : ''} · stock {inv?.available ?? 0}
                   </Text>
                 </View>
-                {st === 'PICKING' && !it.substituteOfProductId ? (
-                  <Btn
-                    title={t(locale, 'replace')}
-                    variant="ghost"
-                    compact
-                    loading={busy === `subs:${it.productId}`}
-                    onPress={() => void loadSubs(String(o.id), String(it.productId))}
-                  />
-                ) : null}
               </View>
               {picklist?.items ? (() => {
                 const pi = picklist.items.find((x: any) => x.productId === it.productId);
