@@ -102,3 +102,20 @@ export {
   availabilitySummary,
 } from './profile-utils.js';
 export type { AvailabilitySummary } from './profile-utils.js';
+
+export {
+  isValidOffsetInstant,
+  validateShiftWindow,
+  compareShiftWindows,
+  applyAttendanceAction,
+} from './shift-attendance.js';
+export type {
+  ShiftWindow,
+  ShiftWindowError,
+  ShiftWindowValidation,
+  ShiftOverlapResult,
+  AttendanceState,
+  AttendanceAction,
+  AttendanceTransitionError,
+  AttendanceTransitionResult,
+} from './shift-attendance.js';
