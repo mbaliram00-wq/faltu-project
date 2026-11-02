@@ -5863,6 +5863,22 @@ async function main() {
     }
     console.log('✓ payout created (idempotent)');
 
+    // Demo E2E runs without a real PSP payout provider. Simulate the provider's
+    // confirmed transfer in the disposable test database so the clawback test
+    // starts from a genuinely SUCCESS origin. Production code still requires
+    // the PSP provider to return "processed"; never expose this fixture update
+    // through an API or use it against a production database.
+    const { prisma: payoutFixturePrisma } = await import('../packages/db/dist/index.js');
+    await payoutFixturePrisma.payout.update({
+      where: { id: payout.id },
+      data: {
+        status: 'SUCCESS',
+        gatewayPayoutId: `e2e_mock_success_${payout.id}`,
+        processedAt: new Date(),
+      },
+    });
+    console.log('✓ test-only PSP success recorded for clawback origin');
+
     const payout2 = await json('POST', '/payouts/payout', {
       token: admin,
       body: {

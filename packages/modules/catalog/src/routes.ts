@@ -174,6 +174,16 @@ export function canManageStaffIdentity(user: AuthPayload): boolean {
 }
 
 
+/** Persisted Staff.role must stay within roles supported by auth and operations. */
+const STAFF_ASSIGNABLE_ROLES = new Set(['picker', 'packer', 'kitchen', 'manager', 'rider', 'supplier']);
+
+function parseStaffRole(value: unknown): string {
+  if (typeof value !== 'string' || !STAFF_ASSIGNABLE_ROLES.has(value)) {
+    throw badRequest(`role must be one of: ${[...STAFF_ASSIGNABLE_ROLES].join(', ')}`);
+  }
+  return value;
+}
+
 /**
  * DB-backed authorization for catalog staff-management routes.
  * Partner ownership is verified against Store.partnerId; manager authority is
@@ -1654,7 +1664,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const b = req.body as Record<string, unknown>;
       const name = String(b.name ?? '').trim().slice(0, 100);
       const phone = b.phone !== undefined ? String(b.phone).slice(0, 20) : null;
-      const role = b.role !== undefined ? String(b.role).slice(0, 20) : 'kitchen';
+      const role = b.role !== undefined ? parseStaffRole(b.role) : 'kitchen';
       if (!name) throw badRequest('name must be a non-empty string');
       let userId: string | null | undefined;
       if (b.userId !== undefined) {
@@ -1706,7 +1716,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       if (b.phone !== undefined) data.phone = String(b.phone).slice(0, 20);
       if (b.role !== undefined) {
         if (!canManageStaffIdentity(user)) throw forbidden('Only administrators can change staff roles');
-        data.role = String(b.role).slice(0, 20);
+        data.role = parseStaffRole(b.role);
       }
       if (b.active !== undefined) {
         if (typeof b.active !== 'boolean') throw badRequest('active must be a boolean');
