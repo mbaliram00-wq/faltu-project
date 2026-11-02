@@ -32,7 +32,7 @@ events through an injected bus sink (`createBusEmitter`; envelope `{event, data}
 without a channel). Emitted only when a broker is configured; Redis/Postgres
 stay authoritative, the bus is projection/observability.
 
-- Producer: monolith, `createBusProducer` (`@faltu/modules/event-bus`), clientId `faltu-monolith`
+- Producer: monolith, `createBusProducer` (`@faltu/event-bus`), clientId `faltu-monolith`
 - Consumers: ws-gateway `createBusConsumer` group `faltu-ws-gateway` (override via `KAFKA_CONSUMER_GROUP_ID`; unique group per instance in multi-replica deployments); monolith bus monitor group `faltu-monolith-monitor` (structured log of every event)
 - Mirrored ws events: `order.substituted`, `order.status`, `dispatch.assigned`
 - Domain events: `location.ping` (per validated rider fix), `notification.created` (per persisted inbox row), `fraud.verdict` (per scored order)
