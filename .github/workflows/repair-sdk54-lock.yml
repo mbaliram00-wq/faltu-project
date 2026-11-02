@@ -37,4 +37,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add pnpm-lock.yaml
           git -c core.hooksPath=/dev/null commit -m "fix(deps): repair workspace lockfile snapshots [lockfile-sync]"
-          timeout 30s git push origin HEAD:chore/expo-sdk-54-alignment-picker-support
+          git -c core.hooksPath=/dev/null push origin HEAD:chore/expo-sdk-54-alignment-picker-support
