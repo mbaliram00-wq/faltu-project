@@ -230,11 +230,11 @@
 | `packages/modules/notification/src/notify.test.ts` | notification | 9 tests |
 | `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |
 | `packages/modules/order/src/access-secure.test.ts` | order | 12 tests |
-| `packages/modules/order/src/access.test.ts` | order | 28 tests |
+| `packages/modules/order/src/access.test.ts` | order | 36 tests |
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
-| `packages/modules/order/src/order.test.ts` | order | 153 tests |
+| `packages/modules/order/src/order.test.ts` | order | 155 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 26 tests |
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
