@@ -23,7 +23,13 @@ const gateways: WsGateway[] = [];
 
 async function startGateway(
   verifyToken: (t: string) => Promise<AuthPayload | null>,
-  opts: { allowedOrigins?: string[]; heartbeatMs?: number } = {},
+  opts: {
+    allowedOrigins?: string[];
+    heartbeatMs?: number;
+    authorizeConnection?: (user: AuthPayload) => Promise<boolean>;
+    authorizationCheckMs?: number;
+    authorizationTimeoutMs?: number;
+  } = {},
 ): Promise<{
   gw: WsGateway;
   port: number;
@@ -35,6 +41,9 @@ async function startGateway(
     subscriber: bus.connect(),
     allowedOrigins: opts.allowedOrigins,
     heartbeatMs: opts.heartbeatMs,
+    authorizeConnection: opts.authorizeConnection,
+    authorizationCheckMs: opts.authorizationCheckMs,
+    authorizationTimeoutMs: opts.authorizationTimeoutMs,
   });
   gateways.push(gw);
   await new Promise<void>((res) => gw.server.listen(0, res));
@@ -520,5 +529,59 @@ describe('explicit ops role authorization', () => {
     gw.broadcast({ channel: 'ops:fleet', event: 'location.ping', data: { riderId: 'r-1' } });
     expect(JSON.parse(await next())).toMatchObject({ channel: 'ops:fleet', event: 'location.ping' });
     ws.close();
+  });
+});
+
+
+describe('live authorization checks', () => {
+  const liveUser = {
+    sub: 'user-1', role: 'buyer', jti: 'family-1', sessionId: 'session-hash-1',
+  } as AuthPayload;
+
+  it('rejects a valid token when the live entitlement check denies it', async () => {
+    const { port } = await startGateway(async () => liveUser, {
+      authorizeConnection: async () => false,
+    });
+    const { ws } = await connect(port, '?token=good-token');
+    expect(await closeCode(ws)).toBe(4001);
+  });
+
+  it('disconnects an established socket when its session entitlement is revoked', async () => {
+    let authorized = true;
+    const { gw, port } = await startGateway(async () => liveUser, {
+      authorizeConnection: async () => authorized,
+      authorizationCheckMs: 20,
+      authorizationTimeoutMs: 50,
+    });
+    const { ws, next } = await connect(port, '?token=good-token');
+    const connected = JSON.parse(await next()) as { type?: string };
+    expect(connected.type).toBe('connected');
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:user-1' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    authorized = false;
+    expect(await closeCode(ws)).toBe(4001);
+    const health = await fetch(`http://127.0.0.1:${port}/health`);
+    expect((await health.json() as { connections: number }).connections).toBe(0);
+
+    const reconnect = await connect(port, '?token=good-token');
+    expect(await closeCode(reconnect.ws)).toBe(4001);
+    void gw;
+  });
+
+  it('fails closed when a live authorization check throws', async () => {
+    let checks = 0;
+    const { port } = await startGateway(async () => liveUser, {
+      authorizeConnection: async () => {
+        checks += 1;
+        if (checks > 1) throw new Error('database unavailable');
+        return true;
+      },
+      authorizationCheckMs: 20,
+      authorizationTimeoutMs: 50,
+    });
+    const { ws, next } = await connect(port, '?token=good-token');
+    expect(JSON.parse(await next())).toMatchObject({ type: 'connected' });
+    expect(await closeCode(ws)).toBe(4001);
   });
 });
