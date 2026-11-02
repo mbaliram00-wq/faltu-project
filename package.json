@@ -73,7 +73,9 @@
       "@faltu/manager-mobile>react": "19.1.0",
       "@faltu/manager-mobile>react-dom": "19.1.0",
       "@faltu/supplier-mobile>react": "19.1.0",
-      "@faltu/supplier-mobile>react-dom": "19.1.0"
+      "@faltu/supplier-mobile>react-dom": "19.1.0",
+      "@faltu/web-tokens>react": "19.1.0",
+      "@faltu/web-tokens>react-native": "0.81.5"
     }
   },
   "devDependencies": {
