@@ -244,7 +244,7 @@ function main() {
     fail('No operations parsed from openapi.yml');
   }
 
-  // 0. openapi.json present and path-aligned with YAML
+  // 0. openapi.json present and path/method/operationId-aligned with YAML
   console.log('');
   console.log('▸ Checking docs/openapi.json sync...');
   if (!existsSync(OPENAPI_JSON)) {
@@ -252,15 +252,60 @@ function main() {
   } else {
     try {
       const json = JSON.parse(readFileSync(OPENAPI_JSON, 'utf8'));
-      const jsonPaths = new Set(Object.keys(json.paths || {}));
-      const yamlPaths = new Set(ops.map((o) => o.path));
-      const missingInJson = [...yamlPaths].filter((p) => !jsonPaths.has(p));
-      const extraInJson = [...jsonPaths].filter((p) => !yamlPaths.has(p));
-      if (missingInJson.length === 0 && extraInJson.length === 0) {
-        pass(`openapi.json paths match YAML (${jsonPaths.size} paths)`);
+      if (!json.paths || typeof json.paths !== 'object' || Array.isArray(json.paths)) {
+        fail('openapi.json must contain a paths object — run pnpm openapi:json');
       } else {
-        for (const p of missingInJson) fail(`openapi.json missing path ${p} — run pnpm openapi:json`);
-        for (const p of extraInJson) fail(`openapi.json extra path ${p} — run pnpm openapi:json`);
+        const jsonPaths = new Set(Object.keys(json.paths));
+        const yamlPaths = new Set(ops.map((o) => o.path));
+        const missingInJson = [...yamlPaths].filter((p) => !jsonPaths.has(p));
+        const extraInJson = [...jsonPaths].filter((p) => !yamlPaths.has(p));
+        if (missingInJson.length === 0 && extraInJson.length === 0) {
+          pass(`openapi.json paths match YAML (${jsonPaths.size} paths)`);
+        } else {
+          for (const p of missingInJson) fail(`openapi.json missing path ${p} — run pnpm openapi:json`);
+          for (const p of extraInJson) fail(`openapi.json extra path ${p} — run pnpm openapi:json`);
+        }
+
+        // A path can exist in both artifacts while a method or operationId is stale.
+        // Compare every HTTP operation, not just the containing path.
+        const yamlOperations = new Map(ops.map((op) => [`${op.method} ${op.path}`, op]));
+        const jsonOperations = new Map();
+        for (const [path, pathItem] of Object.entries(json.paths)) {
+          if (!pathItem || typeof pathItem !== 'object' || Array.isArray(pathItem)) continue;
+          for (const [method, operation] of Object.entries(pathItem)) {
+            const normalizedMethod = method.toLowerCase();
+            if (!METHODS.includes(normalizedMethod)) continue;
+            const operationId =
+              operation && typeof operation === 'object' && typeof operation.operationId === 'string'
+                ? operation.operationId
+                : null;
+            jsonOperations.set(`${normalizedMethod.toUpperCase()} ${path}`, { operationId });
+          }
+        }
+
+        const missingOperations = [...yamlOperations.keys()].filter((key) => !jsonOperations.has(key));
+        const extraOperations = [...jsonOperations.keys()].filter((key) => !yamlOperations.has(key));
+        for (const key of missingOperations) {
+          fail(`openapi.json missing operation ${key} — run pnpm openapi:json`);
+        }
+        for (const key of extraOperations) {
+          fail(`openapi.json has extra operation ${key} — run pnpm openapi:json`);
+        }
+
+        let operationIdMismatches = 0;
+        for (const [key, yamlOperation] of yamlOperations) {
+          const jsonOperation = jsonOperations.get(key);
+          if (!jsonOperation) continue;
+          if ((yamlOperation.operationId ?? null) !== jsonOperation.operationId) {
+            fail(
+              `openapi.json operationId mismatch for ${key}: YAML=${yamlOperation.operationId ?? '(missing)'}, JSON=${jsonOperation.operationId ?? '(missing)'} — run pnpm openapi:json`,
+            );
+            operationIdMismatches += 1;
+          }
+        }
+        if (missingOperations.length === 0 && extraOperations.length === 0 && operationIdMismatches === 0) {
+          pass(`openapi.json operations and operationIds match YAML (${jsonOperations.size} operations)`);
+        }
       }
     } catch (e) {
       fail(`openapi.json invalid JSON: ${e}`);
