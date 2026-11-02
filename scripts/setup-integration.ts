@@ -10,7 +10,7 @@ import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret, type Iso
 // when DOM and Node globals are merged in the workspace TypeScript program.
 function unrefNodeTimer(timer: unknown): void {
   if (typeof timer !== 'object' || timer === null || !('unref' in timer)) return;
-  if (typeof timer.unref === 'function') unrefNodeTimer(timer);
+  if (typeof timer.unref === 'function') timer.unref();
 }
 
 /**
