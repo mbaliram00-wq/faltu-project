@@ -43,17 +43,6 @@ jobs:
           done
       - name: Regenerate workspace lockfile
         run: pnpm install --no-frozen-lockfile
-      - name: Expo Doctor for every mobile app
-        shell: bash
-        run: |
-          set -euo pipefail
-          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
-            echo "::group::Expo Doctor: $app"
-            cd "$GITHUB_WORKSPACE/apps/$app"
-            pnpm dlx expo-doctor@latest
-            cd "$GITHUB_WORKSPACE"
-            echo "::endgroup::"
-          done
       - name: Regenerate Android native projects from app config
         shell: bash
         run: |
@@ -62,6 +51,17 @@ jobs:
             echo "::group::Expo prebuild Android: $app"
             cd "$GITHUB_WORKSPACE/apps/$app"
             pnpm exec expo prebuild --platform android --clean --no-install
+            cd "$GITHUB_WORKSPACE"
+            echo "::endgroup::"
+          done
+      - name: Expo Doctor for every mobile app
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
+            echo "::group::Expo Doctor: $app"
+            cd "$GITHUB_WORKSPACE/apps/$app"
+            pnpm dlx expo-doctor@latest
             cd "$GITHUB_WORKSPACE"
             echo "::endgroup::"
           done
