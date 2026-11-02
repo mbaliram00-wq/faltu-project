@@ -41,43 +41,88 @@ function fetchWithTimeout(input, init = {}) {
   });
 }
 
-/** Subscribe to a ws-gateway channel; resolve on first event passing `match`. */
-function waitWsPush(channel, match, timeoutMs = 8000, sub = SEED.buyerId) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`ws push timeout on ${channel}`));
-    }, timeoutMs);
-    void signToken({ sub, role: 'buyer' })
-      .then((token) => {
-        const ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
-        ws.addEventListener('open', () => {
-          ws.send(JSON.stringify({ type: 'subscribe', channel }));
-        });
-        ws.addEventListener('message', (ev) => {
-          let m;
-          try {
-            m = JSON.parse(String(ev.data));
-          } catch {
-            return;
-          }
-          if (m.type === 'connected') return;
-          if (!match(m)) return;
-          clearTimeout(timer);
-          ws.close();
-          resolve(m);
-        });
-        ws.addEventListener('error', () => {
-          clearTimeout(timer);
-          reject(new Error(`ws connection error (${WS_URL})`));
-        });
-      })
-      .catch((e) => {
-        clearTimeout(timer);
-        reject(e);
-      });
-  });
-}
+/** Subscribe and wait for a gateway ACK before publishing the event under test. */
+function waitWsPush(channel, match, timeoutMs = 15_000, sub = SEED.buyerId) {
+  let ws;
+  let resolveReady;
+  let rejectReady;
+  let resolveEvent;
+  let rejectEvent;
+  let readySettled = false;
+  let eventSettled = false;
 
+  const ready = new Promise((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  const event = new Promise((resolve, reject) => {
+    resolveEvent = resolve;
+    rejectEvent = reject;
+  });
+  void event.catch(() => undefined);
+
+  const finishError = (error) => {
+    clearTimeout(timer);
+    if (!readySettled) {
+      readySettled = true;
+      rejectReady(error);
+    }
+    if (!eventSettled) {
+      eventSettled = true;
+      rejectEvent(error);
+    }
+    try { ws?.close(); } catch { /* close may already be in progress */ }
+  };
+  const timer = setTimeout(() => finishError(new Error('ws push timeout on ' + channel)), timeoutMs);
+
+  void signToken({ sub, role: 'buyer' })
+    .then((token) => {
+      ws = new WebSocket(WS_URL + '?token=' + encodeURIComponent(token));
+      ws.addEventListener('open', () => {
+        ws.send(JSON.stringify({ type: 'subscribe', channel }));
+      });
+      ws.addEventListener('message', (ev) => {
+        let message;
+        try {
+          message = JSON.parse(String(ev.data));
+        } catch {
+          return;
+        }
+        if (message.type === 'connected') return;
+        if (message.type === 'subscription_denied' && message.channel === channel) {
+          finishError(new Error('ws subscription denied for ' + channel + ': ' + (message.reason ?? 'not allowed')));
+          return;
+        }
+        if (message.type === 'subscribed' && message.channel === channel) {
+          if (!readySettled) {
+            readySettled = true;
+            resolveReady();
+          }
+          return;
+        }
+        if (!match(message)) return;
+        if (!readySettled) {
+          finishError(new Error('ws event arrived before subscription acknowledgment for ' + channel));
+          return;
+        }
+        if (!eventSettled) {
+          eventSettled = true;
+          clearTimeout(timer);
+          resolveEvent(message);
+          ws.close();
+        }
+      });
+      ws.addEventListener('close', (ev) => {
+        if (!eventSettled) {
+          finishError(new Error('ws closed before push on ' + channel + ' (code ' + ev.code + ': ' + (ev.reason ?? '') + ')'));
+        }
+      });
+      ws.addEventListener('error', () => finishError(new Error('ws connection error (' + WS_URL + ')')));
+    })
+    .catch(finishError);
+
+  return { ready, event };
+}
 const SEED = {
   buyerId: '11111111-1111-4111-8111-111111111111',
   adminId: '99999999-9999-4999-8999-999999999999',
@@ -261,10 +306,13 @@ async function main() {
     `user:${SEED.buyerId}`,
     (m) => m.event === 'order.status' && m.data?.to === 'PAYMENT_CONFIRMED',
   );
+  // Do not publish the state transition until the gateway confirms the buyer
+  // channel is subscribed; the auth and ACL checks are asynchronous.
+  await wsPush.ready;
   const { payment, confirmed } = await payViaWebhook(buyer, order.id, 'happy');
   console.log('✓ checkout', payment.id, payment.amountPaisa);
   console.log('✓ webhook HMAC confirm', confirmed.status);
-  const push = await wsPush;
+  const push = await wsPush.event;
   if (push.event !== 'order.status' || push.data?.to !== 'PAYMENT_CONFIRMED') {
     throw new Error(`ws push unexpected: ${JSON.stringify(push)}`);
   }

@@ -23,7 +23,13 @@ const gateways: WsGateway[] = [];
 
 async function startGateway(
   verifyToken: (t: string) => Promise<AuthPayload | null>,
-  opts: { allowedOrigins?: string[]; heartbeatMs?: number } = {},
+  opts: {
+    allowedOrigins?: string[];
+    heartbeatMs?: number;
+    authorizeConnection?: (user: AuthPayload) => Promise<boolean>;
+    authorizationCheckMs?: number;
+    authorizationTimeoutMs?: number;
+  } = {},
 ): Promise<{
   gw: WsGateway;
   port: number;
@@ -35,6 +41,9 @@ async function startGateway(
     subscriber: bus.connect(),
     allowedOrigins: opts.allowedOrigins,
     heartbeatMs: opts.heartbeatMs,
+    authorizeConnection: opts.authorizeConnection,
+    authorizationCheckMs: opts.authorizationCheckMs,
+    authorizationTimeoutMs: opts.authorizationTimeoutMs,
   });
   gateways.push(gw);
   await new Promise<void>((res) => gw.server.listen(0, res));
@@ -78,6 +87,7 @@ function fakeRedisBus(): {
 interface Client {
   ws: WebSocket;
   next(): Promise<string>;
+  nextRaw(): Promise<string>;
 }
 
 function connect(port: number, qs: string, headers?: Record<string, string>): Promise<Client> {
@@ -91,15 +101,29 @@ function connect(port: number, qs: string, headers?: Record<string, string>): Pr
       if (w) w(m);
       else queue.push(m);
     });
-    ws.on('open', () =>
-      resolve({
-        ws,
-        next: () =>
-          queue.length > 0
-            ? Promise.resolve(queue.shift()!)
-            : new Promise<string>((r) => waiters.push(r)),
-      }),
-    );
+    ws.on('open', () => {
+      const nextRaw = () =>
+        queue.length > 0
+          ? Promise.resolve(queue.shift()!)
+          : new Promise<string>((r) => waiters.push(r));
+      const next = async (): Promise<string> => {
+        while (true) {
+          const raw = await nextRaw();
+          let message: unknown;
+          try {
+            message = JSON.parse(raw);
+          } catch {
+            return raw;
+          }
+          const type = (message as { type?: string } | null)?.type;
+          if (type === 'subscribed' || type === 'subscription_denied' || type === 'unsubscribed') {
+            continue;
+          }
+          return raw;
+        }
+      };
+      resolve({ ws, next, nextRaw });
+    });
     ws.on('error', reject);
   });
 }
@@ -148,6 +172,30 @@ describe('ws-gateway', () => {
     const { ws, next } = await connect(port, '?token=good-token');
     const msg = JSON.parse(await next()) as { type: string; userId: string };
     expect(msg).toEqual({ type: 'connected', userId: 'u1' });
+    ws.close();
+  });
+
+  it('acknowledges allowed subscriptions and denies unowned shared channels', async () => {
+    const { port } = await startGateway(verifyValid);
+    const { ws, nextRaw } = await connect(port, '?token=good-token');
+
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:u1' }));
+    let allowed: { type?: string; channel?: string } | undefined;
+    while (!allowed || allowed.type !== 'subscribed') {
+      allowed = JSON.parse(await nextRaw()) as { type?: string; channel?: string };
+    }
+    expect(allowed).toMatchObject({ type: 'subscribed', channel: 'user:u1' });
+
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    let denied: { type?: string; channel?: string; reason?: string } | undefined;
+    while (!denied || denied.type !== 'subscription_denied') {
+      denied = JSON.parse(await nextRaw()) as { type?: string; channel?: string; reason?: string };
+    }
+    expect(denied).toMatchObject({
+      type: 'subscription_denied',
+      channel: 'ops:fleet',
+      reason: 'not_allowed',
+    });
     ws.close();
   });
 
@@ -366,12 +414,23 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
     const packerEvents: { channel: string; event: string; data: unknown }[] = [];
     const managerEvents: { channel: string; event: string; data: unknown }[] = [];
     const opsEvents: { channel: string; event: string; data: unknown }[] = [];
-    p.ws.on('message', (d) => partnerEvents.push(JSON.parse(String(d)) as typeof partnerEvents[number]));
-    pu.ws.on('message', (d) => unscopedPartnerEvents.push(JSON.parse(String(d)) as typeof unscopedPartnerEvents[number]));
-    ls.ws.on('message', (d) => legacyStoreEvents.push(JSON.parse(String(d)) as typeof legacyStoreEvents[number]));
-    pk.ws.on('message', (d) => packerEvents.push(JSON.parse(String(d)) as typeof packerEvents[number]));
-    m.ws.on('message', (d) => managerEvents.push(JSON.parse(String(d)) as typeof managerEvents[number]));
-    o.ws.on('message', (d) => opsEvents.push(JSON.parse(String(d)) as typeof opsEvents[number]));
+    // Control frames (subscribed/denied/unsubscribed) are handshake state,
+    // not business events. Keep this assertion focused on actual fan-out data.
+    const collectEvent = (
+      target: { channel: string; event: string; data: unknown }[],
+      raw: unknown,
+    ) => {
+      const message = JSON.parse(String(raw)) as { channel?: string; event?: string; data?: unknown };
+      if (typeof message.event === 'string' && typeof message.channel === 'string') {
+        target.push(message as { channel: string; event: string; data: unknown });
+      }
+    };
+    p.ws.on('message', (d) => collectEvent(partnerEvents, d));
+    pu.ws.on('message', (d) => collectEvent(unscopedPartnerEvents, d));
+    ls.ws.on('message', (d) => collectEvent(legacyStoreEvents, d));
+    pk.ws.on('message', (d) => collectEvent(packerEvents, d));
+    m.ws.on('message', (d) => collectEvent(managerEvents, d));
+    o.ws.on('message', (d) => collectEvent(opsEvents, d));
 
     p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
     p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
@@ -520,5 +579,59 @@ describe('explicit ops role authorization', () => {
     gw.broadcast({ channel: 'ops:fleet', event: 'location.ping', data: { riderId: 'r-1' } });
     expect(JSON.parse(await next())).toMatchObject({ channel: 'ops:fleet', event: 'location.ping' });
     ws.close();
+  });
+});
+
+
+describe('live authorization checks', () => {
+  const liveUser = {
+    sub: 'user-1', role: 'buyer', jti: 'family-1', sessionId: 'session-hash-1',
+  } as AuthPayload;
+
+  it('rejects a valid token when the live entitlement check denies it', async () => {
+    const { port } = await startGateway(async () => liveUser, {
+      authorizeConnection: async () => false,
+    });
+    const { ws } = await connect(port, '?token=good-token');
+    expect(await closeCode(ws)).toBe(4001);
+  });
+
+  it('disconnects an established socket when its session entitlement is revoked', async () => {
+    let authorized = true;
+    const { gw, port } = await startGateway(async () => liveUser, {
+      authorizeConnection: async () => authorized,
+      authorizationCheckMs: 20,
+      authorizationTimeoutMs: 50,
+    });
+    const { ws, next } = await connect(port, '?token=good-token');
+    const connected = JSON.parse(await next()) as { type?: string };
+    expect(connected.type).toBe('connected');
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:user-1' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    authorized = false;
+    expect(await closeCode(ws)).toBe(4001);
+    const health = await fetch(`http://127.0.0.1:${port}/health`);
+    expect((await health.json() as { connections: number }).connections).toBe(0);
+
+    const reconnect = await connect(port, '?token=good-token');
+    expect(await closeCode(reconnect.ws)).toBe(4001);
+    void gw;
+  });
+
+  it('fails closed when a live authorization check throws', async () => {
+    let checks = 0;
+    const { port } = await startGateway(async () => liveUser, {
+      authorizeConnection: async () => {
+        checks += 1;
+        if (checks > 1) throw new Error('database unavailable');
+        return true;
+      },
+      authorizationCheckMs: 20,
+      authorizationTimeoutMs: 50,
+    });
+    const { ws, next } = await connect(port, '?token=good-token');
+    expect(JSON.parse(await next())).toMatchObject({ type: 'connected' });
+    expect(await closeCode(ws)).toBe(4001);
   });
 });

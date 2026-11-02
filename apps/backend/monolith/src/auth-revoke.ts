@@ -7,9 +7,10 @@
  * including tokens re-minted later (outlet switch, refresh).
  */
 import type { Request, Response, NextFunction } from 'express';
+import { SESSION_REVOKED_PREFIX } from '@faltu/utils/auth';
 import type { AuthPayload } from '@faltu/utils/auth';
 
-export const REVOKED_PREFIX = 'faltu:auth:revoked:';
+export const REVOKED_PREFIX = SESSION_REVOKED_PREFIX;
 /** Matches the 7-day refresh-token lifetime — a revoked id is useless after it. */
 const REVOKE_TTL_SEC = 7 * 24 * 3600;
 

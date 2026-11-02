@@ -34,7 +34,7 @@
 | `apps/backend/monolith/src/account-delete.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 8 tests |
-| `apps/backend/monolith/src/auth-account.test.ts` | monolith | 3 tests |
+| `apps/backend/monolith/src/auth-account.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/auth-otp.test.ts` | monolith | 26 tests |
 | `apps/backend/monolith/src/auth-partner.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/auth-revoke.test.ts` | monolith | 4 tests |
@@ -52,8 +52,9 @@
 | `apps/backend/monolith/src/spark-routes.test.ts` | monolith | 6 tests |
 | `apps/backend/monolith/src/versioned-handlers.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/versioning.test.ts` | monolith | 11 tests |
+| `apps/backend/ws-gateway/src/authorization.test.ts` | ws-gateway | 6 tests |
 | `apps/backend/ws-gateway/src/e2e-mirror.test.ts` | ws-gateway | 1 tests |
-| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 24 tests |
+| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 28 tests |
 | `apps/buyer-app/src/basket-goal.test.ts` | buyer-app | 11 tests |
 | `apps/buyer-app/src/cart-stepper.test.ts` | buyer-app | 10 tests |
 | `apps/buyer-app/src/design-tokens.test.ts` | buyer-app | 7 tests |
@@ -295,6 +296,7 @@
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 24 tests |
+| `apps/backend/ws-gateway/src/entitlements.integration.test.ts` | ws-gateway | 4 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 4 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 5 tests |
