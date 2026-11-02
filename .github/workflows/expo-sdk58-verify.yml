@@ -86,6 +86,17 @@ jobs:
           if ('newArchEnabled' in delivery.expo) throw new Error('delivery-mobile app config still sets removed newArchEnabled option');
           console.log('All nine mobile apps match the SDK 58 core matrix.');
           NODE
+      - name: Verify Metro resolver compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -R "disableHierarchicalLookup = true" apps/*-mobile/metro.config.*; then
+            echo "Metro hierarchical lookup must remain enabled for the pnpm workspace."
+            exit 1
+          fi
+          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
+            test -f "apps/$app/metro.config.cjs" || { echo "Missing CommonJS Metro config for $app"; exit 1; }
+          done
       - name: Regenerate Android native projects
         shell: bash
         run: |
