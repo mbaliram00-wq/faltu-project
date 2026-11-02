@@ -15,14 +15,12 @@
       "default": "./dist/index.js"
     }
   },
-  "files": [
-    "dist"
-  ],
+  "files": ["dist"],
   "dependencies": {
     "@faltu/db": "workspace:*",
     "@faltu/types": "workspace:*",
     "@faltu/utils": "workspace:*",
-    "express": "^5.1.0",
+    "express": "^5.3.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

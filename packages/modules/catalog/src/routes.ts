@@ -1710,6 +1710,11 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       }
       if (b.active !== undefined) {
         if (typeof b.active !== 'boolean') throw badRequest('active must be a boolean');
+        // Deactivation is an operational safety action; reactivation restores access
+        // and must be performed by an administrator after verifying the account.
+        if (b.active === true && !canManageStaffIdentity(user)) {
+          throw forbidden('Only administrators can reactivate staff');
+        }
         data.active = b.active;
       }
       if (b.userId !== undefined) {

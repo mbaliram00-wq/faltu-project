@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   localizedActionLabel,
   localizedCodStatus,
@@ -10,71 +10,91 @@ import {
   localizedOrderStatusText,
   localizedSyncLabel,
   localizedTimelineLabel,
-  type RiderTranslate,
 } from './rider-labels.js';
+import type { DeliveryStepId } from './delivery-timeline.js';
+import type { PrimaryActionId } from './delivery-phase.js';
+import type { LocationState } from './location-state.js';
+import type { SyncStatus } from './sync-state.js';
+
+const translate = vi.fn((key: string, vars?: Record<string, string | number>) =>
+  vars && vars['seconds'] !== undefined ? `${key}(${vars['seconds']})` : key,
+);
 
 describe('localized rider labels', () => {
-  const t: RiderTranslate = (key, vars) =>
-    vars ? `${key}:${JSON.stringify(vars)}` : key;
-
-  it('maps every location state', () => {
-    for (const state of ['LIVE', 'UPDATING', 'STALE', 'UNAVAILABLE', 'GPS_DISABLED', 'PERMISSION_DENIED'] as const) {
-      expect(localizedLocationLabel(state, t)).toMatch(/^location\./);
+  it('maps every location state to its i18n key', () => {
+    const expected: Record<LocationState, string> = {
+      LIVE: 'location.live',
+      UPDATING: 'location.updating',
+      STALE: 'location.stale',
+      UNAVAILABLE: 'location.unavailable',
+      GPS_DISABLED: 'location.gpsDisabled',
+      PERMISSION_DENIED: 'location.permissionDenied',
+    };
+    for (const state of Object.keys(expected) as LocationState[]) {
+      expect(localizedLocationLabel(state, translate)).toBe(expected[state]);
     }
+    expect(translate).toHaveBeenCalledWith('location.permissionDenied');
   });
 
-  it('maps sync states including the safe default', () => {
-    expect(localizedSyncLabel({ state: 'SYNCING' }, t)).toBe('sync.syncing');
-    expect(localizedSyncLabel({ state: 'CONFIRMED' }, t)).toBe('sync.confirmed');
-    expect(localizedSyncLabel({ state: 'FAILED', error: 'offline' }, t)).toBe('sync.failed');
-    expect(localizedSyncLabel({ state: 'LOCAL' }, t)).toBe('sync.local');
-  });
-
-  it('maps every operational state', () => {
-    for (const state of ['OFFLINE', 'CHECKING', 'PERMISSION_REQUIRED', 'GPS_DISABLED', 'ACQUIRING', 'READY', 'GOING_ONLINE', 'ONLINE', 'RECONNECTING', 'GOING_OFFLINE', 'FAILED'] as const) {
-      expect(localizedOperationalLabel(state, t)).toMatch(/^ops\./);
+  it('maps all four sync statuses, including the FAILED key', () => {
+    const states = ['SYNCING', 'CONFIRMED', 'FAILED', 'LOCAL'];
+    for (const state of states) {
+      expect(localizedSyncLabel({ state } as SyncStatus, translate)).toBe(`sync.${state.toLowerCase()}`);
     }
+    expect(translate).toHaveBeenCalledWith('sync.syncing');
+    expect(translate).toHaveBeenCalledWith('sync.failed');
   });
 
-  it('maps known and unknown order statuses', () => {
-    expect(localizedOrderStatusText('ASSIGNED', t)).toBe('orderStatus.assigned');
-    expect(localizedOrderStatusText('PICKED_UP', t)).toBe('orderStatus.pickedUp');
-    expect(localizedOrderStatusText('IN_TRANSIT', t)).toBe('orderStatus.inTransit');
-    expect(localizedOrderStatusText('DELIVERED', t)).toBe('orderStatus.delivered');
-    expect(localizedOrderStatusText('FAILED_DELIVERY', t)).toBe('orderStatus.failed');
-    expect(localizedOrderStatusText('RETURNED', t)).toBe('orderStatus.returned');
-    expect(localizedOrderStatusText('FUTURE_STATUS', t)).toBe('orderStatus.unknown');
+  it('maps operational states to ops.* keys', () => {
+    expect(localizedOperationalLabel('ONLINE', translate)).toBe('ops.online');
+    expect(localizedOperationalLabel('PERMISSION_REQUIRED', translate)).toBe('ops.permissionRequired');
+    expect(localizedOperationalLabel('RECONNECTING', translate)).toBe('ops.reconnecting');
   });
 
-  it('maps all offer states and countdown boundaries', () => {
-    for (const state of ['NEW', 'ACCEPTING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'REASSIGNED', 'CANCELLED'] as const) {
-      expect(localizedOfferState(state, t)).toMatch(/^offerState\./);
+  it('routes known order statuses and falls back to unknown', () => {
+    expect(localizedOrderStatusText('ASSIGNED', translate)).toBe('orderStatus.assigned');
+    expect(localizedOrderStatusText('DELIVERED', translate)).toBe('orderStatus.delivered');
+    expect(localizedOrderStatusText('SOME_FUTURE_STATUS', translate)).toBe('orderStatus.unknown');
+  });
+
+  it('routes offer states and COD statuses, defaulting COD to pending', () => {
+    for (const state of [
+      'NEW',
+      'ACCEPTING',
+      'ACCEPTED',
+      'REJECTED',
+      'EXPIRED',
+      'REASSIGNED',
+      'CANCELLED',
+    ] as const) {
+      localizedOfferState(state, translate);
     }
-    expect(localizedOfferCountdown(12, t)).toBe('offers.secondsLeft:{"seconds":12}');
-    expect(localizedOfferCountdown(0, t)).toBe('offers.expired');
+    expect(translate).toHaveBeenLastCalledWith('offerState.cancelled');
+    expect(localizedCodStatus('PAID', translate)).toBe('cod.statusPaid');
+    expect(localizedCodStatus('UNRECOGNIZED', translate)).toBe('cod.statusPending');
   });
 
-  it('maps COD states with a pending fallback', () => {
-    expect(localizedCodStatus('PAID', t)).toBe('cod.statusPaid');
-    expect(localizedCodStatus('PARTIAL', t)).toBe('cod.statusPartial');
-    expect(localizedCodStatus('FAILED', t)).toBe('cod.statusFailed');
-    expect(localizedCodStatus('NONE', t)).toBe('cod.statusNone');
-    expect(localizedCodStatus('UNKNOWN', t)).toBe('cod.statusPending');
+  it('counts down an offer, and reports expiry at zero or below', () => {
+    expect(localizedOfferCountdown(59, translate)).toBe('offers.secondsLeft(59)');
+    expect(localizedOfferCountdown(0, translate)).toBe('offers.expired');
+    expect(localizedOfferCountdown(-1, translate)).toBe('offers.expired');
   });
 
-  it('maps failed delivery reasons with an other fallback', () => {
-    for (const reason of ['CUSTOMER_UNAVAILABLE', 'WRONG_ADDRESS', 'CUSTOMER_REFUSED', 'PAYMENT_ISSUE', 'OPERATIONAL_ISSUE']) {
-      expect(localizedFailedReason(reason, t)).toMatch(/^failedReason\./);
-    }
-    expect(localizedFailedReason('UNRECOGNIZED', t)).toBe('failedReason.other');
+  it('falls back to failedReason.other for unknown failure codes', () => {
+    expect(localizedFailedReason('CUSTOMER_UNAVAILABLE', translate)).toBe(
+      'failedReason.customerUnavailable',
+    );
+    expect(localizedFailedReason('MARKET_FIRESALE', translate)).toBe('failedReason.other');
   });
 
-  it('maps every primary action and timeline step', () => {
-    for (const action of ['NAVIGATE_TO_PICKUP', 'ARRIVED_AT_PICKUP', 'CONFIRM_PICKUP', 'START_DELIVERY', 'ARRIVED_AT_CUSTOMER', 'COMPLETE_DELIVERY', 'RE_ATTEMPT', 'RETURN_TO_STORE', 'NONE'] as const) {
-      expect(localizedActionLabel(action, t)).toMatch(/^action\./);
-    }
-    for (const step of ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'IN_TRANSIT', 'ARRIVED_CUSTOMER', 'DELIVERED'] as const) {
-      expect(localizedTimelineLabel(step, t)).toMatch(/^timeline\./);
+  it('maps primary actions and timeline steps to i18n keys', () => {
+    expect(localizedActionLabel('NAVIGATE_TO_PICKUP' as PrimaryActionId, translate)).toBe(
+      'action.navigateToPickup',
+    );
+    expect(localizedActionLabel('NONE' as PrimaryActionId, translate)).toBe('action.none');
+    for (const id of ['ASSIGNED', 'PICKED_UP', 'DELIVERED'] as const) {
+      const key = id === 'PICKED_UP' ? 'timeline.pickedUp' : `timeline.${id.toLowerCase()}`;
+      expect(localizedTimelineLabel(id as DeliveryStepId, translate)).toBe(key);
     }
   });
 });

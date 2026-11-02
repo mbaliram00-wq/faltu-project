@@ -20,7 +20,7 @@
   "dependencies": {
     "@faltu/db": "workspace:*",
     "@faltu/utils": "workspace:*",
-    "express": "^5.1.0",
+    "express": "^5.3.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

@@ -1,4 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { formatOrderForRider, orderStatusText, orderTotalDisplay } from './order-details.js';
+import {
+  localizedLocationLabel,
+  localizedSyncLabel,
+  localizedOperationalLabel,
+  localizedOrderStatusText,
+  localizedOfferState,
+  localizedCodStatus,
+  localizedOfferCountdown,
+  localizedFailedReason,
+  localizedActionLabel,
+  localizedTimelineLabel,
+} from './rider-labels.js';
 import {
   deliveryPhase,
   nextAction,
@@ -301,5 +314,174 @@ describe('exception-reasons', () => {
     expect(FAILED_DELIVERY_REASONS.length).toBeGreaterThan(3);
     expect(failedReasonLabel('WRONG_ADDRESS')).toBe('Wrong address');
     expect(failedReasonLabel('???')).toBe('Other');
+  });
+});
+
+
+describe('order-details', () => {
+  it('formats complete and minimal order payloads for the rider', () => {
+    expect(formatOrderForRider({ id: 'o-min', status: 'ASSIGNED' })).toEqual({
+      id: 'o-min',
+      status: 'ASSIGNED',
+      storeName: 'Store',
+      storeAddress: '',
+      customerName: 'Customer',
+      customerAddress: '',
+      items: [],
+      totalPaisa: 0,
+      deliveryFeePaisa: 0,
+      tipPaisa: 0,
+      distanceKm: 0,
+      etaMinutes: 0,
+    });
+
+    expect(formatOrderForRider({
+      id: 'o-full',
+      status: 'IN_TRANSIT',
+      storeName: 'Patna Mart',
+      storeAddress: 'Boring Road',
+      customerName: 'Asha',
+      customerAddress: 'Kankarbagh',
+      items: [
+        { name: 'Rice', quantity: 2, unitPricePaisa: 4_500 },
+        { quantity: 1 },
+      ],
+      totalPaisa: 9_000,
+      deliveryFeePaisa: 1_000,
+      tipPaisa: 500,
+      distanceKm: 3.2,
+      etaMinutes: 18,
+    })).toMatchObject({
+      storeName: 'Patna Mart',
+      customerName: 'Asha',
+      items: [
+        { name: 'Rice', quantity: 2, pricePaisa: 4_500 },
+        { name: 'Item', quantity: 1, pricePaisa: 0 },
+      ],
+      totalPaisa: 9_000,
+      deliveryFeePaisa: 1_000,
+      tipPaisa: 500,
+      distanceKm: 3.2,
+      etaMinutes: 18,
+    });
+  });
+
+  it('keeps rider-facing status and rupee formatting deterministic', () => {
+    expect(orderStatusText('ASSIGNED')).toBe('Pickup ready');
+    expect(orderStatusText('PICKED_UP')).toBe('Picked up');
+    expect(orderStatusText('IN_TRANSIT')).toBe('On the way');
+    expect(orderStatusText('DELIVERED')).toBe('Delivered');
+    expect(orderStatusText('FAILED_DELIVERY')).toBe('Failed');
+    expect(orderStatusText('RETURNED')).toBe('Returned');
+    expect(orderStatusText('NEW_STATUS')).toBe('NEW_STATUS');
+    expect(orderTotalDisplay(12_500)).toBe('₹125');
+  });
+});
+
+describe('rider-labels', () => {
+  it('translates every rider state and falls back safely for unknown codes', () => {
+    const t = (key: string, vars?: Record<string, string | number>) =>
+      vars ? `${key}:${JSON.stringify(vars)}` : key;
+
+    expect(localizedLocationLabel('LIVE', t)).toBe('location.live');
+    expect(localizedLocationLabel('UPDATING', t)).toBe('location.updating');
+    expect(localizedLocationLabel('STALE', t)).toBe('location.stale');
+    expect(localizedLocationLabel('UNAVAILABLE', t)).toBe('location.unavailable');
+    expect(localizedLocationLabel('GPS_DISABLED', t)).toBe('location.gpsDisabled');
+    expect(localizedLocationLabel('PERMISSION_DENIED', t)).toBe('location.permissionDenied');
+
+    for (const [state, key] of [
+      ['LOCAL', 'sync.local'],
+      ['SYNCING', 'sync.syncing'],
+      ['CONFIRMED', 'sync.confirmed'],
+      ['FAILED', 'sync.failed'],
+    ] as const) {
+      expect(localizedSyncLabel({ state }, t)).toBe(key);
+    }
+
+    for (const [state, key] of [
+      ['OFFLINE', 'ops.offline'],
+      ['CHECKING', 'ops.checking'],
+      ['PERMISSION_REQUIRED', 'ops.permissionRequired'],
+      ['GPS_DISABLED', 'ops.gpsDisabled'],
+      ['ACQUIRING', 'ops.acquiring'],
+      ['READY', 'ops.ready'],
+      ['GOING_ONLINE', 'ops.goingOnline'],
+      ['ONLINE', 'ops.online'],
+      ['RECONNECTING', 'ops.reconnecting'],
+      ['GOING_OFFLINE', 'ops.goingOffline'],
+      ['FAILED', 'ops.failed'],
+    ] as const) {
+      expect(localizedOperationalLabel(state, t)).toBe(key);
+    }
+
+    for (const [status, key] of [
+      ['ASSIGNED', 'orderStatus.assigned'],
+      ['PICKED_UP', 'orderStatus.pickedUp'],
+      ['IN_TRANSIT', 'orderStatus.inTransit'],
+      ['DELIVERED', 'orderStatus.delivered'],
+      ['FAILED_DELIVERY', 'orderStatus.failed'],
+      ['RETURNED', 'orderStatus.returned'],
+    ] as const) {
+      expect(localizedOrderStatusText(status, t)).toBe(key);
+    }
+    expect(localizedOrderStatusText('UNRECOGNIZED', t)).toBe('orderStatus.unknown');
+
+    for (const [state, key] of [
+      ['NEW', 'offerState.new'],
+      ['ACCEPTING', 'offerState.accepting'],
+      ['ACCEPTED', 'offerState.accepted'],
+      ['REJECTED', 'offerState.rejected'],
+      ['EXPIRED', 'offerState.expired'],
+      ['REASSIGNED', 'offerState.reassigned'],
+      ['CANCELLED', 'offerState.cancelled'],
+    ] as const) {
+      expect(localizedOfferState(state, t)).toBe(key);
+    }
+
+    expect(localizedCodStatus('PAID', t)).toBe('cod.statusPaid');
+    expect(localizedCodStatus('PARTIAL', t)).toBe('cod.statusPartial');
+    expect(localizedCodStatus('FAILED', t)).toBe('cod.statusFailed');
+    expect(localizedCodStatus('NONE', t)).toBe('cod.statusNone');
+    expect(localizedCodStatus('PENDING', t)).toBe('cod.statusPending');
+    expect(localizedOfferCountdown(8, t)).toBe('offers.secondsLeft:{"seconds":8}');
+    expect(localizedOfferCountdown(0, t)).toBe('offers.expired');
+
+    for (const [code, key] of [
+      ['CUSTOMER_UNAVAILABLE', 'failedReason.customerUnavailable'],
+      ['WRONG_ADDRESS', 'failedReason.wrongAddress'],
+      ['CUSTOMER_REFUSED', 'failedReason.customerRefused'],
+      ['PAYMENT_ISSUE', 'failedReason.paymentIssue'],
+      ['OPERATIONAL_ISSUE', 'failedReason.operationalIssue'],
+    ] as const) {
+      expect(localizedFailedReason(code, t)).toBe(key);
+    }
+    expect(localizedFailedReason('OTHER', t)).toBe('failedReason.other');
+
+    for (const [id, key] of [
+      ['NAVIGATE_TO_PICKUP', 'action.navigateToPickup'],
+      ['ARRIVED_AT_PICKUP', 'action.arrivedAtPickup'],
+      ['CONFIRM_PICKUP', 'action.confirmPickup'],
+      ['START_DELIVERY', 'action.startDelivery'],
+      ['ARRIVED_AT_CUSTOMER', 'action.arrivedAtCustomer'],
+      ['COMPLETE_DELIVERY', 'action.completeDelivery'],
+      ['RE_ATTEMPT', 'action.reAttempt'],
+      ['RETURN_TO_STORE', 'action.returnToStore'],
+      ['NONE', 'action.none'],
+    ] as const) {
+      expect(localizedActionLabel(id, t)).toBe(key);
+    }
+
+    for (const [id, key] of [
+      ['ASSIGNED', 'timeline.assigned'],
+      ['GOING_TO_PICKUP', 'timeline.goingToPickup'],
+      ['ARRIVED_PICKUP', 'timeline.arrivedPickup'],
+      ['PICKED_UP', 'timeline.pickedUp'],
+      ['IN_TRANSIT', 'timeline.inTransit'],
+      ['ARRIVED_CUSTOMER', 'timeline.arrivedCustomer'],
+      ['DELIVERED', 'timeline.delivered'],
+    ] as const) {
+      expect(localizedTimelineLabel(id, t)).toBe(key);
+    }
   });
 });

@@ -2008,38 +2008,48 @@ async function main() {
   // of the server quote the buyer must review.
   await json('POST', '/cart/trim-stock', { token: buyer });
   let checkoutQuote;
+  let checked;
+  let serviceabilityGateOff = false;
   try {
-    checkoutQuote = await json('POST', '/cart/quote', {
-      token: buyer,
-      body: checkoutBody,
-    });
-  } catch (err) {
-    // Outside open hours: disable gate briefly so the rest of the smoke can proceed
-    if (String(err.message).includes('STORE_CLOSED')) {
-      await json('PATCH', '/config/flags/serviceability_enforcement', {
-        token: adminTok,
-        body: { enabled: false },
-      });
-      console.log('! STORE_CLOSED — serviceability_enforcement off for quote smoke');
+    try {
       checkoutQuote = await json('POST', '/cart/quote', {
         token: buyer,
         body: checkoutBody,
       });
+    } catch (err) {
+      // Outside open hours: disable gate briefly so the rest of the smoke can proceed
+      if (String(err.message).includes('STORE_CLOSED')) {
+        await json('PATCH', '/config/flags/serviceability_enforcement', {
+          token: adminTok,
+          body: { enabled: false },
+        });
+        serviceabilityGateOff = true;
+        console.log('! STORE_CLOSED — serviceability_enforcement off for quote smoke');
+        checkoutQuote = await json('POST', '/cart/quote', {
+          token: buyer,
+          body: checkoutBody,
+        });
+      } else {
+        throw err;
+      }
+    }
+    if (!checkoutQuote.quoteId || checkoutQuote.pricing?.totalPaisa == null) {
+      throw new Error('checkout quote missing ID or server total');
+    }
+    checked = await json('POST', '/cart/checkout', {
+      token: buyer,
+      body: { ...checkoutBody, quoteId: checkoutQuote.quoteId },
+    });
+  } finally {
+    // A failed retry or checkout must never leave the gate off for later stages.
+    if (serviceabilityGateOff) {
       await json('PATCH', '/config/flags/serviceability_enforcement', {
         token: adminTok,
         body: { enabled: true, killSwitch: false },
       });
-    } else {
-      throw err;
+      console.log('! serviceability_enforcement restored after checkout');
     }
   }
-  if (!checkoutQuote.quoteId || checkoutQuote.pricing?.totalPaisa == null) {
-    throw new Error('checkout quote missing ID or server total');
-  }
-  const checked = await json('POST', '/cart/checkout', {
-    token: buyer,
-    body: { ...checkoutBody, quoteId: checkoutQuote.quoteId },
-  });
   if (!checked.order?.id) throw new Error('cart checkout missing order');
   if (checked.cart?.items?.length) throw new Error('cart not cleared after checkout');
   if (checked.pricing?.citySlug !== 'gurgaon') {
