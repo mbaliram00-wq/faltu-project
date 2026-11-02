@@ -1,0 +1,17 @@
+appId: app.faltu.delivery
+name: New Architecture startup regression — SDK 54
+tags:
+  - p0
+  - new-architecture
+---
+- launchApp:
+    clearState: true
+    permissions:
+      location: deny
+      notifications: deny
+- extendedWaitUntil:
+    visible: "Faltu Rider"
+    timeout: 60000
+- assertVisible: "Sign in as seed rider"
+- assertNoDefectsWithAI
+- takeScreenshot: "delivery-sdk54-new-architecture-startup"
