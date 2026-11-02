@@ -13,17 +13,17 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@expo/vector-icons": "^14.0.0",
+    "@expo/vector-icons": "^15.1.1",
     "@faltu/api-client": "workspace:*",
     "@faltu/web-tokens": "workspace:*",
-    "react-native-safe-area-context": "^5.9.1",
-    "react-native-screens": "^4.0.0"
+    "react-native-safe-area-context": "~5.10.1",
+    "react-native-screens": "~4.30.1",
+    "expo": "~58.0.22",
+    "react": "19.3.0",
+    "react-native": "0.88.1"
   },
   "optionalDependencies": {
-    "expo": "~52.0.46",
-    "expo-status-bar": "~2.0.1",
-    "react": "18.3.1",
-    "react-native": "0.76.9"
+    "expo-status-bar": "~58.0.4"
   },
   "devDependencies": {
     "@types/react": "~18.3.12",
