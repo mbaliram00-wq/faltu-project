@@ -6,8 +6,8 @@ vi.mock('@faltu/db', () => {
     user: { findMany: vi.fn() },
     dispatchAssignment: { findMany: vi.fn() },
     payoutSettlement: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
-    payout: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
-    payoutClawback: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
+    payout: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    payoutClawback: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
     payment: { aggregate: vi.fn(), findMany: vi.fn() },
     financialSettlement: { upsert: vi.fn(), findMany: vi.fn() },
     // $transaction replays the callback against the mocked models (tx === prisma)
@@ -294,22 +294,51 @@ describe('createPayout', () => {
 });
 
 describe('clawbacks', () => {
+  const paidOrigin = (overrides: Record<string, unknown> = {}) => ({
+    id: 'p1',
+    payeeId: 'r1',
+    payeeType: 'rider',
+    amountPaisa: 2_000_000,
+    status: 'SUCCESS',
+    ...overrides,
+  });
+
   it('createClawback requires an existing payout', async () => {
     vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
     await expect(createClawback({ payoutId: 'p1', amountPaisa: 500, reason: 'FRAUD_DELIVERY' }))
       .rejects.toMatchObject({ statusCode: 404 });
   });
 
-  it('createClawback records PENDING entry', async () => {
-    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p1' } as never);
+  it('createClawback records a PENDING entry for a successfully paid payout', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(paidOrigin() as never);
     vi.mocked(prisma.payoutClawback.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'c1', ...args.data })) as never);
     const out = await createClawback({ payoutId: 'p1', amountPaisa: 500, reason: 'COLLUSION' });
     expect(out).toMatchObject({ status: 'PENDING', amountPaisa: 500 });
   });
 
-  it('rejects clawback above Rs 10,000 without a demand notice reference', async () => {
-    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p1' } as never);
+  it('rejects clawback creation when the original payout is not SUCCESS', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(paidOrigin({ status: 'PROCESSING' }) as never);
+    await expect(createClawback({ payoutId: 'p1', amountPaisa: 500, reason: 'FRAUD_DELIVERY' }))
+      .rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'CLAWBACK_ORIGIN_NOT_PAID' },
+      });
+    expect(prisma.payoutClawback.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a clawback larger than the original paid amount', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(paidOrigin({ amountPaisa: 500 }) as never);
+    await expect(createClawback({ payoutId: 'p1', amountPaisa: 501, reason: 'FRAUD_DELIVERY' }))
+      .rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'CLAWBACK_EXCEEDS_ORIGINAL' },
+      });
+    expect(prisma.payoutClawback.create).not.toHaveBeenCalled();
+  });
+
+  it('requires a demand notice for clawback above Rs 10,000', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(paidOrigin() as never);
     await expect(createClawback({ payoutId: 'p1', amountPaisa: 1_000_001, reason: 'FRAUD_DELIVERY' }))
       .rejects.toMatchObject({
         statusCode: 409,
@@ -319,14 +348,14 @@ describe('clawbacks', () => {
   });
 
   it('accepts clawback at the Rs 10,000 boundary without notice', async () => {
-    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p1' } as never);
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(paidOrigin({ amountPaisa: 1_000_000 }) as never);
     vi.mocked(prisma.payoutClawback.create).mockImplementation((() => Promise.resolve({ id: 'c1' })) as never);
     await createClawback({ payoutId: 'p1', amountPaisa: 1_000_000, reason: 'FRAUD_DELIVERY' });
     expect(prisma.payoutClawback.create).toHaveBeenCalled();
   });
 
   it('stores the demand notice reference when provided', async () => {
-    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p1' } as never);
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(paidOrigin() as never);
     vi.mocked(prisma.payoutClawback.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'c1', ...args.data })) as never);
     const out = await createClawback({
@@ -346,51 +375,162 @@ describe('clawbacks', () => {
     });
   });
 
-  it('applyClawback decrements the next payout and marks APPLIED', async () => {
+  it('applies exactly once to a future pending payout with the same recipient', async () => {
     vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
       id: 'c1',
+      payoutId: 'p1',
       status: 'PENDING',
       amountPaisa: 500,
     } as never);
-    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p2', payeeId: 'r1', amountPaisa: 10_000 } as never);
-    vi.mocked(prisma.payout.update).mockResolvedValue({} as never);
-    vi.mocked(prisma.payoutClawback.update).mockImplementation(((args: { data: Record<string, unknown> }) =>
-      Promise.resolve({ id: 'c1', ...args.data })) as never);
+    vi.mocked(prisma.payout.findUnique)
+      .mockResolvedValueOnce({
+        id: 'p2', payeeId: 'r1', payeeType: 'rider', amountPaisa: 10_000, status: 'PENDING',
+      } as never)
+      .mockResolvedValueOnce(paidOrigin() as never);
+    vi.mocked(prisma.payoutClawback.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.payout.updateMany).mockResolvedValue({ count: 1 } as never);
+
     const out = await applyClawback('c1', 'p2');
-    expect(prisma.payout.update).toHaveBeenCalledWith({
-      where: { id: 'p2' },
+
+    expect(prisma.payoutClawback.updateMany).toHaveBeenCalledWith({
+      where: { id: 'c1', status: 'PENDING' },
+      data: { status: 'APPLIED', appliedToPayoutId: 'p2' },
+    });
+    expect(prisma.payout.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'p2',
+        status: 'PENDING',
+        payeeId: 'r1',
+        payeeType: 'rider',
+        amountPaisa: { gte: 500 },
+      },
       data: { amountPaisa: { decrement: 500 } },
     });
+    expect(prisma.payout.update).not.toHaveBeenCalled();
     expect(out).toMatchObject({ status: 'APPLIED', appliedToPayoutId: 'p2' });
   });
 
-  it('rejects clawback exceeding next payout amount', async () => {
+  it.each(['PROCESSING', 'SUCCESS', 'FAILED', 'REVERSED'])(
+    'does not change a clawback target in %s status',
+    async (status) => {
+      vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
+        id: 'c1', payoutId: 'p1', status: 'PENDING', amountPaisa: 500,
+      } as never);
+      vi.mocked(prisma.payout.findUnique)
+        .mockResolvedValueOnce({
+          id: 'p2', payeeId: 'r1', payeeType: 'rider', amountPaisa: 10_000, status,
+        } as never)
+        .mockResolvedValueOnce(paidOrigin() as never);
+
+      await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'CLAWBACK_TARGET_NOT_PENDING' },
+      });
+      expect(prisma.payoutClawback.updateMany).not.toHaveBeenCalled();
+      expect(prisma.payout.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not apply after the origin payout has been reversed', async () => {
     vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
-      id: 'c1',
-      status: 'PENDING',
-      amountPaisa: 20_000,
-      payoutId: 'p1',
+      id: 'c1', payoutId: 'p1', status: 'PENDING', amountPaisa: 500,
     } as never);
-    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p2', payeeId: 'r1', amountPaisa: 10_000 } as never);
+    vi.mocked(prisma.payout.findUnique)
+      .mockResolvedValueOnce({
+        id: 'p2', payeeId: 'r1', payeeType: 'rider', amountPaisa: 10_000, status: 'PENDING',
+      } as never)
+      .mockResolvedValueOnce(paidOrigin({ status: 'REVERSED' }) as never);
+
+    await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CLAWBACK_ORIGIN_NOT_PAID' },
+    });
+    expect(prisma.payoutClawback.updateMany).not.toHaveBeenCalled();
+    expect(prisma.payout.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects clawback when next payout belongs to another rider', async () => {
+    vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
+      id: 'c1', payoutId: 'p1', status: 'PENDING', amountPaisa: 500,
+    } as never);
+    vi.mocked(prisma.payout.findUnique)
+      .mockResolvedValueOnce({
+        id: 'p2', payeeId: 'r2', payeeType: 'rider', amountPaisa: 10_000, status: 'PENDING',
+      } as never)
+      .mockResolvedValueOnce(paidOrigin() as never);
+
+    await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CLAWBACK_RECIPIENT_MISMATCH' },
+    });
+  });
+
+  it('rejects clawback when payee type does not match', async () => {
+    vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
+      id: 'c1', payoutId: 'p1', status: 'PENDING', amountPaisa: 500,
+    } as never);
+    vi.mocked(prisma.payout.findUnique)
+      .mockResolvedValueOnce({
+        id: 'p2', payeeId: 'r1', payeeType: 'partner', amountPaisa: 10_000, status: 'PENDING',
+      } as never)
+      .mockResolvedValueOnce(paidOrigin() as never);
+
+    await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CLAWBACK_RECIPIENT_MISMATCH' },
+    });
+  });
+
+  it('rejects clawback exceeding the future payout amount', async () => {
+    vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
+      id: 'c1', payoutId: 'p1', status: 'PENDING', amountPaisa: 20_000,
+    } as never);
+    vi.mocked(prisma.payout.findUnique)
+      .mockResolvedValueOnce({
+        id: 'p2', payeeId: 'r1', payeeType: 'rider', amountPaisa: 10_000, status: 'PENDING',
+      } as never)
+      .mockResolvedValueOnce(paidOrigin() as never);
+
     await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
       statusCode: 409,
       details: { code: 'CLAWBACK_EXCEEDS_PAYOUT' },
     });
+    expect(prisma.payout.updateMany).not.toHaveBeenCalled();
   });
 
-  it('rejects clawback when next payout goes to a different recipient', async () => {
+  it('rejects a second concurrent claim when the clawback is no longer PENDING', async () => {
     vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
-      id: 'c1',
-      status: 'PENDING',
-      amountPaisa: 500,
-      payoutId: 'p1',
+      id: 'c1', payoutId: 'p1', status: 'PENDING', amountPaisa: 500,
     } as never);
     vi.mocked(prisma.payout.findUnique)
-      .mockResolvedValueOnce({ id: 'p2', payeeId: 'r2', amountPaisa: 10_000 } as never) // next payout
-      .mockResolvedValueOnce({ id: 'p1', payeeId: 'r1', amountPaisa: 10_000 } as never); // origin payout
+      .mockResolvedValueOnce({
+        id: 'p2', payeeId: 'r1', payeeType: 'rider', amountPaisa: 10_000, status: 'PENDING',
+      } as never)
+      .mockResolvedValueOnce(paidOrigin() as never);
+    vi.mocked(prisma.payoutClawback.updateMany).mockResolvedValue({ count: 0 } as never);
+
     await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
       statusCode: 409,
-      details: { code: 'CLAWBACK_RECIPIENT_MISMATCH' },
+      details: { code: 'CLAWBACK_NOT_PENDING' },
+    });
+    expect(prisma.payout.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects if the target payout changes before the conditional adjustment', async () => {
+    vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
+      id: 'c1', payoutId: 'p1', status: 'PENDING', amountPaisa: 500,
+    } as never);
+    vi.mocked(prisma.payout.findUnique)
+      .mockResolvedValueOnce({
+        id: 'p2', payeeId: 'r1', payeeType: 'rider', amountPaisa: 10_000, status: 'PENDING',
+      } as never)
+      .mockResolvedValueOnce(paidOrigin() as never);
+    vi.mocked(prisma.payoutClawback.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.payout.updateMany).mockResolvedValue({ count: 0 } as never);
+
+    await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CLAWBACK_TARGET_CHANGED' },
     });
   });
 });
