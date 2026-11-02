@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/expo-sdk58-verify.yml
       - apps/*-mobile/shims.d.ts
+      - scripts/setup-integration.ts
 permissions:
   contents: write
 concurrency:
@@ -134,7 +135,11 @@ jobs:
             echo "::endgroup::"
           done
       - name: Verify Node timer API typing in integration setup
-        run: grep -q "setInterval as setNodeInterval" scripts/setup-integration.ts
+        run: |
+          grep -q "setInterval as setNodeInterval" scripts/setup-integration.ts
+          grep -q "function unrefNodeTimer" scripts/setup-integration.ts
+          grep -q "unrefNodeTimer(riderPingTimer)" scripts/setup-integration.ts
+          grep -q "unrefNodeTimer(timer)" scripts/setup-integration.ts
       - name: Ensure SDK-owned types are not masked by ambient shims
         shell: bash
         run: |
