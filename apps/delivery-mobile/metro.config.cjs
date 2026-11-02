@@ -14,11 +14,12 @@ const workspaceRoot = path.resolve(projectRoot, '../..');
 const config = getDefaultConfig(projectRoot);
 config.resolver.unstable_enablePackageExports = true;
 config.projectRoot = projectRoot;
-config.watchFolders = [workspaceRoot];
-config.resolver.nodeModulesPaths = [
+config.watchFolders = [...new Set([...(config.watchFolders ?? []), workspaceRoot])];
+config.resolver.nodeModulesPaths = [...new Set([
   path.resolve(projectRoot, 'node_modules'),
+  ...(config.resolver.nodeModulesPaths ?? []),
   path.resolve(workspaceRoot, 'node_modules'),
-];
+])];
 
 const FORCED = {
   react: path.resolve(__dirname, 'node_modules/react'),
