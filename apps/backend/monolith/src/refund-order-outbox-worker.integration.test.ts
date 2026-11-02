@@ -55,6 +55,8 @@ async function seedFixture() {
     async cleanup() {
       if (cleaned) return;
       cleaned = true;
+      // Status transitions write OrderEvent rows with a restrictive order FK.
+      await prisma.orderEvent.deleteMany({ where: { orderId } });
       await prisma.refundOrderOutbox.deleteMany({ where: { id: outbox.id } });
       await prisma.refund.deleteMany({ where: { id: refund.id } });
       await prisma.payment.deleteMany({ where: { id: paymentId } });
