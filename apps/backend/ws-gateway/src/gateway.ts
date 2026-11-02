@@ -173,7 +173,8 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   }
 
   if (opts.authorizeConnection && authorizationCheckMs > 0) {
-    authorizationTimer = setInterval(async () => {
+    authorizationTimer = setInterval(() => {
+      void (async () => {
       if (authorizationCheckRunning) return;
       authorizationCheckRunning = true;
       try {
@@ -215,6 +216,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
       } finally {
         authorizationCheckRunning = false;
       }
+      })();
     }, authorizationCheckMs);
     authorizationTimer.unref?.();
   }
