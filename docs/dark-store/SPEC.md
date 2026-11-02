@@ -15,9 +15,9 @@ One install for grocery / dark-store ops. Session role picks the queue. Tabs do 
 
 | JWT role today | Surface | Home |
 |---|---|---|
-| `picker` | Floor | Accepted + picking. No earnings, accept, decline, dispatch |
-| `packer` | Floor | Orders in `PICKING`. Same limits |
-| `partner`, `manager`, anyone else | Ops | Unaccepted first, then stock, then dispatch |
+| `picker` | Faltu Picker | Claims assigned grocery work, records picked quantities, handles substitutions and progresses only its own claimed task |
+| `packer` | Faltu Picker | Reads claimed work and seals a picker-claimed order; no picklist writes or task claiming |
+| `partner`, `manager`, anyone else | Dark Store Console Ops | Store acceptance, inventory, permitted cancellation and dispatch; floor progress is read-only |
 
 Owner, inventory manager, and store staff are jobs in the target model. They are not JWT roles. Do not paint a tab for a role the token cannot enforce. See `research/BACKEND_REQUIREMENTS.md`.
 
@@ -27,8 +27,8 @@ Header, every screen: store **name**, person role, Open/Closed from `openNow`. I
 
 Answers, in order:
 
-1. What needs attention? Unaccepted, or the floor queue.
-2. What is happening? Preparing / packed-not-assigned / stock out.
+1. What needs attention? Unaccepted orders and operational exceptions.
+2. What is happening? Store acceptance, order progress, packed-not-assigned and stock out; floor detail is read-only.
 3. What should I do? One primary on that row.
 4. How is the store performing? Ops only, below the queue. Today: orders, GMV, delivered, cancelled, in-delivery, preparing, to dispatch, out/low stock. No chart wall.
 5. How can I improve? Empty. No copilot until a recommendation names a SKU and a source.
@@ -43,11 +43,11 @@ Status text comes from `statusLabel()` in `@faltu/utils/ops`. Filter chips use t
 
 Primary action matches server state:
 
-| Server | Ops CTA | Floor CTA |
+| Server | Dark Store Ops CTA | Faltu Picker CTA |
 |---|---|---|
-| `PAYMENT_CONFIRMED` | Accept | none |
-| `STORE_ACCEPTED` | Start picking | Start picking |
-| `PICKING` | Mark packed | Mark packed |
+| `PAYMENT_CONFIRMED` | Accept (authorized ops role) | none |
+| `STORE_ACCEPTED` | Read-only status | Picker claims and starts the pick |
+| `PICKING` | Read-only progress | Assigned picker updates quantities/substitutions; packer cannot edit lines |
 | `PACKED` | Open dispatch | none |
 
 Decline is ops-only, and confirms. It cancels. Do not hide that.
@@ -99,8 +99,8 @@ Shipped 2026-10-08, with new API (all documented in `docs/openapi.yml` + `docs/A
 
 4. `Store.intakeMode` + Pause/Resume (web + mobile) + `POST /orders` rejects when not `OPEN`.
 5. `Product.barcode` / `Product.location`: scan input (typed GTIN) → `GET /stores/:storeId/scan`; shelf shows only when set.
-6. Picklist: created at `STORE_ACCEPTED`; per-line `pickedQty` steppers on both apps; `GET/PATCH /orders/:id/picklist`.
-7. Picker lock: `Order.pickerId` set on first pick; second picker 409.
+6. Picklist: created at `STORE_ACCEPTED`; only Faltu Picker can update per-line `pickedQty` through `PATCH /orders/:id/picklist/item`; partner/manager views are read-only.
+7. Picker lock: `Order.pickerId` set on first pick; only that picker can progress or substitute the task; a competing picker gets 409. A packer may seal only after a picker claim.
 8. Store switch: `GET /me/stores` + `POST /me/switch-store` → new token (mobile Profile, web header).
 
 Shipped 2026-10-08, batch 2 (real endpoints, E2E-verified):

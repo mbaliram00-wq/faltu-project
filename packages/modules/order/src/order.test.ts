@@ -1188,6 +1188,7 @@ describe('substituteOrderItem', () => {
       buyerId,
       storeId,
       status: 'PICKING',
+      pickerId: 'picker-1',
       totalPaisa: 10_000,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -1234,7 +1235,7 @@ describe('substituteOrderItem', () => {
     const releaseLines = vi.fn().mockResolvedValue(true);
     const onSubstituted = vi.fn().mockResolvedValue(undefined);
 
-    const r = await substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, {
+    const r = await substituteOrderItem(orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' }, {
       reserveLines,
       releaseLines,
       onSubstituted,
@@ -1261,27 +1262,40 @@ describe('substituteOrderItem', () => {
     );
   });
 
+  it('rejects a same-store picker who did not claim this order', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce({
+      ...pickingOrder(),
+      pickerId: 'picker-2',
+    } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    await expect(
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' }, { reserveLines }),
+    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'ORDER_LOCKED' } });
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(prisma.product.findFirst).not.toHaveBeenCalled();
+  });
+
   it('rejects outside PICKING', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValueOnce({
       ...pickingOrder(),
       status: 'PACKED',
     } as never);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, {}),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' }, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'NOT_PICKING' } });
   });
 
   it('rejects unknown item', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
     await expect(
-      substituteOrderItem(orderId, crypto.randomUUID(), toProductId, { storeId }, {}),
+      substituteOrderItem(orderId, crypto.randomUUID(), toProductId, { storeId, sub: 'picker-1' }, {}),
     ).rejects.toMatchObject({ statusCode: 404 });
   });
 
   it('rejects picker from another store (audit M1)', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, { storeId: 'other-store' }, {}),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId: 'other-store', sub: 'picker-1' }, {}),
     ).rejects.toMatchObject({ statusCode: 403 });
   });
 
@@ -1305,7 +1319,7 @@ describe('substituteOrderItem', () => {
       ],
     } as never);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, {}),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' }, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'ALREADY_SUBSTITUTED' } });
   });
 
@@ -1315,7 +1329,7 @@ describe('substituteOrderItem', () => {
       .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
       .mockResolvedValueOnce({ pricePaisa: 900, category: 'Snacks' } as never);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, {}),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' }, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'CATEGORY_MISMATCH' } });
   });
 
@@ -1328,7 +1342,7 @@ describe('substituteOrderItem', () => {
         category: 'Dairy',
       } as never);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, {}),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' }, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'SUBSTITUTE_TOO_EXPENSIVE' } });
   });
 
@@ -1339,7 +1353,7 @@ describe('substituteOrderItem', () => {
       .mockResolvedValueOnce({ pricePaisa: 800, category: 'Dairy' } as never);
     const reserveLines = vi.fn().mockResolvedValue(false);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, { reserveLines }),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' }, { reserveLines }),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'SUBSTITUTE_OUT_OF_STOCK' } });
   });
 });
@@ -2556,6 +2570,7 @@ describe('suggestSubstituteCandidates', () => {
       buyerId,
       storeId,
       status: 'PICKING',
+      pickerId: 'picker-1',
       totalPaisa: 10_000,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -2574,7 +2589,7 @@ describe('suggestSubstituteCandidates', () => {
 
   it('ranks candidates and records offered', async () => {
     const kv = memPairStatsKv();
-    const ranked = await suggestSubstituteCandidates(orderId, fromProductId, { storeId }, {
+    const ranked = await suggestSubstituteCandidates(orderId, fromProductId, { storeId, sub: 'picker-1' }, {
       pairStatsKv: kv,
       isFeatureEnabled: async () => true,
       ratingKv: undefined,
@@ -2582,6 +2597,25 @@ describe('suggestSubstituteCandidates', () => {
     expect(ranked).toHaveLength(2);
     expect(ranked[0]!.productId).toBe('c1');
     expect(kv.stats.get(fromProductId)?.['c1']).toMatchObject({ offered: 1 });
+  });
+
+  it('does not disclose candidates to a different picker in the same store', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PICKING',
+      pickerId: 'picker-2',
+      totalPaisa: 10_000,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId: fromProductId, quantity: 2, unitPricePaisa: 1000 }],
+    } as never);
+    await expect(
+      suggestSubstituteCandidates(orderId, fromProductId, { storeId, sub: 'picker-1' }, {}),
+    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'ORDER_LOCKED' } });
+    expect(prisma.product.findFirst).not.toHaveBeenCalled();
+    expect(prisma.product.findMany).not.toHaveBeenCalled();
   });
 
   it('rejects when order not PICKING', async () => {
@@ -2596,13 +2630,13 @@ describe('suggestSubstituteCandidates', () => {
       items: [{ productId: fromProductId, quantity: 2, unitPricePaisa: 1000 }],
     } as never);
     await expect(
-      suggestSubstituteCandidates(orderId, fromProductId, { storeId }, {}),
+      suggestSubstituteCandidates(orderId, fromProductId, { storeId, sub: 'picker-1' }, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'NOT_PICKING' } });
   });
 
   it('rejects picker from another store (audit M1)', async () => {
     await expect(
-      suggestSubstituteCandidates(orderId, fromProductId, { storeId: 'other-store' }, {}),
+      suggestSubstituteCandidates(orderId, fromProductId, { storeId: 'other-store', sub: 'picker-1' }, {}),
     ).rejects.toMatchObject({ statusCode: 403 });
   });
 });

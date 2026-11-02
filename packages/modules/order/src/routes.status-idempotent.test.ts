@@ -63,7 +63,7 @@ const row = {
   createdAt: new Date(),
   updatedAt: new Date(),
   version: 1,
-  pickerId: null,
+  pickerId: null as string | null,
   items: [{ id: 'item-1', productId: 'product-1', quantity: 1, unitPricePaisa: 100, substituteOfProductId: null }],
   store: { name: 'Dark Store', lat: null, lng: null },
 };
@@ -134,8 +134,10 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
 
-  it('still refuses a different-order client claim: status transitions run the machine', async () => {
+  it('allows the picker who claimed an order to complete the floor stage', async () => {
+    actingAs = 'picker';
     row.status = 'PICKING';
+    row.pickerId = 'picker-1';
     const res = await fetch(`${base}/orders/order-1/status`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
@@ -143,6 +145,21 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     });
     expect(res.status).toBe(200);
     expect(prisma.orderEvent.create).toHaveBeenCalled();
+  });
+
+  it('keeps partner and manager consoles read-only for picker-owned floor stages', async () => {
+    row.status = 'PICKING';
+    row.pickerId = 'picker-1';
+    for (const role of ['partner', 'manager']) {
+      actingAs = role;
+      const res = await fetch(`${base}/orders/order-1/status`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'PACKED' }),
+      });
+      expect(res.status).toBe(403);
+    }
+    expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
 
   it('illegal edge is still forbidden (out-of-order retry is not a free pass)', async () => {
