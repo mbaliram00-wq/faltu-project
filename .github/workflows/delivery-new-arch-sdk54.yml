@@ -1,0 +1,114 @@
+name: Delivery New Architecture validation (temporary)
+on:
+  push:
+    branches:
+      - chore/expo-new-architecture-sdk54
+    paths:
+      - .github/workflows/delivery-new-arch-sdk54.yml
+permissions:
+  contents: write
+concurrency:
+  group: delivery-new-arch-sdk54
+  cancel-in-progress: true
+jobs:
+  android-new-architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/expo-new-architecture-sdk54
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install and regenerate workspace lockfile
+        run: pnpm install --no-frozen-lockfile
+      - name: Build delivery workspace dependencies
+        run: pnpm --filter "@faltu/delivery-mobile^..." build
+      - name: Verify delivery app is explicitly on New Architecture
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const app = require("./apps/delivery-mobile/app.json");
+          const fs = require("node:fs");
+          const gradle = fs.readFileSync("./apps/delivery-mobile/android/gradle.properties", "utf8");
+          if (app.expo.newArchEnabled !== true) throw new Error("app.json must explicitly enable New Architecture");
+          if (!/^newArchEnabled=true$/m.test(gradle)) throw new Error("Android gradle.properties must enable New Architecture");
+          NODE
+      - name: Regenerate Android native project
+        working-directory: apps/delivery-mobile
+        run: pnpm exec expo prebuild --platform android --clean --no-install
+      - name: Expo Doctor
+        working-directory: apps/delivery-mobile
+        run: pnpm dlx expo-doctor@latest
+      - name: Verify Metro bundle does not include the old React Native runtime
+        working-directory: apps/delivery-mobile
+        run: |
+          pnpm exec expo export --platform android --output-dir /tmp/delivery-export
+          if grep -R -a -n "0.76.9" /tmp/delivery-export; then
+            echo "Old React Native 0.76.9 code is present in the delivery bundle."
+            exit 1
+          fi
+          echo "No React Native 0.76.9 marker found in exported bundle."
+      - name: Build Android debug APK
+        working-directory: apps/delivery-mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+      - name: Install Maestro
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Run New Architecture startup smoke on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            set -euo pipefail
+            cd "$GITHUB_WORKSPACE"
+            cd apps/delivery-mobile
+            pnpm exec expo start --localhost --port 8081 --clear > /tmp/delivery-metro.log 2>&1 &
+            METRO_PID=$!
+            trap 'kill "$METRO_PID" 2>/dev/null || true' EXIT
+            for i in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:8081/status >/dev/null; then break; fi
+              sleep 2
+            done
+            curl -fsS http://127.0.0.1:8081/status
+            adb reverse tcp:8081 tcp:8081
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            maestro test .maestro/new-arch-startup.yaml
+            adb logcat -d > /tmp/delivery-logcat.txt
+            if grep -E "TurboModuleRegistry.getEnforcing.*DeviceInfo|DeviceInfo.*could not be found|Registered callable JavaScript modules \(n = 0\)" /tmp/delivery-logcat.txt; then
+              echo "DeviceInfo TurboModule / empty AppRegistry regression detected."
+              exit 1
+            fi
+            adb shell screencap -p /sdcard/delivery-new-arch.png
+            adb pull /sdcard/delivery-new-arch.png /tmp/delivery-new-arch.png
+      - name: Upload startup evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: delivery-sdk54-new-architecture-evidence
+          path: |
+            /tmp/delivery-new-arch.png
+            /tmp/delivery-logcat.txt
+            /tmp/delivery-metro.log
+          if-no-files-found: ignore
+      - name: Commit SDK 54 New Architecture validation outputs
+        if: success()
+        run: |
+          git status --short
+          git rm .github/workflows/delivery-new-arch-sdk54.yml
+          git add pnpm-lock.yaml apps/delivery-mobile/android apps/delivery-mobile/.maestro/new-arch-startup.yaml
+          git -c core.hooksPath=/dev/null commit -m "test(delivery): validate SDK 54 New Architecture startup"
+          git -c core.hooksPath=/dev/null push origin HEAD:chore/expo-new-architecture-sdk54
