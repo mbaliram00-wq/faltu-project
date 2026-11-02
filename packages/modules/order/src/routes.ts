@@ -13,6 +13,8 @@ import {
   canAccessOrderSecure,
   canListStoreOrdersSecure,
   canRequestTransition,
+  canUpdatePicklist,
+  ownsPickTask,
   listsStoreOrders,
   listsAllOrders,
   riderOwnsAssignment,
@@ -1236,7 +1238,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       res.json(existing);
       return;
     }
-    if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
+    // ETERNAL_SPLIT: partner preparation edges differ by store type. A
+    // restaurant partner owns accept/prep/ready; a grocery store partner does
+    // not own the dedicated picker/packer floor.
+    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
+    if (!canRequestTransition(user, existing.status, req.body.status, existing, menuStore)) {
       // An edge the state machine does not allow is an operational signal
       // (client or integration bug) — the role check above reports 403 either
       // way, so the two cases are distinguished here.
@@ -1245,8 +1251,18 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       throw forbidden('Transition not allowed for this role');
     }
+    // A claimed floor task can only be progressed by the picker who owns it.
+    if (
+      user.role === 'picker' &&
+      ['PICKING', 'PACKING'].includes(String(existing.status)) &&
+      !ownsPickTask(user, existing)
+    ) {
+      throw conflict('Order locked by another picker', {
+        code: 'ORDER_LOCKED',
+        pickerId: existing.pickerId ?? null,
+      });
+    }
     // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.
-    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
     if (pickFloorBlocked(user.role, menuStore)) throw forbidden('Menu store has no pick floor');
     if (kitchenFloorBlocked(user.role, menuStore, req.body.status)) throw forbidden('Dark store has no kitchen accept');
     if (req.body.status === 'RE_ATTEMPT') {
@@ -1294,8 +1310,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
     if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
-    if (!['picker', 'packer', 'partner', 'manager', 'admin', 'kitchen'].includes(user.role)) {
-      throw forbidden('Only store staff can update the picklist');
+    if (!canUpdatePicklist(user, existing)) {
+      throw forbidden('Only the assigned picker may update picklist lines');
     }
     // ETERNAL_SPLIT: a menu store has no picklist line to write against.
     const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;

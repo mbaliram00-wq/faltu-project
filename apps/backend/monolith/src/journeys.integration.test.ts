@@ -178,6 +178,14 @@ async function pickPackAndAssign(
   pickerToken: Token,
   riderToken: Token,
 ): Promise<Token> {
+  // Claim the grocery floor task first. The server records Order.pickerId and
+  // requires that persisted owner for every following picklist write.
+  const claimed = await call('PATCH', `/orders/${orderId}/status`, {
+    token: pickerToken,
+    body: { status: 'PICKING' },
+  });
+  expect(claimed.status, `PICKING claim → ${JSON.stringify(claimed.body)}`).toBe(200);
+
   const picklist = await call('GET', `/orders/${orderId}/picklist`, { token: pickerToken });
   expect(picklist.status).toBe(200);
   const line = (picklist.body as { items?: { productId: string; quantity: number }[] }).items?.[0];
@@ -189,7 +197,7 @@ async function pickPackAndAssign(
   });
   expect(picked.status, JSON.stringify(picked.body)).toBe(200);
 
-  for (const status of ['PICKING', 'PACKING', 'PACKED']) {
+  for (const status of ['PACKING', 'PACKED']) {
     const res = await call('PATCH', `/orders/${orderId}/status`, {
       token: pickerToken,
       body: { status },

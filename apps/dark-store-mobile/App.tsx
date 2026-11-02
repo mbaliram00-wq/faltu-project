@@ -227,8 +227,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [adjustMode, setAdjustMode] = useState<'add' | 'remove' | 'set'>('add');
   const [adjustQty, setAdjustQty] = useState('');
   const [locale, setLocale] = useState<Locale>('en');
-  const [replacingId, setReplacingId] = useState('');
-  const [candidates, setCandidates] = useState<{ productId: string; name?: string | null; pricePaisa: number; score: number }[]>([]);
   const [selected, setSelected] = useState<Order | null>(null);
   const [pickupHandoverEnabled, setPickupHandoverEnabled] = useState(false);
   const [pickupHandover, setPickupHandover] = useState<IssuedPickupHandover | null>(null);
@@ -409,33 +407,37 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
         }
-        const [o, inv, q, loads, st] = await Promise.all([
+        const ops = showsOpsMutations(surfaceFor(u.role));
+        const [o, inv, st] = await Promise.all([
           api.listOrders(),
           api.listStoreInventory(sid),
-          api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
-          api.listDispatchLoads().catch(() => [] as RiderLoad[]),
           api.getStore(sid).catch(() => null),
         ]);
         setOrders(o);
         setInventory(inv);
-        setDispatchQueue(q);
-        setRiderLoads(loads);
         setStore(st);
         setDegraded(false);
         setLastSyncAt(new Date());
-        try {
-          setSupplyOrders(await api.listSupplyOrders());
-          setSupplyAvailable(true);
-        } catch {
-          setSupplyAvailable(false);
+        if (ops) {
+          const [q, loads, supply, statementRows] = await Promise.all([
+            api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
+            api.listDispatchLoads().catch(() => [] as RiderLoad[]),
+            api.listSupplyOrders().then((rows) => ({ available: true, rows })).catch(() => ({ available: false, rows: [] as SupplyOrder[] })),
+            api.listSupplierStatements().then((rows) => ({ available: true, rows })).catch(() => ({ available: false, rows: [] as Statement[] })),
+          ]);
+          setDispatchQueue(q);
+          setRiderLoads(loads);
+          setSupplyOrders(supply.rows);
+          setSupplyAvailable(supply.available);
+          setStatements(statementRows.rows);
+          setStatementsAvailable(statementRows.available);
+        } else {
+          setDispatchQueue([]);
+          setRiderLoads([]);
           setSupplyOrders([]);
-        }
-        try {
-          setStatements(await api.listSupplierStatements());
-          setStatementsAvailable(true);
-        } catch {
-          setStatementsAvailable(false);
+          setSupplyAvailable(false);
           setStatements([]);
+          setStatementsAvailable(false);
         }
         try {
           setNotifications(await api.listNotifications({ limit: 40 }));
@@ -627,33 +629,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       const r = await api.createDispatchOffers(id);
       await load({ quiet: true });
       return `Offered ${short(id)} to ${r.count} rider(s)`;
-    });
-
-  const advance = (id: string, to: 'PICKING' | 'PACKING' | 'PACKED') =>
-    run(`advance:${id}:${to}`, async () => {
-      const updated = await api.transitionOrderStatus(id, to);
-      setSelected(updated);
-      await load({ quiet: true });
-      return to === 'PICKING' ? t(locale, 'startPick') : to === 'PACKING' ? 'Packing' : t(locale, 'markPacked');
-    });
-
-  const loadSubs = (orderId: string, productId: string) =>
-    run(`subs:${productId}`, async () => {
-      const list = await api.suggestSubstituteCandidates(orderId, productId);
-      setReplacingId(productId);
-      setCandidates(list);
-      return list.length ? `${list.length} replacements` : 'No replacement in stock';
-    });
-
-  const applySub = (orderId: string, productId: string, substituteProductId: string) =>
-    run(`sub:${productId}:${substituteProductId}`, async () => {
-      const updated = await api.substituteOrderItem(orderId, { productId, substituteProductId });
-      setSelected(updated);
-      setReplacingId('');
-      setCandidates([]);
-      await load({ quiet: true });
-      const delta = updated.substitutionDeltaPaisa;
-      return `Replaced · ${delta > 0 ? '+' : ''}${paisa(delta)}`;
     });
 
   const autoAssign = () =>
@@ -995,15 +970,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
       st === 'PAYMENT_CONFIRMED' && opsMutations
         ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
-        : st === 'STORE_ACCEPTED'
-          ? { title: t(locale, 'startPick'), onPress: () => void advance(String(o.id), 'PICKING'), loadingKey: `advance:${o.id}:PICKING` }
-          : st === 'PICKING'
-            ? { title: 'Mark packing', onPress: () => void advance(String(o.id), 'PACKING'), loadingKey: `advance:${o.id}:PACKING` }
-            : st === 'PACKING'
-              ? { title: t(locale, 'markPacked'), onPress: () => void advance(String(o.id), 'PACKED'), loadingKey: `advance:${o.id}:PACKED` }
-              : st === 'PACKED' && opsMutations
-                ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
-                : null;
+        : st === 'PACKED' && opsMutations
+          ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
+          : null;
     return (
       <Press
         onPress={() => void openTimeline(o)}
@@ -1052,12 +1021,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       </Press>
     );
   };
-
-  const floorQueue = orders.filter((o) =>
-    surface === 'floor-pick'
-      ? String(o.status) === 'STORE_ACCEPTED' || String(o.status) === 'PICKING'
-      : String(o.status) === 'PICKING' || String(o.status) === 'PACKING',
-  );
 
   const renderDashboard = () => {
   const delayedCount = orders.filter((o) => {
@@ -1127,22 +1090,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         ) : null}
       </Card>
       {surface !== 'ops' ? (
-        <>
-          <SectionTitle>
-            {surface === 'floor-pick' ? t(locale, 'pickNext') : t(locale, 'packNext')}
-            {floorQueue.length ? ` · ${floorQueue.length}` : ''}
-          </SectionTitle>
-          <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.xs }}>{t(locale, 'noBarcode')}</Text>
-          {floorQueue.length === 0 ? (
-            <Card>
-              <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-                {surface === 'floor-pick' ? t(locale, 'pickEmpty') : t(locale, 'packEmpty')}
-              </Text>
-            </Card>
-          ) : (
-            floorQueue.slice(0, 3).map((o) => <View key={String(o.id)}>{orderCard(o)}</View>)
-          )}
-        </>
+        <Card>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>{t(locale, 'floorMovedTitle')}</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 4 }}>{t(locale, 'floorMovedBody')}</Text>
+        </Card>
       ) : null}
       <SectionTitle>Needs attention</SectionTitle>
       {loading && orders.length === 0 ? (
@@ -1440,39 +1391,12 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Btn title={t(locale, 'acceptOrder')} disabled={degraded} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
             </View>
           ) : null}
-          {st === 'STORE_ACCEPTED' ? (
+          {['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
             <View style={{ marginTop: space.sm }}>
-              <Btn
-                title={t(locale, 'startPick')}
-                disabled={degraded}
-                loading={busy === `advance:${o.id}:PICKING`}
-                onPress={() =>
-                  Alert.alert(t(locale, 'startPick'), t(locale, 'confirmPick'), [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: t(locale, 'startPick'), onPress: () => void advance(String(o.id), 'PICKING') },
-                  ])
-                }
-              />
+              <Text style={{ color: colors.textMuted, fontSize: 13 }}>{t(locale, 'floorReadOnly')}</Text>
             </View>
           ) : null}
-          {st === 'PICKING' ? (
-            <View style={{ marginTop: space.sm, gap: space.xs }}>
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(locale, 'noBarcode')}</Text>
-              <Btn
-                title={t(locale, 'markPacked')}
-                disabled={degraded}
-                loading={busy === `advance:${o.id}:PACKED`}
-                onPress={() => {
-                  const short = (o.items ?? []).some((it) => (invFor(String(it.productId))?.available ?? 0) < it.quantity);
-                  Alert.alert(t(locale, 'markPacked'), short ? t(locale, 'confirmPackShort') : t(locale, 'confirmPack'), [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: t(locale, 'markPacked'), onPress: () => void advance(String(o.id), 'PACKED') },
-                  ]);
-                }}
-              />
-            </View>
-          ) : null}
-          {st === 'PACKED' ? (
+          {st === 'PACKED' && opsMutations ? (
             <View style={{ marginTop: space.sm }}>
               <Btn
                 title={t(locale, 'openDispatch')}
@@ -1568,67 +1492,16 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     {it.substituteOfProductId ? ' · substitute' : ''} · stock {inv?.available ?? 0}
                   </Text>
                 </View>
-                {st === 'PICKING' && !it.substituteOfProductId ? (
-                  <Btn
-                    title={t(locale, 'replace')}
-                    variant="ghost"
-                    compact
-                    loading={busy === `subs:${it.productId}`}
-                    onPress={() => void loadSubs(String(o.id), String(it.productId))}
-                  />
-                ) : null}
               </View>
               {picklist?.items ? (() => {
                 const pi = picklist.items.find((x: any) => x.productId === it.productId);
                 if (!pi) return null;
                 return (
-                  <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>Picked {pi.pickedQty}/{pi.quantity}</Text>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      <Btn
-                        title="-"
-                        variant="ghost"
-                        compact
-                        onPress={() => void api.setPickItemPickedQty(String(o.id), String(it.productId), Math.max(0, pi.pickedQty - 1)).then(() => api.getOrderPicklist(String(o.id)).then(setPicklist))}
-                        accessibilityLabel={`Unmark 1 ${it.name ?? ''}`}
-                      />
-                      <Btn
-                        title="+"
-                        variant="soft"
-                        compact
-                        onPress={() => void api.setPickItemPickedQty(String(o.id), String(it.productId), Math.min(pi.quantity, pi.pickedQty + 1)).then(() => api.getOrderPicklist(String(o.id)).then(setPicklist))}
-                        accessibilityLabel={`Mark 1 ${it.name ?? ''}`}
-                      />
-                    </View>
-                  </View>
+                  <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 6 }}>
+                    Picked by floor team: {pi.pickedQty}/{pi.quantity}
+                  </Text>
                 );
               })() : null}
-              {replacingId === String(it.productId) ? (
-                <View style={{ marginTop: space.xs, gap: 6 }}>
-                  {candidates.length === 0 ? (
-                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>No replacement in stock</Text>
-                  ) : (
-                    candidates.slice(0, 5).map((c) => (
-                      <Btn
-                        key={c.productId}
-                        title={`${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}`}
-                        variant="soft"
-                        compact
-                        loading={busy === `sub:${it.productId}:${c.productId}`}
-                        onPress={() =>
-                          Alert.alert(t(locale, 'replaceTitle'), `${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}`, [
-                            { text: 'Cancel', style: 'cancel' },
-                            {
-                              text: t(locale, 'replace'),
-                              onPress: () => void applySub(String(o.id), String(it.productId), c.productId),
-                            },
-                          ])
-                        }
-                      />
-                    ))
-                  )}
-                </View>
-              ) : null}
             </Card>
           );
         })}
@@ -2745,15 +2618,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         </Text>
       </View>
 
-      {moreSection('Operations', (
+      {opsMutations ? moreSection('Operations', (
         <>
           {moreRow('truck', 'Dispatch', 'Rider queue, offers, auto-assign', () => setMoreView('dispatch'))}
           {moreRow('box', 'Supply', 'Replenishment and stock', () => setMoreView('supply'))}
         </>
-      ))}
-      {moreSection('Business', (
+      )) : null}
+      {opsMutations ? moreSection('Business', (
         moreRow('file-text', 'Earnings', 'Settlement and payout history', () => setMoreView('statements'))
-      ))}
+      )) : null}
       {moreSection('Communication', (
         moreRow('bell', 'Notifications', 'Order and system alerts', () => setMoreView('alerts'), unread || undefined)
       ))}

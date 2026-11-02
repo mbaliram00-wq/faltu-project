@@ -276,8 +276,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `store-scan-barcode` | GET | `/stores/:storeId/scan` | `packages/modules/catalog/src/routes.ts` | JWT | `scanProductByBarcode` | Exact GTIN hit; 404 if unknown |
 | `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`) |
 | `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | JWT | `switchStore` | New token scoped to that store |
-| `order-picklist` | GET | `/orders/:id/picklist` | `packages/modules/order/src/routes.ts` | JWT | `getOrderPicklist` | Server-owned pick list |
-| `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | JWT | `setPickItemPickedQty` | Per-line picked qty + short-pick reason (DAMAGED/EXPIRED/NOT_STOCKED) |
+| `order-picklist` | GET | `/orders/:id/picklist` | `packages/modules/order/src/routes.ts` | owner / matching store staff / admin / support | `getOrderPicklist` | Server-owned, read-only pick progress for operational consoles |
+| `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | assigned picker | `setPickItemPickedQty` | Requires `PICKING` and persisted `pickerId === auth.sub`; short-pick reason (DAMAGED/EXPIRED/NOT_STOCKED) |
 | `store-products` | GET | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | JWT | `listStoreProducts` | List/filter; Stage 24 `available`; Stage 35 `inStock`; `variantGroupId` siblings; `veg` dietary flag |
 | `product-create` | POST | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `createStoreProduct` | Create SKU: `name` + `pricePaisa` (int paisa ≥ 1) required; 201 → row; 403 wrong store |
 | `product-get` | GET | `/products/:productId` | `packages/modules/catalog/src/routes.ts` | JWT | `getProduct` | PDP authoritative single product (brand/pack/unit/mrp/variant + live stock); 404 unknown id |
@@ -491,3 +491,6 @@ Optional future gates (not automated yet): PACT consumer files, latency SLOs, de
 | **Removed** | Deleted from source; retained 90 days for migration notes |
 
 Deprecation policy (planned multi-version): [API_VERSIONING.md](./API_VERSIONING.md). Stage 1 has no header versioning.
+
+
+**Grocery floor ownership:** A picklist write is not authorized by a matching store token alone. Only the picker recorded on the claimed order may write picked quantities or perform substitutions; partner/manager consoles are read-only for floor work. Packers may seal only a picker-claimed task and cannot write picklist lines. See `docs/AUTHORIZATION.md`.

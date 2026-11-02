@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   canAccessOrder,
   canRequestTransition,
+  canUpdatePicklist,
+  ownsPickTask,
   listsStoreOrders,
   riderOwnsAssignment,
   pickFloorBlocked,
@@ -115,9 +117,9 @@ describe('riderOwnsAssignment', () => {
 });
 
 describe('canRequestTransition', () => {
-  const order = { storeId: 'store-1' };
+  const order = { storeId: 'store-1', pickerId: 'picker-1' };
 
-  it('packer may pack a picking order and may not start a pick', () => {
+  it('packer may pack a picker-claimed order and may not start a pick', () => {
     expect(
       canRequestTransition(
         { sub: 'pk', role: 'packer', storeId: 'store-1' },
@@ -132,6 +134,18 @@ describe('canRequestTransition', () => {
         'STORE_ACCEPTED',
         'PICKING',
         order,
+      ),
+    ).toBe(false);
+  });
+
+  it('packer cannot pack a floor order before a picker has claimed it', () => {
+    const unclaimed = { storeId: 'store-1', pickerId: null };
+    expect(
+      canRequestTransition(
+        { sub: 'pk', role: 'packer', storeId: 'store-1' },
+        'PICKING',
+        'PACKED',
+        unclaimed,
       ),
     ).toBe(false);
   });
@@ -345,4 +359,88 @@ describe('canRequestTransition', () => {
     expect(canRequestTransition(r, 'IN_TRANSIT', 'DELIVERED', order)).toBe(true);
   });
 
+
+  it('packer cannot claim a pick but can complete the approved pack transition', () => {
+    const packer = { sub: 'packer-1', role: 'packer' as const, storeId: 'store-1' };
+    expect(canRequestTransition(packer, 'STORE_ACCEPTED', 'PICKING', order)).toBe(false);
+    expect(canRequestTransition(packer, 'PICKING', 'PACKED', order)).toBe(true);
+    expect(canRequestTransition(packer, 'PACKING', 'PACKED', order)).toBe(true);
+    expect(canRequestTransition(packer, 'PACKED', 'CANCELLED', order)).toBe(false);
+  });
+
+  it('partner and manager keep grocery store acceptance but cannot execute dark-store floor transitions', () => {
+    for (const role of ['partner', 'manager'] as const) {
+      const user = { sub: role, role, storeId: 'store-1' };
+      expect(canRequestTransition(user, 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', order)).toBe(true);
+      expect(canRequestTransition(user, 'PACKED', 'CANCELLED', order)).toBe(true);
+      for (const [from, to] of [
+        ['STORE_ACCEPTED', 'PICKING'],
+        ['PICKING', 'PACKING'],
+        ['PICKING', 'PACKED'],
+        ['PACKING', 'PACKED'],
+      ] as const) {
+        expect(canRequestTransition(user, from, to, order)).toBe(false);
+      }
+    }
+  });
+
+  it('preserves restaurant partner preparation while keeping the grocery floor picker-owned', () => {
+    const partner = { sub: 'partner-1', role: 'partner' as const, storeId: 'menu-store' };
+    expect(canRequestTransition(partner, 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', { storeId: 'menu-store' }, true)).toBe(true);
+    expect(canRequestTransition(partner, 'STORE_ACCEPTED', 'PICKING', { storeId: 'menu-store' }, true)).toBe(true);
+    expect(canRequestTransition(partner, 'PICKING', 'PACKING', { storeId: 'menu-store' }, true)).toBe(true);
+    expect(canRequestTransition(partner, 'PACKING', 'PACKED', { storeId: 'menu-store' }, true)).toBe(true);
+    expect(canRequestTransition(partner, 'STORE_ACCEPTED', 'PICKING', { storeId: 'menu-store' }, false)).toBe(false);
+  });
+}); 
+
+describe('canUpdatePicklist', () => {
+  it('allows only the picker who claimed an in-progress order', () => {
+    expect(
+      canUpdatePicklist(
+        { sub: 'picker-1', role: 'picker', storeId: 'store-1' },
+        { status: 'PICKING', pickerId: 'picker-1' },
+      ),
+    ).toBe(true);
+  });
+
+  it('denies partner, manager, packer, admin and kitchen even when the order is assigned', () => {
+    for (const role of ['partner', 'manager', 'packer', 'admin', 'kitchen'] as const) {
+      expect(
+        canUpdatePicklist(
+          { sub: role, role, storeId: 'store-1' },
+          { status: 'PICKING', pickerId: role },
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('denies a different picker and any order outside PICKING', () => {
+    const picker = { sub: 'picker-1', role: 'picker' as const, storeId: 'store-1' };
+    expect(canUpdatePicklist(picker, { status: 'PICKING', pickerId: 'picker-2' })).toBe(false);
+    expect(canUpdatePicklist(picker, { status: 'PACKED', pickerId: 'picker-1' })).toBe(false);
+    expect(canUpdatePicklist(picker, { status: 'STORE_ACCEPTED', pickerId: null })).toBe(false);
+  });
+});
+
+describe('ownsPickTask', () => {
+  it('allows the picker recorded on the order only', () => {
+    expect(ownsPickTask(
+      { sub: 'picker-1', role: 'picker', storeId: 'store-1' },
+      { pickerId: 'picker-1' },
+    )).toBe(true);
+    expect(ownsPickTask(
+      { sub: 'picker-1', role: 'picker', storeId: 'store-1' },
+      { pickerId: 'picker-2' },
+    )).toBe(false);
+  });
+
+  it('does not grant task ownership to partner, manager or packer', () => {
+    for (const role of ['partner', 'manager', 'packer'] as const) {
+      expect(ownsPickTask(
+        { sub: role, role, storeId: 'store-1' },
+        { pickerId: role },
+      )).toBe(false);
+    }
+  });
 });

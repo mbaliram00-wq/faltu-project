@@ -96,11 +96,12 @@ Order transitions append `OrderEvent` with `actorId` ([ORDER_STATE_MACHINE.md](.
 ## Stage 1 order transitions
 
 - **Buyer:** may only `PATCH` to `CANCELLED` when the state machine allows.
-- **Partner:** store ops (`STORE_ACCEPTED`…`ASSIGNED`) when JWT `storeId` matches; lists store orders.
-- **Picker:** `PICKING`, `PACKED` for matching store.
-- **Rider:** `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY` for matching store.
-- **Kitchen:** `STORE_ACCEPTED`, `PICKING`, `PACKED` for matching store.
-- **Manager:** store ops edges including cancel/deliver + restock for matching store.
+- **Partner:** for restaurants/menu stores, accept/prep/ready transitions; for grocery/dark stores, permitted acceptance, cancellation and dispatch/ops actions only — no floor transitions (`PICKING`, `PACKING`, `PACKED`).
+- **Picker:** may claim `STORE_ACCEPTED → PICKING`; only the picker recorded in `Order.pickerId` may progress that order or write its picklist quantities/substitutions.
+- **Packer:** may complete the packing transition only after a picker has claimed the order; cannot start a pick or edit picklist quantities.
+- **Rider:** `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY` through the assigned-delivery and proof gates.
+- **Kitchen:** restaurant/menu-store accept and preparation workflow; no grocery dark-store floor actions. Restaurant partners retain the corresponding menu-store prep transitions; this exception does not apply to grocery stores.
+- **Manager:** store acceptance, permitted cancellation, inventory and dispatch/ops actions for the matching store; floor progress is read-only.
 - **Support:** list all orders/payments; cancel / refund; refund-advice.
 - **Supplier:** restock + inventory/products for JWT storeId.
 - **Admin:** any legal transition.
@@ -146,6 +147,15 @@ The earlier source review found that ops:orders subscriptions were role-only and
 The role vocabulary still accepts `store` for compatibility, but the shared authentication policy does not classify it as `STORE_SCOPED_ROLES`, and current OTP/dev-login issuance does not attach a DB-verified `storeId` for that role. The WebSocket gateway therefore does **not** allow `store` sessions onto shared `ops:orders` events, even if an old session presents a `storeId` claim. The session may still use its own `user:{sub}` channel. Re-enable shared order events only after defining and testing a canonical, database-backed store assignment for this role.
 
 
+## Grocery floor ownership (2026-11-02)
+
+The dark-store partner/manager console is an operations surface, not a substitute picker app. It may display order status, timeline and server-reported pick progress, but it does not start picks, change picked quantities, substitute products or mark orders packed. Those actions belong to the dedicated Faltu Picker workflow.
+
+- A picker claims a `STORE_ACCEPTED` order through the status transition that records `Order.pickerId`. A second picker cannot progress that task.
+- Picklist writes require role `picker`, status `PICKING`, and `Order.pickerId === auth.sub`. The service also enforces the same ownership before returning substitution candidates or applying a substitution.
+- A packer can seal a claimed floor order through the permitted packing transition, but cannot claim an order or write pick quantities. An unclaimed order cannot be packed by a packer.
+- Partner and manager sessions may continue permitted store acceptance, cancellation, inventory and dispatch work; they cannot perform floor-stage transitions.
+- These checks are enforced in the order access/service layer. Hiding controls in a client is supplementary UX, not the authorization boundary.
 ## WebSocket live entitlement enforcement — 2026-11-02
 
 - The gateway resolves the opaque access-session record, checks the shared session-family revocation key, and verifies that the database role still matches the session role before opening a socket.
