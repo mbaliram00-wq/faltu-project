@@ -16,13 +16,13 @@
   },
   "dependencies": {
     "@babel/runtime": "^7.26.0",
-    "@expo/vector-icons": "^15.1.1",
+    "@expo/vector-icons": "^15.0.3",
     "@faltu/api-client": "workspace:*",
     "@faltu/delivery-app": "workspace:*",
     "@faltu/web-tokens": "workspace:*",
     "@react-navigation/bottom-tabs": "^7.18.18",
     "@react-navigation/native": "^7.4.1",
-    "expo": "~54.0.37",
+    "expo": "~54.0.38",
     "expo-asset": "~12.0.14",
     "expo-blur": "~15.0.8",
     "expo-image-picker": "~17.0.11",
@@ -46,7 +46,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.1.17",
-    "typescript": "5.9.3",
+    "typescript": "~5.9.3",
     "vitest": "^4.1.10"
   },
   "expo": {
