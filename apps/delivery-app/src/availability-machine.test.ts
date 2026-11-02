@@ -152,4 +152,119 @@ describe('availability machine', () => {
     const s = operationalReduce(OPERATIONAL_INITIAL, ev, { intentOnline: false });
     expect(s).toEqual(OPERATIONAL_INITIAL);
   });
+
+  it('duplicate OFFLINE toggle is a no-op, not another GOING_OFFLINE roundtrip', () => {
+    const s = operationalReduce(
+      { state: 'OFFLINE', confirmedOnline: false },
+      { type: 'TOGGLE', online: false },
+      { intentOnline: false },
+    );
+    expect(s.state).toBe('OFFLINE');
+    expect(s.confirmedOnline).toBe(false);
+  });
+
+  it('READINESS without a pending online intent is ignored', () => {
+    const before: OperationalSnapshot = { state: 'OFFLINE', confirmedOnline: false };
+    const s = operationalReduce(
+      before,
+      { type: 'READINESS', permission: 'granted', gpsEnabled: true },
+      { intentOnline: false },
+    );
+    expect(s).toEqual(before);
+  });
+
+  it('READY with a fresh fix goes straight from CHECKING', () => {
+    const s = operationalReduce(
+      operationalReduce(OPERATIONAL_INITIAL, { type: 'TOGGLE', online: true }, { intentOnline: true }),
+      { type: 'FIX', ok: true, ageMs: 5_000 },
+      { intentOnline: true },
+    );
+    // CHECKING with a fresh fix is ready — no pointless ACQUIRING stop.
+    expect(s.state).toBe('READY');
+  });
+
+  it('FIX events are ignored while the rider never asked to go online', () => {
+    const before: OperationalSnapshot = { state: 'OFFLINE', confirmedOnline: false };
+    const s = operationalReduce(before, { type: 'FIX', ok: true, ageMs: 1_000 }, { intentOnline: false });
+    expect(s).toEqual(before);
+  });
+
+  it('a server OK while location is already unusable lands in RECONNECTING', () => {
+    const ready = onlineReady();
+    const s = operationalReduce(
+      ready,
+      { type: 'SERVER_OK', online: true },
+      { intentOnline: true, locationUsable: false },
+    );
+    expect(s.state).toBe('RECONNECTING');
+    expect(s.confirmedOnline).toBe(true);
+    expect(isDispatchOnline(s, true)).toBe(false);
+  });
+
+  it('a server offline answer records the confirmation for real', () => {
+    const ready = onlineReady();
+    const s = operationalReduce(ready, { type: 'SERVER_OK', online: false }, { intentOnline: false });
+    expect(s.state).toBe('OFFLINE');
+    expect(s.confirmedOnline).toBe(false);
+    expect(isDispatchOnline(s, true)).toBe(false);
+  });
+
+  it('SERVER_FAIL without a pending online intent rolls back to the confirmed truth', () => {
+    const online: OperationalSnapshot = { state: 'ONLINE', confirmedOnline: true };
+    const s = operationalReduce(
+      online,
+      { type: 'SERVER_FAIL', online: true, message: 'timeout' },
+      { intentOnline: null },
+    );
+    expect(s.state).toBe('ONLINE');
+    expect(s.confirmedOnline).toBe(true);
+    expect(s.error).toBe('timeout');
+    expect(isDispatchOnline(s, true)).toBe(true);
+  });
+
+  it('SERVER_FAIL with no prior confirmation fails rather than faking online', () => {
+    const never: OperationalSnapshot = { state: 'OFFLINE', confirmedOnline: false };
+    const s = operationalReduce(
+      never,
+      { type: 'SERVER_FAIL', online: true, message: 'kaboom' },
+      { intentOnline: null },
+    );
+    expect(s.state).toBe('FAILED');
+    expect(operationalRecovery(s.state)).toBe('RETRY');
+    expect(s.error).toBe('kaboom');
+  });
+
+  it('LOCATION_LOST while never online is a no-op', () => {
+    const before: OperationalSnapshot = { state: 'OFFLINE', confirmedOnline: false };
+    const s = operationalReduce(before, { type: 'LOCATION_LOST' });
+    expect(s).toEqual(before);
+  });
+
+  it('REASSERT_OK while location is usable restores ONLINE', () => {
+    const online: OperationalSnapshot = { state: 'ONLINE', confirmedOnline: true };
+    const lost = operationalReduce(online, { type: 'LOCATION_LOST' });
+    expect(lost.state).toBe('RECONNECTING');
+    const s = operationalReduce(lost, { type: 'REASSERT_OK' }, { locationUsable: true });
+    expect(s.state).toBe('ONLINE');
+    expect(isDispatchOnline(s, true)).toBe(true);
+  });
+
+  it('REASSERT_OK while location is still unusable stays in RECONNECTING', () => {
+    const online: OperationalSnapshot = { state: 'ONLINE', confirmedOnline: true };
+    const lost = operationalReduce(online, { type: 'LOCATION_LOST' });
+    const s = operationalReduce(lost, { type: 'REASSERT_OK' }, { locationUsable: false });
+    expect(s.state).toBe('RECONNECTING');
+  });
+
+  it('FIX noise while ONLINE does not demote the state', () => {
+    const online: OperationalSnapshot = { state: 'ONLINE', confirmedOnline: true };
+    const s = operationalReduce(
+      online,
+      { type: 'FIX', ok: false },
+      { intentOnline: true },
+    );
+    expect(s.state).toBe('ONLINE');
+    const stale = operationalReduce(online, { type: 'FIX', ok: true, ageMs: 99_999 }, { intentOnline: true });
+    expect(stale.state).toBe('ONLINE');
+  });
 });
