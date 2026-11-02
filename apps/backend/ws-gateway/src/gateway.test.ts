@@ -6,7 +6,7 @@ import type { AuthPayload } from '@faltu/utils/auth';
 // Kafka/Redpanda mirror fake — captures the onMessage callback the gateway
 // registers so tests can inject bus envelopes.
 const busHandlers: ((value: unknown) => void)[] = [];
-vi.mock('@faltu/modules/event-bus', () => ({
+vi.mock('@faltu/event-bus', () => ({
   BUS_TOPIC: 'faltu.events',
   createBusConsumer: (
     _brokers: unknown,
