@@ -7,7 +7,7 @@
  * header bell. A tab that is empty 70% of a shift is dead weight.
  */
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, BackHandler, LogBox, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AccessibilityInfo, Animated, BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -54,10 +54,6 @@ import {
   ProfileScreen,
   SupportScreen,
 } from './src/screens';
-
-// Legacy architecture is a deliberate SDK 54 choice (the new arch crashed on a
-// core TurboModule). The deprecation toast otherwise parks over the tab bar.
-LogBox.ignoreLogs(['The app is running using the Legacy Architecture']);
 
 type Tab = 'home' | 'offers' | 'earnings' | 'profile';
 /** Contextual full-screen surfaces pushed over the tabs. */
