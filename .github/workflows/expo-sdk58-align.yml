@@ -30,17 +30,6 @@ jobs:
           java-version: '17'
       - name: Resolve workspace and generate lockfile
         run: pnpm install --no-frozen-lockfile
-      - name: Align Expo-managed dependencies for every mobile app
-        shell: bash
-        run: |
-          set -euo pipefail
-          for app in admin-mobile buyer-mobile dark-store-mobile delivery-mobile manager-mobile picker-mobile restaurant-mobile supplier-mobile support-mobile; do
-            echo "::group::Expo install --fix: $app"
-            cd "$GITHUB_WORKSPACE/apps/$app"
-            pnpm exec expo install --fix
-            cd "$GITHUB_WORKSPACE"
-            echo "::endgroup::"
-          done
       - name: Regenerate workspace lockfile and clean hoisted install
         run: |
           pnpm install --force --no-frozen-lockfile
