@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-08-19
 **Status: Implemented**
-**Package:** `@faltu/modules/event-bus`
+**Package:** `@faltu/event-bus`
 
 ## Overview
 
