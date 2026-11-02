@@ -1,5 +1,5 @@
 {
-  "name": "@faltu/modules/event-bus",
+  "name": "@faltu/event-bus",
   "version": "0.1.0",
   "private": true,
   "type": "module",
