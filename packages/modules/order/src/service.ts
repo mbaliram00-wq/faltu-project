@@ -741,7 +741,7 @@ export async function substituteOrderItem(
   orderId: string,
   fromProductId: string,
   toProductId: string,
-  actor: { storeId?: string },
+  actor: { storeId?: string; sub?: string },
   deps: OrderServiceDeps = {},
 ): Promise<SubstituteResult> {
   const order = await repo.findOrderById(orderId);
@@ -755,6 +755,12 @@ export async function substituteOrderItem(
     throw conflict('Substitution allowed only while PICKING', {
       code: 'NOT_PICKING',
       status: order.status,
+    });
+  }
+  if (!actor.sub || order.pickerId !== actor.sub) {
+    throw conflict('Order locked by another picker', {
+      code: 'ORDER_LOCKED',
+      pickerId: order.pickerId ?? null,
     });
   }
   const item = order.items.find((i) => i.productId === fromProductId);
@@ -849,7 +855,7 @@ export async function substituteOrderItem(
 export async function suggestSubstituteCandidates(
   orderId: string,
   fromProductId: string,
-  actor: { storeId?: string },
+  actor: { storeId?: string; sub?: string },
   deps: OrderServiceDeps = {},
 ): Promise<(SubstitutionCandidate & { acceptanceRate: number; score: number })[]> {
   const order = await repo.findOrderById(orderId);
@@ -862,6 +868,12 @@ export async function suggestSubstituteCandidates(
     throw conflict('Substitution allowed only while PICKING', {
       code: 'NOT_PICKING',
       status: order.status,
+    });
+  }
+  if (!actor.sub || order.pickerId !== actor.sub) {
+    throw conflict('Order locked by another picker', {
+      code: 'ORDER_LOCKED',
+      pickerId: order.pickerId ?? null,
     });
   }
   const item = order.items.find((i) => i.productId === fromProductId);

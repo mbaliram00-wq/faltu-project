@@ -32,6 +32,22 @@ export function canAccessOrder(
  * through (their role matrix already gates them). `assignedRiderId` is the
  * server-resolved assignment rider (null when the order has no active assignment).
  */
+/** Only the picker who claimed a PICKING order may edit line quantities. */
+export function canUpdatePicklist(
+  user: AuthPayload,
+  order: { status: string; pickerId?: string | null },
+): boolean {
+  return user.role === 'picker' && order.status === 'PICKING' && order.pickerId === user.sub;
+}
+
+/** A store-scoped picker token alone does not confer ownership of another task. */
+export function ownsPickTask(
+  user: AuthPayload,
+  order: { pickerId?: string | null },
+): boolean {
+  return user.role === 'picker' && order.pickerId === user.sub;
+}
+
 export function riderOwnsAssignment(
   user: AuthPayload,
   assignedRiderId: string | null,
@@ -77,9 +93,6 @@ export function reattemptBlocked(failedCount: number): boolean {
 
 const PARTNER_TO = new Set([
   'STORE_ACCEPTED',
-  'PICKING',
-  'PACKING',
-  'PACKED',
   'ASSIGNED',
   'RETURNED', // Stage 6: complete post-delivery return
   'CANCELLED', // decline paid order (machine gates legal from-states)
@@ -99,9 +112,6 @@ const KITCHEN_TO = new Set(['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'C
 const MANAGER_TO = new Set([
   'CANCELLED',
   'STORE_ACCEPTED',
-  'PICKING',
-  'PACKING',
-  'PACKED',
   'ASSIGNED',
   'FAILED_DELIVERY',
   'RETURNED',
@@ -120,7 +130,7 @@ export function canRequestTransition(
   user: AuthPayload,
   fromStatus: string,
   toStatus: string,
-  order?: { storeId: string },
+  order?: { storeId: string; pickerId?: string | null },
 ): boolean {
   if (!canTransition(fromStatus, toStatus)) return false;
   // Admins may not manufacture fulfillment evidence: pickup/transit/delivery
@@ -142,7 +152,8 @@ export function canRequestTransition(
 
   if (user.role === 'partner') return PARTNER_TO.has(toStatus);
   if (user.role === 'picker') return PICKER_TO.has(toStatus);
-  if (user.role === 'packer') return PACKER_TO.has(toStatus);
+  // A packer may seal only work that has actually been claimed by a picker.
+  if (user.role === 'packer') return Boolean(order?.pickerId) && PACKER_TO.has(toStatus);
   if (user.role === 'kitchen') return KITCHEN_TO.has(toStatus);
   if (user.role === 'manager') return MANAGER_TO.has(toStatus);
   return false;
