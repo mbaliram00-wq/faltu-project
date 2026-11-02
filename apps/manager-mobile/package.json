@@ -13,7 +13,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@expo/vector-icons": "^15.1.1",
+    "@expo/vector-icons": "^15.0.2",
     "@faltu/api-client": "workspace:*",
     "@faltu/web-tokens": "workspace:*",
     "react-native-safe-area-context": "~5.10.1",
