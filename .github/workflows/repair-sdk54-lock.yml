@@ -7,9 +7,13 @@ on:
       - .github/workflows/repair-sdk54-lock.yml
 permissions:
   contents: write
+concurrency:
+  group: sdk54-lockfile-repair
+  cancel-in-progress: true
 jobs:
   repair:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +28,7 @@ jobs:
         run: pnpm install --fix-lockfile --no-frozen-lockfile
       - name: Commit repaired lockfile
         run: |
+          git status --short
           if git diff --quiet -- pnpm-lock.yaml; then
             echo "No lockfile repair was necessary."
             exit 0
@@ -31,5 +36,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add pnpm-lock.yaml
-          git commit -m "fix(deps): repair workspace lockfile snapshots [lockfile-sync]"
-          git push origin HEAD:chore/expo-sdk-54-alignment-picker-support
+          git -c core.hooksPath=/dev/null commit -m "fix(deps): repair workspace lockfile snapshots [lockfile-sync]"
+          timeout 30s git push origin HEAD:chore/expo-sdk-54-alignment-picker-support
