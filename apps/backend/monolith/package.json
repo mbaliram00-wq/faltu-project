@@ -21,7 +21,7 @@
     "@faltu/modules/darkstore": "workspace:*",
     "@faltu/modules/dispatch": "workspace:*",
     "@faltu/modules/eta": "workspace:*",
-    "@faltu/modules/event-bus": "workspace:*",
+    "@faltu/event-bus": "workspace:*",
     "@faltu/modules/images": "workspace:*",
     "@faltu/modules/inventory": "workspace:*",
     "@faltu/modules/map-match": "workspace:*",
