@@ -78,7 +78,7 @@ export function AlertsScreen({ state, theme }: { state: PickerState; theme: Falt
           <Text style={[styles.footer, { color: theme.colors.textMuted }]}>
             Marked read on the server; pull to refresh.
           </Text>
-        ) : null
+        ) : undefined
       }
     />
   );
