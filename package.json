@@ -65,7 +65,11 @@
       "@faltu/restaurant-mobile>react": "19.1.0",
       "@faltu/restaurant-mobile>react-dom": "19.1.0",
       "@faltu/admin-mobile>react": "19.1.0",
-      "@faltu/admin-mobile>react-dom": "19.1.0"
+      "@faltu/admin-mobile>react-dom": "19.1.0",
+      "@faltu/picker-mobile>react": "19.1.0",
+      "@faltu/picker-mobile>react-dom": "19.1.0",
+      "@faltu/support-mobile>react": "19.1.0",
+      "@faltu/support-mobile>react-dom": "19.1.0"
     }
   },
   "devDependencies": {
