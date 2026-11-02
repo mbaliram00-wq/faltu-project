@@ -120,7 +120,7 @@
 | `apps/delivery-app/src/chrome.test.ts` | delivery-app | 5 tests |
 | `apps/delivery-app/src/cod-collect.test.ts` | delivery-app | 12 tests |
 | `apps/delivery-app/src/earnings-trust.test.ts` | delivery-app | 17 tests |
-| `apps/delivery-app/src/error-copy.test.ts` | delivery-app | 5 tests |
+| `apps/delivery-app/src/error-copy.test.ts` | delivery-app | 6 tests |
 | `apps/delivery-app/src/geofence.test.ts` | delivery-app | 6 tests |
 | `apps/delivery-app/src/i18n.test.ts` | delivery-app | 6 tests |
 | `apps/delivery-app/src/location-cadence.test.ts` | delivery-app | 8 tests |
@@ -135,6 +135,7 @@
 | `apps/delivery-mobile/src/backgroundLocation.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/backgroundLocationStart.test.ts` | delivery-mobile | 4 tests |
 | `apps/delivery-mobile/src/backgroundLocationTask.test.ts` | delivery-mobile | 5 tests |
+| `apps/delivery-mobile/src/cod-attempt-storage.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/gps.test.ts` | delivery-mobile | 11 tests |
 | `apps/delivery-mobile/src/phone.test.ts` | delivery-mobile | 2 tests |
 | `apps/manager-web/src/lib/facility-health.test.ts` | manager-web | 8 tests |
@@ -179,7 +180,7 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 15 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 16 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 6 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 99 tests |
 | `packages/modules/cart/src/routes-checkout-replay.test.ts` | cart | 6 tests |
@@ -230,11 +231,12 @@
 | `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |
 | `packages/modules/order/src/access-secure.test.ts` | order | 12 tests |
 | `packages/modules/order/src/access.test.ts` | order | 28 tests |
+| `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
 | `packages/modules/order/src/order.test.ts` | order | 153 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
-| `packages/modules/order/src/proof-cod.test.ts` | order | 23 tests |
+| `packages/modules/order/src/proof-cod.test.ts` | order | 26 tests |
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 9 tests |

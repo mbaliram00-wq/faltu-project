@@ -892,7 +892,14 @@ export function ActiveDeliveryScreen({
   const [proofOpen, setProofOpen] = useState(false);
   const [handoverCode, setHandoverCode] = useState('');
   const [codAmount, setCodAmount] = useState('');
+  const [codMethod, setCodMethod] = useState<'CASH' | 'UPI'>('CASH');
   const order = data.activeOrder;
+  const pendingCodAttempt = order ? data.codPendingAttempts?.[String(order.id)] ?? null : null;
+  const codMethodLocked = Boolean(pendingCodAttempt && pendingCodAttempt.method !== codMethod);
+  useEffect(() => {
+    setCodMethod(pendingCodAttempt?.method ?? 'CASH');
+    setCodAmount(pendingCodAttempt ? (pendingCodAttempt.amountPaisa / 100).toFixed(2) : '');
+  }, [order?.id, pendingCodAttempt?.method, pendingCodAttempt?.amountPaisa]);
   const codError =
     codAmount.trim().length === 0
       ? null
@@ -1212,25 +1219,60 @@ export function ActiveDeliveryScreen({
             <Body muted>{i18n('cod.done')}</Body>
           ) : (
             <>
+              <SectionTitle>{i18n('cod.tenderMethod')}</SectionTitle>
+              <Row>
+                <ActionButton
+                  label={i18n('cod.cash')}
+                  tone={codMethod === 'CASH' ? 'primary' : 'neutral'}
+                  disabled={data.pendingAction === 'cod:collect' || Boolean(pendingCodAttempt && pendingCodAttempt.method !== 'CASH')}
+                  onPress={() => setCodMethod('CASH')}
+                  accessibilityHint={i18n('cod.tenderMethod')}
+                />
+                <ActionButton
+                  label={i18n('cod.upi')}
+                  tone={codMethod === 'UPI' ? 'primary' : 'neutral'}
+                  disabled={data.pendingAction === 'cod:collect' || Boolean(pendingCodAttempt && pendingCodAttempt.method !== 'UPI')}
+                  onPress={() => setCodMethod('UPI')}
+                  accessibilityHint={i18n('cod.tenderMethod')}
+                />
+              </Row>
+              {pendingCodAttempt ? (
+                <Body muted>
+                  {i18n('cod.pendingRetryHint', {
+                    method: i18n(pendingCodAttempt.method === 'CASH' ? 'cod.cash' : 'cod.upi'),
+                    amount: formatPaisa(pendingCodAttempt.amountPaisa),
+                  })}
+                </Body>
+              ) : codMethod === 'UPI' ? (
+                <Body muted>{i18n('cod.upiNote')}</Body>
+              ) : null}
               <ActionButton
-                label={i18n('cod.collectAmount', { amount: formatPaisa(data.cod.outstandingPaisa) })}
+                label={
+                  pendingCodAttempt
+                    ? i18n('cod.retryAmount', {
+                        method: i18n(pendingCodAttempt.method === 'CASH' ? 'cod.cash' : 'cod.upi'),
+                        amount: formatPaisa(pendingCodAttempt.amountPaisa),
+                      })
+                    : i18n('cod.collectAmount', { amount: formatPaisa(data.cod.outstandingPaisa) })
+                }
                 icon="dollar-sign"
                 size="lg"
+                disabled={codMethodLocked}
                 loading={data.pendingAction === 'cod:collect'}
-                onPress={() => void data.collectCod(String(order.id))}
-                accessibilityHint="Records that the customer paid the outstanding cash"
+                onPress={() => void data.collectCod(String(order.id), undefined, codMethod)}
+                accessibilityHint={i18n('cod.recordTenderHint')}
               />
-              {/* Partial collections are allowed by the backend; a rider who gets
-                  less cash must still be able to record what was handed over. */}
+              {/* A pending amount is immutable until its exact idempotency key is resolved. */}
               <LabeledInput
                 id="cod-amount"
                 label={i18n('cod.differentAmount')}
                 value={codAmount}
                 onChangeText={setCodAmount}
                 placeholder={i18n('cod.amountPlaceholder')}
-                hint={codError ?? undefined}
+                hint={pendingCodAttempt ? i18n('cod.pendingAmountLocked') : codError ?? undefined}
+                disabled={Boolean(pendingCodAttempt)}
               />
-              {codError ? (
+              {codError && !pendingCodAttempt ? (
                 <Text
                   accessibilityRole="alert"
                   accessibilityLiveRegion="polite"
@@ -1242,20 +1284,26 @@ export function ActiveDeliveryScreen({
               <ActionButton
                 label={i18n('cod.recordAmount')}
                 tone="neutral"
-                disabled={codAmount.trim().length === 0 || codError !== null}
+                disabled={
+                  codAmount.trim().length === 0 ||
+                  codError !== null ||
+                  codMethodLocked ||
+                  Boolean(pendingCodAttempt && parseRupeesToPaisa(codAmount) !== pendingCodAttempt.amountPaisa)
+                }
                 loading={data.pendingAction === 'cod:collect'}
                 onPress={() => {
                   const paisa = parseRupeesToPaisa(codAmount);
                   if (paisa == null) return;
-                  void data.collectCod(String(order.id), paisa).then((ok) => {
+                  void data.collectCod(String(order.id), paisa, codMethod).then((ok) => {
                     if (ok) setCodAmount('');
                   });
                 }}
-                accessibilityHint="Records the cash actually collected from the customer"
+                accessibilityHint={i18n('cod.recordTenderHint')}
               />
               <ActionButton
                 label={i18n('cod.paymentFailed')}
                 tone="neutral"
+                disabled={Boolean(pendingCodAttempt)}
                 loading={data.pendingAction === 'cod:fail'}
                 onPress={() => void data.failCod(String(order.id))}
                 accessibilityHint="Flags the collection as failed for reconciliation"

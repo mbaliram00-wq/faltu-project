@@ -521,7 +521,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/orders/:id/pickup-handover` | partner/manager/kitchen | Issue a short-lived, single-use handover code for a packed order (feature-gated). |
 | `GET` | `/orders/:id/delivery-proof` | rider/ops | Current proof row (status/attempts) |
 | `GET` | `/orders/:id/cod` | rider/ops | COD status: due / collected / outstanding |
-| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; partial allowed → PARTIAL/PAID. **Required `Idempotency-Key`** (8–128 chars): replay adds nothing; same key + different amount → 409 `IDEMPOTENCY_CONFLICT`; PAID/FAILED/terminal → 409; overpay → 400 |
+| `GET` | `/orders/:id/cod/collections/:key` | rider/ops | Exact keyed receipt for timeout/app-restart recovery; 404 means not recorded |
+| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; default CASH; CASH/UPI is rider-reported, not PSP-verified. **Required `Idempotency-Key`**: replay requires same amount+tender; otherwise 409 `IDEMPOTENCY_CONFLICT` |
 | `POST` | `/orders/:id/cod/fail` | rider/ops | Flag collection failed → RECONCILIATION path |
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |

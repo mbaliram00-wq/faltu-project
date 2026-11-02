@@ -94,7 +94,8 @@ Mount prefix: `/orders`
 | `order-proof-submit` | POST | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | rider/ops | `submitDeliveryProof` | OTP/PHOTO/SIGNATURE → order DELIVERED |
 | `order-proof-get` | GET | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | rider/ops | `getDeliveryProof` | proof status + attempts |
 | `order-cod-get` | GET | `/orders/:id/cod` | `packages/modules/order/src/routes.ts` | rider/ops | `getOrderCod` | due/collected/outstanding |
-| `order-cod-collect` | POST | `/orders/:id/cod/collect` | `packages/modules/order/src/routes.ts` | rider/ops | `collectOrderCod` | Required `Idempotency-Key`; durable `CodCollection` ledger → replay adds nothing, same key + different amount 409 `IDEMPOTENCY_CONFLICT`; PARTIAL/PAID |
+| `order-cod-attempt-get` | GET | `/orders/:id/cod/collections/:key` | `packages/modules/order/src/routes.ts` | rider/ops | `getOrderCodCollectionAttempt` | Exact keyed receipt for timeout/app-restart recovery; 404 = not recorded |
+| `order-cod-collect` | POST | `/orders/:id/cod/collect` | `packages/modules/order/src/routes.ts` | rider/ops | `collectOrderCod` | Required `Idempotency-Key`; durable ledger stores rider-reported CASH/UPI; replay requires same amount+tender; PARTIAL/PAID |
 | `order-proof-photo` | POST | `/orders/:id/delivery-proof/photo` | `packages/modules/order/src/routes.ts` | rider | `uploadDeliveryProofPhoto` | Server-stored evidence (base64, ≤5MB) → `{ url, id }`; arbitrary URLs rejected |
 | `order-pickup-handover` | POST | `/orders/:id/pickup-handover` | `packages/modules/order/src/routes.ts` | partner/manager/kitchen | `issuePickupHandover` | Short-lived, single-use handover code (feature-gated, default off) |
 | `order-cod-fail` | POST | `/orders/:id/cod/fail` | `packages/modules/order/src/routes.ts` | rider/ops | `failOrderCod` | failed collection → reconciliation |

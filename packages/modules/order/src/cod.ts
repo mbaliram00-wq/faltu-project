@@ -32,7 +32,9 @@ export interface CodView {
 export interface CollectCodOptions {
   /** Client-generated, unique per collection attempt; reused only on retry. */
   idempotencyKey: string;
-  /** Rider/ops user recording the cash. */
+  /** Tender reported by the rider. This is not a PSP verification claim. */
+  method?: 'CASH' | 'UPI';
+  /** Rider/ops user recording the collection. */
   actorId: string;
 }
 
@@ -74,6 +76,7 @@ export async function collectCod(
   const { order } = await repo.recordCodCollection({
     orderId,
     amountPaisa,
+    method: opts.method ?? 'CASH',
     idempotencyKey: opts.idempotencyKey,
     actorId: opts.actorId,
   });
@@ -108,4 +111,15 @@ export async function failCod(orderId: string): Promise<CodView> {
     throw conflict('COD already fully collected', { code: 'COD_ALREADY_PAID' });
   }
   return codView(current);
+}
+
+
+/** Return the exact committed collection for a retry key (404 = not recorded). */
+export async function getCodCollectionAttempt(
+  orderId: string,
+  idempotencyKey: string,
+): Promise<{ amountPaisa: number; method: 'CASH' | 'UPI' | null; createdAt: string }> {
+  const row = await repo.findCodCollectionAttempt(orderId, idempotencyKey);
+  if (!row) throw notFound('COD collection attempt');
+  return { amountPaisa: row.amountPaisa, method: row.method, createdAt: row.createdAt.toISOString() };
 }

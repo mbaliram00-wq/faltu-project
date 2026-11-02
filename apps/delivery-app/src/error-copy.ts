@@ -9,6 +9,21 @@ export interface ErrorCopy {
 }
 
 const COPY: Record<string, ErrorCopy> = {
+  COD_ATTEMPT_STORAGE_UNAVAILABLE: {
+    title: 'COD recovery storage unavailable',
+    safe: 'No collection request was sent.',
+    next: 'Restore secure device storage before recording COD.',
+  },
+  COD_ATTEMPT_STORAGE_CORRUPT: {
+    title: 'COD recovery data needs reconciliation',
+    safe: 'A previous collection may still be unresolved.',
+    next: 'Do not collect COD again until operations checks the order.',
+  },
+  COD_RECEIPT_MISMATCH: {
+    title: 'COD receipt does not match',
+    safe: 'The previous collection remains unresolved. No new collection was started.',
+    next: 'Do not collect again. Ask operations to reconcile the saved attempt.',
+  },
   OFFER_EXPIRED: {
     title: 'Offer expired',
     safe: 'You were not penalised for this one.',

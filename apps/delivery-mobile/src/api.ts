@@ -33,6 +33,15 @@ const TOKEN_KEY = 'faltu_rider_token';
 const LOCALE_KEY = 'faltu_rider_locale';
 /** The delivery the rider was working — restored after an OS kill. */
 const ACTIVE_ORDER_KEY = 'faltu_rider_active_order';
+/** Exact COD attempts survive process death until the server confirms the key. */
+const COD_ATTEMPTS_KEY = 'faltu_rider_cod_attempts';
+
+export interface StoredCodAttempt {
+  idempotencyKey: string;
+  amountPaisa: number;
+  method: 'CASH' | 'UPI';
+  createdAt: number;
+}
 
 /** Seed rider + store ids (packages/db/prisma/seed-ids.ts) — dev sign-in only. */
 const SEED_RIDER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -216,6 +225,136 @@ export async function saveLocalePref(locale: string): Promise<void> {
  * killed the app. Not a secret, but device-private — same store as the session,
  * so signing out forgets it.
  */
+/**
+ * Pending COD request tuples are stored before the POST is sent. The same key,
+ * amount and tender must survive an OS kill so the next process can replay the
+ * exact operation instead of creating a second collection.
+ */
+async function readStoredChecked(key: string): Promise<string | null> {
+  try {
+    const web = webStore();
+    if (web) return web.getItem(key);
+    const store = await nativeStore();
+    if (!store) throw new Error('Secure store module is unavailable');
+    return await store.getItemAsync(key);
+  } catch {
+    throw Object.assign(new Error('Secure COD recovery storage is unavailable. Do not collect COD until storage is restored.'), {
+      code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE',
+    });
+  }
+}
+
+export async function loadCodAttempts(): Promise<Record<string, StoredCodAttempt>> {
+  const raw = await readStoredChecked(COD_ATTEMPTS_KEY);
+  if (!raw) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    throw Object.assign(new Error('Saved COD recovery data is unreadable. Do not collect COD again until it is reconciled.'), {
+      code: 'COD_ATTEMPT_STORAGE_CORRUPT',
+    });
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw Object.assign(new Error('Saved COD recovery data is invalid. Do not collect COD again until it is reconciled.'), {
+      code: 'COD_ATTEMPT_STORAGE_CORRUPT',
+    });
+  }
+  const entries = Object.entries(parsed as Record<string, unknown>);
+  if (entries.length > 100) {
+    throw Object.assign(new Error('Too many unresolved COD attempts are stored. Contact operations before collecting more COD.'), {
+      code: 'COD_ATTEMPT_STORAGE_CORRUPT',
+    });
+  }
+  const attempts: Record<string, StoredCodAttempt> = {};
+  for (const [orderId, value] of entries) {
+    if (!value || typeof value !== 'object') {
+      throw Object.assign(new Error('Saved COD recovery data is invalid.'), { code: 'COD_ATTEMPT_STORAGE_CORRUPT' });
+    }
+    const v = value as Record<string, unknown>;
+    if (
+      typeof orderId !== 'string' || orderId.length === 0 ||
+      typeof v['idempotencyKey'] !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(v['idempotencyKey']) ||
+      typeof v['amountPaisa'] !== 'number' || !Number.isSafeInteger(v['amountPaisa']) || v['amountPaisa'] <= 0 ||
+      (v['method'] !== 'CASH' && v['method'] !== 'UPI') ||
+      typeof v['createdAt'] !== 'number' || !Number.isFinite(v['createdAt'])
+    ) {
+      throw Object.assign(new Error('Saved COD recovery data is invalid.'), { code: 'COD_ATTEMPT_STORAGE_CORRUPT' });
+    }
+    attempts[orderId] = {
+      idempotencyKey: v['idempotencyKey'],
+      amountPaisa: v['amountPaisa'],
+      method: v['method'],
+      createdAt: v['createdAt'],
+    };
+  }
+  return attempts;
+}
+
+async function writeStoredChecked(key: string, value: string): Promise<void> {
+  try {
+    const web = webStore();
+    if (web) {
+      web.setItem(key, value);
+      if (web.getItem(key) !== value) {
+        throw Object.assign(new Error('Could not confirm COD recovery storage.'), {
+          code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE',
+        });
+      }
+      return;
+    }
+
+    const store = await nativeStore();
+    if (!store) {
+      throw Object.assign(new Error('Secure COD recovery storage is unavailable.'), {
+        code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE',
+      });
+    }
+    await store.setItemAsync(key, value);
+    if ((await store.getItemAsync(key)) !== value) {
+      throw Object.assign(new Error('Could not confirm secure COD recovery storage.'), {
+        code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE',
+      });
+    }
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: unknown }).code === 'COD_ATTEMPT_STORAGE_UNAVAILABLE'
+    ) {
+      throw error;
+    }
+    // Normalize native Keychain/SecureStore and browser storage exceptions.
+    // Callers must receive one stable code and must not send the COD POST.
+    throw Object.assign(new Error('COD recovery storage is unavailable. No collection request was sent.'), {
+      code: 'COD_ATTEMPT_STORAGE_UNAVAILABLE',
+    });
+  }
+}
+
+export async function saveCodAttempt(orderId: string, attempt: StoredCodAttempt): Promise<void> {
+  const attempts = await loadCodAttempts();
+  attempts[orderId] = attempt;
+  if (Object.keys(attempts).length > 100) {
+    throw Object.assign(new Error('Too many unresolved COD attempts are stored. Contact operations before collecting more COD.'), {
+      code: 'COD_ATTEMPT_STORAGE_CORRUPT',
+    });
+  }
+  await writeStoredChecked(COD_ATTEMPTS_KEY, JSON.stringify(attempts));
+}
+
+/** Best-effort after a confirmed server receipt; a stale key is safe to re-check. */
+export async function clearCodAttempt(orderId: string): Promise<void> {
+  const attempts = await loadCodAttempts();
+  delete attempts[orderId];
+  if (Object.keys(attempts).length === 0) {
+    await removeStored(COD_ATTEMPTS_KEY);
+    return;
+  }
+  await writeStoredChecked(COD_ATTEMPTS_KEY, JSON.stringify(attempts));
+}
+
 export async function loadActiveOrder(): Promise<string | null> {
   return readStored(ACTIVE_ORDER_KEY);
 }
