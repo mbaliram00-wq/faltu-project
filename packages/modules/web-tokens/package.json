@@ -22,5 +22,13 @@
   "devDependencies": {
     "@types/react": "~19.3.0",
     "typescript": "^7.0.2"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-native": {
+      "optional": true
+    }
   }
 }
