@@ -134,6 +134,14 @@ jobs:
           done
       - name: Verify Node timer API typing in integration setup
         run: grep -q "setInterval as setNodeInterval" scripts/setup-integration.ts
+      - name: Ensure SDK-owned types are not masked by ambient shims
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -R -n -E "declare module ['\"](react-native|expo|expo-status-bar|expo-location|expo-secure-store|expo-camera|@expo/vector-icons|react-native-safe-area-context)['\"]" apps/*-mobile/shims.d.ts; then
+            echo "Remove ambient shims for modules that ship their own SDK types."
+            exit 1
+          fi
       - name: Verify frozen lockfile and full monorepo gate
         run: |
           pnpm install --lockfile-only --no-frozen-lockfile
