@@ -1927,3 +1927,6 @@ documented only in their module docs (now Deprecated).
 
 
 **Grocery floor mutation boundary:** `PATCH /orders/:id/picklist/item`, `POST /orders/:id/substitute`, and `GET /orders/:id/substitute-candidates` are picker-owned operations. The authenticated picker must match the order's persisted `pickerId`; partner/manager consoles can read pick progress but cannot mutate it. Packers can complete the permitted packing transition only after a picker claim exists. See [AUTHORIZATION.md](./AUTHORIZATION.md).
+
+
+**Restaurant vs grocery partner transitions:** Restaurant/menu-store partners continue to own the restaurant accept → prep → ready workflow. Grocery/dark-store partner and manager consoles remain read-only for picking, substitutions, picked quantities and packing; these actions require the assigned picker. The menu-store exception is resolved server-side from the persisted Store type.

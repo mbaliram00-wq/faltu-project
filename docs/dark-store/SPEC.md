@@ -166,3 +166,6 @@ Shipped 2026-10-09, batch 7 (Catalog / Inventory / Orders screen pass):
 2. `research/BACKEND_REQUIREMENTS.md` before any new screen
 3. `ux/17_EDGE_CASES.md` for failure copy
 4. Code
+
+
+**Restaurant boundary:** This specification is for grocery/dark-store operations. Restaurant/menu-store partner preparation remains in the restaurant partner workflow (`STORE_ACCEPTED` → `PICKING` → `PACKING` → `PACKED`); the picker-owned restriction applies only to grocery/dark-store stores.

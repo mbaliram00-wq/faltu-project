@@ -96,11 +96,11 @@ Order transitions append `OrderEvent` with `actorId` ([ORDER_STATE_MACHINE.md](.
 ## Stage 1 order transitions
 
 - **Buyer:** may only `PATCH` to `CANCELLED` when the state machine allows.
-- **Partner:** store acceptance, permitted cancellation and dispatch/ops actions for an owned outlet; cannot execute grocery floor transitions (`PICKING`, `PACKING`, `PACKED`).
+- **Partner:** for restaurants/menu stores, accept/prep/ready transitions; for grocery/dark stores, permitted acceptance, cancellation and dispatch/ops actions only — no floor transitions (`PICKING`, `PACKING`, `PACKED`).
 - **Picker:** may claim `STORE_ACCEPTED → PICKING`; only the picker recorded in `Order.pickerId` may progress that order or write its picklist quantities/substitutions.
 - **Packer:** may complete the packing transition only after a picker has claimed the order; cannot start a pick or edit picklist quantities.
 - **Rider:** `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY` through the assigned-delivery and proof gates.
-- **Kitchen:** restaurant/menu-store accept and preparation workflow; no grocery dark-store floor actions.
+- **Kitchen:** restaurant/menu-store accept and preparation workflow; no grocery dark-store floor actions. Restaurant partners retain the corresponding menu-store prep transitions; this exception does not apply to grocery stores.
 - **Manager:** store acceptance, permitted cancellation, inventory and dispatch/ops actions for the matching store; floor progress is read-only.
 - **Support:** list all orders/payments; cancel / refund; refund-advice.
 - **Supplier:** restock + inventory/products for JWT storeId.

@@ -1238,7 +1238,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       res.json(existing);
       return;
     }
-    if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
+    // ETERNAL_SPLIT: partner preparation edges differ by store type. A
+    // restaurant partner owns accept/prep/ready; a grocery store partner does
+    // not own the dedicated picker/packer floor.
+    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
+    if (!canRequestTransition(user, existing.status, req.body.status, existing, menuStore)) {
       // An edge the state machine does not allow is an operational signal
       // (client or integration bug) — the role check above reports 403 either
       // way, so the two cases are distinguished here.
@@ -1259,7 +1263,6 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       });
     }
     // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.
-    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
     if (pickFloorBlocked(user.role, menuStore)) throw forbidden('Menu store has no pick floor');
     if (kitchenFloorBlocked(user.role, menuStore, req.body.status)) throw forbidden('Dark store has no kitchen accept');
     if (req.body.status === 'RE_ATTEMPT') {

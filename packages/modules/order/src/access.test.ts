@@ -368,7 +368,7 @@ describe('canRequestTransition', () => {
     expect(canRequestTransition(packer, 'PACKED', 'CANCELLED', order)).toBe(false);
   });
 
-  it('partner and manager keep store acceptance but cannot execute floor transitions', () => {
+  it('partner and manager keep grocery store acceptance but cannot execute dark-store floor transitions', () => {
     for (const role of ['partner', 'manager'] as const) {
       const user = { sub: role, role, storeId: 'store-1' };
       expect(canRequestTransition(user, 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', order)).toBe(true);
@@ -382,6 +382,15 @@ describe('canRequestTransition', () => {
         expect(canRequestTransition(user, from, to, order)).toBe(false);
       }
     }
+  });
+
+  it('preserves restaurant partner preparation while keeping the grocery floor picker-owned', () => {
+    const partner = { sub: 'partner-1', role: 'partner' as const, storeId: 'menu-store' };
+    expect(canRequestTransition(partner, 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', { storeId: 'menu-store' }, true)).toBe(true);
+    expect(canRequestTransition(partner, 'STORE_ACCEPTED', 'PICKING', { storeId: 'menu-store' }, true)).toBe(true);
+    expect(canRequestTransition(partner, 'PICKING', 'PACKING', { storeId: 'menu-store' }, true)).toBe(true);
+    expect(canRequestTransition(partner, 'PACKING', 'PACKED', { storeId: 'menu-store' }, true)).toBe(true);
+    expect(canRequestTransition(partner, 'STORE_ACCEPTED', 'PICKING', { storeId: 'menu-store' }, false)).toBe(false);
   });
 }); 
 

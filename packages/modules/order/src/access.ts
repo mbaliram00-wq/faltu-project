@@ -97,6 +97,17 @@ const PARTNER_TO = new Set([
   'RETURNED', // Stage 6: complete post-delivery return
   'CANCELLED', // decline paid order (machine gates legal from-states)
 ]);
+// Restaurant/menu-store partners retain restaurant accept → prep → ready.
+// Grocery/dark-store partners use PARTNER_TO above and cannot perform floor work.
+const MENU_PARTNER_TO = new Set([
+  'STORE_ACCEPTED',
+  'PICKING',
+  'PACKING',
+  'PACKED',
+  'ASSIGNED',
+  'RETURNED',
+  'CANCELLED',
+]);
 const PICKER_TO = new Set(['PICKING', 'PACKING', 'PACKED']);
 /** Pack station only. Starting a pick is the picker's job. */
 const PACKER_TO = new Set(['PACKING', 'PACKED']);
@@ -131,6 +142,7 @@ export function canRequestTransition(
   fromStatus: string,
   toStatus: string,
   order?: { storeId: string; pickerId?: string | null },
+  menuStore = false,
 ): boolean {
   if (!canTransition(fromStatus, toStatus)) return false;
   // Admins may not manufacture fulfillment evidence: pickup/transit/delivery
@@ -150,7 +162,7 @@ export function canRequestTransition(
   const storeOk = Boolean(user.storeId && order?.storeId === user.storeId);
   if (!storeOk) return false;
 
-  if (user.role === 'partner') return PARTNER_TO.has(toStatus);
+  if (user.role === 'partner') return (menuStore ? MENU_PARTNER_TO : PARTNER_TO).has(toStatus);
   if (user.role === 'picker') return PICKER_TO.has(toStatus);
   // A packer may seal only work that has actually been claimed by a picker.
   if (user.role === 'packer') return Boolean(order?.pickerId) && PACKER_TO.has(toStatus);
