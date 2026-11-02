@@ -208,7 +208,7 @@ export function StockScreen({
           <Text style={[styles.footer, { color: theme.colors.textMuted }]}>
             {counts.OUT} out · {counts.LOW} low · {counts.OK} in stock
           </Text>
-        ) : null
+        ) : undefined
       }
     />
   );
