@@ -1,7 +1,16 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -14,7 +23,7 @@ import { toast } from '../components/ToastContainer';
 import { formatPaisa } from '../components/PriceText';
 import { statusLabel } from '../utils/statusLabel';
 import { helpActions, type HelpActionId } from '../utils/orderHelp';
-import type { Order, Payment } from '@faltu/api-client';
+import type { Order, Payment, SupportCase, SupportTimelineEntry } from '@faltu/api-client';
 
 /** Single support address across mobile + web. */
 const SUPPORT_EMAIL = 'help@faltu.app';
@@ -37,6 +46,31 @@ const ACTION_ICON: Record<HelpActionId, keyof typeof Feather.glyphMap> = {
   openCase: 'message-circle',
 };
 
+function caseStatusKey(status: SupportCase['status']): string {
+  if (status === 'RESOLVED') return 'help.caseResolved';
+  if (status === 'CLOSED') return 'help.caseClosed';
+  return 'help.caseOpen';
+}
+
+function timelineActor(entry: SupportTimelineEntry, t: (key: string) => string): string {
+  if (entry.kind === 'order') return t('help.caseActorOrder');
+  if (entry.label === 'buyer') return t('help.caseActorBuyer');
+  if (entry.label === 'support' || entry.label === 'admin') return t('help.caseActorSupport');
+  if (entry.label === 'rider') return t('help.caseActorRider');
+  return t('help.caseActorUpdate');
+}
+
+function formatTimelineTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export function HelpScreen() {
   const { colors, radius } = useTheme();
   const { t } = useLocale();
@@ -48,6 +82,24 @@ export function HelpScreen() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [payment, setPayment] = useState<Payment | null | undefined>(undefined);
   const [paymentLoading, setPaymentLoading] = useState(false);
+
+  // Support cases are buyer-owned by the API; the mobile client never supplies
+  // a buyer ID or accepts a case ID from an untrusted deep link.
+  const [supportCases, setSupportCases] = useState<SupportCase[]>([]);
+  const [supportLoading, setSupportLoading] = useState(false);
+  const [supportError, setSupportError] = useState('');
+  const [activeCaseId, setActiveCaseId] = useState<string | null>(null);
+  const [activeCase, setActiveCase] = useState<SupportCase | null>(null);
+  const [caseTimeline, setCaseTimeline] = useState<SupportTimelineEntry[]>([]);
+  const [caseLoading, setCaseLoading] = useState(false);
+  const [caseError, setCaseError] = useState('');
+  const [caseRefreshKey, setCaseRefreshKey] = useState(0);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [caseDraft, setCaseDraft] = useState('');
+  const [creatingCase, setCreatingCase] = useState(false);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const active = orders.find(
@@ -59,13 +111,65 @@ export function HelpScreen() {
     ? helpActions(String(selected.status), selected.returnWindowMsRemaining)
     : [];
 
-  const selectOrder = useCallback(
-    (id: string) => {
-      setSelectedId(id);
-      setPayment(undefined);
-    },
-    [],
+  const selectOrder = useCallback((id: string) => {
+    setSelectedId(id);
+    setPayment(undefined);
+  }, []);
+
+  const loadSupportCases = useCallback(async () => {
+    setSupportLoading(true);
+    setSupportError('');
+    try {
+      const rows = await api.raw.listSupportCases({ limit: 50 });
+      setSupportCases(Array.isArray(rows) ? rows : []);
+    } catch (e) {
+      setSupportError(errorMessage(e));
+    } finally {
+      setSupportLoading(false);
+    }
+  }, [api]);
+
+  const refreshSupport = useCallback(async () => {
+    setCaseRefreshKey((value) => value + 1);
+    await loadSupportCases();
+  }, [loadSupportCases]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadSupportCases();
+      return undefined;
+    }, [loadSupportCases]),
   );
+
+  useEffect(() => {
+    if (!activeCaseId) {
+      setActiveCase(null);
+      setCaseTimeline([]);
+      setCaseError('');
+      return undefined;
+    }
+    let cancelled = false;
+    setCaseLoading(true);
+    setCaseError('');
+    Promise.all([
+      api.raw.getSupportCase(activeCaseId),
+      api.raw.getSupportCaseTimeline(activeCaseId),
+    ])
+      .then(([caseRow, timeline]) => {
+        if (cancelled) return;
+        setActiveCase(caseRow);
+        setCaseTimeline(Array.isArray(timeline.entries) ? timeline.entries : []);
+      })
+      .catch((e) => {
+        if (!cancelled) setCaseError(errorMessage(e));
+      })
+      .finally(() => {
+        if (!cancelled) setCaseLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, activeCaseId, caseRefreshKey]);
 
   const openRefundStatus = useCallback(async () => {
     if (!selected || paymentLoading) return;
@@ -94,19 +198,59 @@ export function HelpScreen() {
     }
   }, [api, refresh, selected]);
 
-  const openCase = useCallback(async () => {
+  const openCaseComposer = useCallback(() => {
     if (!selected) return;
+    setCaseDraft('');
+    setComposerOpen(true);
+  }, [selected]);
+
+  const createSupportCase = useCallback(async () => {
+    const message = caseDraft.trim();
+    if (!selected || creatingCase) return;
+    if (message.length < 3) {
+      toast('info', t('help.caseMinDescription'));
+      return;
+    }
+    setCreatingCase(true);
     try {
-      await api.raw.createSupportCase({
-        subject: `Order ${String(selected.id).slice(0, 8)} help`,
-        message: `Help needed with order (status: ${statusLabel(String(selected.status))})`,
+      const created = await api.raw.createSupportCase({
+        subject: 'Order ' + String(selected.id).slice(0, 8) + ' help',
+        message,
         orderId: String(selected.id),
       });
-      toast('success', 'Support case opened');
+      setComposerOpen(false);
+      setCaseDraft('');
+      setActiveCaseId(created.id);
+      setCaseRefreshKey((value) => value + 1);
+      await loadSupportCases();
+      toast('success', t('help.caseCreated') + ' · #' + created.id.slice(0, 8));
     } catch (e) {
       toast('error', errorMessage(e));
+    } finally {
+      setCreatingCase(false);
     }
-  }, [api, selected]);
+  }, [api, caseDraft, creatingCase, loadSupportCases, selected]);
+
+  const sendReply = useCallback(async () => {
+    const body = replyDraft.trim();
+    if (!activeCaseId || !activeCase || activeCase.status !== 'OPEN' || sendingReply) return;
+    if (body.length < 3) {
+      toast('info', t('help.caseMinReply'));
+      return;
+    }
+    setSendingReply(true);
+    try {
+      await api.raw.replySupportCase(activeCaseId, { body });
+      setReplyDraft('');
+      setCaseRefreshKey((value) => value + 1);
+      await loadSupportCases();
+      toast('success', t('help.caseReplySent'));
+    } catch (e) {
+      toast('error', errorMessage(e));
+    } finally {
+      setSendingReply(false);
+    }
+  }, [activeCase, activeCaseId, api, loadSupportCases, replyDraft, sendingReply]);
 
   const onAction = useCallback(
     (id: HelpActionId) => {
@@ -128,19 +272,28 @@ export function HelpScreen() {
           void openRefundStatus();
           break;
         case 'openCase':
-          void openCase();
+          openCaseComposer();
           break;
         case 'delay':
           break;
       }
     },
-    [navigation, openCase, openRefundStatus, selected],
+    [navigation, openCaseComposer, openRefundStatus, selected],
   );
 
   const faq = [0, 1, 2, 3, 4];
 
   return (
-    <ScrollView style={styles.root}>
+    <ScrollView
+      style={styles.root}
+      refreshControl={
+        <RefreshControl
+          refreshing={supportLoading}
+          onRefresh={() => void refreshSupport()}
+          tintColor={colors.accent}
+        />
+      }
+    >
       <ScreenHeader title={t('help.title')} onBack={() => navigation.goBack()} />
 
       {selected ? (
@@ -174,7 +327,7 @@ export function HelpScreen() {
                   { borderColor: on ? colors.accent : colors.border, backgroundColor: on ? colors.accentPale : colors.surface, borderRadius: radius.full },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={`${statusLabel(String(o.status))} order ${String(o.id).slice(0, 8)}`}
+                accessibilityLabel={statusLabel(String(o.status)) + ' order ' + String(o.id).slice(0, 8)}
                 accessibilityState={{ selected: on }}
               >
                 <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>
@@ -203,7 +356,7 @@ export function HelpScreen() {
             <Feather name={ACTION_ICON[id]} size={16} color={colors.accent} />
             <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{t(ACTION_KEY[id])}</Text>
             {id === 'refundStatus' && paymentLoading ? (
-              <Feather name="loader" size={16} color={colors.textMuted} />
+              <ActivityIndicator size="small" color={colors.textMuted} />
             ) : (
               <Feather name="chevron-right" size={16} color={colors.textMuted} />
             )}
@@ -227,6 +380,162 @@ export function HelpScreen() {
         </View>
       ) : null}
 
+      {composerOpen && selected ? (
+        <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radius.md }]}>
+          <Text style={[type.bodyStrong, { color: colors.text }]}>{t('help.caseComposerTitle')}</Text>
+          <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
+            {t('help.caseOrder')}: #{String(selected.id).slice(0, 8)}
+          </Text>
+          <TextInput
+            value={caseDraft}
+            onChangeText={setCaseDraft}
+            placeholder={t('help.caseDescribe')}
+            placeholderTextColor={colors.textMuted}
+            multiline
+            maxLength={1000}
+            textAlignVertical="top"
+            accessibilityLabel={t('help.caseDescribe')}
+            style={[styles.messageInput, { color: colors.text, borderColor: colors.borderStrong }]}
+          />
+          <View style={styles.buttonRow}>
+            <TouchableOpacity
+              onPress={() => setComposerOpen(false)}
+              disabled={creatingCase}
+              style={[styles.secondaryButton, { borderColor: colors.border }]}
+              accessibilityRole="button"
+            >
+              <Text style={[type.label, { color: colors.text }]}>{t('help.caseDismiss')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => void createSupportCase()}
+              disabled={creatingCase || caseDraft.trim().length < 3}
+              style={[styles.primaryButton, { backgroundColor: colors.accent, opacity: creatingCase || caseDraft.trim().length < 3 ? 0.55 : 1 }]}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: creatingCase || caseDraft.trim().length < 3, busy: creatingCase }}
+            >
+              {creatingCase ? <ActivityIndicator color="#FFFFFF" /> : <Text style={[type.label, { color: '#FFFFFF' }]}>{t('help.caseSubmit')}</Text>}
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
+
+      <View style={{ marginTop: 18 }}>
+        <View style={styles.sectionHeading}>
+          <Text style={[type.section, { color: colors.text, flex: 1 }]}>{t('help.caseHistory')}</Text>
+          <TouchableOpacity
+            onPress={() => void refreshSupport()}
+            disabled={supportLoading}
+            accessibilityRole="button"
+            accessibilityLabel={t('help.caseRefresh')}
+            style={styles.refreshButton}
+          >
+            {supportLoading ? <ActivityIndicator size="small" color={colors.accent} /> : <Feather name="refresh-cw" size={16} color={colors.accent} />}
+          </TouchableOpacity>
+        </View>
+        {supportError ? (
+          <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radius.md }]}>
+            <Text style={[type.body, { color: colors.textSecondary }]}>{supportError}</Text>
+            <TouchableOpacity onPress={() => void loadSupportCases()} accessibilityRole="button" style={{ marginTop: 8 }}>
+              <Text style={[type.label, { color: colors.accent }]}>{t('settings.retry')}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+        {!supportLoading && supportCases.length === 0 && !supportError ? (
+          <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radius.md }]}>
+            <Text style={[type.body, { color: colors.textSecondary }]}>{t('help.caseEmpty')}</Text>
+          </View>
+        ) : null}
+        {supportCases.map((item) => {
+          const isActive = activeCaseId === item.id;
+          return (
+            <TouchableOpacity
+              key={item.id}
+              onPress={() => setActiveCaseId(item.id)}
+              style={[styles.caseRow, { borderColor: isActive ? colors.accent : colors.border, backgroundColor: isActive ? colors.accentPale : colors.surface, borderRadius: radius.md }]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isActive }}
+              accessibilityLabel={item.subject + ', ' + t(caseStatusKey(item.status))}
+            >
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>{item.subject}</Text>
+                <Text style={[type.caption, { color: colors.textMuted }]}>
+                  {item.orderId ? t('help.caseOrder') + ' #' + item.orderId.slice(0, 8) : t('help.caseNoOrder')}
+                  {' · '}{formatTimelineTime(item.updatedAt)}
+                </Text>
+              </View>
+              <Text style={[type.label, { color: isActive ? colors.accentDeep : colors.textSecondary }]}>{t(caseStatusKey(item.status))}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {activeCaseId ? (
+        <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radius.md, marginTop: 12 }]}>
+          {caseLoading ? (
+            <View style={styles.loadingRow}>
+              <ActivityIndicator color={colors.accent} />
+              <Text style={[type.caption, { color: colors.textMuted }]}>{t('help.caseLoading')}</Text>
+            </View>
+          ) : caseError ? (
+            <>
+              <Text style={[type.body, { color: colors.textSecondary }]}>{caseError}</Text>
+              <TouchableOpacity onPress={() => setCaseRefreshKey((value) => value + 1)} accessibilityRole="button" style={{ marginTop: 8 }}>
+                <Text style={[type.label, { color: colors.accent }]}>{t('settings.retry')}</Text>
+              </TouchableOpacity>
+            </>
+          ) : activeCase ? (
+            <>
+              <View style={styles.sectionHeading}>
+                <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{activeCase.subject}</Text>
+                <Text style={[type.label, { color: colors.accent }]}>{t(caseStatusKey(activeCase.status))}</Text>
+              </View>
+              <Text style={[type.caption, { color: colors.textMuted, marginTop: 3 }]}>
+                {t('help.caseID')}: {activeCase.id}
+              </Text>
+              <Text style={[type.label, { color: colors.text, marginTop: 14, marginBottom: 6 }]}>{t('help.caseTimeline')}</Text>
+              {caseTimeline.length === 0 ? (
+                <Text style={[type.caption, { color: colors.textMuted }]}>{t('help.caseTimelineEmpty')}</Text>
+              ) : (
+                caseTimeline.map((entry, index) => (
+                  <View key={entry.at + '-' + entry.kind + '-' + index} style={[styles.timelineEntry, { borderLeftColor: entry.kind === 'case' ? colors.accent : colors.borderStrong }]}>
+                    <Text style={[type.label, { color: colors.text }]}>{timelineActor(entry, t)}</Text>
+                    {entry.note ? <Text style={[type.body, { color: colors.textSecondary, marginTop: 3 }]}>{entry.note}</Text> : null}
+                    {entry.kind === 'order' ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 3 }]}>{statusLabel(entry.label)}</Text> : null}
+                    <Text style={[type.caption, { color: colors.textMuted, marginTop: 3 }]}>{formatTimelineTime(entry.at)}</Text>
+                  </View>
+                ))
+              )}
+              {activeCase.status === 'OPEN' ? (
+                <>
+                  <TextInput
+                    value={replyDraft}
+                    onChangeText={setReplyDraft}
+                    placeholder={t('help.caseReplyPlaceholder')}
+                    placeholderTextColor={colors.textMuted}
+                    multiline
+                    maxLength={1000}
+                    textAlignVertical="top"
+                    accessibilityLabel={t('help.caseReplyPlaceholder')}
+                    style={[styles.messageInput, { color: colors.text, borderColor: colors.borderStrong }]}
+                  />
+                  <TouchableOpacity
+                    onPress={() => void sendReply()}
+                    disabled={sendingReply || replyDraft.trim().length < 3}
+                    style={[styles.primaryButton, { backgroundColor: colors.accent, alignSelf: 'flex-end', opacity: sendingReply || replyDraft.trim().length < 3 ? 0.55 : 1 }]}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: sendingReply || replyDraft.trim().length < 3, busy: sendingReply }}
+                  >
+                    {sendingReply ? <ActivityIndicator color="#FFFFFF" /> : <Text style={[type.label, { color: '#FFFFFF' }]}>{t('help.caseReplySend')}</Text>}
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <Text style={[type.caption, { color: colors.textMuted, marginTop: 12 }]}>{t('help.caseReadOnly')}</Text>
+              )}
+            </>
+          ) : null}
+        </View>
+      ) : null}
+
       {selected ? null : (
         <TouchableOpacity style={styles.link} onPress={() => (navigation as any).navigate('orders')} accessibilityRole="button">
           <Text style={[type.label, { color: colors.accent }]}>{t('help.noOrders')}</Text>
@@ -242,15 +551,15 @@ export function HelpScreen() {
           onPress={() => setOpen(open === i ? null : i)}
           style={[styles.item, { borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface }]}
           accessibilityRole="button"
-          accessibilityLabel={t(`help.q${i + 1}`)}
+          accessibilityLabel={t('help.q' + (i + 1))}
           accessibilityState={{ expanded: open === i }}
         >
           <View style={styles.qRow}>
-            <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{t(`help.q${i + 1}`)}</Text>
+            <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{t('help.q' + (i + 1))}</Text>
             <Feather name={open === i ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textMuted} />
           </View>
           {open === i ? (
-            <Text style={[type.body, { color: colors.textSecondary, marginTop: 8 }]}>{t(`help.a${i + 1}`)}</Text>
+            <Text style={[type.body, { color: colors.textSecondary, marginTop: 8 }]}>{t('help.a' + (i + 1))}</Text>
           ) : null}
         </TouchableOpacity>
       ))}
@@ -288,5 +597,14 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     card: { padding: 12, borderWidth: 1, marginTop: 8 },
     chip: { minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderWidth: 1, marginTop: 8, minHeight: MIN_TAP_TARGET },
+    sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    refreshButton: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
+    caseRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderWidth: 1, marginTop: 8, minHeight: MIN_TAP_TARGET },
+    loadingRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 },
+    timelineEntry: { borderLeftWidth: 2, paddingLeft: 10, paddingVertical: 8, marginLeft: 2 },
+    messageInput: { minHeight: 88, maxHeight: 160, borderWidth: 1, borderRadius: 8, padding: 10, marginTop: 10, backgroundColor: colors.bgRaised },
+    buttonRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 10 },
+    primaryButton: { minHeight: MIN_TAP_TARGET, minWidth: 104, paddingHorizontal: 14, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
+    secondaryButton: { minHeight: MIN_TAP_TARGET, minWidth: 84, paddingHorizontal: 14, borderWidth: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   });
 }
