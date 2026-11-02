@@ -17,7 +17,6 @@
     "android": {
       "package": "app.faltu.delivery"
     },
-    "newArchEnabled": false,
     "extra": {
       "eas": {
         "projectId": "aebbf9c6-1139-475c-9583-75a516fefe69"
