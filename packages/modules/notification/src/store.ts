@@ -8,7 +8,7 @@ interface ContentShape {
   read?: boolean;
 }
 
-/** Domain-event sink contract (structural match with @faltu/modules/event-bus). */
+/** Domain-event sink contract (structural match with @faltu/event-bus). */
 export interface BusEvents {
   emit(event: string, data: unknown): Promise<void>;
 }
