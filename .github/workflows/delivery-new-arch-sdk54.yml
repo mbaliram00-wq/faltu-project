@@ -44,6 +44,8 @@ jobs:
       - name: Regenerate Android native project
         working-directory: apps/delivery-mobile
         run: pnpm exec expo prebuild --platform android --clean --no-install
+      - name: Diagnose delivery runtime dependency graph
+        run: pnpm --dir apps/delivery-mobile why --depth=10 react react-native @react-navigation/native
       - name: Expo Doctor
         working-directory: apps/delivery-mobile
         run: pnpm dlx expo-doctor@latest
