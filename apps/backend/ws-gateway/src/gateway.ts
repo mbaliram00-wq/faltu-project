@@ -267,7 +267,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
 
   if (opts.kafkaBrokers?.length) {
     // Kafka mirror (Redpanda): consume faltu.events in addition to Redis.
-    void import('@faltu/modules/event-bus').then(({ createBusConsumer, BUS_TOPIC }) => {
+    void import('@faltu/event-bus').then(({ createBusConsumer, BUS_TOPIC }) => {
       const testGroupId =
         opts.kafkaConsumerGroupId ?? process.env.KAFKA_CONSUMER_GROUP_ID ?? 'faltu-ws-gateway';
       kafkaConsumers.add(
