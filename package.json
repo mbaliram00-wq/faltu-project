@@ -69,7 +69,11 @@
       "@faltu/picker-mobile>react": "19.1.0",
       "@faltu/picker-mobile>react-dom": "19.1.0",
       "@faltu/support-mobile>react": "19.1.0",
-      "@faltu/support-mobile>react-dom": "19.1.0"
+      "@faltu/support-mobile>react-dom": "19.1.0",
+      "@faltu/manager-mobile>react": "19.1.0",
+      "@faltu/manager-mobile>react-dom": "19.1.0",
+      "@faltu/supplier-mobile>react": "19.1.0",
+      "@faltu/supplier-mobile>react-dom": "19.1.0"
     }
   },
   "devDependencies": {
