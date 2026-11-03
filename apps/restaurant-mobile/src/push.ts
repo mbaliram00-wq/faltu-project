@@ -98,6 +98,7 @@ export function subscribeToPushTokenChanges(
 ): () => void {
   let active = true;
   let registering = false;
+  let registeringToken = '';
   let lastRegisteredToken = '';
   let queuedToken = '';
 
@@ -110,6 +111,7 @@ export function subscribeToPushTokenChanges(
         queuedToken = '';
         if (value === lastRegisteredToken) continue;
 
+        registeringToken = value;
         try {
           await register(value, Platform.OS);
           if (!active) return;
@@ -119,6 +121,8 @@ export function subscribeToPushTokenChanges(
           if (active) onStatus?.('error');
           // Do not spin on a failed write. A repeated token event or foreground
           // refresh is the retry trigger.
+        } finally {
+          registeringToken = '';
         }
       }
     } finally {
@@ -129,7 +133,7 @@ export function subscribeToPushTokenChanges(
 
   const subscription = Notifications.addPushTokenListener((token) => {
     const value = tokenValue(token);
-    if (!value || (value === lastRegisteredToken && !queuedToken)) return;
+    if (!value || value === lastRegisteredToken || value === registeringToken) return;
     queuedToken = value;
     void drainQueuedToken();
   });
