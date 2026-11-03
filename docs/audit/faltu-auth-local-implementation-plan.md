@@ -59,10 +59,10 @@ Public evidence used for Swiggy parity is limited to already-cited public source
 
 ### P0 — block release or require explicit production decision
 
-1. **SMS delivery success is not tied to provider success.**  
-   Evidence: `sendOtpSms()` in `apps/backend/monolith/src/server.ts` catches `fetch()` failures and logs a warning, but `/auth/otp/send` and `/auth/partner/register` still return the OTP policy and `200/202`.  
-   Impact: clients can believe an OTP was sent when delivery failed.  
-   Remediation: make SMS delivery result part of the request outcome, or clearly distinguish “issued for development” from “delivered” without exposing the code.
+1. **SMS delivery response was not tied to webhook acceptance.**  
+   Evidence: the previous `sendOtpSms()` ignored HTTP status, caught network failures and allowed both OTP routes to return success.  
+   Impact: clients could believe an OTP was sent when the webhook rejected or could not accept the request.  
+   Remediation: implemented on branch `fix/auth-sms-delivery-fail-closed-20261103` (pending CI): production configuration is preflighted before OTP issuance; only a 2xx webhook response is accepted; non-2xx and transport failures map to 502; missing production configuration maps to 503; an undelivered challenge is removed. Development/test retain the masked console fallback. A 2xx response confirms webhook acceptance only, not downstream carrier delivery.
 
 2. **No production SMS provider is configured in the current environment.**  
    Evidence: `SMS_WEBHOOK_URL` optional in `sendOtpSms()`; release readiness lists “SMS provider not configured.”  
