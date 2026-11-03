@@ -38,19 +38,28 @@ describe('getEnv', () => {
     resetEnvCache();
   });
 
-  it('rejects AUTH_DEV_LOGIN=1 in production', async () => {
+  it('rejects AUTH_DEV_LOGIN=1 outside development', async () => {
     const { getEnv, resetEnvCache } = await import('./env.js');
     const prevNode = process.env['NODE_ENV'];
     const prevAuth = process.env['AUTH_DEV_LOGIN'];
-    process.env['NODE_ENV'] = 'production';
-    process.env['AUTH_DEV_LOGIN'] = '1';
-    process.env['PAYMENT_WEBHOOK_SECRET'] = 'p'.repeat(40);
-    process.env['OTP_HMAC_SECRET'] = 'j'.repeat(40);
-    resetEnvCache();
-    expect(() => getEnv()).toThrow('process.exit');
-    process.env['NODE_ENV'] = prevNode;
-    process.env['AUTH_DEV_LOGIN'] = prevAuth;
-    resetEnvCache();
+    const prevWebhook = process.env['PAYMENT_WEBHOOK_SECRET'];
+    const prevOtp = process.env['OTP_HMAC_SECRET'];
+    try {
+      process.env['AUTH_DEV_LOGIN'] = '1';
+      process.env['PAYMENT_WEBHOOK_SECRET'] = 'p'.repeat(40);
+      process.env['OTP_HMAC_SECRET'] = 'j'.repeat(40);
+      for (const nodeEnv of ['test', 'production']) {
+        process.env['NODE_ENV'] = nodeEnv;
+        resetEnvCache();
+        expect(() => getEnv()).toThrow('process.exit');
+      }
+    } finally {
+      process.env['NODE_ENV'] = prevNode;
+      process.env['AUTH_DEV_LOGIN'] = prevAuth;
+      process.env['PAYMENT_WEBHOOK_SECRET'] = prevWebhook;
+      process.env['OTP_HMAC_SECRET'] = prevOtp;
+      resetEnvCache();
+    }
   });
 });
 

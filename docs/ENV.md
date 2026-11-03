@@ -56,7 +56,7 @@ value/fallback lives in the reading code — schema has no default for them:
 | `API_URL` | No | `http://localhost:3000` | Primary CORS origin (and API base docs) |
 | `CORS_ORIGINS` | No | :5173–:5182 | Extra comma-separated CORS origins for Vite UIs |
 | `PAYMENT_WEBHOOK_SECRET` | No* | `dev-webhook-secret-change-me` | Header `x-webhook-secret` **or** `x-razorpay-signature` HMAC for `POST /payments/webhook` (**change in production**; production boot refuses the dev default — audit H2) |
-| `AUTH_DEV_LOGIN` | No | `0` | `1` enables `POST /auth/dev-login` JWT mint (any userId; role allowlisted). Always dead in production; outside production it defaults **off** — explicit opt-in only (audit H1) |
+| `AUTH_DEV_LOGIN` | No | `0` | Enables `POST /auth/dev-login` only when `NODE_ENV=development` and explicitly set to `1`; test, staging and production must keep it `0` (audit H1) |
 | `TRUST_PROXY` | No | `0` | `1` sets express `trust proxy 1` (one XFF hop). Set ONLY behind a verified reverse proxy, else clients spoof X-Forwarded-For and bypass per-IP rate limits (audit M2) |
 
 Copy [`.env.example`](../.env.example) to `.env` for local development.

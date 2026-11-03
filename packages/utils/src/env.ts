@@ -31,10 +31,9 @@ const envSchema = z.object({
   RAZORPAY_API_BASE: z.string().url().default('https://api.razorpay.com/v1'),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
   /**
-   * Explicit opt-in for `POST /auth/dev-login` (mints JWTs for any userId).
-   * The endpoint is always dead in production; outside production it is
-   * dead unless this is '1'. Security audit H1 — NODE_ENV alone was not a
-   * safe gate (defaults to development).
+   * Explicit opt-in for `POST /auth/dev-login` (mints JWTs for an existing userId).
+   * May be enabled only with NODE_ENV=development; test and production
+   * configurations fail fast if this is set to '1'.
    */
   AUTH_DEV_LOGIN: z.enum(['1', '0']).default('0'),
   /**
@@ -62,6 +61,13 @@ const envSchema = z.object({
   SMS_WEBHOOK_URL: z.string().optional(), // generic SMS gateway webhook; unset = console
   EMAIL_WEBHOOK_URL: z.string().optional(), // generic email provider webhook; unset = console
 }).superRefine((env, ctx) => {
+  if (env.AUTH_DEV_LOGIN === '1' && env.NODE_ENV !== 'development') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['AUTH_DEV_LOGIN'],
+      message: 'AUTH_DEV_LOGIN may be enabled only in development (dev-login mints JWTs for existing userIds)',
+    });
+  }
   if (env.NODE_ENV === 'production') {
     if (env.OTP_HMAC_SECRET === 'development-secret-not-for-production') {
       ctx.addIssue({
@@ -75,13 +81,6 @@ const envSchema = z.object({
         code: z.ZodIssueCode.custom,
         path: ['PAYMENT_WEBHOOK_SECRET'],
         message: 'PAYMENT_WEBHOOK_SECRET must be a real secret in production (the dev default is not acceptable)',
-      });
-    }
-    if (env.AUTH_DEV_LOGIN === '1') {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['AUTH_DEV_LOGIN'],
-        message: 'AUTH_DEV_LOGIN must be 0 in production (dev-login mints JWTs for any userId)',
       });
     }
     const origins = getCorsOrigins(env);

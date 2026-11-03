@@ -17,7 +17,7 @@
 
 | Variable | Required | Notes |
 |---|---|---|
-| `AUTH_DEV_LOGIN` | Must be `0` | Dev-login mints JWTs for any userId. |
+| `AUTH_DEV_LOGIN` | Must be `0` | Dev-login is local-development-only; test, staging and production must keep it disabled. |
 | `CORS_ORIGINS` | Yes (no wildcards) | Comma-separated list of trusted origins. |
 | `SMS_WEBHOOK_URL` | Yes for OTP | Generic SMS gateway webhook. Without it, OTPs are logged to console only. |
 | `PAYMENT_WEBHOOK_SECRET` | Yes (≠ dev default) | Payment webhook HMAC secret. |

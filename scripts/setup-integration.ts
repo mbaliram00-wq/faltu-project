@@ -368,6 +368,9 @@ export async function setup(): Promise<void> {
       // apply at sign/verify time.
       OTP_HMAC_SECRET: resolveOtpHmacSecret(),
       RATE_LIMIT_MAX: '100000',
+      // Dev-login is enabled only for this disposable monolith. The Vitest
+      // integration harness remains NODE_ENV=test; the DB is guarded above.
+      NODE_ENV: 'development',
       AUTH_DEV_LOGIN: readRootEnv('AUTH_DEV_LOGIN') ?? '1',
     },
   });
