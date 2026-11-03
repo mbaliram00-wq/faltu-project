@@ -16,7 +16,7 @@ Payout ledger, clawbacks, financial settlement rows; PSP payout execution is an 
 
 ## Partner statement response
 
-`GET /payouts/settlements` stays self-scoped for partner/rider sessions. Each settlement now includes `orderCount` and `payout` (null until a payout row exists). The nested payout is a minimal read-only projection: ID, amount, method, status, gateway reference, created time and processed time. It deliberately excludes account snapshots and internal failure reasons. `PAYOUT_CREATED` is a settlement workflow state, not proof of successful receipt; check the linked payout's own `status`.
+`GET /payouts/settlements` stays self-scoped for partner/rider sessions. Current responses include `orderCount` and `payout` (explicit `null` means no payout row exists). An omitted `payout` field during a rolling deployment identifies an older server response and means the payout state is unknown, not absent. The nested payout is a minimal read-only projection: ID, amount, method, status, gateway reference, created time and processed time. It deliberately excludes account snapshots and internal failure reasons. `PAYOUT_CREATED` is a settlement workflow state, not proof of successful receipt; check the linked payout's own `status`.
 
 The API still does not expose separate GST, TDS, refund or other adjustment lines. Do not present them as calculated or audited amounts.
 
