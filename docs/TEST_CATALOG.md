@@ -140,6 +140,7 @@
 | `apps/delivery-mobile/src/backgroundLocationTask.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/cod-attempt-storage.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/gps.test.ts` | delivery-mobile | 11 tests |
+| `apps/delivery-mobile/src/notificationPermissions.test.ts` | delivery-mobile | 3 tests |
 | `apps/delivery-mobile/src/phone.test.ts` | delivery-mobile | 2 tests |
 | `apps/manager-web/src/lib/facility-health.test.ts` | manager-web | 8 tests |
 | `apps/manager-web/src/main.test.ts` | manager-web | 1 tests |
