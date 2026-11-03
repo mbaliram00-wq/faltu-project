@@ -38,7 +38,7 @@
 | `apps/backend/monolith/src/auth-otp.test.ts` | monolith | 26 tests |
 | `apps/backend/monolith/src/auth-partner.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/auth-revoke.test.ts` | monolith | 4 tests |
-| `apps/backend/monolith/src/cookies.test.ts` | monolith | 10 tests |
+| `apps/backend/monolith/src/cookies.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/failure-counters.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/fulfilment.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/metrics-auth.test.ts` | monolith | 7 tests |

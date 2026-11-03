@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
 import { CSRF_COOKIE, SESSION_COOKIE, attachCookieAuth, clearAuthCookies, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
 import { createSession } from '@faltu/utils/auth';
@@ -78,6 +78,35 @@ describe('setAuthCookies', () => {
     expect(out).toContain(`${SESSION_COOKIE}=; Max-Age=0; Path=/; SameSite=Strict`);
     expect(out).toContain(`${CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Strict`);
     expect(out).toContain('faltu_refresh=; HttpOnly; Max-Age=0; Path=/auth; SameSite=Strict');
+  });
+});
+
+describe('production session-cookie hardening', () => {
+  it('uses a Secure __Host- cookie and expires the legacy name', async () => {
+    const previousNodeEnv = process.env['NODE_ENV'];
+    vi.resetModules();
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const productionCookies = await import('./cookies.js');
+      const { res, setCookies } = mockRes();
+      productionCookies.setAuthCookies(res, 'jwt.production');
+      const out = setCookies();
+      const sessionLine = out.split(String.fromCharCode(10)).find((line) => line.startsWith('__Host-faltu_session=jwt.production'));
+      expect(sessionLine).toBeDefined();
+      expect(sessionLine).toContain('Secure');
+      expect(sessionLine).toContain('Path=/');
+      expect(sessionLine).not.toContain('Domain=');
+      expect(out).toContain('faltu_session=; Max-Age=0; Path=/; SameSite=Strict; Secure');
+
+      const cleared = mockRes();
+      productionCookies.clearAuthCookies(cleared.res);
+      const clearLines = cleared.setCookies();
+      expect(clearLines).toContain('__Host-faltu_session=; Max-Age=0; Path=/; SameSite=Strict; Secure');
+      expect(clearLines).toContain('faltu_session=; Max-Age=0; Path=/; SameSite=Strict; Secure');
+    } finally {
+      process.env['NODE_ENV'] = previousNodeEnv;
+      vi.resetModules();
+    }
   });
 });
 
