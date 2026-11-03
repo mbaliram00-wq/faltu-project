@@ -850,8 +850,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     let active = true;
     let registering = false;
     let refreshQueued = false;
-    const register = (deviceToken: string, platform?: string) =>
-      api.registerDeviceToken(deviceToken, platform);
+    // All token writers share one queue: a slow startup/foreground refresh
+    // must not finish after a newer OS rotation and restore the stale token.
+    let registrationQueue: Promise<unknown> = Promise.resolve();
+    const register = (deviceToken: string, platform?: string) => {
+      const write = registrationQueue.then(() => api.registerDeviceToken(deviceToken, platform));
+      registrationQueue = write.then(() => undefined, () => undefined);
+      return write;
+    };
 
     const stopTokenListener = subscribeToPushTokenChanges(register, (status) => {
       if (active) setPushSetup(status);
