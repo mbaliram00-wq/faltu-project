@@ -376,7 +376,10 @@ paths:
         404 PARTNER_NOT_REGISTERED so the console can offer restaurant registration.
 
         The OTP policy (length, expiry, resend cooldown, remaining attempts) is
-        server-driven: the client renders the countdown, it never decides it.
+        server-driven: the client renders the countdown, it never decides it. A
+        configured webhook must return 2xx before this route reports success.
+        Production without a configured webhook returns 503; provider rejection
+        or transport failure returns 502. Development/test may use a masked console fallback.
 
         '
       operationId: sendOtp
@@ -418,6 +421,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           description: PARTNER_NOT_REGISTERED — no restaurant on this phone
+        '502':
+          description: SMS_PROVIDER_REJECTED or SMS_DELIVERY_FAILED — configured SMS webhook rejected or could not accept the request
+        '503':
+          description: SMS_UNAVAILABLE — production SMS provider is not configured
         '429':
           $ref: '#/components/responses/RateLimited'
   /auth/partner/register:
@@ -432,7 +439,10 @@ paths:
         with POST /stores/{storeId}/approve before it can take orders. A phone that
         already has a non-partner account is refused (409 ALREADY_REGISTERED); an
         existing partner may register another outlet. Rate-limited per IP and per phone
-        (5/hour).
+        (5/hour). A configured webhook must return 2xx before this route reports
+        success. Production without a configured webhook returns 503; provider
+        rejection or transport failure returns 502. Development/test may use a
+        masked console fallback.
 
         '
       operationId: registerPartner
@@ -486,6 +496,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '409':
           description: ALREADY_REGISTERED — the phone has a non-partner account
+        '502':
+          description: SMS_PROVIDER_REJECTED or SMS_DELIVERY_FAILED — configured SMS webhook rejected or could not accept the request
+        '503':
+          description: SMS_UNAVAILABLE — production SMS provider is not configured
         '429':
           $ref: '#/components/responses/RateLimited'
   /auth/otp/verify:
