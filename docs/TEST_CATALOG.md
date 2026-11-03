@@ -15,6 +15,7 @@
 | --- | --- |
 | Unit | `pnpm test` (Vitest, with coverage gate: `pnpm verify`) |
 | Integration | `pnpm test:integration` (needs Postgres/Redis as in CI) |
+| Buyer mobile TSX UI | `pnpm --filter @faltu/buyer-mobile test:tsx` |
 | Full verify | `pnpm verify` |
 
 ## 2. Unit tests (workspace)
