@@ -15,8 +15,12 @@ import { createCatalogRoutes } from './routes.js';
 
 let server: Server;
 let base = '';
-let actor: { sub: string; role: 'admin' | 'partner' | 'manager'; storeId: string };
 const storeId = '22222222-2222-4222-8222-222222222222';
+let actor: { sub: string; role: 'admin' | 'partner' | 'manager'; storeId: string } = {
+  sub: 'admin-1',
+  role: 'admin',
+  storeId,
+};
 const staffId = '33333333-3333-4333-8333-333333333333';
 
 describe('staff role allowlist', () => {
