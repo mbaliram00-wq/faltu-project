@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PayoutSettlement } from '@faltu/api-client';
-import { settlementStatementHtml } from './finance-statement.js';
+import { settlementOrderCount, settlementStatementHtml } from './finance-statement.js';
 
 const NOW = new Date('2026-11-03T10:00:00.000Z');
 
@@ -42,6 +42,10 @@ describe('settlementStatementHtml', () => {
     expect(html).toContain('Platform fee');
     expect(html).toContain('Net payable');
     expect(html).toContain('2');
+    expect(settlementOrderCount(settlement())).toBe('2');
+    expect(settlementOrderCount(settlement({ orderCount: undefined }))).toBe('2');
+    expect(settlementOrderCount(settlement({ orderCount: undefined, orderIds: undefined }))).toBe('—');
+    expect(settlementOrderCount(settlement({ orderCount: 2.5, orderIds: undefined }))).toBe('—');
     expect(html).toContain('Paid');
     expect(html).toContain('pout-123');
     expect(html).toContain('Not a tax invoice');
