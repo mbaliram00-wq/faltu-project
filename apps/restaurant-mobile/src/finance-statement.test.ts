@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PayoutSettlement } from '@faltu/api-client';
-import { settlementOrderCount, settlementStatementHtml } from './finance-statement.js';
+import { payoutStatusKey, settlementOrderCount, settlementStatementHtml, settlementStatusKey } from './finance-statement.js';
 
 const NOW = new Date('2026-11-03T10:00:00.000Z');
 
@@ -30,6 +30,13 @@ const settlement = (overrides: Partial<PayoutSettlement> = {}): PayoutSettlement
 });
 
 describe('settlementStatementHtml', () => {
+  it('uses localized fallback keys for future persisted status values', () => {
+    expect(settlementStatusKey('RECONCILING')).toBe('more.settlementUnknown');
+    expect(payoutStatusKey('QUEUED_AT_PROVIDER')).toBe('more.payoutUnknown');
+    expect(settlementStatusKey('READY')).toBe('more.settlementReady');
+    expect(payoutStatusKey('SUCCESS')).toBe('more.payoutPaid');
+  });
+
   it('renders the exact settlement and payout facts supplied by the API', () => {
     const html = settlementStatementHtml([settlement()], {
       partnerName: 'Patna Kitchen',
@@ -81,6 +88,20 @@ describe('settlementStatementHtml', () => {
     const legacyHtml = settlementStatementHtml([legacy], { lang: 'en', generatedAt: NOW });
     expect(noPayoutHtml).toContain('No payout record yet');
     expect(legacyHtml).toContain('Payout details unavailable from this server version');
+  });
+
+  it('does not print unrecognized persisted status codes as partner-facing labels', () => {
+    const row = settlement({
+      status: 'RECONCILING' as PayoutSettlement['status'],
+      payout: {
+        ...settlement().payout!,
+        status: 'QUEUED_AT_PROVIDER' as NonNullable<PayoutSettlement['payout']>['status'],
+      },
+    });
+    const html = settlementStatementHtml([row], { lang: 'en', generatedAt: NOW });
+    expect(html).toContain('Status unavailable');
+    expect(html).not.toContain('QUEUED_AT_PROVIDER');
+    expect(html).not.toContain('RECONCILING');
   });
 
   it('marks cached statements when refresh failed and localizes the note', () => {
