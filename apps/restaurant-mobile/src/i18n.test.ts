@@ -16,6 +16,13 @@ describe('t', () => {
     expect(t('hi', 'tabs.orders')).toBe('ऑर्डर');
   });
 
+  it('localizes partner settlement statement details', () => {
+    expect(t('en', 'more.ordersIncluded', { n: 3 })).toBe('3 orders included');
+    expect(t('hi', 'more.ordersIncluded', { n: 3 })).toBe('3 ऑर्डर शामिल');
+    expect(t('en', 'more.noPayout')).toBe('No payout record yet');
+    expect(t('hi', 'more.noPayout')).toBe('अभी भुगतान रिकॉर्ड नहीं है');
+  });
+
   it('interpolates variables and leaves unknown ones visible', () => {
     expect(t('en', 'notif.unread', { n: 3 })).toBe('3 unread');
     expect(t('en', 'notif.unread', {})).toBe('{n} unread');
