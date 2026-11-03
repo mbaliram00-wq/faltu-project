@@ -244,7 +244,7 @@
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
 | `packages/modules/order/src/order.test.ts` | order | 155 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
-| `packages/modules/order/src/proof-cod.test.ts` | order | 26 tests |
+| `packages/modules/order/src/proof-cod.test.ts` | order | 27 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
