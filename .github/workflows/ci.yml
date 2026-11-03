@@ -27,7 +27,7 @@ jobs:
         if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'chore/expo-sdk58-upgrade-')
         run: pnpm build:packages
       - name: Expo SDK 58 compatibility checks
-        if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103'
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'chore/expo-sdk58-upgrade-')
         run: |
           set -euo pipefail
           for app in buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile support-mobile admin-mobile manager-mobile supplier-mobile; do
@@ -52,7 +52,7 @@ jobs:
             coverage/coverage-summary.json
 
   expo-sdk58-android:
-    if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103'
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'chore/expo-sdk58-upgrade-')
     needs: [gate]
     runs-on: ubuntu-latest
     timeout-minutes: 45
