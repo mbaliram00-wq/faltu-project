@@ -4046,7 +4046,7 @@
         "tags": [
           "Orders"
         ],
-        "summary": "Get the delivery proof for an order (rider/ops)",
+        "summary": "Get the delivery proof for an order (owner, assigned rider or ops)",
         "operationId": "getDeliveryProof",
         "security": [
           {
@@ -21910,7 +21910,7 @@
         "tags": [
           "Orders"
         ],
-        "summary": "Read private delivery proof photo (order owner, assigned rider or ops)",
+        "summary": "Read private delivery proof photo (owner, assigned rider or ops)",
         "operationId": "getPrivateDeliveryProofPhoto",
         "security": [
           {
