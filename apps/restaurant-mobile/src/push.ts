@@ -95,6 +95,7 @@ export function refreshPushRegistration(register: DeviceTokenRegistrar): Promise
 export function subscribeToPushTokenChanges(
   register: DeviceTokenRegistrar,
   onStatus?: (status: PushSetup) => void,
+  onToken?: (token: string) => void,
 ): () => void {
   let active = true;
   let registering = false;
@@ -134,6 +135,7 @@ export function subscribeToPushTokenChanges(
   const subscription = Notifications.addPushTokenListener((token) => {
     const value = tokenValue(token);
     if (!value || value === lastRegisteredToken || value === registeringToken) return;
+    onToken?.(value);
     queuedToken = value;
     void drainQueuedToken();
   });
