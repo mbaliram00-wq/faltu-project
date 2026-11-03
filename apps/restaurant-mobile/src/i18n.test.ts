@@ -97,6 +97,21 @@ describe('ctaLateText', () => {
   });
 });
 
+describe('partner settlement copy', () => {
+  it('explains which values the current partner statement does and does not contain', () => {
+    expect(t('en', 'more.gross')).toBe('Food gross');
+    expect(t('en', 'more.deductions')).toBe('Platform fee');
+    expect(t('en', 'more.net')).toBe('Net payable');
+    expect(t('en', 'more.settlementNote')).toContain('excludes delivery fees');
+    expect(t('en', 'more.settlementNote')).toContain('does not provide separate GST, TDS');
+
+    expect(t('hi', 'more.gross')).toBe('खाने की सकल बिक्री');
+    expect(t('hi', 'more.deductions')).toBe('प्लेटफ़ॉर्म शुल्क');
+    expect(t('hi', 'more.net')).toBe('देय शुद्ध राशि');
+    expect(t('hi', 'more.settlementNote')).toContain('डिलीवरी शुल्क शामिल नहीं है');
+  });
+});
+
 describe('handover keys', () => {
   it('has English and Hindi entries', () => {
     expect(t('en', 'handover.generate')).toBe('Generate pickup code');
