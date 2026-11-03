@@ -17,7 +17,7 @@
 | Login endpoint | `POST /auth/otp/send` → `POST /auth/otp/verify` (phone + OTP) |
 | Partner login | `POST /auth/partner/register` → `POST /auth/otp/verify` with `role: "partner"` |
 | Session | `POST /auth/refresh` (single-use 7-day refresh token) · `POST /auth/logout` (server-side revoke) |
-| Browser session | ADR-024: HttpOnly `faltu_session` + non-HttpOnly `faltu_csrf` (`Path=/`) + HttpOnly `faltu_refresh` (`Path=/auth`), `SameSite=Strict`, `Secure` in production. Web consoles do not persist bearer tokens in `localStorage`. |
+| Browser session | ADR-024: production uses HttpOnly `__Host-faltu_session` (`Path=/`, `Secure`, no `Domain`); development/test use `faltu_session`. CSRF remains non-HttpOnly `faltu_csrf`; refresh remains HttpOnly `faltu_refresh` (`Path=/auth`). Cookies use `SameSite=Strict`. Web consoles do not persist bearer tokens in `localStorage`. |
 | Claims | `sub` (user id), `role` (default `buyer`), optional `storeId`, `jti` (session id) |
 | TTL | 24 hours (`setExpirationTime('24h')`) |
 | Middleware | `expressAuth` (optional parse) + `attachCookieAuth` (cookie parse) + `requireAuth` (hard 401) + `revocationGuard` |
