@@ -1550,7 +1550,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Export the partner's latest self-scoped settlement snapshot; no money is recalculated here. */
   const exportPartnerStatements = useCallback(async () => {
     const key = 'statements-export';
-    if (inFlight.current.has(key) || settlements.length === 0) return;
+    if (inFlight.current.has(key) || settlements.length === 0 || settlementsLoadState === 'loading') return;
     inFlight.current.add(key);
     setExportingStatements(true);
     try {
@@ -3879,6 +3879,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 compact
                 variant="soft"
                 loading={exportingStatements}
+                disabled={settlementsLoadState === 'loading'}
                 onPress={() => void exportPartnerStatements()}
                 accessibilityLabel={t(lang, 'more.exportPdf', { n: settlements.length })}
               />
