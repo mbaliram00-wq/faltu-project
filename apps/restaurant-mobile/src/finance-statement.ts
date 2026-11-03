@@ -119,13 +119,14 @@ const escapeHtml = (value: unknown): string =>
     .replace(/'/g, '&#39;');
 
 function amount(value: unknown, lang: Lang): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  // API money is integer paisa. Never round malformed values into a believable amount.
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) return '—';
   return new Intl.NumberFormat(lang === 'hi' ? 'hi-IN' : 'en-IN', {
     style: 'currency',
     currency: 'INR',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(Math.round(value) / 100);
+  }).format(value / 100);
 }
 
 function dateText(value: unknown, lang: Lang): string {
