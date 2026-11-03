@@ -38,6 +38,8 @@ jobs:
               pnpm dlx expo-doctor
               pnpm exec expo install --check
               pnpm exec expo export --platform android --output-dir "$RUNNER_TEMP/expo-$app"
+              pnpm exec expo prebuild --platform ios --no-install
+              rm -rf ios
             )
           done
       - name: Persist SDK 58 pnpm lockfile
@@ -79,7 +81,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        app: [buyer-mobile, delivery-mobile, picker-mobile, dark-store-mobile, restaurant-mobile, support-mobile, admin-mobile]
+        app: [buyer-mobile, delivery-mobile, picker-mobile, dark-store-mobile, restaurant-mobile, support-mobile, admin-mobile, manager-mobile, supplier-mobile]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,6 +97,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Generate Android project for managed apps
+        if: matrix.app == 'manager-mobile' || matrix.app == 'supplier-mobile'
+        working-directory: apps/${{ matrix.app }}
+        run: pnpm exec expo prebuild --platform android --no-install
       - name: Install Android 37 toolchain
         run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
       - name: Assemble Android debug APK
@@ -225,5 +231,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Use refreshed SDK 58 branch head
+        if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103'
+        run: |
+          git fetch origin "refs/heads/$GITHUB_HEAD_REF"
+          git checkout --detach FETCH_HEAD
       - run: docker build -t monolith -f apps/backend/monolith/Dockerfile .
       - run: docker build -t ws-gateway -f apps/backend/ws-gateway/Dockerfile .

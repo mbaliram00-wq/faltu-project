@@ -24,6 +24,7 @@
     },
     "owner": "mandal21",
     "plugins": [
+      "expo-system-ui",
       "expo-asset",
       "expo-secure-store",
       [

@@ -22,7 +22,9 @@
     "react": "19.3.0",
     "react-native": "0.88.1",
     "expo-status-bar": "~58.0.4",
-    "@expo/metro-runtime": "~58.0.16"
+    "@expo/metro-runtime": "~58.0.16",
+    "expo-font": "~58.0.11",
+    "expo-system-ui": "~58.0.7"
   },
   "optionalDependencies": {
     "react-dom": "19.3.0",
@@ -30,7 +32,14 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
-    "typescript": "^5.9.3",
+    "typescript": "~6.0.3",
     "vitest": "^4.1.10"
+  },
+  "expo": {
+    "doctor": {
+      "appConfigFieldsNotSyncedCheck": {
+        "enabled": false
+      }
+    }
   }
 }

@@ -5,13 +5,20 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.faltu.admin"
     },
     "android": {
       "package": "app.faltu.admin"
-    }
+    },
+    "plugins": [
+      "expo-system-ui"
+    ]
   }
 }
