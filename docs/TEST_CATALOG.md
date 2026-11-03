@@ -281,7 +281,7 @@
 | `packages/modules/payment/src/routes.webhook-event.test.ts` | payment | 9 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-payload.test.ts` | payment | 4 tests |
-| `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 55 tests |
+| `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 56 tests |
 | `packages/modules/returns/src/metrics.test.ts` | returns | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 36 tests |
