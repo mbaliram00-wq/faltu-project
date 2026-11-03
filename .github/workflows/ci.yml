@@ -125,13 +125,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Install workspace dependencies
-        run: |
-          if [ "$GITHUB_HEAD_REF" = "chore/expo-sdk58-upgrade-20261103" ]; then
-            pnpm install --no-frozen-lockfile
-          else
-            pnpm install
-          fi
+      - run: pnpm install --frozen-lockfile
       - run: pnpm build:packages
       - name: Initialize database from baseline migrations
         run: node scripts/init-database.mjs
