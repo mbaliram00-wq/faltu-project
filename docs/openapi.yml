@@ -14534,7 +14534,7 @@ paths:
       tags:
       - Payouts
       summary: List settlements for a payee
-      description: 'C1.3 — self-scoped for riders/partners; admin/support pass payeeId + payeeType.'
+      description: 'C1.3 — self-scoped for riders/partners; admin/support pass payeeId + payeeType. Self-scoped history includes orderCount and a minimal linked payout summary; the ops stale-attention result remains a settlement-only row.'
       operationId: listSettlementsForPayee
       security:
       - bearerAuth: []
@@ -14576,7 +14576,7 @@ paths:
           maximum: 365
       responses:
         '200':
-          description: Settlement history with a minimal linked payout summary; never includes account snapshots or internal payout failure reasons.
+          description: Settlement history; self-scoped payee rows include orderCount and a minimal payout summary. No account snapshots or internal payout failure reasons are returned.
           content:
             application/json:
               schema:
@@ -14592,8 +14592,6 @@ paths:
                   - deductionsPaisa
                   - netPaisa
                   - status
-                  - orderCount
-                  - payout
                   - createdAt
                   - updatedAt
                   properties:
@@ -14608,7 +14606,66 @@ paths:
                       enum: [rider, partner]
                     week:
                       type: string
-                      pattern: '^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])
+                      pattern: '^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$'
+                    grossPaisa:
+                      type: integer
+                    deductionsPaisa:
+                      type: integer
+                    netPaisa:
+                      type: integer
+                    status:
+                      type: string
+                      enum: [CALCULATING, READY, PAYOUT_CREATED, FAILED]
+                    orderCount:
+                      type: integer
+                      minimum: 0
+                      description: Included in self-scoped settlement history; omitted on the ops stale-attention result.
+                    orderIds:
+                      type: array
+                      items:
+                        type: string
+                        format: uuid
+                      nullable: true
+                    payout:
+                      type: object
+                      nullable: true
+                      description: Present on self-scoped settlement history; omitted on the ops stale-attention result.
+                      required:
+                      - id
+                      - amountPaisa
+                      - method
+                      - status
+                      - gatewayPayoutId
+                      - createdAt
+                      - processedAt
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        amountPaisa:
+                          type: integer
+                        method:
+                          type: string
+                        status:
+                          type: string
+                          enum: [PENDING, PROCESSING, SUCCESS, FAILED, REVERSED]
+                        gatewayPayoutId:
+                          type: string
+                          nullable: true
+                        createdAt:
+                          type: string
+                          format: date-time
+                        processedAt:
+                          type: string
+                          format: date-time
+                          nullable: true
+                    createdAt:
+                      type: string
+                      format: date-time
+                    updatedAt:
+                      type: string
+                      format: date-time
+        '401':
           $ref: '#/components/responses/Unauthorized'
         '400':
           $ref: '#/components/responses/BadRequest'
