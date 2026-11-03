@@ -1583,7 +1583,7 @@ Weekly rider + partner payout settlement (CONTEXT.md: Payout Settlement / Payout
 | --- | --- | --- | --- |
 | `week` | string | No | ISO week `YYYY-Www`; default = previous week |
 
-Aggregates DELIVERED orders per rider (15% platform fee) and partner (10%), upserts READY settlements. Idempotent — READY/PAYOUT_CREATED settlements never overwritten. Keyed on `Order.deliveredAt` (set at the DELIVERED transition — a later return doesn't shift the settlement week).
+Aggregates DELIVERED orders per rider (flat ₹25 per delivered order, no deductions) and menu-store partner (15% of food gross = `totalPaisa - deliveryFeePaisa`; dark-store inventory is excluded). Upserts READY settlements. Idempotent — READY/PAYOUT_CREATED settlements never overwritten. Keyed on `Order.deliveredAt` (set at the DELIVERED transition — a later return doesn't shift the settlement week).
 
 Success `201`: `{ count, settlements }` with `settlements[]` = `{ id, payeeId, payeeType, week, grossPaisa, deductionsPaisa, netPaisa, status, orderIds }`.
 
@@ -1593,7 +1593,7 @@ Read-only accrual: `{ currentWeek: { grossPaisa, netPaisa, orderCount }, lastSet
 
 #### `GET /payouts/settlements` (self; admin/support with `payeeId` + `payeeType` query)
 
-Settlement history, newest week first. `?limit=` max 200. Ops only: `?attention=stale&staleDays=7` returns READY settlements older than the cutoff with no payout ever created (money owed, never disbursed).
+Settlement history, newest week first. `?limit=` max 200. Each row includes `orderCount` and `payout` (null until a payout record exists). The payout summary exposes only its ID, amount, method, status, gateway reference, created time and processed time; account snapshots and internal failure reasons are not returned. `PAYOUT_CREATED` means a payout record was created, not that money has arrived — use `payout.status` (`PENDING|PROCESSING|SUCCESS|FAILED|REVERSED`) for the actual disbursement state. Ops only: `?attention=stale&staleDays=7` returns READY settlements older than the cutoff with no live payout.
 
 #### `POST /payouts/payout` (admin)
 
