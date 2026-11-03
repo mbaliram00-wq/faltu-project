@@ -92,7 +92,7 @@ Mount prefix: `/orders`
 | `order-return-photo` | POST | `/orders/:id/return/photo` | `packages/modules/order/src/routes.ts` | owner/ops | `returnPhotoVerdict` | D.1 lite AI forensics on `{ photoUrl }`; verdict persisted to note store |
 | `order-proof-otp` | POST | `/orders/:id/delivery-proof/otp` | `packages/modules/order/src/routes.ts` | rider/ops | `requestDeliveryOtp` | OTP challenge; hash stored; code sent to buyer |
 | `order-proof-submit` | POST | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | rider/ops | `submitDeliveryProof` | OTP/PHOTO/SIGNATURE → order DELIVERED |
-| `order-proof-get` | GET | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | buyer owner/assigned rider/ops | `getDeliveryProof` | proof status + attempts, only on the caller's own order or authorized assignment |
+| `order-proof-get` | GET | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | buyer owner/assigned rider/ops | `getDeliveryProof` | proof status + attempts, only on the caller's own order or authorized assignment; no OTP hash/nonce |
 | `order-cod-get` | GET | `/orders/:id/cod` | `packages/modules/order/src/routes.ts` | rider/ops | `getOrderCod` | due/collected/outstanding |
 | `order-cod-attempt-get` | GET | `/orders/:id/cod/collections/:key` | `packages/modules/order/src/routes.ts` | rider/ops | `getOrderCodCollectionAttempt` | Exact keyed receipt for timeout/app-restart recovery; 404 = not recorded |
 | `order-cod-collect` | POST | `/orders/:id/cod/collect` | `packages/modules/order/src/routes.ts` | rider/ops | `collectOrderCod` | Required `Idempotency-Key`; durable ledger stores rider-reported CASH/UPI; replay requires same amount+tender; PARTIAL/PAID |
