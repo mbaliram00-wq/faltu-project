@@ -248,7 +248,7 @@
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
-| `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 9 tests |
+| `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 11 tests |
 | `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 10 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/amount-sync.test.ts` | payment | 6 tests |
