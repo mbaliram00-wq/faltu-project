@@ -125,6 +125,25 @@ describe('private delivery proof photo route', () => {
     expect(Buffer.from(await response.arrayBuffer())).toEqual(imageBytes);
   });
 
+  it('allows the owning buyer to read proof metadata for their order', async () => {
+    actingSub = 'buyer-1';
+    actingRole = 'buyer';
+    const response = await fetch(`${base}/orders/order-1/delivery-proof`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      orderId: 'order-1',
+      status: 'VERIFIED',
+      photoUrl: '/orders/order-1/delivery-proof/photo/photo-1',
+    });
+  });
+
+  it('does not reveal proof metadata to another buyer', async () => {
+    actingSub = 'buyer-elsewhere';
+    actingRole = 'buyer';
+    const response = await fetch(`${base}/orders/order-1/delivery-proof`);
+    expect(response.status).toBe(404);
+  });
+
   it('allows the owning buyer to read their delivered order proof photo', async () => {
     actingSub = 'buyer-1';
     actingRole = 'buyer';
