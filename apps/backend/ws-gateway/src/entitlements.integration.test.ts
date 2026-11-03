@@ -95,7 +95,6 @@ async function createFixture(role: 'picker' | 'partner') {
     pub,
     sub,
     token: session.token,
-    sessionId: session.sessionId,
     revocationKey: auth.SESSION_REVOKED_PREFIX + session.sessionId,
     userId,
     storeId,
@@ -105,6 +104,7 @@ async function createFixture(role: 'picker' | 'partner') {
       if (cleaned) return;
       cleaned = true;
       await pub.del(auth.sessionKey(session.sessionId)).catch(() => undefined);
+      await pub.del(auth.sessionFamilyKey(session.sessionId)).catch(() => undefined);
       await pub.del(auth.SESSION_REVOKED_PREFIX + session.sessionId).catch(() => undefined);
       await Promise.allSettled([gateway.close(), pub.quit(), sub.quit()]);
       if (role === 'picker') await prisma.staff.deleteMany({ where: { id: staffId } });
