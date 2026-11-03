@@ -62,7 +62,7 @@ jobs:
           fi
           git add pnpm-lock.yaml
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: refresh pnpm lockfile for Expo SDK 58"
-          git push origin "HEAD:refs/heads/$GH_HEAD_REF"
+          HUSKY=0 git push origin "HEAD:refs/heads/$GH_HEAD_REF"
           git checkout "$GITHUB_SHA"
       - name: Full gate
         run: pnpm verify
