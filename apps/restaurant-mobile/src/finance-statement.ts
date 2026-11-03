@@ -1,5 +1,5 @@
 import type { PayoutSettlement } from '@faltu/api-client';
-import type { Lang } from './i18n.js';
+import type { Lang, MessageKey } from './i18n.js';
 
 type StatementOptions = {
   partnerName?: string | null;
@@ -11,6 +11,7 @@ type StatementOptions = {
 const COPY = {
   en: {
     title: 'Faltu partner statement',
+    unknownStatus: 'Status unavailable',
     partner: 'Partner',
     generated: 'Generated',
     stale: 'Refresh did not complete. This PDF uses the last statement snapshot available on this device.',
@@ -41,6 +42,7 @@ const COPY = {
   },
   hi: {
     title: 'फाल्टू पार्टनर स्टेटमेंट',
+    unknownStatus: 'स्थिति उपलब्ध नहीं',
     partner: 'पार्टनर',
     generated: 'बनाया गया',
     stale: 'रीफ्रेश पूरा नहीं हुआ। इस PDF में डिवाइस पर उपलब्ध पिछला स्टेटमेंट डेटा है।',
@@ -70,6 +72,29 @@ const COPY = {
     payoutCreated: 'भुगतान बनाया गया',
   },
 } as const;
+
+/** Map persisted settlement strings to safe, localized UI copy. */
+export function settlementStatusKey(status: string): MessageKey {
+  switch (status) {
+    case 'CALCULATING': return 'more.settlementCalculating';
+    case 'READY': return 'more.settlementReady';
+    case 'PAYOUT_CREATED': return 'more.settlementPayoutCreated';
+    case 'FAILED': return 'more.settlementFailed';
+    default: return 'more.settlementUnknown';
+  }
+}
+
+/** A database string may outlive the current mobile app's known payout states. */
+export function payoutStatusKey(status: string): MessageKey {
+  switch (status) {
+    case 'PENDING': return 'more.payoutPending';
+    case 'PROCESSING': return 'more.payoutProcessing';
+    case 'SUCCESS': return 'more.payoutPaid';
+    case 'FAILED': return 'more.payoutFailed';
+    case 'REVERSED': return 'more.payoutReversed';
+    default: return 'more.payoutUnknown';
+  }
+}
 
 const escapeHtml = (value: unknown): string =>
   String(value ?? '')
@@ -109,7 +134,7 @@ function settlementStatus(status: PayoutSettlement['status'], lang: Lang): strin
     case 'READY': return copy.ready;
     case 'PAYOUT_CREATED': return copy.payoutCreated;
     case 'FAILED': return copy.failed;
-    default: return String(status);
+    default: return copy.unknownStatus;
   }
 }
 
@@ -121,7 +146,7 @@ function payoutStatus(status: NonNullable<PayoutSettlement['payout']>['status'],
     case 'SUCCESS': return copy.paid;
     case 'FAILED': return copy.failed;
     case 'REVERSED': return copy.reversed;
-    default: return String(status);
+    default: return copy.unknownStatus;
   }
 }
 
