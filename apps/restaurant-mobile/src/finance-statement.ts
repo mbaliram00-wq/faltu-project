@@ -73,6 +73,20 @@ const COPY = {
   },
 } as const;
 
+/**
+ * Runtime guard for the self-scoped partner Finance response.
+ * A backend or cache contract regression must fail closed, not show another partner's ledger.
+ */
+export function assertPartnerSettlementOwnership(
+  settlements: readonly PayoutSettlement[],
+  payeeId: string,
+): readonly PayoutSettlement[] {
+  if (!payeeId || settlements.some((row) => row.payeeId !== payeeId || row.payeeType !== 'partner')) {
+    throw new Error('Settlement response does not belong to the authenticated partner.');
+  }
+  return settlements;
+}
+
 /** Map persisted settlement strings to safe, localized UI copy. */
 export function settlementStatusKey(status: string): MessageKey {
   switch (status) {
