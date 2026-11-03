@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Server } from 'node:http';
 import { AppError } from '@faltu/utils/error';
@@ -91,7 +91,7 @@ describe('private delivery proof photo route', () => {
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });
 
-  afterAll(async () => {
+  afterEach(async () => {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
     });
