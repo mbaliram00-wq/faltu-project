@@ -95,6 +95,7 @@ async function createFixture(role: 'picker' | 'partner') {
     pub,
     sub,
     token: session.token,
+    sessionKey: auth.sessionKey(session.sessionId),
     revocationKey: auth.SESSION_REVOKED_PREFIX + session.sessionId,
     userId,
     storeId,
@@ -311,6 +312,20 @@ describe('WebSocket live entitlement revocation (real Postgres + Redis)', () => 
         where: { id: fixture.userId },
         data: { deletedAt: new Date() },
       });
+      await expectRevokedAndReconnectDenied(fixture, client, revoked);
+    } finally {
+      await closeClient(client);
+      await fixture.cleanup();
+    }
+  });
+
+  it('removes an already-connected socket when its individual session record is deleted', async () => {
+    const fixture = await createFixture('picker');
+    let client: ReturnType<typeof openClient> | undefined;
+    try {
+      client = await connectScopedClient(fixture);
+      const revoked = waitForClose(client.ws);
+      expect(await fixture.pub.del(fixture.sessionKey)).toBe(1);
       await expectRevokedAndReconnectDenied(fixture, client, revoked);
     } finally {
       await closeClient(client);
