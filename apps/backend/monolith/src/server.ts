@@ -32,6 +32,7 @@ import {
   decideOtpIdentity,
   issueOtp,
   issueRefreshToken,
+  otpChallengeKey,
   legacyPhoneVariants,
   normalizePhone,
   OTP_LIMITS,
@@ -56,6 +57,7 @@ import { accountVerdict, partnerAssignmentAllowsAuthentication } from './auth-ac
 import { revocationGuard, isSessionRevoked, revokeSession as revokeSessionFamily } from './auth-revoke.js';
 import { deleteBuyerAccount } from './account-delete.js';
 import { requireDpop } from '@faltu/utils/dpop';
+import { assertOtpSmsAvailable, sendOtpSmsWebhook } from './sms-delivery.js';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
 import { validateEventBatch } from '@faltu/analytics';
@@ -1721,21 +1723,40 @@ const partnerPrisma: PartnerPrisma = {
   },
 };
 
-/** Deliver the OTP over the configured SMS webhook. */
+/** Fail before issuing an OTP when a production SMS provider is not configured. */
+function assertSmsProviderReady(): void {
+  assertOtpSmsAvailable(env.NODE_ENV, env.SMS_WEBHOOK_URL?.trim() || undefined);
+}
+
+/** Deliver the OTP; a 2xx response means the webhook accepted, not carrier delivery. */
 async function sendOtpSms(phone: string, code: string): Promise<void> {
-  if (process.env['SMS_WEBHOOK_URL']) {
+  const webhookUrl = env.SMS_WEBHOOK_URL?.trim();
+  if (!webhookUrl) {
+    assertSmsProviderReady();
+    logger.info({ phone: maskPhone(phone) }, 'OTP issued in local development/test (no SMS webhook configured)');
+    return;
+  }
+
+  try {
+    await sendOtpSmsWebhook(webhookUrl, phone, code);
+  } catch (err) {
+    logger.warn({ err, phone: maskPhone(phone) }, 'OTP SMS provider request failed');
+    throw err;
+  }
+}
+
+/** Remove an undelivered challenge so a failed send cannot be verified. */
+async function issueAndSendOtp(phone: string): Promise<void> {
+  const code = await issueOtp(otpKv, phone);
+  try {
+    await sendOtpSms(phone, code);
+  } catch (error) {
     try {
-      await fetch(process.env['SMS_WEBHOOK_URL'], {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: phone, body: `Your Faltu OTP is ${code}` }),
-        signal: AbortSignal.timeout(3000),
-      });
-    } catch (err) {
-      logger.warn({ err, phone: maskPhone(phone) }, 'OTP SMS send failed');
+      await otpKv.del(otpChallengeKey(phone));
+    } catch (cleanupError) {
+      logger.error({ err: cleanupError, phone: maskPhone(phone) }, 'Failed to remove undelivered OTP challenge');
     }
-  } else {
-    logger.info({ phone: maskPhone(phone) }, 'OTP issued (no SMS webhook configured)');
+    throw error;
   }
 }
 
@@ -1757,6 +1778,7 @@ app.post(
     const body = (req.body ?? {}) as { phone?: string; role?: string };
     const phone = normalizePhone(body.phone ?? '');
     if (!phone) throw new AppError(400, 'BAD_REQUEST', 'phone required');
+    assertSmsProviderReady();
     // Partner login: the server decides the mode (Swiggy's password-policy
     // probe). A phone with no restaurant yet is told to register.
     if ((body.role ?? '').trim() === 'partner') {
@@ -1774,8 +1796,7 @@ app.post(
     if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
     const globalAllowed = await bumpPhoneLimit(otpKv, otpGlobalSendKey(), OTP_LIMITS.GLOBAL_SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
     if (!globalAllowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
-    const code = await issueOtp(otpKv, phone);
-    await sendOtpSms(phone, code);
+    await issueAndSendOtp(phone);
     const used = Number((await otpKv.get(otpVerifyKey(phone))) ?? 0);
     res.json(otpPolicyResponse(Math.max(0, OTP_LIMITS.VERIFY_MAX - used)));
   }),
@@ -1789,13 +1810,13 @@ app.post(
   '/auth/partner/register',
   authLimiter,
   asyncHandler(async (req: Request, res: Response) => {
+    assertSmsProviderReady();
     const reg = await startPartnerRegistration({ prisma: partnerPrisma, kv: otpKv }, req.body);
     const allowed = await bumpPhoneLimit(otpKv, otpSendKey(reg.phone), OTP_LIMITS.SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
     if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
     const globalAllowed = await bumpPhoneLimit(otpKv, otpGlobalSendKey(), OTP_LIMITS.GLOBAL_SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
     if (!globalAllowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
-    const code = await issueOtp(otpKv, reg.phone);
-    await sendOtpSms(reg.phone, code);
+    await issueAndSendOtp(reg.phone);
     logger.info({ phone: maskPhone(reg.phone) }, 'Partner registration staged');
     res.status(202).json(otpPolicyResponse(OTP_LIMITS.VERIFY_MAX));
   }),
