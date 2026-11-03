@@ -609,8 +609,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   const orderRoutes: ReturnType<typeof Router> = Router();
 
   /**
-   * Phase 4 — proof/COD access: rider must own the active assignment; ops
-   * (admin/support/manager) may act for reconciliation. Buyers are not allowed.
+   * Phase 4 — proof/COD mutations and rider/ops reads: rider must own the
+   * active assignment; ops (admin/support/manager) may act for reconciliation.
+   * Buyer-owned proof reads are handled separately and scoped to their order.
    */
   const assertRiderOrOps = async (user: AuthPayload, orderId: string): Promise<void> => {
     const existing = await service.getOrder(orderId);
