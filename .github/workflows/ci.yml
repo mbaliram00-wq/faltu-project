@@ -94,6 +94,9 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
+        with:
+          # The action's default "tools" package was removed from current SDK repositories.
+          packages: platform-tools
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
