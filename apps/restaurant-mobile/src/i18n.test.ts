@@ -31,6 +31,13 @@ describe('t', () => {
     expect(t('hi', 'more.settlementPayoutCreated')).toBe('भुगतान बनाया गया');
   });
 
+  it('localizes partner statement PDF actions', () => {
+    expect(t('en', 'more.exportPdf', { n: 50 })).toBe('Export PDF (50)');
+    expect(t('hi', 'more.exportPdf', { n: 50 })).toBe('PDF साझा करें (50)');
+    expect(t('en', 'more.statementExportUnavailable')).toContain('PDF');
+    expect(t('hi', 'more.statementExportUnavailable')).toContain('PDF');
+  });
+
   it('interpolates variables and leaves unknown ones visible', () => {
     expect(t('en', 'notif.unread', { n: 3 })).toBe('3 unread');
     expect(t('en', 'notif.unread', {})).toBe('{n} unread');

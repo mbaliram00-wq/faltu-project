@@ -119,7 +119,8 @@ import {
   type PushSetup,
 } from './src/push';
 import { ticketHtml } from './src/ticket-format';
-import { printTicket, shareTicket } from './src/ticket';
+import { settlementStatementHtml } from './src/finance-statement';
+import { printTicket, sharePdf, shareTicket } from './src/ticket';
 import {
   codOutstandingPaisa,
   handoverCodeDisplay,
@@ -379,6 +380,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [settlements, setSettlements] = useState<PayoutSettlement[]>([]);
   const [settlementsLoadState, setSettlementsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [exportingStatements, setExportingStatements] = useState(false);
   const [feedback, setFeedback] = useState<
     {
       orderId: string;
@@ -657,6 +659,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setProducts([]);
     setSettlements([]);
     setSettlementsLoadState('idle');
+    setExportingStatements(false);
     setFeedback([]);
     setStore(null);
     setReport(null);
@@ -684,7 +687,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (u.role === 'partner') {
           setSettlementsLoadState('loading');
           try {
-            setSettlements(await api.listMySettlements(10));
+            setSettlements(await api.listMySettlements(50));
             setSettlementsLoadState('ready');
           } catch {
             // Preserve the last successful snapshot; an API outage is not an empty statement.
@@ -1543,6 +1546,31 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     },
     [store?.name, say],
   );
+
+  /** Export the partner's latest self-scoped settlement snapshot; no money is recalculated here. */
+  const exportPartnerStatements = useCallback(async () => {
+    const key = 'statements-export';
+    if (inFlight.current.has(key) || settlements.length === 0) return;
+    inFlight.current.add(key);
+    setExportingStatements(true);
+    try {
+      const html = settlementStatementHtml(settlements, {
+        partnerName: me?.name ?? 'Partner',
+        lang,
+        stale: settlementsLoadState !== 'ready',
+      });
+      const shared = await sharePdf(html, t(lang, 'more.statementPdfTitle'));
+      say(
+        t(lang, shared ? 'more.statementExportSuccess' : 'more.statementExportUnavailable'),
+        shared ? 'success' : 'error',
+      );
+    } catch {
+      say(t(lang, 'more.statementExportUnavailable'), 'error');
+    } finally {
+      inFlight.current.delete(key);
+      setExportingStatements(false);
+    }
+  }, [lang, me?.name, say, settlements, settlementsLoadState]);
 
   const openOutlets = myStores.filter((o) => {
     const mode = String(o.intakeMode || '').toUpperCase();
@@ -3845,6 +3873,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 {t(lang, 'more.settlementsRefreshing')}
               </Text>
             ) : null}
+            <View style={{ alignItems: 'flex-end', marginBottom: space.xs }}>
+              <Btn
+                title={t(lang, 'more.exportPdf', { n: settlements.length })}
+                compact
+                variant="soft"
+                loading={exportingStatements}
+                onPress={() => void exportPartnerStatements()}
+                accessibilityLabel={t(lang, 'more.exportPdf', { n: settlements.length })}
+              />
+            </View>
             {settlements.slice(0, 6).map((s) => (
               <View key={s.id} style={{ paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
                 <View style={styles.rowBetween}>

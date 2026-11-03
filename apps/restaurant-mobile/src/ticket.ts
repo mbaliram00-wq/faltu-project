@@ -18,14 +18,19 @@ export async function printTicket(html: string): Promise<boolean> {
   }
 }
 
-/** Render the ticket to PDF and open the share sheet (WhatsApp/email/print app). */
-export async function shareTicket(html: string): Promise<boolean> {
+/** Render an HTML document to PDF and open the native share sheet. */
+export async function sharePdf(html: string, dialogTitle: string): Promise<boolean> {
   try {
     if (!(await Sharing.isAvailableAsync())) return false;
     const { uri } = await Print.printToFileAsync({ html });
-    await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Order ticket' });
+    await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle });
     return true;
   } catch {
     return false;
   }
+}
+
+/** Render the kitchen ticket to PDF and open the share sheet. */
+export async function shareTicket(html: string): Promise<boolean> {
+  return sharePdf(html, 'Order ticket');
 }

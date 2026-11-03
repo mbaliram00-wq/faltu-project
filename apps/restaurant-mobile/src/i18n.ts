@@ -196,6 +196,10 @@ const EN = {
   'more.settlementReady': 'Ready',
   'more.settlementPayoutCreated': 'Payout created',
   'more.settlementFailed': 'Failed',
+  'more.exportPdf': 'Export PDF ({n})',
+  'more.statementPdfTitle': 'Partner statement',
+  'more.statementExportSuccess': 'Statement PDF ready to share',
+  'more.statementExportUnavailable': 'Could not create or share the PDF on this device. Try again.',
 
   'common.retry': 'Retry',
   'common.close': 'Close',
@@ -385,6 +389,10 @@ const HI: Record<MessageKey, string> = {
   'more.settlementReady': 'तैयार',
   'more.settlementPayoutCreated': 'भुगतान बनाया गया',
   'more.settlementFailed': 'असफल',
+  'more.exportPdf': 'PDF साझा करें ({n})',
+  'more.statementPdfTitle': 'पार्टनर स्टेटमेंट',
+  'more.statementExportSuccess': 'स्टेटमेंट PDF शेयर करने के लिए तैयार है',
+  'more.statementExportUnavailable': 'इस डिवाइस पर PDF नहीं बन सकी या शेयर नहीं हो सकी। फिर कोशिश करें।',
 
   'common.retry': 'फिर कोशिश करें',
   'common.close': 'बंद करें',
