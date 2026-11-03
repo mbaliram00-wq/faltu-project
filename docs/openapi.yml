@@ -2954,10 +2954,11 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /orders/{id}/delivery-proof/photo/{photoId}:
     get:
       tags:
       - Orders
-      summary: Read private delivery proof photo (assigned rider or ops)
+      summary: Read private delivery proof photo (order owner, assigned rider or ops)
       operationId: getPrivateDeliveryProofPhoto
       security:
       - bearerAuth: []
