@@ -67,6 +67,10 @@
 | `apps/buyer-app/src/stage3.test.ts` | buyer-app | 4 tests |
 | `apps/buyer-app/src/stock-badge.test.ts` | buyer-app | 5 tests |
 | `apps/buyer-app/src/threshold-nudge.test.ts` | buyer-app | 6 tests |
+| `apps/buyer-mobile/src/a11y-labels.test.tsx` | buyer-mobile | 17 tests |
+| `apps/buyer-mobile/src/components/BillSummary.test.tsx` | buyer-mobile | 6 tests |
+| `apps/buyer-mobile/src/components/ProductCard.test.tsx` | buyer-mobile | 6 tests |
+| `apps/buyer-mobile/src/components/RiderMap.test.tsx` | buyer-mobile | 1 tests |
 | `apps/buyer-mobile/src/components/TrackingTimelineView.test.ts` | buyer-mobile | 14 tests |
 | `apps/buyer-mobile/src/domain/checkout.test.ts` | buyer-mobile | 14 tests |
 | `apps/buyer-mobile/src/hooks/useAI.test.ts` | buyer-mobile | 3 tests |
@@ -75,7 +79,16 @@
 | `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/state/CartProvider.test.tsx` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/state/ConfigProvider.test.tsx` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/state/FavoritesContext.test.tsx` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/state/HomeContext.test.tsx` | buyer-mobile | 16 tests |
+| `apps/buyer-mobile/src/state/LocationContext.test.tsx` | buyer-mobile | 12 tests |
+| `apps/buyer-mobile/src/state/OrdersContext.test.tsx` | buyer-mobile | 8 tests |
 | `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts` | buyer-mobile | 16 tests |
+| `apps/buyer-mobile/src/state/SearchContext.test.tsx` | buyer-mobile | 13 tests |
+| `apps/buyer-mobile/src/state/SecureAuthProvider.test.tsx` | buyer-mobile | 10 tests |
+| `apps/buyer-mobile/src/state/ServiceContext.test.tsx` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/state/deepLinkRoute.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/state/recentSearches.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/theme/adaptive.test.ts` | buyer-mobile | 3 tests |
