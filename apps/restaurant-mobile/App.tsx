@@ -119,7 +119,7 @@ import {
   type PushSetup,
 } from './src/push';
 import { ticketHtml } from './src/ticket-format';
-import { settlementStatementHtml } from './src/finance-statement';
+import { settlementOrderCount, settlementStatementHtml } from './src/finance-statement';
 import { printTicket, sharePdf, shareTicket } from './src/ticket';
 import {
   codOutstandingPaisa,
@@ -3905,7 +3905,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   </View>
                 ))}
                 <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 4 }}>
-                  {t(lang, 'more.ordersIncluded', { n: s.orderCount ?? s.orderIds?.length ?? 0 })}
+                  {t(lang, 'more.ordersIncluded', { n: settlementOrderCount(s) })}
                 </Text>
                 {s.payout ? (
                   <View style={{ marginTop: 6, gap: 3 }}>
