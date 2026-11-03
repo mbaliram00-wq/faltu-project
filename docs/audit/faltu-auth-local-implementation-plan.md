@@ -28,7 +28,7 @@ Public evidence used for Swiggy parity is limited to already-cited public source
 | Staff/store scope | `classifyStaffAssignment`; active `Staff` row required for store-scoped roles; partner ownership checked in DB | `packages/utils/src/auth.ts`, `apps/backend/monolith/src/server.ts` (`staffRowsFor`, `accountStatusGuard`) |
 | Account status | `accountStatusGuard` on every authenticated request except logout | `apps/backend/monolith/src/server.ts` |
 | Browser cookies / CSRF | HttpOnly `faltu_session`, non-HttpOnly `faltu_csrf`, HttpOnly refresh `faltu_refresh` path `/auth`, `SameSite=Strict`, `Secure` in production; double-submit CSRF | `apps/backend/monolith/src/cookies.ts`, `packages/utils/src/login-otp.ts` (`readCsrfHeader`, `restoreBrowserSession`) |
-| Dev login | Disabled unless `NODE_ENV !== production` and `AUTH_DEV_LOGIN=1`; role must match DB row; store hint verified | `apps/backend/monolith/src/auth-otp.ts` (`devLoginEnabled`), `apps/backend/monolith/src/server.ts` |
+| Dev login | Disabled unless `NODE_ENV=development` and `AUTH_DEV_LOGIN=1`; test/staging/production fail closed; role must match DB row; store hint verified | `apps/backend/monolith/src/auth-otp.ts` (`devLoginEnabled`), `apps/backend/monolith/src/server.ts` |
 | Partner registration | Staged Redis pending registration, admin approval gate, outlet list/switch | `apps/backend/monolith/src/auth-partner.ts`, `docs/AUTHENTICATION.md` §3 |
 | WebSocket auth | Token via `faltu-auth` subprotocol, not URL | `FALTU_AUTH_RELEASE_READINESS.md` §2; `apps/backend/ws-gateway/*` |
 
