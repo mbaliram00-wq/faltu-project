@@ -21,6 +21,8 @@ describe('t', () => {
     expect(t('hi', 'more.ordersIncluded', { n: 3 })).toBe('3 ऑर्डर शामिल');
     expect(t('en', 'more.noPayout')).toBe('No payout record yet');
     expect(t('hi', 'more.noPayout')).toBe('अभी भुगतान रिकॉर्ड नहीं है');
+    expect(t('en', 'more.payoutDetailsUnavailable')).toContain('server version');
+    expect(t('hi', 'more.payoutDetailsUnavailable')).toContain('सर्वर संस्करण');
     expect(t('hi', 'more.payoutProcessing')).toBe('प्रोसेस हो रहा है');
     expect(t('hi', 'more.payoutPaid')).toBe('भुगतान हो गया');
     expect(t('en', 'more.settlementsLoadFailed')).toContain('retry');
