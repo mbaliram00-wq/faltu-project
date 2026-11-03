@@ -70,13 +70,13 @@ describe('private delivery proof photo route', () => {
       type: 'PHOTO',
       status: 'VERIFIED',
       attempts: 0,
-      otpHash: null,
+      otpHash: 'private-proof-digest',
       photoUrl: '/orders/order-1/delivery-proof/photo/photo-1',
       verifiedAt: new Date(),
       createdAt: new Date(),
       requestedAt: null,
       expiresAt: null,
-      requestedNonce: null,
+      requestedNonce: 'private-challenge-nonce',
     } as never);
     readProofEvidence.mockImplementation(async () => ({
       orderId: evidenceOrderId,
@@ -136,11 +136,14 @@ describe('private delivery proof photo route', () => {
     actingRole = 'buyer';
     const response = await fetch(`${base}/orders/order-1/delivery-proof`);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    const body = await response.json() as Record<string, unknown>;
+    expect(body).toMatchObject({
       orderId: 'order-1',
       status: 'VERIFIED',
       photoUrl: '/orders/order-1/delivery-proof/photo/photo-1',
     });
+    expect(body).not.toHaveProperty('otpHash');
+    expect(body).not.toHaveProperty('requestedNonce');
   });
 
   it('does not reveal proof metadata to another buyer', async () => {
