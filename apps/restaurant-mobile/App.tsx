@@ -1557,7 +1557,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const html = settlementStatementHtml(settlements, {
         partnerName: me?.name ?? 'Partner',
         lang,
-        stale: settlementsLoadState !== 'ready',
+        stale: settlementsLoadState === 'error',
       });
       const shared = await sharePdf(html, t(lang, 'more.statementPdfTitle'));
       say(

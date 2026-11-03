@@ -70,7 +70,8 @@ describe('settlementStatementHtml', () => {
 
   it('distinguishes a confirmed missing payout from an older response without payout data', () => {
     const noPayout = settlement({ payout: null });
-    const legacy = settlement({ payout: undefined });
+    const legacy = settlement();
+    delete legacy.payout;
     const noPayoutHtml = settlementStatementHtml([noPayout], { lang: 'en', generatedAt: NOW });
     const legacyHtml = settlementStatementHtml([legacy], { lang: 'en', generatedAt: NOW });
     expect(noPayoutHtml).toContain('No payout record yet');
