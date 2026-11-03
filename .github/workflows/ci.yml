@@ -6,10 +6,11 @@ on:
   pull_request:
     branches: [master, fix/payment-webhook-event-routing-2026-10-30, fix/baseline-ci-20261102]
 
+permissions:
+  contents: read
+
 jobs:
   gate:
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -21,15 +22,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
-      - name: Install workspace dependencies
-        run: |
-          if [ "$GITHUB_HEAD_REF" = "chore/expo-sdk58-upgrade-20261103" ]; then
-            pnpm install --no-frozen-lockfile
-          else
-            pnpm install
-          fi
+      - run: pnpm install --frozen-lockfile
       - name: Build shared workspace packages before Metro export
-        if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103'
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'chore/expo-sdk58-upgrade-')
         run: pnpm build:packages
       - name: Expo SDK 58 compatibility checks
         if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103'
@@ -45,25 +40,6 @@ jobs:
               rm -rf ios
             )
           done
-      - name: Persist SDK 58 pnpm lockfile
-        if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GH_HEAD_REF: ${{ github.head_ref }}
-        run: |
-          set -euo pipefail
-          cp pnpm-lock.yaml "$RUNNER_TEMP/pnpm-lock.yaml"
-          git checkout -- pnpm-lock.yaml
-          git fetch origin "refs/heads/$GH_HEAD_REF:refs/remotes/origin/$GH_HEAD_REF"
-          git checkout -B "$GH_HEAD_REF" "refs/remotes/origin/$GH_HEAD_REF"
-          cp "$RUNNER_TEMP/pnpm-lock.yaml" pnpm-lock.yaml
-          if git diff --quiet -- pnpm-lock.yaml; then
-            git checkout "$GITHUB_SHA"
-            exit 0
-          fi
-          git add pnpm-lock.yaml
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: refresh pnpm lockfile for Expo SDK 58"
-          HUSKY=0 git push origin "HEAD:refs/heads/$GH_HEAD_REF"
-          git checkout "$GITHUB_SHA"
       - name: Full gate
         run: pnpm verify
       - name: Upload test artifacts
@@ -237,10 +213,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Use refreshed SDK 58 branch head
-        if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103'
-        run: |
-          git fetch origin "refs/heads/$GITHUB_HEAD_REF"
-          git checkout --detach FETCH_HEAD
       - run: docker build -t monolith -f apps/backend/monolith/Dockerfile .
       - run: docker build -t ws-gateway -f apps/backend/ws-gateway/Dockerfile .

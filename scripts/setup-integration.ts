@@ -125,6 +125,17 @@ function dropTestDatabase(db: IsolatedTestDb): void {
 let composeStartedByUs = false;
 let serverProc: ChildProcess | undefined;
 let testDb: IsolatedTestDb | undefined;
+
+/**
+ * Do not let background timers keep Node alive when Vitest exits before
+ * global teardown completes. Browser-style numeric handles are ignored.
+ */
+function unrefTimer(timer: unknown): void {
+  if (timer === null || typeof timer !== 'object' || !('unref' in timer)) return;
+  const unref = timer.unref;
+  if (typeof unref === 'function') unref.call(timer);
+}
+
 let riderPingTimer: ReturnType<typeof setInterval> | undefined;
 
 /**
@@ -382,6 +393,7 @@ export async function setup(): Promise<void> {
   // Riders with a delivery history, so the matcher can clear its threshold.
   await seedDispatchHistory();
   riderPingTimer = setInterval(() => void pingRiderPositions(), 15_000);
+  unrefTimer(riderPingTimer);
 }
 
 export async function teardown(): Promise<void> {
@@ -398,7 +410,10 @@ export async function teardown(): Promise<void> {
     }
     const soft = await Promise.race([
       exited,
-      new Promise<boolean>((r) => setTimeout(() => r(false), 2000)),
+      new Promise<boolean>((r) => {
+        const timeout = setTimeout(() => r(false), 2000);
+        unrefTimer(timeout);
+      }),
     ]);
     if (!soft) {
       try {
