@@ -174,6 +174,13 @@ const EN = {
   'more.net': 'Net payable',
   'more.settlementNote':
     'Food gross excludes delivery fees. The deduction is the platform fee calculated on food gross; this view does not provide separate GST, TDS, refund or adjustment lines.',
+  'more.ordersIncluded': '{n} orders included',
+  'more.payout': 'Payout',
+  'more.payoutAmount': 'Payout amount',
+  'more.payoutReference': 'Payout reference',
+  'more.payoutProcessed': 'Processed',
+  'more.payoutRecorded': 'Recorded',
+  'more.noPayout': 'No payout record yet',
 
   'common.retry': 'Retry',
   'common.close': 'Close',
@@ -341,6 +348,13 @@ const HI: Record<MessageKey, string> = {
   'more.net': 'देय शुद्ध राशि',
   'more.settlementNote':
     'खाने की सकल बिक्री में डिलीवरी शुल्क शामिल नहीं है। कटौती खाने की सकल बिक्री पर गणना किया गया प्लेटफ़ॉर्म शुल्क है। इस विवरण में GST, TDS, रिफंड या अन्य समायोजन की अलग-अलग पंक्तियाँ उपलब्ध नहीं हैं।',
+  'more.ordersIncluded': '{n} ऑर्डर शामिल',
+  'more.payout': 'भुगतान',
+  'more.payoutAmount': 'भुगतान राशि',
+  'more.payoutReference': 'भुगतान संदर्भ',
+  'more.payoutProcessed': 'प्रोसेस हुआ',
+  'more.payoutRecorded': 'रिकॉर्ड हुआ',
+  'more.noPayout': 'अभी भुगतान रिकॉर्ड नहीं है',
 
   'common.retry': 'फिर कोशिश करें',
   'common.close': 'बंद करें',
