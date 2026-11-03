@@ -1593,7 +1593,7 @@ Read-only accrual: `{ currentWeek: { grossPaisa, netPaisa, orderCount }, lastSet
 
 #### `GET /payouts/settlements` (self; admin/support with `payeeId` + `payeeType` query)
 
-Settlement history, newest week first. `?limit=` max 200. Each row includes `orderCount` and `payout` (null until a payout record exists). The payout summary exposes only its ID, amount, method, status, gateway reference, created time and processed time; account snapshots and internal failure reasons are not returned. `PAYOUT_CREATED` means a payout record was created, not that money has arrived — use `payout.status` (`PENDING|PROCESSING|SUCCESS|FAILED|REVERSED`) for the actual disbursement state. Ops only: `?attention=stale&staleDays=7` returns READY settlements older than the cutoff with no live payout.
+Settlement history, newest week first. `?limit=` max 200. Current API rows include `orderCount` and `payout` (explicit `null` means no linked payout row). During a rolling deployment, an omitted `payout` field means the server is an older version and payout state is unknown — clients must not treat omission as proof that no payout exists. The payout summary exposes only its ID, amount, method, status, gateway reference, created time and processed time; account snapshots and internal failure reasons are not returned. `PAYOUT_CREATED` means a payout record was created, not that money has arrived — use `payout.status` (`PENDING|PROCESSING|SUCCESS|FAILED|REVERSED`) for the actual disbursement state. Ops only: `?attention=stale&staleDays=7` returns READY settlements older than the cutoff with no live payout.
 
 #### `POST /payouts/payout` (admin)
 
