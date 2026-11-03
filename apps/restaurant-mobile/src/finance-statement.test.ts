@@ -45,6 +45,7 @@ describe('settlementStatementHtml', () => {
     expect(settlementOrderCount(settlement())).toBe('2');
     expect(settlementOrderCount(settlement({ orderCount: undefined }))).toBe('2');
     expect(settlementOrderCount(settlement({ orderCount: undefined, orderIds: undefined }))).toBe('—');
+    expect(settlementOrderCount(settlement({ orderCount: null, orderIds: undefined }))).toBe('—');
     expect(settlementOrderCount(settlement({ orderCount: 2.5, orderIds: undefined }))).toBe('—');
     expect(html).toContain('Paid');
     expect(html).toContain('pout-123');
