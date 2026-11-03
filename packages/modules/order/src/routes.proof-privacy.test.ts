@@ -56,7 +56,7 @@ describe('private delivery proof photo route', () => {
   let server: Server;
   let base = '';
 
-  beforeEach(() => {
+  beforeEach(async () => {
     assignedRiderId = 'rider-1';
     actingSub = 'rider-1';
     actingRole = 'rider';
@@ -107,7 +107,13 @@ describe('private delivery proof photo route', () => {
       res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
     });
     server = app.listen(0);
-    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.once('listening', resolve);
+    });
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('test server did not bind a TCP address');
+    base = `http://127.0.0.1:${address.port}`;
   });
 
   afterEach(async () => {
