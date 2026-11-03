@@ -14653,7 +14653,7 @@ paths:
     post:
       tags:
       - Payouts
-      summary: Create a payout (admin/support)
+      summary: Create a payout (admin)
       description: 'C1.6 — idempotent on idempotencyKey. Client-supplied razorpayFundAccountId is rejected until a trusted server-side beneficiary lookup exists; payout records remain manual/operational. Marks the settlement PAYOUT_CREATED.'
       operationId: createPayout
       security:
