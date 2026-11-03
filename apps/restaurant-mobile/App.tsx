@@ -492,6 +492,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         getToken: () => token || null,
         onUnauthorized: () => {
           authGenerationRef.current += 1;
+          pendingLoadRef.current = false;
           void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
           setToken('');
           setTokenDraft('');
@@ -654,6 +655,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const signOut = useCallback(async () => {
     authGenerationRef.current += 1;
+    pendingLoadRef.current = false;
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     setToken('');
     setTokenDraft('');
@@ -1572,17 +1574,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Export the partner's latest self-scoped settlement snapshot; no money is recalculated here. */
   const exportPartnerStatements = useCallback(async () => {
     const key = 'statements-export';
+    const payeeId = me?.role === 'partner' ? me.sub : '';
     if (
       inFlight.current.has(key) ||
-      me?.role !== 'partner' ||
-      !me.sub ||
+      !payeeId ||
       settlements.length === 0 ||
       settlementsLoadState === 'loading'
     ) return;
     inFlight.current.add(key);
     setExportingStatements(true);
     try {
-      const ownedSettlements = assertPartnerSettlementOwnership(settlements, me.sub);
+      const ownedSettlements = assertPartnerSettlementOwnership(settlements, payeeId);
       const html = settlementStatementHtml(ownedSettlements, {
         partnerName: me?.name ?? 'Partner',
         lang,
