@@ -6,13 +6,14 @@
 import type { Request, Response, NextFunction } from 'express';
 import { resolveSession, type AuthPayload, type SessionKv } from '@faltu/utils/auth';
 
-export const SESSION_COOKIE = 'faltu_session';
+const secure = process.env['NODE_ENV'] === 'production';
+const LEGACY_SESSION_COOKIE = 'faltu_session';
+export const SESSION_COOKIE = secure ? '__Host-faltu_session' : LEGACY_SESSION_COOKIE;
 export const CSRF_COOKIE = 'faltu_csrf';
 /** HttpOnly refresh credential. Browsers never read it; native clients still get the JSON field. */
 export const REFRESH_COOKIE = 'faltu_refresh';
 const COOKIE_MAX_AGE_SEC = 24 * 3600;
 const REFRESH_MAX_AGE_SEC = 7 * 24 * 3600;
-const secure = process.env['NODE_ENV'] === 'production';
 
 function sessionCookieHeader(token: string): string {
   return [
@@ -27,6 +28,11 @@ function sessionCookieHeader(token: string): string {
 
 /** Issue session (HttpOnly) + CSRF double-submit cookies alongside a login. */
 export function setAuthCookies(res: Response, token: string, refreshToken?: string): void {
+  // Remove the pre-hardening cookie on production hosts. The prefixed cookie
+  // is host-only by browser enforcement and cannot be set by a sibling domain.
+  if (secure) {
+    res.append('Set-Cookie', `${LEGACY_SESSION_COOKIE}=; Max-Age=0; Path=/; SameSite=Strict; Secure`);
+  }
   res.append('Set-Cookie', sessionCookieHeader(token));
   res.append(
     'Set-Cookie',
@@ -55,9 +61,11 @@ export function setAuthCookies(res: Response, token: string, refreshToken?: stri
 
 /** Expire both cookies (logout / session teardown). */
 export function clearAuthCookies(res: Response): void {
-  for (const name of [SESSION_COOKIE, CSRF_COOKIE]) {
+  const sessionNames = [...new Set([SESSION_COOKIE, LEGACY_SESSION_COOKIE])];
+  for (const name of sessionNames) {
     res.append('Set-Cookie', `${name}=; Max-Age=0; Path=/; SameSite=Strict${secure ? '; Secure' : ''}`);
   }
+  res.append('Set-Cookie', `${CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Strict${secure ? '; Secure' : ''}`);
   res.append('Set-Cookie', `${REFRESH_COOKIE}=; HttpOnly; Max-Age=0; Path=/auth; SameSite=Strict${secure ? '; Secure' : ''}`);
 }
 

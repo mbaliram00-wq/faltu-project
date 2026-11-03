@@ -13,21 +13,33 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@expo/vector-icons": "^14.0.4",
+    "@expo/vector-icons": "^15.0.2",
     "@faltu/api-client": "workspace:*",
     "@faltu/web-tokens": "workspace:*",
-    "react-native-safe-area-context": "^5.9.1",
-    "react-native-screens": "^4.27.0"
+    "react-native-safe-area-context": "~5.10.1",
+    "react-native-screens": "~4.30.1",
+    "expo": "~58.0.22",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "expo-status-bar": "~58.0.4",
+    "@expo/metro-runtime": "~58.0.16",
+    "expo-font": "~58.0.11",
+    "expo-system-ui": "~58.0.7"
   },
   "optionalDependencies": {
-    "expo": "~52.0.46",
-    "expo-status-bar": "~2.0.1",
-    "react": "18.3.1",
-    "react-native": "0.76.9"
+    "react-dom": "19.3.0",
+    "react-native-web": "~0.21.4"
   },
   "devDependencies": {
-    "@types/react": "~18.3.12",
-    "typescript": "^7.0.2",
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3",
     "vitest": "^4.1.10"
+  },
+  "expo": {
+    "doctor": {
+      "appConfigFieldsNotSyncedCheck": {
+        "enabled": false
+      }
+    }
   }
 }

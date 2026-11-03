@@ -5,7 +5,11 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.faltu.partner"
@@ -14,6 +18,7 @@
       "package": "app.faltu.partner"
     },
     "plugins": [
+      "expo-system-ui",
       [
         "expo-camera",
         {

@@ -89,6 +89,9 @@ async function seedFixture() {
       await prisma.orderEvent.deleteMany({ where: { orderId } });
       await prisma.order.deleteMany({ where: { id: orderId } });
       await prisma.store.deleteMany({ where: { id: storeId } });
+      // Refund/order side effects can persist a buyer notification; remove
+      // fixture-owned notifications before deleting their required user FK.
+      await prisma.notification.deleteMany({ where: { userId } });
       await prisma.user.deleteMany({ where: { id: userId } });
     },
   };

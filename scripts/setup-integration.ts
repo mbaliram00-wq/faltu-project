@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { connect } from 'node:net';
 import { join, resolve } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
+
 import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret, type IsolatedTestDb } from './test-db-guard.js';
 
 /**
@@ -124,7 +125,18 @@ function dropTestDatabase(db: IsolatedTestDb): void {
 let composeStartedByUs = false;
 let serverProc: ChildProcess | undefined;
 let testDb: IsolatedTestDb | undefined;
-let riderPingTimer: NodeJS.Timeout | undefined;
+
+/**
+ * Do not let background timers keep Node alive when Vitest exits before
+ * global teardown completes. Browser-style numeric handles are ignored.
+ */
+export function unrefTimer(timer: unknown): void {
+  if (timer === null || typeof timer !== 'object' || !('unref' in timer)) return;
+  const unref = timer.unref;
+  if (typeof unref === 'function') unref.call(timer);
+}
+
+let riderPingTimer: ReturnType<typeof setInterval> | undefined;
 
 /**
  * Seeded dispatch pool — both riders stand at the same point on purpose: the
@@ -356,6 +368,9 @@ export async function setup(): Promise<void> {
       // apply at sign/verify time.
       OTP_HMAC_SECRET: resolveOtpHmacSecret(),
       RATE_LIMIT_MAX: '100000',
+      // Dev-login is enabled only for this disposable monolith. The Vitest
+      // integration harness remains NODE_ENV=test; the DB is guarded above.
+      NODE_ENV: 'development',
       AUTH_DEV_LOGIN: readRootEnv('AUTH_DEV_LOGIN') ?? '1',
     },
   });
@@ -381,7 +396,7 @@ export async function setup(): Promise<void> {
   // Riders with a delivery history, so the matcher can clear its threshold.
   await seedDispatchHistory();
   riderPingTimer = setInterval(() => void pingRiderPositions(), 15_000);
-  riderPingTimer.unref?.();
+  unrefTimer(riderPingTimer);
 }
 
 export async function teardown(): Promise<void> {
@@ -398,7 +413,10 @@ export async function teardown(): Promise<void> {
     }
     const soft = await Promise.race([
       exited,
-      new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref()),
+      new Promise<boolean>((r) => {
+        const timeout = setTimeout(() => r(false), 2000);
+        unrefTimer(timeout);
+      }),
     ]);
     if (!soft) {
       try {

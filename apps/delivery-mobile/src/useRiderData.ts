@@ -4,6 +4,7 @@
  * reverted) against the server answer.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { normalizeNotificationPermission } from './notificationPermissions';
 import type {
   CodView,
   DispatchHistoryItem,
@@ -1047,10 +1048,8 @@ export function useRiderData(): RiderData {
   const refreshOsPermission = useCallback(async () => {
     try {
       const Notifications = await import('expo-notifications');
-      const perm = await Notifications.getPermissionsAsync();
-      setOsNotificationPermission(
-        perm.status === 'granted' ? 'granted' : perm.status === 'denied' ? 'denied' : 'undetermined',
-      );
+      const permission = normalizeNotificationPermission(await Notifications.getPermissionsAsync());
+      setOsNotificationPermission(permission.status);
     } catch {
       // expo-notifications may be unavailable on some platforms; stay undetermined.
     }

@@ -17,7 +17,6 @@
     "android": {
       "package": "app.faltu.delivery"
     },
-    "newArchEnabled": false,
     "extra": {
       "eas": {
         "projectId": "aebbf9c6-1139-475c-9583-75a516fefe69"
@@ -25,6 +24,7 @@
     },
     "owner": "mandal21",
     "plugins": [
+      "expo-system-ui",
       "expo-asset",
       "expo-secure-store",
       [
