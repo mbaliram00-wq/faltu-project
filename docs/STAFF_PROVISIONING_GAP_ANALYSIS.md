@@ -10,7 +10,7 @@
 - `Staff` model linking `User` to `Store` with role and active flag.
 - Partner registration: `POST /auth/partner/register` → OTP → creates `User(role=partner)` + `Store`.
 - Store approval: `POST /stores/:storeId/approve` (admin only).
-- Store assignment: `Staff` rows created via seed or admin catalog routes.
+- Store roster: partner/manager can add unlinked kitchen staff entries; admin can assign allowlisted roles or link an existing active account. This roster API does not invite staff or create login access.
 - Account deletion: `User.deletedAt` (DPDP compliance).
 
 ### What does NOT exist
@@ -26,6 +26,12 @@
 2. **Picker/Packer/Kitchen/Manager/Supplier:** Via database seed or `pnpm mint-token`. No runtime provisioning.
 3. **Rider:** Via database seed or `pnpm mint-token`. No runtime provisioning.
 4. **Admin/Support:** Via database seed or `pnpm mint-token`. No runtime provisioning.
+
+### Staff roster is not staff onboarding
+- `POST /stores/:storeId/staff` creates only an operational `Staff` row. It does not create a `User`, issue OTP, send an invitation, or grant login access.
+- Partner/manager callers can add kitchen entries only; admin can assign other supported operational roles and link an existing active user.
+- Store operators may deactivate a staff row. Only admin may reactivate it or change role/account mapping.
+- The mobile app must label unlinked records honestly and must not imply that a person can sign in.
 
 ### Gap: OTP creates buyer only
 - `POST /auth/otp/verify` with no role or `role: 'buyer'` creates a `User(role='buyer')`.
