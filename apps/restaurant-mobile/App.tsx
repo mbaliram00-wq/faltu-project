@@ -19,6 +19,7 @@ import {
   Modal,
   RefreshControl,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -374,7 +375,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [ratingRange, setRatingRange] = useState<RatingRange>('week');
   /** More-tab section anchors so a home tile can land on the right section. */
   const moreAnchors = useRef<Record<string, number>>({});
-  const moreScrollRef = useRef<ScrollView | null>(null);
+  const moreScrollRef = useRef<ScrollViewInstance | null>(null);
   const [feedbackStars, setFeedbackStars] = useState(0);
   /** Zomato shot-6 dish drill: per-dish avg stars over recent rated orders. */
   const [dishRatings, setDishRatings] = useState<
