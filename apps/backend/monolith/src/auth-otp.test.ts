@@ -207,11 +207,13 @@ describe('refresh tokens', () => {
 });
 
 describe('devLoginEnabled', () => {
-  it('refuses production even when the flag is on', () => {
-    expect(devLoginEnabled('production', '1')).toBe(false);
+  it('allows only explicitly enabled development environments', () => {
     expect(devLoginEnabled('development', '1')).toBe(true);
     expect(devLoginEnabled('development', '0')).toBe(false);
-    expect(devLoginEnabled(undefined, '1')).toBe(true);
+    expect(devLoginEnabled('test', '1')).toBe(false);
+    expect(devLoginEnabled('production', '1')).toBe(false);
+    expect(devLoginEnabled('staging', '1')).toBe(false);
+    expect(devLoginEnabled(undefined, '1')).toBe(false);
   });
 });
 
