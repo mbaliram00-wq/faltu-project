@@ -110,7 +110,14 @@ import {
 } from './src/partner-scope';
 import { funnelPct, barScaleMax, HUB_TABS, type HubTab } from './src/owner-hub';
 import { ring, silence } from './src/ringer';
-import { registerForPush, refreshPushRegistration, subscribeToPushTokenChanges, initialOrderPush, subscribeToOrderPush, type PushSetup } from './src/push';
+import {
+  registerForPush,
+  refreshPushRegistration,
+  subscribeToPushTokenChanges,
+  initialOrderPush,
+  subscribeToOrderPush,
+  type PushSetup,
+} from './src/push';
 import { ticketHtml } from './src/ticket-format';
 import { printTicket, shareTicket } from './src/ticket';
 import {
