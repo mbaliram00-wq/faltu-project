@@ -5,6 +5,7 @@
  */
 import { Platform } from 'react-native';
 import type { FaltuApiClient } from '@faltu/api-client';
+import { normalizeNotificationPermission } from './notificationPermissions';
 
 export interface PushRegistration {
   registered: boolean;
@@ -20,10 +21,10 @@ export async function registerForPush(client: FaltuApiClient): Promise<PushRegis
   if (Platform.OS === 'web') return { registered: false, reason: 'web' };
   try {
     const Notifications = await import('expo-notifications');
-    const current = await Notifications.getPermissionsAsync();
+    const current = normalizeNotificationPermission(await Notifications.getPermissionsAsync());
     let granted = current.granted;
     if (!granted && current.canAskAgain) {
-      granted = (await Notifications.requestPermissionsAsync()).granted;
+      granted = normalizeNotificationPermission(await Notifications.requestPermissionsAsync()).granted;
     }
     if (!granted) return { registered: false, reason: 'permission' };
     const device = await Notifications.getDevicePushTokenAsync();

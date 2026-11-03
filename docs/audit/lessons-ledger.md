@@ -726,6 +726,14 @@
   PSP in tests. Mock tests prove the code path; they do not prove the PSP's behaviour. **Rule:**
   label mock tests as mock tests, and never let a green mock test stand in for a live PSP run.
 
+## 2026-11-03 — Integration J1 assignment flake: 5s poll inside a 15s heartbeat / 90s freshness grid
+
+- Failed once on PR #93 head `04ecd958` (`journeys.integration.test.ts` J1 — "No rider assigned to order …"). Dispatch eligibility uses a read-time 90s freshness cap (`packages/modules/dispatch/src/geo-index.ts` `STALE_MS`), the integration heartbeat refreshes rider positions every 15s (`scripts/setup-integration.ts`), and `getAssignedRider` polls `/dispatch/assignments/:orderId` only 20×250ms = **5s** after PACKED. If the offer lands on the wrong side of a staleness edge, the 5s window expires before assignment materializes.
+- **Rerun of the failed job passed** → flake, not regression. Identical single-test failures appeared the same day on non-migration heads (`f5278b8`, `c5624cd` completed/failure).
+- **Not caused by the SDK 58 branch**: master's `setup-integration.ts` also unrefs the heartbeat and its suites pass — vitest keeps the global-setup worker alive through teardown, so the interval ticks regardless of `unref`; unref only governs whether the process can exit on its own. Don't re-litigate unref on this evidence.
+- **Rule: before blaming an upgrade PR for an integration failure, first (1) compare the matcher's freshness window against the test seeding cadence, (2) check the same test's outcome on other heads the same day, (3) rerun the failed job — a deterministic rerun verdict beats code archaeology.**
+- Follow-up candidate (not fixed in this PR): make `getAssignedRider`'s poll budget cover at least one heartbeat cycle (~20s) or have the journey itself post rider location right before asserting assignment.
+
 ## 2026-10-23 — Android real-device Expo push needs BOTH credential halves; the app half fails silently
 
 - **The device-side half was missing: `google-services.json`.** The rebuilt debug APK (EAS project id

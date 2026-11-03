@@ -16,6 +16,12 @@ export type PushSetup = 'registered' | 'denied' | 'unavailable' | 'error';
 
 const ORDER_CHANNEL = 'orders';
 
+function hasNotificationPermission(response: unknown): boolean {
+  if (typeof response !== 'object' || response === null) return false;
+  const value = response as Record<string, unknown>;
+  return value['granted'] === true || value['status'] === 'granted';
+}
+
 // Foreground banners are informational — the in-app ringer owns the sound.
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -37,8 +43,8 @@ export async function registerForPush(
         importance: Notifications.AndroidImportance.HIGH,
       });
     }
-    let granted = (await Notifications.getPermissionsAsync()).granted;
-    if (!granted) granted = (await Notifications.requestPermissionsAsync()).granted;
+    let granted = hasNotificationPermission(await Notifications.getPermissionsAsync());
+    if (!granted) granted = hasNotificationPermission(await Notifications.requestPermissionsAsync());
     if (!granted) return 'denied';
     const token = await Notifications.getDevicePushTokenAsync();
     const value = typeof token === 'string' ? token : token.data;

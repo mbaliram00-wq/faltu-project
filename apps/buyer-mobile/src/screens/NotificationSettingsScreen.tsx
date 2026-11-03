@@ -28,6 +28,28 @@ import { maxContentWidth } from '../theme/adaptive';
 type Prefs = { push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null };
 type Channel = 'push' | 'sms' | 'email';
 
+/** Read the common permission status without relying on incomplete SDK typings. */
+function normalizeDevicePermissionStatus(response: unknown): Notifications.PermissionStatus {
+  if (typeof response !== 'object' || response === null || !('status' in response)) {
+    return Notifications.PermissionStatus.UNDETERMINED;
+  }
+
+  const status = response.status;
+  if (
+    status === Notifications.PermissionStatus.GRANTED ||
+    status === Notifications.PermissionStatus.DENIED ||
+    status === Notifications.PermissionStatus.UNDETERMINED
+  ) {
+    return status;
+  }
+
+  return Notifications.PermissionStatus.UNDETERMINED;
+}
+
+async function readDevicePermissionStatus(): Promise<Notifications.PermissionStatus> {
+  return normalizeDevicePermissionStatus(await Notifications.getPermissionsAsync());
+}
+
 const CHANNELS: { key: Channel; label: string; description: string }[] = [
   { key: 'push', label: 'Push', description: 'Order and delivery alerts on this device' },
   { key: 'sms', label: 'SMS', description: 'Text messages for delivery and payment updates' },
@@ -61,7 +83,7 @@ export function NotificationSettingsScreen() {
       .then(setPrefs)
       .catch((e) => setError(errorMessage(e)))
       .finally(() => setLoading(false));
-    void Notifications.getPermissionsAsync().then((r) => setDeviceStatus(r.status));
+    void readDevicePermissionStatus().then(setDeviceStatus);
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -202,7 +224,7 @@ export function NotificationSettingsScreen() {
           <AppButton
             title="Re-check device permission"
             variant="ghost"
-            onPress={() => void Notifications.getPermissionsAsync().then((r) => setDeviceStatus(r.status))}
+            onPress={() => void readDevicePermissionStatus().then(setDeviceStatus)}
           />
         </View>
       ) : null}

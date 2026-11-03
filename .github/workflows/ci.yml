@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [master, fix/payment-webhook-event-routing-2026-10-30, fix/baseline-ci-20261102]
 
+permissions:
+  contents: read
+
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -19,7 +22,24 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
-      - run: pnpm install
+      - run: pnpm install --frozen-lockfile
+      - name: Build shared workspace packages before Metro export
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'chore/expo-sdk58-upgrade-')
+        run: pnpm build:packages
+      - name: Expo SDK 58 compatibility checks
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'chore/expo-sdk58-upgrade-')
+        run: |
+          set -euo pipefail
+          for app in buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile support-mobile admin-mobile manager-mobile supplier-mobile; do
+            (
+              cd "apps/$app"
+              pnpm dlx expo-doctor
+              pnpm exec expo install --check
+              pnpm exec expo export --platform android --output-dir "$RUNNER_TEMP/expo-$app"
+              pnpm exec expo prebuild --platform ios --no-install
+              rm -rf ios
+            )
+          done
       - name: Full gate
         run: pnpm verify
       - name: Upload test artifacts
@@ -30,6 +50,58 @@ jobs:
           path: |
             test-results.xml
             coverage/coverage-summary.json
+
+  expo-sdk58-android:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'chore/expo-sdk58-upgrade-')
+    needs: [gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        app: [buyer-mobile, delivery-mobile, picker-mobile, dark-store-mobile, restaurant-mobile, support-mobile, admin-mobile, manager-mobile, supplier-mobile]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          # The action's default "tools" package was removed from current SDK repositories.
+          packages: platform-tools
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate Android project for managed apps
+        if: matrix.app == 'manager-mobile' || matrix.app == 'supplier-mobile'
+        working-directory: apps/${{ matrix.app }}
+        run: pnpm exec expo prebuild --platform android --no-install
+      - name: Install Android 37 toolchain
+        run: |
+          set -euo pipefail
+          # Android 17 publishes the API 37 platform as android-37.0 on the
+          # Canary channel; the stable-style android-37 package does not exist.
+          sdkmanager --channel=3 --install "platforms;android-37.0" "build-tools;37.0.0"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?ANDROID_HOME must be set}}"
+          platform_root="$sdk_root/platforms"
+          test -d "$platform_root/android-37.0"
+          # Gradle resolves compileSdk 37 using the legacy android-37 folder name.
+          if [[ ! -e "$platform_root/android-37" ]]; then
+            ln -s android-37.0 "$platform_root/android-37"
+          fi
+          test -d "$platform_root/android-37"
+      - name: Assemble Android debug APK
+        run: |
+          chmod +x "apps/${{ matrix.app }}/android/gradlew"
+          cd "apps/${{ matrix.app }}/android"
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
   integration:
     needs: [gate]
@@ -65,7 +137,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install
+      - run: pnpm install --frozen-lockfile
       - run: pnpm build:packages
       - name: Initialize database from baseline migrations
         run: node scripts/init-database.mjs

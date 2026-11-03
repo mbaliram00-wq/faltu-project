@@ -56,6 +56,7 @@ export default {
       ],
     },
     plugins: [
+      'expo-system-ui',
       [
         'expo-location',
         {
