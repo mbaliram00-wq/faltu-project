@@ -48,37 +48,22 @@ function discoverPackages() {
 
   addIfPkg(ROOT);
 
-  for (const name of readdirSync(join(ROOT, 'apps/backend'))) {
-    addIfPkg(join(ROOT, 'apps/backend', name));
-  }
-
+  // Discover every app package from the filesystem instead of maintaining
+  // a partial app-name allowlist. New apps and older role-specific apps must
+  // receive the same integrity checks without editing this script again.
   for (const name of readdirSync(join(ROOT, 'apps'))) {
-    if (name === 'backend') continue;
     const p = join(ROOT, 'apps', name);
     if (!statSync(p).isDirectory()) continue;
-    if (
-      name.endsWith('-app') ||
-      name === 'ad-platform' ||
-      name === 'buyer-web' ||
-      name === 'admin-web' ||
-      name === 'partner-web' ||
-      name === 'support-web' ||
-      name === 'picker-web' ||
-      name === 'rider-web' ||
-      name === 'manager-web' ||
-      name === 'supplier-web' ||
-      name === 'buyer-mobile' ||
-      name === 'delivery-mobile' ||
-      name === 'picker-mobile' ||
-      name === 'partner-mobile' ||
-      name === 'manager-mobile' ||
-      name === 'restaurant-mobile' ||
-      name === 'support-mobile' ||
-      name === 'supplier-mobile' ||
-      name === 'admin-mobile'
-    ) {
-      addIfPkg(p);
+
+    if (name === 'backend') {
+      for (const backendName of readdirSync(p)) {
+        const backendDir = join(p, backendName);
+        if (statSync(backendDir).isDirectory()) addIfPkg(backendDir);
+      }
+      continue;
     }
+
+    addIfPkg(p);
   }
 
   for (const name of readdirSync(join(ROOT, 'packages'))) {
@@ -98,27 +83,7 @@ function isLibrary(rel) {
 }
 
 function isClientApp(rel) {
-  return (
-    (rel.startsWith('apps/') && rel.endsWith('-app')) ||
-    rel === 'apps/ad-platform' ||
-    rel === 'apps/buyer-web' ||
-    rel === 'apps/admin-web' ||
-    rel === 'apps/partner-web' ||
-    rel === 'apps/support-web' ||
-    rel === 'apps/picker-web' ||
-    rel === 'apps/rider-web' ||
-    rel === 'apps/manager-web' ||
-    rel === 'apps/supplier-web' ||
-    rel === 'apps/buyer-mobile' ||
-    rel === 'apps/delivery-mobile' ||
-    rel === 'apps/picker-mobile' ||
-    rel === 'apps/partner-mobile' ||
-    rel === 'apps/manager-mobile' ||
-    rel === 'apps/restaurant-mobile' ||
-    rel === 'apps/support-mobile' ||
-    rel === 'apps/supplier-mobile' ||
-    rel === 'apps/admin-mobile'
-  );
+  return rel.startsWith('apps/') && !rel.startsWith('apps/backend/');
 }
 
 function isDomainModule(rel) {
