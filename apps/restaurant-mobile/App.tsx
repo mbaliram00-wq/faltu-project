@@ -215,11 +215,11 @@ const RESTAURANT_ROLES = new Set(['kitchen', 'partner', 'manager', 'admin']);
 const OWNER_ROLES = new Set(['partner', 'manager', 'admin']);
 
 /** Payout settlement week labels/tones (mirror payout-settlement statuses). */
-const SETTLEMENT_LABEL: Record<PayoutSettlement['status'], string> = {
-  CALCULATING: 'Calculating',
-  READY: 'Ready',
-  PAYOUT_CREATED: 'Payout created',
-  FAILED: 'Failed',
+const SETTLEMENT_LABEL: Record<PayoutSettlement['status'], MessageKey> = {
+  CALCULATING: 'more.settlementCalculating',
+  READY: 'more.settlementReady',
+  PAYOUT_CREATED: 'more.settlementPayoutCreated',
+  FAILED: 'more.settlementFailed',
 };
 const SETTLEMENT_TONE: Record<PayoutSettlement['status'], Tone> = {
   CALCULATING: 'neutral',
@@ -3829,7 +3829,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </View>
         ) : settlements.length === 0 ? (
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-            No settlements yet — partner payouts run weekly
+            {t(lang, 'more.noSettlements')}
           </Text>
         ) : (
           <>
@@ -3849,7 +3849,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               <View key={s.id} style={{ paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
                 <View style={styles.rowBetween}>
                   <Text style={{ color: colors.text, fontSize: 12, flex: 1 }}>{s.week}</Text>
-                  <Pill label={SETTLEMENT_LABEL[s.status] ?? s.status} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
+                  <Pill label={t(lang, SETTLEMENT_LABEL[s.status])} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
                 </View>
                 {settlementLines(s).map((r) => (
                   <View key={r.label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
