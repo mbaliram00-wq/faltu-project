@@ -228,6 +228,30 @@ describe('getSettlementsForPayee', () => {
     expect(prisma.payout.findMany).not.toHaveBeenCalled();
   });
 
+  it('preserves unknown order counts when legacy settlement order IDs are null', async () => {
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
+      {
+        id: 's-legacy',
+        payeeId: 'partner-1',
+        payeeType: 'partner',
+        week: '2026-W40',
+        grossPaisa: 5_000,
+        deductionsPaisa: 750,
+        netPaisa: 4_250,
+        status: 'READY',
+        orderIds: null,
+        createdAt: new Date('2026-10-01T10:00:00.000Z'),
+        updatedAt: new Date('2026-10-01T10:00:00.000Z'),
+      },
+    ] as never);
+    vi.mocked(prisma.payout.findMany).mockResolvedValue([] as never);
+
+    const result = await getSettlementsForPayee('partner-1', 'partner', 10);
+
+    expect(result[0]?.orderCount).toBeNull();
+    expect(result[0]?.payout).toBeNull();
+  });
+
   it('returns no payout details when the settlement has no matching payout', async () => {
     vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
       {
