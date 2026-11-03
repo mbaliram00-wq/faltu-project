@@ -14595,12 +14595,6 @@ paths:
                       enum: [rider, partner]
                     week:
                       type: string
-                      pattern: '^\\d{4}-W(0[1-9]|[1-4]\\d|5[0-3])
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-
                     grossPaisa:
                       type: integer
                     deductionsPaisa:
