@@ -35,6 +35,27 @@ The Expo Doctor `appConfigFieldsNotSyncedCheck` is disabled intentionally becaus
 - Metro configuration in Picker, Manager and Supplier pins React/React Native to the app-local installation and enables package exports. Shared `web-tokens` no longer installs its own React/React Native development runtime, avoiding stale duplicate native modules.
 - All nine mobile workspaces use TypeScript `~6.0.3`, as required by SDK 58. Buyer, Picker, Manager and Supplier TypeScript configs include the DOM library used by shared API client types.
 
+## Node version floor (verified)
+
+The root `engines.node >= 24.3.0` is set by the toolchain, not by preference. Installed dependency engines (read from this lockfile's node_modules) all exclude Node 24.0–24.2:
+
+- `expo` 58.0.22: `^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0`
+- `react-native` 0.88.1 and the Metro suite it ships: `^22.13.0 || ^24.3.0 || >= 26.0.0`
+
+No workspace dependency requires anything newer than 24.3 (`eslint` allows `>=24`). `.npmrc` sets no `engine-strict`, so the declaration records the verified floor rather than enforcing it. CI pins `setup-node` 24 (resolves the latest 24.x, ≥ 24.3); local development verified on 26.7.0. `eas.json` declares no node version — the EAS builder image is selected remotely, so confirm the actual EAS node at the first EAS build (already part of the device/EAS release gate below). Caveat, kept as-is by design: `>=24.3.0` also admits Node 25.x, which Expo/RN/Metro do not support; the true supported set is 24.x ≥ 24.3 and ≥ 26.
+
+## Notification-permission payload handling per app (kept separate)
+
+Three small adapters normalize the same expo-notifications permission payload and each fail-closes unknown shapes, but they return different contracts because their callers need different things:
+
+| App | File | Returns | Why |
+| --- | --- | --- | --- |
+| Buyer | `src/screens/NotificationSettingsScreen.tsx` | `Notifications.PermissionStatus` enum | Settings UI re-check button/status row |
+| Delivery | `src/notificationPermissions.ts` | `{status, granted, canAskAgain}` snapshot | Push registration prompts only when `canAskAgain` is true |
+| Restaurant | `src/push.ts` | boolean | Register-for-push only cares granted vs not |
+
+Extracting a shared helper would save ~15 lines while coupling the three apps (delivery does not depend on the package the other two share) for no measurable benefit; the contracts differ, so the adapters stay separate. Delivery's snapshot adapter carries fail-closed Vitest coverage in `apps/delivery-mobile/src/notificationPermissions.test.ts` (granted, granted-only, denied, undetermined, `canAskAgain` true/false, null, non-object and array payloads, unexpected status values).
+
 ## Required verification
 
 Run from the repository root after dependency installation:
