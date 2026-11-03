@@ -641,6 +641,8 @@ the file-based system:
 | ADR-044 | `docs/adr/044-prisma-migrate-database-first.md` | Prisma Migrate with Database-First Strategy |
 | ADR-045 | `docs/adr/045-refund-ledger.md` | Refund ledger (`Refund` rows) as the money-out audit trail |
 
+| ADR-046 | `docs/adr/046-restaurant-partner-operations-parity.md` | Restaurant Partner Operations and Growth Parity |
+
 **Note:** New ADRs are filed as individual files in `docs/adr/`. The `DECISIONS.md` file serves as the index and
 contains legacy ADRs that predate the file-based system.
 
