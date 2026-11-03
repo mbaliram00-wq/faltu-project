@@ -3,6 +3,7 @@ import { prisma } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import type {
   PayoutSettlement,
+  PayoutSettlementStatement,
   Payout,
   PayoutClawback,
   FinancialDiscrepancies,
@@ -181,13 +182,57 @@ export async function getSettlementsForPayee(
   payeeId: string,
   payeeType: 'rider' | 'partner',
   limit = 50,
-): Promise<PayoutSettlement[]> {
+): Promise<PayoutSettlementStatement[]> {
   const rows = await prisma.payoutSettlement.findMany({
     where: { payeeId, payeeType },
     orderBy: { week: 'desc' },
     take: limit,
   });
-  return rows as PayoutSettlement[];
+  if (rows.length === 0) return [];
+
+  // PayoutSettlement intentionally has no Prisma relation to Payout. Join the
+  // one-to-one settlement link explicitly and constrain both recipient fields
+  // so a malformed cross-payee payout can never appear in another payee's UI.
+  const payouts = await prisma.payout.findMany({
+    where: {
+      settlementId: { in: rows.map((row) => row.id) },
+      payeeId,
+      payeeType,
+    },
+    select: {
+      id: true,
+      settlementId: true,
+      amountPaisa: true,
+      method: true,
+      status: true,
+      gatewayPayoutId: true,
+      createdAt: true,
+      processedAt: true,
+    },
+  });
+  const payoutBySettlementId = new Map<string, (typeof payouts)[number]>();
+  for (const payout of payouts) {
+    if (payout.settlementId) payoutBySettlementId.set(payout.settlementId, payout);
+  }
+
+  return rows.map((row) => {
+    const payout = payoutBySettlementId.get(row.id);
+    return {
+      ...(row as PayoutSettlement),
+      orderCount: Array.isArray(row.orderIds) ? row.orderIds.length : 0,
+      payout: payout
+        ? {
+            id: payout.id,
+            amountPaisa: payout.amountPaisa,
+            method: payout.method,
+            status: payout.status as PayoutStatus,
+            gatewayPayoutId: payout.gatewayPayoutId,
+            createdAt: payout.createdAt,
+            processedAt: payout.processedAt,
+          }
+        : null,
+    };
+  });
 }
 
 /**
