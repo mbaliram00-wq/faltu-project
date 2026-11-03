@@ -31,10 +31,9 @@ const envSchema = z.object({
   RAZORPAY_API_BASE: z.string().url().default('https://api.razorpay.com/v1'),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
   /**
-   * Explicit opt-in for `POST /auth/dev-login` (mints JWTs for any userId).
-   * The endpoint is always dead in production; outside production it is
-   * dead unless this is '1'. Security audit H1 — NODE_ENV alone was not a
-   * safe gate (defaults to development).
+   * Explicit opt-in for `POST /auth/dev-login` (mints JWTs for an existing userId).
+   * May be enabled only with NODE_ENV=development; test and production
+   * configurations fail fast if this is set to '1'.
    */
   AUTH_DEV_LOGIN: z.enum(['1', '0']).default('0'),
   /**
