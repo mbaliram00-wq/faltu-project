@@ -133,6 +133,14 @@ describe('private delivery proof photo route', () => {
     expect(Buffer.from(await response.arrayBuffer())).toEqual(imageBytes);
   });
 
+  it('never exposes OTP hashes or challenge nonces in rider proof reads', async () => {
+    const response = await fetch(`${base}/orders/order-1/delivery-proof`);
+    expect(response.status).toBe(200);
+    const body = await response.json() as Record<string, unknown>;
+    expect(body).not.toHaveProperty('otpHash');
+    expect(body).not.toHaveProperty('requestedNonce');
+  });
+
   it('allows the owning buyer to read proof metadata for their order', async () => {
     actingSub = 'buyer-1';
     actingRole = 'buyer';
