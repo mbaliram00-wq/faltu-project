@@ -1242,10 +1242,6 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       res.json(existing);
       return;
     }
-    // A direct status patch must never bypass the proof workflow.
-    if (req.body.status === 'DELIVERED') {
-      throw conflict('Delivery completion requires verified proof', { code: 'PROOF_REQUIRED' });
-    }
     // ETERNAL_SPLIT: partner preparation edges differ by store type. A
     // restaurant partner owns accept/prep/ready; a grocery store partner does
     // not own the dedicated picker/packer floor.
@@ -1258,6 +1254,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         void deps.onInvalidTransition?.(existing.status, req.body.status);
       }
       throw forbidden('Transition not allowed for this role');
+    }
+    // An authorized role still cannot complete delivery through the generic
+    // status endpoint; only the verified proof workflow may set DELIVERED.
+    if (req.body.status === 'DELIVERED') {
+      throw conflict('Delivery completion requires verified proof', { code: 'PROOF_REQUIRED' });
     }
     // A claimed floor task can only be progressed by the picker who owns it.
     if (
