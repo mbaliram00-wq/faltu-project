@@ -1383,14 +1383,13 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       const proof = await getDeliveryProof(id);
       if (!proof) throw notFound('DeliveryProof');
-      if (user.role === 'buyer') {
-        // The OTP hash is cheap to brute-force (four digits) when combined
-        // with the public order id. Never return challenge internals to buyers.
-        const { otpHash: _otpHash, requestedNonce: _requestedNonce, ...buyerProof } = proof;
-        res.json(buyerProof);
-        return;
-      }
-      res.json(proof);
+      // The OTP is only four digits. Its hash is vulnerable to offline
+      // brute-force when paired with the public order id, so never serialize
+      // either the hash or the single-use challenge nonce to any API caller.
+      const safeProof = { ...proof };
+      Reflect.deleteProperty(safeProof, 'otpHash');
+      Reflect.deleteProperty(safeProof, 'requestedNonce');
+      res.json(safeProof);
     }),
   );
 
