@@ -680,6 +680,20 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         setMe(u);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
+        // Statements are self-scoped by JWT subject; they do not require a storeId claim.
+        if (u.role === 'partner') {
+          setSettlementsLoadState('loading');
+          try {
+            setSettlements(await api.listMySettlements(10));
+            setSettlementsLoadState('ready');
+          } catch {
+            // Preserve the last successful snapshot; an API outage is not an empty statement.
+            setSettlementsLoadState('error');
+          }
+        } else {
+          setSettlements([]);
+          setSettlementsLoadState('idle');
+        }
         if (sid) {
           try {
             const s = await api.getStore(sid);
@@ -755,19 +769,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             }
           } else {
             setAdCampaigns([]);
-          }
-          if (u.role === 'partner') {
-            setSettlementsLoadState('loading');
-            try {
-              setSettlements(await api.listMySettlements(10));
-              setSettlementsLoadState('ready');
-            } catch {
-              // Preserve the last successful snapshot; an API outage is not an empty statement.
-              setSettlementsLoadState('error');
-            }
-          } else {
-            setSettlements([]);
-            setSettlementsLoadState('idle');
           }
           try {
             setReport(await api.getStoreReport(sid, reportDaysRef.current));
