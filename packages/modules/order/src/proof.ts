@@ -184,13 +184,13 @@ export async function submitDeliveryProof(
     // Server-authoritative policy: photo/signature proof is only permitted when
     // the feature flag is on AND evidence is server-stored. Otherwise only OTP
     // may close the delivery.
-    if (deps.isFeatureEnabled) {
-      const allowed = await deps.isFeatureEnabled('photo_delivery_proof');
-      if (!allowed) {
-        throw conflict('Photo/signature proof is not enabled for this deployment', {
-          code: 'PROOF_TYPE_DISABLED',
-        });
-      }
+    const photoProofAllowed = deps.isFeatureEnabled
+      ? await deps.isFeatureEnabled('photo_delivery_proof')
+      : false;
+    if (!photoProofAllowed) {
+      throw conflict('Photo/signature proof is not enabled for this deployment', {
+        code: 'PROOF_TYPE_DISABLED',
+      });
     }
     // Evidence must be server-owned and order-associated. The rider uploads
     // via POST /orders/:id/delivery-proof/photo first and submits the returned
@@ -214,7 +214,7 @@ export async function submitDeliveryProof(
       type: input.type,
       otpHash: null,
     });
-    await repo.verifyDeliveryProof(orderId, `/images/${photoId}`);
+    await repo.verifyDeliveryProof(orderId, `/orders/${orderId}/delivery-proof/photo/${photoId}`);
   } else {
     throw badRequest('Unknown proof type', { code: 'UNKNOWN_PROOF_TYPE' });
   }
