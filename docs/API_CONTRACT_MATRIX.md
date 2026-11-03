@@ -405,9 +405,9 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `product-addon-create` | POST | `/stores/:storeId/products/:productId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `createAddon` | `{ name, pricePaisa ≥ 0 }` int paisa |
 | `addon-update` | PATCH | `/addons/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `updateAddon` | `{ name?, pricePaisa?, active?: boolean }`; strict boolean type |
 | `addon-delete` | DELETE | `/addons/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `deleteAddon` | Remove add-on |
-| `store-staff-list` | GET | `/stores/:storeId/staff` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listStaff` | Roster `{ role: kitchen\|manager\|rider, active }` |
-| `store-staff-add` | POST | `/stores/:storeId/staff` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `addStaff` | Add staff member |
-| `store-staff-update` | PATCH | `/stores/:storeId/staff/:staffId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateStaff` | `active?: boolean`; role/account mapping changes are admin-only |
+| `store-staff-list` | GET | `/stores/:storeId/staff` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listStaff` | Roster with active state and nullable existing-user link; not proof that invitations/login are provisioned |
+| `store-staff-add` | POST | `/stores/:storeId/staff` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `addStaff` | Creates roster-only record; partner/manager default to kitchen; role/account linking admin-only; no login or invitation |
+| `store-staff-update` | PATCH | `/stores/:storeId/staff/:staffId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateStaff` | Partner/manager may deactivate; only admin can reactivate or change role/account mapping |
 | `store-staff-remove` | DELETE | `/stores/:storeId/staff/:staffId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `removeStaff` | Remove staff |
 | `store-leaves-list` | GET | `/stores/:storeId/leaves` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listLeaves` | Planned closures |
 | `store-leave-create` | POST | `/stores/:storeId/leaves` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `createLeave` | `{ label, startDate, endDate, reason? }` |
