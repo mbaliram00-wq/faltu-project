@@ -1372,7 +1372,13 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
-      await assertRiderOrOps(user, id);
+      const existing = await service.getOrder(id);
+      if (!existing) throw notFound('Order');
+      if (user.role === 'buyer') {
+        if (existing.buyerId !== user.sub) throw notFound('Order');
+      } else {
+        await assertRiderOrOps(user, id);
+      }
       const proof = await getDeliveryProof(id);
       if (!proof) throw notFound('DeliveryProof');
       res.json(proof);
