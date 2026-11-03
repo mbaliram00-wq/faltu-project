@@ -14607,7 +14607,8 @@ paths:
                     orderCount:
                       type: integer
                       minimum: 0
-                      description: Included on self-scoped payee history; omitted on the ops stale-attention response.
+                      nullable: true
+                      description: Included on self-scoped payee history; null when legacy order IDs are unavailable; omitted on the ops stale-attention response.
                     orderIds:
                       type: array
                       nullable: true
