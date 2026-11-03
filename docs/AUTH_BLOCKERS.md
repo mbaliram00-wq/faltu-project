@@ -2,7 +2,12 @@
 
 ## P0 — Block all production traffic
 
-None. Core auth flows work and integration tests pass (89 tests, 9 files).
+### 1. No verified production SMS provider (external release blocker)
+- **Risk:** Buyer and partner OTP sign-in cannot reach real users without a production SMS gateway.
+- **Evidence:** `FALTU_AUTH_RELEASE_READINESS.md` records `SMS_WEBHOOK_URL` as not configured.
+- **Code mitigation:** The SMS fail-closed change in branch `fix/auth-sms-delivery-fail-closed-20261103` rejects production OTP requests with 503 when the webhook is absent and returns 502 on webhook rejection/transport failure. Pending CI verification.
+- **Fix / dependency:** Configure and verify an approved SMS provider and its authenticated webhook URL; confirm DLT sender/template registration and delivery callbacks with the provider.
+- **Acceptance:** A staging end-to-end OTP reaches a real phone; webhook acceptance is not treated as proof of carrier delivery.
 
 ## P1 — Block privileged operations only
 
@@ -17,12 +22,6 @@ None. Core auth flows work and integration tests pass (89 tests, 9 files).
 - **Fix:** Implement invitation API (single-use, time-limited, auditable).
 - **Dependencies:** `Invitation` model, invitation creation/approval endpoints, audit log.
 - **Acceptance:** Authorized admin can invite. Invitee accepts via OTP. Account bound to role + store.
-
-### 3. No production SMS provider
-- **Risk:** OTPs logged to console. No real delivery.
-- **Fix:** Configure `SMS_WEBHOOK_URL` or add direct provider integration.
-- **Dependencies:** SMS provider account, webhook endpoint or API key.
-- **Acceptance:** OTP delivered to real phone. Provider errors don't report success.
 
 ### 4. Support-web paste JWT bypass (dev-only)
 - **Risk:** Dev builds allow pasted JWT. Production builds don't render the UI.
@@ -51,8 +50,8 @@ None. Core auth flows work and integration tests pass (89 tests, 9 files).
 - **Dependencies:** DB migration.
 
 ### 9. Global OTP cap is demo value
-- **Risk:** 200/hour is arbitrary. Not a carrier contract.
-- **Fix:** Make configurable via env (`OTP_GLOBAL_SEND_MAX`). Document provider limits.
+- **Risk:** 200/hour is arbitrary. Not a carrier contract or spend budget.
+- **Fix:** Make configurable via env (`OTP_GLOBAL_SEND_MAX`). Document provider limits and add budget alerts.
 - **Dependencies:** SMS provider contract.
 
 ### 10. `accountStatusGuard` DB read on every request
