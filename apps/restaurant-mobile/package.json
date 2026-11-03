@@ -33,7 +33,8 @@
     "@expo/metro-runtime": "~58.0.16",
     "expo-audio": "~58.0.11",
     "expo-font": "~58.0.11",
-    "expo-system-ui": "~58.0.7"
+    "expo-system-ui": "~58.0.7",
+    "expo-asset": "~58.0.19"
   },
   "optionalDependencies": {
     "react-dom": "19.3.0",
