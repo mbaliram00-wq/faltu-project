@@ -29,7 +29,7 @@ function collectTests(dir, out, depth = 0) {
     if (e.name === 'node_modules' || e.name === 'dist') continue;
     const p = join(dir, e.name);
     if (e.isDirectory()) collectTests(p, out, depth + 1);
-    else if (e.name.endsWith('.test.ts')) out.push(p);
+    else if (e.name.endsWith('.test.ts') || e.name.endsWith('.test.tsx')) out.push(p);
   }
 }
 
