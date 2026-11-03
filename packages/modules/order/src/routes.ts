@@ -43,6 +43,7 @@ import {
 import { isValidStatus, canTransition } from './state-machine.js';
 import { createHash } from 'node:crypto';
 import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
+import { decodeProofImage } from './proof-evidence.js';
 import type { DeliveryOtpNotice } from './proof.js';
 import { collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
@@ -68,6 +69,8 @@ export type OrderRouteDeps = OrderServiceDeps & {
   /** P0: server-side evidence storage for delivery proof photos. */
   uploadProofEvidence?: (input: { orderId: string; bytes: Buffer; contentType?: string }) => Promise<{ url: string; id: string }>;
   resolveProofEvidence?: (id: string) => Promise<{ orderId: string } | null>;
+  /** Read private evidence only after the order ACL has been checked. */
+  readProofEvidence?: (id: string) => Promise<{ orderId: string; bytes: Buffer | Uint8Array; contentType: string } | null>;
 };
 
 /** Roles allowed to refuse an order or answer a parked buyer cancel. */
@@ -1238,6 +1241,10 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       res.json(existing);
       return;
     }
+    // A direct status patch must never bypass the proof workflow.
+    if (req.body.status === 'DELIVERED') {
+      throw conflict('Delivery completion requires verified proof', { code: 'PROOF_REQUIRED' });
+    }
     // ETERNAL_SPLIT: partner preparation edges differ by store type. A
     // restaurant partner owns accept/prep/ready; a grocery store partner does
     // not own the dedicated picker/packer floor.
@@ -1383,20 +1390,34 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       if (user.role !== 'rider') throw forbidden('Only the assigned rider may upload proof evidence');
       await assertRiderOrOps(user, id);
-      const body = (req.body ?? {}) as { data?: unknown; contentType?: string };
-      const data = body.data;
-      if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
-        throw badRequest('data must be a base64 string', { code: 'INVALID_EVIDENCE' });
+      if (!deps.isFeatureEnabled || !(await deps.isFeatureEnabled('photo_delivery_proof'))) {
+        throw conflict('Photo delivery proof is not enabled for this deployment', { code: 'PROOF_TYPE_DISABLED' });
       }
-      const bytes = Buffer.from(data, 'base64');
-      if (bytes.byteLength === 0 || bytes.byteLength > 5 * 1024 * 1024) {
-        throw badRequest('evidence empty or exceeds 5MB', { code: 'INVALID_EVIDENCE' });
-      }
+      const body = (req.body ?? {}) as { data?: unknown; contentType?: unknown };
+      const evidence = decodeProofImage(body.data, body.contentType);
       if (!deps.uploadProofEvidence) {
         throw conflict('Evidence upload is not configured', { code: 'EVIDENCE_UPLOAD_UNAVAILABLE' });
       }
-      const stored = await deps.uploadProofEvidence({ orderId: id, bytes, contentType: body.contentType });
+      const stored = await deps.uploadProofEvidence({ orderId: id, bytes: evidence.bytes, contentType: evidence.contentType });
       res.status(201).json(stored);
+    }),
+  );
+
+  /** Private proof image read — assignment/ops ACL before returning any bytes. */
+  orderRoutes.get(
+    '/:id/delivery-proof/photo/:photoId',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const photoId = req.params['photoId'] as string;
+      await assertRiderOrOps(user, id);
+      if (!deps.readProofEvidence) throw notFound('DeliveryProof evidence');
+      const evidence = await deps.readProofEvidence(photoId);
+      if (!evidence || evidence.orderId !== id) throw notFound('DeliveryProof evidence');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.type(evidence.contentType).send(Buffer.from(evidence.bytes));
     }),
   );
 
