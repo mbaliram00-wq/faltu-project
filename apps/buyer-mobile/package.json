@@ -10,7 +10,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "build": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "test:tsx": "vitest run --config vitest.tsx.config.ts"
   },
   "dependencies": {
     "@babel/runtime": "^7.29.7",
