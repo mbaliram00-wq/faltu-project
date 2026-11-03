@@ -1,5 +1,7 @@
 # Expo SDK 58 migration
 
+**Status:** Current — migration and automated verification record.
+
 ## Scope
 
 All nine Expo workspaces are aligned to Expo SDK 58, React 19.3.0 and React Native 0.88.1:
