@@ -29,6 +29,10 @@ describe('t', () => {
     expect(t('hi', 'more.settlementsLoadFailed')).toContain('फिर कोशिश करें');
     expect(t('hi', 'more.noSettlements')).toContain('अभी कोई सेटलमेंट नहीं है');
     expect(t('hi', 'more.settlementPayoutCreated')).toBe('भुगतान बनाया गया');
+    expect(t('en', 'more.settlementUnknown')).toBe('Status unavailable');
+    expect(t('hi', 'more.settlementUnknown')).toBe('स्थिति उपलब्ध नहीं');
+    expect(t('en', 'more.payoutUnknown')).toBe('Status unavailable');
+    expect(t('hi', 'more.payoutUnknown')).toBe('स्थिति उपलब्ध नहीं');
   });
 
   it('localizes partner statement PDF actions', () => {
