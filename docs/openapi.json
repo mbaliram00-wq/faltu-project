@@ -4046,7 +4046,7 @@
         "tags": [
           "Orders"
         ],
-        "summary": "Get the delivery proof for an order (owner, assigned rider or ops)",
+        "summary": "Get the delivery proof for an order (buyer owner, assigned rider or ops)",
         "operationId": "getDeliveryProof",
         "security": [
           {
@@ -4078,7 +4078,8 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
-        }
+        },
+        "description": "Proof metadata only; OTP hashes and challenge nonces are never returned."
       }
     },
     "/orders/{id}/delivery-proof/photo": {
