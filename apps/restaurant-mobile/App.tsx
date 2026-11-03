@@ -471,6 +471,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** One-shot guard: the cold-start tap is read at most once per app session. */
   const coldStartRef = useRef<boolean>(false);
   const firstLoad = useRef(true);
+  /** Invalidate async reads when auth changes; a prior JWT must not repopulate a new session. */
+  const authGenerationRef = useRef(0);
+  const pendingLoadRef = useRef(false);
+  const loadRef = useRef<((opts?: { quiet?: boolean }) => Promise<void>) | null>(null);
 
   const now = useNow(orders.some((o) => primaryCta(String(o.status)) !== null) ? 1_000 : 30_000);
 
@@ -487,6 +491,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         baseUrl: API_BASE,
         getToken: () => token || null,
         onUnauthorized: () => {
+          authGenerationRef.current += 1;
           void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
           setToken('');
           setTokenDraft('');
@@ -531,6 +536,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         say('Paste a partner JWT first', 'warning');
         return;
       }
+      // Invalidate any in-flight read made with the previous JWT.
+      authGenerationRef.current += 1;
       // Do not leave the previous account's Finance snapshot visible while the new JWT loads.
       setMe(null);
       setSettlements([]);
@@ -646,6 +653,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   );
 
   const signOut = useCallback(async () => {
+    authGenerationRef.current += 1;
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     setToken('');
     setTokenDraft('');
@@ -670,11 +678,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const loadInFlight = useRef(false);
   const load = useCallback(
     async (opts: { quiet?: boolean } = {}) => {
-      if (loadInFlight.current) return; // drop overlapping refreshes
+      if (loadInFlight.current) {
+        pendingLoadRef.current = true;
+        return;
+      }
       loadInFlight.current = true;
+      const generation = authGenerationRef.current;
       if (!opts.quiet) setLoading(true);
       try {
         const u = await api.me();
+        if (generation !== authGenerationRef.current) return;
         setMe(u);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
@@ -686,10 +699,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           );
           setSettlementsLoadState('loading');
           try {
-            const rows = assertPartnerSettlementOwnership(await api.listMySettlements(50), u.sub);
+            const response = await api.listMySettlements(50);
+            if (generation !== authGenerationRef.current) return;
+            const rows = assertPartnerSettlementOwnership(response, u.sub);
             setSettlements([...rows]);
             setSettlementsLoadState('ready');
           } catch {
+            if (generation !== authGenerationRef.current) return;
             // Preserve only this partner's last successful snapshot; never display another account's data.
             setSettlementsLoadState('error');
           }
@@ -809,16 +825,22 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         setSyncIssue('');
         setLastLoadedAt(Date.now());
       } catch (e) {
+        if (generation !== authGenerationRef.current) return;
         const msg = friendlyError(e);
         setSyncIssue(msg);
         say(msg, 'error');
       } finally {
         setLoading(false);
         loadInFlight.current = false;
+        if (pendingLoadRef.current) {
+          pendingLoadRef.current = false;
+          void loadRef.current?.({ quiet: true });
+        }
       }
     },
     [api, say],
   );
+  loadRef.current = load;
 
   useEffect(() => {
     if (!booting && token) void load();
@@ -1577,7 +1599,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       inFlight.current.delete(key);
       setExportingStatements(false);
     }
-  }, [lang, me?.name, say, settlements, settlementsLoadState]);
+  }, [lang, me?.name, me?.sub, say, settlements, settlementsLoadState]);
 
   const openOutlets = myStores.filter((o) => {
     const mode = String(o.intakeMode || '').toUpperCase();
