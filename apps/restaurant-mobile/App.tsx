@@ -850,18 +850,26 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     let active = true;
     let registering = false;
     let refreshQueued = false;
-    // All token writers share one queue: a slow startup/foreground refresh
-    // must not finish after a newer OS rotation and restore the stale token.
+    let latestRotatedToken = '';
+    // All token writers share one queue. If the initial token read resolves
+    // after an OS rotation, persist the newer rotated token, never the stale read.
     let registrationQueue: Promise<unknown> = Promise.resolve();
     const register = (deviceToken: string, platform?: string) => {
-      const write = registrationQueue.then(() => api.registerDeviceToken(deviceToken, platform));
+      const tokenToPersist = latestRotatedToken || deviceToken;
+      const write = registrationQueue.then(() => api.registerDeviceToken(tokenToPersist, platform));
       registrationQueue = write.then(() => undefined, () => undefined);
       return write;
     };
 
-    const stopTokenListener = subscribeToPushTokenChanges(register, (status) => {
-      if (active) setPushSetup(status);
-    });
+    const stopTokenListener = subscribeToPushTokenChanges(
+      register,
+      (status) => {
+        if (active) setPushSetup(status);
+      },
+      (rotatedToken) => {
+        latestRotatedToken = rotatedToken;
+      },
+    );
 
     const syncRegistration = async (requestPermission: boolean) => {
       if (registering) {
