@@ -378,6 +378,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [settlements, setSettlements] = useState<PayoutSettlement[]>([]);
+  const [settlementsLoadState, setSettlementsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [feedback, setFeedback] = useState<
     {
       orderId: string;
@@ -655,6 +656,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setOrders([]);
     setProducts([]);
     setSettlements([]);
+    setSettlementsLoadState('idle');
     setFeedback([]);
     setStore(null);
     setReport(null);
@@ -755,11 +757,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setAdCampaigns([]);
           }
           if (u.role === 'partner') {
+            setSettlementsLoadState('loading');
             try {
               setSettlements(await api.listMySettlements(10));
+              setSettlementsLoadState('ready');
             } catch {
-              setSettlements([]);
+              // Preserve the last successful snapshot; an API outage is not an empty statement.
+              setSettlementsLoadState('error');
             }
+          } else {
+            setSettlements([]);
+            setSettlementsLoadState('idle');
           }
           try {
             setReport(await api.getStoreReport(sid, reportDaysRef.current));
@@ -3807,67 +3815,90 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         <>
       {anchor('statements', <SectionTitle>Finance</SectionTitle>)}
       <Card>
-        {settlements.length === 0 ? (
+        {settlementsLoadState === 'loading' && settlements.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+            {t(lang, 'more.settlementsLoading')}
+          </Text>
+        ) : settlementsLoadState === 'error' && settlements.length === 0 ? (
+          <View style={{ gap: space.sm }}>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+              {t(lang, 'more.settlementsLoadFailed')}
+            </Text>
+            <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={refreshing} onPress={onRefresh} />
+          </View>
+        ) : settlements.length === 0 ? (
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>
             No settlements yet — partner payouts run weekly
           </Text>
         ) : (
-          settlements.slice(0, 6).map((s) => (
-            <View key={s.id} style={{ paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
-              <View style={styles.rowBetween}>
-                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }}>{s.week}</Text>
-                <Pill label={SETTLEMENT_LABEL[s.status] ?? s.status} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
-              </View>
-              {settlementLines(s).map((r) => (
-                <View key={r.label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>
-                    {r.label === 'Gross'
-                      ? t(lang, 'more.gross')
-                      : r.label === 'Deductions'
-                        ? t(lang, 'more.deductions')
-                        : t(lang, 'more.net')}
-                  </Text>
-                  <Text style={{ color: r.label === 'Net' ? colors.text : colors.textMuted, fontSize: 11, fontWeight: r.label === 'Net' ? '700' : '400' }}>
-                    {paisa(r.paisa)}
-                  </Text>
-                </View>
-              ))}
-              <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 4 }}>
-                {t(lang, 'more.ordersIncluded', { n: s.orderCount ?? s.orderIds?.length ?? 0 })}
-              </Text>
-              {s.payout ? (
-                <View style={{ marginTop: 6, gap: 3 }}>
-                  <View style={styles.rowBetween}>
-                    <Text style={{ color: colors.textMuted, fontSize: 11 }}>{t(lang, 'more.payout')}</Text>
-                    <Pill label={t(lang, PAYOUT_LABEL[s.payout.status])} tone={PAYOUT_TONE[s.payout.status] ?? 'neutral'} />
-                  </View>
-                  <View style={styles.rowBetween}>
-                    <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
-                      {t(lang, 'more.payoutAmount')}: {paisa(s.payout.amountPaisa)}
-                    </Text>
-                    <Text style={{ color: colors.textMuted, fontSize: 10 }}>{s.payout.method.toUpperCase()}</Text>
-                  </View>
-                  {s.payout.gatewayPayoutId ? (
-                    <Text selectable style={{ color: colors.textMuted, fontSize: 10 }}>
-                      {t(lang, 'more.payoutReference')}: {s.payout.gatewayPayoutId}
-                    </Text>
-                  ) : null}
-                  <Text style={{ color: colors.textMuted, fontSize: 10 }}>
-                    {s.payout.processedAt ? t(lang, 'more.payoutProcessed') : t(lang, 'more.payoutRecorded')} ·{' '}
-                    {relativeTimeText(lang, s.payout.processedAt ?? s.payout.createdAt)}
-                  </Text>
-                </View>
-              ) : (
-                <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 5 }}>
-                  {t(lang, 'more.noPayout')}
+          <>
+            {settlementsLoadState === 'error' ? (
+              <View style={{ gap: 4, marginBottom: space.sm }}>
+                <Text style={{ color: colors.statusWarning, fontSize: 11 }}>
+                  {t(lang, 'more.settlementsShowingCached')}
                 </Text>
-              )}
-            </View>
-          ))
+                <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={refreshing} onPress={onRefresh} />
+              </View>
+            ) : settlementsLoadState === 'loading' ? (
+              <Text style={{ color: colors.textMuted, fontSize: 10, marginBottom: space.xs }}>
+                {t(lang, 'more.settlementsRefreshing')}
+              </Text>
+            ) : null}
+            {settlements.slice(0, 6).map((s) => (
+              <View key={s.id} style={{ paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
+                <View style={styles.rowBetween}>
+                  <Text style={{ color: colors.text, fontSize: 12, flex: 1 }}>{s.week}</Text>
+                  <Pill label={SETTLEMENT_LABEL[s.status] ?? s.status} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
+                </View>
+                {settlementLines(s).map((r) => (
+                  <View key={r.label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                      {r.label === 'Gross'
+                        ? t(lang, 'more.gross')
+                        : r.label === 'Deductions'
+                          ? t(lang, 'more.deductions')
+                          : t(lang, 'more.net')}
+                    </Text>
+                    <Text style={{ color: r.label === 'Net' ? colors.text : colors.textMuted, fontSize: 11, fontWeight: r.label === 'Net' ? '700' : '400' }}>
+                      {paisa(r.paisa)}
+                    </Text>
+                  </View>
+                ))}
+                <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 4 }}>
+                  {t(lang, 'more.ordersIncluded', { n: s.orderCount ?? s.orderIds?.length ?? 0 })}
+                </Text>
+                {s.payout ? (
+                  <View style={{ marginTop: 6, gap: 3 }}>
+                    <View style={styles.rowBetween}>
+                      <Text style={{ color: colors.textMuted, fontSize: 11 }}>{t(lang, 'more.payout')}</Text>
+                      <Pill label={t(lang, PAYOUT_LABEL[s.payout.status])} tone={PAYOUT_TONE[s.payout.status] ?? 'neutral'} />
+                    </View>
+                    <View style={styles.rowBetween}>
+                      <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
+                        {t(lang, 'more.payoutAmount')}: {paisa(s.payout.amountPaisa)}
+                      </Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 10 }}>{s.payout.method.toUpperCase()}</Text>
+                    </View>
+                    {s.payout.gatewayPayoutId ? (
+                      <Text selectable style={{ color: colors.textMuted, fontSize: 10 }}>
+                        {t(lang, 'more.payoutReference')}: {s.payout.gatewayPayoutId}
+                      </Text>
+                    ) : null}
+                    <Text style={{ color: colors.textMuted, fontSize: 10 }}>
+                      {s.payout.processedAt ? t(lang, 'more.payoutProcessed') : t(lang, 'more.payoutRecorded')} ·{' '}
+                      {relativeTimeText(lang, s.payout.processedAt ?? s.payout.createdAt)}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 5 }}>
+                    {t(lang, 'more.noPayout')}
+                  </Text>
+                )}
+              </View>
+            ))}
+            <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 6 }}>{t(lang, 'more.settlementNote')}</Text>
+          </>
         )}
-        {settlements.length > 0 ? (
-          <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 6 }}>{t(lang, 'more.settlementNote')}</Text>
-        ) : null}
       </Card>
         </>
       ) : null}
