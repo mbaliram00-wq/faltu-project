@@ -119,7 +119,7 @@ import {
   type PushSetup,
 } from './src/push';
 import { ticketHtml } from './src/ticket-format';
-import { payoutStatusKey, settlementOrderCount, settlementStatementHtml, settlementStatusKey } from './src/finance-statement';
+import { assertPartnerSettlementOwnership, payoutStatusKey, settlementOrderCount, settlementStatementHtml, settlementStatusKey } from './src/finance-statement';
 import { printTicket, sharePdf, shareTicket } from './src/ticket';
 import {
   codOutstandingPaisa,
@@ -493,6 +493,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setMe(null);
           setOrders([]);
           setProducts([]);
+          setSettlements([]);
+          setSettlementsLoadState('idle');
+          setExportingStatements(false);
           setStore(null);
           say('Session expired — sign in again', 'warning');
         },
@@ -528,6 +531,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         say('Paste a partner JWT first', 'warning');
         return;
       }
+      // Do not leave the previous account's Finance snapshot visible while the new JWT loads.
+      setMe(null);
+      setSettlements([]);
+      setSettlementsLoadState('idle');
+      setExportingStatements(false);
       setToken(t);
       setTokenDraft(t);
       await SecureStore.setItemAsync(TOKEN_KEY, t);
@@ -672,12 +680,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         setStoreId(sid);
         // Statements are self-scoped by JWT subject; they do not require a storeId claim.
         if (u.role === 'partner') {
+          // Reuse cached rows only when they belong to this authenticated partner.
+          setSettlements((current) =>
+            current.every((row) => row.payeeId === u.sub && row.payeeType === 'partner') ? current : [],
+          );
           setSettlementsLoadState('loading');
           try {
-            setSettlements(await api.listMySettlements(50));
+            const rows = assertPartnerSettlementOwnership(await api.listMySettlements(50), u.sub);
+            setSettlements([...rows]);
             setSettlementsLoadState('ready');
           } catch {
-            // Preserve the last successful snapshot; an API outage is not an empty statement.
+            // Preserve only this partner's last successful snapshot; never display another account's data.
             setSettlementsLoadState('error');
           }
         } else {
@@ -1537,11 +1550,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Export the partner's latest self-scoped settlement snapshot; no money is recalculated here. */
   const exportPartnerStatements = useCallback(async () => {
     const key = 'statements-export';
-    if (inFlight.current.has(key) || settlements.length === 0 || settlementsLoadState === 'loading') return;
+    if (
+      inFlight.current.has(key) ||
+      me?.role !== 'partner' ||
+      !me.sub ||
+      settlements.length === 0 ||
+      settlementsLoadState === 'loading'
+    ) return;
     inFlight.current.add(key);
     setExportingStatements(true);
     try {
-      const html = settlementStatementHtml(settlements, {
+      const ownedSettlements = assertPartnerSettlementOwnership(settlements, me.sub);
+      const html = settlementStatementHtml(ownedSettlements, {
         partnerName: me?.name ?? 'Partner',
         lang,
         stale: settlementsLoadState === 'error',
