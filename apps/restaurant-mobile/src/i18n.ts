@@ -190,6 +190,11 @@ const EN = {
   'more.settlementsRefreshing': 'Refreshing statements…',
   'more.settlementsLoadFailed': 'Could not load statements. Check your connection and retry.',
   'more.settlementsShowingCached': 'Showing previously loaded statements. Refresh failed.',
+  'more.noSettlements': 'No settlements yet — partner payouts run weekly',
+  'more.settlementCalculating': 'Calculating',
+  'more.settlementReady': 'Ready',
+  'more.settlementPayoutCreated': 'Payout created',
+  'more.settlementFailed': 'Failed',
 
   'common.retry': 'Retry',
   'common.close': 'Close',
@@ -373,6 +378,11 @@ const HI: Record<MessageKey, string> = {
   'more.settlementsRefreshing': 'स्टेटमेंट रीफ्रेश हो रहे हैं…',
   'more.settlementsLoadFailed': 'स्टेटमेंट लोड नहीं हो सके। इंटरनेट जाँचकर फिर कोशिश करें।',
   'more.settlementsShowingCached': 'पहले लोड किए गए स्टेटमेंट दिख रहे हैं। रीफ्रेश नहीं हो सका।',
+  'more.noSettlements': 'अभी कोई सेटलमेंट नहीं है — पार्टनर भुगतान साप्ताहिक होते हैं',
+  'more.settlementCalculating': 'गणना हो रही है',
+  'more.settlementReady': 'तैयार',
+  'more.settlementPayoutCreated': 'भुगतान बनाया गया',
+  'more.settlementFailed': 'असफल',
 
   'common.retry': 'फिर कोशिश करें',
   'common.close': 'बंद करें',
