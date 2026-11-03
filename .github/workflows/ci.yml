@@ -28,6 +28,9 @@ jobs:
           else
             pnpm install
           fi
+      - name: Build shared workspace packages before Metro export
+        if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103'
+        run: pnpm build:packages
       - name: Expo SDK 58 compatibility checks
         if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103'
         run: |
