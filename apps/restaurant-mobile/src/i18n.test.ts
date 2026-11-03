@@ -23,6 +23,8 @@ describe('t', () => {
     expect(t('hi', 'more.noPayout')).toBe('अभी भुगतान रिकॉर्ड नहीं है');
     expect(t('hi', 'more.payoutProcessing')).toBe('प्रोसेस हो रहा है');
     expect(t('hi', 'more.payoutPaid')).toBe('भुगतान हो गया');
+    expect(t('en', 'more.settlementsLoadFailed')).toContain('retry');
+    expect(t('hi', 'more.settlementsLoadFailed')).toContain('फिर कोशिश करें');
   });
 
   it('interpolates variables and leaves unknown ones visible', () => {
