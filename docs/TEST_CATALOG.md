@@ -223,6 +223,7 @@
 | `packages/modules/event-bus/src/analytics.test.ts` | event-bus | 2 tests |
 | `packages/modules/event-bus/src/event-bus.test.ts` | event-bus | 7 tests |
 | `packages/modules/images/src/images.test.ts` | images | 11 tests |
+| `packages/modules/images/src/routes.test.ts` | images | 5 tests |
 | `packages/modules/inventory/src/access.test.ts` | inventory | 7 tests |
 | `packages/modules/inventory/src/inventory.test.ts` | inventory | 42 tests |
 | `packages/modules/inventory/src/routes-idempotent.test.ts` | inventory | 5 tests |
@@ -244,8 +245,10 @@
 | `packages/modules/order/src/order.test.ts` | order | 155 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 26 tests |
+| `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
+| `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 4 tests |
 | `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 10 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/amount-sync.test.ts` | payment | 6 tests |
