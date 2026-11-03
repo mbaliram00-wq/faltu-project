@@ -25,4 +25,19 @@ config.resolver.nodeModulesPaths = [
 // the literal path `node_modules/@faltu/web-tokens/rn` and fails.
 config.resolver.unstable_enablePackageExports = true;
 
+// Workspace packages ship their own `react`/`react-native` devDeps for tsc
+// (web-tokens pins RN 0.76.9). Metro would resolve THAT copy from inside the
+// package and bundle two React Native runtimes — the app then crashes with
+// missing TurboModules in Expo Go. Force every bare 'react'/'react-native'
+// request to this app's node_modules so the bundle has exactly one copy.
+const projectModules = path.resolve(projectRoot, 'node_modules');
+const SINGLETON_MODULES = new Set(['react', 'react-native', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-native/Libraries/Utilities/useColorScheme']);
+const prevResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (SINGLETON_MODULES.has(moduleName)) {
+    return context.resolveRequest(context, path.join(projectModules, moduleName), platform);
+  }
+  return (prevResolveRequest ?? context.resolveRequest)(context, moduleName, platform);
+};
+
 module.exports = config;

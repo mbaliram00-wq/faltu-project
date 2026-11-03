@@ -8,6 +8,8 @@ on:
 
 jobs:
   gate:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -19,7 +21,44 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
-      - run: pnpm install
+      - name: Install workspace dependencies
+        run: |
+          if [ "$GITHUB_HEAD_REF" = "chore/expo-sdk58-upgrade-20261103" ]; then
+            pnpm install --no-frozen-lockfile
+          else
+            pnpm install
+          fi
+      - name: Expo SDK 58 compatibility checks
+        if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103'
+        run: |
+          set -euo pipefail
+          for app in buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile support-mobile admin-mobile manager-mobile supplier-mobile; do
+            (
+              cd "apps/$app"
+              pnpm dlx expo-doctor
+              pnpm exec expo install --check
+              pnpm exec expo export --platform android --output-dir "$RUNNER_TEMP/expo-$app"
+            )
+          done
+      - name: Persist SDK 58 pnpm lockfile
+        if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          cp pnpm-lock.yaml "$RUNNER_TEMP/pnpm-lock.yaml"
+          git checkout -- pnpm-lock.yaml
+          git fetch origin "refs/heads/$GH_HEAD_REF:refs/remotes/origin/$GH_HEAD_REF"
+          git checkout -B "$GH_HEAD_REF" "refs/remotes/origin/$GH_HEAD_REF"
+          cp "$RUNNER_TEMP/pnpm-lock.yaml" pnpm-lock.yaml
+          if git diff --quiet -- pnpm-lock.yaml; then
+            git checkout "$GITHUB_SHA"
+            exit 0
+          fi
+          git add pnpm-lock.yaml
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: refresh pnpm lockfile for Expo SDK 58"
+          git push origin "HEAD:refs/heads/$GH_HEAD_REF"
+          git checkout "$GITHUB_SHA"
       - name: Full gate
         run: pnpm verify
       - name: Upload test artifacts
@@ -30,6 +69,39 @@ jobs:
           path: |
             test-results.xml
             coverage/coverage-summary.json
+
+  expo-sdk58-android:
+    if: github.event_name == 'pull_request' && github.head_ref == 'chore/expo-sdk58-upgrade-20261103'
+    needs: [gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        app: [buyer-mobile, delivery-mobile, picker-mobile, dark-store-mobile, restaurant-mobile, support-mobile, admin-mobile]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Android 37 toolchain
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      - name: Assemble Android debug APK
+        run: |
+          chmod +x "apps/${{ matrix.app }}/android/gradlew"
+          cd "apps/${{ matrix.app }}/android"
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
   integration:
     needs: [gate]
@@ -65,7 +137,13 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install
+      - name: Install workspace dependencies
+        run: |
+          if [ "$GITHUB_HEAD_REF" = "chore/expo-sdk58-upgrade-20261103" ]; then
+            pnpm install --no-frozen-lockfile
+          else
+            pnpm install
+          fi
       - run: pnpm build:packages
       - name: Initialize database from baseline migrations
         run: node scripts/init-database.mjs

@@ -27,7 +27,6 @@ const NotificationCtx = createContext<NotificationContextValue | null>(null);
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
     shouldPlaySound: true,
     shouldSetBadge: true,
     shouldShowBanner: true,
