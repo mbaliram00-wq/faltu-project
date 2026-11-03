@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { connect } from 'node:net';
 import { join, resolve } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
-import { clearInterval as clearNodeInterval, setInterval as setNodeInterval } from 'node:timers';
+
 import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret, type IsolatedTestDb } from './test-db-guard.js';
 
 /**
@@ -125,7 +125,7 @@ function dropTestDatabase(db: IsolatedTestDb): void {
 let composeStartedByUs = false;
 let serverProc: ChildProcess | undefined;
 let testDb: IsolatedTestDb | undefined;
-let riderPingTimer: NodeJS.Timeout | undefined;
+let riderPingTimer: ReturnType<typeof setInterval> | undefined;
 
 /**
  * Seeded dispatch pool — both riders stand at the same point on purpose: the
@@ -381,13 +381,12 @@ export async function setup(): Promise<void> {
   await pingRiderPositions();
   // Riders with a delivery history, so the matcher can clear its threshold.
   await seedDispatchHistory();
-  riderPingTimer = setNodeInterval(() => void pingRiderPositions(), 15_000);
-  riderPingTimer.unref?.();
+  riderPingTimer = setInterval(() => void pingRiderPositions(), 15_000);
 }
 
 export async function teardown(): Promise<void> {
   if (riderPingTimer) {
-    clearNodeInterval(riderPingTimer);
+    clearInterval(riderPingTimer);
     riderPingTimer = undefined;
   }
   if (serverProc?.pid) {
@@ -399,7 +398,7 @@ export async function teardown(): Promise<void> {
     }
     const soft = await Promise.race([
       exited,
-      new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref()),
+      new Promise<boolean>((r) => setTimeout(() => r(false), 2000)),
     ]);
     if (!soft) {
       try {
