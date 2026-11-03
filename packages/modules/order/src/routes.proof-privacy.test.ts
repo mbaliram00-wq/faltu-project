@@ -43,6 +43,7 @@ const orderRow = {
 let assignedRiderId = 'rider-1';
 let actingSub = 'rider-1';
 let actingRole = 'rider';
+let photoProofEnabled = false;
 let evidenceOrderId = 'order-1';
 const imageBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
 const uploadProofEvidence = vi.fn().mockResolvedValue({ id: 'photo-1', url: '/private/photo-1' });
@@ -60,6 +61,7 @@ describe('private delivery proof photo route', () => {
     assignedRiderId = 'rider-1';
     actingSub = 'rider-1';
     actingRole = 'rider';
+    photoProofEnabled = false;
     evidenceOrderId = 'order-1';
     vi.clearAllMocks();
     vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow as never);
@@ -97,7 +99,7 @@ describe('private delivery proof photo route', () => {
       assignedRiderOf: async () => assignedRiderId,
       readProofEvidence,
       uploadProofEvidence,
-      isFeatureEnabled: async (key) => key !== 'photo_delivery_proof' ? true : false,
+      isFeatureEnabled: async (key) => key !== 'photo_delivery_proof' || photoProofEnabled,
     }) as never);
     app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
       if (err instanceof AppError) {
@@ -199,6 +201,34 @@ describe('private delivery proof photo route', () => {
     evidenceOrderId = 'order-elsewhere';
     const response = await fetch(`${base}/orders/order-1/delivery-proof/photo/photo-1`);
     expect(response.status).toBe(404);
+  });
+
+  it('accepts a validated photo upload when the feature flag is enabled', async () => {
+    photoProofEnabled = true;
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const response = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: bytes.toString('base64'), contentType: 'image/jpeg' }),
+    });
+    expect(response.status).toBe(201);
+    expect(uploadProofEvidence).toHaveBeenCalledWith({
+      orderId: 'order-1',
+      bytes: expect.any(Buffer),
+      contentType: 'image/jpeg',
+    });
+  });
+
+  it('rejects mismatched photo MIME and signature before storage', async () => {
+    photoProofEnabled = true;
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const response = await fetch(`${base}/orders/order-1/delivery-proof/photo`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: png.toString('base64'), contentType: 'image/jpeg' }),
+    });
+    expect(response.status).toBe(400);
+    expect(uploadProofEvidence).not.toHaveBeenCalled();
   });
 
   it('fails closed when the photo-proof feature flag is disabled', async () => {
