@@ -162,7 +162,7 @@
 | `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/partner-scope.test.ts` | restaurant-mobile | 8 tests |
-| `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 6 tests |
+| `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 7 tests |
 | `apps/restaurant-mobile/src/sync-state.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/ticket.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-web/src/alerts.test.ts` | restaurant-web | 10 tests |
