@@ -119,7 +119,7 @@ import {
   type PushSetup,
 } from './src/push';
 import { ticketHtml } from './src/ticket-format';
-import { settlementOrderCount, settlementStatementHtml } from './src/finance-statement';
+import { payoutStatusKey, settlementOrderCount, settlementStatementHtml, settlementStatusKey } from './src/finance-statement';
 import { printTicket, sharePdf, shareTicket } from './src/ticket';
 import {
   codOutstandingPaisa,
@@ -216,24 +216,11 @@ const RESTAURANT_ROLES = new Set(['kitchen', 'partner', 'manager', 'admin']);
 const OWNER_ROLES = new Set(['partner', 'manager', 'admin']);
 
 /** Payout settlement week labels/tones (mirror payout-settlement statuses). */
-const SETTLEMENT_LABEL: Record<PayoutSettlement['status'], MessageKey> = {
-  CALCULATING: 'more.settlementCalculating',
-  READY: 'more.settlementReady',
-  PAYOUT_CREATED: 'more.settlementPayoutCreated',
-  FAILED: 'more.settlementFailed',
-};
 const SETTLEMENT_TONE: Record<PayoutSettlement['status'], Tone> = {
   CALCULATING: 'neutral',
   READY: 'info',
   PAYOUT_CREATED: 'info',
   FAILED: 'error',
-};
-const PAYOUT_LABEL: Record<NonNullable<PayoutSettlement['payout']>['status'], MessageKey> = {
-  PENDING: 'more.payoutPending',
-  PROCESSING: 'more.payoutProcessing',
-  SUCCESS: 'more.payoutPaid',
-  FAILED: 'more.payoutFailed',
-  REVERSED: 'more.payoutReversed',
 };
 const PAYOUT_TONE: Record<NonNullable<PayoutSettlement['payout']>['status'], Tone> = {
   PENDING: 'neutral',
@@ -3888,7 +3875,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               <View key={s.id} style={{ paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
                 <View style={styles.rowBetween}>
                   <Text style={{ color: colors.text, fontSize: 12, flex: 1 }}>{s.week}</Text>
-                  <Pill label={t(lang, SETTLEMENT_LABEL[s.status])} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
+                  <Pill label={t(lang, settlementStatusKey(s.status))} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
                 </View>
                 {settlementLines(s).map((r) => (
                   <View key={r.label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -3911,7 +3898,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   <View style={{ marginTop: 6, gap: 3 }}>
                     <View style={styles.rowBetween}>
                       <Text style={{ color: colors.textMuted, fontSize: 11 }}>{t(lang, 'more.payout')}</Text>
-                      <Pill label={t(lang, PAYOUT_LABEL[s.payout.status])} tone={PAYOUT_TONE[s.payout.status] ?? 'neutral'} />
+                      <Pill label={t(lang, payoutStatusKey(s.payout.status))} tone={PAYOUT_TONE[s.payout.status] ?? 'neutral'} />
                     </View>
                     <View style={styles.rowBetween}>
                       <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
