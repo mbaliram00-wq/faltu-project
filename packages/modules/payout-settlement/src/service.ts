@@ -219,7 +219,7 @@ export async function getSettlementsForPayee(
     const payout = payoutBySettlementId.get(row.id);
     return {
       ...(row as PayoutSettlement),
-      orderCount: Array.isArray(row.orderIds) ? row.orderIds.length : 0,
+      orderCount: Array.isArray(row.orderIds) ? row.orderIds.length : null,
       payout: payout
         ? {
             id: payout.id,
