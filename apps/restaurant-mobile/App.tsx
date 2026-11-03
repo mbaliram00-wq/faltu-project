@@ -218,14 +218,28 @@ const OWNER_ROLES = new Set(['partner', 'manager', 'admin']);
 const SETTLEMENT_LABEL: Record<PayoutSettlement['status'], string> = {
   CALCULATING: 'Calculating',
   READY: 'Ready',
-  PAYOUT_CREATED: 'Paid out',
+  PAYOUT_CREATED: 'Payout created',
   FAILED: 'Failed',
 };
 const SETTLEMENT_TONE: Record<PayoutSettlement['status'], Tone> = {
   CALCULATING: 'neutral',
   READY: 'info',
-  PAYOUT_CREATED: 'success',
+  PAYOUT_CREATED: 'info',
   FAILED: 'error',
+};
+const PAYOUT_LABEL: Record<NonNullable<PayoutSettlement['payout']>['status'], string> = {
+  PENDING: 'Pending',
+  PROCESSING: 'Processing',
+  SUCCESS: 'Paid',
+  FAILED: 'Failed',
+  REVERSED: 'Reversed',
+};
+const PAYOUT_TONE: Record<NonNullable<PayoutSettlement['payout']>['status'], Tone> = {
+  PENDING: 'neutral',
+  PROCESSING: 'info',
+  SUCCESS: 'success',
+  FAILED: 'error',
+  REVERSED: 'error',
 };
 
 function short(id: string): string {
@@ -3799,7 +3813,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </Text>
         ) : (
           settlements.slice(0, 6).map((s) => (
-            <View key={s.id} style={{ paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
+            <View key={s.id} style={{ paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
               <View style={styles.rowBetween}>
                 <Text style={{ color: colors.text, fontSize: 12, flex: 1 }}>{s.week}</Text>
                 <Pill label={SETTLEMENT_LABEL[s.status] ?? s.status} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
@@ -3818,6 +3832,36 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   </Text>
                 </View>
               ))}
+              <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 4 }}>
+                {t(lang, 'more.ordersIncluded', { n: s.orderCount ?? s.orderIds?.length ?? 0 })}
+              </Text>
+              {s.payout ? (
+                <View style={{ marginTop: 6, gap: 3 }}>
+                  <View style={styles.rowBetween}>
+                    <Text style={{ color: colors.textMuted, fontSize: 11 }}>{t(lang, 'more.payout')}</Text>
+                    <Pill label={PAYOUT_LABEL[s.payout.status] ?? s.payout.status} tone={PAYOUT_TONE[s.payout.status] ?? 'neutral'} />
+                  </View>
+                  <View style={styles.rowBetween}>
+                    <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
+                      {t(lang, 'more.payoutAmount')}: {paisa(s.payout.amountPaisa)}
+                    </Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 10 }}>{s.payout.method.toUpperCase()}</Text>
+                  </View>
+                  {s.payout.gatewayPayoutId ? (
+                    <Text selectable style={{ color: colors.textMuted, fontSize: 10 }}>
+                      {t(lang, 'more.payoutReference')}: {s.payout.gatewayPayoutId}
+                    </Text>
+                  ) : null}
+                  <Text style={{ color: colors.textMuted, fontSize: 10 }}>
+                    {s.payout.processedAt ? t(lang, 'more.payoutProcessed') : t(lang, 'more.payoutRecorded')} ·{' '}
+                    {relativeTimeText(lang, s.payout.processedAt ?? s.payout.createdAt)}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 5 }}>
+                  {t(lang, 'more.noPayout')}
+                </Text>
+              )}
             </View>
           ))
         )}
