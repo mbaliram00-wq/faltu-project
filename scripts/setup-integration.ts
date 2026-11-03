@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { connect } from 'node:net';
 import { join, resolve } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
+import { clearInterval as clearNodeInterval, setInterval as setNodeInterval } from 'node:timers';
 import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret, type IsolatedTestDb } from './test-db-guard.js';
 
 /**
@@ -380,13 +381,13 @@ export async function setup(): Promise<void> {
   await pingRiderPositions();
   // Riders with a delivery history, so the matcher can clear its threshold.
   await seedDispatchHistory();
-  riderPingTimer = setInterval(() => void pingRiderPositions(), 15_000);
+  riderPingTimer = setNodeInterval(() => void pingRiderPositions(), 15_000);
   riderPingTimer.unref?.();
 }
 
 export async function teardown(): Promise<void> {
   if (riderPingTimer) {
-    clearInterval(riderPingTimer);
+    clearNodeInterval(riderPingTimer);
     riderPingTimer = undefined;
   }
   if (serverProc?.pid) {
