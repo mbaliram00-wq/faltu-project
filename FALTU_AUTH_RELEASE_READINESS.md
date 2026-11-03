@@ -89,14 +89,14 @@ Not run: `pnpm verify` (full suite), real browser tests (no Playwright), device 
 
 - **MFA:** No TOTP library, no secret encryption facility. High-impact actions have no second factor.
 - **Staff/rider provisioning:** No invitation or approval endpoints. OTP cannot create these roles.
-- **SMS provider:** `SMS_WEBHOOK_URL` not configured. 200/hour cap is local demo value.
+- **SMS provider:** `SMS_WEBHOOK_URL` is not configured. The new fail-closed route behavior is pending CI; the 200/hour cap remains a local demo ceiling and must be reconciled with the provider's rate/spend contract.
 - **Support-web paste JWT:** Dev-only.
 - **Native token storage:** All mobile apps now use `expo-secure-store`.
 
 ## 7. Release blockers by severity
 
 **P0 (Block all production traffic):**
-- None. Core auth flows work and integration tests pass.
+- **Production OTP delivery is not ready:** `SMS_WEBHOOK_URL` is not configured. The code change in branch `fix/auth-sms-delivery-fail-closed-20261103` now fails closed when no provider is present and does not report webhook errors as successful sends (pending CI). Configure and verify a real provider and complete an end-to-end phone delivery test before production traffic.
 
 **P1 (Block privileged operations only):**
 - No MFA for refunds, payouts, role changes, dispatch overrides.
