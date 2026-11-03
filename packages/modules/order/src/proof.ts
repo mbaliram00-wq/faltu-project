@@ -29,6 +29,19 @@ export function generateOtp(): string {
   return String(randomInt(0, 10 ** DELIVERY_OTP_LENGTH)).padStart(DELIVERY_OTP_LENGTH, '0');
 }
 
+/**
+ * Public proof projection. Never expose the low-entropy OTP digest or the
+ * single-use challenge nonce; both are internal authentication material.
+ */
+export type PublicDeliveryProof = Omit<repo.DeliveryProofRow, 'otpHash' | 'requestedNonce'>;
+
+export function toPublicDeliveryProof(proof: repo.DeliveryProofRow): PublicDeliveryProof {
+  const safeProof = { ...proof };
+  Reflect.deleteProperty(safeProof, 'otpHash');
+  Reflect.deleteProperty(safeProof, 'requestedNonce');
+  return safeProof as PublicDeliveryProof;
+}
+
 export interface RequestOtpResult {
   proof: repo.DeliveryProofRow;
   /** Buyer channel wired? */
