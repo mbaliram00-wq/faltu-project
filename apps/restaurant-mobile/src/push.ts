@@ -97,21 +97,41 @@ export function subscribeToPushTokenChanges(
   onStatus?: (status: PushSetup) => void,
 ): () => void {
   let active = true;
+  let registering = false;
   let lastRegisteredToken = '';
+  let queuedToken = '';
+
+  const drainQueuedToken = async () => {
+    if (registering) return;
+    registering = true;
+    try {
+      while (active && queuedToken) {
+        const value = queuedToken;
+        queuedToken = '';
+        if (value === lastRegisteredToken) continue;
+
+        try {
+          await register(value, Platform.OS);
+          if (!active) return;
+          lastRegisteredToken = value;
+          onStatus?.('registered');
+        } catch {
+          if (active) onStatus?.('error');
+          // Do not spin on a failed write. A repeated token event or foreground
+          // refresh is the retry trigger.
+        }
+      }
+    } finally {
+      registering = false;
+      if (active && queuedToken) void drainQueuedToken();
+    }
+  };
 
   const subscription = Notifications.addPushTokenListener((token) => {
     const value = tokenValue(token);
-    if (!value || value === lastRegisteredToken) return;
-
-    void register(value, Platform.OS)
-      .then(() => {
-        if (!active) return;
-        lastRegisteredToken = value;
-        onStatus?.('registered');
-      })
-      .catch(() => {
-        if (active) onStatus?.('error');
-      });
+    if (!value || (value === lastRegisteredToken && !queuedToken)) return;
+    queuedToken = value;
+    void drainQueuedToken();
   });
 
   return () => {
