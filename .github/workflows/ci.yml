@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
-      - run: pnpm install
+      - run: pnpm install --frozen-lockfile
       - name: Full gate
         run: pnpm verify
       - name: Upload test artifacts
@@ -65,7 +65,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install
+      - run: pnpm install --frozen-lockfile
       - run: pnpm build:packages
       - name: Initialize database from baseline migrations
         run: node scripts/init-database.mjs
