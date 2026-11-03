@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PayoutSettlement } from '@faltu/api-client';
-import { payoutStatusKey, settlementOrderCount, settlementStatementHtml, settlementStatusKey } from './finance-statement.js';
+import { assertPartnerSettlementOwnership, payoutStatusKey, settlementOrderCount, settlementStatementHtml, settlementStatusKey } from './finance-statement.js';
 
 const NOW = new Date('2026-11-03T10:00:00.000Z');
 
@@ -30,6 +30,23 @@ const settlement = (overrides: Partial<PayoutSettlement> = {}): PayoutSettlement
 });
 
 describe('settlementStatementHtml', () => {
+  it('accepts settlement rows belonging to the authenticated partner', () => {
+    const rows = [settlement()];
+    expect(assertPartnerSettlementOwnership(rows, 'partner-1')).toBe(rows);
+  });
+
+  it('rejects settlement rows belonging to another partner', () => {
+    expect(() =>
+      assertPartnerSettlementOwnership([settlement({ payeeId: 'partner-2' })], 'partner-1'),
+    ).toThrow('does not belong to the authenticated partner');
+  });
+
+  it('rejects non-partner settlement rows from the partner Finance surface', () => {
+    expect(() =>
+      assertPartnerSettlementOwnership([settlement({ payeeType: 'rider' })], 'partner-1'),
+    ).toThrow('does not belong to the authenticated partner');
+  });
+
   it('uses localized fallback keys for future persisted status values', () => {
     expect(settlementStatusKey('RECONCILING')).toBe('more.settlementUnknown');
     expect(payoutStatusKey('QUEUED_AT_PROVIDER')).toBe('more.payoutUnknown');
