@@ -186,6 +186,10 @@ const EN = {
   'more.payoutProcessed': 'Processed',
   'more.payoutRecorded': 'Recorded',
   'more.noPayout': 'No payout record yet',
+  'more.settlementsLoading': 'Loading partner statements…',
+  'more.settlementsRefreshing': 'Refreshing statements…',
+  'more.settlementsLoadFailed': 'Could not load statements. Check your connection and retry.',
+  'more.settlementsShowingCached': 'Showing previously loaded statements. Refresh failed.',
 
   'common.retry': 'Retry',
   'common.close': 'Close',
@@ -365,6 +369,10 @@ const HI: Record<MessageKey, string> = {
   'more.payoutProcessed': 'प्रोसेस हुआ',
   'more.payoutRecorded': 'रिकॉर्ड हुआ',
   'more.noPayout': 'अभी भुगतान रिकॉर्ड नहीं है',
+  'more.settlementsLoading': 'पार्टनर स्टेटमेंट लोड हो रहे हैं…',
+  'more.settlementsRefreshing': 'स्टेटमेंट रीफ्रेश हो रहे हैं…',
+  'more.settlementsLoadFailed': 'स्टेटमेंट लोड नहीं हो सके। इंटरनेट जाँचकर फिर कोशिश करें।',
+  'more.settlementsShowingCached': 'पहले लोड किए गए स्टेटमेंट दिख रहे हैं। रीफ्रेश नहीं हो सका।',
 
   'common.retry': 'फिर कोशिश करें',
   'common.close': 'बंद करें',
