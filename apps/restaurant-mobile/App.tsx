@@ -108,7 +108,7 @@ import {
   outletScopeTitle,
   scopedOutletIds,
 } from './src/partner-scope';
-import { funnelPct, barScaleMax, HUB_TABS, type HubTab } from './src/owner-hub';
+import { funnelPct, barScaleMax, HUB_TABS, type HubTab, staffCreateInput, canReactivateStaff } from './src/owner-hub';
 import { ring, silence } from './src/ringer';
 import {
   registerForPush,
@@ -1544,7 +1544,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const name = (ownerForm['staff-name'] ?? '').trim();
       if (!name) return 'Staff name required';
       if (!storeId) return 'No store';
-      await api.postStoreStaff(storeId, { name, phone: ownerForm['staff-phone']?.trim() || undefined, role: ownerForm['staff-role']?.trim() || undefined });
+      await api.postStoreStaff(storeId, staffCreateInput(String(me?.role ?? ''), {
+        name,
+        phone: ownerForm['staff-phone'],
+        role: ownerForm['staff-role'],
+      }));
       setOwnerForm((f) => ({ ...f, 'staff-name': '', 'staff-phone': '', 'staff-role': '' }));
       await load({ quiet: true });
       return `Staff added · ${name}`;
@@ -1563,6 +1567,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       await load({ quiet: true });
       return 'Staff removed';
     });
+
+  const confirmDeleteStaff = (s: Staff) => {
+    Alert.alert(t(lang, 'staff.removeTitle'), t(lang, 'staff.removeBody'), [
+      { text: t(lang, 'common.close'), style: 'cancel' },
+      { text: t(lang, 'staff.removeConfirm'), style: 'destructive', onPress: () => void deleteStaff(s) },
+    ]);
+  };
 
   const addLeave = () =>
     run('leave-add', async () => {
@@ -4215,15 +4226,32 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             <View key={s.id} style={styles.detailRow}>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: s.active ? colors.text : colors.textMuted, fontSize: 12 }}>{s.name}</Text>
-                <Text style={{ color: colors.textMuted, fontSize: 11 }}>{s.role || 'staff'}{s.active ? '' : ' · paused'}</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                  {s.role || 'staff'} · {s.userId ? t(lang, 'staff.accountLinked') : t(lang, 'staff.accountUnlinked')}
+                  {s.active ? '' : ' · paused'}
+                </Text>
               </View>
-              <Btn title={s.active ? t(lang, 'action.pause') : t(lang, 'action.resume')} compact variant="soft" loading={busy === `staff-toggle:${s.id}`} onPress={() => void toggleStaff(s)} accessibilityLabel={`${s.active ? t(lang, "action.pause") : t(lang, "action.resume")} staff ${s.name}`} />
-              <Btn title="Remove" compact variant="ghost" loading={busy === `staff-del:${s.id}`} onPress={() => void deleteStaff(s)} accessibilityLabel={`Remove staff ${s.name}`} />
+              {s.active || canReactivateStaff(String(me?.role ?? '')) ? (
+                <Btn title={s.active ? t(lang, 'action.pause') : t(lang, 'action.resume')} compact variant="soft" loading={busy === `staff-toggle:${s.id}`} onPress={() => void toggleStaff(s)} accessibilityLabel={`${s.active ? t(lang, "action.pause") : t(lang, "action.resume")} staff ${s.name}`} />
+              ) : (
+                <Text style={{ color: colors.textMuted, fontSize: 10, flex: 1 }}>
+                  {t(lang, 'staff.reactivationAdminOnly')}
+                </Text>
+              )}
+              <Btn title={t(lang, 'staff.removeConfirm')} compact variant="ghost" loading={busy === `staff-del:${s.id}`} onPress={() => confirmDeleteStaff(s)} accessibilityLabel={`${t(lang, 'staff.removeConfirm')} staff ${s.name}`} />
             </View>
           ))
         )}
         {storeStaff.length > 0 ? null : null}
-        <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.xs }}>
+        <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: space.xs }}>
+          {t(lang, 'staff.rosterOnly')}
+        </Text>
+        {String(me?.role ?? '') !== 'admin' ? (
+          <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 4 }}>
+            {t(lang, 'staff.defaultKitchenRole')}
+          </Text>
+        ) : null}
+        <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.xs, flexWrap: 'wrap' }}
           <TextInput
             style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
             value={ownerForm['staff-name'] ?? ''}
@@ -4232,14 +4260,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             placeholderTextColor={colors.textMuted}
             accessibilityLabel="Staff name"
           />
-          <TextInput
-            style={[styles.input, { width: 108, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
-            value={ownerForm['staff-role'] ?? ''}
-            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'staff-role': v }))}
-            placeholder="kitchen"
-            placeholderTextColor={colors.textMuted}
-            accessibilityLabel="Staff role"
-          />
+          {String(me?.role ?? '') === 'admin' ? (
+            <TextInput
+              style={[styles.input, { width: 108, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+              value={ownerForm['staff-role'] ?? ''}
+              onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'staff-role': v }))}
+              placeholder="kitchen"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Staff role (admin only)"
+            />
+          ) : null}
           <Btn title="Add" compact variant="soft" loading={busy === 'staff-add'} onPress={() => void addStaff()} accessibilityLabel="Add staff" />
         </View>
       </Card>
