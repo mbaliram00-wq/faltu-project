@@ -112,7 +112,8 @@ describe('restaurant push registration lifecycle', () => {
   it('registers a rotated token and suppresses duplicate successful rotations', async () => {
     const register = vi.fn().mockResolvedValue(undefined);
     const onStatus = vi.fn();
-    const unsubscribe = subscribeToPushTokenChanges(register, onStatus);
+    const onToken = vi.fn();
+    const unsubscribe = subscribeToPushTokenChanges(register, onStatus, onToken);
     const listener = mocks.state.tokenListener;
 
     expect(listener).toBeTypeOf('function');
@@ -124,6 +125,7 @@ describe('restaurant push registration lifecycle', () => {
 
     expect(register).toHaveBeenCalledOnce();
     expect(register).toHaveBeenCalledWith('native-token-2', 'android');
+    expect(onToken).toHaveBeenCalledWith('native-token-2');
     expect(onStatus).toHaveBeenCalledWith('registered');
     unsubscribe();
     expect(mocks.removePushTokenListener).toHaveBeenCalledOnce();
