@@ -101,3 +101,26 @@ Companion to `docs/audit/restaurant-e2e-plan.md` and `docs/audit/zomato-partner-
 - `pnpm verify` green; mobile tests + Maestro flows for login, order accept/prep/ready, menu 86, outlet switch, alerts mute persistence.
 - Screenshots captured for lanes+LIVE, outlets, grow, feedback drill, sponsored badge, mobile home/orders/more.
 - Push + printer validated on real hardware.
+## 5. ADR-046 implementation baseline (2026-11-03)
+
+See [ADR-046 — Restaurant Partner Operations and Growth Parity](../adr/046-restaurant-partner-operations-parity.md) for the product boundary, security requirements, phased roadmap and release gates.
+
+### Already present (do not rebuild)
+
+- Live order lanes and accept / prepare / ready / refuse workflow; intake pause and rush-hour controls.
+- Menu search/edit, item availability (86), add-ons and category timing.
+- Ratings/feedback, outlet switching, campaign basics, notifications and mobile Owner's Hub.
+- Existing payout/settlement calculation and payout records in the backend. The current partner statement display explicitly does not expose itemised deductions; do not treat it as a complete financial statement.
+
+### Immediate execution order
+
+1. **P0 order reliability:** validate notification delivery, token lifecycle, deep-link routing, reconnect and duplicate actions on a physical Android device. Notification hints must always refetch server order state.
+2. **P0 history + complaints:** confirm current query contracts and outlet/role access, then add paginated partner order history and complaint timeline only where durable backend support exists.
+3. **P0 settlement statement:** trace payout-settlement and fee ledger source rows; define auditable partner statement lines and tests before exposing commission, GST/TDS or net payout details.
+4. **P1 menu authoring:** image upload pipeline, bulk import dry-run/row errors, modifier constraints and menu rollback; secure object ownership first.
+5. **P1 insight + access:** expand Owner's Hub from existing durable events; staff invitations/role matrix and multi-outlet rollup only after service-layer scope checks and audit events exist.
+6. **P2 growth:** budget-capped discounts and campaign attribution with spend/ROAS guardrails; no vanity dashboards without event-quality validation.
+
+### Verification note
+
+The ADR and gap-plan changes are documentation-only. They do not claim to implement the outstanding features or pass mobile/device validation. Run the full `pnpm verify` and restaurant app-specific build/tests in a checked-out workspace before merging product code. A real Android device test is mandatory for P0 push, deep-link and foreground/background order-notification behavior.
