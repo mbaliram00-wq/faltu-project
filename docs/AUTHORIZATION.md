@@ -131,7 +131,7 @@ This is a **scoped** source-backed matrix for sensitive operational surfaces, no
 ### Role provisioning is not role granting
 
 - ALLOW_ROLES is a vocabulary check, not a privilege-grant mechanism. OTP acceptRoles constrains sign-in to the role already stored for the account.
-- /auth/dev-login is hidden unless devLoginEnabled permits a non-production, explicitly opted-in environment. It verifies any supplied role hint against the database role; it does not promote an account.
+- /auth/dev-login is hidden by default and can be enabled only when `NODE_ENV=development` and `AUTH_DEV_LOGIN=1`. Test, staging and production must keep it disabled. It verifies any supplied role hint against the database role; it does not promote an account.
 - /me profile edits only accept name and email. No production route for self-service ops/finance role grants was found in the inspected monolith routes.
 - The trusted provisioning/lifecycle process for ops and finance remains **unverified / undocumented**. Until a reviewed workflow exists, privilege assignment must remain restricted to a trusted, audited operator process; never accept a role grant from a client request.
 
