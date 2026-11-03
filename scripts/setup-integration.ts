@@ -130,7 +130,7 @@ let testDb: IsolatedTestDb | undefined;
  * Do not let background timers keep Node alive when Vitest exits before
  * global teardown completes. Browser-style numeric handles are ignored.
  */
-function unrefTimer(timer: unknown): void {
+export function unrefTimer(timer: unknown): void {
   if (timer === null || typeof timer !== 'object' || !('unref' in timer)) return;
   const unref = timer.unref;
   if (typeof unref === 'function') unref.call(timer);
