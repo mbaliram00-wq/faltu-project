@@ -41,6 +41,8 @@ const orderRow = {
 };
 
 let assignedRiderId = 'rider-1';
+let actingSub = 'rider-1';
+let actingRole = 'rider';
 let evidenceOrderId = 'order-1';
 const imageBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
 const uploadProofEvidence = vi.fn().mockResolvedValue({ id: 'photo-1', url: '/private/photo-1' });
@@ -56,9 +58,26 @@ describe('private delivery proof photo route', () => {
 
   beforeEach(() => {
     assignedRiderId = 'rider-1';
+    actingSub = 'rider-1';
+    actingRole = 'rider';
     evidenceOrderId = 'order-1';
     vi.clearAllMocks();
     vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow as never);
+    vi.mocked(prisma.deliveryProof.findUnique).mockResolvedValue({
+      id: 'proof-1',
+      orderId: 'order-1',
+      riderId: 'rider-1',
+      type: 'PHOTO',
+      status: 'VERIFIED',
+      attempts: 0,
+      otpHash: null,
+      photoUrl: '/orders/order-1/delivery-proof/photo/photo-1',
+      verifiedAt: new Date(),
+      createdAt: new Date(),
+      requestedAt: null,
+      expiresAt: null,
+      requestedNonce: null,
+    } as never);
     readProofEvidence.mockImplementation(async () => ({
       orderId: evidenceOrderId,
       bytes: imageBytes,
@@ -69,8 +88,8 @@ describe('private delivery proof photo route', () => {
     app.use(express.json());
     app.use((req, _res, next) => {
       (req as unknown as Record<string, unknown>).user = {
-        sub: 'rider-1',
-        role: 'rider',
+        sub: actingSub,
+        role: actingRole,
       };
       next();
     });
@@ -104,6 +123,41 @@ describe('private delivery proof photo route', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('content-type')).toContain('image/jpeg');
     expect(Buffer.from(await response.arrayBuffer())).toEqual(imageBytes);
+  });
+
+  it('allows the owning buyer to read their delivered order proof photo', async () => {
+    actingSub = 'buyer-1';
+    actingRole = 'buyer';
+    const response = await fetch(`${base}/orders/order-1/delivery-proof/photo/photo-1`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(imageBytes);
+  });
+
+  it('does not reveal a proof photo to another buyer', async () => {
+    actingSub = 'buyer-elsewhere';
+    actingRole = 'buyer';
+    const response = await fetch(`${base}/orders/order-1/delivery-proof/photo/photo-1`);
+    expect(response.status).toBe(404);
+    expect(readProofEvidence).not.toHaveBeenCalled();
+  });
+
+  it('requires the verified proof row to reference the requested photo id', async () => {
+    vi.mocked(prisma.deliveryProof.findUnique).mockResolvedValue({
+      id: 'proof-1',
+      orderId: 'order-1',
+      riderId: 'rider-1',
+      type: 'PHOTO',
+      status: 'VERIFIED',
+      attempts: 0,
+      otpHash: null,
+      photoUrl: '/orders/order-1/delivery-proof/photo/other-photo',
+      verifiedAt: new Date(),
+      createdAt: new Date(),
+    } as never);
+    const response = await fetch(`${base}/orders/order-1/delivery-proof/photo/photo-1`);
+    expect(response.status).toBe(404);
+    expect(readProofEvidence).not.toHaveBeenCalled();
   });
 
   it('denies an unassigned rider before reading evidence bytes', async () => {
