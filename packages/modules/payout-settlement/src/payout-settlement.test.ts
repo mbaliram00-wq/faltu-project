@@ -209,6 +209,23 @@ describe('getSettlementsForPayee', () => {
         processedAt: null,
       },
     });
+    expect(result[0]?.payout).toEqual({
+      id: 'payout-1',
+      amountPaisa: 17_000,
+      method: 'bank',
+      status: 'PROCESSING',
+      gatewayPayoutId: 'pout_123',
+      createdAt,
+      processedAt: null,
+    });
+  });
+
+  it('does not query payouts when the payee has no settlements', async () => {
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([] as never);
+
+    await expect(getSettlementsForPayee('partner-1', 'partner', 10)).resolves.toEqual([]);
+
+    expect(prisma.payout.findMany).not.toHaveBeenCalled();
   });
 
   it('returns no payout details when the settlement has no matching payout', async () => {
