@@ -146,4 +146,32 @@ describe('restaurant push registration lifecycle', () => {
     expect(register).toHaveBeenCalledTimes(2);
     unsubscribe();
   });
+
+  it('serializes token writes and preserves only the newest queued rotation', async () => {
+    let finishFirst: (() => void) | undefined;
+    const firstWrite = new Promise<void>((resolve) => {
+      finishFirst = resolve;
+    });
+    const register = vi.fn()
+      .mockImplementationOnce(() => firstWrite)
+      .mockResolvedValue(undefined);
+    const onStatus = vi.fn();
+    const unsubscribe = subscribeToPushTokenChanges(register, onStatus);
+    const listener = mocks.state.tokenListener;
+
+    listener?.({ type: 'android', data: 'native-token-4' });
+    listener?.({ type: 'android', data: 'native-token-5' });
+    listener?.({ type: 'android', data: 'native-token-6' });
+
+    expect(register).toHaveBeenCalledTimes(1);
+    finishFirst?.();
+
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(2));
+    expect(register.mock.calls.map((call) => call[0])).toEqual([
+      'native-token-4',
+      'native-token-6',
+    ]);
+    expect(onStatus).toHaveBeenCalledWith('registered');
+    unsubscribe();
+  });
 });
