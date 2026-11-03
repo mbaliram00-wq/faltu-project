@@ -49,7 +49,8 @@ export interface PayoutSettlementPayoutSummary {
 }
 
 export interface PayoutSettlementStatement extends PayoutSettlement {
-  orderCount: number;
+  /** null when the legacy JSON order list is missing or malformed. */
+  orderCount: number | null;
   payout: PayoutSettlementPayoutSummary | null;
 }
 
