@@ -9,6 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, Linking } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import type { PermissionResponse } from 'expo';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
@@ -27,6 +28,14 @@ import { maxContentWidth } from '../theme/adaptive';
 
 type Prefs = { push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null };
 type Channel = 'push' | 'sms' | 'email';
+
+/** Normalize the SDK response to Expo's shared permission contract. */
+async function readDevicePermissionStatus(): Promise<PermissionResponse['status']> {
+  const response = await Notifications.getPermissionsAsync();
+  // expo-notifications 58's published type omits PermissionResponse fields
+  // even though its SDK source contract extends PermissionResponse.
+  return (response as typeof response & PermissionResponse).status;
+}
 
 const CHANNELS: { key: Channel; label: string; description: string }[] = [
   { key: 'push', label: 'Push', description: 'Order and delivery alerts on this device' },
@@ -48,7 +57,7 @@ export function NotificationSettingsScreen() {
   const [prefs, setPrefs] = useState<Prefs | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [deviceStatus, setDeviceStatus] = useState<Notifications.PermissionStatus | null>(null);
+  const [deviceStatus, setDeviceStatus] = useState<PermissionResponse['status'] | null>(null);
   const [quietOpen, setQuietOpen] = useState(false);
   const [busyChannel, setBusyChannel] = useState<Channel | null>(null);
   const [savingQuiet, setSavingQuiet] = useState(false);
@@ -61,7 +70,7 @@ export function NotificationSettingsScreen() {
       .then(setPrefs)
       .catch((e) => setError(errorMessage(e)))
       .finally(() => setLoading(false));
-    void Notifications.getPermissionsAsync().then((r) => setDeviceStatus(r.status));
+    void readDevicePermissionStatus().then(setDeviceStatus);
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -202,7 +211,7 @@ export function NotificationSettingsScreen() {
           <AppButton
             title="Re-check device permission"
             variant="ghost"
-            onPress={() => void Notifications.getPermissionsAsync().then((r) => setDeviceStatus(r.status))}
+            onPress={() => void readDevicePermissionStatus().then(setDeviceStatus)}
           />
         </View>
       ) : null}
