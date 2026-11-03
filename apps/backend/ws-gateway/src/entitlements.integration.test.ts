@@ -95,6 +95,8 @@ async function createFixture(role: 'picker' | 'partner') {
     pub,
     sub,
     token: session.token,
+    sessionId: session.sessionId,
+    revocationKey: auth.SESSION_REVOKED_PREFIX + session.sessionId,
     userId,
     storeId,
     staffId,
@@ -103,6 +105,7 @@ async function createFixture(role: 'picker' | 'partner') {
       if (cleaned) return;
       cleaned = true;
       await pub.del(auth.sessionKey(session.sessionId)).catch(() => undefined);
+      await pub.del(auth.SESSION_REVOKED_PREFIX + session.sessionId).catch(() => undefined);
       await Promise.allSettled([gateway.close(), pub.quit(), sub.quit()]);
       if (role === 'picker') await prisma.staff.deleteMany({ where: { id: staffId } });
       await prisma.store.deleteMany({ where: { id: storeId } });
@@ -222,6 +225,106 @@ describe('WebSocket live entitlement revocation (real Postgres + Redis)', () => 
       client = await connectScopedClient(fixture);
       const revoked = waitForClose(client.ws);
       await fixture.prisma.store.update({ where: { id: fixture.storeId }, data: { partnerId: null } });
+      await expectRevokedAndReconnectDenied(fixture, client, revoked);
+    } finally {
+      await closeClient(client);
+      await fixture.cleanup();
+    }
+  });
+  it('removes an already-connected staff socket when its assignment is deleted', async () => {
+    const fixture = await createFixture('picker');
+    let client: ReturnType<typeof openClient> | undefined;
+    try {
+      client = await connectScopedClient(fixture);
+      const revoked = waitForClose(client.ws);
+      await fixture.prisma.staff.delete({ where: { id: fixture.staffId } });
+      await expectRevokedAndReconnectDenied(fixture, client, revoked);
+    } finally {
+      await closeClient(client);
+      await fixture.cleanup();
+    }
+  });
+
+  it('removes an already-connected staff socket when its assignment role changes', async () => {
+    const fixture = await createFixture('picker');
+    let client: ReturnType<typeof openClient> | undefined;
+    try {
+      client = await connectScopedClient(fixture);
+      const revoked = waitForClose(client.ws);
+      await fixture.prisma.staff.update({
+        where: { id: fixture.staffId },
+        data: { role: 'manager' },
+      });
+      await expectRevokedAndReconnectDenied(fixture, client, revoked);
+    } finally {
+      await closeClient(client);
+      await fixture.cleanup();
+    }
+  });
+
+  it('removes an already-connected staff socket when its assignment moves to another store', async () => {
+    const fixture = await createFixture('picker');
+    const otherStoreId = randomUUID();
+    let client: ReturnType<typeof openClient> | undefined;
+    try {
+      await fixture.prisma.store.create({
+        data: { id: otherStoreId, name: 'ws-entitlement-reassigned-' + otherStoreId },
+      });
+      client = await connectScopedClient(fixture);
+      const revoked = waitForClose(client.ws);
+      await fixture.prisma.staff.update({
+        where: { id: fixture.staffId },
+        data: { storeId: otherStoreId },
+      });
+      await expectRevokedAndReconnectDenied(fixture, client, revoked);
+    } finally {
+      await closeClient(client);
+      await fixture.cleanup();
+      await fixture.prisma.store.deleteMany({ where: { id: otherStoreId } });
+    }
+  });
+
+  it('removes an already-connected socket when the database account role changes', async () => {
+    const fixture = await createFixture('picker');
+    let client: ReturnType<typeof openClient> | undefined;
+    try {
+      client = await connectScopedClient(fixture);
+      const revoked = waitForClose(client.ws);
+      await fixture.prisma.user.update({
+        where: { id: fixture.userId },
+        data: { role: 'manager' },
+      });
+      await expectRevokedAndReconnectDenied(fixture, client, revoked);
+    } finally {
+      await closeClient(client);
+      await fixture.cleanup();
+    }
+  });
+
+  it('removes an already-connected socket when the account is soft-deleted', async () => {
+    const fixture = await createFixture('picker');
+    let client: ReturnType<typeof openClient> | undefined;
+    try {
+      client = await connectScopedClient(fixture);
+      const revoked = waitForClose(client.ws);
+      await fixture.prisma.user.update({
+        where: { id: fixture.userId },
+        data: { deletedAt: new Date() },
+      });
+      await expectRevokedAndReconnectDenied(fixture, client, revoked);
+    } finally {
+      await closeClient(client);
+      await fixture.cleanup();
+    }
+  });
+
+  it('removes an already-connected socket when its session family is revoked', async () => {
+    const fixture = await createFixture('picker');
+    let client: ReturnType<typeof openClient> | undefined;
+    try {
+      client = await connectScopedClient(fixture);
+      const revoked = waitForClose(client.ws);
+      await fixture.pub.set(fixture.revocationKey, '1', 'EX', 7 * 24 * 60 * 60);
       await expectRevokedAndReconnectDenied(fixture, client, revoked);
     } finally {
       await closeClient(client);
