@@ -24,7 +24,7 @@ export interface ImageRouteDeps {
    * UX: /images/<productId> must never 404 for a seeded product). */
   placeholder?: (productId: string) => Promise<{ svg: string; etag: string } | undefined> | { svg: string; etag: string } | undefined;
   /** Detect historical proof photos created before StoredImageRecord.private existed. */
-  isLegacyPrivateProof?: (id: string) => Promise<boolean>;
+  isLegacyPrivateProof?: (id: string, productId: string | null) => Promise<boolean>;
 }
 
 export function imageRoutes(deps: ImageRouteDeps): Router {
@@ -71,7 +71,9 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
       return;
     }
     const [bytes, record] = await Promise.all([deps.storage.get(id), deps.service.getRecord(id)]);
-    const legacyPrivate = record?.private ? false : (await deps.isLegacyPrivateProof?.(id)) === true;
+    const legacyPrivate = record && !record.private
+      ? (await deps.isLegacyPrivateProof?.(id, record.productId ?? null)) === true
+      : false;
     if (record?.private === true || legacyPrivate) {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
       return;
