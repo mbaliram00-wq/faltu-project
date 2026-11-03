@@ -170,7 +170,7 @@
 | `apps/restaurant-mobile/src/alerts.test.ts` | restaurant-mobile | 12 tests |
 | `apps/restaurant-mobile/src/auth-screen.test.ts` | restaurant-mobile | 4 tests |
 | `apps/restaurant-mobile/src/authz.test.ts` | restaurant-mobile | 12 tests |
-| `apps/restaurant-mobile/src/finance-statement.test.ts` | restaurant-mobile | 6 tests |
+| `apps/restaurant-mobile/src/finance-statement.test.ts` | restaurant-mobile | 9 tests |
 | `apps/restaurant-mobile/src/i18n.test.ts` | restaurant-mobile | 15 tests |
 | `apps/restaurant-mobile/src/labels.test.ts` | restaurant-mobile | 45 tests |
 | `apps/restaurant-mobile/src/order-ops.test.ts` | restaurant-mobile | 18 tests |
