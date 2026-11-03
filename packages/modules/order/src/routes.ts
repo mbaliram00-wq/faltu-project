@@ -1411,7 +1411,29 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       const photoId = req.params['photoId'] as string;
-      await assertRiderOrOps(user, id);
+      const existing = await service.getOrder(id);
+      if (!existing) throw notFound('Order');
+
+      // Buyers may view proof photos only for their own order. Riders still
+      // need the active assignment, while admin/support/manager use the
+      // existing order-scoped ops ACL.
+      if (user.role === 'buyer') {
+        if (existing.buyerId !== user.sub) throw notFound('Order');
+      } else {
+        await assertRiderOrOps(user, id);
+      }
+
+      const proof = await getDeliveryProof(id);
+      const privateUrl = `/orders/${id}/delivery-proof/photo/${photoId}`;
+      const legacyUrl = `/images/${photoId}`;
+      if (
+        !proof ||
+        proof.status !== 'VERIFIED' ||
+        (proof.photoUrl !== privateUrl && proof.photoUrl !== legacyUrl)
+      ) {
+        throw notFound('DeliveryProof evidence');
+      }
+
       if (!deps.readProofEvidence) throw notFound('DeliveryProof evidence');
       const evidence = await deps.readProofEvidence(photoId);
       if (!evidence || evidence.orderId !== id) throw notFound('DeliveryProof evidence');
