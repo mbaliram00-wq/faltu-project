@@ -518,9 +518,9 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/orders/:id/delivery-proof/otp` | rider/ops | Request delivery OTP challenge; code sent to buyer, only its hash stored |
 | `POST` | `/orders/:id/delivery-proof` | rider/ops | Submit proof `{ type: OTP\|PHOTO\|SIGNATURE, otp?, evidenceBase64? }` → `DELIVERED`. OTP requires a prior challenge; PHOTO/SIGNATURE require server-stored evidence. |
 | `POST` | `/orders/:id/delivery-proof/photo` | rider | Upload validated JPEG/PNG/WebP evidence bytes (≤5MB) when `photo_delivery_proof` is enabled; stores as private evidence. |
-| `GET` | `/orders/:id/delivery-proof/photo/:photoId` | assigned rider/ops | Read evidence for that order only; `Cache-Control: private, no-store`, `nosniff`. |
+| `GET` | `/orders/:id/delivery-proof/photo/:photoId` | buyer owner/assigned rider/ops | Read verified evidence for that order only; `Cache-Control: private, no-store`, `nosniff`. |
 | `POST` | `/orders/:id/pickup-handover` | partner/manager/kitchen | Issue a short-lived, single-use handover code for a packed order (feature-gated). |
-| `GET` | `/orders/:id/delivery-proof` | rider/ops | Current proof row (status/attempts) |
+| `GET` | `/orders/:id/delivery-proof` | buyer owner/assigned rider/ops | Current proof row (status/attempts), scoped to the caller's own order or authorized assignment |
 | `GET` | `/orders/:id/cod` | rider/ops | COD status: due / collected / outstanding |
 | `GET` | `/orders/:id/cod/collections/:key` | rider/ops | Exact keyed receipt for timeout/app-restart recovery; 404 means not recorded |
 | `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; default CASH; CASH/UPI is rider-reported, not PSP-verified. **Required `Idempotency-Key`**: replay requires same amount+tender; otherwise 409 `IDEMPOTENCY_CONFLICT` |
