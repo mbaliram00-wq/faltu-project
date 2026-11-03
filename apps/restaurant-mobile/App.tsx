@@ -227,12 +227,12 @@ const SETTLEMENT_TONE: Record<PayoutSettlement['status'], Tone> = {
   PAYOUT_CREATED: 'info',
   FAILED: 'error',
 };
-const PAYOUT_LABEL: Record<NonNullable<PayoutSettlement['payout']>['status'], string> = {
-  PENDING: 'Pending',
-  PROCESSING: 'Processing',
-  SUCCESS: 'Paid',
-  FAILED: 'Failed',
-  REVERSED: 'Reversed',
+const PAYOUT_LABEL: Record<NonNullable<PayoutSettlement['payout']>['status'], MessageKey> = {
+  PENDING: 'more.payoutPending',
+  PROCESSING: 'more.payoutProcessing',
+  SUCCESS: 'more.payoutPaid',
+  FAILED: 'more.payoutFailed',
+  REVERSED: 'more.payoutReversed',
 };
 const PAYOUT_TONE: Record<NonNullable<PayoutSettlement['payout']>['status'], Tone> = {
   PENDING: 'neutral',
@@ -3839,7 +3839,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 <View style={{ marginTop: 6, gap: 3 }}>
                   <View style={styles.rowBetween}>
                     <Text style={{ color: colors.textMuted, fontSize: 11 }}>{t(lang, 'more.payout')}</Text>
-                    <Pill label={PAYOUT_LABEL[s.payout.status] ?? s.payout.status} tone={PAYOUT_TONE[s.payout.status] ?? 'neutral'} />
+                    <Pill label={t(lang, PAYOUT_LABEL[s.payout.status])} tone={PAYOUT_TONE[s.payout.status] ?? 'neutral'} />
                   </View>
                   <View style={styles.rowBetween}>
                     <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
