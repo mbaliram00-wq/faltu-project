@@ -149,6 +149,92 @@ describe('calculateWeeklySettlements', () => {
   });
 });
 
+describe('getSettlementsForPayee', () => {
+  it('returns order count and a minimal payout summary scoped to the same payee', async () => {
+    const createdAt = new Date('2026-11-01T10:00:00.000Z');
+    const processedAt = new Date('2026-11-02T10:00:00.000Z');
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
+      {
+        id: 's1',
+        payeeId: 'partner-1',
+        payeeType: 'partner',
+        week: '2026-W44',
+        grossPaisa: 20_000,
+        deductionsPaisa: 3_000,
+        netPaisa: 17_000,
+        status: 'PAYOUT_CREATED',
+        orderIds: ['o1', 'o2'],
+        createdAt,
+        updatedAt: processedAt,
+      },
+    ] as never);
+    vi.mocked(prisma.payout.findMany).mockResolvedValue([
+      {
+        id: 'payout-1',
+        settlementId: 's1',
+        amountPaisa: 17_000,
+        method: 'bank',
+        status: 'PROCESSING',
+        gatewayPayoutId: 'pout_123',
+        createdAt,
+        processedAt: null,
+      },
+    ] as never);
+
+    const result = await getSettlementsForPayee('partner-1', 'partner', 10);
+
+    expect(prisma.payout.findMany).toHaveBeenCalledWith({
+      where: { settlementId: { in: ['s1'] }, payeeId: 'partner-1', payeeType: 'partner' },
+      select: {
+        id: true,
+        settlementId: true,
+        amountPaisa: true,
+        method: true,
+        status: true,
+        gatewayPayoutId: true,
+        createdAt: true,
+        processedAt: true,
+      },
+    });
+    expect(result[0]).toMatchObject({
+      id: 's1',
+      orderCount: 2,
+      payout: {
+        id: 'payout-1',
+        amountPaisa: 17_000,
+        method: 'bank',
+        status: 'PROCESSING',
+        gatewayPayoutId: 'pout_123',
+        createdAt,
+        processedAt: null,
+      },
+    });
+  });
+
+  it('returns no payout details when the settlement has no matching payout', async () => {
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
+      {
+        id: 's2',
+        payeeId: 'partner-1',
+        payeeType: 'partner',
+        week: '2026-W44',
+        grossPaisa: 10_000,
+        deductionsPaisa: 1_500,
+        netPaisa: 8_500,
+        status: 'READY',
+        orderIds: [],
+        createdAt: new Date('2026-11-01T10:00:00.000Z'),
+        updatedAt: new Date('2026-11-01T10:00:00.000Z'),
+      },
+    ] as never);
+    vi.mocked(prisma.payout.findMany).mockResolvedValue([] as never);
+
+    const result = await getSettlementsForPayee('partner-1', 'partner', 10);
+
+    expect(result[0]).toMatchObject({ id: 's2', orderCount: 0, payout: null });
+  });
+});
+
 describe('getStaleSettlements', () => {
   it('keys the query on readiedAt (or createdAt fallback), not createdAt alone', async () => {
     vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
