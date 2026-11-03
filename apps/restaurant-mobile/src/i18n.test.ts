@@ -40,6 +40,15 @@ describe('t', () => {
     expect(t('hi', 'more.exportPdf', { n: 50 })).toBe('PDF साझा करें (50)');
     expect(t('en', 'more.statementExportUnavailable')).toContain('PDF');
     expect(t('hi', 'more.statementExportUnavailable')).toContain('PDF');
+
+  it('explains staff roster and admin-only controls in both languages', () => {
+    expect(t('en', 'staff.rosterOnly')).toContain('does not create login access');
+    expect(t('hi', 'staff.rosterOnly')).toContain('लॉगिन नहीं बनेगा');
+    expect(t('en', 'staff.defaultKitchenRole')).toContain('kitchen staff only');
+    expect(t('hi', 'staff.defaultKitchenRole')).toContain('केवल किचन स्टाफ');
+    expect(t('en', 'staff.reactivationAdminOnly')).toContain('administrator');
+    expect(t('hi', 'staff.reactivationAdminOnly')).toContain('एडमिन');
+    expect(t('en', 'staff.removeBody')).toContain('does not notify');
   });
 
   it('interpolates variables and leaves unknown ones visible', () => {
