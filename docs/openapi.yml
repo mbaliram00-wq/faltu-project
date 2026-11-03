@@ -2901,7 +2901,8 @@ paths:
     get:
       tags:
       - Orders
-      summary: Get the delivery proof for an order (rider/ops)
+      summary: Get the delivery proof for an order (buyer owner, assigned rider or ops)
+      description: Proof metadata only; OTP hashes and challenge nonces are never returned.
       operationId: getDeliveryProof
       security:
       - bearerAuth: []
