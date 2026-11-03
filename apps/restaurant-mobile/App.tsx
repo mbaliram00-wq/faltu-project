@@ -849,6 +849,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
     let active = true;
     let registering = false;
+    let refreshQueued = false;
     const register = (deviceToken: string, platform?: string) =>
       api.registerDeviceToken(deviceToken, platform);
 
@@ -857,7 +858,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
 
     const syncRegistration = async (requestPermission: boolean) => {
-      if (registering) return;
+      if (registering) {
+        refreshQueued = true;
+        return;
+      }
       registering = true;
       try {
         const status = requestPermission
@@ -866,6 +870,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (active) setPushSetup(status);
       } finally {
         registering = false;
+        if (active && refreshQueued) {
+          refreshQueued = false;
+          void syncRegistration(false);
+        }
       }
     };
 
