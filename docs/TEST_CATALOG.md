@@ -49,8 +49,8 @@
 | `apps/backend/monolith/src/placeholder-image.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/policy.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/rate-limit-keys.test.ts` | monolith | 3 tests |
-| `apps/backend/monolith/src/spark-routes.test.ts` | monolith | 6 tests |
 | `apps/backend/monolith/src/sms-delivery.test.ts` | monolith | 6 tests |
+| `apps/backend/monolith/src/spark-routes.test.ts` | monolith | 6 tests |
 | `apps/backend/monolith/src/versioned-handlers.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/versioning.test.ts` | monolith | 11 tests |
 | `apps/backend/ws-gateway/src/authorization.test.ts` | ws-gateway | 6 tests |
