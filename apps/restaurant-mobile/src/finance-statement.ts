@@ -125,9 +125,12 @@ function payoutStatus(status: NonNullable<PayoutSettlement['payout']>['status'],
   }
 }
 
-function orderCount(row: PayoutSettlement): string {
-  if (typeof row.orderCount === 'number' && Number.isFinite(row.orderCount) && row.orderCount >= 0) {
-    return String(Math.floor(row.orderCount));
+/** Prefer the API's count, fall back to legacy IDs, and never invent zero for unknown data. */
+export function settlementOrderCount(
+  row: Pick<PayoutSettlement, 'orderCount' | 'orderIds'>,
+): string {
+  if (typeof row.orderCount === 'number' && Number.isSafeInteger(row.orderCount) && row.orderCount >= 0) {
+    return String(row.orderCount);
   }
   return Array.isArray(row.orderIds) ? String(row.orderIds.length) : '—';
 }
@@ -167,7 +170,7 @@ export function settlementStatementHtml(
         '<div><span>' + copy.fee + '</span><strong>' + amount(row.deductionsPaisa, options.lang) + '</strong></div>' +
         '<div><span>' + copy.net + '</span><strong>' + amount(row.netPaisa, options.lang) + '</strong></div>' +
       '</div>' +
-      '<div class="detail"><span>' + copy.orders + '</span><strong>' + orderCount(row) + '</strong></div>' +
+      '<div class="detail"><span>' + copy.orders + '</span><strong>' + settlementOrderCount(row) + '</strong></div>' +
       '<div class="payout"><div class="detail"><span>' + copy.payout + '</span><strong>' + escapeHtml(payoutSummary) + '</strong></div>' +
       payoutDetails + '</div>' +
       '</section>';
