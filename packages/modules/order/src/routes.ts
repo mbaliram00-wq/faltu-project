@@ -42,7 +42,7 @@ import {
 } from './validators.js';
 import { isValidStatus, canTransition } from './state-machine.js';
 import { createHash } from 'node:crypto';
-import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
+import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof, toPublicDeliveryProof } from './proof.js';
 import { decodeProofImage } from './proof-evidence.js';
 import type { DeliveryOtpNotice } from './proof.js';
 import { collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
@@ -1349,7 +1349,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       await assertRiderOrOps(user, id);
       const result = await requestDeliveryOtp(id, user.sub, deps);
-      res.status(201).json(result);
+      res.status(201).json({ ...result, proof: toPublicDeliveryProof(result.proof) });
     }),
   );
 
@@ -1364,7 +1364,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       await assertRiderOrOps(user, id);
       const body = deliveryProofSchema.parse(req.body);
       const result = await submitDeliveryProof(id, user.sub, body, deps);
-      res.status(200).json(result);
+      res.status(200).json({ ...result, proof: toPublicDeliveryProof(result.proof) });
     }),
   );
 
@@ -1383,13 +1383,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       const proof = await getDeliveryProof(id);
       if (!proof) throw notFound('DeliveryProof');
-      // The OTP is only four digits. Its hash is vulnerable to offline
-      // brute-force when paired with the public order id, so never serialize
-      // either the hash or the single-use challenge nonce to any API caller.
-      const safeProof = { ...proof };
-      Reflect.deleteProperty(safeProof, 'otpHash');
-      Reflect.deleteProperty(safeProof, 'requestedNonce');
-      res.json(safeProof);
+      res.json(toPublicDeliveryProof(proof));
     }),
   );
 
