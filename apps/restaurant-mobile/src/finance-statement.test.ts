@@ -79,6 +79,14 @@ describe('settlementStatementHtml', () => {
     expect(html).not.toContain('failureReason');
   });
 
+  it('does not round fractional paisa into a financial amount', () => {
+    const html = settlementStatementHtml(
+      [settlement({ grossPaisa: 12_345.6 })],
+      { lang: 'en', generatedAt: NOW },
+    );
+    expect(html).toContain('<span>Food gross</span><strong>—</strong>');
+  });
+
   it('escapes partner and payout reference content before inserting HTML', () => {
     const row = settlement({
       payout: {
