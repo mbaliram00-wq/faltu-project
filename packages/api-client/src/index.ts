@@ -2478,7 +2478,8 @@ export interface PayoutSettlement {
   deductionsPaisa: number;
   netPaisa: number;
   status: 'CALCULATING' | 'READY' | 'PAYOUT_CREATED' | 'FAILED';
-  orderCount?: number;
+  /** null when legacy settlement rows do not contain a usable order list. */
+  orderCount?: number | null;
   /** Legacy response field; the partner UI uses orderCount, not raw order IDs. */
   orderIds?: string[];
   payout?: PayoutSettlementPayout | null;
