@@ -296,7 +296,7 @@
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 24 tests |
-| `apps/backend/ws-gateway/src/entitlements.integration.test.ts` | ws-gateway | 4 tests |
+| `apps/backend/ws-gateway/src/entitlements.integration.test.ts` | ws-gateway | 10 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 4 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 5 tests |
