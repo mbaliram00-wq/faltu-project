@@ -3890,9 +3890,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       {relativeTimeText(lang, s.payout.processedAt ?? s.payout.createdAt)}
                     </Text>
                   </View>
-                ) : (
+                ) : s.payout === null ? (
                   <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 5 }}>
                     {t(lang, 'more.noPayout')}
+                  </Text>
+                ) : (
+                  <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 5 }}>
+                    {t(lang, 'more.payoutDetailsUnavailable')}
                   </Text>
                 )}
               </View>
