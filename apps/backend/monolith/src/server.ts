@@ -431,6 +431,32 @@ const mapMatchService = new MapMatchService({
 const mapMatchWindow = new MatchWindow(redisKv, { windowTtlSec: 600 });
 const imageService = new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' });
 const imageStorage = diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads');
+let legacyProofImageIdsPromise: Promise<Set<string>> | undefined;
+
+/**
+ * Legacy proof photos predate the StoredImageRecord.private marker. Build one
+ * process-local index once rather than querying DeliveryProof on every product
+ * image request. A failed lookup remains fail-closed and can be retried.
+ */
+async function isLegacyPrivateProofImage(id: string): Promise<boolean> {
+  if (!legacyProofImageIdsPromise) {
+    const pending = prisma.deliveryProof
+      .findMany({
+        where: { photoUrl: { startsWith: '/images/' } },
+        select: { photoUrl: true },
+      })
+      .then((proofs) => new Set(
+        proofs
+          .map((proof) => proof.photoUrl)
+          .filter((url): url is string => typeof url === 'string' && url.startsWith('/images/')),
+      ));
+    legacyProofImageIdsPromise = pending.catch((error: unknown) => {
+      legacyProofImageIdsPromise = undefined;
+      throw error;
+    });
+  }
+  return (await legacyProofImageIdsPromise).has(`/images/${id}`);
+}
 
 /** WebP encoder (sharp, max 1024px, quality 80) — lazy import so sharp absence never breaks boot. */
 let webpEncoderPromise: Promise<ImageEncoder | undefined> | undefined;
@@ -956,18 +982,7 @@ app.use(
     storage: imageStorage,
     baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
     encoder: loadWebpEncoder(),
-    isLegacyPrivateProof: async (id) => {
-      const cacheKey = `faltu:img:legacy-proof-private:${id}`;
-      const cached = await redis.get(cacheKey);
-      if (cached === '1') return true;
-      if (cached === '0') return false;
-      const proof = await prisma.deliveryProof.findFirst({
-        where: { photoUrl: `/images/${id}` },
-        select: { orderId: true },
-      });
-      await redis.set(cacheKey, proof ? '1' : '0', 'EX', 300);
-      return Boolean(proof);
-    },
+    isLegacyPrivateProof: isLegacyPrivateProofImage,
     placeholder: async (productId) => {
       const product = await prisma.product.findUnique({
         where: { id: productId },
