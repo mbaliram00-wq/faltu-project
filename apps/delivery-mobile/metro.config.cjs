@@ -32,7 +32,10 @@ const FORCED = {
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   for (const pkg of Object.keys(FORCED)) {
-    if (moduleName === pkg || moduleName.startsWith(`${pkg}/`)) {
+    // React Native 0.88 has package-export subpaths (for example,
+    // react-native/react-private-interface) that are not filesystem paths.
+    // Keep those on Metro's package-export resolver instead of path-rewriting.
+    if (moduleName === pkg || (pkg !== 'react-native' && moduleName.startsWith(`${pkg}/`))) {
       const sub = moduleName.slice(pkg.length);
       return context.resolveRequest(context, `${FORCED[pkg]}${sub}`, platform);
     }
