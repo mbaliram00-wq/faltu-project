@@ -128,6 +128,7 @@ import {
   deleteDeviceTokenOf,
   getPreference,
 } from '@faltu/modules/notification';
+import { sniffProofImageType } from '@faltu/modules/order';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
 import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries } from '@faltu/modules/dispatch';
@@ -1489,24 +1490,25 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
   readProofEvidence: async (id: string) => {
     const [record, bytes] = await Promise.all([imageService.getRecord(id), imageStorage.get(id)]);
     if (!bytes) return null;
+
+    // Never trust contentType on stored legacy records: older upload handlers
+    // accepted client-supplied MIME values. Verify the actual bytes and only
+    // serve the three supported raster formats on the private reader.
+    const safeBytes = Buffer.from(bytes);
+    const contentType = sniffProofImageType(safeBytes);
+    if (!contentType) return null;
+
     if (record?.private && record.productId) {
-      return {
-        orderId: record.productId,
-        bytes: Buffer.from(bytes),
-        contentType: record.webp ? 'image/webp' : (record.contentType ?? 'application/octet-stream'),
-      };
+      return { orderId: record.productId, bytes: safeBytes, contentType };
     }
+
     // Historical evidence used /images/:id before private metadata existed.
     const legacyProof = await prisma.deliveryProof.findFirst({
       where: { photoUrl: `/images/${id}` },
       select: { orderId: true },
     });
     if (!legacyProof) return null;
-    return {
-      orderId: legacyProof.orderId,
-      bytes: Buffer.from(bytes),
-      contentType: record?.webp ? 'image/webp' : (record?.contentType ?? 'application/octet-stream'),
-    };
+    return { orderId: legacyProof.orderId, bytes: safeBytes, contentType };
   },
   // Order-create idempotency is now durable (OrderCreationIdempotency table);
   // Redis is no longer on this path. Kept as a no-op seam for compatibility.
