@@ -151,9 +151,9 @@ export async function verifyRefreshToken(
 
 export const OTP_LIMITS = { SEND_MAX, VERIFY_MAX, SEND_TTL_SEC, VERIFY_TTL_SEC, REFRESH_TTL_SEC, GLOBAL_SEND_MAX };
 
-/** Production always refuses, even if AUTH_DEV_LOGIN=1 was left on. */
+/** Dev-login is restricted to explicitly enabled local development. */
 export function devLoginEnabled(nodeEnv: string | undefined, flag: string | undefined): boolean {
-  return nodeEnv !== 'production' && flag === '1';
+  return nodeEnv === 'development' && flag === '1';
 }
 
 /** Client may name at most this many acceptable roles. It never grants one. */
