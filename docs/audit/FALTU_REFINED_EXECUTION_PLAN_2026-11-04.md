@@ -13,7 +13,7 @@ The GitHub connector can inspect and mutate repository files/metadata, but it ca
 
 - GitHub Actions run for the 2026-11-04 plan commit `64adab8da4ad3d677c6d28ba0eac02337d1f8e79` failed in roughly three seconds.
 - The `gate (24)` job had no runner assignment/steps in the Jobs API; Docker, PostgreSQL/Redis integration and Expo Android matrix jobs were skipped because they depend on gate. This is consistent with issue #54's runner-provisioning evidence; it does not establish a test failure or a pass.
-- `master` workflow couples `integration` and `docker` to `gate`; the Android SDK58 matrix also depends on `gate`. Draft PR #123 removes the gate dependency for integration/Docker and adds an aggregate result, but its first run failed before step execution on all attempted jobs. It is not merged or verified.
+- `master` workflow couples `integration` and `docker` to `gate`; the Android SDK58 matrix also depends on `gate`. Draft PR #123 removes the gate dependency for integration/Docker and adds an aggregate result. Its current head is `2a35c58e55117984eeb4a9bfb9c2994ec707f78b`; latest run `41786167775` failed for gate, integration, Docker and aggregate without step records. It is not merged or verified.
 - `docs/IMPLEMENTATION_STATUS.md` reports last updated 2026-10-20. Treat its claims as historical until reconciled against current code, tests and builds.
 - Current open PR inventory includes rider PRs #74, #76–#80 and #91 as well as partner, CI, security and infrastructure PRs. Re-fetch current PR metadata and compare every head to master before action.
 - Current CI workflow contains SDK58 checks and nine Android workspaces, but workflow definitions are not proof that app manifests/native projects are compatible or device workflows pass.
