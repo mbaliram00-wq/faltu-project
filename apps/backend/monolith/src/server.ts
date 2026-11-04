@@ -110,6 +110,7 @@ import {
 } from '@faltu/modules/payment';
 import {
   createInventoryRoutes,
+  canManageStore,
   reserveLines,
   promoteLines,
   softReserveLines,
@@ -1629,6 +1630,7 @@ app.use(
 app.use(
   '/ads',
   createAdsRoutes({
+    canManageStore,
     counters: async (storeId: string) => {
       const rows = await prisma.adCampaign.findMany({
         where: { storeId, status: 'ACTIVE' },
