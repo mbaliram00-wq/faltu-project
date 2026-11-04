@@ -51,12 +51,23 @@ let replenishments: {
 }[] = [];
 const inMemoryReceiptIds = new Map<string, string>();
 
-function receiptStorageKey(requestId: string, quantity: number): string {
-  return `faltu:supplier:receipt:${storeId()}:${requestId}:${quantity}`;
+function receiptStoragePrefix(requestId: string): string {
+  return `faltu:supplier:receipt:${storeId()}:${requestId}:`;
 }
 
-function stableReceiptId(requestId: string, quantity: number): { id: string; key: string } {
-  const key = receiptStorageKey(requestId, quantity);
+function receiptStorageKey(requestId: string, quantity: number, claimedQuantity: number): string {
+  // A new receipt of the same size after a successful partial receipt must
+  // get a different key. If the prior HTTP response was lost, the refreshed
+  // claimedQuantity advances and cannot accidentally replay the old receipt.
+  return `${receiptStoragePrefix(requestId)}${claimedQuantity}:${quantity}`;
+}
+
+function stableReceiptId(
+  requestId: string,
+  quantity: number,
+  claimedQuantity: number,
+): { id: string; key: string } {
+  const key = receiptStorageKey(requestId, quantity, claimedQuantity);
   let id = inMemoryReceiptIds.get(key);
   try { id = localStorage.getItem(key) || id; } catch { /* memory fallback */ }
   if (!id) id = crypto.randomUUID();
@@ -65,10 +76,21 @@ function stableReceiptId(requestId: string, quantity: number): { id: string; key
   return { id, key };
 }
 
-function clearReceiptId(key: string, id: string): void {
-  if (inMemoryReceiptIds.get(key) === id) inMemoryReceiptIds.delete(key);
+function clearReceiptId(requestId: string, id: string, exactKey?: string): void {
+  const prefix = receiptStoragePrefix(requestId);
+  if (exactKey && inMemoryReceiptIds.get(exactKey) === id) inMemoryReceiptIds.delete(exactKey);
+  // A pending receipt may have been created by an earlier page load, so its
+  // exact claim-quantity key is not present in this handler's closure.
+  for (const [key, value] of inMemoryReceiptIds) {
+    if (key.startsWith(prefix) && value === id) inMemoryReceiptIds.delete(key);
+  }
   try {
-    if (localStorage.getItem(key) === id) localStorage.removeItem(key);
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(prefix) && localStorage.getItem(key) === id) {
+        localStorage.removeItem(key);
+      }
+    }
   } catch { /* memory fallback */ }
 }
 let replenishProductId = '';
@@ -218,15 +240,15 @@ function render() {
       const requestId = el.dataset['receive'] ?? el.dataset['receiptRequest']!;
       const qty = Number(el.dataset['qty'] ?? '0');
       const retryId = el.dataset['receiptRetry'];
-      const generated = retryId ? null : stableReceiptId(requestId, qty);
+      const claimedQuantity = Number(el.dataset['claimed'] ?? '0');
+      const generated = retryId ? null : stableReceiptId(requestId, qty, claimedQuantity);
       const receiptId = retryId ?? generated!.id;
-      const storageKey = generated?.key ?? receiptStorageKey(requestId, qty);
       loading = true;
       render();
       void client()
         .receiveReplenishment({ requestId, quantity: qty, receiptId })
         .then(() => {
-          clearReceiptId(storageKey, receiptId);
+          clearReceiptId(requestId, receiptId, generated?.key);
           return loadReplenishments();
         })
         .then(() => setStatus(`Received ${qty} × ${short(requestId)}`))
@@ -455,7 +477,7 @@ function renderReplenish() {
               <td><span class="badge">${r.status}</span></td>
               <td class="row">${
                 r.pendingReceipts.map((p) => `<button type="button" data-receipt-retry="${p.id}" data-receipt-request="${r.id}" data-qty="${p.quantity}" ${loading ? 'disabled' : ''}>Retry ${p.quantity}</button>`).join('') +
-                (r.remainingQuantity > 0 ? `<button type="button" data-receive="${r.id}" data-qty="${r.remainingQuantity}" ${loading ? 'disabled' : ''}>Receive remaining ${r.remainingQuantity}</button>` : '') ||
+                (r.remainingQuantity > 0 ? `<button type="button" data-receive="${r.id}" data-qty="${r.remainingQuantity}" data-claimed="${r.quantity - r.remainingQuantity}" ${loading ? 'disabled' : ''}>Receive remaining ${r.remainingQuantity}</button>` : '') ||
                 '<span class="muted">—</span>'
               }</td>
             </tr>`)
