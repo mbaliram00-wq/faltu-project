@@ -100,14 +100,16 @@ export function createSupplierRoutes(deps: SupplierRouteDeps = {}): ReturnType<t
       const body = (req.body ?? {}) as Record<string, unknown>;
       const requestId = String(body['requestId'] ?? '');
       const quantity = Number(body['quantity']);
-      const receiptId = body['receiptId'] ? String(body['receiptId']) : randomUUID();
+      const receiptId = String(body['receiptId'] ?? '').trim();
       if (!requestId) throw badRequest('requestId is required');
       if (!RECEIPT_ROLES.has(user.role)) throw forbidden('This role cannot receive store goods');
+      if (!receiptId) throw badRequest('receiptId is required for safe receipt retries');
       const targetStoreId = await deps.resolveReceiptStoreId?.(requestId, receiptId);
       if (!targetStoreId) throw notFound('Replenishment request');
       if (!deps.canManageStore || !(await deps.canManageStore(user, targetStoreId))) {
         throw forbidden('Not allowed to receive goods for this store');
       }
+>>>>>>> 99f83d2d (fix(integrity): require stable receipt idempotency key)
       res.status(201).json({
         receipt: await receiveReplenishment(
           { requestId, quantity, coldChain: body['coldChain'] === true, receiptId },
