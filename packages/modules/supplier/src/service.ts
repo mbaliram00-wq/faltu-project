@@ -20,6 +20,7 @@ export const REPLENISHMENT_STATUSES: readonly ReplenishmentStatus[] = [
 export type ApplyReceipt = (
   storeId: string,
   lines: { productId: string; quantity: number }[],
+  operationKey: string,
 ) => Promise<boolean>;
 
 export interface ReceiveReceiptInput {
@@ -62,6 +63,21 @@ function toReplenishmentView(row: {
     quantity: row.quantity,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toReceiptView(
+  receipt: { id: string; requestId: string; quantity: number; coldChain: boolean; receivedAt: Date },
+  request: { storeId: string; productId: string },
+): ReceiptView {
+  return {
+    id: receipt.id,
+    requestId: receipt.requestId,
+    storeId: request.storeId,
+    productId: request.productId,
+    quantity: receipt.quantity,
+    coldChain: receipt.coldChain,
+    receivedAt: receipt.receivedAt.toISOString(),
   };
 }
 
@@ -108,8 +124,8 @@ export async function listReplenishments(options: {
 }
 
 /**
- * Status a request takes after receiving `received` of `requested`: a partial
- * receipt leaves it OPEN for the remainder, a full one closes it.
+ * Status a request takes after cumulatively receiving `received` of
+ * `requested`: a partial receipt leaves it OPEN, a full one closes it.
  */
 export function replenishmentStatusAfter(
   requested: number,
@@ -127,9 +143,108 @@ export interface ReceiveDeps {
   isMenuStore?: (storeId: string) => Promise<boolean>;
 }
 
+type ReplenishmentRow = {
+  id: string;
+  storeId: string;
+  productId: string;
+  quantity: number;
+  status: string;
+};
+
+type ReceiptRow = {
+  id: string;
+  requestId: string;
+  quantity: number;
+  coldChain: boolean;
+  status: string;
+  receivedAt: Date;
+};
+
+const RECEIPT_PENDING = 'PENDING';
+const RECEIPT_COMMITTED = 'COMMITTED';
+
 /**
- * Receive goods against an OPEN request. Idempotent per receipt `id`: the caller
- * supplies `receiptId`, so a retried delivery never double-adds stock.
+ * Reserve receipt quantity under a PostgreSQL row lock. PENDING rows reserve
+ * capacity too, so two concurrent deliveries cannot both consume the same
+ * remaining quantity. The reservation is durable and retryable.
+ */
+async function claimReceipt(
+  input: ReceiveReceiptInput & { receiptId: string },
+): Promise<{ request: ReplenishmentRow; receipt: ReceiptRow; committed: boolean }> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ReplenishmentRequest" WHERE "id" = ${input.requestId} FOR UPDATE`;
+
+    const request = await tx.replenishmentRequest.findUnique({
+      where: { id: input.requestId },
+    }) as ReplenishmentRow | null;
+    if (!request) throw notFound('Replenishment request');
+
+    const existing = await tx.inboundReceipt.findUnique({
+      where: { id: input.receiptId },
+    }) as ReceiptRow | null;
+
+    if (existing) {
+      if (
+        existing.requestId !== request.id ||
+        existing.quantity !== input.quantity ||
+        existing.coldChain !== (input.coldChain ?? false)
+      ) {
+        throw conflict('Receipt id was already used with a different request or payload', {
+          code: 'RECEIPT_IDEMPOTENCY_CONFLICT',
+        });
+      }
+      if (existing.status === RECEIPT_COMMITTED) {
+        return { request, receipt: existing, committed: true };
+      }
+      if (existing.status !== RECEIPT_PENDING) {
+        throw conflict('Receipt is not in a retryable state', {
+          code: 'RECEIPT_NOT_RETRYABLE',
+          status: existing.status,
+        });
+      }
+      return { request, receipt: existing, committed: false };
+    }
+
+    if (request.status !== 'OPEN') {
+      throw conflict(`Request is ${request.status.toLowerCase()} — already closed`, {
+        code: 'REPLENISHMENT_NOT_OPEN',
+        status: request.status,
+      });
+    }
+
+    const totals = await tx.inboundReceipt.aggregate({
+      where: { requestId: request.id, status: { in: [RECEIPT_PENDING, RECEIPT_COMMITTED] } },
+      _sum: { quantity: true },
+    });
+    const alreadyClaimed = totals._sum.quantity ?? 0;
+    const remaining = request.quantity - alreadyClaimed;
+    if (input.quantity > remaining) {
+      throw conflict(`Cannot receive ${input.quantity}; only ${Math.max(0, remaining)} of ${request.quantity} remains`, {
+        code: 'RECEIPT_OVER_QUANTITY',
+        requested: request.quantity,
+        alreadyReceived: alreadyClaimed,
+        remaining: Math.max(0, remaining),
+      });
+    }
+
+    const receipt = await tx.inboundReceipt.create({
+      data: {
+        id: input.receiptId,
+        requestId: request.id,
+        quantity: input.quantity,
+        coldChain: input.coldChain ?? false,
+        status: RECEIPT_PENDING,
+      },
+    }) as ReceiptRow;
+    return { request, receipt, committed: false };
+  });
+}
+
+/**
+ * Receive goods against an OPEN request. The durable receipt claim is committed
+ * before inventory mutation. Inventory restocking uses the receipt id as a
+ * durable StockOperation key; a retry after a crash replays the stock result,
+ * then marks the receipt COMMITTED without adding stock twice.
  */
 export async function receiveReplenishment(
   input: ReceiveReceiptInput & { receiptId: string },
@@ -138,67 +253,58 @@ export async function receiveReplenishment(
   if (!Number.isInteger(input.quantity) || input.quantity < 1) {
     throw badRequest('quantity must be a positive integer');
   }
+  if (!input.receiptId.trim()) throw badRequest('receiptId is required');
 
-  const existing = await prisma.inboundReceipt.findUnique({ where: { id: input.receiptId } });
-  if (existing) {
-    const req = await prisma.replenishmentRequest.findUnique({ where: { id: existing.requestId } });
-    if (!req) throw notFound('Replenishment request');
-    return {
-      id: existing.id,
-      requestId: existing.requestId,
-      storeId: req.storeId,
-      productId: req.productId,
-      quantity: existing.quantity,
-      coldChain: existing.coldChain,
-      receivedAt: existing.receivedAt.toISOString(),
-    };
+  const claim = await claimReceipt(input);
+  if (claim.committed) return toReceiptView(claim.receipt, claim.request);
+
+  const skipStock = deps.isMenuStore ? await deps.isMenuStore(claim.request.storeId) : false;
+  if (!skipStock) {
+    if (!deps.applyReceipt) {
+      throw conflict('Inventory receipt writer is unavailable; receipt remains pending for retry', {
+        code: 'RECEIPT_STOCK_WRITER_UNAVAILABLE',
+      });
+    }
+    const ok = await deps.applyReceipt(
+      claim.request.storeId,
+      [{ productId: claim.request.productId, quantity: input.quantity }],
+      `supplier-receipt:${input.receiptId}`,
+    );
+    if (!ok) {
+      throw conflict('Stock write failed; receipt remains pending for safe retry', {
+        code: 'RECEIPT_STOCK_FAILED',
+      });
+    }
   }
 
-  const request = await prisma.replenishmentRequest.findUnique({ where: { id: input.requestId } });
-  if (!request) throw notFound('Replenishment request');
-  if (request.status !== 'OPEN') {
-    throw conflict(`Request is ${request.status.toLowerCase()} — already closed`, {
-      code: 'REPLENISHMENT_NOT_OPEN',
-      status: request.status,
+  const committed = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ReplenishmentRequest" WHERE "id" = ${claim.request.id} FOR UPDATE`;
+    const receipt = await tx.inboundReceipt.findUnique({ where: { id: input.receiptId } });
+    if (!receipt) throw notFound('Inbound receipt');
+    if (receipt.status === RECEIPT_COMMITTED) {
+      const request = await tx.replenishmentRequest.findUnique({ where: { id: claim.request.id } });
+      if (!request) throw notFound('Replenishment request');
+      return { receipt: receipt as ReceiptRow, request: request as ReplenishmentRow };
+    }
+    if (receipt.status !== RECEIPT_PENDING) {
+      throw conflict('Receipt changed to a non-retryable state', { code: 'RECEIPT_NOT_RETRYABLE' });
+    }
+
+    const updatedReceipt = await tx.inboundReceipt.update({
+      where: { id: input.receiptId },
+      data: { status: RECEIPT_COMMITTED },
+    }) as ReceiptRow;
+    const totals = await tx.inboundReceipt.aggregate({
+      where: { requestId: claim.request.id, status: RECEIPT_COMMITTED },
+      _sum: { quantity: true },
     });
-  }
-  if (input.quantity > request.quantity) {
-    throw conflict(`Cannot receive ${input.quantity} of ${request.quantity} requested`, {
-      code: 'RECEIPT_OVER_QUANTITY',
-      requested: request.quantity,
-    });
-  }
-
-  const skipStock = deps.isMenuStore ? await deps.isMenuStore(request.storeId) : false;
-  if (!skipStock && deps.applyReceipt) {
-    const ok = await deps.applyReceipt(request.storeId, [
-      { productId: request.productId, quantity: input.quantity },
-    ]);
-    if (!ok) throw conflict('Stock write failed', { code: 'RECEIPT_STOCK_FAILED' });
-  }
-
-  const receipt = await prisma.inboundReceipt.create({
-    data: {
-      id: input.receiptId,
-      requestId: request.id,
-      quantity: input.quantity,
-      coldChain: input.coldChain ?? false,
-    },
+    const totalReceived = totals._sum.quantity ?? 0;
+    const updatedRequest = await tx.replenishmentRequest.update({
+      where: { id: claim.request.id },
+      data: { status: replenishmentStatusAfter(claim.request.quantity, totalReceived) },
+    }) as ReplenishmentRow;
+    return { receipt: updatedReceipt, request: updatedRequest };
   });
 
-  // A partial receipt leaves the request OPEN for the remainder.
-  await prisma.replenishmentRequest.update({
-    where: { id: request.id },
-    data: { status: replenishmentStatusAfter(request.quantity, input.quantity) },
-  });
-
-  return {
-    id: receipt.id,
-    requestId: receipt.requestId,
-    storeId: request.storeId,
-    productId: request.productId,
-    quantity: receipt.quantity,
-    coldChain: receipt.coldChain,
-    receivedAt: receipt.receivedAt.toISOString(),
-  };
+  return toReceiptView(committed.receipt, committed.request);
 }
