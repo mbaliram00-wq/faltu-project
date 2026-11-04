@@ -1269,12 +1269,15 @@ model InboundReceipt {
   requestId  String
   quantity   Int
   coldChain  Boolean  @default(false)
+  /** PENDING reserves request quantity until the inventory journal confirms stock. */
+  status     String   @default("APPLIED") // PENDING | APPLIED; legacy receipts are already posted
   receivedAt DateTime @default(now())
   createdAt  DateTime @default(now())
 
   request ReplenishmentRequest @relation(fields: [requestId], references: [id])
 
   @@unique([requestId, id])
+  @@index([requestId, status])
 }
 
 model CartIdempotency {
