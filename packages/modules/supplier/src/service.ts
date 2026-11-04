@@ -172,6 +172,8 @@ async function claimReceipt(
   input: ReceiveReceiptInput & { receiptId: string },
 ): Promise<{ request: ReplenishmentRow; receipt: ReceiptRow; committed: boolean }> {
   return prisma.$transaction(async (tx) => {
+    // Serialize reuse of the same receipt id even if callers race across different request ids.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.receiptId}, 0))`;
     await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ReplenishmentRequest" WHERE "id" = ${input.requestId} FOR UPDATE`;
 
     const request = await tx.replenishmentRequest.findUnique({
