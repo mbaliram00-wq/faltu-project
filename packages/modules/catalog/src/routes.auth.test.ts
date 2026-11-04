@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express, { type Express } from 'express';
 import type { Server } from 'node:http';
 
@@ -81,7 +81,12 @@ describe('catalog route authorization', () => {
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });
 
-  afterAll(() => server?.close());
+  afterEach(async () => {
+    if (!server) return;
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  });
 
   async function req(method: string, path: string, body?: unknown) {
     const res = await fetch(`${base}${path}`, {
