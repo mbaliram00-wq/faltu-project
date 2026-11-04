@@ -177,6 +177,9 @@ importers:
       '@faltu/analytics':
         specifier: workspace:*
         version: link:../../../packages/analytics
+      '@faltu/buyer-app':
+        specifier: workspace:*
+        version: link:../../buyer-app
       '@faltu/db':
         specifier: workspace:*
         version: link:../../../packages/db
