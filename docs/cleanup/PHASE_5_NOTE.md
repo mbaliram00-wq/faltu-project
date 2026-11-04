@@ -1,0 +1,1 @@
+Phase 5 audit: Temporal worker and Flink jobs are absent from the current repository tree. Redpanda and Valhalla have active integration seams. Local runtime verification remains required.
