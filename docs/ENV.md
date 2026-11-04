@@ -32,8 +32,6 @@ value/fallback lives in the reading code — schema has no default for them:
 | `OPENAI_API_BASE` | No* | `https://api.openai.com/v1` (code) | Base URL for the OpenAI-compatible `/chat/completions` endpoint — raw-read, schema-validated as optional |
 | `OPENAI_MODEL` | No* | `gpt-4o-mini` (code) | Default model for the OpenAI-compatible provider — raw-read, schema-validated as optional |
 | `VALHALLA_URL` | No* | unset (code: straight-line ETA) | Road-network ETA (DELIVERY_MATCHING.md); haversine fail-open — raw-read, schema-validated as optional |
-| `TEMPORAL_URL` | No* | unset (code: worker off) | Temporal gRPC address (ADR-035 / ETERNAL_SPLIT). When set, `apps/backend/temporal-worker` starts and refund / failed-delivery / multi-store orders are orchestrated instead of inline. Unset keeps the monolith's in-process path — checkout never depends on Temporal — raw-read, schema-validated as optional |
-| `TEMPORAL_NAMESPACE` | No* | `default` (code) | Temporal namespace for the worker task queue — raw-read, schema-validated as optional |
 | `WEATHER_FEED_URL` | No* | unset (code: dry surge) | Open-Meteo-compatible base URL feeding the surge weather factor (DYNAMIC_PRICING.md; rain >10mm/h → ×1.3). Fail-open on error/timeout — raw-read, schema-validated as optional |
 | `CDN_URL` | No* | `https://cdn.faltu.app` (code) | Image serving base — raw-read, schema-validated as optional |
 | `UPLOAD_DIR` | No* | `./uploads` (code) | Local disk dir for `POST /images/upload` blobs (id = UUID, path-traversal safe). `CDN_URL` is the serving base; sharp WebP (max 1024px, q80) applies when installed — raw-read, schema-validated as optional |
