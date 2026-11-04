@@ -341,7 +341,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `getSupportCaseTimeline` | GET | `/support/:id/timeline` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getCaseTimeline` | case messages merged with the order's authoritative event trail, ordered by time (W7) |
 | `support-reply` | POST | `/support/:id/replies` | `packages/modules/support/src/routes.ts` | buyer (own, OPEN) / admin/support | `replySupportCase` | CLOSED rejected; buyer only while OPEN |
 | `support-update` | PATCH | `/support/:id` | `packages/modules/support/src/routes.ts` | admin/support | `updateSupportCase` | status/intent; CLOSED terminal |
-| `supplier-replenishments-list` | GET | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `listReplenishments` | filters storeId/status |
+| `supplier-replenishments-list` | GET | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/manager/supplier (DB-backed store scope), admin (global) | `listReplenishments` | filters storeId/status |
 | `supplier-replenishments-create` | POST | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `createReplenishment` | raises a reorder request |
 | `supplier-receipts-create` | POST | `/supplier/receipts` | `packages/modules/supplier/src/routes.ts` | partner/admin/manager/supplier (DB-backed store scope) | `receiveReplenishment` | stable `receiptId`/`Idempotency-Key`; cumulative row-locked quantity claims; inventory journal replay; no StockSlot for cuisine stores |
 | `ads-campaigns-list` | GET | `/ads/campaigns` | `packages/modules/ads/src/routes.ts` | partner/admin | `listCampaigns` | filters storeId/status |
