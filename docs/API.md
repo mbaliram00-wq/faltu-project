@@ -1661,7 +1661,7 @@ Per-feature AI spend snapshot from the live `onCall` hook: `{ costs: [{ feature,
 | **Name** | List / raise replenishment requests, receive goods |
 | **Purpose** | Hyperpure-shaped supply leg — receiving is the only writer of retail stock |
 | **Method / URL** | `GET /supplier/replenishments` · `POST /supplier/replenishments` · `POST /supplier/receipts` |
-| **Auth** | Bearer JWT. Replenishment creation: partner/admin. Receipt receiving: partner/admin/manager/supplier, always with database-backed target-store authorization. |
+| **Auth** | Bearer JWT. Queue reads: admin globally; partner/manager/supplier with database-backed store scope. Replenishment creation: partner/admin. Receipt receiving: partner/admin/manager/supplier with database-backed target-store authorization. |
 
 **GET /supplier/replenishments** — query `storeId` (UUID), `status`
 (`OPEN|RECEIVED|CANCELLED`). Returns at most 100 newest requests, including
