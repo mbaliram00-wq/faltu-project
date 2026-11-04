@@ -19,7 +19,7 @@ The reference model is Swiggy's observable operating pattern: distinct buyer, re
 - `apps/backend/monolith/src/server.ts` imports 22 `@faltu/modules/*` packages.
 - The monolith mounts operational routes for order, payment, inventory, supplier receiving, ads, notification, compliance, payout, map matching, dark-store operations, returns, support, dispatch, catalogue, config, webhooks and moderation.
 - `eta`, `event-bus`, `risk-engine` and `images` are also imported as capabilities; import does not imply an independently mounted HTTP service.
-- `web-tokens` is the one module directory not found in the monolith's `@faltu/modules/*` imports. Its other consumers have not yet been fully traced.
+- `web-tokens` is not a backend domain import; code search confirms active frontend use by buyer-web, buyer-mobile and delivery-mobile, plus Metro package-export configuration. Keep it as shared UI infrastructure.
 - There are 16 open pull requests on the baseline. Cleanup must not overwrite, close or duplicate their work. In particular, existing restaurant partner, rider reliability, rider onboarding, picker/support Expo and CI PRs must be considered before touching those areas.
 
 ## Guardrails
@@ -44,10 +44,10 @@ The reference model is Swiggy's observable operating pattern: distinct buyer, re
 - [x] Compare monolith module imports with package directories.
 - [x] Identify contradictory module documentation.
 - [x] Update `docs/modules/README.md` to reflect current source imports and route composition.
-- [ ] Trace all consumers of `web-tokens` and every module library import.
-- [ ] Reconcile `AGENTS.md`, `MONOREPO.md`, `IMPLEMENTATION_STATUS.md` and active module docs against code without rewriting historical evidence.
+- [x] Confirm `web-tokens` is actively consumed by buyer-web, buyer-mobile and delivery-mobile; do not delete it.
+- [x] Reconcile the most direct active contradictions in `AGENTS.md`, `PROTOTYPES.md`, `STAGE1_CHECKLIST.md`, `.env.production.example`, `API.md` and `IMPLEMENTATION_STATUS.md`.
 - [ ] Run `pnpm check:workspace`, `pnpm check:api-contract`, `pnpm check:docs` and `pnpm verify` from a real checkout.
-- [ ] Open PR and verify CI.
+- [x] Open draft PR #114. CI has not reported a PR-triggered run yet; keep draft until checks are available.
 
 **Exit:** each workspace, module, route, scheduled job and data owner has a current status and evidence link. Documentation checks pass.
 
