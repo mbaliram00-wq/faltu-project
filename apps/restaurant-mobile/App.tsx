@@ -1195,19 +1195,23 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Read-only rider truth for the expanded card; 404 means no assignment yet. */
   const loadRider = useCallback(
     async (orderId: string) => {
+      const generation = loadGeneration;
+      if (generation !== authGenerationRef.current) return;
       setRiderInfo((prev) => ({ ...prev, [orderId]: 'loading' }));
       try {
-        const a = await api.getDispatchAssignment(orderId);
+        const assignment = await api.getDispatchAssignment(orderId);
+        if (generation !== authGenerationRef.current) return;
         setRiderInfo((prev) => ({
           ...prev,
-          [orderId]: { status: String(a.status), riderId: a.riderId ?? null },
+          [orderId]: { status: String(assignment.status), riderId: assignment.riderId ?? null },
         }));
       } catch (e) {
+        if (generation !== authGenerationRef.current) return;
         const msg = e instanceof Error ? e.message : String(e);
         setRiderInfo((prev) => ({ ...prev, [orderId]: /404|not found/i.test(msg) ? 'none' : 'error' }));
       }
     },
-    [api],
+    [api, loadGeneration],
   );
 
   /** MAC confirm is destructive: the buyer's order is cancelled. */
@@ -1323,19 +1327,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Issue a pickup handover code (explicit user action only). */
   const issueHandover = useCallback(
     async (orderId: string) => {
-      if (handoverBusy) return;
+      const generation = loadGeneration;
+      if (generation !== authGenerationRef.current || handoverBusy) return;
       setHandoverBusy(orderId);
       try {
-        const res = await api.issuePickupHandover(orderId);
-        setHandoverCode((prev) => ({ ...prev, [orderId]: res.handoverCode }));
+        const result = await api.issuePickupHandover(orderId);
+        if (generation !== authGenerationRef.current) return;
+        setHandoverCode((prev) => ({ ...prev, [orderId]: result.handoverCode }));
         say(t(lang, 'handover.issued'));
       } catch (e) {
-        say(friendlyError(e), 'error');
+        if (generation === authGenerationRef.current) say(friendlyError(e), 'error');
       } finally {
-        setHandoverBusy('');
+        if (generation === authGenerationRef.current) setHandoverBusy('');
       }
     },
-    [api, handoverBusy, lang, say],
+    [api, handoverBusy, lang, loadGeneration, say],
   );
 
   /** Open the merchant refusal panel (reason codes; IOOS picks items to 86). */
@@ -1371,24 +1377,36 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   /** Owner's Hub range shortcut — refetches only the report. */
   const pickReportDays = (d: number) => {
+    const generation = loadGeneration;
+    if (generation !== authGenerationRef.current) return;
     reportDaysRef.current = d;
     setReportDays(d);
-    // Business card follows the same range (Swiggy: one window for the scope).
+    // Business card follows the same range (one window for the scope).
     const scope = scopedOutletIds(myStores, outletSelectionRef.current);
     if (me?.role === 'partner' && scope.length > 0) {
       void api
         .getBusinessReport({ days: d, storeIds: scope })
-        .then(setBusiness)
-        .catch(() => setBusiness(null));
+        .then((result) => {
+          if (generation === authGenerationRef.current) setBusiness(result);
+        })
+        .catch(() => {
+          if (generation === authGenerationRef.current) setBusiness(null);
+        });
     }
     if (!storeId) return;
     void api
       .getStoreReport(storeId, d)
-      .then(setReport)
-      .catch(() => say('Report unavailable', 'error'));
+      .then((result) => {
+        if (generation === authGenerationRef.current) setReport(result);
+      })
+      .catch(() => {
+        if (generation === authGenerationRef.current) say('Report unavailable', 'error');
+      });
     void api
       .getStoreMetrics(storeId, d)
-      .then(setMetrics)
+      .then((result) => {
+        if (generation === authGenerationRef.current) setMetrics(result);
+      })
       .catch(() => {});
   };
 
@@ -1411,7 +1429,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
 
   const reloadProducts = async () => {
-    if (storeId) setProducts(await api.listStoreProducts(storeId, { includeUnlisted: true }));
+    const generation = loadGeneration;
+    if (generation !== authGenerationRef.current || !storeId) return;
+    const result = await api.listStoreProducts(storeId, { includeUnlisted: true });
+    if (generation === authGenerationRef.current) setProducts(result);
   };
 
   /** 86 toggle — `listed` is the menu availability switch (Mode F has no stock rows). */
