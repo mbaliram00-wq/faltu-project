@@ -409,6 +409,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Swiggy "All Outlets" business card: one report across the selected outlets. */
   const [business, setBusiness] = useState<BusinessReport | null>(null);
   const [metrics, setMetrics] = useState<MetricsResult | null>(null);
+  const [realCounts, setRealCounts] = useState<Record<string, number> | null>(null);
+  const [sparkAnswer, setSparkAnswer] = useState('');
   /** Owner's Hub range: 1 / 7 / 30 days (server clamps 1–30). */
   const [reportDays, setReportDays] = useState(7);
   const reportDaysRef = useRef(7);
@@ -518,6 +520,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setHandoverCode({});
     setHandoverBusy('');
     inFlight.current.clear();
+    ackedRef.current.clear();
+    seenEventsRef.current.clear();
+    coldStartRef.current = false;
     setOutletSelection([]);
     outletSelectionRef.current = [];
     setOutletPicker(false);
@@ -543,6 +548,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setCategoryConfigs([]);
     setOwnerForm({});
     setStoreAddons([]);
+    setMenuTab('items');
+    setShowCreateCategory(false);
+    setNewCategoryName('');
+    setEditImageUrlValue('');
+    setHubTab('overview');
+    setBusinessTab('sales');
+    setRatingRange('week');
     setExpanded(null);
     setRejectFor(null);
     setRejectPicked(new Set());
@@ -1652,8 +1664,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const awaiting = useMemo(() => awaitingIds(orders), [orders]);
   const unacked = useMemo(() => unacknowledgedIds(awaiting, ackedRef.current), [awaiting, ackEpoch]);
-  const [realCounts, setRealCounts] = useState<Record<string, number> | null>(null);
-  const [sparkAnswer, setSparkAnswer] = useState('');
   const custCounts = useMemo(() => {
     if (realCounts) return new Map(Object.entries(realCounts));
     return customerOrderCounts(orders);
