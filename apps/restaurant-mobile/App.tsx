@@ -525,7 +525,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setPrepDraft('');
     setHandoverCode({});
     setHandoverBusy('');
-    inFlight.current.clear();
+    setPushSetup('pending');
     ackedRef.current.clear();
     seenEventsRef.current.clear();
     coldStartRef.current = false;
@@ -1145,21 +1145,28 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const run = useCallback(
     async (key: string, fn: () => Promise<string>) => {
-      // Double-tap guard: the same action must not fire twice before render.
-      if (inFlight.current.has(key)) return;
-      inFlight.current.add(key);
+      const generation = loadGeneration;
+      if (generation !== authGenerationRef.current) return;
+      // Scope duplicate-submit locks to the current account. An old request's
+      // finally block must never release a new account's same-named action.
+      const flightKey = `${generation}:${key}`;
+      if (inFlight.current.has(flightKey)) return;
+      inFlight.current.add(flightKey);
       setBusy(key);
       try {
-        say(await fn(), 'success');
+        const message = await fn();
+        if (generation === authGenerationRef.current) say(message, 'success');
       } catch (e) {
-        say(friendlyError(e), 'error');
-        if (isStale(e)) void load({ quiet: true });
+        if (generation === authGenerationRef.current) {
+          say(friendlyError(e), 'error');
+          if (isStale(e)) void load({ quiet: true });
+        }
       } finally {
-        inFlight.current.delete(key);
-        setBusy('');
+        inFlight.current.delete(flightKey);
+        if (generation === authGenerationRef.current) setBusy('');
       }
     },
-    [say, load],
+    [say, load, loadGeneration],
   );
 
   const advance = (o: Order, to: string, opts?: { prepMinutes?: number }) =>
@@ -1734,7 +1741,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   /** Export the partner's latest self-scoped settlement snapshot; no money is recalculated here. */
   const exportPartnerStatements = useCallback(async () => {
-    const key = 'statements-export';
+    const generation = loadGeneration;
+    if (generation !== authGenerationRef.current) return;
+    const key = `${generation}:statements-export`;
     const payeeId = me?.role === 'partner' ? me.sub : '';
     if (
       inFlight.current.has(key) ||
@@ -1752,17 +1761,20 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         stale: settlementsLoadState === 'error',
       });
       const shared = await sharePdf(html, t(lang, 'more.statementPdfTitle'));
+      if (generation !== authGenerationRef.current) return;
       say(
         t(lang, shared ? 'more.statementExportSuccess' : 'more.statementExportUnavailable'),
         shared ? 'success' : 'error',
       );
     } catch {
-      say(t(lang, 'more.statementExportUnavailable'), 'error');
+      if (generation === authGenerationRef.current) {
+        say(t(lang, 'more.statementExportUnavailable'), 'error');
+      }
     } finally {
       inFlight.current.delete(key);
-      setExportingStatements(false);
+      if (generation === authGenerationRef.current) setExportingStatements(false);
     }
-  }, [lang, me?.name, me?.sub, say, settlements, settlementsLoadState]);
+  }, [lang, loadGeneration, me?.name, me?.sub, say, settlements, settlementsLoadState]);
 
   const openOutlets = myStores.filter((o) => {
     const mode = String(o.intakeMode || '').toUpperCase();
