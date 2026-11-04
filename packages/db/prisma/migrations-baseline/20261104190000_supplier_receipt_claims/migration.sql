@@ -10,3 +10,11 @@ ALTER TABLE "InboundReceipt"
 
 CREATE INDEX "InboundReceipt_requestId_status_idx"
   ON "InboundReceipt"("requestId", "status");
+
+ALTER TABLE "InboundReceipt"
+  ADD CONSTRAINT "InboundReceipt_status_check"
+  CHECK ("status" IN ('PENDING', 'COMMITTED'));
+
+ALTER TABLE "InboundReceipt"
+  ADD CONSTRAINT "InboundReceipt_quantity_positive_check"
+  CHECK ("quantity" > 0);
