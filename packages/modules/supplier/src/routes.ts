@@ -18,6 +18,7 @@ import {
 } from './service.js';
 
 const SUPPLIER_ROLES = new Set(['partner', 'admin']);
+const RECEIPT_ROLES = new Set(['admin', 'partner', 'manager', 'supplier']);
 
 export interface SupplierRouteDeps {
   /** Inventory `restockLines`, injected by the monolith. */
@@ -101,6 +102,7 @@ export function createSupplierRoutes(deps: SupplierRouteDeps = {}): ReturnType<t
       const quantity = Number(body['quantity']);
       const receiptId = body['receiptId'] ? String(body['receiptId']) : randomUUID();
       if (!requestId) throw badRequest('requestId is required');
+      if (!RECEIPT_ROLES.has(user.role)) throw forbidden('This role cannot receive store goods');
       const targetStoreId = await deps.resolveReceiptStoreId?.(requestId, receiptId);
       if (!targetStoreId) throw notFound('Replenishment request');
       if (!deps.canManageStore || !(await deps.canManageStore(user, targetStoreId))) {
