@@ -1668,7 +1668,8 @@ export interface FaltuApiClient {
     requestId: string;
     quantity: number;
     coldChain?: boolean;
-    receiptId?: string;
+    /** Stable client-generated idempotency key; reuse unchanged on every retry. */
+    receiptId: string;
   }) => Promise<{
     receipt: {
       id: string;
