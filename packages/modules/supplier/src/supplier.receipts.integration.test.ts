@@ -61,7 +61,7 @@ type ReceiptApplier = (
 ) => Promise<boolean>;
 
 async function seedRequest(quantity: number) {
-  const { prisma, supplier } = await load();
+  const { prisma, supplier, inventory } = await load();
   const storeId = randomUUID();
   const productId = randomUUID();
   await prisma.store.create({ data: { id: storeId, name: `supplier-int-${storeId}` } });
