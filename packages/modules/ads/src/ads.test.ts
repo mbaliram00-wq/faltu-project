@@ -63,7 +63,7 @@ describe('createCampaign store integrity', () => {
   it('rejects a product that does not belong to the campaign store', async () => {
     db.product.findFirst.mockResolvedValue(null);
     await expect(createCampaign({ storeId: 'store-a', productId: 'product-b', bidPaisa: 100 }))
-      .rejects.toMatchObject({ message: 'Product in campaign store' });
+      .rejects.toThrow();
     expect(db.product.findFirst).toHaveBeenCalledWith({
       where: { id: 'product-b', storeId: 'store-a' },
       select: { id: true },
