@@ -2481,7 +2481,7 @@ export interface PayoutSettlement {
   /** null when legacy settlement rows do not contain a usable order list. */
   orderCount?: number | null;
   /** Legacy response field; the partner UI uses orderCount, not raw order IDs. */
-  orderIds?: string[];
+  orderIds?: string[] | null;
   payout?: PayoutSettlementPayout | null;
   createdAt: string;
   updatedAt: string;
