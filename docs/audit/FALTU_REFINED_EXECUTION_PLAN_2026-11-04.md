@@ -13,7 +13,7 @@ The GitHub connector can inspect and mutate repository files/metadata, but it ca
 
 - GitHub Actions run for the 2026-11-04 plan commit `64adab8da4ad3d677c6d28ba0eac02337d1f8e79` failed in roughly three seconds.
 - The `gate (24)` job had no runner assignment/steps in the Jobs API; Docker, PostgreSQL/Redis integration and Expo Android matrix jobs were skipped because they depend on gate. This is consistent with issue #54's runner-provisioning evidence; it does not establish a test failure or a pass.
-- Current workflow couples `integration` and `docker` to `gate`; the Android SDK58 matrix also depends on `gate`. This prevents independent diagnostic evidence when gate fails before executing.
+- `master` workflow couples `integration` and `docker` to `gate`; the Android SDK58 matrix also depends on `gate`. Draft PR #123 removes the gate dependency for integration/Docker and adds an aggregate result, but its first run failed before step execution on all attempted jobs. It is not merged or verified.
 - `docs/IMPLEMENTATION_STATUS.md` reports last updated 2026-10-20. Treat its claims as historical until reconciled against current code, tests and builds.
 - Current open PR inventory includes rider PRs #74, #76–#80 and #91 as well as partner, CI, security and infrastructure PRs. Re-fetch current PR metadata and compare every head to master before action.
 - Current CI workflow contains SDK58 checks and nine Android workspaces, but workflow definitions are not proof that app manifests/native projects are compatible or device workflows pass.
@@ -73,12 +73,12 @@ Issues #25 and #32.
 - Reconcile AUTHORIZATION.md, API and OpenAPI with live implementation only after tests establish behavior.
 
 ### 1.2 Existing WebSocket entitlement revocation
-Issue #53.
-- Handshake must resolve current authoritative session and entitlement.
-- Existing sockets must stop receiving protected events within a documented bounded revocation SLA after staff deactivation, unlink, delete, role change, store reassignment, partner ownership change and logout/session-family revocation.
-- Use durable/reconciled revocation or periodic authoritative validation; do not rely solely on best-effort Pub/Sub.
-- Fail closed for protected channels when entitlement state cannot be proven.
-- Test an already-connected socket, reconnect denial and cross-store event isolation.
+Issue #53 — source implementation is already present on current `master`; do not duplicate it.
+- `apps/backend/ws-gateway/src/authorization.ts` rechecks the exact Redis session, revocation state, current database role/deletion state, active staff assignment and partner store ownership.
+- `apps/backend/ws-gateway/src/gateway.ts` periodically reauthorizes sockets (default 3-second interval, 1.5-second authorization timeout), removes revoked sockets from fan-out before closing them, and fails closed on authorization errors.
+- `apps/backend/ws-gateway/src/entitlements.integration.test.ts` uses real PostgreSQL + Redis fixtures and covers staff deactivation, assignment deletion/role/store change, partner ownership removal, database role change, account deletion, session deletion and session-family revocation, including reconnect denial.
+- Remaining gate: run this suite through the integration job on current master; add/confirm measured revocation latency (target bounded by polling interval + auth timeout, nominally ≤4.5s under healthy dependencies), and verify cross-store event isolation on the current source SHA.
+- Keep issue #53 open until exact-head CI provides executed integration evidence. The implementation is present; verification is not yet established.
 
 ### 1.3 Payout beneficiary binding
 Issue #31.
