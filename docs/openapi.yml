@@ -14189,46 +14189,24 @@ paths:
                       type: object
                       required: [id, storeId, productId, quantity, receivedQuantity, pendingQuantity, remainingQuantity, pendingReceipts, status, createdAt]
                       properties:
-                        id:
-                          type: string
-                          format: uuid
-                        storeId:
-                          type: string
-                          format: uuid
-                        productId:
-                          type: string
-                          format: uuid
-                        quantity:
-                          type: integer
-                          minimum: 1
-                        receivedQuantity:
-                          type: integer
-                          minimum: 0
-                        pendingQuantity:
-                          type: integer
-                          minimum: 0
-                        remainingQuantity:
-                          type: integer
-                          minimum: 0
+                        id: { type: string, format: uuid }
+                        storeId: { type: string, format: uuid }
+                        productId: { type: string, format: uuid }
+                        quantity: { type: integer, minimum: 1 }
+                        receivedQuantity: { type: integer, minimum: 0 }
+                        pendingQuantity: { type: integer, minimum: 0 }
+                        remainingQuantity: { type: integer, minimum: 0 }
                         pendingReceipts:
                           type: array
                           items:
                             type: object
                             required: [id, quantity, coldChain]
                             properties:
-                              id:
-                                type: string
-                              quantity:
-                                type: integer
-                                minimum: 1
-                              coldChain:
-                                type: boolean
-                        status:
-                          type: string
-                          enum: [OPEN, RECEIVED, CANCELLED]
-                        createdAt:
-                          type: string
-                          format: date-time
+                              id: { type: string }
+                              quantity: { type: integer, minimum: 1 }
+                              coldChain: { type: boolean }
+                        status: { type: string, enum: [OPEN, RECEIVED, CANCELLED] }
+                        createdAt: { type: string, format: date-time }
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -14278,7 +14256,7 @@ paths:
       tags:
       - Supplier
       summary: Receive goods against a replenishment request
-      description: 'Requires a stable receiptId in the body or Idempotency-Key header. Pending claims reserve quantity; retries replay the durable stock operation. A store with cuisine set is a restaurant (Mode F) — the receipt row is written for audit but no StockSlot is added.'
+      description: 'A stable receiptId in the request body or Idempotency-Key header is mandatory. PostgreSQL row-lock claims enforce cumulative receipt quantities; PENDING claims reserve quantity until the inventory StockOperation journal confirms stock. Retrying the same key replays stock application safely. Successful responses represent COMMITTED receipts. Restaurant Mode F receipts are audit-only.'
       operationId: receiveReplenishment
       security:
       - bearerAuth: []
@@ -14313,14 +14291,15 @@ paths:
                   minLength: 8
                   maxLength: 128
                   pattern: '^[A-Za-z0-9._:-]{8,128}$'
-                  description: Required when Idempotency-Key header is absent
+                  description: Stable idempotency key; required when Idempotency-Key header is omitted
       responses:
         '201':
-          description: Receipt recorded or replayed
+          description: Receipt committed after stock application
           content:
             application/json:
               schema:
                 type: object
+                required: [receipt]
                 properties:
                   receipt:
                     type: object
@@ -14339,6 +14318,7 @@ paths:
                         format: uuid
                       quantity:
                         type: integer
+                        minimum: 1
                       coldChain:
                         type: boolean
                       receivedAt:
