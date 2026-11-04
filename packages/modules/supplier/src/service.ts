@@ -1,4 +1,4 @@
-import { prisma } from '@faltu/db';
+import { prisma, type Prisma } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 
 /**
@@ -185,7 +185,7 @@ export async function receiveReplenishment(
     });
   }
 
-  const claimTransaction = async (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => {
+  const claimTransaction = async (tx: Prisma.TransactionClient) => {
     // Serialize every new receipt against this request. Quantity aggregation
     // alone is not safe under READ COMMITTED without this row lock.
     await tx.$queryRaw`SELECT "id" FROM "ReplenishmentRequest" WHERE "id" = ${input.requestId} FOR UPDATE`;
