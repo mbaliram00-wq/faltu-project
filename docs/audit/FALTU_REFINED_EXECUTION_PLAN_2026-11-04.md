@@ -226,3 +226,35 @@ Goal and source evidence; in/out of scope; current base and exact head SHA; chan
 10. Reconcile implementation status, production operations readiness and Bihar pilot economics.
 
 **Release rule:** source diff is implementation evidence; passing CI is automated verification; real-device acceptance is separate evidence. All required evidence must refer to the exact same commit SHA. No production enablement on partial evidence.
+
+---
+
+## Execution update — 2026-11-04 (repository re-check)
+
+This addendum supersedes any earlier point-in-time SHA/run references above where they differ.
+
+### Current repository baseline
+- Current default branch: `master`, SHA `562fadb374861f697f0d5318769224cd50454363` at the time of this check.
+- Current PR #123 head: `6f5eb815d2b798f545569b17106252a2ffa1d12c`; one commit ahead and zero behind this master at the time of its last comparison; workflow-only change in `.github/workflows/ci.yml`.
+- CI run [41786291464](https://github.com/mbaliram00-wq/faltu-project/actions/runs/41786291464) attempt 1 and attempt 2 both fail before step execution. Attempt 2 job API shows `runner_id=0`, empty runner name and `steps=[]` for gate, integration, Docker and aggregate. Job log downloads return `BlobNotFound`. This is not source test evidence.
+- Repository owner must inspect Actions settings, account/organization policy, hosted-runner entitlement/availability, billing/spending cap, concurrency and UI annotations. The connector could not access Actions permissions; branch protection endpoint returned 403; rulesets endpoint reports feature unavailable on this repository plan. Do not claim required checks are enforced.
+
+### Current PR-base hygiene
+- PR #113 (webhook leasing) is **2 commits ahead / 7 behind** current master at this check, not current-base-ready. Keep draft; do not force-push/merge. Its observed 45s lease + batch size 50 + 8s sequential sends (up to 400s HTTP-only) and 15s Redis worker lock remain unsafe. Its failure counter read/absolute-write can lose increments. Unit mock does not establish PostgreSQL concurrency. Issue #121 is the acceptance owner.
+- PRs #114–#119 were opened against an older master SHA `2d91edca5577db9f40a3914d9ff44b25ba86872e`; they must be rebased and re-reviewed. Metadata `mergeable=true` is not acceptance.
+- PRs #104–#108, #110–#112 and rider PRs #74/#76–#80/#91 also have to be compared to the current master before review/merge; old base SHAs appear in their metadata. PR #104 remains a security gate, not an automatic merge.
+
+### Confirmed source status
+- WebSocket reauthorization is already implemented on master in the WS gateway. Keep issue #53 open until the integration suite has actually executed on an exact SHA, including revocation latency and cross-store isolation.
+- Payout service rejects request-supplied Razorpay fund-account ID before creating payout/provider call. Verified beneficiary registry and lifecycle are still absent; keep #31 open and live payout disabled.
+- Rider eligibility is not persisted/enforced; #98 remains a P0 policy + schema + rollout gate. Do not collect raw Aadhaar by default or infer eligibility from rider role.
+- Webhook lease/failure counter correction remains a design + DB concurrency task (#121); production outbound webhook delivery stays disabled until verified.
+
+### Immediate continuation
+1. Repository owner clears Actions runner/policy issue and supplies a successful minimal workflow run. Then rerun PR #123 and all current-base PR gates.
+2. Rebase current-base PRs one at a time; for each inspect entire diff, migrations, feature-flag defaults, workflow outcomes and rollback. No bulk merge.
+3. Webhook redesign must renew/validate each row lease immediately before POST (or use a bounded claim design with a proven upper bound); align coordination so it cannot lapse mid-work; define serializable/atomic per-webhook failure-streak semantics; add real PostgreSQL two-worker + delayed sender + concurrent failures tests. Rebase #113 before making any edit.
+4. Continue security priority: auth matrix (#25/#32), payout beneficiary (#31), rider policy/eligibility (#98), and private proof durability (#104/#77).
+
+### Tool boundary
+The GitHub connector can inspect/change GitHub metadata and files but cannot run local `pnpm`, Prisma migration validation, Docker, iOS/Android builds or physical-device tests. These remain unverified until CI or a local/device runner supplies exact-SHA evidence.
