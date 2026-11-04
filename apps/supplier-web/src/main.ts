@@ -190,12 +190,19 @@ function render() {
       if (loading) return;
       const requestId = (btn as HTMLElement).dataset['receive']!;
       const qty = Number((btn as HTMLElement).dataset['qty'] ?? '0');
+      // Persist before sending: a timeout/reload must retry the exact same receipt key.
+      const receiptStorageKey = `faltu:supplier:receipt:${storeId()}:${requestId}:${qty}`;
+      const receiptId = localStorage.getItem(receiptStorageKey) ?? crypto.randomUUID();
+      localStorage.setItem(receiptStorageKey, receiptId);
       loading = true;
       render();
       void client()
-        .receiveReplenishment({ requestId, quantity: qty, receiptId: crypto.randomUUID() })
+        .receiveReplenishment({ requestId, quantity: qty, receiptId })
         .then(() => loadReplenishments())
-        .then(() => setStatus(`Received ${qty} × ${short(requestId)}`))
+        .then(() => {
+          localStorage.removeItem(receiptStorageKey);
+          setStatus(`Received ${qty} × ${short(requestId)}`);
+        })
         .catch((e) => setStatus(String(e)))
         .finally(() => { loading = false; render(); });
     });
