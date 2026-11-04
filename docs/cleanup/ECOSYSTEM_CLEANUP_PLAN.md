@@ -81,7 +81,7 @@ Audit each package and runtime dependency for:
 - Whether an abstraction has more than one real implementation.
 
 Likely review targets, not pre-approved removals:
-- `web-tokens`: trace consumers before deciding.
+- `web-tokens`: retain as shared UI infrastructure; consumer search confirms buyer-web, buyer-mobile and delivery-mobile use it. Do not fold it into the backend domain module layer.
 - `event-bus` and Kafka/Flink: trace all producers, consumers, retries, DLQs and dashboards before removal.
 - `ads`: freeze expansion; quantify campaign use and Flink counter pipeline cost before retirement.
 - `eta`, `map-match`: retain the cheapest reliable route/ETA path; remove duplicate providers only after comparing fallback and accuracy behavior.
