@@ -187,7 +187,7 @@ export function settlementStatementHtml(
 
   const rows = settlements.map((row) => {
     const payout = row.payout;
-    let payoutSummary = copy.unknownPayout;
+    let payoutSummary: string = copy.unknownPayout;
     let payoutDetails = '';
     if (payout === null) {
       payoutSummary = copy.noPayout;
