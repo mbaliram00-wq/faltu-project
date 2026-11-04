@@ -1106,7 +1106,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   // jumps to the Orders tab with the search focused on that order.
   useEffect(() => {
     if (!token) return;
+    const subscriptionGeneration = loadGeneration;
+    const isCurrentSubscription = () => subscriptionGeneration === authGenerationRef.current;
     return subscribeToOrderPush((e) => {
+      if (!isCurrentSubscription()) return;
       const key = eventKey(e);
       if (key) {
         if (freshEventKeys(seenEventsRef.current, [key]).length === 0) return;
@@ -1118,20 +1121,22 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       }
       void load({ quiet: true });
     });
-  }, [token, load]);
+  }, [token, load, loadGeneration]);
 
   // Cold start (app terminated): the tap that launched us is never delivered to
   // the response listener — read it once, after auth is present.
   useEffect(() => {
     if (!token || coldStartRef.current) return;
+    const coldStartGeneration = loadGeneration;
+    const isCurrentColdStart = () => coldStartGeneration === authGenerationRef.current;
     coldStartRef.current = true;
     void initialOrderPush().then((e) => {
-      if (!e?.orderId) return;
+      if (!isCurrentColdStart() || !e?.orderId) return;
       setTab('orders');
       setSearch(e.orderId);
       void load({ quiet: true });
     });
-  }, [token, load]);
+  }, [token, load, loadGeneration]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -1240,46 +1245,55 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   };
 
   const openNotifications = useCallback(async () => {
+    const generation = loadGeneration;
+    const isCurrentSession = () => generation === authGenerationRef.current;
+    if (!isCurrentSession()) return;
     setNotifOpen(true);
     setNotifBusy(true);
     setNotifError('');
     try {
-      setNotifications(await api.listNotifications({ limit: 30 }));
-      void api
-        .getNotificationUnreadCount()
-        .then((r) => setUnreadCount(r.unread))
-        .catch(() => {});
+      const rows = await api.listNotifications({ limit: 30 });
+      if (!isCurrentSession()) return;
+      setNotifications(rows);
+      const unread = await api.getNotificationUnreadCount().catch(() => null);
+      if (isCurrentSession() && unread) setUnreadCount(unread.unread);
     } catch (e) {
+      if (!isCurrentSession()) return;
       setNotifications([]);
       setNotifError(friendlyError(e));
     } finally {
-      setNotifBusy(false);
+      if (isCurrentSession()) setNotifBusy(false);
     }
-  }, [api]);
+  }, [api, loadGeneration]);
 
   const markAllNotificationsRead = useCallback(async () => {
+    const generation = loadGeneration;
+    if (generation !== authGenerationRef.current) return;
     try {
       await api.markAllNotificationsRead();
+      if (generation !== authGenerationRef.current) return;
       setNotifications((rows) => rows.map((n) => ({ ...n, read: true })));
       setUnreadCount(0);
       say('Notifications marked read');
     } catch (e) {
-      say(friendlyError(e), 'error');
+      if (generation === authGenerationRef.current) say(friendlyError(e), 'error');
     }
-  }, [api, say]);
+  }, [api, say, loadGeneration]);
 
   const readNotification = useCallback(
     async (n: Notification) => {
-      if (n.read) return;
+      const generation = loadGeneration;
+      if (generation !== authGenerationRef.current || n.read) return;
       try {
         await api.markNotificationRead(n.id);
+        if (generation !== authGenerationRef.current) return;
         setNotifications((rows) => rows.map((row) => (row.id === n.id ? { ...row, read: true } : row)));
         setUnreadCount((c) => Math.max(0, c - 1));
       } catch {
         // Keep the row unread; the next open retries.
       }
     },
-    [api],
+    [api, loadGeneration],
   );
 
   useEffect(() => {
