@@ -1,129 +1,92 @@
-# Faltu Modules
+# Faltu domain module inventory
 
-**Last Updated:** 2026-10-04
-**Status: Implemented**
+**Verified against:** `master` at commit `2d91edca5577db9f40a3914d9ff44b25ba86872e` (2026-11-04).
+**Authority:** source imports and composition in `apps/backend/monolith/src/server.ts`; package manifests under `packages/modules/*`.
+**Product scope:** restaurant delivery and grocery / quick commerce only.
 
-> Stage 1 is a **modular monolith**. Domain packages live under `packages/modules/*` and are mounted on `@faltu/monolith`.
-> Standard: [../standards/module-documentation.md](../standards/module-documentation.md) · Layout: [../BACKEND_CANONICAL.md](../BACKEND_CANONICAL.md) · Live map: [../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)
+> This file is a navigation index, not an implementation-status authority. For runtime status see [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md). Source code wins over this index. Historical REA documents are evidence snapshots, not current implementation truth.
 
----
+## Runtime shape
 
-## How modules fit
+Faltu currently composes its backend as a modular monolith:
 
-```mermaid
-flowchart TB
-  subgraph edge [apps/backend]
-    M[monolith :3000]
-    W[ws-gateway :3001]
-  end
-  subgraph domain [packages/modules]
-    O[order → /orders]
-    P[payment → /payments]
-    I[inventory → /inventory]
-    N[notification → /notifications]
-    X[dispatch → /dispatch]
-    C[catalog → /stores + /catalog/search]
-    K[cart → /cart]
-    F[config → /config]
-  end
-  subgraph shared [packages]
-    U[utils]
-    D[db]
-    T[types]
-  end
-  M --> O & P & I & N & X & C & K & F
-  O & P & I & X & C --> D & U & T
-  N --> U & D
-  K & F --> U
-  M --> U & D
-  W --> U
-```
+- `apps/backend/monolith` is the HTTP composition root.
+- `apps/backend/ws-gateway` handles authenticated real-time delivery through Redis.
+- Domain packages live under `packages/modules/*`.
+- Cross-domain orchestration belongs in the composition root; domain modules should not import sibling modules where the existing ADR boundary prohibits it.
 
-**Composition rule (Stage 1):** modules do not import each other. Monolith injects stock hooks + `onStatusChange` (notifications/WS). Payment→order advance is wired at the payment composition root.
+Do not introduce microservices or duplicate role-specific business rules as part of cleanup.
 
----
+## Domain packages
 
-## Domain modules (HTTP)
+There are **23 package directories** under `packages/modules/*`. The monolith source currently imports **22** of those package namespaces. Importing a package does not automatically mean it owns an HTTP mount; some packages are libraries or injected capabilities.
 
-| Module | Package | Mount | Doc | One-liner |
-| --- | --- | --- | --- | --- |
-| Order | `@faltu/modules/order` | `/orders` | [order.md](./order.md) | Create/list/get + status machine + OrderEvent |
-| Payment | `@faltu/modules/payment` | `/payments` | [payment.md](./payment.md) | Checkout + idempotent confirm + webhook |
-| Inventory | `@faltu/modules/inventory` | `/inventory` | [inventory.md](./inventory.md) | Level GET; reserve/release/consume internal |
-| Notification | `@faltu/modules/notification` | `/notifications` | [notification.md](./notification.md) | Durable inbox; order status writes |
-| Dispatch | `@faltu/modules/dispatch` | `/dispatch` | [dispatch.md](./dispatch.md) | Manual assign + PACKED queue |
-| Catalog | `@faltu/modules/catalog` | `/stores`, `/catalog/search` | [catalog.md](./catalog.md) | Stores + Postgres product search |
-| Cart | `@faltu/modules/cart` | `/cart` | [cart.md](./cart.md) | Redis cart + checkout |
-| Config | `@faltu/modules/config` | `/config` | [config.md](./config.md) | Feature flags, cities, serviceability, promos |
-
-## Shared packages (no mount)
-
-| Package | Doc | One-liner |
+| Package | Current evidence in composition root | Cleanup disposition |
 | --- | --- | --- |
-| `@faltu/utils` | [utils.md](./utils.md) | JWT, env, AppError, Pino, Zod validate |
-| `@faltu/db` | [db.md](./db.md) | Prisma client + schema |
-| `@faltu/types` | [types.md](./types.md) | `OrderStatus`, paisa helpers |
+| `order` | Imported; `/orders` routes mounted | Keep — order lifecycle |
+| `payment` | Imported; `/payments` routes mounted | Keep — payment, webhook and refund integrity |
+| `inventory` | Imported; `/inventory` routes mounted | Keep — stock reservation and fulfilment |
+| `catalog` | Imported; catalog routes composed | Keep — restaurant menus and grocery catalogue |
+| `cart` | Imported; `/cart` routes mounted | Keep — checkout |
+| `dispatch` | Imported; `/dispatch` routes mounted | Keep — shared rider allocation |
+| `notification` | Imported; `/notifications` routes mounted | Keep — buyer, partner and rider notifications |
+| `darkstore` | Imported; `/darkstore` routes mounted | Keep — grocery fulfilment |
+| `supplier` | Imported; `/supplier` routes mounted | Keep backend receiving; supplier UI is a separate product decision |
+| `ads` | Imported; `/ads` routes mounted | Freeze expansion; retain existing route until usage and economics are measured |
+| `compliance` | Imported; `/compliance` routes mounted | Keep — operational and statutory controls |
+| `payout-settlement` | Imported; `/payouts` routes mounted | Keep — partner and rider settlement |
+| `returns` | Imported; `/returns` routes mounted | Keep — refunds and return lifecycle |
+| `support` | Imported; `/support` routes mounted | Keep — customer and partner issue resolution |
+| `map-match` | Imported; `/map-match` routes mounted | Keep only the required route/telemetry path; measure broker dependency |
+| `eta` | Imported as a library/provider | Keep if used by order tracking and dispatch |
+| `event-bus` | Imported as a library/consumer | Keep while active producers or consumers depend on it |
+| `risk-engine` | Imported as a library | Keep required fraud/abuse rules; avoid speculative scoring layers |
+| `moderation` | Imported; `/moderation` routes mounted | Keep only active support/content moderation workflows |
+| `webhooks` | Imported; `/webhooks` routes mounted | Keep — partner/provider integration delivery |
+| `images` | Imported by monolith | Keep required product and proof-image handling; verify each route and storage boundary |
+| `config` | Imported; `/config` routes mounted | Keep — serviceability and operational configuration |
+| `web-tokens` | Package directory exists; not imported through `@faltu/modules/*` in the monolith | Trace actual consumers before any removal |
 
-## Non-spine live packages (mounted or library)
+### Important correction to previous documentation
 
-| Module | Package | Mount | Doc |
-| --- | --- | --- | --- |
-| Map-match | `@faltu/modules/map-match` | `/map-match` | [map-match.md](./map-match.md) |
-| Dark store | `@faltu/modules/darkstore` | `/darkstore` | [darkstore.md](./darkstore.md) |
-| Support | `@faltu/modules/support` | `/support` | [support.md](./support.md) |
-| Supplier | `@faltu/modules/supplier` | `/supplier` | [supplier.md](./supplier.md) |
-| Ads | `@faltu/modules/ads` | `/ads` | [ads.md](./ads.md) |
-| ETA | `@faltu/modules/eta` | library | [eta.md](./eta.md) |
-| Risk engine | `@faltu/modules/risk-engine` | library | [risk-engine.md](./risk-engine.md) |
-| Event bus | `@faltu/modules/event-bus` | library | [event-bus.md](./event-bus.md) |
-| Web tokens | `@faltu/web-tokens` (`packages/modules/web-tokens`) | library | [web-tokens.md](./web-tokens.md) |
+The previous version of this index contradicted itself: it listed `supplier` and `ads` as live, then also described them as removed prototypes; it described the 23 package directories as prototype modules mounted only behind `ENABLE_PROTOTYPES`. The current composition root imports 22 domain packages and mounts the supplier and ads routes unconditionally. The old claims are not a safe basis for deletion.
 
-## Removed prototype modules
+The package `web-tokens` is the one directory not found in the monolith's `@faltu/modules/*` imports. That is not proof it is unused elsewhere.
 
-**2026-09 (commit 08c75df, zero consumers):** `supplier`, `kitchen`, `pharmacy`,
-`subscriptions`, `gourmet`, `shopping-assistant`, `pickpath`, `dr`, `experiments`,
-`passkey`, `scim`, `bnpl`, `policy`, `private-labels`, `retail-media`,
-`trusted-otp`, `session-manager` — plus earlier `ads`, `private-label`,
-`partners`, `search-rrf`, `mcp-gateway`, `feature-flags`.
-Policy: [../PROTOTYPES.md](../PROTOTYPES.md) (no new prototype modules; the
-`ENABLE_PROTOTYPES` flag and mount are gone).
+## Application surfaces
 
-Buyer AI surfaces (`POST /assistant/plan`, `/ai/suggest`, `/ai/voice-intent`) are
-monolith routes (`apps/backend/monolith/src/ai-routes.ts`), not a module.
+The repository tree contains 20 non-backend application workspaces:
 
-## End-to-end Stage 1 path
+- Buyer: `buyer-mobile`, `buyer-web`, `buyer-app`.
+- Restaurant partner: `restaurant-mobile`, `restaurant-web`.
+- Delivery partner: `delivery-mobile`, `delivery-app`.
+- Store operations: `picker-mobile`, `picker-web`, `dark-store-mobile`, `dark-store-web`, `manager-mobile`, `manager-web`.
+- Administration: `admin-mobile`, `admin-web`.
+- Support: `support-mobile`, `support-web`.
+- Supplier: `supplier-mobile`, `supplier-web`.
+- Additional surface: `rider-web`.
 
-```text
-1. POST /orders                 → CREATED (+ HARD reserve when wired)
-2. POST /payments/checkout      → PENDING
-3. POST /payments/:id/confirm   → CONFIRMED → order PAYMENT_CONFIRMED (monolith hook)
-4. PATCH /orders/:id/status     → ops path → DELIVERED (consume) or RETURNED (release)
-5. GET /notifications           → buyer ORDER_STATUS rows (also Redis → ws-gateway)
-6. GET /inventory/:store/:product
-```
+This is an inventory, not a recommendation to keep every surface. See [Ecosystem cleanup plan](../cleanup/ECOSYSTEM_CLEANUP_PLAN.md) for the evidence gates and proposed dispositions. Do not delete a workspace based on file count alone.
 
-Or: `pnpm demo:e2e` / `pnpm ws:smoke`. Demo IDs: [../ONBOARDING.md](../ONBOARDING.md) · [../API.md](../API.md).
+## Product boundary
 
-## Beyond the spine (no dedicated doc page — prototypes)
+Keep only:
+1. Restaurant discovery, ordering, partner operations and delivery.
+2. Grocery discovery, stock, picking, packing, dispatch and delivery.
+3. Shared platform capabilities required to operate those two verticals safely.
 
-23 packages live under `packages/modules/*`; only the 10 above have full doc pages (Stage 1 spine + config). The rest are
-🧪 prototypes (in-memory `mem*Kv`, heuristic seams) — mounted only with `ENABLE_PROTOTYPES=true`, documented per-row in
-[../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md): `returns`, `compliance`, `payout-settlement`, `eta`,
-`event-bus`, `map-match`, `moderation`, `darkstore`, `trusted-otp`, `webhooks`, `passkey`,
-`risk-engine`, `scim`, `policy`, `shopping-assistant`, `experiments`, `dr`, `pickpath`, `images`,
-`kitchen`, `pharmacy`, `subscriptions`, `gourmet`, `bnpl`, `private-labels`
-(`supplier` and `ads` are not in this list — ETERNAL_SPLIT supply and retail
-media both went live 2026-10 and have doc pages above; `retail-media` was the
-removed prototype and stays removed)
-(removed 2026-08: `ads`, `partners`, `private-label`, `web-tokens`, `feature-flags`, `mcp-gateway` — zero consumers).
-Do not invent paths for picker / user / search / fraud services — none exist.
+Do not add dine-in, table booking, events, travel, pharmacy, or unrelated commerce.
 
-## Adding a domain module (this repo)
+## Module change checklist
 
-1. Scaffold `packages/modules/<name>` with layering files + `exports` → `dist`.
-2. Covered by `pnpm-workspace.yaml` glob `packages/modules/*`.
-3. Export `*Routes` from `index.ts`.
-4. `app.use('/<path>', *Routes)` in monolith `server.ts`.
-5. OpenAPI + API.md + matrix + `pnpm check:api-contract`.
-6. Write `docs/modules/<name>.md` using the Faltu outline.
-7. List in this index + IMPLEMENTATION_STATUS + MONOREPO.
+Before adding, splitting, moving or removing a domain package:
+
+1. Search all source imports, package dependencies, scripts, tests, migrations and CI references.
+2. Trace route mounts and injected composition-root dependencies.
+3. Confirm persistent data ownership and migration/backfill consequences.
+4. Update API/OpenAPI contracts and role permissions where applicable.
+5. Add or update focused tests for affected consumer flows.
+6. Update this index and [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md) only after code and tests establish the new state.
+7. Run the repository's supported verification command, `pnpm verify`, in a real checkout.
+
+Never remove a route or module solely because an old document labels it a prototype.
