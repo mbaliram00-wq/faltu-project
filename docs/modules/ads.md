@@ -1,44 +1,39 @@
-# ads Module
+# Ads module
 
-**Last Updated:** 2026-10-14
-**Status: Implemented**
+**Status:** Partial
 **Package:** `@faltu/modules/ads`
-· **Mount:** `/ads`
+**Mount:** `/ads`
 
-## Overview
+## Scope
 
-ETERNAL_SPLIT retail media (Zomato ads shape). Campaigns bid on a store's
-product; relevance caps the bid so a paid slot cannot outrank an organic result.
+Campaign CRUD, impression/click event acceptance, and paid-campaign ranking.
+Campaign bids use integer paisa. Only ACTIVE campaigns are ranked.
 
-## Where the counters live
+## Counter behavior
 
-This module owns no counters. Impressions and clicks are emitted onto
-`faltu.analytics`; the Flink SQL jobs in `infra/flink/` dedupe them and write
-Redis. `GET /ads/rank` reads those keys through an injected reader.
+`POST /ads/events` returns `202` and dispatches its event asynchronously.
+In the monolith, the event callback best-effort increments
+`faltu:ads:count:{campaignId}:{impression|click}` directly in Redis and also
+attempts to emit the event to Redpanda when the bus is enabled.
 
-| Job | Redis key pattern |
-| --- | --- |
-| `02-ads-dedupe.sql` | `faltu:ads:count:{campaignId}:{impression\|click}` |
-| `03-ads-recon.sql` | `faltu:ads:recon:{campaignId}:{impression\|click}` |
+There is no Flink deployment, SQL job, deduplication consumer, or reconciliation
+job in the repository. The direct Redis increment is not durable or
+idempotent: duplicate requests can increment more than once, and a Redis
+failure can lose a counter. Treat these counters as approximate operational
+signals, not audited billing or campaign-settlement evidence.
 
 ## Ranking
 
 ```
-score = bidPaisa × min(relevance, 1)
-relevance = click / impression      (0 when impressions are absent)
+score = bidPaisa × min(click / impression, 1)
 ```
 
-A zero-relevance campaign scores 0 at any bid. Redis unreachable degrades to
-bid-only ordering with all scores 0 — the route never 500s.
+A campaign with no impressions has zero relevance. If Redis is unavailable,
+ranking falls back to bid ordering with zero scores and does not fail the
+request.
 
-## Files
+## Boundaries
 
-`packages/modules/ads/src/` — routes, service, test.
-
-## Composition rule
-
-Redis access and the analytics sink are injected by the monolith. This package
-imports only `@faltu/db` and `@faltu/utils` — no sibling module (ADR-013).
-
-Money is integer paisa (ADR-005). No billing lives here: the campaign row is the
-contract, settlement is a deliberate later concern.
+Redis and the optional analytics event sink are injected by the monolith.
+This package imports only `@faltu/db` and `@faltu/utils` (ADR-013).
+No ad billing or settlement is implemented here.
