@@ -18,3 +18,7 @@ ALTER TABLE "InboundReceipt"
 ALTER TABLE "InboundReceipt"
   ADD CONSTRAINT "InboundReceipt_quantity_positive_check"
   CHECK ("quantity" > 0);
+
+ALTER TABLE "InboundReceipt"
+  ADD CONSTRAINT "inbound_receipt_status_check"
+  CHECK ("status" IN ('PENDING', 'COMMITTED'));
