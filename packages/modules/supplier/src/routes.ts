@@ -25,6 +25,7 @@ export interface SupplierRouteDeps {
   applyReceipt?: (
     storeId: string,
     lines: { productId: string; quantity: number }[],
+    operationKey: string,
   ) => Promise<boolean>;
   /** Current database-backed store ownership/staff authorization. Missing = deny. */
   canManageStore?: (user: AuthPayload, storeId: string) => Promise<boolean>;
@@ -104,12 +105,14 @@ export function createSupplierRoutes(deps: SupplierRouteDeps = {}): ReturnType<t
       if (!requestId) throw badRequest('requestId is required');
       if (!RECEIPT_ROLES.has(user.role)) throw forbidden('This role cannot receive store goods');
       if (!receiptId) throw badRequest('receiptId is required for safe receipt retries');
+      if (!/^[A-Za-z0-9._:-]{8,128}$/.test(receiptId)) {
+        throw badRequest('receiptId must be 8–128 characters using letters, numbers, dot, underscore, colon or hyphen');
+      }
       const targetStoreId = await deps.resolveReceiptStoreId?.(requestId, receiptId);
       if (!targetStoreId) throw notFound('Replenishment request');
       if (!deps.canManageStore || !(await deps.canManageStore(user, targetStoreId))) {
         throw forbidden('Not allowed to receive goods for this store');
       }
->>>>>>> 99f83d2d (fix(integrity): require stable receipt idempotency key)
       res.status(201).json({
         receipt: await receiveReplenishment(
           { requestId, quantity, coldChain: body['coldChain'] === true, receiptId },
