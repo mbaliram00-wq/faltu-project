@@ -255,7 +255,7 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
   const prisma = deps.prisma as unknown as {
     $transaction?: <T>(fn: (tx: {
       $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<WebhookDeliveryRow[]>;
-    }) => Promise<T>;
+    }) => Promise<T>);
   };
   if (!prisma.$transaction) throw new Error('webhook worker requires transactional PostgreSQL claim support');
 
