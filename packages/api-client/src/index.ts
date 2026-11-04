@@ -147,6 +147,19 @@ export interface InventoryAdjustment {
   createdAt: string;
 }
 
+export interface ReplenishmentRecord {
+  id: string;
+  storeId: string;
+  productId: string;
+  quantity: number;
+  status: string;
+  receivedQuantity: number;
+  pendingQuantity: number;
+  remainingQuantity: number;
+  pendingReceipts: { id: string; quantity: number }[];
+  createdAt: string;
+}
+
 export interface ReconciliationReport {
   storeId: string;
   checkedAt: string;
@@ -1647,20 +1660,7 @@ export interface FaltuApiClient {
   /** Supplier: accept/reject/fulfill a supply order. */
   transitionSupplyOrder: (id: string, to: 'ACCEPTED' | 'REJECTED' | 'FULFILLED') => Promise<unknown>;
   /** Supplier (ETERNAL_SPLIT supply): replenishment requests. */
-  listReplenishments: (opts?: { storeId?: string; status?: 'OPEN' | 'RECEIVED' | 'CANCELLED' }) => Promise<
-    {
-      id: string;
-      storeId: string;
-      productId: string;
-      quantity: number;
-      status: string;
-      receivedQuantity: number;
-      pendingQuantity: number;
-      remainingQuantity: number;
-      pendingReceipts: { id: string; quantity: number }[];
-      createdAt: string;
-    }[]
-  >;
+  listReplenishments: (opts?: { storeId?: string; status?: 'OPEN' | 'RECEIVED' | 'CANCELLED' }) => Promise<ReplenishmentRecord[]>;
   /** Supplier (ETERNAL_SPLIT supply): raise a replenishment request. */
   createReplenishment: (input: {
     storeId: string;
@@ -3734,7 +3734,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.storeId) params.set('storeId', opts.storeId);
       if (opts?.status) params.set('status', opts.status);
       const qs = params.toString();
-      const response = await request<{ replenishments: Awaited<ReturnType<ApiClient['listReplenishments']>> }>(
+      const response = await request<{ replenishments: ReplenishmentRecord[] }>(
         'GET',
         `/supplier/replenishments${qs ? `?${qs}` : ''}`,
       );
