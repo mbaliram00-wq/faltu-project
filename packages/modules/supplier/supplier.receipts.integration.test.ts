@@ -5,7 +5,7 @@
  *
  * Env: TEST_DATABASE_URL; never runs against the developer database.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,6 +54,12 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+const cleanupTasks: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  const tasks = cleanupTasks.splice(0);
+  for (const cleanup of tasks) await cleanup();
+});
+
 type ReceiptApplier = (
   storeId: string,
   lines: { productId: string; quantity: number }[],
@@ -78,6 +84,16 @@ async function seedRequest(quantity: number) {
     if (!ok) throw new Error(`restock failed for ${id}`);
     return true;
   };
+  const cleanup = async () => {
+    await prisma.stockOperation.deleteMany({ where: { storeId } });
+    await prisma.inventoryAdjustment.deleteMany({ where: { storeId } });
+    await prisma.stockSlot.deleteMany({ where: { storeId } });
+    await prisma.inboundReceipt.deleteMany({ where: { requestId: request.id } });
+    await prisma.replenishmentRequest.deleteMany({ where: { id: request.id } });
+    await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.store.deleteMany({ where: { id: storeId } });
+  };
+  cleanupTasks.push(cleanup);
   return {
     storeId,
     productId,
