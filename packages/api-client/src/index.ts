@@ -1653,6 +1653,10 @@ export interface FaltuApiClient {
       storeId: string;
       productId: string;
       quantity: number;
+      receivedQuantity: number;
+      pendingQuantity: number;
+      remainingQuantity: number;
+      pendingReceipts: { id: string; quantity: number; coldChain: boolean }[];
       status: string;
       createdAt: string;
     }[]
