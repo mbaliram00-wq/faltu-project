@@ -1671,10 +1671,12 @@ Per-feature AI spend snapshot from the live `onCall` hook: `{ costs: [{ feature,
 (integer paisa-free count ≥ 1). No forecast engine: the caller supplies the
 quantity.
 
-**POST /supplier/receipts** — body `{ requestId, quantity, coldChain?, receiptId? }`.
-`receiptId` is the idempotency key (server UUID when omitted), so a retried
-delivery never double-adds stock. A partial receipt leaves the request `OPEN`
-for the remainder; an exact one closes it `RECEIVED`.
+**POST /supplier/receipts** — body `{ requestId, quantity, coldChain?, receiptId }`.
+`receiptId` is a required client-generated idempotency key. Persist it before
+sending and reuse the exact same value and payload after timeout/retry; the
+server does not generate a replacement key. Partial receipts accumulate against
+the requested quantity; an exact cumulative receipt closes the request as
+`RECEIVED`. Pending claims reserve the remaining quantity until safely retried.
 
 A store with `cuisine` set is a restaurant (Mode F): it owns its own food and
 has no `StockSlot` rows, so the receipt row is still written for cold-chain
