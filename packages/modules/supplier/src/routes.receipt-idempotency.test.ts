@@ -82,6 +82,15 @@ describe('supplier receipt route idempotency contract', () => {
     expect(supplierService.receiveReplenishment).not.toHaveBeenCalled();
   });
 
+  it.each(['bad key', 'x'.repeat(129)])(
+    'rejects malformed receipt ids (%s)',
+    async (receiptId) => {
+      const response = await post({ requestId: 'request-1', quantity: 2, receiptId });
+      expect(response.status).toBe(400);
+      expect(supplierService.receiveReplenishment).not.toHaveBeenCalled();
+    },
+  );
+
   it('passes the same receiptId through for retry-safe processing', async () => {
     const response = await post({
       requestId: 'request-1',
