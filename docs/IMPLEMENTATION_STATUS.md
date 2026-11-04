@@ -11,6 +11,22 @@
 
 ---
 
+## Targeted verification addendum — 2026-11-04
+
+**Scope:** this is a targeted source review of selected security, money and CI paths, not a complete re-audit of every application or module below. The original 2026-10-20 inventory remains historical until each row is reconciled to current code, tests, builds and device evidence.
+
+| Area | Current source evidence | Verification / release status |
+|---|---|---|
+| WebSocket entitlement revocation | `apps/backend/ws-gateway/src/authorization.ts` rechecks the opaque session, session-family revocation, database user role/deletion, active staff assignment and partner store ownership. `gateway.ts` periodically reauthorizes connections (default 3s interval, 1.5s timeout), removes revoked sockets from fan-out and closes them; authorization errors fail closed. | Integration suite `apps/backend/ws-gateway/src/entitlements.integration.test.ts` contains isolated PostgreSQL + Redis tests for deactivation, assignment deletion/role/store change, partner ownership removal, DB role change, account deletion, session deletion/family revocation and reconnect denial. Current-head Actions has not executed steps due runner allocation failure. Issue #53 remains open pending integration CI, cross-store isolation and measured latency. |
+| Payout destination safety | `packages/modules/payout-settlement/src/service.ts` rejects caller-supplied `accountSnapshot.razorpayFundAccountId` with `PAYOUT_DESTINATION_UNVERIFIED` before creating a payout row or invoking the live provider. API/auth docs describe this restriction. | Fail-closed mitigation is present. A verified beneficiary registry bound to `payeeId + payeeType`, account-change lifecycle/review and sandbox/integration evidence are not present in this targeted review. Live PSP payout remains disabled; issue #31 stays open. |
+| Partner webhook outbox | Current master webhook service still uses the pre-lease due-row sweep. Draft PR #113 proposes PostgreSQL leases/fencing, but its 50-row sequential batch, 45s lease and the monolith's 15s worker lock do not prove exclusive send behavior. | Issue #121 tracks the lease-duration, stale-worker side-effect and failure-counter concurrency defects. PR #113 remains draft. Do not treat its lease implementation as merged or enable production webhooks. Delivery contract remains at-least-once; receivers must deduplicate by stable delivery ID. |
+| CI runner and diagnostic jobs | Current master CI still gates integration and Docker behind `gate`. Draft PR #123 separates those diagnostic jobs and adds an aggregate `Required CI result`. | PR #123 run `41785520385` failed for gate, integration, Docker and aggregate before reporting any step; Expo matrix was skipped for the non-SDK58 branch. The runner-allocation cause remains unresolved in issue #54. Branch-protection requirement configuration for `Required CI result` has not been verified. |
+| Mobile SDK 58 | Workflow defines SDK58 compatibility checks and Android jobs for nine workspaces. | Workflow definitions do not prove all app manifests/native projects build or that device workflows pass. Issue #92 and the SDK58 PR set remain subject to exact-head clean-install, native build and device verification. |
+
+**Verification rule:** source presence, tests authored, CI execution and physical-device acceptance are separate evidence. Do not mark a row production-ready because a route/component or test file exists.
+
+---
+
 ## Where we actually are
 
 | Bar                                                                     | State                                                                     |
