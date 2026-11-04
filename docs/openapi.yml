@@ -14095,7 +14095,7 @@ paths:
       tags:
       - Supplier
       summary: List replenishment requests
-      description: 'ETERNAL_SPLIT supply (Hyperpure-shaped). Filters by storeId and/or status.'
+      description: 'ETERNAL_SPLIT supply. Admin may inspect the global queue; partner, manager and supplier callers must pass a storeId authorized by the persisted store entitlement. Responses include applied, pending and remaining quantities.'
       operationId: listReplenishments
       security:
       - bearerAuth: []
@@ -14122,6 +14122,27 @@ paths:
                 properties:
                   replenishments:
                     type: array
+                    items:
+                      type: object
+                      required: [id, storeId, productId, quantity, status, receivedQuantity, pendingQuantity, remainingQuantity, pendingReceipts, createdAt]
+                      properties:
+                        id: { type: string, format: uuid }
+                        storeId: { type: string, format: uuid }
+                        productId: { type: string, format: uuid }
+                        quantity: { type: integer, minimum: 1 }
+                        status: { type: string, enum: [OPEN, RECEIVED, CANCELLED] }
+                        receivedQuantity: { type: integer, minimum: 0 }
+                        pendingQuantity: { type: integer, minimum: 0 }
+                        remainingQuantity: { type: integer, minimum: 0 }
+                        pendingReceipts:
+                          type: array
+                          items:
+                            type: object
+                            required: [id, quantity]
+                            properties:
+                              id: { type: string }
+                              quantity: { type: integer, minimum: 1 }
+                        createdAt: { type: string, format: date-time }
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -14171,7 +14192,7 @@ paths:
       tags:
       - Supplier
       summary: Receive goods against a replenishment request
-      description: 'Idempotent per client-supplied receiptId (defaults to a server UUID). Receiving is the only writer of retail stock. A store with cuisine set is a restaurant (Mode F) — the receipt row is written for audit but no StockSlot is added.'
+      description: 'Partner, admin, manager or supplier with persisted authorization for the target store. A stable receiptId in the body or Idempotency-Key header is mandatory. PostgreSQL row-lock claims enforce cumulative receipt quantities; PENDING claims reserve quantity until the inventory journal confirms stock. Retrying the same key replays stock application safely. Restaurant Mode F receipts are audit-only.'
       operationId: receiveReplenishment
       security:
       - bearerAuth: []
@@ -14194,8 +14215,42 @@ paths:
                   default: false
                 receiptId:
                   type: string
-                  format: uuid
-                  description: Idempotency key; server-generated when omitted
+                  minLength: 8
+                  maxLength: 128
+                  pattern: '^[A-Za-z0-9._:-]{8,128}
+      responses:
+        '201':
+          description: Receipt recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [receipt]
+                properties:
+                  receipt:
+                    type: object
+                    required: [id, requestId, storeId, productId, quantity, coldChain, status, receivedAt]
+                    properties:
+                      id: { type: string }
+                      requestId: { type: string, format: uuid }
+                      storeId: { type: string, format: uuid }
+                      productId: { type: string, format: uuid }
+                      quantity: { type: integer, minimum: 1 }
+                      coldChain: { type: boolean }
+                      status: { type: string, enum: [PENDING, APPLIED] }
+                      receivedAt: { type: string, format: date-time }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+                  description: Stable idempotency key; alternatively provide the Idempotency-Key header
       responses:
         '201':
           description: Receipt recorded
