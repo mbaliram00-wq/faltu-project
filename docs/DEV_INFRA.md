@@ -12,7 +12,7 @@ Start with `docker compose --profile platform up -d redpanda valhalla`.
 ## Not deployed
 
 - Temporal ADR-035 remains Proposed. `apps/backend/temporal-worker` is absent and no caller starts a workflow; the in-process order/refund path remains authoritative.
-- Flink SQL jobs are absent. Ads routes emit analytics events and read Redis counters, but no counter-projection consumer exists. Missing counters yield zero relevance; end-to-end ads ranking is unverified.
+- Flink SQL jobs are absent. The monolith best-effort increments Redis counters during ad-event ingestion; no deduplication or reconciliation consumer exists. Counters are approximate and can be lost on Redis failure, so they are not audited billing evidence.
 - ScyllaDB/warehouse projections are not implemented.
 
 PostgreSQL remains the durable transactional store; Redis remains the hot-path store. Redpanda and Valhalla are optional. Valhalla falls back to straight-line ETA when unavailable or without tiles. Teardown with `docker compose --profile platform down`; add `-v` only when intentionally deleting local data.
