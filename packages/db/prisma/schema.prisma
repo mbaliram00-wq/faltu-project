@@ -1217,8 +1217,8 @@ model FinancialSettlement {
 
 /**
  * ETERNAL_SPLIT retail media (Zomato ads shape). A campaign bids on a product;
- * impression/click counters live in Redis, written by the Flink SQL jobs in
- * infra/flink/. Ranking reads those counters and never moves money.
+ * impression/click counters are approximate Redis values incremented by the
+ * monolith best-effort; no Flink projection/dedupe job is deployed.
  */
 model AdCampaign {
   id        String   @id @default(uuid())
