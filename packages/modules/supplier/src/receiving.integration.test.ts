@@ -41,7 +41,7 @@ beforeAll(() => {
 
 let prisma: (typeof import('@faltu/db'))['prisma'];
 let receive: typeof import('./service.js')['receiveReplenishment'];
-let restockLines: typeof import('../../inventory/src/service.js')['restockLines'];
+let restockLines: typeof import('@faltu/modules/inventory')['restockLines'];
 let getLevel: typeof import('../../inventory/src/service.js')['getLevel'];
 
 beforeAll(async () => {
