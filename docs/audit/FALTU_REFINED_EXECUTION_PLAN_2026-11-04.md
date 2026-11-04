@@ -12,7 +12,7 @@ The GitHub connector can inspect and mutate repository files/metadata, but it ca
 ## Current evidence and known limitations
 
 - GitHub Actions run for the 2026-11-04 plan commit `64adab8da4ad3d677c6d28ba0eac02337d1f8e79` failed in roughly three seconds.
-- The `gate (24)` job had no runner assignment/steps in the Jobs API; Docker, PostgreSQL/Redis integration and Expo Android matrix jobs were skipped because they depend on gate. This is consistent with issue #52's runner-provisioning evidence; it does not establish a test failure or a pass.
+- The `gate (24)` job had no runner assignment/steps in the Jobs API; Docker, PostgreSQL/Redis integration and Expo Android matrix jobs were skipped because they depend on gate. This is consistent with issue #54's runner-provisioning evidence; it does not establish a test failure or a pass.
 - Current workflow couples `integration` and `docker` to `gate`; the Android SDK58 matrix also depends on `gate`. This prevents independent diagnostic evidence when gate fails before executing.
 - `docs/IMPLEMENTATION_STATUS.md` reports last updated 2026-10-20. Treat its claims as historical until reconciled against current code, tests and builds.
 - Current open PR inventory includes rider PRs #74, #76–#80 and #91 as well as partner, CI, security and infrastructure PRs. Re-fetch current PR metadata and compare every head to master before action.
@@ -31,7 +31,7 @@ The GitHub connector can inspect and mutate repository files/metadata, but it ca
 ## Gate 0 — Restore trustworthy verification
 
 ### 0.1 Diagnose Actions runner allocation
-Owner: repository owner / DevOps. Track under issue #52.
+Owner: repository owner / DevOps. Track under issue #54.
 - Inspect Repository Settings → Actions → General; permitted actions and workflow permissions.
 - Check account/organization Actions policy, hosted runner availability, billing/spending limits and concurrency.
 - Inspect GitHub UI annotations for failed jobs.
@@ -214,7 +214,7 @@ Goal and source evidence; in/out of scope; current base and exact head SHA; chan
 
 ## Immediate execution order
 
-1. Confirm CI runner/policy diagnosis via issue #52 and decouple independent diagnostic jobs without making them merge bypasses.
+1. Confirm CI runner/policy diagnosis via issue #54 and decouple independent diagnostic jobs without making them merge bypasses.
 2. Reconcile SDK58 migration issue #92, PR #91 and #108 with all nine actual apps; maintain frozen lockfile.
 3. Complete route-role matrix and WebSocket revocation (#25/#32/#53).
 4. Implement payout beneficiary binding (#31).
