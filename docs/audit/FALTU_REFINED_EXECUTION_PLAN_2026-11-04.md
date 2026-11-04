@@ -1,231 +1,228 @@
-# Faltu — Refined Engineering Execution Plan
+# Faltu — Refined Execution Plan (reviewed 2026-11-04)
 
-**Audit date:** 2026-11-04  
 **Repository:** https://github.com/mbaliram00-wq/faltu-project  
-**Baseline:** `master` at `2d91edca5577db9f40a3914d9ff44b25ba86872e`  
 **Scope:** Bihar-first grocery/quick commerce and restaurant delivery only. No dine-in, table booking, events, travel or unrelated verticals.
 
 ## Executive decision
 
-Faltu has meaningful implemented order, payment, inventory, dispatch, partner, rider, buyer, support and operational functionality. It is not release-ready based on the evidence inspected: several critical security/financial issues remain open, key PRs are not independently verified, and GitHub Actions has repeatedly failed before runner allocation.
+Do not broaden feature scope until verification, authorization, money safety and operational recovery are proven. Preserve the modular monolith. PostgreSQL remains the durable system of record for orders, money, inventory, approvals and evidence; Redis is coordination/cache, not sole durable evidence.
 
-Do not add broad new features until executable verification is restored and P0 security/financial controls are addressed. Preserve the modular monolith. PostgreSQL is the system of record for money, orders, inventory and durable evidence. Redis is a cache/coordination layer; it must not be the sole association store for critical delivery evidence or approvals.
+The GitHub connector can inspect and mutate repository files/metadata, but it cannot run local pnpm commands or Android/iOS device tests. Record these as pending external verification rather than claiming success.
 
-## Verified repository snapshot
+## Current evidence and known limitations
 
-- Default branch is `master`; GitHub repository access is available.
-- Current master head: `2d91edca5577db9f40a3914d9ff44b25ba86872e`.
-- The inspected open-PR set includes 16 PRs (#104–#119 with gaps); counts below describe this set, not necessarily every repository PR.
-- Of those 16, 14 were reported mergeable and #105 non-mergeable at inspection. Mergeability is not test success.
-- Combined status queries for the inspected PR heads returned no status contexts through the connector. Do not interpret empty status data as passing checks.
-- The CI workflow defines quality gate, PostgreSQL/Redis integration, Docker and conditional Expo SDK 58 Android jobs.
-- Recent repository evidence reports `gate (24)` failures with `runner_id=0`, no recorded steps and downstream jobs skipped. This is runner/startup failure, not proof of application test failure or success.
-- Previous implementation-roadmap and Swiggy recommendations documents are explicitly marked historical/superseded. Use code and current `docs/IMPLEMENTATION_STATUS.md` as truth; reconcile stale status documents rather than reopening historical tasks.
+- GitHub Actions run for the 2026-11-04 plan commit `64adab8da4ad3d677c6d28ba0eac02337d1f8e79` failed in roughly three seconds.
+- The `gate (24)` job had no runner assignment/steps in the Jobs API; Docker, PostgreSQL/Redis integration and Expo Android matrix jobs were skipped because they depend on gate. This is consistent with issue #52's runner-provisioning evidence; it does not establish a test failure or a pass.
+- Current workflow couples `integration` and `docker` to `gate`; the Android SDK58 matrix also depends on `gate`. This prevents independent diagnostic evidence when gate fails before executing.
+- `docs/IMPLEMENTATION_STATUS.md` reports last updated 2026-10-20. Treat its claims as historical until reconciled against current code, tests and builds.
+- Current open PR inventory includes rider PRs #74, #76–#80 and #91 as well as partner, CI, security and infrastructure PRs. Re-fetch current PR metadata and compare every head to master before action.
+- Current CI workflow contains SDK58 checks and nine Android workspaces, but workflow definitions are not proof that app manifests/native projects are compatible or device workflows pass.
 
-## P0 — Security and money release blockers
+## Execution rules
 
-### 1. Rider eligibility — issue #98
-Current issue evidence: dispatch availability and offer acceptance check the rider role but do not read a persisted reviewed eligibility/approval state. PR #78 provides a policy-neutral lifecycle scaffold, not a persisted runtime gate.
+1. Source code and current PR diffs outrank stale docs and historical roadmap claims.
+2. Separate verified fact, inference and unknown in every review.
+3. Every task must include exact branch/commit SHA, changed paths, tests executed, test result, CI URL and residual risks.
+4. No merge on mergeability alone. Require current-head green relevant CI, reviewed diff, no unresolved blocking review, migration/rollback review and device evidence where applicable.
+5. Do not weaken `pnpm install --frozen-lockfile`, test coverage, authorization or feature-flag defaults to force a green build.
+6. Never state local tests or physical-device checks ran unless execution evidence is supplied.
+7. Keep production payouts, SMS OTP traffic, rider dispatch eligibility rollout and private photo proof disabled until their own gates pass.
 
-Actions:
-- Obtain Legal/Operations approval for minimum rider eligibility policy and reviewer authority.
-- Separate government worker registration from Faltu's own review process.
-- Design durable application/approval records, audit history, reason codes, correction/appeal and retention.
-- Do not collect raw Aadhaar by default.
-- Reconcile existing riders explicitly; no automatic mass-approval or mass-blocking.
-- Protect active assignments during gradual rollout.
-- Enforce one server-side policy at availability, offer generation, acceptance, direct assignment and alternate dispatch paths.
-- Test unreviewed/rejected/suspended/approved applicants, existing riders, active assignments and rollback in isolated PostgreSQL.
+## Gate 0 — Restore trustworthy verification
 
-Release: no rider can gain new dispatch eligibility without durable authorization, but existing deliveries must not be stranded.
+### 0.1 Diagnose Actions runner allocation
+Owner: repository owner / DevOps. Track under issue #52.
+- Inspect Repository Settings → Actions → General; permitted actions and workflow permissions.
+- Check account/organization Actions policy, hosted runner availability, billing/spending limits and concurrency.
+- Inspect GitHub UI annotations for failed jobs.
+- Run a minimal diagnostic workflow after settings are verified, then re-run full CI on an exact current commit SHA.
+- Do not interpret `runner_id=0` or empty steps as source-code pass/fail.
 
-### 2. Payout beneficiary binding — issue #31
-Issue evidence says `POST /payouts/payout` accepts caller-controlled `accountSnapshot` containing a Razorpay fund-account ID. Admin authorization and settlement/payee matching do not establish destination ownership.
+### 0.2 Decouple diagnostic jobs
+Owner: DevOps.
+- Consider allowing integration and Docker diagnostics to run independently of the monorepo quality gate, while retaining an overall required gate that fails if any required job fails.
+- Preserve frozen-lockfile behavior in every normal CI path.
+- Use explicit job-level permissions, timeouts, concurrency and artifact retention.
+- Independent jobs must not become merge bypasses; branch protection/required checks must require every relevant result.
+- Add a workflow-level smoke path that reports runner assignment and step execution clearly.
 
-Actions:
-- Persist server-managed beneficiary records bound to `payeeId + payeeType`.
-- Derive settlement and payout destination server-side.
-- Reject caller-supplied destination overrides.
-- Include verified/active/revoked states, account-change review and audit.
-- Test cross-payee, unverified, inactive, changed and missing beneficiary cases.
-- Keep live payouts disabled until Razorpay sandbox reconciliation and review pass.
+### 0.3 Clean-checkout reproducibility
+- Clean checkout; frozen install; workspace discovery; test catalog; TypeScript; lint; package tests; `pnpm verify`.
+- Independently run PostgreSQL/Redis integration, demo E2E, WebSocket smoke and Docker build.
+- Capture exact command, SHA, runner, logs and artifacts.
 
-### 3. Authorization and WebSocket entitlement revocation — issues #25, #32, #53
-Actions:
-- Generate mounted-route × role × resource × tenant-scope authorization matrix.
-- Include buyer ownership, active staff assignment, partner/store boundaries, rider assignment and lifecycle constraints.
-- Document trusted provisioning of ops/finance roles; clients cannot grant roles.
-- Implement durable server-authoritative entitlement revocation for existing WebSocket connections and future handshakes.
-- Revoke on staff deactivation, unlink, deletion, role change, store move, partner ownership change and logout/session-family revocation.
-- A one-shot best-effort Pub/Sub message without recovery is insufficient.
-- Test connected sockets after revocation, reconnect denial, cross-store access and entitlement-state outage.
+### 0.4 Expo SDK 58 migration
+Track under issue #92 and PRs #91/#108.
+- Inventory all nine workspaces: Expo, React, React Native, Metro overrides, native project status, architecture flags and native module versions.
+- Resolve supported New Architecture behavior before assuming SDK 55+ compatibility.
+- Verify SDK dependency alignment and lockfile from a clean install.
+- Build Android for all nine apps; build iOS in macOS/EAS.
+- Test buyer maps/location/voice/notifications/payment; rider background GPS/task manager/notifications/secure storage; picker camera; partner audio/push; admin/manager/support/supplier startup/auth/navigation.
+- Keep migration draft until all nine current-head checks pass.
 
-### 4. Private delivery proof evidence — PR #104
-PR source review identified a recovery gap: new private image metadata is Redis-only, while the missing-metadata fallback searches only legacy `/images/:id` records. Newly uploaded proof can become unreadable after Redis-key loss even though the proof row has an order-scoped URL. The PR also has a reported 48-commit divergence from master.
+**Gate 0 exit:** reproducible frozen install, full quality gate, PostgreSQL/Redis integration, E2E, WebSocket smoke, Docker and affected native builds. CI runner diagnosis can continue independently, but merge remains blocked without required checks.
 
-Actions:
-- Rebase onto current master; inspect changed-file list for unrelated changes.
-- Persist the proof-photo/order association durably in PostgreSQL or make the private read resolver recover from the order-scoped proof URL.
-- Add Redis-metadata-loss test: owner/assigned rider/ops can read verified evidence; public image route still denies.
-- Preserve strict image validation, order ownership, role checks, `private, no-store`, `nosniff` and OTP-hash omission.
-- Purge cached legacy public proof objects from CDN/cache before origin-side denial rollout.
-- Keep `photo_delivery_proof` OFF until Android capture, retry, restart and buyer tracking are tested.
+## Gate 1 — Authorization baseline and security
 
-## P1 — Reliability and CI blockers
+### 1.1 Route × role × resource × tenant matrix
+Issues #25 and #32.
+- Generate from mounted routes, route-specific guards and access helpers, not docs alone.
+- Include buyer ownership, rider assignment, active staff mapping, partner/store boundaries, lifecycle rules, ops and finance provisioning.
+- Verify no client path can grant privileged roles.
+- Add deny-case tests: cross-buyer, cross-rider, cross-store, inactive/unlinked staff, wrong lifecycle role, support refund without eligible case, inventory cross-store and generic status mutation.
+- Reconcile AUTHORIZATION.md, API and OpenAPI with live implementation only after tests establish behavior.
 
-### 5. Restore executable verification first
-- Diagnose GitHub Actions runner assignment, repository Actions availability, plan/billing, permissions and service status.
-- Preserve frozen lockfile behavior. Never hide dependency drift with `--no-frozen-lockfile` in normal CI.
-- Reproduce restaurant-mobile Expo audio type issue in clean checkout. PR #108 removes an ambient `declare module 'expo'` shim block; it is plausible but must be verified against exact PR head and clean install.
-- Reconcile PR #105 frozen-lockfile change; it is currently reported non-mergeable.
-- Verify PR #107 workspace discovery includes every direct app and backend workspace.
-- Verify PR #106 buyer TSX UI tests are actually discovered and run in CI.
-- Require successful full gate, integration, Docker and affected Android jobs before merging.
+### 1.2 Existing WebSocket entitlement revocation
+Issue #53.
+- Handshake must resolve current authoritative session and entitlement.
+- Existing sockets must stop receiving protected events within a documented bounded revocation SLA after staff deactivation, unlink, delete, role change, store reassignment, partner ownership change and logout/session-family revocation.
+- Use durable/reconciled revocation or periodic authoritative validation; do not rely solely on best-effort Pub/Sub.
+- Fail closed for protected channels when entitlement state cannot be proven.
+- Test an already-connected socket, reconnect denial and cross-store event isolation.
 
-### 6. Partner webhook outbox — PR #113 / issue #121
-Inspected code and review identify two substantive concurrency defects:
-- Up to 50 rows are claimed at once with a 45-second lease, but processed sequentially with up to 8 seconds per HTTP request. HTTP-only worst-case batch time is 400 seconds.
-- Monolith Redis worker lock TTL is 15 seconds, shorter than the lease and batch processing window.
-- Lease token fences database acknowledgement but cannot stop a stale worker from creating a duplicate external HTTP POST.
-- Failure counts use read + absolute write; concurrent failing deliveries for one webhook can lose increments.
-- Current unit fake uses an in-memory map, not PostgreSQL transaction semantics.
+### 1.3 Payout beneficiary binding
+Issue #31.
+- Persist verified/active/revoked beneficiary mappings bound to payee ID and type.
+- Derive payout destination from server-side settlement and beneficiary; reject client-supplied provider fund-account ID as authoritative.
+- Add account-change verification, review and audit.
+- Negative tests: other payee, missing, unverified, inactive, revoked and changed destination.
+- Production payouts remain disabled until Razorpay sandbox/reconciliation and independent review pass.
 
-Actions:
-- Make row ownership fresh immediately before external POST; choose a proven bounded concurrency/claim strategy, smaller batches or per-row lease renewal.
-- Align distributed worker coordination with real maximum runtime, or rely on database claims with explicit limits.
-- Define deterministic concurrent failure-streak and success-reset semantics; use atomic updates/locking as appropriate.
-- Add PostgreSQL-backed multi-worker delayed-sender test that exceeds old 45s lease and proves no simultaneous send.
-- Add concurrent-failure test across different deliveries for one webhook and verify five-failure disable semantics.
-- Preserve at-least-once contract and receiver dedupe header `X-Faltu-Delivery-Id`.
-- Validate migration on clean DB, upgrade DB and rollback/recovery.
+### 1.4 Rider eligibility and rider identity evidence
+Issue #98 and current rider KYC/privacy issues; PR #78 is a lifecycle scaffold, not proof of runtime gating.
+- Legal/Ops must approve minimum review policy, reviewer roles, retention, appeal/correction and audit before collecting new data.
+- Keep statutory worker registration separate from Faltu review; do not collect raw Aadhaar by default.
+- Do not use public catalog image upload/retrieval for KYC evidence; use private object storage, scoped ACL, retention/deletion and audit.
+- Persist approved state and enforce one server policy at availability, candidate selection, offer generation, acceptance, direct assignment and alternate dispatch.
+- Explicitly reconcile existing riders; never infer approval from role, seed presence or prior deliveries.
+- Protect active deliveries and already-on-shift riders with staged backfill/rollback; do not blindly fail closed before migration.
+- Test unreviewed/rejected/suspended/expired/approved riders and active assignments in PostgreSQL.
 
-Keep PR #113 draft; no merge or production webhook enablement until these tests pass.
+### 1.5 Delivery proof privacy and durability
+PRs #104 and #77.
+- Inspect latest branch diff and rebase before implementation.
+- Persist proof-to-order/photo association durably in PostgreSQL or provide a robust order-scoped resolver; Redis-only metadata must not be required for recovery.
+- Verify verified proof row, same order, buyer owner, currently assigned rider and authorized ops access.
+- Public image route must deny private/legacy proof content; authenticated path must use private no-store and nosniff.
+- Test Redis metadata loss, cache behavior, CDN purge/invalidation, malformed MIME/signature, cross-order and flag-off.
+- Keep photo proof disabled until buyer tracking and rider capture/preview/retry/restart device tests pass.
 
-### 7. OTP provider spend/abuse protection — issue #97
-Issue evidence reports per-phone controls but a hard-coded global hourly demo ceiling of 200, not a provider-backed rupee budget.
+**Gate 1 exit:** complete route matrix and deny tests, WS revocation SLA, beneficiary-bound payout, approved rider policy + safe migration, durable private evidence. Production money/PII paths remain disabled until sign-off.
 
-Actions:
-- Select SMS provider and document price, throughput, delivery receipts, retry, auth/signature and outage behavior.
-- Configure atomic distributed limits per phone, IP, global/hour and daily/monthly volume/spend.
-- Validate production config at startup; add kill switch/circuit breaker.
-- Fail closed before issuing usable OTP when budget/limiter unavailable.
-- Add provider timeout/429/5xx, Redis outage, concurrent burst and spend-cap tests.
-- Perform real-phone staging delivery and verify receipts before enabling production OTP traffic.
+## Gate 2 — Backend reliability
 
-## P2 — Workflow completeness
+### 2.1 Partner webhook outbox
+PR #113 and issue #121.
+- Preserve at-least-once delivery semantics. Exactly-once external HTTP delivery is not guaranteed.
+- Ensure a worker owns a fresh valid lease immediately before POST.
+- Bound batch/concurrency so lease duration covers worst-case processing; renew per row if needed.
+- Remove expired worker-lock windows or prove coordination TTL exceeds bounded execution.
+- Make failure streak and success reset deterministic and atomic per webhook.
+- Use real PostgreSQL multi-worker tests with sender delayed beyond old lease; verify only one active POST per delivery.
+- Test concurrent failures across different rows, threshold disable, restart, crash after receiver accepts, retry and receiver dedupe on stable delivery ID.
+- No production webhook enablement until integration CI passes.
 
-### 8. Restaurant partner
-PR #112 source review was positive for least-privilege staff roster semantics, but integration/device tests remain missing. PR #111 finance and #110 push token lifecycle remain unverified.
+### 2.2 Payments, refunds, COD, inventory and dispatch
+- Verify idempotency keys, amount/currency integer-paise handling, late payment, webhook replay, captured-amount mismatch, refund lifecycle and reconciliation.
+- Verify stock reservation, release, oversell prevention, substitution and quantity reconciliation.
+- Verify COD collection, failed delivery, return and ledger balancing without duplicate entries.
+- Verify dispatch offer expiry, CAS ownership, reassignment, offline rider recovery, stuck-order watchdog and active-assignment safety.
+- PostgreSQL tests are mandatory for transaction, locking and concurrency claims; mocks are not sufficient.
 
-Actions:
-- Verify order push delivery under foreground/background/force-stop, OS token rotation and weak network.
-- Verify partner and manager ownership, kitchen-only staff creation, admin-only role assignment/reactivation and roster/login distinction.
-- Verify menu availability, item 86, preparation, reject reason, delay, feedback, complaint and order history.
-- Verify statement subject/payee scoping, unknown legacy order counts, payout states and stale export labels.
-- Never call `PAYOUT_CREATED` "Paid"; only provider-confirmed SUCCESS is paid.
-- Verify on real Android; keep drafts until all gates pass.
+### 2.3 OTP/SMS spend and abuse
+Issue #97; coordinate PR #96.
+- Document provider pricing, accepted-send semantics, receipts, throughput, retries, signatures and outage behavior.
+- Atomic distributed caps by phone, IP, global hourly and daily/monthly volume/spend.
+- Fail closed before issuing usable challenge if limiter/budget config is invalid or unavailable.
+- Provider kill switch/circuit breaker, safe response codes, metrics/alerts without PII or OTP secrets.
+- Test concurrent bursts, expiry boundaries, Redis outage, timeout/429/5xx, duplicate requests and legitimate bursts.
+- Verify staging real-phone delivery receipts before production SMS.
 
-### 9. Grocery store/picker
-- Verify task ownership and store isolation.
-- Picking list, barcode scan and typed fallback.
-- Wrong item, shortage, damaged/expired goods, substitution and partial fulfillment reason codes.
-- Packing checklist and quantity reconciliation.
-- Pickup handover code expiry, one-time redemption and rider assignment.
-- Inventory adjustment/reconciliation; differentiate on-hand, reserved and sellable stock.
-- Use feature flags for unverified scan/attendance capabilities.
+**Gate 2 exit:** PostgreSQL concurrency and failure recovery tests pass for money, stock, dispatch, webhook and notifications; provider spend/abuse controls are configured and tested.
 
-### 10. Rider and buyer E2E
-- Exercise full food and grocery path from buyer → partner/picker → dispatch → rider → delivery.
-- Include offer expiry, reassignment, offline, app process death, COD, failed delivery, return and refund.
-- Preserve verified delivery proof as the only terminal delivery path where proof policy applies.
-- No raw buyer phone exposure; masked calls need a provider-backed authorized design.
-- Validate GPS freshness, permission loss, background execution, battery and data usage.
-- Buyer must recover gracefully from payment timeout, stock loss, substitutions, cancellation and refund delay.
+## Gate 3 — Operational workflow completeness
 
-### 11. Role surfaces and UI quality — issues #26 and #59
-- Mark each mobile/web app functional, partial or shell based on actual code, tests and builds.
-- Replace shallow boot/tab tests with critical workflow tests.
-- Audit loading, empty, error, offline, stale data, retry, permission denial, accessibility and font scaling.
-- Use low-end Android and small-screen tests.
-- Separate public Swiggy facts, design inferences and unknown internals. Never claim access to Swiggy private backend or copy proprietary code/branding.
+### 3.1 Restaurant partner (PRs #110–#112)
+- Staff roster vs login/invite, role ceilings, store ownership and admin-only privileged actions.
+- Menu availability, out-of-stock (86), accept/reject reason, prep delay, feedback, complaint and order history.
+- Push token registration, rotation, foreground/background, force-stop, retry, network loss and logout/account switch.
+- Settlement statements self-scoped to payee, amount in paisa, stale exports and legacy unknown counts.
+- `PAYOUT_CREATED` is not paid; only provider-confirmed SUCCESS is paid.
+- Test physical Android for relevant native behavior.
 
-## P3 — Differentiation after foundations
+### 3.2 Grocery picker and dark store
+- Store/task isolation and assignment ownership.
+- Pick list, scan and typed fallback; wrong, missing, damaged, expired goods; substitutions and reason codes.
+- Pack checklist, quantity reconciliation, pickup handover code expiry and one-time redemption.
+- Separate on-hand, reserved and sellable stock; audit all adjustments.
+- Verify role restrictions, offline/restart and weak-network states.
 
-- Bihar-local restaurant/grocery search and vocabulary.
-- Hindi and reviewed Bhojpuri/Maithili content (native-speaker-reviewed operational and safety terms).
-- Voice-assisted ordering with item/cart confirmation before mutation.
-- Low-network and low-end Android optimization.
-- Local merchant onboarding and serviceability.
-- Membership, ads, advanced recommendations and more payment rails only after repeat-order, margin and cost evidence justify them.
+### 3.3 Rider operations (PRs #74, #76–#80 and issue #71)
+- Food and grocery delivery E2E, offer expiry/reassignment, offline, process death, COD, failed delivery and return.
+- GPS freshness, background permission loss, battery/data/memory/frame time and recovery.
+- Masked contact only with provider-backed authorized relay; never expose raw buyer phone.
+- Hindi error/recovery/accessibility copy. Bhojpuri/Maithili terms require native-speaker review.
+- Fare/earning calculation must be an approved versioned rate card; reject placeholder accrual values.
+- Shifts/attendance are distinct from online availability.
+- Rider KYC and eligibility gate must satisfy Gate 1.
 
-## PR disposition
+**Gate 3 exit:** restaurant and grocery operations complete and recover critical journeys with least-privilege and real-device evidence.
 
-- #113: keep draft; changes required for lease/batch concurrency and atomic failure semantics.
-- #104: keep blocked; rebase, durable proof association, metadata-loss tests and CDN cache handling.
-- #108: verify exact clean-checkout TypeScript result; GitHub CI currently cannot establish a pass.
-- #112: source review positive; keep draft until CI and Android staff journeys pass.
-- #111: verify Finance API scope, export behavior and Android.
-- #110: verify FCM token lifecycle on device.
-- #107: verify full workspace discovery and root gate.
-- #106: verify TSX suite executes in root/CI gate.
-- #105: reconcile branch divergence and frozen lockfile correctness.
-- #119: infra/docs cleanup source reviewed; validate Compose, tests and deployment references.
-- #114–#118 and #115–#117: useful audit/cleanup groundwork, but merge only after clean current-base review, no overlap, and required checks.
+## Gate 4 — Buyer/device acceptance and project truth
 
-No PR should be merged solely because GitHub reports mergeable.
+- Reconcile `docs/IMPLEMENTATION_STATUS.md` to source, mounted routes, automated tests, builds and actual operational state. Label complete/partial/prototype/not built with evidence and date.
+- Buyer food + grocery: quote/server amount agreement, cart replacement confirmation, stock loss/substitution, payment timeout, cancellation, tracking, support, partial refund and refund delay.
+- All apps: loading, empty, error, offline, stale data, retry, denied permissions, accessibility and font scaling.
+- Use low-end Android and constrained network; capture startup, frame time, memory, GPS and network measurements.
+- Physical device acceptance on exact PR head SHA; emulator/screenshots do not prove provider delivery/GPS/background behavior.
 
-## Sequencing and release gates
+**Gate 4 exit:** exact-head app builds and buyer→partner/picker→dispatch→rider→delivery/refund journeys pass on relevant devices.
 
-### Gate 0 — CI and build reproducibility
-Owner: engineering/DevOps.
-Exit: clean frozen install; reproducible full verify; Postgres/Redis integration; demo E2E; Docker; affected Android builds.
+## Gate 5 — Production operational readiness and Bihar pilot
 
-### Gate 1 — P0 security and finance
-Owner: backend/security/finance + Legal/Ops policy approval.
-Exit: authorization matrix, WebSocket revocation, rider eligibility policy and safe migration, beneficiary-bound payout, durable proof evidence, negative integration tests.
+Before pilot: backup/restore drill, migration/rollback rehearsal, secret rotation, least-privilege credentials, queue replay/recovery, worker restart, idempotency runbooks, monitoring/alerts, named incident owner, support coverage, escalation and emergency kill switches.
 
-### Gate 2 — P1 reliability
-Owner: backend/QA.
-Exit: PostgreSQL concurrency tests for webhook, reservation, payment, refund, COD, dispatch and notification recovery.
+Pilot: limit geography, merchants, rider cohort and daily order volume. Measure food and grocery separately: order success, fill rate, partner acceptance/prep, rider utilization, cancellations/refunds, support contacts/order, contribution margin/order and infrastructure cost/order.
 
-### Gate 3 — operations readiness
-Owner: partner/store/rider product and QA.
-Exit: restaurant and grocery end-to-end journeys, staff boundaries, settlement reconciliation, pickup handover and operational recovery.
+Contribution margin must include discounts, delivery incentives, payment fees, packaging, refunds, support and attributable infrastructure. Define numerical launch/rollback thresholds from measured baseline before opening the cohort; do not invent them in this plan.
 
-### Gate 4 — buyer and device acceptance
-Owner: mobile/UX/QA.
-Exit: buyer checkout and tracking; rider GPS/proof; partner push; picker fulfillment; Android low-network/low-end/accessibility validation.
+## PR disposition rules
 
-### Gate 5 — gradual Bihar pilot
-Owner: product/operations.
-Exit: limited geography/store cohort, measured delivery reliability, cancellation/refund rates, fill rate, partner acceptance/prep time, rider utilization, contribution margin/order, support contacts/order and infrastructure cost/order. Feature flags and rollback must be ready.
+- #113 remains draft until PostgreSQL lease/failure-streak race tests pass.
+- #104 remains blocked until rebase/current diff, durable proof recovery, CDN/cache policy and device test.
+- #108, #105, #106, #107 remain unmerged until exact-head clean-checkout CI evidence; keep frozen lockfile.
+- #110–#112 remain draft until CI and relevant Android workflows pass.
+- #74/#76–#80/#78 remain draft until rider privacy, eligibility, rate-card and device criteria are met.
+- #91 is not a substitute for SDK58 migration; reconcile with #92 and #108.
+- #114–#119 are audit/cleanup groundwork; do not merge solely because docs are ready or branch metadata once said mergeable.
+- Every PR must be compared to current master; stale/diverged branches require rebase and full re-review.
 
 ## Non-goals and architecture guardrails
 
 - No dine-in, table booking, events, travel or unrelated verticals.
 - No microservice split without measured scaling/ownership need.
 - No speculative Flink/Temporal deployment.
-- Do not use best-effort Redis ads counters as audited billing evidence.
-- No premature AI features before reliable catalog/order data.
+- No best-effort Redis counters as audited billing evidence.
+- No AI recommendations before reliable catalog/order data.
 - No broad UI redesign before workflow correctness.
-- No KYC collection absent approved purpose, provider, reviewer and retention policy.
-- Do not enable production payouts, OTP SMS, photo proof or other external-money/PII paths based on UI presence alone.
+- No KYC collection without approved purpose, provider, reviewer, access controls and retention.
+- No production payouts, SMS OTP or private-proof activation without release gates.
 
-## Required PR template
+## Required evidence on every task/PR
 
-Every change must include: goal; source evidence; in-scope/out-of-scope paths; threat/tenant/money impact; migration and rollback; loading/empty/error/offline/retry behavior; exact tests and commands; CI run URL and exact head SHA; Android device/build evidence when applicable; rollout flag/default; logs/metrics/alerts; remaining risks. Separate verified fact, inference and unknown. No claim of tests or device verification without recorded execution.
+Goal and source evidence; in/out of scope; current base and exact head SHA; changed paths; tenant/security/money impact; migration/backfill/rollback; loading/empty/error/offline/retry; exact commands and raw test result; CI run URL and job outcome; Android/iOS/device proof where applicable; feature flag default; metrics/alerts/runbook; fact/inference/unknown; residual risk.
 
-## Next execution order
+## Immediate execution order
 
-1. Restore GitHub Actions runner and clean-checkout verification.
-2. Reconcile PR #108 type issue and PR #105 frozen lockfile.
-3. Fix P0 #31 payout beneficiary binding and #53 WebSocket revocation alongside complete route authorization matrix.
-4. Design/approve rider eligibility (issue #98), not a blind runtime gate.
-5. Fix #104 durable private-proof recovery.
-6. Correct #113 webhook leases/failure counter concurrency with PostgreSQL tests.
-7. Complete #97 OTP provider cost/abuse controls before production SMS.
-8. Verify partner PRs #110–#112 on CI and Android.
-9. Complete grocery/rider/buyer full journeys and pilot metrics.
-10. Only then prioritize Bihar-specific differentiators.
+1. Confirm CI runner/policy diagnosis via issue #52 and decouple independent diagnostic jobs without making them merge bypasses.
+2. Reconcile SDK58 migration issue #92, PR #91 and #108 with all nine actual apps; maintain frozen lockfile.
+3. Complete route-role matrix and WebSocket revocation (#25/#32/#53).
+4. Implement payout beneficiary binding (#31).
+5. Approve rider eligibility and privacy policy before completing runtime gates (#98 and rider KYC/privacy issues).
+6. Repair durable private delivery-proof recovery (#104/#77).
+7. Correct webhook lease/failure concurrency (#113/#121).
+8. Complete SMS provider spend controls (#97).
+9. Verify partner, picker, dark-store, rider and buyer E2E paths using current PR heads.
+10. Reconcile implementation status, production operations readiness and Bihar pilot economics.
 
-**Release rule:** a source diff is implementation evidence, a passing CI run is automated verification, and physical-device acceptance is separate evidence. All three are required where applicable.
+**Release rule:** source diff is implementation evidence; passing CI is automated verification; real-device acceptance is separate evidence. All required evidence must refer to the exact same commit SHA. No production enablement on partial evidence.
