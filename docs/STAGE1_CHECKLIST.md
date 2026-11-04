@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | A1 | Infra up | `docker compose up -d` · Postgres + Redis healthy |
 | A2 | Schema + seed | `pnpm --filter @faltu/db db:push` · `pnpm db:seed` |
-| A3 | Monolith + WS | `make dev` · `curl -sf localhost:3000/health` · `checks.prototypes` is `off` unless you set `ENABLE_PROTOTYPES` · `curl -sf localhost:3001/health` |
+| A3 | Monolith + WS | `make dev` · `curl -sf localhost:3000/health` · `curl -sf localhost:3001/health` (there is no `checks.prototypes` health gate) |
 | A3b | Dev login | `curl -sS -X POST localhost:3000/auth/dev-login -H 'content-type: application/json' -d '{"userId":"11111111-1111-4111-8111-111111111111","role":"buyer"}'` → JWT (non-prod) |
 | A4 | Full API smoke | `pnpm demo:e2e` (deliver, fail→return, notifications, **cart checkout**, catalog search) |
 | A5 | WebSocket fanout | `pnpm ws:smoke` |

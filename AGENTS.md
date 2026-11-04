@@ -52,7 +52,7 @@ Run `pnpm build` too, or a lint failure will hide the app's type errors.
 ## Live vs prototype
 
 - Stage 1 spine (✅): order, payment, inventory, notification, dispatch, catalog, cart, config, returns, compliance, payout-settlement → mounted under `/orders` `/payments` etc.
-- Prototype packages (🧪) were deleted 2026-09 (zero consumers); the old `ENABLE_PROTOTYPES` mount flag is gone. Remaining AI/analytics/risk seams are in-process, not route mounts. Policy: docs/PROTOTYPES.md.
+- The old `ENABLE_PROTOTYPES` runtime gate is gone; this does **not** mean every non-spine route or package was deleted. Supplier, ads, dark-store, map-match, moderation, webhooks and other capabilities are present in the current composition root. Use [docs/modules/README.md](docs/modules/README.md) for the package inventory and `server.ts` for route truth. `docs/PROTOTYPES.md` is policy, not a current package roster.
 - Not built (❌): production HTTPS, real PSP payouts, push (FCM/APNs live as best-effort seams), multi-region, Temporal, ScyllaDB.
 
 ## Repo map (actual, 2026-08)
@@ -60,8 +60,8 @@ Run `pnpm build` too, or a lint failure will hide the app's type errors.
 ```text
 apps/backend/monolith/    # Express HTTP edge :3000 — all mounts in src/server.ts
 apps/backend/ws-gateway/  # WebSocket fan-out :3001
-apps/*-web/               # 9 Vite UIs :5173–:5181 (buyer-web: React UI, vanilla actions)
-apps/*-mobile/            # Expo; buyer-mobile is a real app, others shells
+apps/*-web/               # 9 Vite role UIs; verify each app's current maturity before changing
+apps/*-mobile/            # Expo role apps: buyer, restaurant, delivery, picker, dark-store, admin, support, manager, supplier; maturity varies
 apps/buyer-app, delivery-app/  # TS domain shells (only 2 remain)
 packages/modules/         # 23 domain packages (spine + in-process seams)
 packages/{db,types,utils,api-client,analytics,ai-gateway}

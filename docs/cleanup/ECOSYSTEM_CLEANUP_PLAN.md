@@ -1,0 +1,136 @@
+# Faltu ecosystem cleanup plan
+
+**Created:** 2026-11-04  
+**Baseline:** `master` commit `2d91edca5577db9f40a3914d9ff44b25ba86872e`  
+**Execution branch:** `chore/ponytail-ecosystem-cleanup-phase-0`  
+**Scope:** restaurant delivery and grocery / quick commerce only.
+
+## Objective
+
+Reduce maintenance and operational cost without weakening money integrity, inventory correctness, delivery reliability, access control, or staff workflows.
+
+The reference model is Swiggy's observable operating pattern: distinct buyer, restaurant-partner, delivery-partner and store-operations workflows connected by shared commerce and fulfilment capabilities. This plan does not claim knowledge of Swiggy's private backend or reproduce its proprietary implementation.
+
+## Baseline facts
+
+- The repository tree contains 2,742 entries at the baseline commit.
+- There are 20 non-backend application workspaces: 9 mobile, 9 web, and 2 additional app workspaces (`buyer-app`, `delivery-app`).
+- There are 23 package directories under `packages/modules/*`.
+- `apps/backend/monolith/src/server.ts` imports 22 `@faltu/modules/*` packages.
+- The monolith mounts operational routes for order, payment, inventory, supplier receiving, ads, notification, compliance, payout, map matching, dark-store operations, returns, support, dispatch, catalogue, config, webhooks and moderation.
+- `eta`, `event-bus`, `risk-engine` and `images` are also imported as capabilities; import does not imply an independently mounted HTTP service.
+- `web-tokens` is not a backend domain import; code search confirms active frontend use by buyer-web, buyer-mobile and delivery-mobile, plus Metro package-export configuration. Keep it as shared UI infrastructure.
+- There are 16 open pull requests on the baseline. Cleanup must not overwrite, close or duplicate their work. In particular, existing restaurant partner, rider reliability, rider onboarding, picker/support Expo and CI PRs must be considered before touching those areas.
+
+## Guardrails
+
+1. No direct writes to `master`; work on a focused branch and use pull requests.
+2. Do not delete an application or package based on file count, directory name, or historical documentation alone.
+3. Preserve existing PR work and check branch/PR overlap before each implementation slice.
+4. Preserve role separation: shared UI or APIs must not weaken server-side authorization.
+5. Preserve food and grocery order lifecycles, payment/refund idempotency, inventory reservation, dispatch recovery, auditability and support escalation.
+6. Do not split the modular monolith into microservices as a cleanup exercise.
+7. Do not add dependencies or abstraction layers unless an existing measured need requires them.
+8. Do not remove supplier receiving, ads, compliance, payout, support or store operations until route consumers, data ownership, scheduled jobs, migrations and real business use are checked.
+9. Every behavior-changing slice requires tests and repository verification. Do not merge without green required CI.
+
+## Phase 0 — Repository truth (started)
+
+**Goal:** Make the source-of-truth inventory accurate before deletion.
+
+- [x] Verify GitHub repository access and default branch.
+- [x] Capture baseline commit and repository tree.
+- [x] Inventory app workspaces and domain package directories.
+- [x] Compare monolith module imports with package directories.
+- [x] Identify contradictory module documentation.
+- [x] Update `docs/modules/README.md` to reflect current source imports and route composition.
+- [x] Confirm `web-tokens` is actively consumed by buyer-web, buyer-mobile and delivery-mobile; do not delete it.
+- [x] Reconcile the most direct active contradictions in `AGENTS.md`, `PROTOTYPES.md`, `STAGE1_CHECKLIST.md`, `.env.production.example`, `API.md` and `IMPLEMENTATION_STATUS.md`.
+- [ ] Run `pnpm check:workspace`, `pnpm check:api-contract`, `pnpm check:docs` and `pnpm verify` from a real checkout.
+- [x] Open PR #114 for review; do not merge before successful checks.
+
+**Exit:** each workspace, module, route, scheduled job and data owner has a current status and evidence link. Documentation checks pass.
+
+## Phase 1 — Application portfolio
+
+**Proposed dispositions; not approved deletions:**
+
+| Surface | Initial disposition | Evidence required before change |
+| --- | --- | --- |
+| Buyer mobile/web | Keep | Checkout and support journeys |
+| Restaurant partner mobile/web | Keep | Existing open PRs, partner permissions, menu/order/payout flows |
+| Delivery mobile + delivery-app | Keep; establish canonical relationship | Package dependencies, build/release ownership, rider E2E |
+| Picker mobile/web | Keep operational capability; assess one canonical surface | Picklist, scan, substitution, pack, handover and offline flows |
+| Dark-store mobile/web | Consolidate only after picker workflow parity | Unique capabilities, app store IDs, active users, release channels |
+| Manager mobile/web | Merge manager functions into role-based Store Ops only if all workflows survive | Manager screens, staffing, stock, exception workflows and permissions |
+| Supplier mobile/web | Defer new UI work; keep receiving backend | Active users, receiving records, purchase orders, reconciliation and integrations |
+| Admin mobile/web | Keep web as primary; freeze mobile expansion pending usage | Admin actions, emergency workflows, device use and role controls |
+| Support mobile/web | Keep web as primary; freeze mobile expansion pending usage | Agent workflows, case timeline, evidence and escalation |
+| Rider web | Candidate for retirement only after proving no required user/build/CI consumer | Deployment usage, deep links, support usage and release dependencies |
+
+**Rule:** consolidate interfaces, not authorization domains. Picker, packer and manager permissions remain distinct and server-enforced.
+
+## Phase 2 — Backend and dependency simplification
+
+Audit each package and runtime dependency for:
+- Actual importers and public exports.
+- Route and worker consumers.
+- Prisma models, migrations and persisted data.
+- Redis keys, event topics and scheduled jobs.
+- Test coverage and contract consumers.
+- Whether an abstraction has more than one real implementation.
+
+Likely review targets, not pre-approved removals:
+- `web-tokens`: retain as shared UI infrastructure; consumer search confirms buyer-web, buyer-mobile and delivery-mobile use it. Do not fold it into the backend domain module layer.
+- `event-bus` and Kafka/Flink: trace all producers, consumers, retries, DLQs and dashboards before removal.
+- `ads`: freeze expansion; quantify campaign use and Flink counter pipeline cost before retirement.
+- `eta`, `map-match`: retain the cheapest reliable route/ETA path; remove duplicate providers only after comparing fallback and accuracy behavior.
+- `risk-engine`: retain concrete fraud controls; remove speculative scoring only with evidence.
+- `images`: preserve private proof-image access boundaries and product image fallbacks.
+
+No dependency is removed until package-manager graph, source imports, build scripts and runtime image are checked.
+
+## Phase 3 — Shared frontend foundations
+
+- Reuse existing API client, auth/session, role guard, design tokens and error/loading patterns.
+- Remove duplicate components only where behavior and accessibility are equivalent.
+- Keep role-specific navigation and permissions explicit.
+- Cover offline, retry, stale data, empty/error states and low-end Android behavior.
+- Do not create a new cross-app design system package if the existing shared packages already cover the need.
+
+## Phase 4 — Infrastructure and CI cost
+
+Inspect actual deployment manifests and CI workflows before changing:
+- Redis and Postgres topology.
+- Kafka and Flink runtime footprint.
+- Typesense optional search.
+- Image/object storage.
+- Worker schedules and queues.
+- Duplicate per-app CI jobs and unused build targets.
+
+Measure monthly cost, idle resource use, failure recovery and deployment coupling. A service is not removable just because local development can run without it.
+
+## Phase 5 — Release gates
+
+For each focused PR:
+1. Frozen-lockfile install.
+2. Targeted unit and integration tests.
+3. Typecheck, lint and build for affected workspaces.
+4. API and OpenAPI contract checks.
+5. Permission/IDOR tests for affected roles.
+6. Buyer food and grocery E2E if commerce paths change.
+7. Partner, rider and store-device smoke journeys if operational apps change.
+8. Full `pnpm verify` where a real checkout is available.
+9. CI green and PR review before merge.
+
+## Current execution status
+
+- Phase 0 documentation correction is committed to this branch.
+- No app, package, route, dependency, database table, or infrastructure component has been deleted.
+- No local install, test, Android build or CI run has been executed in this remote-only session.
+- PR [#114](https://github.com/mbaliram00-wq/faltu-project/pull/114) is open for review.
+- GitHub Actions runs 845 and 846 both failed in `gate (24)` within seconds, with `runner_id: 0` and no step details; dependent integration, Docker and Android jobs were skipped. The connector could not retrieve job logs. This points to a runner/provisioning-level failure before steps executed, not a diagnosed code failure; re-check CI on the next push.
+
+## Decision
+
+Proceed in this order: repository truth → app ownership and workflow evidence → smallest safe app consolidation → package consumer audit → infrastructure cost review. Avoid a broad refactor or mass deletion.

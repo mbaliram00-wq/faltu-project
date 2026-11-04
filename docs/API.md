@@ -1889,12 +1889,13 @@ were shipped after the Stage 1 contract freeze — see
 and per-route auth. OpenAPI coverage for these groups is pending; the contract
 checker scans their sources (`check-api-contract.mjs` ROUTE_SOURCES).
 
-**Removed 2026-09** (zero consumers, commit 08c75df — see [PROTOTYPES.md](./PROTOTYPES.md)):
-Supplier `/supplier`, Kitchen `/kitchen`, Pharmacy `/pharmacy`, Subscriptions
-`/subscriptions`, Gourmet `/gourmet`, Pickpath `/pickpath`, DR `/dr`,
-Experiments `/experiments`, and all `/auth/passkey/*`, `/auth/sessions*`,
-`/auth/history` routes — routes and servers are gone (api-client
-passkey/session/history/subscription/supplier methods are stale, 404 if called).
+**Removed 2026-09** (zero consumers, commit 08c75df — historical removals):
+Kitchen `/kitchen`, Pharmacy `/pharmacy`, Subscriptions `/subscriptions`, Gourmet
+`/gourmet`, Pickpath `/pickpath`, DR `/dr`, Experiments `/experiments`, and the
+removed passkey/session/history routes. Supplier `/supplier` is **not removed**:
+its replenishment and receipt routes are live; see the Supplier section and
+[API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md). Ads `/ads` is also live and
+must not be confused with the removed `retail-media` prototype package.
 `policy` was **inlined** into the monolith (`src/policy.ts` — `GET /policy/decide` still live).
 
 | Group | Mount | Notable routes |
