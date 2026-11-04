@@ -28,7 +28,7 @@ export interface AdsRouteDeps {
   /** Redis counter reader — the monolith injects the client. Optional: absent
    *  Redis degrades rank to bid-only ordering rather than failing. */
   counters?: AdCounterReader;
-  /** Analytics sink so ingested events reach the Flink jobs. */
+  /** Optional analytics sink; the monolith also best-effort increments Redis counters. */
   onAdEvent?: (event: string, data: Record<string, unknown>) => Promise<void>;
 }
 
