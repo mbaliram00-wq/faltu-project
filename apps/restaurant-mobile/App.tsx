@@ -499,6 +499,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setExportingStatements(false);
     setFeedback([]);
     setFeedbackQ('');
+    setAuthPhone('');
+    setAuthOtp('');
+    setAuthStage('phone');
+    setAuthError('');
+    setAuthPolicy(null);
     setFeedbackStars(0);
     setDishRatings([]);
     setAdCampaigns([]);
@@ -513,6 +518,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setNotifications([]);
     setUnreadCount(0);
     setNotifOpen(false);
+    setNotifBusy(false);
     setNotifError('');
     setRiderInfo({});
     setAcceptFor('');
@@ -729,10 +735,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const signOut = useCallback(async () => {
     authGenerationRef.current += 1;
     pendingLoadRef.current = false;
-    await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
+    // Clear the previous account from the UI before the secure-storage operation yields.
     setToken('');
     setTokenDraft('');
     clearAccountSessionData();
+    await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     say('Signed out');
   }, [say, clearAccountSessionData]);
 
