@@ -117,6 +117,7 @@ import {
   releaseLines,
   consumeLines,
   restockLines,
+  canManageStore,
   listStoreLevels,
   expireSoftReservations,
   SOFT_HOLD_MS,
@@ -1605,6 +1606,21 @@ app.use(
   '/supplier',
   createSupplierRoutes({
     applyReceipt: restockLines,
+    canManageStore,
+    resolveReceiptStoreId: async (requestId, receiptId) => {
+      // On a replay, authorize against the receipt that will actually be
+      // returned, not an unrelated requestId supplied with the replay.
+      const existing = await prisma.inboundReceipt.findUnique({
+        where: { id: receiptId },
+        select: { request: { select: { storeId: true } } },
+      });
+      if (existing) return existing.request.storeId;
+      const request = await prisma.replenishmentRequest.findUnique({
+        where: { id: requestId },
+        select: { storeId: true },
+      });
+      return request?.storeId ?? null;
+    },
     isMenuStore,
   }),
 );
