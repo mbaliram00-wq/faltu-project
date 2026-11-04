@@ -405,4 +405,39 @@ describe('createApiClient', () => {
     expect(JSON.parse(init.body)).toEqual({ amountPaisa: 400, method: 'UPI' });
   });
 
+
+  it('unwraps the supplier replenishment envelope and preserves pending/remaining quantities', async () => {
+    const item = {
+      id: 'request-1',
+      storeId: 'store-1',
+      productId: 'product-1',
+      quantity: 10,
+      status: 'OPEN',
+      receivedQuantity: 3,
+      pendingQuantity: 2,
+      remainingQuantity: 5,
+      pendingReceipts: [{ id: 'receipt-pending-1', quantity: 2 }],
+      createdAt: '2026-11-04T00:00:00.000Z',
+    };
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({ replenishments: [item] }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const requests = await client.listReplenishments({ storeId: 'store-1', status: 'OPEN' });
+    expect(requests).toEqual([item]);
+    expect(requests[0]?.remainingQuantity).toBe(5);
+    expect(requests[0]?.pendingReceipts[0]?.id).toBe('receipt-pending-1');
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'http://localhost:3000/supplier/replenishments?storeId=store-1&status=OPEN',
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
+
 });
