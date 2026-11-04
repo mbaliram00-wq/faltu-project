@@ -343,7 +343,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `support-update` | PATCH | `/support/:id` | `packages/modules/support/src/routes.ts` | admin/support | `updateSupportCase` | status/intent; CLOSED terminal |
 | `supplier-replenishments-list` | GET | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `listReplenishments` | filters storeId/status |
 | `supplier-replenishments-create` | POST | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `createReplenishment` | raises a reorder request |
-| `supplier-receipts-create` | POST | `/supplier/receipts` | `packages/modules/supplier/src/routes.ts` | partner/admin | `receiveReplenishment` | idempotent per `receiptId`; only writer of retail stock; no StockSlot for cuisine stores |
+| `supplier-receipts-create` | POST | `/supplier/receipts` | `packages/modules/supplier/src/routes.ts` | partner/admin | `receiveReplenishment` | stable `receiptId`/`Idempotency-Key`; cumulative row-locked quantity claims; inventory journal replay; no StockSlot for cuisine stores |
 | `ads-campaigns-list` | GET | `/ads/campaigns` | `packages/modules/ads/src/routes.ts` | partner/admin | `listCampaigns` | filters storeId/status |
 | `ads-campaigns-create` | POST | `/ads/campaigns` | `packages/modules/ads/src/routes.ts` | partner/admin | `createCampaign` | integer paisa bid (ADR-005) |
 | `ads-campaigns-status` | PATCH | `/ads/campaigns/:id` | `packages/modules/ads/src/routes.ts` | partner/admin | `setCampaignStatus` | DRAFT/ACTIVE/PAUSED |
