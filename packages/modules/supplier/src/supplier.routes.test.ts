@@ -177,7 +177,7 @@ describe('supplier route authorization', () => {
       body: JSON.stringify({ requestId: 'request-a', receiptId: 'receipt-new', quantity: 2 }),
     });
     expect(response.status).toBe(403);
-    expect(resolveReceiptStoreId).toHaveBeenCalledWith('request-a', 'receipt-new');
+    expect(resolveReceiptStoreId).not.toHaveBeenCalled();
     expect(db.inboundReceipt.findUnique).not.toHaveBeenCalled();
     expect(applyReceipt).not.toHaveBeenCalled();
   });
@@ -190,6 +190,21 @@ describe('supplier route authorization', () => {
       body: JSON.stringify({ requestId: 'request-a', receiptId: 'receipt-new', quantity: 2 }),
     });
     expect(response.status).toBe(403);
+    expect(applyReceipt).not.toHaveBeenCalled();
+    expect(db.inboundReceipt.create).not.toHaveBeenCalled();
+  });
+
+
+  it('denies a manager without an active store assignment before receiving', async () => {
+    actor = { sub: 'manager-b', role: 'manager', storeId: 'store-a' };
+    canManageStore.mockResolvedValue(false);
+    const response = await request('/supplier/receipts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestId: 'request-a', receiptId: 'receipt-new', quantity: 2 }),
+    });
+    expect(response.status).toBe(403);
+    expect(resolveReceiptStoreId).toHaveBeenCalledWith('request-a', 'receipt-new');
     expect(applyReceipt).not.toHaveBeenCalled();
     expect(db.inboundReceipt.create).not.toHaveBeenCalled();
   });
