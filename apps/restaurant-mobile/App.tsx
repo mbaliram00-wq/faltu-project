@@ -744,15 +744,19 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, [say, clearAccountSessionData]);
 
   const loadInFlight = useRef(false);
+  // Capture the generation with this token-bound API client. A delayed callback
+  // from an old socket/render must not start a request using the old JWT.
+  const loadGeneration = authGenerationRef.current;
   const load = useCallback(
     async (opts: { quiet?: boolean } = {}) => {
+      const generation = loadGeneration;
+      const isCurrentSession = () => generation === authGenerationRef.current;
+      if (!isCurrentSession()) return;
       if (loadInFlight.current) {
         pendingLoadRef.current = true;
         return;
       }
       loadInFlight.current = true;
-      const generation = authGenerationRef.current;
-      const isCurrentSession = () => generation === authGenerationRef.current;
       if (!opts.quiet) setLoading(true);
       try {
         const u = await api.me();
@@ -980,7 +984,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
       }
     },
-    [api, say],
+    [api, say, loadGeneration],
   );
   loadRef.current = load;
 
@@ -992,11 +996,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   useEffect(() => {
     if (!token) return;
+    const socketGeneration = authGenerationRef.current;
+    const isCurrentSocket = () => socketGeneration === authGenerationRef.current;
     const sock = connectOpsSocket({
       url: WS_URL,
-      getToken: () => token || null,
-      onEvent: () => void load({ quiet: true }),
+      getToken: () => (isCurrentSocket() ? token : null),
+      onEvent: () => {
+        if (isCurrentSocket()) void load({ quiet: true });
+      },
       onStatus: (s) => {
+        if (!isCurrentSocket()) return;
         const open = s === 'open';
         if (open) {
           if (!liveRef.current) AccessibilityInfo.announceForAccessibility('Live updates connected');
