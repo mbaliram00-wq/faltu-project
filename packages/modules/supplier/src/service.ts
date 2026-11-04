@@ -34,6 +34,10 @@ export interface ReplenishmentView {
   storeId: string;
   productId: string;
   quantity: number;
+  receivedQuantity: number;
+  pendingQuantity: number;
+  remainingQuantity: number;
+  pendingReceipts: { id: string; quantity: number; coldChain: boolean }[];
   status: string;
   createdAt: string;
 }
@@ -55,12 +59,32 @@ function toReplenishmentView(row: {
   quantity: number;
   status: string;
   createdAt: Date;
+  receipts?: { id: string; quantity: number; coldChain: boolean; status: string }[];
 }): ReplenishmentView {
+  const receipts = row.receipts ?? [];
+  const receivedQuantity = receipts
+    .filter((receipt) => receipt.status === RECEIPT_COMMITTED)
+    .reduce((total, receipt) => total + receipt.quantity, 0);
+  const pendingReceipts = receipts
+    .filter((receipt) => receipt.status === RECEIPT_PENDING)
+    .map((receipt) => ({
+      id: receipt.id,
+      quantity: receipt.quantity,
+      coldChain: receipt.coldChain,
+    }));
+  const pendingQuantity = pendingReceipts.reduce((total, receipt) => total + receipt.quantity, 0);
+
   return {
     id: row.id,
     storeId: row.storeId,
     productId: row.productId,
     quantity: row.quantity,
+    receivedQuantity,
+    pendingQuantity,
+    // Pending reservations remain separately visible and can be retried by
+    // receiptId. Only confirmed stock is counted as received.
+    remainingQuantity: Math.max(0, row.quantity - receivedQuantity - pendingQuantity),
+    pendingReceipts,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
   };
@@ -116,6 +140,12 @@ export async function listReplenishments(options: {
     where: {
       ...(options.storeId ? { storeId: options.storeId } : {}),
       ...(options.status ? { status: options.status } : {}),
+    },
+    include: {
+      receipts: {
+        select: { id: true, quantity: true, coldChain: true, status: true },
+        orderBy: { receivedAt: 'asc' },
+      },
     },
     orderBy: { createdAt: 'desc' },
     take: 100,
