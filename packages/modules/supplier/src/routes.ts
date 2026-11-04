@@ -9,7 +9,6 @@ import { Router } from 'express';
 import { requireAuth } from '@faltu/utils/auth';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
-import { randomUUID } from 'node:crypto';
 import {
   createReplenishment,
   listReplenishments,
@@ -100,8 +99,14 @@ export function createSupplierRoutes(deps: SupplierRouteDeps = {}): ReturnType<t
       const body = (req.body ?? {}) as Record<string, unknown>;
       const requestId = String(body['requestId'] ?? '');
       const quantity = Number(body['quantity']);
-      const receiptId = body['receiptId'] ? String(body['receiptId']) : randomUUID();
+      const headerKey = req.headers['idempotency-key'];
+      const receiptId = typeof body['receiptId'] === 'string'
+        ? body['receiptId']
+        : typeof headerKey === 'string' ? headerKey : '';
       if (!requestId) throw badRequest('requestId is required');
+      if (!/^[A-Za-z0-9._:-]{8,128}$/.test(receiptId)) {
+        throw badRequest('receiptId or Idempotency-Key must be a stable 8–128 character key');
+      }
       if (!RECEIPT_ROLES.has(user.role)) throw forbidden('This role cannot receive store goods');
       const targetStoreId = await deps.resolveReceiptStoreId?.(requestId, receiptId);
       if (!targetStoreId) throw notFound('Replenishment request');
