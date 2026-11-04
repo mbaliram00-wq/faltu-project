@@ -1654,6 +1654,10 @@ export interface FaltuApiClient {
       productId: string;
       quantity: number;
       status: string;
+      receivedQuantity: number;
+      pendingQuantity: number;
+      remainingQuantity: number;
+      pendingReceipts: { id: string; quantity: number }[];
       createdAt: string;
     }[]
   >;
@@ -1668,7 +1672,7 @@ export interface FaltuApiClient {
     requestId: string;
     quantity: number;
     coldChain?: boolean;
-    receiptId?: string;
+    receiptId: string;
   }) => Promise<{
     receipt: {
       id: string;
@@ -1677,6 +1681,7 @@ export interface FaltuApiClient {
       productId: string;
       quantity: number;
       coldChain: boolean;
+      status: 'PENDING' | 'APPLIED';
       receivedAt: string;
     };
   }>;
