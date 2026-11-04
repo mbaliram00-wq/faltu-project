@@ -1282,6 +1282,7 @@ model InboundReceipt {
   request ReplenishmentRequest @relation(fields: [requestId], references: [id])
 
   @@unique([requestId, id])
+  @@index([requestId, status])
 }
 
 model CartIdempotency {
