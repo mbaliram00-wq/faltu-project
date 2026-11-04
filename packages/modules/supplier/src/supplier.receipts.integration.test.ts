@@ -54,7 +54,13 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-type ReceiptApplier = (\n  storeId: string,\n  lines: { productId: string; quantity: number }[],\n  operationKey: string,\n) => Promise<boolean>;\n\nasync function seedRequest(quantity: number) {
+type ReceiptApplier = (
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+  operationKey: string,
+) => Promise<boolean>;
+
+async function seedRequest(quantity: number) {
   const { prisma, supplier } = await load();
   const storeId = randomUUID();
   const productId = randomUUID();
