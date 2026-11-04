@@ -47,7 +47,7 @@ The reference model is Swiggy's observable operating pattern: distinct buyer, re
 - [x] Confirm `web-tokens` is actively consumed by buyer-web, buyer-mobile and delivery-mobile; do not delete it.
 - [x] Reconcile the most direct active contradictions in `AGENTS.md`, `PROTOTYPES.md`, `STAGE1_CHECKLIST.md`, `.env.production.example`, `API.md` and `IMPLEMENTATION_STATUS.md`.
 - [ ] Run `pnpm check:workspace`, `pnpm check:api-contract`, `pnpm check:docs` and `pnpm verify` from a real checkout.
-- [x] Open draft PR #114. CI has not reported a PR-triggered run yet; keep draft until checks are available.
+- [x] Open PR #114 for review; do not merge before successful checks.
 
 **Exit:** each workspace, module, route, scheduled job and data owner has a current status and evidence link. Documentation checks pass.
 
@@ -128,8 +128,8 @@ For each focused PR:
 - Phase 0 documentation correction is committed to this branch.
 - No app, package, route, dependency, database table, or infrastructure component has been deleted.
 - No local install, test, Android build or CI run has been executed in this remote-only session.
-- Draft PR [#114](https://github.com/mbaliram00-wq/faltu-project/pull/114) is open for review.
-- GitHub Actions run 845 was created, but `gate (24)` failed with no step details or runner ID exposed; dependent integration, Docker and Android jobs were skipped. The connector could not retrieve the job log, so the failure cause is unknown and must not be attributed to the documentation diff.
+- PR [#114](https://github.com/mbaliram00-wq/faltu-project/pull/114) is open for review.
+- GitHub Actions runs 845 and 846 both failed in `gate (24)` within seconds, with `runner_id: 0` and no step details; dependent integration, Docker and Android jobs were skipped. The connector could not retrieve job logs. This points to a runner/provisioning-level failure before steps executed, not a diagnosed code failure; re-check CI on the next push.
 
 ## Decision
 
