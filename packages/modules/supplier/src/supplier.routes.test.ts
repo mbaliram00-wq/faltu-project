@@ -64,7 +64,10 @@ async function startServer(): Promise<void> {
 }
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(`${baseUrl}${path}`, init);
+  const response = await fetch(`${baseUrl}${path}`, init);
+  // Drain the response body so the ephemeral HTTP server can close cleanly.
+  await response.arrayBuffer();
+  return response;
 }
 
 describe('supplier route authorization', () => {
@@ -266,5 +269,12 @@ describe('supplier route authorization', () => {
     baseUrl = `http://127.0.0.1:${address.port}`;
     const response = await request('/supplier/replenishments?storeId=store-a');
     expect(response.status).toBe(403);
+    const receipt = await request('/supplier/receipts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestId: 'request-a', receiptId: 'receipt-new', quantity: 2 }),
+    });
+    expect(receipt.status).toBe(404);
+    expect(applyReceipt).not.toHaveBeenCalled();
   });
 });
