@@ -1664,31 +1664,42 @@ Per-feature AI spend snapshot from the live `onCall` hook: `{ costs: [{ feature,
 | **Auth** | Bearer JWT, role `partner` or `admin` |
 
 **GET /supplier/replenishments** — query `storeId` (UUID), `status`
-(`OPEN|RECEIVED|CANCELLED`). Returns `{ replenishments: [...] }`, max 100 newest.
+(`OPEN|RECEIVED|CANCELLED`). Returns at most 100 newest requests, including
+`receivedQuantity`, `pendingQuantity`, `remainingQuantity` and
+`pendingReceipts`. Use the listed pending receipt IDs for retry; do not create
+a new receipt ID for a failed attempt.
 
 **POST /supplier/replenishments** — body `{ storeId, productId, quantity }`
-(integer paisa-free count ≥ 1). No forecast engine: the caller supplies the
-quantity.
+(integer count ≥ 1). No forecast engine: the caller supplies the quantity.
 
-**POST /supplier/receipts** — body `{ requestId, quantity, coldChain?, receiptId? }`.
-`receiptId` is the idempotency key (server UUID when omitted), so a retried
-delivery never double-adds stock. A partial receipt leaves the request `OPEN`
-for the remainder; an exact one closes it `RECEIVED`.
+**POST /supplier/receipts** — body
+`{ requestId, quantity, coldChain?, receiptId }`, or pass the stable value in
+the `Idempotency-Key` header. A stable 8–128 character receipt ID is required.
+It is persisted as a quantity claim under a PostgreSQL row lock before stock
+changes. All claims (including PENDING ones) count against the request's
+remaining quantity. Inventory uses the journal key
+`supplier-receipt:<receiptId>`; retrying the same ID resumes a pending stock
+write without adding stock twice. Reusing an ID with a different payload is a
+409 conflict.
 
-A store with `cuisine` set is a restaurant (Mode F): it owns its own food and
-has no `StockSlot` rows, so the receipt row is still written for cold-chain
-audit but no stock is added.
+A receipt is `PENDING` until the inventory journal confirms the stock write.
+The request becomes `RECEIVED` only when all requested units are APPLIED.
+Partial receipts keep the request `OPEN` and the API exposes the true unclaimed
+remainder. A store with `cuisine` set is a restaurant (Mode F): its receipt is
+audit-only and is marked APPLIED without adding a `StockSlot`.
 
 #### Errors
 
 | Status | Code | Cause | Resolution |
 | --- | --- | --- | --- |
-| 400 | `BAD_REQUEST` | `quantity` < 1 / not an integer, or missing ids | Fix the body |
+| 400 | `BAD_REQUEST` | Invalid quantity, missing request ID or missing/invalid stable receipt ID | Send a stable receipt ID or Idempotency-Key |
 | 401 | `UNAUTHORIZED` | Missing or invalid JWT | Obtain a token |
 | 404 | `NOT_FOUND` | `requestId` unknown | Check the id |
 | 409 | `REPLENISHMENT_NOT_OPEN` | Request is already `RECEIVED`/`CANCELLED` | Raise a new request |
-| 409 | `RECEIPT_OVER_QUANTITY` | Receiving more than the request asked for | Receive split amounts |
-| 409 | `RECEIPT_STOCK_FAILED` | Injected stock write returned false | Retry / inspect inventory |
+| 409 | `RECEIPT_OVER_QUANTITY` | Cumulative claims exceed the unclaimed remainder | Check received/pending quantities |
+| 409 | `RECEIPT_IDEMPOTENCY_CONFLICT` | Receipt ID reused with different request/quantity/cold-chain data | Use the original payload or a new physical receipt ID |
+| 409 | `RECEIPT_STOCK_PENDING` | Durable receipt claim exists but inventory application needs retry | Retry with the same receipt ID |
+| 409 | `RECEIPT_STOCK_NOT_CONFIGURED` | Inventory writer is unavailable | Restore the stock writer, then retry the same ID |
 
 ---
 
