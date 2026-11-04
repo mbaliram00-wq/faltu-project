@@ -14196,6 +14196,15 @@ paths:
       operationId: receiveReplenishment
       security:
       - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]{8,128}$'
       requestBody:
         required: true
         content:
@@ -14217,10 +14226,11 @@ paths:
                   type: string
                   minLength: 8
                   maxLength: 128
-                  pattern: '^[A-Za-z0-9._:-]{8,128}
+                  pattern: '^[A-Za-z0-9._:-]{8,128}$'
+                  description: Stable idempotency key; alternatively provide the Idempotency-Key header
       responses:
         '201':
-          description: Receipt recorded
+          description: Receipt recorded after stock application is applied
           content:
             application/json:
               schema:
@@ -14239,25 +14249,6 @@ paths:
                       coldChain: { type: boolean }
                       status: { type: string, enum: [PENDING, APPLIED] }
                       receivedAt: { type: string, format: date-time }
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-
-                  description: Stable idempotency key; alternatively provide the Idempotency-Key header
-      responses:
-        '201':
-          description: Receipt recorded
-          content:
-            application/json:
-              schema:
-                type: object
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
