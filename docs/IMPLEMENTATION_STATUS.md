@@ -360,3 +360,21 @@ pnpm verify
 Run the monolith with `RATE_LIMIT_MAX=100000` for `demo:e2e` — the suite makes thousands of calls and the global limiter
 (default 200 req/min) 429s mid-run. `demo:e2e` verified green E2E (fresh seed → full happy/fail/cart/reorder/pins/
 returns/offers path) on 2026-08-03.
+
+
+---
+
+## Targeted execution re-check — 2026-11-04 (supersedes older PR/CI snapshots only)
+
+This is a scoped addendum, not a full rewrite or a claim that every row in this legacy status document was re-audited.
+
+- Current master checked: `562fadb374861f697f0d5318769224cd50454363`.
+- PR #123 workflow diagnostic branch: `6f5eb815d2b798f545569b17106252a2ffa1d12c`; run [41786291464](https://github.com/mbaliram00-wq/faltu-project/actions/runs/41786291464) attempt 2 still failed before any step. Gate, integration, Docker and aggregate had `runner_id=0`, no runner name and no steps. Logs returned `BlobNotFound`. No source test pass/fail can be inferred.
+- Actions permission settings and branch protection cannot be read through the available connector. Owner must inspect GitHub Actions settings/policy, hosted runner entitlement/availability and billing/spending. Required checks are not verified as enforced.
+- PR #113 webhook branch is 2 ahead / 7 behind current master. Its source review finds 50 sequential rows claimed with a 45s lease, 8s request timeout, and a separate 15s Redis lock. Failure counters are read then written as absolute values. The in-memory test mock is not a PostgreSQL concurrency test. Keep draft; track redesign and real DB tests in #121.
+- WebSocket entitlement rechecks and integration tests are present in master source; CI execution is pending. Issue #53 stays open.
+- Payout source rejects caller-supplied `razorpayFundAccountId`; verified payee-bound beneficiary registry is still absent. Issue #31 stays open; live payouts disabled.
+- Rider reviewed-eligibility model and server-side dispatch gate remain absent per #98. Keep rollout disabled; no raw Aadhaar by default.
+- PRs #114–#119 have old base SHA `2d91edca5577db9f40a3914d9ff44b25ba86872e` and require rebase/re-review against current master. Other older PRs also need current-base comparison before merge.
+
+**Execution boundary:** GitHub-only execution did not run pnpm/Vitest, Prisma migration checks, Docker builds or native/device tests. Do not mark CI, migration or device verification as passed from metadata alone.
