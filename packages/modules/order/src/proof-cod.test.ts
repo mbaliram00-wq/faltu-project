@@ -21,6 +21,7 @@ import {
   hashOtp,
   requestDeliveryOtp,
   submitDeliveryProof,
+  toPublicDeliveryProof,
   type DeliveryOtpNotice,
 } from './proof.js';
 import type { DeliveryProofRow } from './repository.js';
@@ -77,6 +78,28 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env['NODE_ENV'] = originalNodeEnv;
+});
+
+describe('public proof projection', () => {
+  it('omits the OTP digest and challenge nonce from every API proof response', () => {
+    const internal = proof({
+      otpHash: hashOtp(ORDER_ID, '1234'),
+      requestedNonce: 'single-use-secret-nonce',
+    });
+    const external = toPublicDeliveryProof(internal);
+
+    expect(external).toMatchObject({
+      id: 'p1',
+      orderId: ORDER_ID,
+      status: 'PENDING',
+      attempts: 0,
+    });
+    expect(external).not.toHaveProperty('otpHash');
+    expect(external).not.toHaveProperty('requestedNonce');
+    // The helper must not mutate the internal row used by OTP verification.
+    expect(internal.otpHash).toBe(hashOtp(ORDER_ID, '1234'));
+    expect(internal.requestedNonce).toBe('single-use-secret-nonce');
+  });
 });
 
 describe('otp primitives', () => {
@@ -158,7 +181,9 @@ describe('submitDeliveryProof', () => {
 
   it('requires a server-issued photo id for PHOTO proof', async () => {
     vi.mocked(repo.findOrderById).mockResolvedValue(order());
-    await expect(submitDeliveryProof(ORDER_ID, RIDER_ID, { type: 'PHOTO' })).rejects.toThrow(/EVIDENCE_REQUIRED|photoId/);
+    await expect(submitDeliveryProof(ORDER_ID, RIDER_ID, { type: 'PHOTO' }, {
+      isFeatureEnabled: async () => true,
+    })).rejects.toThrow(/EVIDENCE_REQUIRED|photoId/);
   });
 
   it('verifies a correct OTP and transitions the order to DELIVERED', async () => {

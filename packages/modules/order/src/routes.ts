@@ -42,7 +42,8 @@ import {
 } from './validators.js';
 import { isValidStatus, canTransition } from './state-machine.js';
 import { createHash } from 'node:crypto';
-import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
+import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof, toPublicDeliveryProof } from './proof.js';
+import { decodeProofImage } from './proof-evidence.js';
 import type { DeliveryOtpNotice } from './proof.js';
 import { collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
@@ -68,6 +69,8 @@ export type OrderRouteDeps = OrderServiceDeps & {
   /** P0: server-side evidence storage for delivery proof photos. */
   uploadProofEvidence?: (input: { orderId: string; bytes: Buffer; contentType?: string }) => Promise<{ url: string; id: string }>;
   resolveProofEvidence?: (id: string) => Promise<{ orderId: string } | null>;
+  /** Read private evidence only after the order ACL has been checked. */
+  readProofEvidence?: (id: string) => Promise<{ orderId: string; bytes: Buffer | Uint8Array; contentType: string } | null>;
 };
 
 /** Roles allowed to refuse an order or answer a parked buyer cancel. */
@@ -606,8 +609,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   const orderRoutes: ReturnType<typeof Router> = Router();
 
   /**
-   * Phase 4 — proof/COD access: rider must own the active assignment; ops
-   * (admin/support/manager) may act for reconciliation. Buyers are not allowed.
+   * Phase 4 — proof/COD mutations and rider/ops reads: rider must own the
+   * active assignment; ops (admin/support/manager) may act for reconciliation.
+   * Buyer-owned proof reads are handled separately and scoped to their order.
    */
   const assertRiderOrOps = async (user: AuthPayload, orderId: string): Promise<void> => {
     const existing = await service.getOrder(orderId);
@@ -1251,6 +1255,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       throw forbidden('Transition not allowed for this role');
     }
+    // An authorized role still cannot complete delivery through the generic
+    // status endpoint; only the verified proof workflow may set DELIVERED.
+    if (req.body.status === 'DELIVERED') {
+      throw conflict('Delivery completion requires verified proof', { code: 'PROOF_REQUIRED' });
+    }
     // A claimed floor task can only be progressed by the picker who owns it.
     if (
       user.role === 'picker' &&
@@ -1340,7 +1349,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       await assertRiderOrOps(user, id);
       const result = await requestDeliveryOtp(id, user.sub, deps);
-      res.status(201).json(result);
+      res.status(201).json({ ...result, proof: toPublicDeliveryProof(result.proof) });
     }),
   );
 
@@ -1355,7 +1364,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       await assertRiderOrOps(user, id);
       const body = deliveryProofSchema.parse(req.body);
       const result = await submitDeliveryProof(id, user.sub, body, deps);
-      res.status(200).json(result);
+      res.status(200).json({ ...result, proof: toPublicDeliveryProof(result.proof) });
     }),
   );
 
@@ -1365,10 +1374,16 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
-      await assertRiderOrOps(user, id);
+      const existing = await service.getOrder(id);
+      if (!existing) throw notFound('Order');
+      if (user.role === 'buyer') {
+        if (existing.buyerId !== user.sub) throw notFound('Order');
+      } else {
+        await assertRiderOrOps(user, id);
+      }
       const proof = await getDeliveryProof(id);
       if (!proof) throw notFound('DeliveryProof');
-      res.json(proof);
+      res.json(toPublicDeliveryProof(proof));
     }),
   );
 
@@ -1383,20 +1398,56 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       if (user.role !== 'rider') throw forbidden('Only the assigned rider may upload proof evidence');
       await assertRiderOrOps(user, id);
-      const body = (req.body ?? {}) as { data?: unknown; contentType?: string };
-      const data = body.data;
-      if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
-        throw badRequest('data must be a base64 string', { code: 'INVALID_EVIDENCE' });
+      if (!deps.isFeatureEnabled || !(await deps.isFeatureEnabled('photo_delivery_proof'))) {
+        throw conflict('Photo delivery proof is not enabled for this deployment', { code: 'PROOF_TYPE_DISABLED' });
       }
-      const bytes = Buffer.from(data, 'base64');
-      if (bytes.byteLength === 0 || bytes.byteLength > 5 * 1024 * 1024) {
-        throw badRequest('evidence empty or exceeds 5MB', { code: 'INVALID_EVIDENCE' });
-      }
+      const body = (req.body ?? {}) as { data?: unknown; contentType?: unknown };
+      const evidence = decodeProofImage(body.data, body.contentType);
       if (!deps.uploadProofEvidence) {
         throw conflict('Evidence upload is not configured', { code: 'EVIDENCE_UPLOAD_UNAVAILABLE' });
       }
-      const stored = await deps.uploadProofEvidence({ orderId: id, bytes, contentType: body.contentType });
+      const stored = await deps.uploadProofEvidence({ orderId: id, bytes: evidence.bytes, contentType: evidence.contentType });
       res.status(201).json(stored);
+    }),
+  );
+
+  /** Private proof image read — assignment/ops ACL before returning any bytes. */
+  orderRoutes.get(
+    '/:id/delivery-proof/photo/:photoId',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const photoId = req.params['photoId'] as string;
+      const existing = await service.getOrder(id);
+      if (!existing) throw notFound('Order');
+
+      // Buyers may view proof photos only for their own order. Riders still
+      // need the active assignment, while admin/support/manager use the
+      // existing order-scoped ops ACL.
+      if (user.role === 'buyer') {
+        if (existing.buyerId !== user.sub) throw notFound('Order');
+      } else {
+        await assertRiderOrOps(user, id);
+      }
+
+      const proof = await getDeliveryProof(id);
+      const privateUrl = `/orders/${id}/delivery-proof/photo/${photoId}`;
+      const legacyUrl = `/images/${photoId}`;
+      if (
+        !proof ||
+        proof.status !== 'VERIFIED' ||
+        (proof.photoUrl !== privateUrl && proof.photoUrl !== legacyUrl)
+      ) {
+        throw notFound('DeliveryProof evidence');
+      }
+
+      if (!deps.readProofEvidence) throw notFound('DeliveryProof evidence');
+      const evidence = await deps.readProofEvidence(photoId);
+      if (!evidence || evidence.orderId !== id) throw notFound('DeliveryProof evidence');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.type(evidence.contentType).send(Buffer.from(evidence.bytes));
     }),
   );
 

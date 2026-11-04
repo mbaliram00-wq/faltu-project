@@ -5,6 +5,8 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useSecureAuth } from '../state/SecureAuthProvider';
+import { apiBaseUrl } from '../config/apiBaseUrl';
 import {
   TrackingTimelineView,
   trackingTimeline,
@@ -95,6 +97,7 @@ export function OrderTrackingScreen() {
   const navigation = useNavigation();
   const orderId = String(useRoute<any>().params?.orderId ?? '');
   const api = useBuyerApi();
+  const { token } = useSecureAuth();
 
   const [tl, setTl] = useState<OrderTimeline | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
@@ -427,7 +430,21 @@ export function OrderTrackingScreen() {
                 </Text>
               </View>
               {proof.photoUrl ? (
-                <Image source={{ uri: proof.photoUrl }} style={styles.proofImg} resizeMode="cover" />
+                <Image
+                  source={{
+                    uri: (() => {
+                      // Legacy proof rows stored /images/:id; route them through
+                      // the same private, order-scoped reader as newly uploaded proof.
+                      const path = proof.photoUrl!
+                        .replace(/^https?:\/\/[^/]+/i, '')
+                        .replace(/^\/images\//, `/orders/${orderId}/delivery-proof/photo/`);
+                      return `${apiBaseUrl().replace(/\/$/, '')}${path.startsWith('/') ? path : `/${path}`}`;
+                    })(),
+                    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                  }}
+                  style={styles.proofImg}
+                  resizeMode="cover"
+                />
               ) : null}
             </View>
           ) : null}

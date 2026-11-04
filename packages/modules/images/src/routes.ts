@@ -23,6 +23,8 @@ export interface ImageRouteDeps {
   /** SVG placeholder for products without an uploaded image (audit H3-adjacent
    * UX: /images/<productId> must never 404 for a seeded product). */
   placeholder?: (productId: string) => Promise<{ svg: string; etag: string } | undefined> | { svg: string; etag: string } | undefined;
+  /** Detect historical proof photos created before StoredImageRecord.private existed. */
+  isLegacyPrivateProof?: (id: string, productId: string | null) => Promise<boolean>;
 }
 
 export function imageRoutes(deps: ImageRouteDeps): Router {
@@ -69,6 +71,13 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
       return;
     }
     const [bytes, record] = await Promise.all([deps.storage.get(id), deps.service.getRecord(id)]);
+    const legacyPrivate = record && !record.private
+      ? (await deps.isLegacyPrivateProof?.(id, record.productId ?? null)) === true
+      : false;
+    if (record?.private === true || legacyPrivate) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
+      return;
+    }
     if (!bytes) {
       const fallback = await deps.placeholder?.(id);
       if (fallback) {
@@ -84,8 +93,13 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
       return;
     }
+    // Stored bytes without their metadata cannot be classified as public.
+    if (!record) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
+      return;
+    }
     res.setHeader('Cache-Control', 'public, max-age=86400');
-    const type = record?.webp ? 'image/webp' : (record?.contentType ?? 'image/png');
+    const type = record.webp ? 'image/webp' : (record.contentType ?? 'image/png');
     res.type(type).send(bytes);
   });
 

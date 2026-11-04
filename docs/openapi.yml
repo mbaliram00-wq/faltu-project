@@ -2915,7 +2915,8 @@ paths:
     get:
       tags:
       - Orders
-      summary: Get the delivery proof for an order (rider/ops)
+      summary: Get the delivery proof for an order (buyer owner, assigned rider or ops)
+      description: Proof metadata only; OTP hashes and challenge nonces are never returned.
       operationId: getDeliveryProof
       security:
       - bearerAuth: []
@@ -2962,6 +2963,53 @@ paths:
           description: Evidence stored
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /orders/{id}/delivery-proof/photo/{photoId}:
+    get:
+      tags:
+      - Orders
+      summary: Read private delivery proof photo (order owner, assigned rider or ops)
+      operationId: getPrivateDeliveryProofPhoto
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      - name: photoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Private evidence bytes; never publicly cached
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: private, no-store
+            X-Content-Type-Options:
+              schema:
+                type: string
+              description: nosniff
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
