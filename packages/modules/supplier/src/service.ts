@@ -179,8 +179,13 @@ export async function receiveReplenishment(
   // (Mode F) before creating the claim. The decision is persisted as APPLIED
   // for audit-only receipts, so a later retry cannot change its meaning.
   const auditOnly = deps.isMenuStore ? await deps.isMenuStore(requested.storeId) : false;
+  if (!auditOnly && !deps.applyReceipt) {
+    throw conflict('Inventory receipt writer is not configured', {
+      code: 'RECEIPT_STOCK_NOT_CONFIGURED',
+    });
+  }
 
-  const claim = await prisma.$transaction(async (tx) => {
+  const claimTransaction = async (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => {
     // Serialize every new receipt against this request. Quantity aggregation
     // alone is not safe under READ COMMITTED without this row lock.
     await tx.$queryRaw`SELECT "id" FROM "ReplenishmentRequest" WHERE "id" = ${input.requestId} FOR UPDATE`;
@@ -240,7 +245,23 @@ export async function receiveReplenishment(
       },
     });
     return { request, receipt };
-  });
+  };
+
+  let claim: Awaited<ReturnType<typeof claimTransaction>>;
+  try {
+    claim = await prisma.$transaction(claimTransaction);
+  } catch (error) {
+    if ((error as { code?: string })?.code !== 'P2002') throw error;
+    const receiptWithId = await prisma.inboundReceipt.findUnique({
+      where: { id: input.receiptId },
+    });
+    if (receiptWithId) {
+      throw conflict('receiptId is already bound to another receipt', {
+        code: 'RECEIPT_IDEMPOTENCY_CONFLICT',
+      });
+    }
+    throw error;
+  }
 
   if (claim.receipt.status === 'PENDING') {
     if (!deps.applyReceipt) {
