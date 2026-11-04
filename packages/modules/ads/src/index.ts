@@ -1,7 +1,7 @@
 /**
  * ETERNAL_SPLIT retail media (Zomato ads shape, deliberately small).
- * Campaign CRUD + ingest + rank. The counters come from Redis, written by the
- * Flink SQL jobs in infra/flink/. Money is integer paisa (ADR-005).
+ * Campaign CRUD + ingest + rank. The monolith best-effort increments Redis
+ * counters; no Flink projection/dedupe job is deployed. Money is integer paisa (ADR-005).
  */
 export {
   createCampaign,
