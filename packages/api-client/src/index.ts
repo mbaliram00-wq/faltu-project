@@ -3729,12 +3729,16 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     listSupplyOrders: () => request('GET', '/supplier/orders'),
     transitionSupplyOrder: (id, to) => request('POST', `/supplier/orders/${encodeURIComponent(id)}/transition`, { to }),
     listSupplierStatements: () => request('GET', '/supplier/statements'),
-    listReplenishments: (opts) => {
+    listReplenishments: async (opts) => {
       const params = new URLSearchParams();
       if (opts?.storeId) params.set('storeId', opts.storeId);
       if (opts?.status) params.set('status', opts.status);
       const qs = params.toString();
-      return request('GET', `/supplier/replenishments${qs ? `?${qs}` : ''}`);
+      const response = await request<{ replenishments: Awaited<ReturnType<ApiClient['listReplenishments']>> }>(
+        'GET',
+        `/supplier/replenishments${qs ? `?${qs}` : ''}`,
+      );
+      return response.replenishments;
     },
     createReplenishment: (input) => request('POST', '/supplier/replenishments', input),
     receiveReplenishment: (input) => request('POST', '/supplier/receipts', input),
