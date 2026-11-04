@@ -1678,6 +1678,12 @@ server does not generate a replacement key. Partial receipts accumulate against
 the requested quantity; an exact cumulative receipt closes the request as
 `RECEIVED`. Pending claims reserve the remaining quantity until safely retried.
 
+`GET /supplier/replenishments` rows include `receivedQuantity` (committed stock),
+`pendingQuantity`, `remainingQuantity` (not yet committed or claimed), and
+`pendingReceipts[]` containing the receipt IDs and quantities that can be retried.
+The supplier UI displays partial progress, retries pending IDs, and only offers
+new receipts for the unclaimed remainder.
+
 A store with `cuisine` set is a restaurant (Mode F): it owns its own food and
 has no `StockSlot` rows, so the receipt row is still written for cold-chain
 audit but no stock is added.
