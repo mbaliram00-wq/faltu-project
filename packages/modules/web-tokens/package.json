@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "test": "vitest run"
   },
   "exports": {
     "./tokens.css": "./tokens.css",
@@ -21,7 +22,8 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
   },
   "peerDependenciesMeta": {
     "react": {
