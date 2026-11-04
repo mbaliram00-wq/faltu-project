@@ -71,6 +71,11 @@ export async function createCampaign(input: CreateCampaignInput): Promise<AdCamp
   if (!Number.isInteger(input.bidPaisa) || input.bidPaisa < 0) {
     throw badRequest('bidPaisa must be a non-negative integer');
   }
+  const product = await prisma.product.findFirst({
+    where: { id: input.productId, storeId: input.storeId },
+    select: { id: true },
+  });
+  if (!product) throw notFound('Product in campaign store');
   const row = await prisma.adCampaign.create({
     data: { storeId: input.storeId, productId: input.productId, bidPaisa: input.bidPaisa },
   });
@@ -87,6 +92,11 @@ export async function listCampaigns(options: { storeId?: string; status?: string
     take: 100,
   });
   return rows.map(toView);
+}
+
+export async function getCampaign(id: string): Promise<AdCampaignView | null> {
+  const row = await prisma.adCampaign.findUnique({ where: { id } });
+  return row ? toView(row) : null;
 }
 
 export async function setCampaignStatus(id: string, status: string): Promise<AdCampaignView> {
