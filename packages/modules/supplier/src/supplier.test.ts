@@ -63,7 +63,7 @@ function seedReceipt(input: {
 
 function setupTransactionMock() {
   let tail: Promise<void> = Promise.resolve();
-  vi.mocked(prisma.$transaction as never).mockImplementation((async (callback: (tx: unknown) => Promise<unknown>) => {
+  (prisma.$transaction as unknown as { mockImplementation(fn: (callback: (tx: unknown) => Promise<unknown>) => Promise<unknown>): void }).mockImplementation(async (callback) => {
     const previous = tail;
     let release!: () => void;
     tail = new Promise<void>((resolve) => { release = resolve; });
@@ -73,11 +73,11 @@ function setupTransactionMock() {
     } finally {
       release();
     }
-  }) as never);
+  });
 }
 
 function setupDelegateMocks() {
-  vi.mocked(prisma.$queryRaw as never).mockResolvedValue([] as never);
+  (prisma.$queryRaw as unknown as { mockResolvedValue(value: unknown): void }).mockResolvedValue([]);
   vi.mocked(prisma.replenishmentRequest.findUnique).mockImplementation((async ({ where }: { where: { id: string } }) =>
     db.requests.get(where.id) ?? null) as never);
   vi.mocked(prisma.replenishmentRequest.findMany).mockImplementation((async () =>
