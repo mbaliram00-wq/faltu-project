@@ -24,6 +24,7 @@ export interface SupplierRouteDeps {
   applyReceipt?: (
     storeId: string,
     lines: { productId: string; quantity: number }[],
+    operationKey: string,
   ) => Promise<boolean>;
   /** Current database-backed store ownership/staff authorization. Missing = deny. */
   canManageStore?: (user: AuthPayload, storeId: string) => Promise<boolean>;
