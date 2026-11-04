@@ -299,4 +299,31 @@ describe('supplier route authorization', () => {
     expect(receipt.status).toBe(404);
     expect(applyReceipt).not.toHaveBeenCalled();
   });
+  it('requires a stable receiptId or Idempotency-Key instead of generating one server-side', async () => {
+    const response = await request('/supplier/receipts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestId: 'request-a', quantity: 2 }),
+    });
+    expect(response.status).toBe(400);
+    expect(resolveReceiptStoreId).not.toHaveBeenCalled();
+    expect(db.inboundReceipt.create).not.toHaveBeenCalled();
+    expect(applyReceipt).not.toHaveBeenCalled();
+  });
+
+  it('accepts Idempotency-Key as the stable receipt identifier', async () => {
+    const response = await request('/supplier/receipts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'receipt-header-0001' },
+      body: JSON.stringify({ requestId: 'request-a', quantity: 2 }),
+    });
+    expect(response.status).toBe(201);
+    expect(resolveReceiptStoreId).toHaveBeenCalledWith('request-a', 'receipt-header-0001');
+    expect(applyReceipt).toHaveBeenCalledWith(
+      'store-a',
+      [{ productId: 'sku-a', quantity: 2 }],
+      'supplier-receipt:receipt-header-0001',
+    );
+  });
+
 });
