@@ -1273,6 +1273,9 @@ model InboundReceipt {
   requestId  String
   quantity   Int
   coldChain  Boolean  @default(false)
+  /// PENDING reserves request capacity until the stock operation is confirmed.
+  /// Existing rows are backfilled COMMITTED by the migration.
+  status     String   @default("PENDING")
   receivedAt DateTime @default(now())
   createdAt  DateTime @default(now())
 
