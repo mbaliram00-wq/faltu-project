@@ -18,6 +18,7 @@ export type {
   ReceiveDeps,
   ReceiveReceiptInput,
   ReceiptView,
+  PendingReceiptView,
   ReplenishmentStatus,
   ReplenishmentView,
 } from './service.js';
