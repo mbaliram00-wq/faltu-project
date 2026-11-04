@@ -99,9 +99,23 @@ describe('supplier receipts (real PostgreSQL)', () => {
     await ctx.receive(randomUUID(), 4);
     const afterPartial = await ctx.prisma.replenishmentRequest.findUnique({ where: { id: ctx.request.id } });
     expect(afterPartial?.status).toBe('OPEN');
+    const partialView = (await ctx.supplier.listReplenishments({ storeId: ctx.storeId }))[0];
+    expect(partialView).toMatchObject({
+      receivedQuantity: 4,
+      pendingQuantity: 0,
+      remainingQuantity: 6,
+      pendingReceipts: [],
+    });
     await ctx.receive(randomUUID(), 6);
     const completed = await ctx.prisma.replenishmentRequest.findUnique({ where: { id: ctx.request.id } });
     expect(completed?.status).toBe('RECEIVED');
+    const completedView = (await ctx.supplier.listReplenishments({ storeId: ctx.storeId }))[0];
+    expect(completedView).toMatchObject({
+      receivedQuantity: 10,
+      pendingQuantity: 0,
+      remainingQuantity: 0,
+      pendingReceipts: [],
+    });
     expect((await ctx.getLevel()).available).toBe(10);
     expect(await ctx.prisma.inboundReceipt.aggregate({
       where: { requestId: ctx.request.id, status: 'COMMITTED' },
@@ -168,6 +182,13 @@ describe('supplier receipts (real PostgreSQL)', () => {
     await expect(ctx.receive(receiptId, 5, crashOnce)).rejects.toThrow('simulated process crash');
     const pending = await ctx.prisma.inboundReceipt.findUnique({ where: { id: receiptId } });
     expect(pending?.status).toBe('PENDING');
+    const pendingView = (await ctx.supplier.listReplenishments({ storeId: ctx.storeId }))[0];
+    expect(pendingView).toMatchObject({
+      receivedQuantity: 0,
+      pendingQuantity: 5,
+      remainingQuantity: 5,
+      pendingReceipts: [{ id: receiptId, quantity: 5 }],
+    });
     expect((await ctx.getLevel()).available).toBe(5);
 
     await ctx.receive(receiptId, 5, crashOnce);
