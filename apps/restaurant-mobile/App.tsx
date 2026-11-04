@@ -485,6 +485,77 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     AccessibilityInfo.announceForAccessibility(msg);
   }, []);
 
+  /** Clear all account-owned data before a JWT change or session expiry. */
+  const clearAccountSessionData = useCallback(() => {
+    setMe(null);
+    setStoreId('');
+    setStore(null);
+    setOrders([]);
+    setProducts([]);
+    setSettlements([]);
+    setSettlementsLoadState('idle');
+    setExportingStatements(false);
+    setFeedback([]);
+    setFeedbackQ('');
+    setFeedbackStars(0);
+    setDishRatings([]);
+    setAdCampaigns([]);
+    setMyStores([]);
+    setReport(null);
+    setBusiness(null);
+    setMetrics(null);
+    setTimeline([]);
+    setTimelineFor('');
+    setRealCounts(null);
+    setSparkAnswer('');
+    setNotifications([]);
+    setUnreadCount(0);
+    setNotifOpen(false);
+    setNotifError('');
+    setRiderInfo({});
+    setAcceptFor('');
+    setPrepDraft('');
+    setHandoverCode({});
+    setHandoverBusy('');
+    inFlight.current.clear();
+    setOutletSelection([]);
+    outletSelectionRef.current = [];
+    setOutletPicker(false);
+    setAddOutletOpen(false);
+    setAddOutletName('');
+    setAddOutletRestaurant('');
+    setAddOutletLocation('');
+    setAddOutletCuisine('');
+    setSearch('');
+    setOrderFilter('all');
+    setCatFilter('');
+    setShowAddDish(false);
+    setNewDishName('');
+    setNewDishPrice('');
+    setEditPriceFor('');
+    setEditPriceValue('');
+    setEditDescriptionValue('');
+    setDetailFields({});
+    setProductAddons([]);
+    setStoreStaff([]);
+    setStoreLeaves([]);
+    setStoreCases([]);
+    setCategoryConfigs([]);
+    setOwnerForm({});
+    setStoreAddons([]);
+    setExpanded(null);
+    setRejectFor(null);
+    setRejectPicked(new Set());
+    setRejectPicker(false);
+    setTab('home');
+    setBusy('');
+    setSyncIssue('');
+    setLastLoadedAt(0);
+    setLoading(false);
+    setRefreshing(false);
+    setLive(false);
+  }, []);
+
   const api = useMemo(
     () =>
       createApiClient({
@@ -496,17 +567,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
           setToken('');
           setTokenDraft('');
-          setMe(null);
-          setOrders([]);
-          setProducts([]);
-          setSettlements([]);
-          setSettlementsLoadState('idle');
-          setExportingStatements(false);
-          setStore(null);
+          clearAccountSessionData();
           say('Session expired — sign in again', 'warning');
         },
       }),
-    [token, say],
+    [token, say, clearAccountSessionData],
   );
 
   useEffect(() => {
@@ -537,18 +602,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         say('Paste a partner JWT first', 'warning');
         return;
       }
-      // Invalidate any in-flight read made with the previous JWT.
+      // Invalidate all reads made with the previous JWT and clear account-owned UI immediately.
       authGenerationRef.current += 1;
-      // Do not leave the previous account's Finance snapshot visible while the new JWT loads.
-      setMe(null);
-      setSettlements([]);
-      setSettlementsLoadState('idle');
-      setExportingStatements(false);
+      clearAccountSessionData();
       setToken(t);
       setTokenDraft(t);
       await SecureStore.setItemAsync(TOKEN_KEY, t);
     },
-    [say],
+    [say, clearAccountSessionData],
   );
 
   const devLogin = useCallback(
@@ -659,23 +720,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     setToken('');
     setTokenDraft('');
-    setMe(null);
-    setOrders([]);
-    setProducts([]);
-    setSettlements([]);
-    setSettlementsLoadState('idle');
-    setExportingStatements(false);
-    setFeedback([]);
-    setStore(null);
-    setReport(null);
-    setTimeline([]);
-    setTimelineFor('');
-    setRealCounts(null);
-    setSparkAnswer('');
-    setDishRatings([]);
-    setAdCampaigns([]);
+    clearAccountSessionData();
     say('Signed out');
-  }, [say]);
+  }, [say, clearAccountSessionData]);
 
   const loadInFlight = useRef(false);
   const load = useCallback(
@@ -686,13 +733,15 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       }
       loadInFlight.current = true;
       const generation = authGenerationRef.current;
+      const isCurrentSession = () => generation === authGenerationRef.current;
       if (!opts.quiet) setLoading(true);
       try {
         const u = await api.me();
-        if (generation !== authGenerationRef.current) return;
+        if (!isCurrentSession()) return;
         setMe(u);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
+
         // Statements are self-scoped by JWT subject; they do not require a storeId claim.
         if (u.role === 'partner') {
           // Reuse cached rows only when they belong to this authenticated partner.
@@ -702,12 +751,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setSettlementsLoadState('loading');
           try {
             const response = await api.listMySettlements(50);
-            if (generation !== authGenerationRef.current) return;
+            if (!isCurrentSession()) return;
             const rows = assertPartnerSettlementOwnership(response, u.sub);
             setSettlements([...rows]);
             setSettlementsLoadState('ready');
           } catch {
-            if (generation !== authGenerationRef.current) return;
+            if (!isCurrentSession()) return;
             // Preserve only this partner's last successful snapshot; never display another account's data.
             setSettlementsLoadState('error');
           }
@@ -715,124 +764,196 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setSettlements([]);
           setSettlementsLoadState('idle');
         }
+
         if (sid) {
           try {
             const s = await api.getStore(sid);
+            if (!isCurrentSession()) return;
             setStore(s);
           } catch {
+            if (!isCurrentSession()) return;
             setStore(null);
           }
+        } else {
+          setStore(null);
         }
+
         // Outlets first: the board scope decides which stores' orders we pull.
         let outlets: { id: string; name: string; isOpen: boolean; intakeMode: string; approvedAt: string | null; location: string | null }[] = [];
         try {
-          outlets = (await api.listMyStores()).stores ?? [];
+          const response = await api.listMyStores();
+          if (!isCurrentSession()) return;
+          outlets = response.stores ?? [];
         } catch {
+          if (!isCurrentSession()) return;
           outlets = [];
         }
         setMyStores(outlets);
-        // Swiggy partner board: "All Outlets" — a partner sees every outlet they
-        // own, narrowed by the selection. Store staff still see only their store.
+
+        // The partner can narrow the board to selected owned outlets. Store staff see only their store.
         const scope = scopedOutletIds(outlets, outletSelectionRef.current);
         const boardScope = u.role === 'partner' && scope.length > 0 ? scope : undefined;
         const all = await api.listOrders(boardScope ? { storeIds: boardScope } : undefined);
-        // Business card (Swiggy "All Outlets"): one report for the scope.
+        if (!isCurrentSession()) return;
+
+        // Business card (All Outlets): one report for the scope.
         if (u.role === 'partner' && boardScope) {
           try {
-            setBusiness(await api.getBusinessReport({ days: reportDaysRef.current, storeIds: boardScope }));
+            const result = await api.getBusinessReport({ days: reportDaysRef.current, storeIds: boardScope });
+            if (!isCurrentSession()) return;
+            setBusiness(result);
           } catch {
+            if (!isCurrentSession()) return;
             setBusiness(null);
           }
         } else {
           setBusiness(null);
         }
-        // Foreign roles get a notice, not a board — their own orders must not drive
-        // the KDS, badges or the ringer.
+
+        // Foreign roles get a notice, not a board — their own orders must not drive the KDS or ringer.
         const inRoles = RESTAURANT_ROLES.has(String(u.role));
         setOrders(inRoles ? all : []);
-        // Ordinal counts: real per-buyer history; the loaded window stays the
-        // fallback so a failed fetch (kitchen 403, offline) never blanks the pill.
+
+        // Ordinal counts: retain the loaded-window fallback if the count endpoint is unavailable.
         if (inRoles && sid) {
           const buyerIds = [...new Set(all.map((o) => String(o.buyerId ?? '')).filter(Boolean))];
           if (buyerIds.length) {
-            setRealCounts(await api.customerOrderCounts(sid, buyerIds).catch(() => null));
+            const counts = await api.customerOrderCounts(sid, buyerIds).catch(() => null);
+            if (!isCurrentSession()) return;
+            setRealCounts(counts);
+          } else {
+            setRealCounts(null);
           }
+        } else {
+          setRealCounts(null);
         }
+
         if (sid) {
           try {
-            setProducts(await api.listStoreProducts(sid, { includeUnlisted: true }));
+            const result = await api.listStoreProducts(sid, { includeUnlisted: true });
+            if (!isCurrentSession()) return;
+            setProducts(result);
           } catch {
+            if (!isCurrentSession()) return;
             setProducts([]);
           }
           try {
-            setFeedback((await api.listStoreRatings(sid, 10)).items);
+            const result = await api.listStoreRatings(sid, 10);
+            if (!isCurrentSession()) return;
+            setFeedback(result.items);
           } catch {
+            if (!isCurrentSession()) return;
             setFeedback([]);
           }
-          // Zomato shot-6 drill: dishes inherit stars of the rated orders they shipped in.
+          // Dish ratings inherit stars of the rated orders they shipped in.
           try {
-            setDishRatings(await api.dishRatings(sid, 8));
+            const result = await api.dishRatings(sid, 8);
+            if (!isCurrentSession()) return;
+            setDishRatings(result);
           } catch {
+            if (!isCurrentSession()) return;
             setDishRatings([]);
           }
           try {
-            setStoreAddons((await api.listStoreAddons(sid)).addons ?? []);
+            const result = await api.listStoreAddons(sid);
+            if (!isCurrentSession()) return;
+            setStoreAddons(result.addons ?? []);
           } catch {
+            if (!isCurrentSession()) return;
             setStoreAddons([]);
           }
-          // Zomato Grow (shot-5): partner-only campaign read; a 403 here denies,
-          // an empty list means "no campaigns" — never a zeroed KPI.
+          // Partner-only campaign read: 403 denies access; an empty list means no campaigns.
           if (u.role === 'partner' || u.role === 'admin') {
             try {
-              setAdCampaigns(await api.listAdCampaigns(sid));
+              const result = await api.listAdCampaigns(sid);
+              if (!isCurrentSession()) return;
+              setAdCampaigns(result);
             } catch {
+              if (!isCurrentSession()) return;
               setAdCampaigns([]);
             }
           } else {
             setAdCampaigns([]);
           }
           try {
-            setReport(await api.getStoreReport(sid, reportDaysRef.current));
+            const result = await api.getStoreReport(sid, reportDaysRef.current);
+            if (!isCurrentSession()) return;
+            setReport(result);
           } catch {
+            if (!isCurrentSession()) return;
             setReport(null);
           }
           try {
-            setMetrics(await api.getStoreMetrics(sid, reportDaysRef.current));
+            const result = await api.getStoreMetrics(sid, reportDaysRef.current);
+            if (!isCurrentSession()) return;
+            setMetrics(result);
           } catch {
+            if (!isCurrentSession()) return;
             setMetrics(null);
           }
           if (OWNER_ROLES.has(String(u.role))) {
             try {
-              setStoreStaff(await api.getStoreStaff(sid));
+              const result = await api.getStoreStaff(sid);
+              if (!isCurrentSession()) return;
+              setStoreStaff(result);
             } catch {
+              if (!isCurrentSession()) return;
               setStoreStaff([]);
             }
             try {
-              setStoreLeaves(await api.getStoreLeaves(sid));
+              const result = await api.getStoreLeaves(sid);
+              if (!isCurrentSession()) return;
+              setStoreLeaves(result);
             } catch {
+              if (!isCurrentSession()) return;
               setStoreLeaves([]);
             }
             try {
-              setStoreCases(await api.getStoreSupportCases(sid));
+              const result = await api.getStoreSupportCases(sid);
+              if (!isCurrentSession()) return;
+              setStoreCases(result);
             } catch {
+              if (!isCurrentSession()) return;
               setStoreCases([]);
             }
             try {
-              setCategoryConfigs(await api.getStoreCategories(sid));
+              const result = await api.getStoreCategories(sid);
+              if (!isCurrentSession()) return;
+              setCategoryConfigs(result);
             } catch {
+              if (!isCurrentSession()) return;
               setCategoryConfigs([]);
             }
+          } else {
+            setStoreStaff([]);
+            setStoreLeaves([]);
+            setStoreCases([]);
+            setCategoryConfigs([]);
           }
+        } else {
+          setProducts([]);
+          setFeedback([]);
+          setDishRatings([]);
+          setStoreAddons([]);
+          setAdCampaigns([]);
+          setReport(null);
+          setMetrics(null);
+          setStoreStaff([]);
+          setStoreLeaves([]);
+          setStoreCases([]);
+          setCategoryConfigs([]);
         }
+
+        if (!isCurrentSession()) return;
         setSyncIssue('');
         setLastLoadedAt(Date.now());
       } catch (e) {
-        if (generation !== authGenerationRef.current) return;
+        if (!isCurrentSession()) return;
         const msg = friendlyError(e);
         setSyncIssue(msg);
         say(msg, 'error');
       } finally {
-        setLoading(false);
+        if (isCurrentSession()) setLoading(false);
         loadInFlight.current = false;
         if (pendingLoadRef.current) {
           pendingLoadRef.current = false;
