@@ -54,7 +54,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-async function seedRequest(quantity: number) {
+type ReceiptApplier = (\n  storeId: string,\n  lines: { productId: string; quantity: number }[],\n  operationKey: string,\n) => Promise<boolean>;\n\nasync function seedRequest(quantity: number) {
   const { prisma, supplier } = await load();
   const storeId = randomUUID();
   const productId = randomUUID();
@@ -76,7 +76,7 @@ async function seedRequest(quantity: number) {
     storeId,
     productId,
     request,
-    receive: (receiptId: string, qty: number, override?: typeof applyReceipt extends (id: string) => infer T ? T : never) =>
+    receive: (receiptId: string, qty: number, override?: ReceiptApplier) =>
       supplier.receiveReplenishment(
         { requestId: request.id, receiptId, quantity: qty },
         { applyReceipt: override ?? applyReceipt(receiptId) },
