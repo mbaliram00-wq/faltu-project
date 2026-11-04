@@ -108,4 +108,26 @@ describe('supplier receipt route idempotency contract', () => {
       expect.objectContaining({ isMenuStore: expect.any(Function) }),
     );
   });
+  it('accepts the stable Idempotency-Key header when receiptId is omitted', async () => {
+    const response = await fetch(baseUrl + '/supplier/receipts', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'Idempotency-Key': 'receipt-header-key-0001',
+      },
+      body: JSON.stringify({ requestId: 'request-1', quantity: 2 }),
+    });
+    await response.arrayBuffer();
+    expect(response.status).toBe(201);
+    expect(supplierService.receiveReplenishment).toHaveBeenCalledWith(
+      {
+        requestId: 'request-1',
+        quantity: 2,
+        coldChain: false,
+        receiptId: 'receipt-header-key-0001',
+      },
+      expect.objectContaining({ isMenuStore: expect.any(Function) }),
+    );
+  });
+
 });
