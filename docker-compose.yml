@@ -143,8 +143,8 @@ services:
 
   # --- Roadmap platform services (Phase 3). Start with:           ---
   #   docker compose --profile platform up -d redpanda valhalla
-  # No Flink SQL projection or Temporal worker is deployed. Ads counters
-  # therefore remain unprojected; see docs/DEV_INFRA.md.
+  # No Flink SQL projection or Temporal worker is deployed. Ads counters are
+  # incremented best-effort in-process; deduplication/reconciliation are absent.
 
   redpanda:
     profiles: ['platform']
