@@ -129,7 +129,7 @@ For each focused PR:
 - No app, package, route, dependency, database table, or infrastructure component has been deleted.
 - No local install, test, Android build or CI run has been executed in this remote-only session.
 - Draft PR [#114](https://github.com/mbaliram00-wq/faltu-project/pull/114) is open for review.
-- GitHub returned no PR-triggered workflow runs for the head commit at the time of this check; CI status is therefore pending/unverified.
+- GitHub Actions run 845 was created, but `gate (24)` failed with no step details or runner ID exposed; dependent integration, Docker and Android jobs were skipped. The connector could not retrieve the job log, so the failure cause is unknown and must not be attributed to the documentation diff.
 
 ## Decision
 
