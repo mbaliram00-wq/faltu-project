@@ -128,7 +128,8 @@ For each focused PR:
 - Phase 0 documentation correction is committed to this branch.
 - No app, package, route, dependency, database table, or infrastructure component has been deleted.
 - No local install, test, Android build or CI run has been executed in this remote-only session.
-- No pull request has been opened yet; it should be opened after the phase-0 checks are run in a real checkout.
+- Draft PR [#114](https://github.com/mbaliram00-wq/faltu-project/pull/114) is open for review.
+- GitHub returned no PR-triggered workflow runs for the head commit at the time of this check; CI status is therefore pending/unverified.
 
 ## Decision
 
