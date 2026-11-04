@@ -301,4 +301,33 @@ describe('receiveReplenishment quantity claims and recovery', () => {
       pendingReceipts: [{ id: 'receipt-014', quantity: 2 }],
     });
   });
+  it('fails closed before claiming receipt quantity when inventory writing is not configured', async () => {
+    await expect(receiveReplenishment({
+      requestId: 'request-001', receiptId: 'receipt-no-writer', quantity: 1,
+    })).rejects.toMatchObject({ details: { code: 'RECEIPT_STOCK_NOT_CONFIGURED' } });
+    expect(db.receipts.size).toBe(0);
+    expect(prisma.inboundReceipt.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a receiptId already bound to a different replenishment request', async () => {
+    const apply = vi.fn().mockResolvedValue(true);
+    const deps = receiveDeps(apply);
+    await receiveReplenishment({
+      requestId: 'request-001', receiptId: 'receipt-cross-request', quantity: 2,
+    }, deps);
+    const second = {
+      id: 'request-002',
+      storeId: 'store-002',
+      productId: 'product-002',
+      quantity: 10,
+      status: 'OPEN',
+      createdAt: new Date('2026-11-04T00:00:00.000Z'),
+    };
+    db.requests.set(second.id, second);
+    await expect(receiveReplenishment({
+      requestId: 'request-002', receiptId: 'receipt-cross-request', quantity: 2,
+    }, deps)).rejects.toMatchObject({ details: { code: 'RECEIPT_IDEMPOTENCY_CONFLICT' } });
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
 });
