@@ -239,95 +239,73 @@ export async function enqueueWebhookDelivery(
 }
 
 /**
- * One worker tick: atomically claim due outbox rows before network I/O.
+ * Atomically claim due deliveries before network I/O. PostgreSQL SKIP LOCKED
+ * lets multiple monolith replicas process disjoint rows. Lease tokens fence
+ * stale workers from acknowledging rows reclaimed by a newer worker.
  *
- * PostgreSQL SKIP LOCKED prevents two monolith replicas from selecting the same
- * pending row. A lease token fences stale workers from acknowledging or
- * rescheduling a row after its lease has been reclaimed. HTTP is bounded by a
- * deadline; each retry is persisted with exponential backoff.
- *
- * Delivery remains at-least-once: if the receiver commits and this process dies
- * before acknowledgement, the row will be retried after its lease expires.
- * Receivers should deduplicate on X-Faltu-Delivery-Id.
+ * Delivery is at-least-once: a receiver commit followed by a sender crash
+ * before acknowledgement can replay. Receivers should deduplicate by ID.
  */
-export async function processWebhookDeliveries(
-  deps: WebhookServiceDeps,
-): Promise<number> {
+export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promise<number> {
   const db = store(deps);
   const outbox = deliveryStore(deps);
   const now = deps.now ?? (() => new Date());
   const leaseToken = randomBytes(16).toString('hex');
-  const leaseUntil = new Date(now().getTime() + WEBHOOK_DELIVERY_LEASE_MS);
-
+  const leaseUntil = new Date(now().getTime() + 45_000);
   const prisma = deps.prisma as unknown as {
     $transaction?: <T>(fn: (tx: {
       $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<WebhookDeliveryRow[]>;
-    }) => Promise<T>) => Promise<T>;
+    }) => Promise<T>;
   };
+  if (!prisma.$transaction) throw new Error('webhook worker requires transactional PostgreSQL claim support');
 
-  let rows: WebhookDeliveryRow[];
-  if (prisma.$transaction) {
-    rows = await prisma.$transaction((tx) => tx.$queryRaw`
-      WITH due AS (
-        SELECT "id"
-        FROM "WebhookDelivery"
-        WHERE "deliveredAt" IS NULL
-          AND "nextAttemptAt" <= ${now()}
-          AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${now()})
-        ORDER BY "createdAt" ASC
-        LIMIT ${WEBHOOK_WORKER_BATCH}
-        FOR UPDATE SKIP LOCKED
-      )
-      UPDATE "WebhookDelivery" AS delivery
-      SET
-        "lockedUntil" = ${leaseUntil},
+  const rows = await prisma.$transaction((tx) => tx.$queryRaw`
+    WITH due AS (
+      SELECT "id"
+      FROM "WebhookDelivery"
+      WHERE "deliveredAt" IS NULL
+        AND "nextAttemptAt" <= ${now()}
+        AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${now()})
+      ORDER BY "createdAt" ASC
+      LIMIT ${WEBHOOK_WORKER_BATCH}
+      FOR UPDATE SKIP LOCKED
+    )
+    UPDATE "WebhookDelivery" AS delivery
+    SET "lockedUntil" = ${leaseUntil},
         "leaseToken" = ${leaseToken},
         "updatedAt" = ${now()}
-      FROM due
-      WHERE delivery."id" = due."id"
-      RETURNING delivery."id", delivery."webhookId", delivery."event",
-        delivery."payload", delivery."attempts", delivery."deliveredAt",
-        delivery."nextAttemptAt", delivery."createdAt",
-        delivery."lockedUntil", delivery."leaseToken"
-    `);
-  } else {
-    rows = (await outbox.findMany({
-      where: { deliveredAt: null, nextAttemptAt: { lte: now() } },
-      orderBy: { createdAt: 'asc' },
-      take: WEBHOOK_WORKER_BATCH,
-    })) as unknown as WebhookDeliveryRow[];
-  }
+    FROM due
+    WHERE delivery."id" = due."id"
+    RETURNING delivery."id", delivery."webhookId", delivery."event",
+      delivery."payload", delivery."attempts", delivery."deliveredAt",
+      delivery."nextAttemptAt", delivery."createdAt",
+      delivery."lockedUntil", delivery."leaseToken"
+  `);
   if (rows.length === 0) return 0;
 
   const mark = async (row: WebhookDeliveryRow, data: Record<string, unknown>): Promise<boolean> => {
-    if (prisma.$transaction) {
-      const result = await outbox.updateMany({
-        where: { id: row.id, deliveredAt: null, leaseToken },
-        data: { ...data, lockedUntil: null, leaseToken: null },
-      });
-      return result.count === 1;
-    }
-    await outbox.update({ where: { id: row.id }, data });
-    return true;
+    const result = await outbox.updateMany({
+      where: { id: row.id, deliveredAt: null, leaseToken },
+      data: { ...data, lockedUntil: null, leaseToken: null },
+    });
+    return result.count === 1;
   };
 
   let handled = 0;
   for (const row of rows) {
-    if (prisma.$transaction && row.leaseToken !== leaseToken) continue;
-    const webhook = (await db.findUnique({ where: { id: row.webhookId } })) as unknown as
-      | PartnerWebhookRow
-      | null;
+    if (row.leaseToken !== leaseToken) continue;
+    const webhook = (await db.findUnique({ where: { id: row.webhookId } })) as PartnerWebhookRow | null;
     if (!webhook || !webhook.enabled) {
       if (await mark(row, { deliveredAt: now(), attempts: row.attempts + 1 })) handled += 1;
       continue;
     }
 
     const body = JSON.stringify(row.payload);
-    let failure: string | null = null;
+    let failed = false;
     try {
       await assertPublicResolvedHost(new URL(webhook.url).hostname, deps.lookupHost, deps.allowPrivateHosts);
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), WEBHOOK_HTTP_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), 8_000);
       try {
         const sender = deps.post ?? ((url, init) => fetch(url, init));
         const response = await sender(webhook.url, {
@@ -341,21 +319,17 @@ export async function processWebhookDeliveries(
           body,
           signal: controller.signal,
         } as Parameters<NonNullable<WebhookServiceDeps['post']>>[1]);
-        if (!response.ok) failure = `HTTP_${response.status ?? 'ERROR'}`;
+        failed = !response.ok;
       } finally {
-        clearTimeout(timeout);
+        clearTimeout(timer);
       }
-    } catch (err) {
-      failure = err instanceof Error ? err.name : 'DELIVERY_FAILED';
+    } catch {
+      failed = true;
     }
 
-    if (failure === null) {
-      const acknowledged = await mark(row, { deliveredAt: now() });
-      if (acknowledged) {
-        await db.update({
-          where: { id: webhook.id },
-          data: { failureCount: 0, lastSuccessAt: now(), lastFailureAt: null },
-        });
+    if (!failed) {
+      if (await mark(row, { deliveredAt: now() })) {
+        await db.update({ where: { id: webhook.id }, data: { failureCount: 0, lastSuccessAt: now(), lastFailureAt: null } });
         handled += 1;
       }
       continue;
@@ -363,23 +337,14 @@ export async function processWebhookDeliveries(
 
     const failures = webhook.failureCount + 1;
     if (shouldDisableWebhook(failures)) {
-      await db.update({
-        where: { id: webhook.id },
-        data: { failureCount: failures, lastFailureAt: now(), enabled: false, disabledAt: now() },
-      });
+      await db.update({ where: { id: webhook.id }, data: { failureCount: failures, lastFailureAt: now(), enabled: false, disabledAt: now() } });
       if (await mark(row, { deliveredAt: now(), attempts: row.attempts + 1 })) handled += 1;
-    } else {
-      const scheduled = await mark(row, {
-        attempts: row.attempts + 1,
-        nextAttemptAt: new Date(now().getTime() + nextWebhookRetryDelayMs(failures)),
-      });
-      if (scheduled) {
-        await db.update({
-          where: { id: webhook.id },
-          data: { failureCount: failures, lastFailureAt: now() },
-        });
-        handled += 1;
-      }
+    } else if (await mark(row, {
+      attempts: row.attempts + 1,
+      nextAttemptAt: new Date(now().getTime() + nextWebhookRetryDelayMs(failures)),
+    })) {
+      await db.update({ where: { id: webhook.id }, data: { failureCount: failures, lastFailureAt: now() } });
+      handled += 1;
     }
   }
   return handled;
