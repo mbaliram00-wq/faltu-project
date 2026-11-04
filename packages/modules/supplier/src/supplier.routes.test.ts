@@ -17,7 +17,11 @@ const db = vi.hoisted(() => ({
   inboundReceipt: {
     findUnique: vi.fn(),
     create: vi.fn(),
+    update: vi.fn(),
+    aggregate: vi.fn(),
   },
+  $queryRaw: vi.fn(),
+  $transaction: vi.fn(),
 }));
 
 vi.mock('@faltu/db', () => ({ prisma: db }));
@@ -29,7 +33,7 @@ let baseUrl = '';
 let actor: AuthPayload;
 const canManageStore = vi.fn<(user: AuthPayload, storeId: string) => Promise<boolean>>();
 const resolveReceiptStoreId = vi.fn<(requestId: string, receiptId: string) => Promise<string | null>>();
-const applyReceipt = vi.fn<(storeId: string, lines: { productId: string; quantity: number }[]) => Promise<boolean>>();
+const applyReceipt = vi.fn<(storeId: string, lines: { productId: string; quantity: number }[], operationKey: string) => Promise<boolean>>();
 const isMenuStore = vi.fn<(storeId: string) => Promise<boolean>>();
 
 async function startServer(): Promise<void> {
@@ -80,6 +84,8 @@ describe('supplier route authorization', () => {
     isMenuStore.mockResolvedValue(false);
     db.product.findFirst.mockResolvedValue({ id: 'sku-a' });
     db.replenishmentRequest.findMany.mockResolvedValue([]);
+    db.$queryRaw.mockResolvedValue([]);
+    db.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback(db));
     db.replenishmentRequest.create.mockResolvedValue({
       id: 'replenishment-a',
       storeId: 'store-a',
@@ -88,6 +94,7 @@ describe('supplier route authorization', () => {
       status: 'OPEN',
       createdAt: new Date('2026-11-04T00:00:00.000Z'),
     });
+    const receiptRows = new Map<string, Record<string, unknown>>();
     db.replenishmentRequest.findUnique.mockResolvedValue({
       id: 'request-a',
       storeId: 'store-a',
@@ -96,13 +103,27 @@ describe('supplier route authorization', () => {
       status: 'OPEN',
     });
     db.replenishmentRequest.update.mockResolvedValue({});
-    db.inboundReceipt.findUnique.mockResolvedValue(null);
-    db.inboundReceipt.create.mockResolvedValue({
-      id: 'receipt-a',
-      requestId: 'request-a',
-      quantity: 2,
-      coldChain: false,
-      receivedAt: new Date('2026-11-04T00:00:00.000Z'),
+    db.inboundReceipt.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      receiptRows.get(where.id) ?? null);
+    db.inboundReceipt.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+      const row = { ...data, receivedAt: new Date('2026-11-04T00:00:00.000Z') };
+      receiptRows.set(String(row.id), row);
+      return row;
+    });
+    db.inboundReceipt.update.mockImplementation(async ({ where, data }: {
+      where: { id: string }; data: Record<string, unknown>;
+    }) => {
+      const row = { ...(receiptRows.get(where.id) ?? {}), ...data };
+      receiptRows.set(where.id, row);
+      return row;
+    });
+    db.inboundReceipt.aggregate.mockImplementation(async ({ where }: {
+      where: { requestId: string; status?: string };
+    }) => {
+      const total = [...receiptRows.values()]
+        .filter((row) => row.requestId === where.requestId && (!where.status || row.status === where.status))
+        .reduce((sum, row) => sum + Number(row.quantity), 0);
+      return { _sum: { quantity: total || null } };
     });
     await startServer();
   });
@@ -124,6 +145,7 @@ describe('supplier route authorization', () => {
     expect(response.status).toBe(200);
     expect(db.replenishmentRequest.findMany).toHaveBeenCalledWith({
       where: { storeId: 'store-a' },
+      include: { receipts: { select: { id: true, quantity: true, status: true } } },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
@@ -222,7 +244,7 @@ describe('supplier route authorization', () => {
     });
     expect(response.status).toBe(201);
     expect(resolveReceiptStoreId).toHaveBeenCalledWith('request-a', 'receipt-a');
-    expect(applyReceipt).toHaveBeenCalledWith('store-a', [{ productId: 'sku-a', quantity: 2 }]);
+    expect(applyReceipt).toHaveBeenCalledWith('store-a', [{ productId: 'sku-a', quantity: 2 }], 'supplier-receipt:receipt-a');
     expect(db.inboundReceipt.create).toHaveBeenCalled();
   });
 
