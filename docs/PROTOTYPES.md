@@ -1,25 +1,20 @@
-# Prototype packages (policy)
+# Prototype and experimental-work policy
 
-**Last Updated:** 2026-10-04
+**Last Updated:** 2026-11-04  
 **Status: Implemented** (policy)
 
-## Runtime
+## Runtime truth
 
-There is no `ENABLE_PROTOTYPES` flag and no gated prototype mount in the monolith. It was removed
-2026-09 (schema + docs) once the prototype packages it gated were deleted for zero consumers:
-`supplier`, `kitchen`, `pharmacy`, `subscriptions`, `gourmet`, `shopping-assistant`, `pickpath`,
-`dr`, `experiments`, `passkey`, `scim`, `bnpl`, `policy`, `private-labels`, `retail-media`,
-`trusted-otp`, `session-manager`, plus earlier `ads`,
-`private-label`, `partners`, `search-rrf`, `mcp-gateway`, `feature-flags`.
+There is no active `ENABLE_PROTOTYPES` runtime gate in the monolith. Do not add this environment flag or assume that a package is inactive because an old document calls it a prototype.
 
-Remaining in-process seams (`@faltu/ai-gateway` LLM providers, `@faltu/analytics` event batch
-validator, `@faltu/modules/risk-engine` order-fraud rules) are consumed directly by the monolith —
-not route mounts.
+Some earlier experimental packages were removed in 2026-09. That historical removal does not describe the current package inventory: the current monolith imports and mounts active capabilities including supplier receiving, ads, dark-store operations, map matching, returns, compliance, payouts, moderation, support and webhooks.
 
-Health no longer reports `checks.prototypes`.
+Use [modules/README.md](modules/README.md) for the current package inventory and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the implementation-status view. For exact route behavior, inspect `apps/backend/monolith/src/server.ts` and the module route handlers.
 
 ## Policy for new work
 
-Do not add prototype modules. Build the spine need directly (Prisma model + migration, mounted with
-tests + `demo:e2e` path, OpenAPI + API_CONTRACT_MATRIX entry, documented as ✅ in
-IMPLEMENTATION_STATUS).
+- Do not add speculative domain packages or duplicate an existing capability.
+- Keep experiments out of production routes and persistent customer data until a real product requirement, owner, rollback plan and tests exist.
+- Do not hide required checkout, payment, inventory, dispatch, support or compliance paths behind prototype flags.
+- A temporary feature flag belongs in the existing config module and must have an owner, default, rollout plan and removal condition.
+- When a capability is retired, trace consumers, routes, migrations, scheduled jobs, event topics and app-store/release dependencies before deletion; update the active inventory in the same change.
