@@ -45,13 +45,13 @@ There are **23 package directories** under `packages/modules/*`. The monolith so
 | `webhooks` | Imported; `/webhooks` routes mounted | Keep — partner/provider integration delivery |
 | `images` | Imported by monolith | Keep required product and proof-image handling; verify each route and storage boundary |
 | `config` | Imported; `/config` routes mounted | Keep — serviceability and operational configuration |
-| `web-tokens` | Package directory exists; not imported through `@faltu/modules/*` in the monolith | Trace actual consumers before any removal |
+| `web-tokens` | Shared design-token package; consumed by buyer web/mobile and delivery mobile, with Metro package-export configuration | Keep — shared theme contract; not a monolith domain module |
 
 ### Important correction to previous documentation
 
 The previous version of this index contradicted itself: it listed `supplier` and `ads` as live, then also described them as removed prototypes; it described the 23 package directories as prototype modules mounted only behind `ENABLE_PROTOTYPES`. The current composition root imports 22 domain packages and mounts the supplier and ads routes unconditionally. The old claims are not a safe basis for deletion.
 
-The package `web-tokens` is the one directory not found in the monolith's `@faltu/modules/*` imports. That is not proof it is unused elsewhere.
+The `web-tokens` directory is intentionally not imported as a backend domain module. It is actively consumed by frontend workspaces and must not be treated as dead code.
 
 ## Application surfaces
 
