@@ -1643,6 +1643,9 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
     devDependencies:
+      '@faltu/modules/inventory':
+        specifier: workspace:*
+        version: link:../inventory
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
