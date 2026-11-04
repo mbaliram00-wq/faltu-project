@@ -163,6 +163,7 @@ describe('supplier route authorization', () => {
     expect(response.status).toBe(200);
     expect(db.replenishmentRequest.findMany).toHaveBeenCalledWith({
       where: {},
+      include: { receipts: { select: { id: true, quantity: true, status: true } } },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
