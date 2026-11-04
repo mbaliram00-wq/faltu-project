@@ -190,17 +190,30 @@ function render() {
       if (loading) return;
       const requestId = (btn as HTMLElement).dataset['receive']!;
       const qty = Number((btn as HTMLElement).dataset['qty'] ?? '0');
-      // Persist before sending: a timeout/reload must retry the exact same receipt key.
-      const receiptStorageKey = `faltu:supplier:receipt:${storeId()}:${requestId}:${qty}`;
-      const receiptId = (btn as HTMLElement).dataset['receiptId'] ?? localStorage.getItem(receiptStorageKey) ?? crypto.randomUUID();
-      localStorage.setItem(receiptStorageKey, receiptId);
+      // A pending server claim already has its own retry button/id. Keep a
+      // separate local key only for a new attempt whose response may be lost
+      // before the server claim becomes visible.
+      const retryReceiptId = (btn as HTMLElement).dataset['receiptId'];
+      const receiptStorageKey = retryReceiptId
+        ? null
+        : `faltu:supplier:receipt:new:${storeId()}:${requestId}:${qty}`;
+      const storedReceiptId = receiptStorageKey ? localStorage.getItem(receiptStorageKey) : null;
+      const storedClaimIsVisible = storedReceiptId
+        ? replenishments.some((request) =>
+            request.id === requestId && request.pendingReceipts.some((receipt) => receipt.id === storedReceiptId),
+          )
+        : false;
+      const receiptId = retryReceiptId ?? (
+        storedReceiptId && !storedClaimIsVisible ? storedReceiptId : crypto.randomUUID()
+      );
+      if (receiptStorageKey) localStorage.setItem(receiptStorageKey, receiptId);
       loading = true;
       render();
       void client()
         .receiveReplenishment({ requestId, quantity: qty, receiptId })
         .then(() => loadReplenishments())
         .then(() => {
-          localStorage.removeItem(receiptStorageKey);
+          if (receiptStorageKey) localStorage.removeItem(receiptStorageKey);
           setStatus(`Received ${qty} × ${short(requestId)}`);
         })
         .catch((e) => setStatus(String(e)))
