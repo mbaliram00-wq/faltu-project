@@ -515,12 +515,12 @@ describe('payment refund request contract', () => {
 
   it('sends the linked support case id when provided', async () => {
     const { client, fetchImpl } = makeClient();
-    await client.refundPayment('payment-1', { caseId: 'case-123' });
+    await client.refundPayment('payment-1', { caseId: '00000000-0000-4000-8000-000000000123' });
 
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('http://localhost:3000/payments/payment-1/refund');
     expect(init.method).toBe('POST');
-    expect(JSON.parse(String(init.body))).toEqual({ caseId: 'case-123' });
+    expect(JSON.parse(String(init.body))).toEqual({ caseId: '00000000-0000-4000-8000-000000000123' });
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
   });
 
