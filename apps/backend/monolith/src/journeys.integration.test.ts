@@ -11,6 +11,9 @@
  * J9 — Support cancellation requires an exact refund case and records the ledger/audit note
  */
 import { describe, it, expect, beforeAll } from 'vitest';
+import { prisma } from '@faltu/db';
+import { assertSupportRefundCaseAllowed } from '@faltu/modules/payment';
+import { updateCase, withSupportRefundCaseAuthorization } from '@faltu/modules/support';
 
 const BASE = process.env['API_URL'] ?? 'http://localhost:3000';
 const WEBHOOK_SECRET = process.env['PAYMENT_WEBHOOK_SECRET'] ?? 'dev-webhook-secret-change-me';
@@ -482,6 +485,72 @@ describe('E2E journeys (optional, live server)', () => {
     const unchangedPayment = await call('GET', `/payments/${targetPayment.id}`, { token: support });
     expect(unchangedPayment.status).toBe(200);
     expect(unchangedPayment.body.status).toBe('CONFIRMED');
+
+    // Deterministic TOCTOU proof: hold the case advisory lock while the
+    // durable PENDING refund claim is inserted. A concurrent case-close waits
+    // for the lock, then observes the committed claim and rejects the mutation.
+    const lockClaimKey = `refund_case_lock_${targetPayment.id}`;
+    let claimReady!: () => void;
+    const claimReadyPromise = new Promise<void>((resolve) => { claimReady = resolve; });
+    let releaseClaim!: () => void;
+    const releaseClaimPromise = new Promise<void>((resolve) => { releaseClaim = resolve; });
+    const claimTransaction = withSupportRefundCaseAuthorization(
+      validCase,
+      SEED.supportId,
+      (supportCase) => assertSupportRefundCaseAllowed(targetPayment, supportCase),
+      async (_appendAuditNote, tx) => {
+        await tx.refund.create({
+          data: {
+            idempotencyKey: lockClaimKey,
+            paymentId: targetPayment.id,
+            orderId: target.id,
+            amountPaisa: target.totalPaisa,
+            status: 'PENDING',
+            actorId: SEED.supportId,
+            supportCaseId: validCase,
+          },
+        });
+        claimReady();
+        await releaseClaimPromise;
+      },
+    );
+
+    try {
+      await claimReadyPromise;
+      const closeCase = updateCase(validCase, {
+        status: 'CLOSED',
+        agentId: SEED.supportId,
+      });
+      const lockProbe = await prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<Array<{ locked: boolean }>>`
+          SELECT pg_try_advisory_xact_lock(19007, hashtext(${validCase})) AS locked
+        `;
+        return rows[0]?.locked ?? true;
+      });
+      expect(lockProbe).toBe(false);
+
+      // A call that ignores the case lock would complete before this deadline.
+      const closeCompletedEarly = await Promise.race([
+        closeCase.then(() => true, () => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 100)),
+      ]);
+      expect(closeCompletedEarly).toBe(false);
+
+      releaseClaim();
+      await claimTransaction;
+      await expect(closeCase).rejects.toMatchObject({
+        statusCode: 409,
+        details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
+      });
+    } finally {
+      releaseClaim();
+      await claimTransaction.catch(() => undefined);
+      await prisma.refund.deleteMany({ where: { idempotencyKey: lockClaimKey } });
+    }
+
+    const caseAfterRace = await call('GET', `/support/${validCase}`, { token: support });
+    expect(caseAfterRace.status).toBe(200);
+    expect(caseAfterRace.body.status).toBe('RESOLVED');
 
     const cancelled = await attemptCancel(validCase);
     expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
