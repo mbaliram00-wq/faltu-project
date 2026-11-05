@@ -662,7 +662,7 @@ export interface FaltuApiClient {
   transitionOrderStatus: (
     id: string,
     status: string,
-    opts?: { reason?: string; prepMinutes?: number; handoverCode?: string; caseId?: string },
+    opts?: { reason?: string; prepMinutes?: number; handoverCode?: string },
   ) => Promise<Order>;
   /** Store-side pickup handover code issuance (partner/manager/kitchen/picker/packer/admin). */
   issuePickupHandover: (orderId: string) => Promise<PickupHandover>;
@@ -2970,7 +2970,6 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         ...(opts?.reason != null ? { reason: opts.reason } : {}),
         ...(opts?.prepMinutes != null ? { prepMinutes: opts.prepMinutes } : {}),
         ...(opts?.handoverCode ? { handoverCode: opts.handoverCode } : {}),
-        ...(opts?.caseId ? { caseId: opts.caseId } : {}),
       }),
     issuePickupHandover: (id) =>
       request<PickupHandover>('POST', `/orders/${id}/pickup-handover`, {}),
