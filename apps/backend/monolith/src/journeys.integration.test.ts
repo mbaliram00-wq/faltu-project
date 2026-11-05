@@ -582,6 +582,77 @@ describe('E2E journeys (optional, live server)', () => {
     });
     expect(otherCancelled.status, JSON.stringify(otherCancelled.body)).toBe(200);
     expect(otherCancelled.body.refund?.paymentStatus).toBe('REFUNDED');
+
+    // A PSP can report "pending" first and confirm the refund in a later
+    // webhook. The durable claim must keep the case immutable until that
+    // webhook records the audit marker and Support message.
+    const { order: webhookOrder, payment: webhookPayment } = await createPaidOrder(
+      buyer,
+      SEED.menuStoreId,
+      SEED.menuProductId,
+    );
+    await prisma.order.update({
+      where: { id: webhookOrder.id },
+      data: { status: 'CANCELLED' },
+    });
+    const webhookCase = await createRefundCase(buyer, support, webhookOrder.id, { status: 'RESOLVED' });
+    const webhookPaymentGatewayId = `sim_int_${webhookOrder.id.slice(0, 8)}`;
+    const webhookPspRefundId = `rfnd_support_${webhookOrder.id.replace(/-/g, '').slice(0, 16)}`;
+    const webhookRefundKey = `refund_${webhookPayment.id}`;
+    await prisma.refund.create({
+      data: {
+        paymentId: webhookPayment.id,
+        orderId: webhookOrder.id,
+        amountPaisa: webhookOrder.totalPaisa,
+        status: 'PENDING',
+        pspRefundId: webhookPspRefundId,
+        reason: `Support case ${webhookCase}`,
+        actorId: SEED.supportId,
+        supportCaseId: webhookCase,
+        idempotencyKey: webhookRefundKey,
+      },
+    });
+
+    const refundWebhook = await call('POST', '/payments/webhook', {
+      headers: { 'x-webhook-secret': WEBHOOK_SECRET },
+      body: {
+        event: 'refund.processed',
+        payload: {
+          refund: {
+            entity: {
+              entity: 'refund',
+              id: webhookPspRefundId,
+              payment_id: webhookPaymentGatewayId,
+              amount: webhookOrder.totalPaisa,
+              status: 'processed',
+            },
+          },
+        },
+      },
+    });
+    expect(refundWebhook.status, JSON.stringify(refundWebhook.body)).toBe(200);
+    expect(refundWebhook.body).toMatchObject({
+      received: true,
+      applied: true,
+      refundStatus: 'PROCESSED',
+      paymentStatus: 'REFUNDED',
+    });
+
+    const webhookAudit = await call('GET', `/support/${webhookCase}`, { token: support });
+    expect(webhookAudit.status).toBe(200);
+    expect(webhookAudit.body.messages?.some((message: { authorRole: string; body: string }) =>
+      message.authorRole === 'support' && message.body.includes('Refund issued:'),
+    )).toBe(true);
+    const auditedWebhookRefund = await prisma.refund.findUnique({
+      where: { idempotencyKey: webhookRefundKey },
+    });
+    expect(auditedWebhookRefund?.supportCaseAuditRecordedAt).toBeInstanceOf(Date);
+
+    const closeAuditedWebhookCase = await call('PATCH', `/support/${webhookCase}`, {
+      token: support,
+      body: { status: 'CLOSED' },
+    });
+    expect(closeAuditedWebhookCase.status, JSON.stringify(closeAuditedWebhookCase.body)).toBe(200);
   });
 
   it('J4 — proof gates DELIVERED and a verified proof closes it once', async (ctx) => {
