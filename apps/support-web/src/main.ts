@@ -289,7 +289,7 @@ async function lookupRider(riderId: string) {
 
 function selectedOrderRefundCaseIdFor(orderId: string): string | null {
   const selected = orderRefundCases.find((item) => item.id === selectedRefundCaseId) ?? null;
-  return selected ? refundCaseIdForOrder(selected, orderId) : null;
+  return selected ? refundCaseIdForOrder(selected, orderId, String(payment?.userId ?? '')) : null;
 }
 
 async function lookup(id: string) {
@@ -339,6 +339,8 @@ async function lookup(id: string) {
         : [];
       const eligible = orderRefundCases.filter((item) =>
         item.orderId === String(order.id) &&
+        item.buyerId === payment?.userId &&
+        item.riderId === null &&
         item.intent === 'refund' &&
         (item.status === 'OPEN' || item.status === 'RESOLVED')
       );
