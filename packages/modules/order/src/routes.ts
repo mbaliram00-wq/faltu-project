@@ -49,6 +49,16 @@ export type OrderRouteDeps = OrderServiceDeps & {
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
   enforce?: (user: AuthPayload) => (resource: string, action: string) => boolean;
   /**
+   * Support cancel preflight: validates an OPEN/RESOLVED refund-intent case
+   * when a confirmed payment will be auto-refunded. Required for support-role
+   * cancellation and injected by the monolith composition root.
+   */
+  assertSupportCancellationRefundAllowed?: (
+    orderId: string,
+    actorId: string,
+    caseId?: string,
+  ) => Promise<void>;
+  /**
    * Delivery-transition guard for `role=rider`: resolve the rider currently
    * assigned to `orderId` (null when unassigned). Without this a rider could
    * transition any order of their store (invariant: rider acts only on own
@@ -1120,7 +1130,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (!canRequestTransition(user, existing.status, 'CANCELLED', existing)) {
         throw forbidden('Not allowed to cancel this order');
       }
-      const body = (req.body ?? {}) as { reason?: string; code?: string };
+      const body = (req.body ?? {}) as { reason?: string; code?: string; caseId?: string };
       // Merchant-agreed cancel (Mode F, Zomato MAC): once a restaurant has
       // accepted, the buyer's cancel parks and the kitchen answers it. Support,
       // ops and manager cancels never wait — they may bypass the kitchen.
@@ -1146,10 +1156,20 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       ) {
         throw conflict('Cannot cancel after packing', { code: 'CANCEL_AFTER_PACK' });
       }
+      // Support-triggered automatic refunds must be authorized by a linked
+      // refund-intent case before cancellation commits. The refund callback
+      // repeats the check immediately before marking money refunded.
+      if (user.role === 'support') {
+        if (!deps.assertSupportCancellationRefundAllowed) {
+          throw forbidden('Support cancellation refund policy is not configured');
+        }
+        await deps.assertSupportCancellationRefundAllowed(id, user.sub, body.caseId);
+      }
       // Buyer may only cancel own orders (canAccessOrder already); ACL edge is CANCELLED
       const order = await service.cancelOrder(id, user.sub, deps, {
         reason: body.reason,
         code: body.code,
+        refundAuthorization: { actorRole: user.role, ...(body.caseId ? { caseId: body.caseId } : {}) },
       });
       res.status(200).json(order);
     }),
@@ -1259,6 +1279,12 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       throw forbidden('Transition not allowed for this role');
     }
+    if (req.body.status === 'CANCELLED' && user.role === 'support') {
+      if (!deps.assertSupportCancellationRefundAllowed) {
+        throw forbidden('Support cancellation refund policy is not configured');
+      }
+      await deps.assertSupportCancellationRefundAllowed(id, user.sub, req.body.caseId);
+    }
     // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.
     const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
     if (pickFloorBlocked(user.role, menuStore)) throw forbidden('Menu store has no pick floor');
@@ -1276,6 +1302,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       note: req.body.reason,
       ...(req.body.prepMinutes != null ? { prepMinutes: req.body.prepMinutes } : {}),
       ...(req.body.handoverCode ? { handoverCode: req.body.handoverCode } : {}),
+      ...(req.body.status === 'CANCELLED'
+        ? { refundAuthorization: { actorRole: user.role, ...(req.body.caseId ? { caseId: req.body.caseId } : {}) } }
+        : {}),
       requirePickupHandover: handoverRequired,
     });
     if (!order) throw notFound('Order');
