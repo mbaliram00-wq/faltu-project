@@ -226,6 +226,7 @@ export interface OrderServiceDeps {
   onOrderCancelled?: (
     orderId: string,
     actorId: string,
+    authorization?: { actorRole: string; caseId?: string },
   ) => Promise<{
     paymentId: string;
     paymentStatus: string;
@@ -2009,7 +2010,14 @@ export async function transitionOrder(
   status: string,
   actorId: string,
   deps: OrderServiceDeps = {},
-  opts: { note?: string; restockItemIds?: string[]; prepMinutes?: number; handoverCode?: string; requirePickupHandover?: boolean } = {},
+  opts: {
+    note?: string;
+    restockItemIds?: string[];
+    prepMinutes?: number;
+    handoverCode?: string;
+    requirePickupHandover?: boolean;
+    refundAuthorization?: { actorRole: string; caseId?: string };
+  } = {},
 ): Promise<Order | null> {
   const current = await repo.findOrderById(id);
   if (!current) return null;
@@ -2113,7 +2121,7 @@ export async function transitionOrder(
       (await deps.isFeatureEnabled('auto_refund_on_cancel'));
     if (autoRefund) {
       try {
-        await deps.onOrderCancelled(id, actorId);
+        await deps.onOrderCancelled(id, actorId, opts.refundAuthorization);
       } catch {
         // stock + CANCELLED already committed
       }
@@ -2456,7 +2464,7 @@ export async function cancelOrder(
   orderId: string,
   actorId: string,
   deps: OrderServiceDeps = {},
-  opts: { reason?: string; code?: string } = {},
+  opts: { reason?: string; code?: string; refundAuthorization?: { actorRole: string; caseId?: string } } = {},
 ): Promise<CancelOrderResult> {
   const order = await repo.findOrderById(orderId);
   if (!order) throw notFound('Order');
@@ -2484,8 +2492,8 @@ export async function cancelOrder(
   const depsWithCapture: OrderServiceDeps = {
     ...deps,
     onOrderCancelled: deps.onOrderCancelled
-      ? async (oid, aid) => {
-          const r = await deps.onOrderCancelled!(oid, aid);
+      ? async (oid, aid, authorization) => {
+          const r = await deps.onOrderCancelled!(oid, aid, authorization);
           refund = r;
           return r;
         }
@@ -2494,6 +2502,7 @@ export async function cancelOrder(
 
   const updated = await transitionOrder(orderId, 'CANCELLED', actorId, depsWithCapture, {
     note: cancelMeta ? (formatCancelReason(cancelMeta) ?? undefined) : undefined,
+    refundAuthorization: opts.refundAuthorization,
   });
   if (!updated) throw notFound('Order');
   // Refund path may have advanced CANCELLED → REFUNDED
