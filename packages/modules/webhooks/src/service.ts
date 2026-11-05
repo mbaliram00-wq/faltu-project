@@ -267,10 +267,8 @@ async function assertPublicResolvedHostWithinDeadline(
  */
 export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promise<number> {
   const db = store(deps);
-  const outbox = deliveryStore(deps);
   const now = deps.now ?? (() => new Date());
   const leaseToken = randomBytes(16).toString('hex');
-  const leaseUntil = new Date(now().getTime() + WEBHOOK_DELIVERY_LEASE_MS);
   const prisma = deps.prisma as unknown as {
     $transaction?: <T>(fn: (tx: {
       $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
@@ -289,16 +287,16 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
       SELECT "id"
       FROM "WebhookDelivery"
       WHERE "deliveredAt" IS NULL
-        AND "nextAttemptAt" <= ${now()}
-        AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${now()})
+        AND "nextAttemptAt" <= clock_timestamp()
+        AND ("lockedUntil" IS NULL OR "lockedUntil" <= clock_timestamp())
       ORDER BY "createdAt" ASC
       LIMIT ${WEBHOOK_WORKER_BATCH}
       FOR UPDATE SKIP LOCKED
     )
     UPDATE "WebhookDelivery" AS delivery
-    SET "lockedUntil" = ${leaseUntil},
+    SET "lockedUntil" = clock_timestamp() + (${WEBHOOK_DELIVERY_LEASE_MS} * INTERVAL '1 millisecond'),
         "leaseToken" = ${leaseToken},
-        "updatedAt" = ${now()}
+        "updatedAt" = clock_timestamp()
     FROM due
     WHERE delivery."id" = due."id"
     RETURNING delivery."id", delivery."webhookId", delivery."event",
@@ -328,7 +326,7 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
        WHERE "id" = ${row.id}
          AND "deliveredAt" IS NULL
          AND "leaseToken" = ${leaseToken}
-         AND "lockedUntil" > ${timestamp}
+         AND "lockedUntil" > clock_timestamp()
        FOR UPDATE`;
     if (owned.length === 0) return false;
 
@@ -395,17 +393,17 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
     }
 
     // Revalidate and extend ownership immediately before opening the socket.
-    const renewedAt = now();
-    const renewed = await outbox.updateMany({
-      where: {
-        id: row.id,
-        deliveredAt: null,
-        leaseToken,
-        lockedUntil: { gt: renewedAt },
-      },
-      data: { lockedUntil: new Date(renewedAt.getTime() + WEBHOOK_DELIVERY_LEASE_MS) },
-    });
-    if (renewed.count !== 1) return false;
+    // Use PostgreSQL time: application hosts can have different wall clocks.
+    const renewed = await prisma.$transaction!(tx => tx.$queryRaw`
+      UPDATE "WebhookDelivery"
+      SET "lockedUntil" = clock_timestamp() + (${WEBHOOK_DELIVERY_LEASE_MS} * INTERVAL '1 millisecond')
+      WHERE "id" = ${row.id}
+        AND "deliveredAt" IS NULL
+        AND "leaseToken" = ${leaseToken}
+        AND "lockedUntil" > clock_timestamp()
+      RETURNING "id"
+    `, { maxWait: 5_000, timeout: 5_000 });
+    if (renewed.length !== 1) return false;
 
     const controller = new AbortController();
     let leaseLost = false;
@@ -414,17 +412,16 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
     const heartbeat = setInterval(() => {
       if (heartbeatBusy || leaseLost) return;
       heartbeatBusy = true;
-      const heartbeatAt = now();
-      heartbeatPromise = outbox.updateMany({
-        where: {
-          id: row.id,
-          deliveredAt: null,
-          leaseToken,
-          lockedUntil: { gt: heartbeatAt },
-        },
-        data: { lockedUntil: new Date(heartbeatAt.getTime() + WEBHOOK_DELIVERY_LEASE_MS) },
-      }).then((result) => {
-        if (result.count !== 1) {
+      heartbeatPromise = prisma.$transaction!(tx => tx.$queryRaw`
+        UPDATE "WebhookDelivery"
+        SET "lockedUntil" = clock_timestamp() + (${WEBHOOK_DELIVERY_LEASE_MS} * INTERVAL '1 millisecond')
+        WHERE "id" = ${row.id}
+          AND "deliveredAt" IS NULL
+          AND "leaseToken" = ${leaseToken}
+          AND "lockedUntil" > clock_timestamp()
+        RETURNING "id"
+      `, { maxWait: 5_000, timeout: 5_000 }).then((result) => {
+        if (result.length !== 1) {
           leaseLost = true;
           controller.abort();
         }
