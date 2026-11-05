@@ -316,10 +316,29 @@ export async function updateCase(
       if (statusOrIntentChanges) {
         const unresolvedRefund = await tx.refund.findFirst({
           where: {
-            supportCaseId: id,
-            OR: [
-              { status: 'PENDING' },
-              { status: 'PROCESSED', supportCaseAuditRecordedAt: null },
+            AND: [
+              {
+                OR: [
+                  { supportCaseId: id },
+                  {
+                    supportCaseId: null,
+                    // Compatibility for refund claims created before the
+                    // supportCaseId column was deployed.
+                    reason: {
+                      in: [
+                        `Support case ${id}`,
+                        `Support cancellation case ${id}`,
+                      ],
+                    },
+                  },
+                ],
+              },
+              {
+                OR: [
+                  { status: 'PENDING' },
+                  { status: 'PROCESSED', supportCaseAuditRecordedAt: null },
+                ],
+              },
             ],
           },
           select: { id: true, status: true },
