@@ -1156,9 +1156,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       ) {
         throw conflict('Cannot cancel after packing', { code: 'CANCEL_AFTER_PACK' });
       }
-      // Support-triggered automatic refunds must be authorized by a linked
-      // refund-intent case before cancellation commits. The refund callback
-      // repeats the check immediately before marking money refunded.
+      // Support cancellation of a confirmed payment requires an auditable
+      // linked refund-intent case before cancellation commits, even if the
+      // auto-refund flag is off. The refund callback rechecks before money moves.
       if (user.role === 'support') {
         if (!deps.assertSupportCancellationRefundAllowed) {
           throw forbidden('Support cancellation refund policy is not configured');
