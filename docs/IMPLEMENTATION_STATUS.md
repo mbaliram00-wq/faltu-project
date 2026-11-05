@@ -39,9 +39,9 @@
 | **Mock PSP seam**                                                       | ✅ webhook secret/HMAC + `mockPspWebhook`                                 |
 | **Stock reserve race**                                                  | ✅ conditional `updateMany` + cart SOFT TTL hold (`soft_stock_hold` flag) |
 | **Refund ledger (R4)**                                                   | ✅ `Refund` rows keyed by the PSP idempotency key (ADR-045) + `GET /payments/refunds` |
-| **Support→refund gate (R7)**                                            | ✅ support refunds and confirmed-payment cancellations require an exact-order refund-intent case in OPEN/RESOLVED state; cancellation validates before mutation and again before auto-refund |
+| **Support→refund gate (R7)**                                            | 🧪 shared policy + preflight/recheck + clients + J9 authored; runtime integration verification pending runner restoration |
 | **Stuck-dispatch watchdog (R6)**                                         | ✅ 30s sweep re-offers `PACKED` orders whose offer pool lapsed (5-min escalation dedupe) |
-| **E2E journeys J1–J9**                                                   | ✅ live integration suite (`journeys.integration.test.ts`) — food, grocery, buyer cancel→refund, Support case-authorized cancel→refund (runtime verification pending) |
+| **E2E journeys J1–J9**                                                   | 🧪 J9 Support case-authorized cancel→refund journey added; suite execution pending runner restoration |
 | **Case timeline + admin exceptions (W7)**                                  | ✅ `GET /support/:id/timeline` (messages + authoritative order events) + `/ops/alerts` money exceptions |
 | **Consoles show the new surfaces (W8)**                                   | ✅ admin-web ops dashboard renders money exceptions; support-web case detail renders the timeline (extracted renderer + tests) |
 
