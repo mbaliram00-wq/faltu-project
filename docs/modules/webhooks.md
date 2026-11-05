@@ -1,13 +1,13 @@
 # webhooks Module
 
-**Last Updated:** 2026-11-04
+**Last Updated:** 2026-11-05
 **Status: Implemented**
 **Package:** `@faltu/modules/webhooks`
  · **Mount:** `/webhooks`
 
 ## Overview
 
-Mounted unconditionally. Inbound HMAC primitives; outbound delivery via WebhookDelivery outbox + monolith worker (2s sweep, max 5 concurrent deliveries, PostgreSQL SKIP LOCKED claims, per-send 45s lease renewal, 3s DNS / 8s HTTP deadlines, atomic failure increments, backoff, auto-disable at 5 failures).
+Mounted unconditionally. Outbound WebhookDelivery outbox; each replica claims at most five rows with PostgreSQL SKIP LOCKED, sends at most five concurrently, renews 45s leases every 15s during requests, bounds DNS/HTTP to 3s/8s, and finalizes delivery plus the parent failure streak in one database transaction. Delivery is at-least-once; receivers deduplicate by delivery ID.
 
 ## Files
 

@@ -1724,6 +1724,9 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
     devDependencies:
+      '@faltu/db':
+        specifier: workspace:*
+        version: link:../../db
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6

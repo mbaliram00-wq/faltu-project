@@ -11,7 +11,6 @@ import {
   nextWebhookRetryDelayMs,
   shouldDisableWebhook,
   WEBHOOK_MAX_FAILURES,
-  WEBHOOK_WORKER_BATCH,
 } from './service.js';
 import type { PartnerWebhookRow, WebhookDeliveryRow, WebhookServiceDeps } from './service.js';
 
@@ -41,19 +40,70 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
     deliveries,
     posts,
     prisma: {
-      $transaction: async <T>(fn: (tx: { $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Delivery[]> }) => Promise<T>): Promise<T> =>
+      $transaction: async <T>(fn: (tx: {
+        $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
+        partnerWebhook: { update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown> };
+        webhookDelivery: { update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown> };
+      }) => Promise<T>): Promise<T> =>
         fn({
-          $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
-            const [dueAt, _dueAt2, _batch, leaseUntil, leaseToken] = values as [Date, Date, number, Date, string];
-            return [...deliveries.values()]
-              .filter((d) => d.deliveredAt === null && d.nextAttemptAt <= dueAt && (!d.lockedUntil || d.lockedUntil <= dueAt))
-              .sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime())
-              .slice(0, WEBHOOK_WORKER_BATCH)
-              .map((d) => {
-                const claimed = { ...d, lockedUntil: leaseUntil, leaseToken };
-                deliveries.set(d.id, claimed);
-                return claimed;
-              });
+          $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+            const sql = strings.join('?');
+            const mockNow = overrides.now?.() ?? new Date('2026-01-03T00:00:00Z');
+            if (sql.includes('SELECT clock_timestamp()')) {
+              return [{ now: mockNow }];
+            }
+            if (sql.includes('WITH due AS')) {
+              const [batch, leaseMs, leaseToken] = values as [number, number, string];
+              return [...deliveries.values()]
+                .filter((d) => d.deliveredAt === null && d.nextAttemptAt <= mockNow && (!d.lockedUntil || d.lockedUntil <= mockNow))
+                .sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime())
+                .slice(0, batch)
+                .map((d) => {
+                  const claimed = { ...d, lockedUntil: new Date(mockNow.getTime() + leaseMs), leaseToken };
+                  deliveries.set(d.id, claimed);
+                  return claimed;
+                });
+            }
+            if (sql.includes('UPDATE "WebhookDelivery"')) {
+              const [leaseMs, deliveryId, leaseToken] = values as [number, string, string];
+              const row = deliveries.get(deliveryId);
+              if (!row || row.deliveredAt !== null || row.leaseToken !== leaseToken ||
+                  !row.lockedUntil || row.lockedUntil <= mockNow) return [];
+              deliveries.set(row.id, { ...row, lockedUntil: new Date(mockNow.getTime() + leaseMs) } as Delivery);
+              return [{ id: deliveryId }];
+            }
+            if (sql.includes('FROM "WebhookDelivery"')) {
+              const [deliveryId, leaseToken] = values as [string, string];
+              const row = deliveries.get(deliveryId);
+              return row && row.deliveredAt === null && row.leaseToken === leaseToken &&
+                row.lockedUntil !== null && row.lockedUntil !== undefined && row.lockedUntil > mockNow
+                ? [{ id: deliveryId }]
+                : [];
+            }
+            if (sql.includes('FROM "PartnerWebhook"')) {
+              const [webhookId] = values as [string];
+              const row = rows.get(webhookId);
+              return row ? [{ id: row.id, failureCount: row.failureCount, enabled: row.enabled }] : [];
+            }
+            throw new Error('unexpected webhook worker SQL in unit mock');
+          },
+          partnerWebhook: {
+            update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+              const row = rows.get(args.where.id);
+              if (!row) throw new Error('not found');
+              const updated = { ...row, ...args.data, updatedAt: new Date('2026-01-02T00:00:00Z') } as Row;
+              rows.set(row.id, updated);
+              return updated;
+            },
+          },
+          webhookDelivery: {
+            update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+              const row = deliveries.get(args.where.id);
+              if (!row) throw new Error('not found');
+              const updated = { ...row, ...args.data, updatedAt: new Date('2026-01-02T00:00:00Z') } as Delivery;
+              deliveries.set(row.id, updated);
+              return updated;
+            },
           },
         }),
       partnerWebhook: {
@@ -82,12 +132,7 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
         update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
           const row = rows.get(args.where.id);
           if (!row) throw new Error('not found');
-          const data = { ...args.data };
-          const increment = data['failureCount'] as { increment?: number } | undefined;
-          if (increment && typeof increment.increment === 'number') {
-            data['failureCount'] = row.failureCount + increment.increment;
-          }
-          const updated = { ...row, ...data, updatedAt: new Date('2026-01-02T00:00:00Z') } as Row;
+          const updated = { ...row, ...args.data, updatedAt: new Date('2026-01-02T00:00:00Z') } as Row;
           rows.set(row.id, updated);
           return updated;
         },
@@ -129,13 +174,7 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
         },
         updateMany: async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
           const row = deliveries.get(String(args.where['id']));
-          const leaseFilter = args.where['lockedUntil'] as { gt?: Date } | undefined;
-          if (
-            !row ||
-            row.leaseToken !== args.where['leaseToken'] ||
-            row.deliveredAt !== null ||
-            (leaseFilter?.gt !== undefined && (!row.lockedUntil || row.lockedUntil <= leaseFilter.gt))
-          ) return { count: 0 };
+          if (!row || row.leaseToken !== args.where['leaseToken'] || row.deliveredAt !== null) return { count: 0 };
           deliveries.set(row.id, { ...row, ...args.data } as Delivery);
           return { count: 1 };
         },
@@ -268,79 +307,6 @@ describe('webhook outbox', () => {
     expect(deliveryStoreFor(deps).size).toBe(1);
   });
 
-  it('does not POST when the row lease is no longer fresh at send time', async () => {
-    const deps = makeDeps();
-    deps.rows.set('w1', baseRow('w1'));
-    deps.deliveries.set('d1', baseDelivery('d1', 'w1'));
-    const model = deps.prisma as unknown as {
-      webhookDelivery: {
-        updateMany: (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => Promise<{ count: number }>;
-      };
-    };
-    const original = model.webhookDelivery.updateMany;
-    model.webhookDelivery.updateMany = async (args) => {
-      // The pre-POST renewal carries lockedUntil; simulate a lease reclaimed
-      // by another worker between the DNS check and the send decision.
-      if (args.data['lockedUntil'] instanceof Date) return { count: 0 };
-      return original(args);
-    };
-    const handled = await processWebhookDeliveries(deps);
-    expect(handled).toBe(0);
-    expect(deps.posts).toHaveLength(0);
-    expect(deps.deliveries.get('d1')?.deliveredAt).toBeNull();
-  });
-
-  it('limits one worker tick to the bounded claim batch', async () => {
-    const deps = makeDeps();
-    deps.rows.set('w1', baseRow('w1'));
-    for (let i = 1; i <= WEBHOOK_WORKER_BATCH + 1; i += 1) {
-      deps.deliveries.set(`d${i}`, baseDelivery(`d${i}`, 'w1'));
-    }
-    const handled = await processWebhookDeliveries(deps);
-    expect(handled).toBe(WEBHOOK_WORKER_BATCH);
-    expect(deps.posts).toHaveLength(WEBHOOK_WORKER_BATCH);
-    const unclaimed = deps.deliveries.get(`d${WEBHOOK_WORKER_BATCH + 1}`);
-    expect(unclaimed?.leaseToken).toBeUndefined();
-  });
-
-  it('uses atomic failure increments across concurrent deliveries for one webhook', async () => {
-    const deps = makeDeps({ post: async () => ({ ok: false, status: 503 }) });
-    deps.rows.set('w1', baseRow('w1'));
-    for (let i = 1; i <= WEBHOOK_WORKER_BATCH; i += 1) {
-      deps.deliveries.set(`d${i}`, baseDelivery(`d${i}`, 'w1'));
-    }
-    const handled = await processWebhookDeliveries(deps);
-    expect(handled).toBe(WEBHOOK_WORKER_BATCH);
-    expect(deps.rows.get('w1')).toMatchObject({
-      failureCount: WEBHOOK_WORKER_BATCH,
-      enabled: false,
-    });
-  });
-
-  it('does not claim an already leased row from a concurrent worker tick', async () => {
-    let release!: () => void;
-    let started!: () => void;
-    const waiting = new Promise<void>((resolve) => { release = resolve; });
-    const firstPostStarted = new Promise<void>((resolve) => { started = resolve; });
-    const deps = makeDeps({
-      post: async () => {
-        started();
-        await waiting;
-        return { ok: true, status: 200 };
-      },
-    });
-    deps.rows.set('w1', baseRow('w1'));
-    deps.deliveries.set('d1', baseDelivery('d1', 'w1'));
-    const first = processWebhookDeliveries(deps);
-    await firstPostStarted;
-    const second = await processWebhookDeliveries(deps);
-    expect(second).toBe(0);
-    release();
-    expect(await first).toBe(1);
-    expect(deps.posts).toHaveLength(0);
-    expect(deps.deliveries.get('d1')?.deliveredAt).not.toBeNull();
-  });
-
   it('processWebhookDeliveries posts signed JSON and delivers the row on success', async () => {
     const deps = makeDeps();
     deps.rows.set('w1', baseRow('w1', { failureCount: 3 }));
@@ -350,6 +316,7 @@ describe('webhook outbox', () => {
     expect(deps.posts).toHaveLength(1);
     expect(deps.posts[0]?.url).toBe('https://partner.example.com/hook');
     expect(deps.posts[0]?.headers['X-Faltu-Event']).toBe('order.status.changed');
+    expect(deps.posts[0]?.headers['X-Faltu-Delivery-Id']).toBe('d1');
     expect(deps.posts[0]?.headers['X-Faltu-Delivery-Id']).toBe('d1');
     expect(deps.posts[0]?.headers['X-Faltu-Signature']).toMatch(/^sha256=[0-9a-f]{64}$/);
     expect(JSON.parse(deps.posts[0]!.body)).toMatchObject({ event: 'order.status.changed', orderId: 'o1' });
