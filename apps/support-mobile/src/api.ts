@@ -105,8 +105,11 @@ export function useOrder(id: string | null | undefined) {
   );
 }
 
-export function useSupportCases() {
-  return useQuery(() => getClient().listSupportCases(), []);
+export function useSupportCases(orderId?: string | null) {
+  return useQuery(
+    () => getClient().listSupportCases(orderId ? { orderId, limit: 200 } : { limit: 50 }),
+    [orderId],
+  );
 }
 
 export function useSupportCase(id: string | null | undefined) {
