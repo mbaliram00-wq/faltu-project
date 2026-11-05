@@ -69,7 +69,36 @@ describe('imageRoutes public/private boundary', () => {
     const response = await fetch(`${baseUrl}/${stored.id}`);
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('public, max-age=86400');
+    expect(response.headers.get('content-type')).toContain('image/jpeg');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(Buffer.from(await response.arrayBuffer())).toEqual(PUBLIC_BYTES);
+  });
+
+  it('derives the public response MIME from bytes instead of stored upload metadata', async () => {
+    const stored = await storeImage(
+      { kv: service.kv, storage, baseUrl: 'https://cdn.faltu.app' },
+      { bytes: PUBLIC_BYTES, productId: 'catalog-product', contentType: 'text/html' },
+    );
+
+    const response = await fetch(`${baseUrl}/${stored.id}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('image/jpeg');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('does not serve HTML/SVG or unknown bytes even when metadata claims an image MIME', async () => {
+    const id = '33333333-3333-4333-8333-333333333333';
+    await storage.put(id, Buffer.from('<svg><script>alert(1)</script></svg>'));
+    await service.kv.set(`faltu:img:${id}`, JSON.stringify({
+      productId: 'catalog-product',
+      webp: false,
+      createdAt: new Date().toISOString(),
+      contentType: 'image/png',
+    }));
+
+    const response = await fetch(`${baseUrl}/${id}`);
+    expect(response.status).toBe(404);
+    expect(response.headers.get('cache-control')).toBeNull();
   });
 
   it('never serves an image marked private through the public route', async () => {
@@ -109,6 +138,7 @@ describe('imageRoutes public/private boundary', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('image/svg+xml');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(await response.text()).toContain(id);
   });
 });
