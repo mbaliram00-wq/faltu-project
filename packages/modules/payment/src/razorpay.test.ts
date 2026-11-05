@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createHmac } from 'node:crypto';
-import { createRazorpayProvider, type RazorpayConfig } from './razorpay.js';
+import {
+  createRazorpayProvider,
+  RAZORPAY_REQUEST_TIMEOUT_MS,
+  type RazorpayConfig,
+} from './razorpay.js';
 
 const testConfig: RazorpayConfig = {
   keyId: 'rzp_test_key',
@@ -145,6 +149,31 @@ describe('Razorpay provider HTTP', () => {
       narration: 'Weekly payout s1',
       reference_id: 'k1',
     });
+  });
+
+  it('aborts provider requests after the configured timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          const signal = init.signal as AbortSignal;
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const provider = createRazorpayProvider(testConfig);
+      const pending = provider.fetchPayment('pay_timeout');
+
+      await vi.advanceTimersByTimeAsync(RAZORPAY_REQUEST_TIMEOUT_MS);
+
+      await expect(pending).rejects.toThrow(
+        `Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`,
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect((fetchMock.mock.calls[0]?.[1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('throws a descriptive error on PSP failure', async () => {
