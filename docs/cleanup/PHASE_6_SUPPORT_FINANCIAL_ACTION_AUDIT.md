@@ -94,6 +94,7 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 - Support Web helper: matching OPEN/RESOLVED case accepted; wrong order, other intent, CLOSED, missing and unlinked cases rejected.
 - Order service: cancellation forwards actor role and case ID into the automatic-refund callback.
 - Order route: Support POST cancellation requires the case-aware preflight; generic Support PATCH cancellation is rejected, including a same-status replay.
+- Monolith J9 integration journey: missing case, wrong order, wrong intent and CLOSED case are rejected without cancelling the order; valid RESOLVED case refunds the payment, writes a processed ledger row and appends the Support audit message.
 - Generic REFUNDED route: support/admin attempts are rejected without an order transaction or event write.
 - Support Mobile's query hook now returns an explicit refresh success flag; cancellation and settlement use it to distinguish mutation success from refresh failure.
 - Existing action-safety tests cover Support Mobile settlement confirmation descriptors.
@@ -101,6 +102,7 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 ## Files changed by this slice
 
 - `apps/backend/monolith/src/server.ts`
+- `apps/backend/monolith/src/journeys.integration.test.ts`
 - `apps/support-mobile/App.tsx`
 - `apps/support-mobile/src/api.ts`
 - `apps/support-web/src/main.ts`
