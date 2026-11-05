@@ -227,11 +227,7 @@ export interface OrderServiceDeps {
     orderId: string,
     actorId: string,
     authorization?: { actorRole: string; caseId?: string },
-  ) => Promise<{
-    paymentId: string;
-    paymentStatus: string;
-    amountPaisa: number;
-  } | null>;
+  ) => Promise<OrderRefundMeta | null>;
   /** Stage 17 lite: Redis (or memory) for order ratings (+ Stage 18 store agg). */
   ratingKv?: RatingKv;
   /**
