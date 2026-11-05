@@ -281,6 +281,28 @@ describe('updateCase', () => {
       statusCode: 409,
       details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
     });
+    expect(prisma.refund.findFirst).toHaveBeenCalledWith({
+      where: {
+        AND: [
+          {
+            OR: [
+              { supportCaseId: 'c1' },
+              {
+                supportCaseId: null,
+                reason: { in: ['Support case c1', 'Support cancellation case c1'] },
+              },
+            ],
+          },
+          {
+            OR: [
+              { status: 'PENDING' },
+              { status: 'PROCESSED', supportCaseAuditRecordedAt: null },
+            ],
+          },
+        ],
+      },
+      select: { id: true, status: true },
+    });
     expect(prisma.supportCase.update).not.toHaveBeenCalled();
 
     await expect(
