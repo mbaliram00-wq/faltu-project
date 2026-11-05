@@ -735,6 +735,28 @@ export function canRefundPayment(user: { role: string }): boolean {
   return user.role === 'admin' || user.role === 'support';
 }
 
+/**
+ * Shared R7 policy for every support-triggered refund path.
+ *
+ * A case is valid only when it is refund-intent, OPEN or RESOLVED, and bound
+ * to the exact payment order. A null orderId is never treated as a match.
+ */
+export function assertSupportRefundCaseAllowed(
+  payment: Pick<Payment, 'orderId'>,
+  supportCase: { orderId: string | null; intent: string; status: string } | null | undefined,
+): void {
+  if (!supportCase) throw forbidden('Linked support case not found');
+  if (supportCase.intent !== 'refund') {
+    throw forbidden('Support refunds require a refund-intent case');
+  }
+  if (supportCase.status !== 'OPEN' && supportCase.status !== 'RESOLVED') {
+    throw forbidden('Support refund case must be OPEN or RESOLVED');
+  }
+  if (supportCase.orderId !== payment.orderId) {
+    throw forbidden('Support case must be linked to the payment order');
+  }
+}
+
 /** Refund role split (Stage 1 R7): support agents act only through a linked case. */
 export interface SupportRefundGate {
   /** Throws forbidden when a support-role refund has no valid linked case. */
