@@ -83,8 +83,6 @@ export const updateStatusSchema = z.object({
    */
   prepMinutes: z.number().int().min(1).max(180).optional(),
   handoverCode: z.string().trim().min(4).max(32).optional(),
-  /** R7: support cancellation refund authorization; ignored for other roles. */
-  caseId: z.string().uuid().optional(),
 });
 
 /** Stage 4 lite — add lines after PAYMENT_CONFIRMED (5 min window). */
