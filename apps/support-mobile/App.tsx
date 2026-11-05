@@ -389,7 +389,7 @@ function OrdersScreen() {
         <Header title="Order" onRefresh={refetch} refreshing={loadingDetail} unread={0} />
         <ScrollView contentContainerStyle={styles.pageContent}>
           {detailError ? (
-            <ErrorRow message={detailError} onRetry={() => setSelected(selected)} />
+            <ErrorRow message={detailError} onRetry={refetchDetail} />
           ) : (
             <View style={styles.center}><ActivityIndicator size="large" color={C.primary} /></View>
           )}
