@@ -334,7 +334,7 @@ async function lookup(id: string) {
       }
     }
     try {
-      orderRefundCases = payment?.status === 'CONFIRMED'
+      orderRefundCases = payment?.status === 'CONFIRMED' || payment?.status === 'REFUNDED'
         ? await api.listSupportCases({ orderId: String(order.id), limit: 200 })
         : [];
       const eligible = orderRefundCases.filter((item) =>
