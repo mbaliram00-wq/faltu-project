@@ -581,6 +581,7 @@ export async function markRefunded(
   deps: PaymentServiceDeps = {},
   refundAmountPaisa?: number,
   reason?: string,
+  supportCaseId?: string,
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
@@ -634,6 +635,22 @@ export async function markRefunded(
     : `refund_${payment.id}_${newRefunded}`;
   const ledgerReason = reason ?? 'Customer request';
 
+  // Persist a durable Support authorization claim before any external PSP
+  // request. If the process crashes or the provider response is ambiguous,
+  // updateCase sees this PENDING row and cannot close/reclassify the case.
+  if (supportCaseId) {
+    await repo.upsertRefundRow({
+      idempotencyKey,
+      paymentId: payment.id,
+      orderId: payment.orderId,
+      amountPaisa: amount,
+      status: 'PENDING',
+      reason: ledgerReason,
+      actorId,
+      supportCaseId,
+    });
+  }
+
   // Call Razorpay refund API if provider is configured (production).
   let pspRefundId: string | undefined;
   if (deps.razorpay && payment.gatewayTxId) {
@@ -656,6 +673,7 @@ export async function markRefunded(
         pspRefundId,
         reason: ledgerReason,
         actorId,
+        ...(supportCaseId ? { supportCaseId } : {}),
       });
       throw conflict('Razorpay refund failed', {
         code: 'REFUND_FAILED',
@@ -676,6 +694,7 @@ export async function markRefunded(
         pspRefundId,
         reason: ledgerReason,
         actorId,
+        ...(supportCaseId ? { supportCaseId } : {}),
       });
       const retryCount = await repo.bumpRefundRetry(id);
       const MAX_REFUND_RETRIES = 3;
@@ -710,6 +729,7 @@ export async function markRefunded(
     pspRefundId,
     reason: ledgerReason,
     actorId,
+    ...(supportCaseId ? { supportCaseId } : {}),
   });
   if (!updated) {
     // A duplicate request may have lost the compare-and-set to a concurrent
