@@ -417,9 +417,15 @@ function OrdersScreen() {
         ...(selectedRefundCase?.id ? { caseId: selectedRefundCase.id } : {}),
       });
       if (result.refund?.paymentStatus === 'REFUND_BLOCKED') {
-        setToast('Order cancelled, but refund authorization changed before payment. Re-open the linked case and verify the payment before retrying.');
-      } else if (result.refund?.paymentStatus) {
-        setToast(`Order cancelled · refund ${result.refund.paymentStatus}`);
+        setToast('Order cancelled, but refund authorization was invalid when the claim was created. No refund was sent; review the case and payment before retrying.');
+      } else if (result.refund?.ledgerStatus === 'PENDING') {
+        setToast('Order cancelled · refund pending provider confirmation. Do not submit another refund; wait for webhook reconciliation and verify the ledger.');
+      } else if (result.refund?.ledgerStatus === 'FAILED') {
+        setToast('Order cancelled · provider refund failed. Check the refund ledger and provider response before any new attempt.');
+      } else if (result.refund?.ledgerStatus === 'PROCESSED' || result.refund?.paymentStatus === 'REFUNDED') {
+        setToast('Order cancelled · refund processed.');
+      } else if (result.refund) {
+        setToast(`Order cancelled · refund outcome unconfirmed (payment ${result.refund.paymentStatus}). Verify the refund ledger before retrying.`);
       } else {
         setToast(`Order cancelled · ${result.status}`);
       }
