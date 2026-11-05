@@ -261,7 +261,12 @@ function OrdersScreen() {
   const [view, setView] = useState<'list' | 'detail'>('list');
   const [selected, setSelected] = useState<string | null>(null);
   const { data: detail, isLoading: loadingDetail, error: detailError } = useOrder(selected);
-  const { data: supportCases, error: supportCasesError, refetch: refetchSupportCases } = useSupportCases(selected);
+  const {
+    data: supportCases,
+    error: supportCasesError,
+    isLoading: supportCasesLoading,
+    refetch: refetchSupportCases,
+  } = useSupportCases(selected);
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [lookup, setLookup] = useState('');
   const [confirm, setConfirm] = useState(false);
@@ -462,7 +467,12 @@ function OrdersScreen() {
                   Support cancellation of a confirmed payment requires an OPEN or RESOLVED refund-intent case linked to this exact order, whether automatic refund is enabled or not. The server checks the case again immediately before any refund.
                 </Text>
                 {supportCasesError ? (
-                  <ErrorRow message="Support cases could not be loaded. Retry before cancelling a paid order." onRetry={refetchSupportCases} />
+                  <ErrorRow message="Support cases could not be loaded. Retry before cancelling an order." onRetry={refetchSupportCases} />
+                ) : supportCasesLoading ? (
+                  <View style={styles.center}>
+                    <ActivityIndicator size="small" color={C.primary} />
+                    <Text style={styles.muted}>Checking cases linked to this order…</Text>
+                  </View>
                 ) : eligibleRefundCases.length ? (
                   <View>
                     {eligibleRefundCases.map((item: any) => (
@@ -490,7 +500,12 @@ function OrdersScreen() {
 
             <Text style={styles.sectionTitle}>Actions</Text>
             {canCancelNow ? (
-              <TouchableOpacity style={styles.dangerBtn} onPress={doCancel} accessibilityLabel="Cancel order">
+              <TouchableOpacity
+                style={[styles.dangerBtn, (supportCasesLoading || !!supportCasesError || cancelling) && { opacity: 0.5 }]}
+                onPress={doCancel}
+                disabled={supportCasesLoading || !!supportCasesError || cancelling}
+                accessibilityLabel="Cancel order"
+              >
                 <Text style={styles.dangerBtnText}>Cancel order</Text>
               </TouchableOpacity>
             ) : null}
@@ -512,8 +527,8 @@ function OrdersScreen() {
           visible={confirm}
           title="Cancel this order?"
           message={selectedRefundCase
-            ? `This order will be cancelled. Refund authorization will use case ${short(selectedRefundCase.id)}; the server will verify it again before refunding.`
-            : 'This order will be cancelled. If a confirmed payment requires automatic refund, the server requires a linked OPEN or RESOLVED refund-intent case.'}
+            ? `This order will be cancelled using linked refund case ${short(selectedRefundCase.id)}. The server rechecks the case before any refund.`
+            : 'A confirmed payment can only be cancelled with an OPEN or RESOLVED refund-intent case linked to this order. Without a matching case, the server rejects the cancellation.'}
           confirmLabel="Cancel order"
           cancelLabel="Keep order"
           onConfirm={executeCancel}
