@@ -103,6 +103,7 @@ import {
   syncAmountToOrderTotal,
   getPaymentByOrderId,
   markRefunded,
+  assertSupportRefundCaseAllowed,
   mockCardFingerprint,
   createRazorpayProvider,
   assertLivePspInProduction,
@@ -1271,16 +1272,54 @@ const orderStock: OrderServiceDeps = {
     };
   },
   /** Stage 10–11: cancel refund → REFUNDED order, then optionally SETTLED. */
-  onOrderCancelled: async (orderId: string, actorId: string) => {
+  onOrderCancelled: async (
+    orderId: string,
+    actorId: string,
+    authorization?: { actorRole: string; caseId?: string },
+  ) => {
     const pay = await getPaymentByOrderId(orderId);
     if (!pay) return null;
     if (pay.status !== 'CONFIRMED' && pay.status !== 'REFUNDED') return null;
+
+    // The route preflight prevents ordinary bad requests from cancelling the
+    // order. Re-check at the money boundary as well: the case may have been
+    // closed or changed between preflight and this callback.
+    if (pay.status === 'CONFIRMED' && authorization?.actorRole === 'support') {
+      try {
+        const supportCase = authorization.caseId
+          ? await getSupportCase(authorization.caseId).catch(() => null)
+          : null;
+        assertSupportRefundCaseAllowed(pay, supportCase);
+      } catch (err) {
+        logger.warn(
+          { orderId, paymentId: pay.id, actorId, err },
+          'support cancel auto-refund blocked by refund-case policy',
+        );
+        return {
+          paymentId: pay.id,
+          paymentStatus: 'REFUND_BLOCKED',
+          amountPaisa: 0,
+          ledgerStatus: null,
+        };
+      }
+    }
+
     try {
       const updated = await markRefunded(pay.id, actorId, {
         onRefunded: async (oid, aid) => {
           await advanceToRefunded(oid, aid, orderStock);
         },
       });
+      if (pay.status === 'CONFIRMED' && authorization?.actorRole === 'support' && authorization.caseId) {
+        // Keep the authorization decision auditable in the buyer's support case.
+        await replyToSupportCase(authorization.caseId, {
+          authorId: actorId,
+          authorRole: 'support',
+          body: `Refund issued after order cancellation: ${updated.refundedAmountPaisa ?? updated.amountPaisa} paisa from payment ${updated.id} (payment now ${updated.status}).`,
+        }).catch((err) => {
+          logger.warn({ orderId, paymentId: updated.id, caseId: authorization.caseId, err }, 'support refund audit note failed');
+        });
+      }
       if (await isFeatureEnabled('auto_settle_on_refund')) {
         try {
           await advanceToSettled(orderId, actorId, orderStock);
@@ -1291,7 +1330,7 @@ const orderStock: OrderServiceDeps = {
       return {
         paymentId: updated.id,
         paymentStatus: updated.status,
-        amountPaisa: updated.amountPaisa,
+        amountPaisa: updated.refundedAmountPaisa ?? updated.amountPaisa,
         ledgerStatus: 'PROCESSED' as const,
       };
     } catch (err) {
@@ -1417,6 +1456,15 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
     incCounter('order_transition_failures_total', { from, to });
   },
   enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
+  // Support cancellation preflight: only require a refund case when the
+  // auto-refund flag is enabled and this order has a CONFIRMED payment.
+  assertSupportCancellationRefundAllowed: async (orderId: string, _actorId: string, caseId?: string) => {
+    if (!(await isFeatureEnabled('auto_refund_on_cancel'))) return;
+    const payment = await getPaymentByOrderId(orderId);
+    if (!payment || payment.status !== 'CONFIRMED') return;
+    const supportCase = caseId ? await getSupportCase(caseId).catch(() => null) : null;
+    assertSupportRefundCaseAllowed(payment, supportCase);
+  },
   // Rider delivery transitions are scoped to the rider's own assignment.
   assignedRiderOf: async (orderId: string) => (await getAssignment(orderId))?.riderId ?? null,
   getRiderFix: async (orderId: string) => {
@@ -1590,14 +1638,7 @@ app.use(
     supportRefunds: {
       assertRefundAllowed: async (payment, _actorId, caseId) => {
         const supportCase = await getSupportCase(caseId).catch(() => null);
-        if (!supportCase) throw forbidden('Linked support case not found');
-        if (supportCase.intent !== 'refund')
-          throw forbidden('Support refunds require a refund-intent case');
-        if (supportCase.status === 'CLOSED') throw forbidden('Support case is closed');
-        if (supportCase.orderId && supportCase.orderId !== payment.orderId)
-          throw forbidden('Support case is bound to a different order');
-        if (supportCase.status === 'OPEN' && !supportCase.orderId)
-          throw forbidden('Support case must be linked to the payment order to refund');
+        assertSupportRefundCaseAllowed(payment, supportCase);
       },
       appendRefundNote: async (payment, actorId, caseId) => {
         await replyToSupportCase(caseId, {
