@@ -952,11 +952,15 @@ model WebhookDelivery {
   attempts      Int            @default(0)
   deliveredAt   DateTime?
   nextAttemptAt DateTime       @default(now())
+  /** Lease protects concurrent monolith replicas; expired claims are retryable. */
+  lockedUntil   DateTime?
+  /** Per-claim fencing token prevents stale workers from acknowledging newer claims. */
+  leaseToken    String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   webhook       PartnerWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
 
-  @@index([deliveredAt, nextAttemptAt])
+  @@index([deliveredAt, nextAttemptAt, lockedUntil])
   @@index([webhookId])
 }
 

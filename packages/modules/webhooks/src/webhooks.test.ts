@@ -40,6 +40,21 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
     deliveries,
     posts,
     prisma: {
+      $transaction: async <T>(fn: (tx: { $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Delivery[]> }) => Promise<T>): Promise<T> =>
+        fn({
+          $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+            const [dueAt, _dueAt2, _batch, leaseUntil, leaseToken] = values as [Date, Date, number, Date, string];
+            return [...deliveries.values()]
+              .filter((d) => d.deliveredAt === null && d.nextAttemptAt <= dueAt && (!d.lockedUntil || d.lockedUntil <= dueAt))
+              .sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime())
+              .slice(0, 50)
+              .map((d) => {
+                const claimed = { ...d, lockedUntil: leaseUntil, leaseToken };
+                deliveries.set(d.id, claimed);
+                return claimed;
+              });
+          },
+        }),
       partnerWebhook: {
         create: async (args: { data: Record<string, unknown> }) => {
           const row = {
@@ -105,6 +120,12 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
           const updated = { ...row, ...args.data, updatedAt: new Date('2026-01-02T00:00:00Z') } as Delivery;
           deliveries.set(row.id, updated);
           return updated;
+        },
+        updateMany: async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+          const row = deliveries.get(String(args.where['id']));
+          if (!row || row.leaseToken !== args.where['leaseToken'] || row.deliveredAt !== null) return { count: 0 };
+          deliveries.set(row.id, { ...row, ...args.data } as Delivery);
+          return { count: 1 };
         },
       },
     },
@@ -244,6 +265,8 @@ describe('webhook outbox', () => {
     expect(deps.posts).toHaveLength(1);
     expect(deps.posts[0]?.url).toBe('https://partner.example.com/hook');
     expect(deps.posts[0]?.headers['X-Faltu-Event']).toBe('order.status.changed');
+    expect(deps.posts[0]?.headers['X-Faltu-Delivery-Id']).toBe('d1');
+    expect(deps.posts[0]?.headers['X-Faltu-Delivery-Id']).toBe('d1');
     expect(deps.posts[0]?.headers['X-Faltu-Signature']).toMatch(/^sha256=[0-9a-f]{64}$/);
     expect(JSON.parse(deps.posts[0]!.body)).toMatchObject({ event: 'order.status.changed', orderId: 'o1' });
     expect(deps.deliveries.get('d1')?.deliveredAt).toEqual(new Date('2026-01-03T00:00:00Z'));
