@@ -1282,22 +1282,27 @@ const orderStock: OrderServiceDeps = {
 
     try {
       const issueRefund = async (
-        appendAuditNote?: (body: string) => Promise<void>,
+        appendAuditNote?: (paymentId: string, body: string) => Promise<void>,
       ) => {
-        const updated = await markRefunded(pay.id, actorId, {
-          onRefunded: async (oid, aid) => {
-            await advanceToRefunded(oid, aid, orderStock);
+        const supportCaseId =
+          authorization?.actorRole === 'support' ? authorization.caseId : undefined;
+        const updated = await markRefunded(
+          pay.id,
+          actorId,
+          {
+            onRefunded: async (oid, aid) => {
+              await advanceToRefunded(oid, aid, orderStock);
+            },
           },
-        });
-        if (pay.status === 'CONFIRMED' && authorization?.actorRole === 'support' && appendAuditNote) {
+          undefined,
+          supportCaseId ? `Support cancellation case ${supportCaseId}` : undefined,
+          supportCaseId,
+        );
+        if (supportCaseId && appendAuditNote) {
           await appendAuditNote(
+            updated.id,
             `Refund issued after order cancellation: ${updated.refundedAmountPaisa ?? updated.amountPaisa} paisa from payment ${updated.id} (payment now ${updated.status}).`,
-          ).catch((err) => {
-            logger.warn(
-              { orderId, paymentId: updated.id, caseId: authorization.caseId, err },
-              'support refund audit note failed',
-            );
-          });
+          );
         }
         return updated;
       };
