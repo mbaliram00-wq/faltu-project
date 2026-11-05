@@ -429,6 +429,7 @@ describe('withSupportRefundCaseAuthorization', () => {
       notifyProviderStarted = resolve;
     });
     let caseUpdateCalls = 0;
+    let closeSettled = false;
 
     (prisma.$transaction as ReturnType<typeof vi.fn>).mockImplementation(
       async (fn: (client: any) => Promise<unknown>) => {
@@ -496,7 +497,7 @@ describe('withSupportRefundCaseAuthorization', () => {
     await providerStarted;
     const closeAttempt = updateCase('c1', { status: 'CLOSED', agentId: 'agent-2' })
       .then(() => null, (error: unknown) => error)
-      .finally(() => { caseUpdateCalls += 1; });
+      .finally(() => { closeSettled = true; });
 
     // Case closure acquires the lock immediately, sees the durable PENDING
     // ledger claim, and fails without waiting for the PSP request to finish.
@@ -506,8 +507,9 @@ describe('withSupportRefundCaseAuthorization', () => {
       statusCode: 409,
       details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
     });
+    expect(closeSettled).toBe(true);
     expect(caseState.status).toBe('OPEN');
-    expect(caseUpdateCalls).toBe(1); // finally only; no Prisma update occurred.
+    expect(caseUpdateCalls).toBe(0);
 
     resolveProvider();
     await expect(refundAttempt).rejects.toThrow('Razorpay request timed out');
