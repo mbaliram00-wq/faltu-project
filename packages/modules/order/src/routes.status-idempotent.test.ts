@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import type { Server } from 'node:http';
-import { AppError } from '@faltu/utils/error';
+import { AppError, forbidden } from '@faltu/utils/error';
 
 vi.mock('@faltu/db', () => {
   return {
@@ -76,6 +76,11 @@ const uploadProofEvidence = vi.fn(async ({ orderId }: { orderId: string }) => ({
   id: 'photo-1',
   url: `/orders/${orderId}/delivery-proof/photo/photo-1`,
 }));
+const assertSupportCancellationRefundAllowed = vi.fn(
+  async (_orderId: string, _actorId: string, caseId?: string) => {
+    if (!caseId) throw forbidden('Support cancellation requires a linked refund case');
+  },
+);
 
 function userFor(role: string) {
   return { sub: `${role}-1`, role, storeId: actingStore } as never;
@@ -107,6 +112,7 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
       isMenuStore: async () => false,
       assignedRiderOf: async () => assignedRiderId,
       uploadProofEvidence,
+      assertSupportCancellationRefundAllowed,
     }) as never);
     // Match the API's AppError serialization so assertions exercise JSON
     // authorization errors instead of Express's default HTML error page.
@@ -148,6 +154,36 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     // route must not update the order or write an event for it.
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.orderEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('requires support refund authorization on both cancellation routes and forwards caseId', async () => {
+    actingAs = 'support';
+    row.status = 'PAYMENT_CONFIRMED';
+    const caseId = '00000000-0000-4000-8000-000000000123';
+
+    const postWithoutCase = await fetch(`${base}/orders/order-1/cancel`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'support cancellation' }),
+    });
+    expect(postWithoutCase.status).toBe(403);
+    expect(assertSupportCancellationRefundAllowed).toHaveBeenLastCalledWith(
+      'order-1',
+      'support-1',
+      undefined,
+    );
+
+    const patchWithCase = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'CANCELLED', caseId }),
+    });
+    expect(patchWithCase.status).toBe(200);
+    expect(assertSupportCancellationRefundAllowed).toHaveBeenLastCalledWith(
+      'order-1',
+      'support-1',
+      caseId,
+    );
   });
 
   it('returns the committed order for a same-status retry (timeout after server success)', async () => {
