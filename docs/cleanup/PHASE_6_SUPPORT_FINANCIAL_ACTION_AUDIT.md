@@ -190,4 +190,4 @@ Issue [#145](https://github.com/mbaliram00-wq/faltu-project/issues/145) now trac
 - Tests were added/updated but **not executed**. No local checkout or package install is available in this session.
 - No TypeScript build, web build, Expo build, Android build, device test, or live refund/cancellation integration journey was run.
 - GitHub Actions runner allocation remains blocked as recorded in Issue #54. A run that fails before runner allocation and executes zero steps is not a source test result.
-- Keep PR #144 in draft until CI actually runs and required tests pass. The residual TOCTOU P1 above also needs an atomic/serialized authorization design and deterministic concurrency test before merge.
+- Keep PR #144 in draft until the PostgreSQL-backed J9 interleaving, migration application, required package/build suites, and final-head CI actually execute and pass. The durable claim and serialized case-writer design are authored; runtime verification is still outstanding.
