@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { refundCaseIdForOrder } from './refund-case.js';
 
 const validCase = {
-  id: 'case-1',
+  id: '00000000-0000-4000-8000-000000000001',
   orderId: 'order-1',
   intent: 'refund',
   status: 'OPEN',
@@ -10,11 +10,11 @@ const validCase = {
 
 describe('refundCaseIdForOrder', () => {
   it('accepts an open refund-intent case linked to the exact order', () => {
-    expect(refundCaseIdForOrder(validCase, 'order-1')).toBe('case-1');
+    expect(refundCaseIdForOrder(validCase, 'order-1')).toBe('00000000-0000-4000-8000-000000000001');
   });
 
   it('accepts a resolved refund-intent case for the exact order', () => {
-    expect(refundCaseIdForOrder({ ...validCase, status: 'RESOLVED' }, 'order-1')).toBe('case-1');
+    expect(refundCaseIdForOrder({ ...validCase, status: 'RESOLVED' }, 'order-1')).toBe('00000000-0000-4000-8000-000000000001');
   });
 
   it('rejects a case linked to another order', () => {
