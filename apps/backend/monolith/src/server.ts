@@ -2995,15 +2995,12 @@ const SURGE_PRECOMPUTE_INTERVAL_MS = 5 * 60 * 1000;
 let surgePrecomputeTimer: ReturnType<typeof setInterval> | null = null;
 
 
-// Outbound webhook outbox worker (WEBHOOKS_REFERENCE.md §4) — sweeps due
-// WebhookDelivery rows every 2s; retries survive restarts via the DB outbox.
+// Outbound webhook outbox worker (WEBHOOKS_REFERENCE.md §4). PostgreSQL
+// SKIP LOCKED + per-row leases coordinate replicas; each replica processes
+// at most one batch (five concurrent POSTs) at a time.
 const WEBHOOK_WORKER_INTERVAL_MS = 2_000;
-const WEBHOOK_WORKER_LOCK_KEY = 'faltu:webhooks:outbox-worker-lock';
-// Lock must outlive one delivery round (batch of 50 POSTs); 15s covers a slow
-// round, and if a round truly outlives it the row sweep is still per-row
-// idempotent — the lock's job is to stop the common 2x-delivery case.
-const WEBHOOK_WORKER_LOCK_TTL_SEC = 15;
 let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
+let webhookWorkerRunning = false;
 // Internal refund → order side-effect outbox. DB row locks/leases coordinate
 // replicas; Redis is deliberately not a dependency for this recovery path.
 const REFUND_ORDER_OUTBOX_INTERVAL_MS = 2_000;
@@ -3048,23 +3045,11 @@ function startRefundOrderOutboxWorker() {
 function startWebhookWorker() {
   if (webhookWorkerTimer) return;
   webhookWorkerTimer = setInterval(async () => {
-    // Single worker per tick across replicas — without this, every monolith
-    // replica sweeps the same due outbox rows and POSTs every partner event
-    // twice (same rationale as the order-events bus publisher NX lock below).
-    const token = randomUUID();
-    let acquired: string | null = null;
-    try {
-      acquired = await redis.set(
-        WEBHOOK_WORKER_LOCK_KEY,
-        token,
-        'EX',
-        WEBHOOK_WORKER_LOCK_TTL_SEC,
-        'NX',
-      );
-    } catch {
-      return; // Redis unavailable — skip this tick, retries survive in the outbox
-    }
-    if (acquired !== 'OK') return;
+    // Local guard prevents interval overlap on this replica. Across replicas,
+    // PostgreSQL SKIP LOCKED claims disjoint rows; Redis is not the correctness
+    // boundary and cannot expire while a claimed request is still active.
+    if (webhookWorkerRunning) return;
+    webhookWorkerRunning = true;
     try {
       const handled = await processWebhookDeliveries({
         prisma,
@@ -3074,19 +3059,7 @@ function startWebhookWorker() {
     } catch (err) {
       logger.warn({ err }, 'Webhook outbox worker failed');
     } finally {
-      // Release immediately so the 2s poll interval stays meaningful. The TTL
-      // is only a crash/hung-worker fallback, not the normal polling cadence.
-      // Compare-and-delete atomically so we never release another replica's lock.
-      try {
-        await redis.eval(
-          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
-          1,
-          WEBHOOK_WORKER_LOCK_KEY,
-          token,
-        );
-      } catch {
-        /* TTL will clear a lock that could not be released */
-      }
+      webhookWorkerRunning = false;
     }
   }, WEBHOOK_WORKER_INTERVAL_MS);
   webhookWorkerTimer.unref?.();
