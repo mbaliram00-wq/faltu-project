@@ -30,10 +30,27 @@ async function assertNoUnresolvedSupportRefund(
 ): Promise<void> {
   const unresolved = await tx.refund.findFirst({
     where: {
-      supportCaseId: caseId,
-      OR: [
-        { status: 'PENDING' },
-        { status: 'PROCESSED', supportCaseAuditRecordedAt: null },
+      AND: [
+        {
+          OR: [
+            { supportCaseId: caseId },
+            {
+              supportCaseId: null,
+              reason: {
+                in: [
+                  `Support case ${caseId}`,
+                  `Support cancellation case ${caseId}`,
+                ],
+              },
+            },
+          ],
+        },
+        {
+          OR: [
+            { status: 'PENDING' },
+            { status: 'PROCESSED', supportCaseAuditRecordedAt: null },
+          ],
+        },
       ],
     },
     select: { id: true, status: true },
@@ -2060,7 +2077,20 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     await prisma.$transaction(async (tx) => {
       await lockStoreSupportCase(tx, id);
       const refundHistory = await tx.refund.findFirst({
-        where: { supportCaseId: id },
+        where: {
+          OR: [
+            { supportCaseId: id },
+            {
+              supportCaseId: null,
+              reason: {
+                in: [
+                  `Support case ${id}`,
+                  `Support cancellation case ${id}`,
+                ],
+              },
+            },
+          ],
+        },
         select: { id: true },
       });
       if (refundHistory) {
