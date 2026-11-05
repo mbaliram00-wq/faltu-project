@@ -329,7 +329,7 @@ function ordersHtml() {
       </h2>
       <div class="row">
         <button type="button" id="advance" disabled="${loading}">→ Delivered</button>
-        <button type="button" class="danger" id="cancel" ${loading || paidPaymentNeedsRefundCase ? 'disabled' : ''}>Cancel order</button>
+        <button type="button" class="danger" id="cancel" ${loading || (paidPaymentNeedsRefundCase && !currentRefundCaseId) ? 'disabled' : ''}>Cancel order</button>
         ${String(order.status) === 'RETURN_REQUESTED' ? `<button type="button" id="completeReturn" disabled="${loading}">Complete return</button>` : ''}
         ${['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(order.status)) ? `<button type="button" id="settle" disabled="${loading}">Settle</button>` : ''}
         ${payment ? `<button type="button" class="danger" id="refund" ${loading || payment.status !== 'CONFIRMED' || !currentRefundCaseId ? 'disabled' : ''}>Refund payment</button>` : ''}
@@ -343,7 +343,9 @@ function ordersHtml() {
           : '<p class="muted">Paid-order refunds require an OPEN or RESOLVED refund-intent case linked to this exact order. Open the case in the Cases tab, then return here. The server enforces this requirement.</p>'
         : ''}
       ${paidPaymentNeedsRefundCase
-        ? '<p class="muted">For a confirmed payment, use the case-linked Refund payment action. The support cancel flow is disabled here because its automatic-refund path does not carry the case authorization.</p>'
+        ? currentRefundCaseId
+          ? '<p class="muted">The selected linked refund case authorizes either cancellation with automatic refund or the separate refund action. The server validates the case again before moving money.</p>'
+          : '<p class="muted">Paid-order cancellation and refunds require an OPEN or RESOLVED refund-intent case linked to this exact order. Open that case in the Cases tab before continuing.</p>'
         : ''}
       ${advice
         ? `<p class="muted">Refund advice: <strong>${escapeHtml(advice.verdict)}</strong> (score ${advice.score}) ${advice.triggeredRules.join(', ') || 'no rules'}</p>`
@@ -661,20 +663,42 @@ function render() {
       bindEvent(document.querySelector('#cancel'), 'click', () => {
         void (async () => {
           if (!order) return;
-          if (payment?.status === 'CONFIRMED') {
-            setStatus('Paid-order cancellation is disabled in Support until the server path requires a linked refund case. Use the case-linked Refund payment action instead.');
+          const caseId = payment?.status === 'CONFIRMED'
+            ? refundCaseIdForOrder(selectedCase, String(order.id))
+            : refundCaseIdForOrder(selectedCase, String(order.id)) ?? undefined;
+          if (payment?.status === 'CONFIRMED' && !caseId) {
+            setStatus('Cancellation blocked: open an OPEN/RESOLVED refund-intent case linked to this order.');
             return;
           }
           const reason = await showModal('Cancel reason', [{ label: 'Reason', defaultValue: 'support-requested' }]);
           if (reason === null) return;
           if (!(await confirmModal('CANCEL_ORDER', String(order.id)))) return;
           loading = true; render();
-          void client()
-            .cancelOrder(String(order.id), reason ? { reason } : undefined)
-            .then((o) => lookup(String(o.id)).then(() => o))
-            .then((o) => setStatus(`Cancellation completed · ${o.status}`))
-            .catch((e) => setStatus(String(e)))
-            .finally(() => { loading = false; render(); });
+          try {
+            const cancelled = await client().cancelOrder(String(order.id), {
+              ...(reason ? { reason } : {}),
+              ...(caseId ? { caseId } : {}),
+            });
+            setStatus(
+              cancelled.refund?.paymentStatus
+                ? `Cancellation ${cancelled.status} · refund ${cancelled.refund.paymentStatus}`
+                : `Cancellation completed · ${cancelled.status}`,
+            );
+            try {
+              await lookup(String(order.id));
+            } catch {
+              setStatus(
+                cancelled.refund?.paymentStatus
+                  ? `Cancellation ${cancelled.status} · refund ${cancelled.refund.paymentStatus}; order details could not be refreshed.`
+                  : `Cancellation completed · ${cancelled.status}; order details could not be refreshed.`,
+              );
+            }
+          } catch (e) {
+            setStatus(String(e));
+          } finally {
+            loading = false;
+            render();
+          }
         })();
       });
       bindEvent(document.querySelector('#completeReturn'), 'click', () => {
