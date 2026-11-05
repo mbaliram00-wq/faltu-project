@@ -60,7 +60,7 @@ Buyer, merchant, manager, admin and system cancellation paths retain their exist
 
 - The existing refund helper accepts only a refund-intent case linked to the exact order and in OPEN/RESOLVED state.
 - Manual refund sends `{ caseId }` to the payment endpoint.
-- Order lookup fetches up to 200 cases for that exact order through `GET /support?orderId=...`; the UI selects only matching OPEN/RESOLVED refund-intent cases.
+- Order lookup fetches up to 200 cases for that exact order through `GET /support?orderId=...`; the operator must explicitly select a matching OPEN/RESOLVED refund-intent case (no implicit auto-selection).
 - Paid-order cancellation requires a matching selected case and sends that ID to `POST /orders/:id/cancel`.
 - Starting a new order lookup clears the previous order/payment/case context; failed case lookups disable the paid-order cancel action until retried.
 - The combined cancel/refund shortcut remains removed.
@@ -90,7 +90,7 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 ## 7. Regression coverage added (not executed)
 
 - Payment policy helper: valid OPEN/RESOLVED exact-order case; missing case; non-refund intent; CLOSED/unknown state; mismatched and unlinked order.
-- API client: manual refunds include a provided case ID while preserving body-less admin calls; cancellation sends the linked case ID to the dedicated POST endpoint; order-scoped Support case lookup uses the `orderId` query.
+- API client and Support route: manual refunds include a provided case ID while preserving body-less admin calls; cancellation sends the linked case ID to the dedicated POST endpoint; order-scoped case lookup validates and filters the `orderId` UUID query.
 - Support Web helper: matching OPEN/RESOLVED case accepted; wrong order, other intent, CLOSED, missing and unlinked cases rejected.
 - Order service: cancellation forwards actor role and case ID into the automatic-refund callback.
 - Order route: Support POST cancellation requires the case-aware preflight; generic Support PATCH cancellation is rejected, including a same-status replay.
@@ -123,6 +123,7 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 - `packages/modules/support/src/routes.ts`
 - `packages/modules/support/src/service.ts`
 - `packages/modules/support/src/support.test.ts`
+- `packages/modules/support/src/routes.order-filter.test.ts`
 - `docs/API.md`
 - `docs/API_CONTRACT_MATRIX.md`
 - `docs/modules/support.md`
