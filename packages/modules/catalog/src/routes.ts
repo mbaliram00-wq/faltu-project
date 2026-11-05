@@ -2059,7 +2059,16 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!allowed) throw forbidden('Not allowed to delete this support case');
     await prisma.$transaction(async (tx) => {
       await lockStoreSupportCase(tx, id);
-      await assertNoUnresolvedSupportRefund(tx, id);
+      const refundHistory = await tx.refund.findFirst({
+        where: { supportCaseId: id },
+        select: { id: true },
+      });
+      if (refundHistory) {
+        throw conflict('A support case referenced by a refund ledger row cannot be deleted', {
+          code: 'SUPPORT_CASE_REFUND_HISTORY',
+          refundId: refundHistory.id,
+        });
+      }
       await tx.supportCase.delete({ where: { id } });
     });
     res.json({ deleted: true });
