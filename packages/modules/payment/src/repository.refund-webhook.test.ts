@@ -15,12 +15,13 @@ const tx = vi.hoisted(() => ({
     upsert: vi.fn(),
   },
   rootPaymentFindUnique: vi.fn(),
+  rootRefundFindFirst: vi.fn(),
 }));
 
-vi.mock('@faltu/db', () => ({ prisma: { $transaction: vi.fn(), payment: { findUnique: tx.rootPaymentFindUnique } } }));
+vi.mock('@faltu/db', () => ({ prisma: { $transaction: vi.fn(), payment: { findUnique: tx.rootPaymentFindUnique }, refund: { findFirst: tx.rootRefundFindFirst } } }));
 
 import { prisma } from '@faltu/db';
-import { applyRefundSlice, reconcileRefundWebhook } from './repository.js';
+import { applyRefundSlice, hasUnrecordedSupportRefund, reconcileRefundWebhook } from './repository.js';
 
 const createdAt = new Date('2026-10-30T00:00:00.000Z');
 const paymentRow = {
@@ -56,6 +57,31 @@ function configureTransaction(): void {
   };
   transaction.mockImplementation(async (callback) => callback(tx));
 }
+
+describe('hasUnrecordedSupportRefund repository lookup', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('finds processed ledger rows whose Support audit timestamp is still null', async () => {
+    tx.rootRefundFindFirst.mockResolvedValue({ id: 'refund-1' });
+
+    await expect(hasUnrecordedSupportRefund('payment-1', 'case-1')).resolves.toBe(true);
+
+    expect(tx.rootRefundFindFirst).toHaveBeenCalledWith({
+      where: {
+        paymentId: 'payment-1',
+        status: 'PROCESSED',
+        supportCaseAuditRecordedAt: null,
+        OR: [{ supportCaseId: 'case-1' }, { supportCaseId: null }],
+      },
+      select: { id: true },
+    });
+  });
+
+  it('returns false when the processed refund already has an audit timestamp', async () => {
+    tx.rootRefundFindFirst.mockResolvedValue(null);
+    await expect(hasUnrecordedSupportRefund('payment-1', 'case-1')).resolves.toBe(false);
+  });
+});
 
 describe('reconcileRefundWebhook repository transaction', () => {
   beforeEach(() => {
