@@ -17,11 +17,17 @@ export type CatalogRouteDeps = CatalogServiceDeps;
  * authorization lock (namespace 19007). Store cases are not currently linked
  * to orders, but must not become an alternate case-state mutation path.
  */
-async function lockStoreSupportCaseAndAssertNoRefundClaim(
+async function lockStoreSupportCase(
   tx: Prisma.TransactionClient,
   caseId: string,
 ): Promise<void> {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(19007, hashtext(${caseId}))`;
+}
+
+async function assertNoUnresolvedSupportRefund(
+  tx: Prisma.TransactionClient,
+  caseId: string,
+): Promise<void> {
   const unresolved = await tx.refund.findFirst({
     where: {
       supportCaseId: caseId,
@@ -2028,14 +2034,11 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       data.status = s;
     }
     const updated = await prisma.$transaction(async (tx) => {
-      await lockStoreSupportCaseAndAssertNoRefundClaim(tx, id);
+      await lockStoreSupportCase(tx, id);
       const current = await tx.supportCase.findUnique({ where: { id } });
       if (!current) throw notFound('SupportCase');
-      const changedFinancialContext =
-        (data.status !== undefined && data.status !== current.status);
-      if (changedFinancialContext) {
-        // Re-check after the lock with the same query as the Support service.
-        await lockStoreSupportCaseAndAssertNoRefundClaim(tx, id);
+      if (data.status !== undefined && data.status !== current.status) {
+        await assertNoUnresolvedSupportRefund(tx, id);
       }
       return tx.supportCase.update({
         where: { id },
@@ -2055,7 +2058,8 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const allowed = user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, supportCase.storeId));
     if (!allowed) throw forbidden('Not allowed to delete this support case');
     await prisma.$transaction(async (tx) => {
-      await lockStoreSupportCaseAndAssertNoRefundClaim(tx, id);
+      await lockStoreSupportCase(tx, id);
+      await assertNoUnresolvedSupportRefund(tx, id);
       await tx.supportCase.delete({ where: { id } });
     });
     res.json({ deleted: true });
