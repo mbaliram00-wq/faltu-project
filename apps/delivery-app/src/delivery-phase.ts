@@ -50,13 +50,13 @@ export function isActiveDelivery(status: string): boolean {
 }
 
 /**
- * Outcome transitions close or harm a delivery (delivered, returned, failed).
- * They are never queued offline or shown optimistically: a rider who reads
- * "delivered" on screen while the server never heard it stops chasing the
- * order. Intermediate steps may be queued — they are re-tappable.
+ * Pickup, completion and exception transitions are never queued offline.
+ * Pickup may require a short-lived, one-use store code, which cannot be
+ * safely persisted in the offline queue. Intermediate navigation steps may
+ * still be queued and replayed.
  */
 export function requiresServerConfirm(to: string): boolean {
-  return TERMINAL.has(to) || EXCEPTION.has(to);
+  return to === 'PICKED_UP' || TERMINAL.has(to) || EXCEPTION.has(to);
 }
 
 export function deliveryPhase(p: DeliveryPosition): DeliveryPhase {

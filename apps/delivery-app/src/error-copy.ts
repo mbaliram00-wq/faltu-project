@@ -112,6 +112,69 @@ const COPY: Record<string, ErrorCopy> = {
   },
 };
 
+const PICKUP_HANDOVER_COPY: Record<string, Record<'en' | 'hi', ErrorCopy>> = {
+  PICKUP_HANDOVER_REQUIRED: {
+    en: {
+      title: 'Pickup code required',
+      safe: 'The order is still assigned to you. Pickup was not confirmed.',
+      next: 'Ask store staff to generate a code, enter all six characters, and retry.',
+    },
+    hi: {
+      title: 'पिकअप कोड ज़रूरी है',
+      safe: 'ऑर्डर अभी भी आपको असाइन है। पिकअप की पुष्टि नहीं हुई।',
+      next: 'स्टोर स्टाफ से कोड बनवाएँ, सभी छह अक्षर डालें और फिर कोशिश करें।',
+    },
+  },
+  PICKUP_HANDOVER_INVALID: {
+    en: {
+      title: 'Pickup code does not match',
+      safe: 'Pickup was not confirmed.',
+      next: 'Check the six-character code with store staff and try again.',
+    },
+    hi: {
+      title: 'पिकअप कोड सही नहीं है',
+      safe: 'पिकअप की पुष्टि नहीं हुई।',
+      next: 'स्टोर स्टाफ से छह अक्षरों वाला कोड जाँचें और फिर डालें।',
+    },
+  },
+  PICKUP_HANDOVER_EXPIRED: {
+    en: {
+      title: 'Pickup code expired',
+      safe: 'The expired code was not accepted.',
+      next: 'Ask store staff to generate a fresh code, then retry.',
+    },
+    hi: {
+      title: 'पिकअप कोड की अवधि समाप्त',
+      safe: 'पुराना कोड स्वीकार नहीं हुआ।',
+      next: 'स्टोर स्टाफ से नया कोड बनवाएँ और फिर कोशिश करें।',
+    },
+  },
+  PICKUP_HANDOVER_USED: {
+    en: {
+      title: 'Pickup code already used',
+      safe: 'This code can only be redeemed once.',
+      next: 'Ask store staff to check the order and issue a fresh code if pickup is still pending.',
+    },
+    hi: {
+      title: 'पिकअप कोड पहले इस्तेमाल हो चुका है',
+      safe: 'इस कोड का इस्तेमाल केवल एक बार हो सकता है।',
+      next: 'स्टोर स्टाफ से ऑर्डर जाँचने और ज़रूरत हो तो नया कोड जारी करने को कहें।',
+    },
+  },
+  PICKUP_NEEDS_NETWORK: {
+    en: {
+      title: 'Pickup status not confirmed',
+      safe: 'The last response was lost. The server may have processed the pickup request.',
+      next: 'Reconnect and refresh before retrying. Keep the code; ask store staff for a fresh one only if the order is still assigned and the code has expired.',
+    },
+    hi: {
+      title: 'पिकअप की स्थिति की पुष्टि नहीं हुई',
+      safe: 'आख़िरी जवाब नहीं मिला। सर्वर ने पिकअप अनुरोध पूरा किया हो सकता है।',
+      next: 'दोबारा कोशिश करने से पहले इंटरनेट जोड़कर रिफ्रेश करें। ऑर्डर अभी भी असाइन हो और कोड की अवधि समाप्त हो तभी नया कोड लें।',
+    },
+  },
+};
+
 const GENERIC: ErrorCopy = {
   title: 'Something went wrong',
   safe: 'Nothing was lost.',
@@ -124,10 +187,14 @@ const RETRYABLE = new Set([
   'NETWORK',
   'GPS_TIMEOUT',
   'LOCATION_UNAVAILABLE',
+  // Retry here is a server refresh, never a replay of the one-use pickup POST.
+  'PICKUP_NEEDS_NETWORK',
 ]);
 
-export function errorCopy(code: string | undefined, message?: string): ErrorCopy {
+export function errorCopy(code: string | undefined, message?: string, locale: 'en' | 'hi' = 'en'): ErrorCopy {
   const key = (code ?? '').toUpperCase();
+  const pickupCopy = PICKUP_HANDOVER_COPY[key];
+  if (pickupCopy) return pickupCopy[locale];
   const found = COPY[key];
   if (found) return found;
   if (message) return { ...GENERIC, title: message };

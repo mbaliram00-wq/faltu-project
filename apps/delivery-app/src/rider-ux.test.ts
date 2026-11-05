@@ -88,12 +88,13 @@ describe('delivery-phase', () => {
   });
 
   it('never queues or optimistically shows an outcome transition', () => {
-    // Outcome transitions claim money and delivery outcome — server must confirm.
+    // Pickup and outcome transitions need a server decision before the UI advances.
+    expect(requiresServerConfirm('PICKED_UP')).toBe(true);
     for (const to of ['DELIVERED', 'RETURNED', 'CANCELLED', 'REFUNDED', 'SETTLED', 'FAILED_DELIVERY']) {
       expect(requiresServerConfirm(to)).toBe(true);
     }
     // Intermediate steps are re-tappable, so queuing them offline is safe.
-    for (const to of ['PICKED_UP', 'IN_TRANSIT', 'RE_ATTEMPT']) {
+    for (const to of ['IN_TRANSIT', 'RE_ATTEMPT']) {
       expect(requiresServerConfirm(to)).toBe(false);
     }
   });

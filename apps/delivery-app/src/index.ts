@@ -78,6 +78,7 @@ export type { DeliveryStepId, StepState, TimelineStep } from './delivery-timelin
 export { formatPaisa, earningsRows, hasEarnings } from './earnings.js';
 export type { PayoutSummary, EarningRow } from './earnings.js';
 export { errorCopy, isRetryable } from './error-copy.js';
+export { normalizePickupHandoverCode } from './pickup-handover.js';
 export type { ErrorCopy } from './error-copy.js';
 export { routeNotification } from './notification-route.js';
 export type { NotificationRoute, NotificationScreen, NotificationLike } from './notification-route.js';

@@ -100,6 +100,9 @@ const EN: Dict = {
   'deliver.openMaps': 'Open in Maps',
   'deliver.store': 'Store',
   'deliver.customer': 'Customer',
+  'pickup.handoverCodeLabel': 'Pickup handover code (if issued)',
+  'pickup.handoverCodePlaceholder': '6-character code',
+  'pickup.handoverCodeHint': 'Enter the six-character code given by store staff. Leave blank when pickup verification is not enabled.',
 
   'safety.sos': 'SOS',
   'safety.shareTrip': 'Share trip',
@@ -394,6 +397,9 @@ const HI: Dict = {
   'deliver.openMaps': 'मैप में खोलें',
   'deliver.store': 'स्टोर',
   'deliver.customer': 'ग्राहक',
+  'pickup.handoverCodeLabel': 'पिकअप हैंडओवर कोड (यदि जारी किया गया हो)',
+  'pickup.handoverCodePlaceholder': '6 अक्षरों वाला कोड',
+  'pickup.handoverCodeHint': 'स्टोर स्टाफ से मिला छह अक्षरों वाला कोड डालें। पिकअप सत्यापन बंद हो तो खाली छोड़ें।',
 
   'safety.sos': 'SOS',
   'safety.shareTrip': 'ट्रिप शेयर करें',

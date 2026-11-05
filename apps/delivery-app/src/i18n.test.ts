@@ -68,6 +68,7 @@ const EN_KEYS: Record<string, true> = {
   'deliver.reportProblem': true, 'deliver.noActive': true, 'deliver.noActiveHint': true,
   'deliver.viewOffers': true, 'deliver.openMaps': true,
   'deliver.store': true, 'deliver.customer': true,
+  'pickup.handoverCodeLabel': true, 'pickup.handoverCodePlaceholder': true, 'pickup.handoverCodeHint': true,
   'deliver.eta': true, 'deliver.noAddress': true, 'deliver.note': true,
   'deliver.stepCompleted': true, 'deliver.stepCurrent': true, 'deliver.stepPending': true,
   'bg.heading': true, 'bg.onHint': true, 'bg.offHint': true, 'bg.enabled': true,

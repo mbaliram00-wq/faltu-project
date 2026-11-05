@@ -137,7 +137,7 @@
 | `apps/delivery-app/src/chrome.test.ts` | delivery-app | 5 tests |
 | `apps/delivery-app/src/cod-collect.test.ts` | delivery-app | 12 tests |
 | `apps/delivery-app/src/earnings-trust.test.ts` | delivery-app | 17 tests |
-| `apps/delivery-app/src/error-copy.test.ts` | delivery-app | 6 tests |
+| `apps/delivery-app/src/error-copy.test.ts` | delivery-app | 10 tests |
 | `apps/delivery-app/src/geofence.test.ts` | delivery-app | 6 tests |
 | `apps/delivery-app/src/i18n.test.ts` | delivery-app | 6 tests |
 | `apps/delivery-app/src/location-cadence.test.ts` | delivery-app | 8 tests |
@@ -145,6 +145,7 @@
 | `apps/delivery-app/src/offer-state.test.ts` | delivery-app | 7 tests |
 | `apps/delivery-app/src/offline-queue.test.ts` | delivery-app | 6 tests |
 | `apps/delivery-app/src/order-details.test.ts` | delivery-app | 5 tests |
+| `apps/delivery-app/src/pickup-handover.test.ts` | delivery-app | 2 tests |
 | `apps/delivery-app/src/profile-utils.test.ts` | delivery-app | 19 tests |
 | `apps/delivery-app/src/rider-labels.test.ts` | delivery-app | 8 tests |
 | `apps/delivery-app/src/rider-ux.test.ts` | delivery-app | 30 tests |
