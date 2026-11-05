@@ -6,6 +6,7 @@ const tx = vi.hoisted(() => ({
     updateMany: vi.fn(),
     findUnique: vi.fn(),
     upsert: vi.fn(),
+    create: vi.fn(),
   },
   payment: {
     findUnique: vi.fn(),
@@ -16,12 +17,15 @@ const tx = vi.hoisted(() => ({
   },
   rootPaymentFindUnique: vi.fn(),
   rootRefundFindFirst: vi.fn(),
+  rootRefundFindUnique: vi.fn(),
+  rootRefundCreate: vi.fn(),
+  rootRefundUpdateMany: vi.fn(),
 }));
 
-vi.mock('@faltu/db', () => ({ prisma: { $transaction: vi.fn(), payment: { findUnique: tx.rootPaymentFindUnique }, refund: { findFirst: tx.rootRefundFindFirst } } }));
+vi.mock('@faltu/db', () => ({ prisma: { $transaction: vi.fn(), payment: { findUnique: tx.rootPaymentFindUnique }, refund: { findFirst: tx.rootRefundFindFirst, findUnique: tx.rootRefundFindUnique, create: tx.rootRefundCreate, updateMany: tx.rootRefundUpdateMany } } }));
 
 import { prisma } from '@faltu/db';
-import { applyRefundSlice, hasUnrecordedSupportRefund, reconcileRefundWebhook } from './repository.js';
+import { applyRefundSlice, hasUnrecordedSupportRefund, reconcileRefundWebhook, upsertRefundRow } from './repository.js';
 
 const createdAt = new Date('2026-10-30T00:00:00.000Z');
 const paymentRow = {
@@ -46,6 +50,8 @@ const pendingRefund = {
   pspRefundId: 'rfnd_provider_1',
   reason: 'Customer request',
   actorId: 'support-1',
+  supportCaseId: 'case-1',
+  supportCaseAuditRecordedAt: null,
   idempotencyKey: 'refund_payment-1_500',
   createdAt,
   updatedAt: createdAt,
@@ -80,6 +86,63 @@ describe('hasUnrecordedSupportRefund repository lookup', () => {
   it('returns false when the processed refund already has an audit timestamp', async () => {
     tx.rootRefundFindFirst.mockResolvedValue(null);
     await expect(hasUnrecordedSupportRefund('payment-1', 'case-1')).resolves.toBe(false);
+  });
+});
+
+describe('upsertRefundRow monotonic idempotency', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('does not downgrade a concurrently processed refund on a stale PENDING replay', async () => {
+    tx.rootRefundFindUnique
+      .mockResolvedValueOnce({ ...pendingRefund, status: 'PROCESSED' })
+      .mockResolvedValueOnce({ ...pendingRefund, status: 'PROCESSED' });
+    tx.rootRefundUpdateMany.mockResolvedValue({ count: 0 });
+
+    const result = await upsertRefundRow({
+      idempotencyKey: 'refund_payment-1',
+      paymentId: 'payment-1',
+      orderId: 'order-1',
+      amountPaisa: 1_000,
+      status: 'PENDING',
+      actorId: 'support-1',
+      supportCaseId: 'case-1',
+    });
+
+    expect(result.status).toBe('PROCESSED');
+    expect(tx.rootRefundUpdateMany).toHaveBeenCalledWith({
+      where: {
+        idempotencyKey: 'refund_payment-1',
+        status: { not: 'PROCESSED' },
+      },
+      data: {
+        supportCaseId: 'case-1',
+        actorId: 'support-1',
+        status: 'PENDING',
+      },
+    });
+  });
+
+  it('rejects reuse of one refund idempotency key for a different support case', async () => {
+    tx.rootRefundFindUnique.mockResolvedValue({
+      ...pendingRefund,
+      status: 'PENDING',
+      supportCaseId: 'case-1',
+    });
+
+    await expect(
+      upsertRefundRow({
+        idempotencyKey: pendingRefund.idempotencyKey,
+        paymentId: 'payment-1',
+        orderId: 'order-1',
+        amountPaisa: pendingRefund.amountPaisa,
+        status: 'PENDING',
+        supportCaseId: 'case-2',
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: expect.objectContaining({ code: 'REFUND_CASE_LINK_CONFLICT' }),
+    });
+    expect(tx.rootRefundUpdateMany).not.toHaveBeenCalled();
   });
 });
 
