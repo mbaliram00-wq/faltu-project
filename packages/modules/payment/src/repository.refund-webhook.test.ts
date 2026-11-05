@@ -78,7 +78,16 @@ describe('hasUnrecordedSupportRefund repository lookup', () => {
         idempotencyKey: 'refund_payment-1',
         status: 'PROCESSED',
         supportCaseAuditRecordedAt: null,
-        OR: [{ supportCaseId: 'case-1' }, { supportCaseId: null }],
+        OR: [
+          { supportCaseId: 'case-1' },
+          {
+            supportCaseId: null,
+            OR: [
+              { reason: 'Support case case-1' },
+              { reason: 'Support cancellation case case-1' },
+            ],
+          },
+        ],
       },
       select: { id: true },
     });
@@ -87,6 +96,27 @@ describe('hasUnrecordedSupportRefund repository lookup', () => {
   it('returns false when the processed refund already has an audit timestamp', async () => {
     tx.rootRefundFindFirst.mockResolvedValue(null);
     await expect(hasUnrecordedSupportRefund('refund_payment-1', 'case-1')).resolves.toBe(false);
+  });
+
+  it('does not treat an unrelated Admin/system refund as eligible for Support audit repair', async () => {
+    tx.rootRefundFindFirst.mockResolvedValue(null);
+
+    await expect(hasUnrecordedSupportRefund('refund_payment-1', 'case-1')).resolves.toBe(false);
+
+    expect(tx.rootRefundFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        OR: [
+          { supportCaseId: 'case-1' },
+          {
+            supportCaseId: null,
+            OR: [
+              { reason: 'Support case case-1' },
+              { reason: 'Support cancellation case case-1' },
+            ],
+          },
+        ],
+      }),
+    }));
   });
 });
 
