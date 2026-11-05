@@ -72,7 +72,7 @@ export function aggregateLineCoverage(summary) {
   const result = new Map();
 
   for (const [file, value] of Object.entries(summary ?? {})) {
-    const normalized = String(file).replaceAll('\\\\', '/');
+    const normalized = String(file).replaceAll(String.fromCharCode(92), '/');
     const marker = normalized.lastIndexOf('/apps/');
     const relativePath =
       marker >= 0
