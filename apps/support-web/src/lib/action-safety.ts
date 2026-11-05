@@ -5,8 +5,9 @@
  * action must state its impact and be explicitly confirmed before the request is
  * sent (prompt §26 / §31). Pure + unit-tested so wording lives in one place.
  *
- * NOTE: support has no ticket/message backend today (no ticket module/endpoints),
- * so this covers the order/payment/return actions the API actually exposes.
+ * Support cases are backed by the Support module. These descriptors cover
+ * order/payment/return actions and case-linked refund/audit operations exposed
+ * by the API; authorization remains server-enforced.
  */
 
 export type SupportActionKind =
