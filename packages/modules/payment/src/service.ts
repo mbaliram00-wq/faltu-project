@@ -1,6 +1,6 @@
 import * as repo from './repository.js';
 import { createHash } from 'node:crypto';
-import { badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
+import { AppError, badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import { assessRefund, type RefundAssessment } from './refund-engine.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import { type RazorpayProvider } from './razorpay.js';
@@ -745,15 +745,18 @@ export function assertSupportRefundCaseAllowed(
   payment: Pick<Payment, 'orderId'>,
   supportCase: { orderId: string | null; intent: string; status: string } | null | undefined,
 ): void {
-  if (!supportCase) throw forbidden('Linked support case not found');
+  const reject = (message: string): never => {
+    throw new AppError(403, 'SUPPORT_REFUND_CASE_INVALID', message);
+  };
+  if (!supportCase) reject('Linked support case not found');
   if (supportCase.intent !== 'refund') {
-    throw forbidden('Support refunds require a refund-intent case');
+    reject('Support refunds require a refund-intent case');
   }
   if (supportCase.status !== 'OPEN' && supportCase.status !== 'RESOLVED') {
-    throw forbidden('Support refund case must be OPEN or RESOLVED');
+    reject('Support refund case must be OPEN or RESOLVED');
   }
   if (supportCase.orderId !== payment.orderId) {
-    throw forbidden('Support case must be linked to the payment order');
+    reject('Support case must be linked to the payment order');
   }
 }
 
