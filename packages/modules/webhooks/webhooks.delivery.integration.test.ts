@@ -91,6 +91,7 @@ describe('partner webhook delivery (real PostgreSQL)', () => {
 
     const workerOne = processWebhookDeliveries({
       prisma,
+      lookupHost: async () => [{ address: '93.184.216.34', family: 4 }],
       post: async () => {
         postCalls += 1;
         activePosts += 1;
@@ -145,6 +146,7 @@ describe('partner webhook delivery (real PostgreSQL)', () => {
 
     const processed = await processWebhookDeliveries({
       prisma,
+      lookupHost: async () => [{ address: '93.184.216.34', family: 4 }],
       post: async () => {
         activePosts += 1;
         maximumActivePosts = Math.max(maximumActivePosts, activePosts);
@@ -181,6 +183,7 @@ describe('partner webhook delivery (real PostgreSQL)', () => {
 
     const run = processWebhookDeliveries({
       prisma,
+      lookupHost: async () => [{ address: '93.184.216.34', family: 4 }],
       post: async (_url, init) => {
         const deliveryId = init.headers['X-Faltu-Delivery-Id'];
         if (deliveryId === failureId) {
