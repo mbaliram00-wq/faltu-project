@@ -25,6 +25,7 @@ import './style.css';
 import { escapeHtml, short, bindEvent, connStatus } from '@faltu/utils/ui';
 import { actionImpact, shortTarget, type SupportActionKind } from './lib/action-safety.js';
 import { renderCaseTimeline } from './lib/case-timeline.js';
+import { refundCaseIdForOrder } from './lib/refund-case.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -306,6 +307,8 @@ function tabBarHtml() {
 }
 
 function ordersHtml() {
+  const currentRefundCaseId = order ? refundCaseIdForOrder(selectedCase, String(order.id)) : null;
+  const paidPaymentNeedsRefundCase = payment?.status === 'CONFIRMED';
   let html = `
     <section class="card">
       <label>Order UUID</label>
@@ -326,14 +329,22 @@ function ordersHtml() {
       </h2>
       <div class="row">
         <button type="button" id="advance" disabled="${loading}">→ Delivered</button>
-        <button type="button" class="danger" id="cancel" disabled="${loading}">Cancel order</button>
+        <button type="button" class="danger" id="cancel" ${loading || paidPaymentNeedsRefundCase ? 'disabled' : ''}>Cancel order</button>
         ${String(order.status) === 'RETURN_REQUESTED' ? `<button type="button" id="completeReturn" disabled="${loading}">Complete return</button>` : ''}
         ${['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(order.status)) ? `<button type="button" id="settle" disabled="${loading}">Settle</button>` : ''}
-        ${payment ? `<button type="button" class="danger" id="refund" disabled="${loading}">Refund payment</button><button type="button" id="cancelRefund" disabled="${loading}">Cancel + refund</button>` : ''}
+        ${payment ? `<button type="button" class="danger" id="refund" ${loading || payment.status !== 'CONFIRMED' || !currentRefundCaseId ? 'disabled' : ''}>Refund payment</button>` : ''}
       </div>
       ${payment
         ? `<p class="muted">Payment <code>${short(String(payment.id))}</code> <span class="badge">${escapeHtml(String(payment.status))}</span> ${payment.amountPaisa} paisa</p>`
         : '<p class="muted">No payment row</p>'}
+      ${paidPaymentNeedsRefundCase
+        ? currentRefundCaseId
+          ? `<p class="muted">Refund authorization: linked case <code>${short(currentRefundCaseId)}</code>. Refund remains subject to server validation and provider status.</p>`
+          : '<p class="muted">Paid-order refunds require an OPEN or RESOLVED refund-intent case linked to this exact order. Open the case in the Cases tab, then return here. The server enforces this requirement.</p>'
+        : ''}
+      ${paidPaymentNeedsRefundCase
+        ? '<p class="muted">For a confirmed payment, use the case-linked Refund payment action. The support cancel flow is disabled here because its automatic-refund path does not carry the case authorization.</p>'
+        : ''}
       ${advice
         ? `<p class="muted">Refund advice: <strong>${escapeHtml(advice.verdict)}</strong> (score ${advice.score}) ${advice.triggeredRules.join(', ') || 'no rules'}</p>`
         : ''}
@@ -650,6 +661,10 @@ function render() {
       bindEvent(document.querySelector('#cancel'), 'click', () => {
         void (async () => {
           if (!order) return;
+          if (payment?.status === 'CONFIRMED') {
+            setStatus('Paid-order cancellation is disabled in Support until the server path requires a linked refund case. Use the case-linked Refund payment action instead.');
+            return;
+          }
           const reason = await showModal('Cancel reason', [{ label: 'Reason', defaultValue: 'support-requested' }]);
           if (reason === null) return;
           if (!(await confirmModal('CANCEL_ORDER', String(order.id)))) return;
@@ -657,7 +672,7 @@ function render() {
           void client()
             .cancelOrder(String(order.id), reason ? { reason } : undefined)
             .then((o) => lookup(String(o.id)).then(() => o))
-            .then((o) => setStatus(o.refund?.paymentStatus === 'REFUNDED' ? `Cancelled · refunded ${o.refund.amountPaisa}p · ${o.status}` : `Cancelled · ${o.status}`))
+            .then((o) => setStatus(`Cancellation completed · ${o.status}`))
             .catch((e) => setStatus(String(e)))
             .finally(() => { loading = false; render(); });
         })();
@@ -690,34 +705,20 @@ function render() {
       });
       bindEvent(document.querySelector('#refund'), 'click', () => {
         void (async () => {
-          if (!payment) return;
+          if (!order || !payment || payment.status !== 'CONFIRMED') return;
+          const caseId = refundCaseIdForOrder(selectedCase, String(order.id));
+          if (!caseId) {
+            setStatus('Refund blocked: open an OPEN/RESOLVED refund-intent case linked to this order.');
+            return;
+          }
           if (!(await confirmModal('REFUND_PAYMENT', String(payment.id)))) return;
           loading = true; render();
           void client()
-            .refundPayment(String(payment.id))
-            .then(() => lookup(String(order!.id)))
-            .then(() => setStatus('Refunded'))
+            .refundPayment(String(payment.id), { caseId })
+            .then((updated) => lookup(String(order!.id)).then(() => updated))
+            .then((updated) => setStatus(`Refund request recorded · payment status ${updated.status}`))
             .catch((e) => setStatus(String(e)))
             .finally(() => { loading = false; render(); });
-        })();
-      });
-      bindEvent(document.querySelector('#cancelRefund'), 'click', () => {
-        void (async () => {
-          if (!order) return;
-          const id = String(order.id);
-          if (!(await confirmModal('CANCEL_REFUND', id))) return;
-          loading = true; render();
-          try {
-            try { await client().transitionOrderStatus(id, 'CANCELLED'); } catch { /* already cancelled */ }
-            const pay = await client().getPaymentByOrder(id);
-            if (pay.status === 'CONFIRMED') await client().refundPayment(pay.id);
-            await lookup(id);
-            setStatus('Cancel + refund attempted');
-          } catch (e) {
-            setStatus(String(e));
-          } finally {
-            loading = false; render();
-          }
         })();
       });
     }
