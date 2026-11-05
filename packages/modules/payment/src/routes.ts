@@ -736,44 +736,24 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     if (!service.canRefundPayment(user)) throw forbidden('Refund not allowed for this role');
     const id = req.params['id'] as string;
     const caseId = req.body?.caseId as string | undefined;
-    // Support cannot fall back to an unlinked refund if its policy gate is not
-    // configured. Admins may omit a case; when they provide one it is validated
-    // and audited through the same locked authorization path.
     if (user.role === 'support' && !caseId) {
       throw forbidden('Support refunds require a linked support case (caseId)');
     }
-    if (user.role === 'support' && !deps.supportRefunds) {
+    if (caseId && !deps.supportRefunds) {
       throw forbidden('Support refund authorization is not configured');
     }
 
-    if (caseId && deps.supportRefunds) {
-      const paymentPre = await service.getPayment(id);
-      if (!paymentPre) throw notFound('Payment');
-      const payment = await deps.supportRefunds.withRefundAuthorization(
-        paymentPre,
-        user.sub,
-        caseId,
-        async (appendAuditNote) => {
-          const refunded = await service.markRefunded(
-            id,
-            user.sub,
-            deps,
-            undefined,
-            `Support case ${caseId}`,
-            caseId,
-          );
-          await appendAuditNote(
-            refunded.id,
-            `Refund issued: ${refunded.refundedAmountPaisa ?? refunded.amountPaisa} paisa from payment ${refunded.id} (payment now ${refunded.status}).`,
-          );
-          return refunded;
-        },
-      );
-      res.json(payment);
-      return;
-    }
-
-    const payment = await service.markRefunded(id, user.sub, deps);
+    // markRefunded reserves the case-linked PENDING ledger claim under the
+    // Support case lock, calls the PSP outside that transaction, then reacquires
+    // the lock to write the durable case audit note.
+    const payment = await service.markRefunded(
+      id,
+      user.sub,
+      deps,
+      undefined,
+      caseId ? `Support case ${caseId}` : undefined,
+      caseId,
+    );
     res.json(payment);
   }));
 
