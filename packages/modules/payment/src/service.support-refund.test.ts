@@ -5,10 +5,11 @@ const repository = vi.hoisted(() => ({
   upsertRefundRow: vi.fn(),
   applyRefundSlice: vi.fn(),
   hasUnrecordedSupportRefund: vi.fn(),
+  reconcileRefundWebhook: vi.fn(),
 }));
 vi.mock('./repository.js', () => repository);
 
-import { markRefunded } from './service.js';
+import { markRefunded, reconcileRefundFromWebhook } from './service.js';
 import type { Payment } from './types.js';
 
 const payment: Payment = {
@@ -141,6 +142,160 @@ describe('markRefunded Support case claim lifecycle', () => {
     expect(auditNotes).toEqual([
       'Refund issued after order cancellation: 1000 paisa from payment payment-1 (payment now REFUNDED).',
     ]);
+  });
+
+  it('records Support case audit after a processed refund webhook', async () => {
+    const lockState = { active: false };
+    const auditNotes: string[] = [];
+    const gate = supportGate(lockState, auditNotes);
+    const refundedPayment = {
+      ...payment,
+      status: 'REFUNDED' as const,
+      refundedAmountPaisa: 1_000,
+    };
+    repository.reconcileRefundWebhook.mockResolvedValue({
+      outcome: 'APPLIED',
+      refund: {
+        id: 'refund-row-1',
+        paymentId: 'payment-1',
+        orderId: 'order-1',
+        amountPaisa: 1_000,
+        status: 'PROCESSED',
+        reason: 'Support cancellation case case-1',
+        actorId: 'support-1',
+        supportCaseId: 'case-1',
+        supportCaseAuditRecordedAt: null,
+        createdAt: '2026-11-05T00:00:00.000Z',
+        updatedAt: '2026-11-05T00:00:00.000Z',
+      },
+      payment: refundedPayment,
+      supportAudit: {
+        caseId: 'case-1',
+        actorId: 'support-1',
+        idempotencyKey: 'refund_payment-1',
+        auditRecordedAt: null,
+      },
+    });
+    const onRefunded = vi.fn();
+
+    const result = await reconcileRefundFromWebhook(
+      {
+        pspRefundId: 'rfnd_provider_1',
+        paymentGatewayTxId: 'pay_provider_1',
+        amountPaisa: 1_000,
+        status: 'PROCESSED',
+      },
+      'webhook-secret',
+      {
+        webhookSecret: 'webhook-secret',
+        supportRefunds: gate as never,
+        onRefunded,
+      },
+    );
+
+    expect(result).toMatchObject({ received: true, applied: true, refundStatus: 'PROCESSED' });
+    expect(gate.withRefundAuthorization).toHaveBeenCalledTimes(1);
+    expect(auditNotes).toEqual([
+      'Refund issued after order cancellation: 1000 paisa from payment payment-1 (payment now REFUNDED).',
+    ]);
+    expect(onRefunded).toHaveBeenCalledWith('order-1', 'webhook');
+  });
+
+  it('repairs a missing Support audit on a duplicate processed webhook without regressing the ledger', async () => {
+    const lockState = { active: false };
+    const auditNotes: string[] = [];
+    const gate = supportGate(lockState, auditNotes);
+    const refundedPayment = {
+      ...payment,
+      status: 'REFUNDED' as const,
+      refundedAmountPaisa: 1_000,
+    };
+    repository.reconcileRefundWebhook.mockResolvedValue({
+      outcome: 'FINAL',
+      refund: {
+        id: 'refund-row-1',
+        paymentId: 'payment-1',
+        orderId: 'order-1',
+        amountPaisa: 1_000,
+        status: 'PROCESSED',
+        reason: 'Support case case-1',
+        actorId: 'support-1',
+        supportCaseId: 'case-1',
+        supportCaseAuditRecordedAt: null,
+        createdAt: '2026-11-05T00:00:00.000Z',
+        updatedAt: '2026-11-05T00:00:00.000Z',
+      },
+      payment: refundedPayment,
+      supportAudit: {
+        caseId: 'case-1',
+        actorId: 'support-1',
+        idempotencyKey: 'refund_payment-1',
+        auditRecordedAt: null,
+      },
+    });
+    const onRefunded = vi.fn();
+
+    const result = await reconcileRefundFromWebhook(
+      {
+        pspRefundId: 'rfnd_provider_1',
+        paymentGatewayTxId: 'pay_provider_1',
+        amountPaisa: 1_000,
+        status: 'PROCESSED',
+      },
+      'webhook-secret',
+      {
+        webhookSecret: 'webhook-secret',
+        supportRefunds: gate as never,
+        onRefunded,
+      },
+    );
+
+    expect(result).toMatchObject({ received: true, duplicate: true, refundStatus: 'PROCESSED' });
+    expect(gate.withRefundAuthorization).toHaveBeenCalledTimes(1);
+    expect(auditNotes).toEqual([
+      'Refund issued: 1000 paisa from payment payment-1 (payment now REFUNDED).',
+    ]);
+    expect(onRefunded).toHaveBeenCalledWith('order-1', 'webhook');
+  });
+
+  it('does not re-open a closed case when a processed webhook already has its audit marker', async () => {
+    const gate = supportGate({ active: false }, []);
+    repository.reconcileRefundWebhook.mockResolvedValue({
+      outcome: 'FINAL',
+      refund: {
+        id: 'refund-row-1',
+        paymentId: 'payment-1',
+        orderId: 'order-1',
+        amountPaisa: 1_000,
+        status: 'PROCESSED',
+        actorId: 'support-1',
+        supportCaseId: 'case-1',
+        supportCaseAuditRecordedAt: '2026-11-05T01:00:00.000Z',
+        createdAt: '2026-11-05T00:00:00.000Z',
+        updatedAt: '2026-11-05T01:00:00.000Z',
+      },
+      payment: { ...payment, status: 'REFUNDED', refundedAmountPaisa: 1_000 },
+      supportAudit: {
+        caseId: 'case-1',
+        actorId: 'support-1',
+        idempotencyKey: 'refund_payment-1',
+        auditRecordedAt: new Date('2026-11-05T01:00:00.000Z'),
+      },
+    });
+
+    const result = await reconcileRefundFromWebhook(
+      {
+        pspRefundId: 'rfnd_provider_1',
+        paymentGatewayTxId: 'pay_provider_1',
+        amountPaisa: 1_000,
+        status: 'PROCESSED',
+      },
+      'webhook-secret',
+      { webhookSecret: 'webhook-secret', supportRefunds: gate as never },
+    );
+
+    expect(result).toMatchObject({ received: true, duplicate: true });
+    expect(gate.withRefundAuthorization).not.toHaveBeenCalled();
   });
 
   it('fails closed when a support case id is supplied without the shared authorization gate', async () => {
