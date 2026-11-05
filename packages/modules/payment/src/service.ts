@@ -762,8 +762,14 @@ export function canRefundPayment(user: { role: string }): boolean {
  * to the exact payment order. A null orderId is never treated as a match.
  */
 export function assertSupportRefundCaseAllowed(
-  payment: Pick<Payment, 'orderId'>,
-  supportCase: { orderId: string | null; intent: string; status: string } | null | undefined,
+  payment: Pick<Payment, 'orderId' | 'userId'>,
+  supportCase: {
+    orderId: string | null;
+    buyerId: string | null;
+    riderId: string | null;
+    intent: string;
+    status: string;
+  } | null | undefined,
 ): void {
   const reject = (message: string): never => {
     throw new AppError(403, 'SUPPORT_REFUND_CASE_INVALID', message);
@@ -777,6 +783,9 @@ export function assertSupportRefundCaseAllowed(
   }
   if (supportCase.orderId !== payment.orderId) {
     reject('Support case must be linked to the payment order');
+  }
+  if (supportCase.buyerId !== payment.userId || supportCase.riderId !== null) {
+    reject('Support refund case must belong to the payment buyer');
   }
 }
 
