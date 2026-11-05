@@ -630,6 +630,28 @@ export async function upsertRefundRow(input: {
   return toRefund(row);
 }
 
+/**
+ * A Support refund may have reached the provider but not yet have a durable
+ * case audit note (for example, after a provider timeout or process restart).
+ * This lookup lets an idempotent retry repair that note without issuing a
+ * second refund.
+ */
+export async function hasUnrecordedSupportRefund(
+  paymentId: string,
+  supportCaseId: string,
+): Promise<boolean> {
+  const row = await prisma.refund.findFirst({
+    where: {
+      paymentId,
+      supportCaseId,
+      status: 'PROCESSED',
+      supportCaseAuditRecordedAt: null,
+    },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
 export type RefundWebhookStatus = 'PROCESSED' | 'FAILED';
 
 async function enqueueRefundOrderSideEffect(
