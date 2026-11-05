@@ -796,17 +796,29 @@ function render() {
               ...(reason ? { reason } : {}),
               ...(caseId ? { caseId } : {}),
             });
+            const refund = cancelled.refund;
+            const outcome = refund?.paymentStatus === 'REFUND_BLOCKED'
+              ? 'refund blocked; no provider request was sent'
+              : refund?.ledgerStatus === 'PENDING'
+                ? 'refund pending provider confirmation; wait for webhook reconciliation'
+                : refund?.ledgerStatus === 'FAILED'
+                  ? 'provider refund failed; inspect the refund ledger before retrying'
+                  : refund?.ledgerStatus === 'PROCESSED' || refund?.paymentStatus === 'REFUNDED'
+                    ? 'refund processed'
+                    : refund
+                      ? `refund outcome unconfirmed (payment ${refund.paymentStatus}); inspect the refund ledger before retrying`
+                      : null;
             setStatus(
-              cancelled.refund?.paymentStatus
-                ? `Cancellation ${cancelled.status} · refund ${cancelled.refund.paymentStatus}`
+              outcome
+                ? `Cancellation ${cancelled.status} · ${outcome}`
                 : `Cancellation completed · ${cancelled.status}`,
             );
             try {
               await lookup(String(order.id));
             } catch {
               setStatus(
-                cancelled.refund?.paymentStatus
-                  ? `Cancellation ${cancelled.status} · refund ${cancelled.refund.paymentStatus}; order details could not be refreshed.`
+                outcome
+                  ? `Cancellation ${cancelled.status} · ${outcome}; order details could not be refreshed.`
                   : `Cancellation completed · ${cancelled.status}; order details could not be refreshed.`,
               );
             }
