@@ -130,6 +130,26 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     });
   });
 
+  it('prevents support and admin from manufacturing REFUNDED through the generic status route', async () => {
+    row.status = 'CANCELLED';
+    for (const role of ['support', 'admin']) {
+      actingAs = role;
+      const res = await fetch(`${base}/orders/order-1/status`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'REFUNDED' }),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({
+        error: { message: 'Refund status is owned by payment and return workflows' },
+      });
+    }
+    // The payment/return service owns the financial transition; this generic
+    // route must not update the order or write an event for it.
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.orderEvent.create).not.toHaveBeenCalled();
+  });
+
   it('returns the committed order for a same-status retry (timeout after server success)', async () => {
     row.status = 'CANCELLED';
     const res = await fetch(`${base}/orders/order-1/status`, {
