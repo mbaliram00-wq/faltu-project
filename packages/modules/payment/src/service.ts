@@ -1,4 +1,5 @@
 import * as repo from './repository.js';
+import type { Prisma } from '@faltu/db';
 import { createHash } from 'node:crypto';
 import { AppError, badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import { assessRefund, type RefundAssessment } from './refund-engine.js';
@@ -676,7 +677,7 @@ export async function markRefunded(
       payment,
       actorId,
       supportCaseId,
-      async () => {
+      async (_appendAuditNote, tx) => {
         await repo.upsertRefundRow({
           idempotencyKey,
           paymentId: payment.id,
@@ -686,7 +687,7 @@ export async function markRefunded(
           reason: ledgerReason,
           actorId,
           supportCaseId,
-        });
+        }, tx);
       },
     );
   }
@@ -843,7 +844,10 @@ export interface SupportRefundGate {
     payment: Payment,
     actorId: string,
     caseId: string,
-    work: (appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>) => Promise<T>,
+    work: (
+      appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>,
+      tx: Prisma.TransactionClient,
+    ) => Promise<T>,
   ): Promise<T>;
 }
 
