@@ -69,7 +69,9 @@ export async function withSupportRefundCaseAuthorization<T>(
   caseId: string | undefined,
   actorId: string,
   validateCase: (supportCase: SupportCase | null) => void,
-  work: (appendAuditNote: (paymentId: string, body: string) => Promise<void>) => Promise<T>,
+  work: (
+    appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>,
+  ) => Promise<T>,
 ): Promise<T> {
   if (!caseId) {
     validateCase(null);
@@ -82,39 +84,33 @@ export async function withSupportRefundCaseAuthorization<T>(
       const row = await tx.supportCase.findUnique({ where: { id: caseId } });
       validateCase(row as SupportCase | null);
 
-      const appendAuditNote = async (paymentId: string, body: string): Promise<void> => {
-        const processedRefunds = await tx.refund.findMany({
-          where: { paymentId, status: 'PROCESSED' },
-          select: { id: true, supportCaseId: true, supportCaseAuditRecordedAt: true },
-        });
-        if (!processedRefunds.length) {
+      const appendAuditNote = async (
+        idempotencyKey: string,
+        paymentId: string,
+        body: string,
+      ): Promise<void> => {
+        const refund = await tx.refund.findUnique({ where: { idempotencyKey } });
+        if (!refund || refund.paymentId !== paymentId || refund.status !== 'PROCESSED') {
           throw conflict('Processed refund ledger row not found for audit repair', {
             code: 'REFUND_LEDGER_NOT_FOUND',
             paymentId,
+            idempotencyKey,
           });
         }
-        const conflictingRefund = processedRefunds.find(
-          (refund) => refund.supportCaseId && refund.supportCaseId !== caseId,
-        );
-        if (conflictingRefund) {
+        if (refund.supportCaseId && refund.supportCaseId !== caseId) {
           throw conflict('Refund ledger is already attributed to another support case', {
             code: 'REFUND_CASE_LINK_CONFLICT',
             paymentId,
-            refundId: conflictingRefund.id,
+            refundId: refund.id,
           });
         }
+        if (refund.supportCaseAuditRecordedAt !== null) return;
 
-        const unrecordedRefundIds = processedRefunds
-          .filter((refund) => refund.supportCaseAuditRecordedAt === null)
-          .map((refund) => refund.id);
-        if (!unrecordedRefundIds.length) return;
-
-        // Also handles repair of a pre-existing refund whose ledger row was
-        // created before Support case linking was introduced. Never reassign
-        // a refund already attributed to a different case.
+        // Audit exactly the refund slice being authorized. Different partial
+        // refunds on the same payment may legitimately reference different cases.
         const recorded = await tx.refund.updateMany({
           where: {
-            id: { in: unrecordedRefundIds },
+            idempotencyKey,
             paymentId,
             status: 'PROCESSED',
             supportCaseAuditRecordedAt: null,
