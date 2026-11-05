@@ -1,6 +1,8 @@
 export interface RefundCaseCandidate {
   id: string;
   orderId: string | null;
+  buyerId: string | null;
+  riderId: string | null;
   intent: string;
   status: string;
 }
@@ -12,8 +14,10 @@ export interface RefundCaseCandidate {
 export function refundCaseIdForOrder(
   candidate: RefundCaseCandidate | null | undefined,
   orderId: string,
+  buyerId: string,
 ): string | null {
   if (!candidate || candidate.intent !== 'refund' || candidate.orderId !== orderId) return null;
+  if (candidate.buyerId !== buyerId || candidate.riderId !== null) return null;
   if (candidate.status !== 'OPEN' && candidate.status !== 'RESOLVED') return null;
   return candidate.id;
 }
