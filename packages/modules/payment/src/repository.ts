@@ -643,9 +643,9 @@ export async function hasUnrecordedSupportRefund(
   const row = await prisma.refund.findFirst({
     where: {
       paymentId,
-      supportCaseId,
       status: 'PROCESSED',
       supportCaseAuditRecordedAt: null,
+      OR: [{ supportCaseId }, { supportCaseId: null }],
     },
     select: { id: true },
   });
