@@ -1,5 +1,5 @@
 /**
- * E2E journey suites (J1–J8) against the live monolith.
+ * E2E journey suites (J1–J9) against the live monolith.
  * Skips cleanly when the server is down (same contract as lifecycle.integration.test.ts).
  *
  * Run: make dev (or pnpm eco dev) then pnpm test:integration
@@ -8,6 +8,7 @@
  * J2 — Grocery (dark store): order → pay → auto-accept → pick (short-pick evidence) → pack → deliver
  * J3 — Cancel before STORE_ACCEPTED → payment refunded + refund-ledger row
  * J8 — Grocery photo evidence storage + default-off proof policy + OTP fallback
+ * J9 — Support cancellation requires an exact refund case and records the ledger/audit note
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 
