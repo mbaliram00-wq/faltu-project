@@ -355,7 +355,7 @@ describe('withSupportRefundCaseAuthorization', () => {
     vi.mocked(prisma.supportCaseMessage.create).mockResolvedValue({ id: 'refund-message' } as never);
     vi.mocked(prisma.supportCase.update).mockResolvedValue(caseRow as never);
     vi.mocked(prisma.refund.findMany).mockResolvedValue([
-      { id: 'refund-1', supportCaseId: 'c1' },
+      { id: 'refund-1', supportCaseId: 'c1', supportCaseAuditRecordedAt: null },
     ] as never);
 
     const sequence: string[] = [];
@@ -393,8 +393,10 @@ describe('withSupportRefundCaseAuthorization', () => {
     });
     expect(prisma.refund.updateMany).toHaveBeenCalledWith({
       where: {
+        id: { in: ['refund-1'] },
         paymentId: 'payment-1',
         status: 'PROCESSED',
+        supportCaseAuditRecordedAt: null,
         OR: [{ supportCaseId: null }, { supportCaseId: 'c1' }],
       },
       data: {
@@ -404,7 +406,7 @@ describe('withSupportRefundCaseAuthorization', () => {
     });
   });
 
-  it('blocks case closure racing a timed-out PSP request while the durable refund claim is pending', async () => {
+  it('blocks case closure after a durable claim while the PSP call runs outside the case transaction', async () => {
     let caseState: any = { ...caseRow, orderId: 'order-1', intent: 'refund' };
     let refundState: any = null;
     let transactionTail = Promise.resolve();
@@ -463,46 +465,48 @@ describe('withSupportRefundCaseAuthorization', () => {
     );
 
     const providerCall = vi.fn(async () => {
-      // markRefunded persists this ledger claim before issuing the PSP request.
-      refundState = { id: 'refund-1', status: 'PENDING' };
       notifyProviderStarted();
       await providerMayReturn;
       throw new Error('Razorpay request timed out; provider outcome is unknown');
     });
-    const refundAttempt = withSupportRefundCaseAuthorization(
-      'c1',
-      'agent-1',
-      (row) => {
-        if (!row || row.orderId !== 'order-1' || row.intent !== 'refund' ||
-          (row.status !== 'OPEN' && row.status !== 'RESOLVED')) {
-          throw new Error('case authorization invalid');
-        }
-      },
-      async () => providerCall(),
-    );
+    const refundAttempt = (async () => {
+      await withSupportRefundCaseAuthorization(
+        'c1',
+        'agent-1',
+        (row) => {
+          if (!row || row.orderId !== 'order-1' || row.intent !== 'refund' ||
+            (row.status !== 'OPEN' && row.status !== 'RESOLVED')) {
+            throw new Error('case authorization invalid');
+          }
+        },
+        async () => {
+          // This durable row commits while the case lock is held. The provider
+          // request starts only after the short authorization transaction ends.
+          refundState = { id: 'refund-1', status: 'PENDING' };
+        },
+      );
+      return providerCall();
+    })();
 
     await providerStarted;
-    let closeSettled = false;
     const closeAttempt = updateCase('c1', { status: 'CLOSED', agentId: 'agent-2' })
       .then(() => null, (error: unknown) => error)
-      .finally(() => { closeSettled = true; });
+      .finally(() => { caseUpdateCalls += 1; });
 
-    // The closure attempts the same case lock and must wait while the provider
-    // call is unresolved. It cannot change the case between authorization and PSP outcome.
+    // Case closure acquires the lock immediately, sees the durable PENDING
+    // ledger claim, and fails without waiting for the PSP request to finish.
     await secondLockRequested;
-    expect(closeSettled).toBe(false);
-    expect(caseState.status).toBe('OPEN');
-    expect(caseUpdateCalls).toBe(0);
-
-    resolveProvider();
-    await expect(refundAttempt).rejects.toThrow('Razorpay request timed out');
     const closeError = await closeAttempt;
     expect(closeError).toMatchObject({
       statusCode: 409,
       details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
     });
+    expect(caseState.status).toBe('OPEN');
+    expect(caseUpdateCalls).toBe(1); // finally only; no Prisma update occurred.
+
+    resolveProvider();
+    await expect(refundAttempt).rejects.toThrow('Razorpay request timed out');
     expect(providerCall).toHaveBeenCalledTimes(1);
-    expect(caseUpdateCalls).toBe(0);
     expect(caseState.status).toBe('OPEN');
     expect(refundState).toMatchObject({ status: 'PENDING' });
   });
@@ -515,7 +519,7 @@ describe('withSupportRefundCaseAuthorization', () => {
       intent: 'refund',
     } as never);
     vi.mocked(prisma.refund.findMany).mockResolvedValue([
-      { id: 'legacy-refund', supportCaseId: null },
+      { id: 'legacy-refund', supportCaseId: null, supportCaseAuditRecordedAt: null },
     ] as never);
     vi.mocked(prisma.refund.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.supportCaseMessage.findFirst).mockResolvedValue(null);
@@ -530,8 +534,10 @@ describe('withSupportRefundCaseAuthorization', () => {
 
     expect(prisma.refund.updateMany).toHaveBeenCalledWith({
       where: {
+        id: { in: ['legacy-refund'] },
         paymentId: 'payment-1',
         status: 'PROCESSED',
+        supportCaseAuditRecordedAt: null,
         OR: [{ supportCaseId: null }, { supportCaseId: 'c1' }],
       },
       data: {
@@ -557,7 +563,7 @@ describe('withSupportRefundCaseAuthorization', () => {
       intent: 'refund',
     } as never);
     vi.mocked(prisma.refund.findMany).mockResolvedValue([
-      { id: 'refund-1', supportCaseId: 'other-case' },
+      { id: 'refund-1', supportCaseId: 'other-case', supportCaseAuditRecordedAt: null },
     ] as never);
 
     await expect(
