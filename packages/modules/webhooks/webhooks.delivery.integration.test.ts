@@ -7,7 +7,12 @@ import { randomUUID } from 'node:crypto';
 import { processWebhookDeliveries } from './src/service.js';
 
 type PrismaClient = typeof import('@faltu/db').prisma;
-let prisma: PrismaClient;
+let prisma: PrismaClient | undefined;
+
+function dbClient(): PrismaClient {
+  if (!prisma) throw new Error('integration database has not been initialized');
+  return prisma;
+}
 
 const testDatabaseUrl = process.env['TEST_DATABASE_URL'];
 const cleanupTasks: Array<() => Promise<void>> = [];
@@ -35,14 +40,15 @@ afterAll(async () => {
 });
 
 async function seedWebhook(deliveryCount: number, failureCount = 0) {
+  const db = dbClient();
   const storeId = randomUUID();
   const webhookId = randomUUID();
   const deliveryIds = Array.from({ length: deliveryCount }, () => randomUUID());
 
-  await prisma.store.create({
+  await db.store.create({
     data: { id: storeId, name: `webhook-integration-${storeId}` },
   });
-  await prisma.partnerWebhook.create({
+  await db.partnerWebhook.create({
     data: {
       id: webhookId,
       storeId,
@@ -51,7 +57,7 @@ async function seedWebhook(deliveryCount: number, failureCount = 0) {
       failureCount,
     },
   });
-  await prisma.webhookDelivery.createMany({
+  await db.webhookDelivery.createMany({
     data: deliveryIds.map((id, index) => ({
       id,
       webhookId,
@@ -61,9 +67,9 @@ async function seedWebhook(deliveryCount: number, failureCount = 0) {
   });
 
   cleanupTasks.push(async () => {
-    await prisma.webhookDelivery.deleteMany({ where: { webhookId } });
-    await prisma.partnerWebhook.deleteMany({ where: { id: webhookId } });
-    await prisma.store.deleteMany({ where: { id: storeId } });
+    await db.webhookDelivery.deleteMany({ where: { webhookId } });
+    await db.partnerWebhook.deleteMany({ where: { id: webhookId } });
+    await db.store.deleteMany({ where: { id: storeId } });
   });
 
   return { storeId, webhookId, deliveryIds };
@@ -71,6 +77,7 @@ async function seedWebhook(deliveryCount: number, failureCount = 0) {
 
 describe('outbound webhook PostgreSQL concurrency', () => {
   it('does not let a second worker POST a row leased by the first worker', async () => {
+    const db = dbClient();
     const seeded = await seedWebhook(1);
     let markStarted!: () => void;
     let releaseFirst!: () => void;
@@ -80,7 +87,7 @@ describe('outbound webhook PostgreSQL concurrency', () => {
     let secondPosts = 0;
 
     const firstWorker = processWebhookDeliveries({
-      prisma,
+      prisma: db,
       allowPrivateHosts: true,
       post: async () => {
         firstPosts += 1;
@@ -92,7 +99,7 @@ describe('outbound webhook PostgreSQL concurrency', () => {
 
     await firstStarted;
     const secondHandled = await processWebhookDeliveries({
-      prisma,
+      prisma: db,
       allowPrivateHosts: true,
       post: async () => {
         secondPosts += 1;
@@ -106,7 +113,7 @@ describe('outbound webhook PostgreSQL concurrency', () => {
     await expect(firstWorker).resolves.toBe(1);
     expect(firstPosts).toBe(1);
 
-    const row = await prisma.webhookDelivery.findUnique({
+    const row = await db.webhookDelivery.findUnique({
       where: { id: seeded.deliveryIds[0]! },
     });
     expect(row?.deliveredAt).toBeInstanceOf(Date);
@@ -115,6 +122,7 @@ describe('outbound webhook PostgreSQL concurrency', () => {
   }, 30_000);
 
   it('serializes five simultaneous failures into the auto-disable threshold', async () => {
+    const db = dbClient();
     const seeded = await seedWebhook(5);
     let posts = 0;
 
@@ -129,7 +137,7 @@ describe('outbound webhook PostgreSQL concurrency', () => {
 
     expect(handled).toBe(5);
     expect(posts).toBe(5);
-    const webhook = await prisma.partnerWebhook.findUnique({
+    const webhook = await db.partnerWebhook.findUnique({
       where: { id: seeded.webhookId },
     });
     expect(webhook).toMatchObject({
@@ -138,7 +146,7 @@ describe('outbound webhook PostgreSQL concurrency', () => {
     });
     expect(webhook?.disabledAt).toBeInstanceOf(Date);
 
-    const deliveries = await prisma.webhookDelivery.findMany({
+    const deliveries = await db.webhookDelivery.findMany({
       where: { id: { in: seeded.deliveryIds } },
     });
     expect(deliveries).toHaveLength(5);
