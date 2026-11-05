@@ -156,7 +156,7 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
     expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
 
-  it('requires support refund authorization on both cancellation routes and forwards caseId', async () => {
+  it('requires linked-case authorization through POST /cancel and blocks support PATCH cancellation', async () => {
     actingAs = 'support';
     row.status = 'PAYMENT_CONFIRMED';
     const caseId = '00000000-0000-4000-8000-000000000123';
@@ -177,13 +177,13 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
       expect(receivedCaseId).toBe(caseId);
       throw forbidden('case authorization reached');
     });
-    const patchWithCase = await fetch(`${base}/orders/order-1/status`, {
-      method: 'PATCH',
+    const postWithCase = await fetch(`${base}/orders/order-1/cancel`, {
+      method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ status: 'CANCELLED', caseId }),
+      body: JSON.stringify({ reason: 'support cancellation', caseId }),
     });
-    expect(patchWithCase.status).toBe(403);
-    expect(await patchWithCase.json()).toMatchObject({
+    expect(postWithCase.status).toBe(403);
+    expect(await postWithCase.json()).toMatchObject({
       error: { message: 'case authorization reached' },
     });
     expect(assertSupportCancellationRefundAllowed).toHaveBeenLastCalledWith(
@@ -191,6 +191,19 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
       'support-1',
       caseId,
     );
+
+    const patchCancel = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'CANCELLED' }),
+    });
+    expect(patchCancel.status).toBe(403);
+    expect(await patchCancel.json()).toMatchObject({
+      error: { message: 'Support cancellation must use POST /orders/:id/cancel' },
+    });
+    expect(assertSupportCancellationRefundAllowed).toHaveBeenCalledTimes(2);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
 
   it('returns the committed order for a same-status retry (timeout after server success)', async () => {
