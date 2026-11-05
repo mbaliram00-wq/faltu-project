@@ -285,8 +285,8 @@
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
 | `packages/modules/webhooks/src/webhooks.test.ts` | webhooks | 17 tests |
 | `packages/utils/src/auth.test.ts` | utils | 10 tests |
-| `packages/utils/src/ids.test.ts` | utils | 3 tests |
 | `packages/utils/src/dpop.test.ts` | utils | 10 tests |
+| `packages/utils/src/ids.test.ts` | utils | 3 tests |
 | `packages/utils/src/env.test.ts` | utils | 4 tests |
 | `packages/utils/src/error.test.ts` | utils | 4 tests |
 | `packages/utils/src/kds.test.ts` | utils | 23 tests |
