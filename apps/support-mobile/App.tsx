@@ -417,15 +417,14 @@ function OrdersScreen() {
         ...(selectedRefundCase?.id ? { caseId: selectedRefundCase.id } : {}),
       });
       const refundMessage = refundOutcomeMessage(result.refund);
-      setToast(
-        refundMessage
-          ? `Order cancelled · ${refundMessage}`
-          : `Order cancelled · ${result.status}`,
-      );
+      const cancellationMessage = refundMessage
+        ? `Order cancelled · ${refundMessage}`
+        : `Order cancelled · ${result.status}`;
+      setToast(cancellationMessage);
       setConfirm(false);
       const [ordersRefreshed, detailRefreshed] = await Promise.all([refetch(), refetchDetail()]);
       if (!ordersRefreshed || !detailRefreshed) {
-        setToast('Cancellation result received, but order data did not fully refresh. Verify the current order and payment status before retrying.');
+        setToast(`${cancellationMessage} Order data did not fully refresh; verify the current order and payment status before retrying.`);
       }
     } catch (e) {
       setToast(e instanceof Error ? e.message : 'Cancellation failed. Refresh and verify before retrying.');
