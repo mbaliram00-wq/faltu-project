@@ -8,10 +8,10 @@
 
 This PR now addresses the identified Support refund/cancellation policy gap:
 
-1. Support Web manual refunds send a linked case ID only when the selected case is refund-intent, linked to the exact order, and OPEN or RESOLVED.
+1. Support Web manual refunds send a linked case ID only when the selected case is refund-intent, linked to the exact order and payment buyer, not rider-owned, and OPEN or RESOLVED.
 2. Support Web and Support Mobile cancellation requests pass the selected linked case ID to the dedicated `POST /orders/:id/cancel` route.
-3. The backend validates that case before the Support cancellation commits, then repeats the same validation at the automatic-refund callback immediately before payment mutation.
-4. If the case becomes invalid between preflight and refund, the order can remain cancelled but the response explicitly reports `refund.paymentStatus = REFUND_BLOCKED`; it does not claim money was returned.
+3. The backend preflights the case before Support cancellation. At the automatic-refund boundary, the payment service revalidates the case under the shared advisory lock and commits a durable PENDING refund claim before provider I/O.
+4. If the case becomes invalid between preflight and the durable claim, the order can remain cancelled but the response explicitly reports `refund.paymentStatus = REFUND_BLOCKED`; it does not claim money was returned. Once the claim exists, status/intent mutation is blocked until reconciliation/audit completes.
 5. Support cannot use generic `PATCH /orders/:id/status` to cancel, even for a same-status replay. Support cancellation must use the dedicated route so the refund outcome is visible.
 6. Generic `REFUNDED` status mutation remains prohibited; payment and inspected-return workflows own that financial transition.
 
@@ -24,7 +24,8 @@ The client-side checks improve the workflow but are not authorization boundaries
 - missing cases;
 - any intent other than `refund`;
 - any status other than `OPEN` or `RESOLVED`;
-- a missing, unlinked, or different `orderId`.
+- a missing, unlinked, or different `orderId`;
+- a case owned by a different buyer or a rider-owned case.
 
 The order ID must exactly match the payment's order ID. A resolved case with no order link is not accepted.
 
