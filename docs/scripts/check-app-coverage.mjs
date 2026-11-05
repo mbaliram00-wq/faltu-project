@@ -1,35 +1,25 @@
 #!/usr/bin/env node
 /**
  * Per-app coverage gate. Reads coverage/coverage-summary.json (written by
- * `pnpm test --coverage`) and asserts every app meets its declared line floor.
- *
- * Floors live in this file, ratchet-up only (see TESTING_STRATEGY.md ratchet
- * policy). An app at 0% with floor 0 warns — it has no tests at all.
+ * `pnpm test --coverage`) and asserts every enforced app meets its declared
+ * line floor. Baseline exemptions are listed and warned on every run.
  *
  * Run via `pnpm verify` (after `pnpm test --coverage`). No external deps.
  */
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  APP_COVERAGE_EXEMPTIONS,
+  APP_COVERAGE_FLOORS,
+  aggregateLineCoverage,
+  getCoveragePolicyGaps,
+  getLineCoverage,
+} from './app-coverage-policy.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const APPS_ROOT = join(ROOT, 'apps');
 const SUMMARY = join(ROOT, 'coverage/coverage-summary.json');
-
-/** Per-app line-coverage floors (%). Raise at milestones, never lower. */
-const FLOORS = {
-  'buyer-app': 85,
-  'delivery-app': 90,
-  'ws-gateway': 65,
-  monolith: 20,
-  'admin-web': 15,
-  'buyer-web': 15,
-  'manager-web': 15,
-  'dark-store-web': 15,
-  'picker-web': 15,
-  'rider-web': 15,
-  'supplier-web': 15,
-  'support-web': 15,
-};
 
 if (!existsSync(SUMMARY)) {
   console.error('check-app-coverage: coverage/coverage-summary.json missing — run `pnpm test --coverage` first');
@@ -37,33 +27,45 @@ if (!existsSync(SUMMARY)) {
 }
 
 const summary = JSON.parse(readFileSync(SUMMARY, 'utf8'));
-const lines = new Map();
-for (const [file, v] of Object.entries(summary)) {
-  if (!file.includes('/apps/')) continue;
-  const rel = file.split('/apps/')[1];
-  if (rel.endsWith('.d.ts')) continue;
-  const app = rel.startsWith('backend/') ? rel.split('/')[1] : rel.split('/')[0];
-  const cur = lines.get(app) ?? { total: 0, covered: 0 };
-  cur.total += v.lines.total;
-  cur.covered += v.lines.covered;
-  lines.set(app, cur);
-}
+const coverageByApp = aggregateLineCoverage(summary);
+const appWorkspaces = readdirSync(APPS_ROOT, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && existsSync(join(APPS_ROOT, entry.name, 'package.json')))
+  .map((entry) => entry.name)
+  .sort();
 
 const failures = [];
 const warnings = [];
-for (const [app, floor] of Object.entries(FLOORS)) {
-  const { total, covered } = lines.get(app) ?? { total: 0, covered: 0 };
-  const pct = total ? (100 * covered) / total : 0;
+const policyGaps = getCoveragePolicyGaps(appWorkspaces);
+
+for (const app of policyGaps.unclassified) {
+  failures.push(`  FAIL ${app}: app workspace has no coverage floor or documented exemption`);
+}
+for (const app of policyGaps.stale) {
+  failures.push(`  FAIL ${app}: coverage policy remains after its app workspace was removed`);
+}
+
+for (const [app, floor] of Object.entries(APP_COVERAGE_FLOORS)) {
+  const pct = getLineCoverage(coverageByApp, app) ?? 0;
   const label = `${app}: ${pct.toFixed(1)}% (floor ${floor}%)`;
   if (pct < floor) failures.push(`  FAIL ${label}`);
-  else if (pct === 0 && floor === 0) warnings.push(`  WARN ${label} — no tests`);
   else console.log(`  PASS ${label}`);
 }
-for (const w of warnings) console.log(w);
+
+for (const [app, reason] of Object.entries(APP_COVERAGE_EXEMPTIONS)) {
+  const pct = getLineCoverage(coverageByApp, app);
+  const observed = pct === null ? 'no instrumented TypeScript coverage data' : `${pct.toFixed(1)}% observed (non-gating)`;
+  warnings.push(`  WARN ${app}: ${observed}; no enforced floor — ${reason}`);
+}
+
+for (const warning of warnings) console.warn(warning);
+
 if (failures.length) {
-  console.error('Per-app coverage below floor:');
-  for (const f of failures) console.error(f);
-  console.error('Raise coverage or (never) lower the floor in check-app-coverage.mjs');
+  console.error('Per-app coverage policy failed:');
+  for (const failure of failures) console.error(failure);
+  console.error('Add a measured floor or a documented temporary exemption; do not silently omit an app.');
   process.exit(1);
 }
-console.log(`app coverage gate passed (${Object.keys(FLOORS).length} apps)`);
+
+console.log(
+  `app coverage gate passed (${Object.keys(APP_COVERAGE_FLOORS).length} enforced scopes; ${Object.keys(APP_COVERAGE_EXEMPTIONS).length} explicit baseline exemptions)`,
+);
