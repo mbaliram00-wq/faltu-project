@@ -1,16 +1,31 @@
 import { describe, it, expect } from 'vitest';
-import { LOCALES, detectLocale, isLocale, t } from './i18n.js';
+import {
+  LOCALES,
+  detectLocale,
+  dictionaryKeys,
+  interpolationKeys,
+  isLocale,
+  t,
+} from './i18n.js';
 
-describe('i18n', () => {
+describe('rider i18n', () => {
   it('translates keys per locale', () => {
     expect(t('en', 'tab.home')).toBe('Home');
     expect(t('hi', 'tab.home')).toBe('होम');
   });
 
-  it('interpolates named vars', () => {
+  it('interpolates named vars in both languages', () => {
     expect(t('en', 'offers.items', { count: 3 })).toBe('3 items');
     expect(t('hi', 'offers.items', { count: 3 })).toBe('3 आइटम');
     expect(t('en', 'profile.riderLabel', { id: 'bbbb' })).toBe('Rider bbbb…');
+    expect(t('hi', 'common.orderLabel', { id: '1234' })).toBe('ऑर्डर 1234');
+  });
+
+  it('uses dedicated singular and plural offer-count messages', () => {
+    expect(t('en', 'offers.viewCountOne', { count: 1 })).toBe('View 1 offer');
+    expect(t('en', 'offers.viewCountMany', { count: 4 })).toBe('View 4 offers');
+    expect(t('hi', 'offers.viewCountOne', { count: 1 })).toBe('1 ऑफ़र देखें');
+    expect(t('hi', 'offers.viewCountMany', { count: 4 })).toBe('4 ऑफ़र देखें');
   });
 
   it('falls back to EN then the key', () => {
@@ -22,19 +37,34 @@ describe('i18n', () => {
     expect(t('en', 'offers.items')).toBe('{count} items');
   });
 
-  it('detects locale from a device tag', () => {
+  it('detects locale from a device tag and keeps Bhojpuri disabled pending review', () => {
     expect(detectLocale('hi-IN')).toBe('hi');
     expect(detectLocale('HI')).toBe('hi');
     expect(detectLocale('en-GB')).toBe('en');
+    expect(detectLocale('bho-IN')).toBe('en');
     expect(detectLocale(undefined)).toBe('en');
     expect(isLocale('hi')).toBe(true);
-    expect(isLocale('fr')).toBe(false);
+    expect(isLocale('en')).toBe(true);
+    expect(isLocale('bho')).toBe(false);
+    expect(LOCALES).toEqual(['en', 'hi']);
   });
 
-  it('every EN key exists in HI (no half-translated shell)', () => {
-    for (const key of Object.keys(EN_KEYS)) {
-      expect(t('hi', key)).not.toBe(key);
+  it('has the same complete key set in EN and HI', () => {
+    expect(dictionaryKeys('hi')).toEqual(dictionaryKeys('en'));
+    expect(dictionaryKeys('en').length).toBeGreaterThan(250);
+  });
+
+  it('preserves every interpolation token in every locale', () => {
+    for (const key of dictionaryKeys('en')) {
+      expect(interpolationKeys('hi', key), key).toEqual(interpolationKeys('en', key));
     }
+  });
+
+  it('translates the sensitive rider recovery and accessibility copy', () => {
+    expect(t('hi', 'cod.collectDueHint')).toContain('नकदी');
+    expect(t('hi', 'verify.completeHint')).toContain('ग्राहक');
+    expect(t('hi', 'home.locationHint')).toContain('अनुमति');
+    expect(t('hi', 'profile.bhojpuriHint')).toContain('उपलब्ध नहीं');
   });
 });
 
@@ -134,3 +164,5 @@ const EN_KEYS: Record<string, true> = {
 };
 
 void LOCALES;
+
+

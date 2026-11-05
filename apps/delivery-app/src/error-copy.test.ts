@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errorCopy, isRetryable } from './error-copy.js';
+import { errorCopy, isRetryable, localizedErrorCopy } from './error-copy.js';
 
 describe('errorCopy — pickup handover', () => {
   it('tells the rider to ask store staff for a missing code', () => {
@@ -55,5 +55,28 @@ describe('errorCopy — GPS states', () => {
 
   it('unknown codes fall back to generic copy', () => {
     expect(errorCopy(undefined)).toMatchObject({ title: 'Something went wrong' });
+  });
+});
+
+
+describe('localizedErrorCopy', () => {
+  it('returns Hindi copy for known delivery and GPS errors', () => {
+    expect(localizedErrorCopy('COMPLETION_NEEDS_NETWORK', 'hi')).toMatchObject({
+      title: 'डिलीवरी पूरी नहीं हुई',
+      safe: 'ऑर्डर अभी खुला है — इसे डिलीवर दर्ज नहीं किया गया है।',
+    });
+    expect(localizedErrorCopy('GPS_TIMEOUT', 'hi').next).toContain('खुली जगह');
+  });
+
+  it('keeps English as the default locale', () => {
+    expect(localizedErrorCopy('GPS_TIMEOUT').title).toBe('GPS is slow to lock');
+  });
+
+  it('does not leak raw server messages for unknown error codes', () => {
+    expect(localizedErrorCopy('UNRECOGNIZED_PRIVATE_ERROR', 'hi')).toEqual({
+      title: 'कुछ गड़बड़ हो गई',
+      safe: 'आपकी जानकारी सुरक्षित है।',
+      next: 'फिर कोशिश करें या सहायता टीम से संपर्क करें।',
+    });
   });
 });
