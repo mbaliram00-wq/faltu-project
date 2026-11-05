@@ -83,9 +83,15 @@ export async function withSupportRefundCaseAuthorization<T>(
       validateCase(row as SupportCase | null);
 
       const appendAuditNote = async (paymentId: string, body: string): Promise<void> => {
-        await tx.supportCaseMessage.create({
-          data: { caseId, authorId: actorId, authorRole: 'support', body },
+        const existingMessage = await tx.supportCaseMessage.findFirst({
+          where: { caseId, authorId: actorId, authorRole: 'support', body },
+          select: { id: true },
         });
+        if (!existingMessage) {
+          await tx.supportCaseMessage.create({
+            data: { caseId, authorId: actorId, authorRole: 'support', body },
+          });
+        }
         await tx.supportCase.update({
           where: { id: caseId },
           data: { agentId: actorId },
