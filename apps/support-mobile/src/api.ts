@@ -149,7 +149,7 @@ export function useNotificationsUnread() {
 
 /** One-shot calls for actions (no hook). All go through createApiClient. */
 export const api = {
-  cancelOrder: (orderId: string, opts?: { reason?: string; code?: string }) =>
+  cancelOrder: (orderId: string, opts?: { reason?: string; code?: string; caseId?: string }) =>
     getClient().cancelOrder(orderId, opts),
   settleOrder: (orderId: string) => getClient().settleOrder(orderId),
   replySupportCase: (id: string, body: { body: string }) => getClient().replySupportCase(id, body),
