@@ -2308,7 +2308,16 @@ const dispatchDeps = {
       return locationIngestLimiter(req, res, next);
     }
     next();
-  }, createDispatchRoutes(dispatchDeps) as never);
+  }, createDispatchRoutes({
+    ...dispatchDeps,
+    canManageOrderStore: async (user, orderId) => {
+      const order = await prisma.order.findUnique({
+        where: { id: orderId },
+        select: { storeId: true },
+      });
+      return order ? canManageStore(user, order.storeId) : false;
+    },
+  }) as never);
   readyOffer.run = (orderId) => createOffers(orderId, undefined, dispatchDeps);
 
 app.get('/me', requireAuth, asyncHandler(async (req: Request, res: Response) => {

@@ -27,7 +27,21 @@ import { AppError } from '@faltu/utils/error';
 
 const DISPATCH_ROLES = new Set(['admin', 'partner', 'manager', 'support']);
 
-export type DispatchRouteDeps = DispatchServiceDeps;
+export type DispatchRouteDeps = DispatchServiceDeps & {
+  /** Database-backed store entitlement check for order-scoped dispatch writes. */
+  canManageOrderStore?: (user: AuthPayload, orderId: string) => Promise<boolean>;
+};
+
+async function canManageDispatchOrder(
+  user: AuthPayload,
+  orderId: string,
+  deps: DispatchRouteDeps,
+): Promise<boolean> {
+  if (user.role === 'admin' || user.role === 'support') return true;
+  if (user.role !== 'partner' && user.role !== 'manager') return false;
+  if (!deps.canManageOrderStore) return false;
+  return deps.canManageOrderStore(user, orderId);
+}
 
 function storeScope(user: AuthPayload): string | null {
   if (user.role === 'admin' || user.role === 'support' || user.role === 'rider') return null;
@@ -1095,6 +1109,9 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         throw forbidden('Only partner/manager/admin/support may assign');
       }
       const { orderId, riderId } = req.body as { orderId: string; riderId?: string };
+      if (!(await canManageDispatchOrder(user, orderId, deps))) {
+        throw forbidden('Not allowed to assign orders for this store');
+      }
       const assignment = await service.assignOrder(orderId, riderId, user.sub, deps);
       res.status(201).json(assignment);
     }),
@@ -1133,6 +1150,9 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         throw forbidden('Only partner/manager/admin/support may create offers');
       }
       const body = req.body as { orderId: string; riderId?: string };
+      if (!(await canManageDispatchOrder(user, body.orderId, deps))) {
+        throw forbidden('Not allowed to create offers for this store');
+      }
       const offers = await service.createOffers(body.orderId, undefined, deps, body.riderId);
       res.status(201).json({ count: offers.length, offers });
     }),
