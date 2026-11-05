@@ -127,7 +127,7 @@ describe('outbound webhook PostgreSQL concurrency', () => {
     let posts = 0;
 
     const handled = await processWebhookDeliveries({
-      prisma,
+      prisma: db,
       allowPrivateHosts: true,
       post: async () => {
         posts += 1;
