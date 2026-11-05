@@ -9,7 +9,7 @@ ALTER TABLE "Refund"
   ADD CONSTRAINT "Refund_supportCaseId_fkey"
   FOREIGN KEY ("supportCaseId")
   REFERENCES "SupportCase"("id")
-  ON DELETE SET NULL
+  ON DELETE RESTRICT
   ON UPDATE CASCADE;
 
 CREATE INDEX "Refund_supportCaseId_status_supportCaseAuditRecordedAt_idx"
