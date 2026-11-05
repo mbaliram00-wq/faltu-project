@@ -793,6 +793,9 @@ export async function reconcileRefundWebhook(input: {
     }
 
     const ledger = matches[0]!;
+    if (input.refundIdempotencyKey && ledger.idempotencyKey !== input.refundIdempotencyKey) {
+      return { outcome: 'MISMATCH' as const, reason: 'REFUND_IDEMPOTENCY_KEY_MISMATCH' };
+    }
     const paymentRow = await tx.payment.findUnique({ where: { id: ledger.paymentId } });
     if (!paymentRow) return { outcome: 'MISMATCH' as const, reason: 'PAYMENT_MISSING' };
     if (
