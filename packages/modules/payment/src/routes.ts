@@ -739,6 +739,9 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     if (!service.canRefundPayment(user)) throw forbidden('Refund not allowed for this role');
     const id = req.params['id'] as string;
     const caseId = req.body?.caseId as string | undefined;
+    if (caseId && user.role !== 'support') {
+      throw forbidden('Only Support may attach a refund case to a manual refund');
+    }
     if (user.role === 'support' && !caseId) {
       throw forbidden('Support refunds require a linked support case (caseId)');
     }
