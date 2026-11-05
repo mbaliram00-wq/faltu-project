@@ -34,17 +34,19 @@ The order ID must exactly match the payment's order ID. A resolved case with no 
 
 `POST /orders/:id/cancel` now accepts optional `caseId`. For a support actor, it fails closed if the monolith policy dependency is not configured. The monolith preflight requires and validates a case when the order has a `CONFIRMED` payment. This case requirement remains in force even when the automatic-refund feature flag is off; the flag controls whether money moves, not whether the cancellation has an auditable authorization.
 
-### Immediate revalidation at the refund boundary
+### Durable authorization claim at the refund boundary
 
-The order service carries the authenticated actor role and optional case ID into `onOrderCancelled`. The monolith callback re-fetches the payment and case and runs the shared strict policy helper again immediately before calling `markRefunded`.
+The order service carries the authenticated actor role and case ID into `onOrderCancelled`. For a confirmed payment, the monolith callback invokes `markRefunded` with the shared Support refund gate. Inside a short Support-module transaction, the server locks the exact case, re-reads it, validates refund intent/status/order/buyer ownership, and commits a `PENDING` refund-ledger row containing `supportCaseId` and the provider idempotency key.
 
-This second check handles a case being closed, unlinked or otherwise changed after preflight. On a failed second check:
-- no call to `markRefunded` is made;
-- the order cancellation remains recorded;
+The transaction then releases its database lock before the PSP request starts. This is intentional: the database transaction must not remain open across network I/O. Instead, the durable `PENDING` ledger claim blocks status/intent changes even after the advisory lock is released.
+
+If the case becomes invalid before the claim is written:
+- no provider refund request is sent;
+- the order cancellation may already be recorded;
 - the callback returns `REFUND_BLOCKED` with zero refund amount and no ledger status;
-- Support Web and Mobile display that the cancellation happened but refund authorization changed, so the operator must verify payment state before retrying.
+- Support Web and Mobile show the blocked refund outcome rather than claiming money was returned.
 
-When a Support auto-refund succeeds, the callback best-effort appends an audit message to the authorizing case. Audit-note failure is logged and does not reverse the already completed refund.
+If a refund claim already exists, a concurrent case close/reclassification is rejected with `REFUND_RECONCILIATION_REQUIRED`.
 
 ### Generic status route
 
@@ -99,29 +101,31 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 - Monolith J9 integration journey: missing, wrong-order, wrong-intent and CLOSED cases are rejected before order/payment mutation; valid RESOLVED case cancels, writes a refund ledger row, and records the Support audit message. The second linked order is then cancelled using its own case.
 - Existing action-safety tests cover Support Mobile settlement confirmation descriptors.
 
-## 8. P1 authorization race — serialized case lock + durable ledger claim implemented
+## 8. Durable Support refund authorization and reconciliation
 
-The previous route-preflight-plus-second-read design was insufficient because a case could change between the re-read and the provider mutation. This branch now uses a shared PostgreSQL transaction-scoped advisory lock, namespace `19007`, keyed by the Support case ID.
+The former route-preflight-plus-second-read design left a time-of-check/time-of-use gap. This branch replaces that with a PostgreSQL advisory lock plus a durable ledger claim.
 
-The lock and ledger protocol is:
+### Claim/write protocol
 
-1. Manual Support refunds and Support cancellation auto-refunds acquire the same case lock and validate the case while holding it.
-2. `markRefunded` writes a durable `PENDING` refund-ledger row with `supportCaseId` before any PSP request. The row carries the PSP idempotency key.
-3. Support `updateCase` and Catalog's Store Help Centre status mutation acquire the same case lock. They reject status/intent changes while a linked refund is `PENDING`, or `PROCESSED` with no `supportCaseAuditRecordedAt`.
-4. The lock stays held while the bounded PSP request runs and until the audit message plus ledger audit timestamp commit. Razorpay requests have a 15-second timeout that remains active through response-body parsing; the authorization transaction timeout is 30 seconds.
-5. If the PSP request times out or the process fails after the durable `PENDING` row is committed, the transaction lock is released but the ledger claim remains. Case close/reclassification stays blocked until the refund is retried/reconciled.
-6. If the PSP succeeds but the audit write fails or the transaction times out, the `PROCESSED` ledger row remains without the audit timestamp; case mutation remains blocked and Support can use the explicit audit-repair action without sending another PSP refund.
-7. Audit repair links legacy processed refund rows to the selected validated case. It refuses to reassign a refund already linked to another case. Case deletion is also blocked by the refund foreign-key restriction and the Catalog route guard.
+1. Manual Support refunds and Support cancellation auto-refunds call the same `SupportRefundGate`.
+2. The Support module opens a short Prisma transaction (maxWait 5 seconds, transaction timeout 10 seconds), takes `pg_advisory_xact_lock(19007, hashtext(caseId))`, re-reads and validates the case, then writes/reuses a `PENDING` Refund row with the exact `supportCaseId`, payment/order/amount, actor and idempotency key. The claim commits before provider I/O.
+3. The PostgreSQL transaction lock is released before Razorpay is called. **The DB transaction is not held open during the PSP request.** A durable `PENDING` row protects the authorization after the lock releases.
+4. Support `updateCase` and the Catalog Store Help Centre status writer take the same advisory lock. They reject status/intent changes while a linked refund is `PENDING`, or `PROCESSED` with a missing `supportCaseAuditRecordedAt`. Case deletion is prevented by the refund foreign-key restriction and Catalog route guard.
+5. Razorpay requests have a 15-second timeout that stays active through response-body parsing. The internal idempotency key is sent through `X-Refund-Idempotency`; the request body and provider notes remain stable across retries, and `notes.faltuRefundIdempotencyKey` allows webhook recovery if the HTTP response containing the PSP refund ID was lost. The internal key is not copied into the separate provider `receipt` field.
+6. An ambiguous timeout leaves the durable `PENDING` claim in place. A verified refund webhook can reconcile it by the notes key. A definitive `FAILED` ledger outcome releases the case for later action; a `PROCESSED` refund remains protected until its case audit is complete.
+7. After a successful refund, the service reacquires the case lock in a short transaction, links the processed ledger row to the validated case, creates the Support audit message, and stamps `supportCaseAuditRecordedAt` in the same transaction. If the process fails between payment processing and audit completion, the processed-but-unstamped row blocks case changes and a retry/webhook repairs the audit without issuing another refund.
 
-The Store Help Centre writer in `packages/modules/catalog/src/routes.ts` was included after a repository-wide writer audit; it now uses the same advisory-lock namespace and pending/audit guard. The Support module writer uses the same lock. No other direct status/intent writers were found in the inspected repository search.
+### Case writers audited
 
-### Concurrency coverage and remaining verification
+The Support module's `updateCase` path and the Catalog Store Help Centre's direct status writer both use the same lock namespace and unresolved-refund guard. The Catalog delete path rejects a case referenced by any refund row. Repository search found no other direct `SupportCase.updateMany`, `delete`, or `deleteMany` status/intent writers in the inspected branch. Case message/reply paths only update message history and agent attribution, not refund eligibility fields.
 
-A deterministic Support service test now pauses a simulated PSP request after the durable `PENDING` claim is written, starts a concurrent case-close operation, proves the close waits on the shared lock, then simulates an ambiguous provider timeout. After the lock releases, the pending-ledger guard rejects the close and the case remains OPEN.
+### Concurrency coverage
 
-This is a **mocked service-level concurrency test**, not a live PostgreSQL advisory-lock integration test. J9 separately exercises the live monolith HTTP path for missing, wrong-order, wrong-intent and CLOSED cases, plus a successful refund ledger and audit message. CI runner provisioning still prevents those tests from executing here.
+- A Support service unit test models the PSP call outside the DB transaction and verifies a concurrent close fails while the durable PENDING claim exists.
+- Monolith J9 contains a PostgreSQL-backed interleaving: it writes a PENDING claim while holding the actual case advisory transaction lock, starts a concurrent `updateCase(CLOSED)`, proves `pg_try_advisory_xact_lock` cannot acquire the lock, releases the claim transaction, and verifies the close is rejected after reading the durable PENDING row. It then checks the case is still RESOLVED and proceeds through the successful refund/audit journey.
+- These tests are authored but **not executed** in this session. PostgreSQL-backed behavior is represented in J9, but runtime proof remains pending until the integration suite runs against the configured Postgres/Redis environment.
 
-Keep Issue #145 open until the PostgreSQL-backed interleaving is exercised in an integration environment, the final-head CI suite executes successfully, and the test verifies the order status, payment status, refund ledger and Support audit stamp independently.
+Issue [#145](https://github.com/mbaliram00-wq/faltu-project/issues/145) now tracks execution of the PostgreSQL-backed concurrency journey and final CI verification, rather than missing implementation. Keep PR #144 draft until those checks execute and pass.
 
 ## Files changed by this slice
 
