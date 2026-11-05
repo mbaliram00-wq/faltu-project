@@ -1264,6 +1264,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     if (req.body.status === 'REFUNDED') {
       throw forbidden('Refund status is owned by payment and return workflows');
     }
+    // Support cancellation must use POST /:id/cancel so its case authorization
+    // and refund outcome are part of one explicit request/response contract.
+    if (user.role === 'support' && req.body.status === 'CANCELLED') {
+      throw forbidden('Support cancellation must use POST /orders/:id/cancel');
+    }
     // Delivery completion has one trusted entry point: POST /delivery-proof.
     // This blocks rider bypasses (including the old "complete without code" UI)
     // and prevents any other role from manufacturing fulfillment evidence.
@@ -1278,12 +1283,6 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         void deps.onInvalidTransition?.(existing.status, req.body.status);
       }
       throw forbidden('Transition not allowed for this role');
-    }
-    if (req.body.status === 'CANCELLED' && user.role === 'support') {
-      if (!deps.assertSupportCancellationRefundAllowed) {
-        throw forbidden('Support cancellation refund policy is not configured');
-      }
-      await deps.assertSupportCancellationRefundAllowed(id, user.sub, req.body.caseId);
     }
     // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.
     const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
@@ -1302,9 +1301,6 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       note: req.body.reason,
       ...(req.body.prepMinutes != null ? { prepMinutes: req.body.prepMinutes } : {}),
       ...(req.body.handoverCode ? { handoverCode: req.body.handoverCode } : {}),
-      ...(req.body.status === 'CANCELLED'
-        ? { refundAuthorization: { actorRole: user.role, ...(req.body.caseId ? { caseId: req.body.caseId } : {}) } }
-        : {}),
       requirePickupHandover: handoverRequired,
     });
     if (!order) throw notFound('Order');
