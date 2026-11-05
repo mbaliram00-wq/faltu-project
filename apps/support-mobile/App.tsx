@@ -269,12 +269,13 @@ function OrdersScreen() {
   const orderPayment = detail?.payment ?? null;
   const paymentLookupError = detail?.paymentError ?? null;
   const refundCaseRequired = orderPayment?.status === 'CONFIRMED';
+  const canCancelForDetail = Boolean(detail?.timeline?.actions?.canCancel);
   const {
     data: supportCases,
     error: supportCasesError,
     isLoading: supportCasesLoading,
     refetch: refetchSupportCases,
-  } = useSupportCases(refundCaseRequired ? selected : null);
+  } = useSupportCases(refundCaseRequired && canCancelForDetail ? selected : null);
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [lookup, setLookup] = useState('');
   const [confirm, setConfirm] = useState(false);
@@ -373,8 +374,12 @@ function OrdersScreen() {
   }, [selected, selectedRefundCase, refundCaseRequired, paymentLookupError, refetch]);
   // Server-authoritative eligibility. canCancel/canSettle mirror the order
   // state machine (present.ts) but the backend decision is what we show.
-  const canCancelNow = Boolean(timeline?.actions?.canCancel);
+  const canCancelNow = canCancelForDetail;
   const canSettleNow = Boolean(timeline?.actions?.canSettle);
+  const cancelActionDisabled =
+    cancelling ||
+    !!paymentLookupError ||
+    (refundCaseRequired && (supportCasesLoading || !!supportCasesError || !selectedRefundCase));
   const terminalCancelled = order ? isTerminalCancelled(order.status) : false;
 
   if (view === 'detail' && !detail) {
@@ -515,13 +520,9 @@ function OrdersScreen() {
             <Text style={styles.sectionTitle}>Actions</Text>
             {canCancelNow ? (
               <TouchableOpacity
-                style={[styles.dangerBtn, (supportCasesLoading || !!supportCasesError || cancelling) && { opacity: 0.5 }]}
+                style={[styles.dangerBtn, cancelActionDisabled && { opacity: 0.5 }]}
                 onPress={doCancel}
-                disabled={
-                  cancelling ||
-                  !!paymentLookupError ||
-                  (refundCaseRequired && (supportCasesLoading || !!supportCasesError || !selectedRefundCase))
-                }
+                disabled={cancelActionDisabled}
                 accessibilityLabel="Cancel order"
               >
                 <Text style={styles.dangerBtnText}>Cancel order</Text>
