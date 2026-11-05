@@ -71,6 +71,7 @@ export async function withSupportRefundCaseAuthorization<T>(
   validateCase: (supportCase: SupportCase | null) => void,
   work: (
     appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>,
+    tx: Prisma.TransactionClient,
   ) => Promise<T>,
 ): Promise<T> {
   if (!caseId) {
@@ -137,7 +138,9 @@ export async function withSupportRefundCaseAuthorization<T>(
           data: { agentId: actorId },
         });
       };
-      return work(appendAuditNote);
+      // The same Prisma transaction is exposed to the claim writer so the
+      // durable PENDING refund row commits atomically with this case lock.
+      return work(appendAuditNote, tx);
     },
     { maxWait: 5_000, timeout: 10_000 },
   );
