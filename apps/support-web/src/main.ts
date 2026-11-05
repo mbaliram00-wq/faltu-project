@@ -70,6 +70,11 @@ let returnPayments: Record<string, Payment | null> = {};
 let cases: SupportCase[] = [];
 let caseFilter = '';
 let selectedCase: SupportCase | null = null;
+/** Order-scoped support cases used by paid-order refund/cancellation controls. */
+let orderRefundCases: SupportCase[] = [];
+let selectedRefundCaseId: string | null = null;
+let orderRefundCasesLoading = false;
+let orderRefundCasesError = '';
 let selectedCaseMessages: SupportCaseMessage[] = [];
 /** Stage 1 W7: the case timeline (messages + the order's authoritative events). */
 let selectedCaseTimeline: SupportTimelineEntry[] = [];
@@ -283,19 +288,41 @@ async function lookupRider(riderId: string) {
 async function lookup(id: string) {
   const api = client();
   orderIdInput = id;
-  order = await api.getOrder(id);
-  events = await api.getOrderEvents(id);
-  try {
-    payment = await api.getPaymentByOrder(id);
-    if (payment.status === 'CONFIRMED') {
-      advice = await api.getRefundAdvice(payment.id, 'Customer support case');
-    } else advice = null;
-  } catch {
-    payment = null;
-    advice = null;
-  }
-  loadedAt = Date.now();
+  orderRefundCasesLoading = true;
+  orderRefundCasesError = '';
   render();
+  try {
+    order = await api.getOrder(id);
+    events = await api.getOrderEvents(id);
+    try {
+      payment = await api.getPaymentByOrder(id);
+      if (payment.status === 'CONFIRMED') {
+        advice = await api.getRefundAdvice(payment.id, 'Customer support case');
+      } else advice = null;
+    } catch {
+      payment = null;
+      advice = null;
+    }
+    try {
+      orderRefundCases = await api.listSupportCases({ orderId: String(order.id), limit: 200 });
+      const eligible = orderRefundCases.filter((item) =>
+        item.orderId === String(order.id) &&
+        item.intent === 'refund' &&
+        (item.status === 'OPEN' || item.status === 'RESOLVED')
+      );
+      if (!eligible.some((item) => item.id === selectedRefundCaseId)) {
+        selectedRefundCaseId = eligible.length === 1 ? eligible[0]!.id : null;
+      }
+    } catch (err) {
+      orderRefundCases = [];
+      selectedRefundCaseId = null;
+      orderRefundCasesError = err instanceof Error ? err.message : String(err);
+    }
+    loadedAt = Date.now();
+  } finally {
+    orderRefundCasesLoading = false;
+    render();
+  }
 }
 
 function tabBarHtml() {
@@ -307,7 +334,17 @@ function tabBarHtml() {
 }
 
 function ordersHtml() {
-  const currentRefundCaseId = order ? refundCaseIdForOrder(selectedCase, String(order.id)) : null;
+  const eligibleRefundCases = order
+    ? orderRefundCases.filter((item) =>
+        item.orderId === String(order.id) &&
+        item.intent === 'refund' &&
+        (item.status === 'OPEN' || item.status === 'RESOLVED')
+      )
+    : [];
+  const selectedRefundCase = eligibleRefundCases.find((item) => item.id === selectedRefundCaseId) ?? null;
+  const currentRefundCaseId = order && selectedRefundCase
+    ? refundCaseIdForOrder(selectedRefundCase, String(order.id))
+    : null;
   const paidPaymentNeedsRefundCase = payment?.status === 'CONFIRMED';
   let html = `
     <section class="card">
@@ -329,7 +366,7 @@ function ordersHtml() {
       </h2>
       <div class="row">
         <button type="button" id="advance" disabled="${loading}">→ Delivered</button>
-        <button type="button" class="danger" id="cancel" ${loading || (paidPaymentNeedsRefundCase && !currentRefundCaseId) ? 'disabled' : ''}>Cancel order</button>
+        <button type="button" class="danger" id="cancel" ${loading || orderRefundCasesLoading || (paidPaymentNeedsRefundCase && !currentRefundCaseId) ? 'disabled' : ''}>Cancel order</button>
         ${String(order.status) === 'RETURN_REQUESTED' ? `<button type="button" id="completeReturn" disabled="${loading}">Complete return</button>` : ''}
         ${['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(order.status)) ? `<button type="button" id="settle" disabled="${loading}">Settle</button>` : ''}
         ${payment ? `<button type="button" class="danger" id="refund" ${loading || payment.status !== 'CONFIRMED' || !currentRefundCaseId ? 'disabled' : ''}>Refund payment</button>` : ''}
@@ -337,6 +374,21 @@ function ordersHtml() {
       ${payment
         ? `<p class="muted">Payment <code>${short(String(payment.id))}</code> <span class="badge">${escapeHtml(String(payment.status))}</span> ${payment.amountPaisa} paisa</p>`
         : '<p class="muted">No payment row</p>'}
+      ${paidPaymentNeedsRefundCase
+        ? `<div style="margin:.5rem 0;padding:.6rem;border:1px solid var(--border,#ddd);border-radius:.5rem">
+            <label for="refundCaseSelect">Refund authorization case</label>
+            ${orderRefundCasesLoading
+              ? '<p class="muted">Loading cases linked to this order…</p>'
+              : orderRefundCasesError
+                ? `<p class="muted">Could not load linked cases: ${escapeHtml(orderRefundCasesError)}</p><button type="button" class="ghost" id="retryOrderRefundCases">Retry case lookup</button>`
+                : `<select id="refundCaseSelect" ${loading ? 'disabled' : ''}>
+                    <option value="">Select an OPEN/RESOLVED refund case</option>
+                    ${eligibleRefundCases.map((item) => `<option value="${escapeHtml(item.id)}" ${selectedRefundCaseId === item.id ? 'selected' : ''}>${escapeHtml(item.subject)} · ${item.status}</option>`).join('')}
+                  </select>
+                  ${eligibleRefundCases.length ? '' : '<p class="muted">No OPEN/RESOLVED refund-intent case is linked to this order.</p>'}`
+            }
+          </div>`
+        : ''}
       ${paidPaymentNeedsRefundCase
         ? currentRefundCaseId
           ? `<p class="muted">Refund authorization: linked case <code>${short(currentRefundCaseId)}</code>. Refund remains subject to server validation and provider status.</p>`
@@ -651,6 +703,14 @@ function render() {
         .finally(() => { loading = false; render(); });
     });
     if (order) {
+      bindEvent(document.querySelector('#refundCaseSelect'), 'change', () => {
+        const selected = document.querySelector('#refundCaseSelect') as HTMLSelectElement | null;
+        selectedRefundCaseId = selected?.value || null;
+        render();
+      });
+      bindEvent(document.querySelector('#retryOrderRefundCases'), 'click', () => {
+        void lookup(String(order.id));
+      });
       bindEvent(document.querySelector('#advance'), 'click', () => {
         void (async () => {
           const id = order?.id;
@@ -663,7 +723,7 @@ function render() {
       bindEvent(document.querySelector('#cancel'), 'click', () => {
         void (async () => {
           if (!order) return;
-          const caseId = refundCaseIdForOrder(selectedCase, String(order.id)) ?? undefined;
+          const caseId = currentRefundCaseId ?? undefined;
           if (payment?.status === 'CONFIRMED' && !caseId) {
             setStatus('Cancellation blocked: open an OPEN/RESOLVED refund-intent case linked to this order.');
             return;
@@ -728,7 +788,7 @@ function render() {
       bindEvent(document.querySelector('#refund'), 'click', () => {
         void (async () => {
           if (!order || !payment || payment.status !== 'CONFIRMED') return;
-          const caseId = refundCaseIdForOrder(selectedCase, String(order.id));
+          const caseId = currentRefundCaseId;
           if (!caseId) {
             setStatus('Refund blocked: open an OPEN/RESOLVED refund-intent case linked to this order.');
             return;
