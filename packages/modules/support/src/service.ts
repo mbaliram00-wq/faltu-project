@@ -1,4 +1,5 @@
 import { prisma } from '@faltu/db';
+import type { Prisma } from '@faltu/db';
 import { badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
 import type {
   SupportAuthorRole,
@@ -46,6 +47,55 @@ export interface CreateCaseInput {
 
 const OPEN: SupportCaseStatus = 'OPEN';
 const TERMINAL: SupportCaseStatus = 'CLOSED';
+
+/**
+ * Serialize every authorization-sensitive SupportCase mutation against a
+ * Support-triggered refund. Both sides must take this same transaction lock.
+ * The namespace separates case locks from any other advisory-lock users.
+ */
+async function lockSupportCase(tx: Prisma.TransactionClient, caseId: string): Promise<void> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(19007, hashtext(${caseId}))`;
+}
+
+/**
+ * Hold the case lock across the full refund/provider operation. Case status and
+ * intent changes use the same lock, so an OPEN/RESOLVED case cannot be closed
+ * or reclassified between authorization and the financial mutation.
+ *
+ * The supplied validator is shared with the payment module at the monolith
+ * composition root. Audit notes are written inside the locked transaction.
+ */
+export async function withSupportRefundCaseAuthorization<T>(
+  caseId: string | undefined,
+  actorId: string,
+  validateCase: (supportCase: SupportCase | null) => void,
+  work: (appendAuditNote: (body: string) => Promise<void>) => Promise<T>,
+): Promise<T> {
+  if (!caseId) {
+    validateCase(null);
+    throw forbidden('Linked support case not found');
+  }
+
+  return prisma.$transaction(
+    async (tx) => {
+      await lockSupportCase(tx, caseId);
+      const row = await tx.supportCase.findUnique({ where: { id: caseId } });
+      validateCase(row as SupportCase | null);
+
+      const appendAuditNote = async (body: string): Promise<void> => {
+        await tx.supportCaseMessage.create({
+          data: { caseId, authorId: actorId, authorRole: 'support', body },
+        });
+        await tx.supportCase.update({
+          where: { id: caseId },
+          data: { agentId: actorId },
+        });
+      };
+      return work(appendAuditNote);
+    },
+    { maxWait: 5_000, timeout: 30_000 },
+  );
+}
 
 export async function createCase(
   input: CreateCaseInput,
@@ -186,38 +236,46 @@ export async function updateCase(
   id: string,
   opts: { status?: SupportCaseStatus; intent?: SupportIntent; agentId: string },
 ): Promise<SupportCase> {
-  const existing = await prisma.supportCase.findUnique({ where: { id } });
-  if (!existing) throw notFound('Support case not found');
-  if (existing.status === TERMINAL) throw conflict('Support case is closed');
-  if (opts.status && !SUPPORT_CASE_STATUSES.includes(opts.status)) {
-    throw badRequest('Invalid status');
-  }
-  // R7 transition machine: same-status stays an idempotent no-op; a real
-  // status move must follow SUPPORT_CASE_TRANSITIONS (CLOSED is terminal).
-  if (
-    opts.status &&
-    opts.status !== existing.status &&
-    !canTransitionSupportCase(existing.status as SupportCaseStatus, opts.status)
-  ) {
-    throw conflict(`Cannot transition support case ${existing.status} → ${opts.status}`, {
-      code: 'INVALID_CASE_TRANSITION',
-      from: existing.status,
-      to: opts.status,
-    });
-  }
-  const updated = await prisma.supportCase.update({
-    where: { id },
-    data: {
-      ...(opts.status ? { status: opts.status } : {}),
-      ...(opts.intent ? { intent: opts.intent } : {}),
-      agentId: opts.agentId,
-      ...(opts.status
-        ? {
-            resolvedAt:
-              opts.status === 'RESOLVED' || opts.status === 'CLOSED' ? new Date() : null,
-          }
-        : {}),
+  return prisma.$transaction(
+    async (tx) => {
+      // Case closure/reclassification must wait for any in-flight authorized
+      // refund that holds this same case-scoped advisory transaction lock.
+      await lockSupportCase(tx, id);
+      const existing = await tx.supportCase.findUnique({ where: { id } });
+      if (!existing) throw notFound('Support case not found');
+      if (existing.status === TERMINAL) throw conflict('Support case is closed');
+      if (opts.status && !SUPPORT_CASE_STATUSES.includes(opts.status)) {
+        throw badRequest('Invalid status');
+      }
+      // R7 transition machine: same-status stays an idempotent no-op; a real
+      // status move must follow SUPPORT_CASE_TRANSITIONS (CLOSED is terminal).
+      if (
+        opts.status &&
+        opts.status !== existing.status &&
+        !canTransitionSupportCase(existing.status as SupportCaseStatus, opts.status)
+      ) {
+        throw conflict(`Cannot transition support case ${existing.status} → ${opts.status}`, {
+          code: 'INVALID_CASE_TRANSITION',
+          from: existing.status,
+          to: opts.status,
+        });
+      }
+      const updated = await tx.supportCase.update({
+        where: { id },
+        data: {
+          ...(opts.status ? { status: opts.status } : {}),
+          ...(opts.intent ? { intent: opts.intent } : {}),
+          agentId: opts.agentId,
+          ...(opts.status
+            ? {
+                resolvedAt:
+                  opts.status === 'RESOLVED' || opts.status === 'CLOSED' ? new Date() : null,
+              }
+            : {}),
+        },
+      });
+      return updated as SupportCase;
     },
-  });
-  return updated as SupportCase;
+    { maxWait: 5_000, timeout: 10_000 },
+  );
 }
