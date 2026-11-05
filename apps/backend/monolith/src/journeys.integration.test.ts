@@ -494,6 +494,7 @@ describe('E2E journeys (optional, live server)', () => {
     const claimReadyPromise = new Promise<void>((resolve) => { claimReady = resolve; });
     let releaseClaim!: () => void;
     const releaseClaimPromise = new Promise<void>((resolve) => { releaseClaim = resolve; });
+    let claimError: unknown;
     const claimTransaction = withSupportRefundCaseAuthorization(
       validCase,
       SEED.supportId,
@@ -513,10 +514,15 @@ describe('E2E journeys (optional, live server)', () => {
         claimReady();
         await releaseClaimPromise;
       },
-    );
+    ).catch((error: unknown) => {
+      claimError = error;
+      claimReady();
+      throw error;
+    });
 
     try {
       await claimReadyPromise;
+      if (claimError) throw claimError;
       const closeCase = updateCase(validCase, {
         status: 'CLOSED',
         agentId: SEED.supportId,
