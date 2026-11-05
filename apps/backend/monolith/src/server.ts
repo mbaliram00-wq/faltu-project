@@ -152,7 +152,7 @@ import {
 import { createReturnRoutes, countStuckReturns } from '@faltu/modules/returns';
 import { createSupportRoutes } from '@faltu/modules/support';
 import {
-  SUPPORT_INTENTS,
+  getCase as getSupportCase,
   withSupportRefundCaseAuthorization,
 } from '@faltu/modules/support';
 import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
