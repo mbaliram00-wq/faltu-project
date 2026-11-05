@@ -104,6 +104,7 @@ import {
   getPaymentByOrderId,
   markRefunded,
   assertSupportRefundCaseAllowed,
+  type SupportRefundGate,
   mockCardFingerprint,
   createRazorpayProvider,
   assertLivePspInProduction,
@@ -1139,6 +1140,16 @@ async function reserveStoreLinesInstrumented(
 // exists. The monolith sets readyOffer.run after createDispatchRoutes is built.
 const readyOffer: { run: ((orderId: string) => Promise<unknown>) | null } = { run: null };
 
+const supportRefundGate: SupportRefundGate = {
+  withRefundAuthorization: (payment, actorId, caseId, work) =>
+    withSupportRefundCaseAuthorization(
+      caseId,
+      actorId,
+      (supportCase) => assertSupportRefundCaseAllowed(payment, supportCase),
+      work,
+    ),
+};
+
 const orderStock: OrderServiceDeps = {
   reserveLines: whenStocked(isMenuStore, reserveStoreLinesInstrumented),
   releaseLines: whenStocked(isMenuStore, releaseLines),
@@ -1281,44 +1292,30 @@ const orderStock: OrderServiceDeps = {
     if (pay.status !== 'CONFIRMED' && pay.status !== 'REFUNDED') return null;
 
     try {
-      const issueRefund = async (
-        appendAuditNote?: (paymentId: string, body: string) => Promise<void>,
-      ) => {
-        const supportCaseId =
-          authorization?.actorRole === 'support' ? authorization.caseId : undefined;
-        const updated = await markRefunded(
-          pay.id,
-          actorId,
-          {
-            onRefunded: async (oid, aid) => {
-              await advanceToRefunded(oid, aid, orderStock);
-            },
-          },
-          undefined,
-          supportCaseId ? `Support cancellation case ${supportCaseId}` : undefined,
-          supportCaseId,
-        );
-        if (supportCaseId && appendAuditNote) {
-          await appendAuditNote(
-            updated.id,
-            `Refund issued after order cancellation: ${updated.refundedAmountPaisa ?? updated.amountPaisa} paisa from payment ${updated.id} (payment now ${updated.status}).`,
-          );
-        }
-        return updated;
-      };
+      const supportInitiated = authorization?.actorRole === 'support';
+      const supportCaseId = supportInitiated ? authorization?.caseId : undefined;
+      if (pay.status === 'CONFIRMED' && supportInitiated && !supportCaseId) {
+        return {
+          paymentId: pay.id,
+          paymentStatus: 'REFUND_BLOCKED',
+          amountPaisa: 0,
+          ledgerStatus: null,
+        };
+      }
 
-      // Lock case state against status/intent changes until markRefunded and
-      // the audit note complete. The same lock is used by manual refund and
-      // updateCase; a close/reclassification cannot race this money movement.
-      const updated =
-        pay.status === 'CONFIRMED' && authorization?.actorRole === 'support'
-          ? await withSupportRefundCaseAuthorization(
-              authorization.caseId,
-              actorId,
-              (supportCase) => assertSupportRefundCaseAllowed(pay, supportCase),
-              (appendAuditNote) => issueRefund(appendAuditNote),
-            )
-          : await issueRefund();
+      const updated = await markRefunded(
+        pay.id,
+        actorId,
+        {
+          onRefunded: async (oid, aid) => {
+            await advanceToRefunded(oid, aid, orderStock);
+          },
+          ...(supportCaseId ? { supportRefunds: supportRefundGate } : {}),
+        },
+        undefined,
+        supportCaseId ? `Support cancellation case ${supportCaseId}` : undefined,
+        supportCaseId,
+      );
 
       if (await isFeatureEnabled('auto_settle_on_refund')) {
         try {
@@ -1352,8 +1349,7 @@ const orderStock: OrderServiceDeps = {
       }
 
       // markRefunded may have persisted a PENDING/FAILED ledger row before throwing.
-      // Re-read it so the cancel response can report the authoritative refund outcome
-      // instead of erasing it into refund: null. Never call the provider again here.
+      // Re-read it so the cancel response can report the authoritative refund outcome.
       let ledgerStatus: 'PENDING' | 'FAILED' | 'PROCESSED' | null = null;
       try {
         const latest = await prisma.refund.findFirst({
@@ -1656,18 +1652,7 @@ app.use(
       // skips the refund (payment not CONFIRMED).
       await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
     },
-    // R7 support→refund policy gate: hold the exact case lock across the
-    // payment/provider mutation and the case audit note. updateCase takes the
-    // same lock before changing status or intent.
-    supportRefunds: {
-      withRefundAuthorization: (payment, actorId, caseId, work) =>
-        withSupportRefundCaseAuthorization(
-          caseId,
-          actorId,
-          (supportCase) => assertSupportRefundCaseAllowed(payment, supportCase),
-          work,
-        ),
-    },
+    supportRefunds: supportRefundGate,
   }),
 );
 app.use('/inventory', catalogLimiter, createInventoryRoutes({ idempotencyKv }));
