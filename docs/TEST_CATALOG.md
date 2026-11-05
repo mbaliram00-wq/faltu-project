@@ -318,7 +318,7 @@
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 11 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 5 tests |
 | `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 6 tests |
-| `packages/modules/webhooks/webhooks.delivery.integration.test.ts` | webhooks | 2 tests |
+| `packages/modules/webhooks/webhooks.delivery.integration.test.ts` | webhooks | 3 tests |
 
 ## 4. Not present yet (Planned in TESTING_STRATEGY)
 
