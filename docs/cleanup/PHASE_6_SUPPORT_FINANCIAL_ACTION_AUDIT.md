@@ -60,13 +60,16 @@ Buyer, merchant, manager, admin and system cancellation paths retain their exist
 
 - The existing refund helper accepts only a refund-intent case linked to the exact order and in OPEN/RESOLVED state.
 - Manual refund sends `{ caseId }` to the payment endpoint.
+- Order lookup fetches up to 200 cases for that exact order through `GET /support?orderId=...`; the UI selects only matching OPEN/RESOLVED refund-intent cases.
 - Paid-order cancellation requires a matching selected case and sends that ID to `POST /orders/:id/cancel`.
+- Starting a new order lookup clears the previous order/payment/case context; failed case lookups disable the paid-order cancel action until retried.
 - The combined cancel/refund shortcut remains removed.
 - Mutation success is distinguished from refresh failure; UI copy reports the returned payment status rather than optimistically claiming the refund completed.
 
 ### Support Mobile
 
-- The Orders screen loads Support cases and lists only cases matching the current order, refund intent, and OPEN/RESOLVED status.
+- The Orders screen fetches cases for the exact selected order (`orderId`, limit 200) and lists only refund-intent cases in OPEN/RESOLVED status.
+- A loading indicator and error/retry state are shown; cancellation remains disabled until the case lookup completes.
 - The operator selects the case; cancellation sends its ID through the API client.
 - The confirmation sheet and in-flight guard prevent accidental dismissal and duplicate requests.
 - The response distinguishes `REFUND_BLOCKED`, a returned refund status, and refresh failure.
@@ -87,7 +90,7 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 ## 7. Regression coverage added (not executed)
 
 - Payment policy helper: valid OPEN/RESOLVED exact-order case; missing case; non-refund intent; CLOSED/unknown state; mismatched and unlinked order.
-- API client: manual refunds include a provided case ID while preserving body-less admin calls; cancellation sends the linked case ID to the dedicated POST endpoint.
+- API client: manual refunds include a provided case ID while preserving body-less admin calls; cancellation sends the linked case ID to the dedicated POST endpoint; order-scoped Support case lookup uses the `orderId` query.
 - Support Web helper: matching OPEN/RESOLVED case accepted; wrong order, other intent, CLOSED, missing and unlinked cases rejected.
 - Order service: cancellation forwards actor role and case ID into the automatic-refund callback.
 - Order route: Support POST cancellation requires the case-aware preflight; generic Support PATCH cancellation is rejected, including a same-status replay.
