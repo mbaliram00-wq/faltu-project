@@ -261,9 +261,13 @@ function OrdersScreen() {
   const [view, setView] = useState<'list' | 'detail'>('list');
   const [selected, setSelected] = useState<string | null>(null);
   const { data: detail, isLoading: loadingDetail, error: detailError } = useOrder(selected);
+  const { data: supportCases, error: supportCasesError, refetch: refetchSupportCases } = useSupportCases();
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [lookup, setLookup] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const cancellationInFlight = useRef(false);
+  const [selectedRefundCaseId, setSelectedRefundCaseId] = useState<string | null>(null);
   const [settleConfirm, setSettleConfirm] = useState(false);
   const [settling, setSettling] = useState(false);
   const settlementInFlight = useRef(false);
@@ -276,8 +280,15 @@ function OrdersScreen() {
 
   const filtered = useMemo(() => statusFilter ? orders?.filter((o: any) => o.status === statusFilter) : orders, [orders, statusFilter]);
 
-  const open = useCallback((id: string) => { setSelected(id); }, [setSelected]);
-  const back = useCallback(() => { setSelected(null); setLookup(''); }, [setSelected, setLookup]);
+  const open = useCallback((id: string) => {
+    setSelectedRefundCaseId(null);
+    setSelected(id);
+  }, [setSelected, setSelectedRefundCaseId]);
+  const back = useCallback(() => {
+    setSelected(null);
+    setSelectedRefundCaseId(null);
+    setLookup('');
+  }, [setSelected, setSelectedRefundCaseId, setLookup]);
 
   const doCancel = useCallback(() => setConfirm(true), []);
   const doSettle = useCallback(() => setSettleConfirm(true), []);
@@ -302,20 +313,48 @@ function OrdersScreen() {
     }
   }, [selected, refetch]);
   const settleImpact = actionImpact('SETTLE_ORDER', selected ? short(selected) : 'order');
-  const executeCancel = useCallback(async () => {
-    try {
-      await api.cancelOrder(selected!, { reason: 'Support agent cancellation' });
-      setToast('Order cancelled');
-      setConfirm(false);
-      await refetch();
-    } catch {
-      setToast('Cancellation failed');
-      setConfirm(false);
-    }
-  }, [selected, refetch]);
-
   const order = detail?.order;
   const timeline = detail?.timeline;
+  const eligibleRefundCases = useMemo(
+    () => (supportCases ?? []).filter((item: any) =>
+      item.orderId === order?.id &&
+      item.intent === 'refund' &&
+      (item.status === 'OPEN' || item.status === 'RESOLVED')
+    ),
+    [supportCases, order?.id],
+  );
+  const selectedRefundCase = eligibleRefundCases.find((item: any) => item.id === selectedRefundCaseId) ?? null;
+
+  const executeCancel = useCallback(async () => {
+    if (!selected || cancellationInFlight.current) return;
+    cancellationInFlight.current = true;
+    setCancelling(true);
+    try {
+      const result = await api.cancelOrder(selected, {
+        reason: 'Support agent cancellation',
+        ...(selectedRefundCase?.id ? { caseId: selectedRefundCase.id } : {}),
+      });
+      if (result.refund?.paymentStatus === 'REFUND_BLOCKED') {
+        setToast('Order cancelled, but refund authorization changed before payment. Re-open the linked case and verify the payment before retrying.');
+      } else if (result.refund?.paymentStatus) {
+        setToast(`Order cancelled · refund ${result.refund.paymentStatus}`);
+      } else {
+        setToast(`Order cancelled · ${result.status}`);
+      }
+      setConfirm(false);
+      try {
+        await refetch();
+      } catch {
+        setToast('Cancellation result received, but the orders list could not be refreshed. Verify the order before retrying.');
+      }
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Cancellation failed. Refresh and verify before retrying.');
+      setConfirm(false);
+    } finally {
+      cancellationInFlight.current = false;
+      setCancelling(false);
+    }
+  }, [selected, selectedRefundCase, refetch]);
   // Server-authoritative eligibility. canCancel/canSettle mirror the order
   // state machine (present.ts) but the backend decision is what we show.
   const canCancelNow = Boolean(timeline?.actions?.canCancel);
@@ -416,6 +455,39 @@ function OrdersScreen() {
               </View>
             ) : <Text style={styles.muted}>No activity yet.</Text>}
 
+            {canCancelNow ? (
+              <>
+                <Text style={styles.sectionTitle}>Refund authorization</Text>
+                <Text style={styles.muted}>
+                  A confirmed prepaid payment that is auto-refunded on cancellation requires an OPEN or RESOLVED refund-intent case linked to this exact order. The server checks the case again before refunding.
+                </Text>
+                {supportCasesError ? (
+                  <ErrorRow message="Support cases could not be loaded. Retry before cancelling a paid order." onRetry={refetchSupportCases} />
+                ) : eligibleRefundCases.length ? (
+                  <View>
+                    {eligibleRefundCases.map((item: any) => (
+                      <TouchableOpacity
+                        key={item.id}
+                        style={styles.itemRow}
+                        onPress={() => setSelectedRefundCaseId(item.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Select refund case ${item.subject || short(item.id)}`}
+                        testID={`refund-case-${item.id}`}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.itemName}>{item.subject || `Refund case ${short(item.id)}`}</Text>
+                          <Text style={styles.itemMeta}>{item.status} · {item.intent}</Text>
+                        </View>
+                        <Text style={styles.itemMeta}>{selectedRefundCaseId === item.id ? 'Selected' : 'Select'}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ) : (
+                  <Text style={styles.muted}>No matching refund case found. Cancellation of an unpaid order remains available; a confirmed paid order will be rejected until its linked refund case is OPEN or RESOLVED.</Text>
+                )}
+              </>
+            ) : null}
+
             <Text style={styles.sectionTitle}>Actions</Text>
             {canCancelNow ? (
               <TouchableOpacity style={styles.dangerBtn} onPress={doCancel} accessibilityLabel="Cancel order">
@@ -439,11 +511,14 @@ function OrdersScreen() {
         <Confirm
           visible={confirm}
           title="Cancel this order?"
-          message="This order will be cancelled and no further delivery will occur."
-          confirmLabel="Cancel"
+          message={selectedRefundCase
+            ? `This order will be cancelled. Refund authorization will use case ${short(selectedRefundCase.id)}; the server will verify it again before refunding.`
+            : 'This order will be cancelled. If a confirmed payment requires automatic refund, the server requires a linked OPEN or RESOLVED refund-intent case.'}
+          confirmLabel="Cancel order"
           cancelLabel="Keep order"
           onConfirm={executeCancel}
           onCancel={() => setConfirm(false)}
+          busy={cancelling}
         />
         <Confirm
           visible={settleConfirm}
