@@ -100,6 +100,15 @@ describe('markRefunded Support case claim lifecycle', () => {
       { refund: {} },
     );
     expect(providerCall).toHaveBeenCalledTimes(1);
+    expect(providerCall).toHaveBeenCalledWith(
+      'pay_provider_1',
+      1_000,
+      {
+        orderId: 'order-1',
+        faltuRefundIdempotencyKey: 'refund_payment-1',
+      },
+      'refund_payment-1',
+    );
     expect(repository.applyRefundSlice).toHaveBeenCalledWith(expect.objectContaining({
       idempotencyKey: 'refund_payment-1',
       status: 'REFUNDED',
