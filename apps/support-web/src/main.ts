@@ -24,7 +24,7 @@ import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import './style.css';
 import { escapeHtml, short, bindEvent, connStatus } from '@faltu/utils/ui';
-import { actionImpact, shortTarget, type SupportActionKind } from './lib/action-safety.js';
+import { actionImpact, refundOutcomeMessage, shortTarget, type SupportActionKind } from './lib/action-safety.js';
 import { renderCaseTimeline } from './lib/case-timeline.js';
 import { refundCaseIdForOrder } from './lib/refund-case.js';
 
@@ -796,18 +796,7 @@ function render() {
               ...(reason ? { reason } : {}),
               ...(caseId ? { caseId } : {}),
             });
-            const refund = cancelled.refund;
-            const outcome = refund?.paymentStatus === 'REFUND_BLOCKED'
-              ? 'refund blocked; no provider request was sent'
-              : refund?.ledgerStatus === 'PENDING'
-                ? 'refund pending provider confirmation; wait for webhook reconciliation'
-                : refund?.ledgerStatus === 'FAILED'
-                  ? 'provider refund failed; inspect the refund ledger before retrying'
-                  : refund?.ledgerStatus === 'PROCESSED' || refund?.paymentStatus === 'REFUNDED'
-                    ? 'refund processed'
-                    : refund
-                      ? `refund outcome unconfirmed (payment ${refund.paymentStatus}); inspect the refund ledger before retrying`
-                      : null;
+            const outcome = refundOutcomeMessage(cancelled.refund);
             setStatus(
               outcome
                 ? `Cancellation ${cancelled.status} · ${outcome}`
