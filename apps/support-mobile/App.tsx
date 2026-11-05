@@ -312,9 +312,8 @@ function OrdersScreen() {
     try {
       const updated = await api.settleOrder(selected);
       setToast(`Settlement result: ${updated.status}`);
-      try {
-        await refetch();
-      } catch {
+      const refreshed = await refetch();
+      if (!refreshed) {
         setToast(`Settlement result: ${updated.status}. Refresh failed; verify the order status before retrying.`);
       }
     } catch {
@@ -360,9 +359,8 @@ function OrdersScreen() {
         setToast(`Order cancelled · ${result.status}`);
       }
       setConfirm(false);
-      try {
-        await refetch();
-      } catch {
+      const refreshed = await refetch();
+      if (!refreshed) {
         setToast('Cancellation result received, but the orders list could not be refreshed. Verify the order before retrying.');
       }
     } catch (e) {
