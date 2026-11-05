@@ -535,6 +535,29 @@ describe('E2E journeys (optional, live server)', () => {
       });
       expect(lockProbe).toBe(false);
 
+      // Observe the exact advisory-key waiter in pg_locks. This proves the
+      // concurrent updateCase call has reached the same lock, not merely that
+      // the claim transaction happens to hold it while the close is unscheduled.
+      let closeWaitingOnCaseLock = false;
+      for (let attempt = 0; attempt < 50 && !closeWaitingOnCaseLock; attempt += 1) {
+        const waiters = await prisma.$queryRaw<Array<{ waiting: boolean }>>`
+          SELECT EXISTS (
+            SELECT 1
+            FROM pg_locks
+            WHERE locktype = 'advisory'
+              AND classid = 19007::oid
+              AND objid = hashtext(${validCase})::oid
+              AND objsubid = 2
+              AND NOT granted
+          ) AS waiting
+        `;
+        closeWaitingOnCaseLock = waiters[0]?.waiting ?? false;
+        if (!closeWaitingOnCaseLock) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      }
+      expect(closeWaitingOnCaseLock).toBe(true);
+
       // A call that ignores the case lock would complete before this deadline.
       const closeCompletedEarly = await Promise.race([
         closeCase.then(() => true, () => true),
