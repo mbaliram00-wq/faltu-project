@@ -173,12 +173,19 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
       undefined,
     );
 
+    assertSupportCancellationRefundAllowed.mockImplementationOnce(async (_orderId, _actorId, receivedCaseId) => {
+      expect(receivedCaseId).toBe(caseId);
+      throw forbidden('case authorization reached');
+    });
     const patchWithCase = await fetch(`${base}/orders/order-1/status`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ status: 'CANCELLED', caseId }),
     });
-    expect(patchWithCase.status).toBe(200);
+    expect(patchWithCase.status).toBe(403);
+    expect(await patchWithCase.json()).toMatchObject({
+      error: { message: 'case authorization reached' },
+    });
     expect(assertSupportCancellationRefundAllowed).toHaveBeenLastCalledWith(
       'order-1',
       'support-1',
