@@ -56,7 +56,7 @@ export type { Payment, CreateCheckoutInput } from './types.js';
 | `GET` | `/payments/:id` | Owner or admin | 404 if wrong owner |
 | `POST` | `/payments/:id/confirm` | Owner or admin | Body: gatewayTxId; idempotent |
 | `GET` | `/payments/by-order/:orderId` | Owner, admin, support | Lookup by order |
-| `POST` | `/payments/:id/refund` | admin/support | CONFIRMED→REFUNDED ledger; body `{ caseId? }` — a support-role refund **requires** `caseId` of an open refund-intent support case bound to the order (R7) |
+| `POST` | `/payments/:id/refund` | admin/support | CONFIRMED→REFUNDED ledger; Support **must** pass `caseId` for an exact-order, buyer-owned, non-rider `refund` case in OPEN/RESOLVED; only Support may send `caseId` (R7) |
 | `GET` | `/payments/refunds` | admin/support | Refund ledger rows + window rollup (R4) |
 | `POST` | `/payments/webhook` | Shared secret or Razorpay HMAC; no JWT | `payment.captured` / `payment.failed`; `refund.processed` / `refund.failed` reconcile ledger by provider refund ID + payment ID + paise amount |
 
@@ -78,9 +78,15 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs fut
    once money is back, `FAILED` when the PSP refused. The ledger row is written **before**
    `onRefunded` so the audit survives a failing state-advance hook.
 9. **Support→refund gate (R7):** `deps.supportRefunds` (wired in the monolith composition root,
-   backed by the support module) is consulted for support-role refunds. The case must exist, carry
-   `intent = 'refund'`, not be `CLOSED`, and be bound to the payment's order. The refund also leaves
-   an audit message on the case.
+   backed by the support module) authorizes Support manual refunds and Support cancellation auto-refunds.
+   The case must exist, carry `intent = 'refund'`, have status `OPEN` or `RESOLVED`, match the
+   payment's exact `orderId`, belong to `Payment.userId`, and have `riderId = null`. Only Support
+   may attach `caseId` to a manual refund; Admin/system refunds must omit it to prevent false Support
+   audit attribution. The Support module locks the case and commits a durable `PENDING` refund-ledger
+   claim before PSP I/O. Case status/intent changes remain blocked until the PSP result is reconciled
+   and the Support audit message plus `supportCaseAuditRecordedAt` are committed under the same lock.
+   Ambiguous timeouts preserve the pending claim; webhook reconciliation repairs the audit without
+   issuing a second refund.
 10. **Partial refunds:** amount must be a positive integer paisa ≤ charged amount; a ₹0 refund is
     refused (it would flip a paid order to REFUNDED with no money back).
 11. **Late payment (F3):** a payment that lands for an order that is no longer payable
