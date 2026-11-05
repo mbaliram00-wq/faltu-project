@@ -592,17 +592,20 @@ function toRefund(row: {
  * a replay (crash between PSP write and ledger write, or a PENDING retry)
  * updates the existing row instead of registering a second money-out.
  */
-export async function upsertRefundRow(input: {
-  idempotencyKey: string;
-  paymentId: string;
-  orderId: string;
-  amountPaisa: number;
-  status: Refund['status'];
-  pspRefundId?: string;
-  reason?: string;
-  actorId?: string;
-  supportCaseId?: string;
-}): Promise<Refund> {
+export async function upsertRefundRow(
+  input: {
+    idempotencyKey: string;
+    paymentId: string;
+    orderId: string;
+    amountPaisa: number;
+    status: Refund['status'];
+    pspRefundId?: string;
+    reason?: string;
+    actorId?: string;
+    supportCaseId?: string;
+  },
+  client: Pick<Prisma.TransactionClient, 'refund'> = prisma,
+): Promise<Refund> {
   const createData = {
     idempotencyKey: input.idempotencyKey,
     paymentId: input.paymentId,
@@ -615,23 +618,16 @@ export async function upsertRefundRow(input: {
     ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
   };
 
-  let existing = await prisma.refund.findUnique({
+  // createMany(skipDuplicates) is safe both in and out of a transaction: a
+  // concurrent creator does not abort a PostgreSQL transaction with P2002.
+  await client.refund.createMany({
+    data: [createData],
+    skipDuplicates: true,
+  });
+  const existing = await client.refund.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
   });
-  if (!existing) {
-    try {
-      const created = await prisma.refund.create({ data: createData });
-      return toRefund(created);
-    } catch (err) {
-      // Parallel retries can both observe no row. The unique idempotency key
-      // chooses one creator; the loser reloads and performs a guarded update.
-      if ((err as { code?: string })?.code !== 'P2002') throw err;
-      existing = await prisma.refund.findUnique({
-        where: { idempotencyKey: input.idempotencyKey },
-      });
-      if (!existing) throw err;
-    }
-  }
+  if (!existing) throw new Error('REFUND_LEDGER_ROW_DISAPPEARED');
 
   if (
     existing.paymentId !== input.paymentId ||
@@ -658,7 +654,7 @@ export async function upsertRefundRow(input: {
   // A duplicate request may have read CONFIRMED before a concurrent request
   // committed the refund. Never let its PENDING/FAILED replay downgrade a
   // PROCESSED row. FAILED → PENDING retry and PENDING → PROCESSED remain valid.
-  await prisma.refund.updateMany({
+  await client.refund.updateMany({
     where: {
       idempotencyKey: input.idempotencyKey,
       ...(input.status === 'PROCESSED' ? {} : { status: { not: 'PROCESSED' } }),
@@ -670,7 +666,7 @@ export async function upsertRefundRow(input: {
       status: input.status,
     },
   });
-  const row = await prisma.refund.findUnique({
+  const row = await client.refund.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
   });
   if (!row) throw new Error('REFUND_LEDGER_ROW_DISAPPEARED');
