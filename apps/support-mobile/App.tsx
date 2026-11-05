@@ -459,7 +459,7 @@ function OrdersScreen() {
               <>
                 <Text style={styles.sectionTitle}>Refund authorization</Text>
                 <Text style={styles.muted}>
-                  When automatic refund on cancellation is enabled for a confirmed payment, Support must provide an OPEN or RESOLVED refund-intent case linked to this exact order. The server checks the case again immediately before any refund.
+                  Support cancellation of a confirmed payment requires an OPEN or RESOLVED refund-intent case linked to this exact order, whether automatic refund is enabled or not. The server checks the case again immediately before any refund.
                 </Text>
                 {supportCasesError ? (
                   <ErrorRow message="Support cases could not be loaded. Retry before cancelling a paid order." onRetry={refetchSupportCases} />
