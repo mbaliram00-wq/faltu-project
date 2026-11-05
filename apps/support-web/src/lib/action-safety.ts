@@ -16,6 +16,7 @@ export type SupportActionKind =
   | 'COMPLETE_RETURN'
   | 'SETTLE_ORDER'
   | 'REFUND_PAYMENT'
+  | 'RECORD_REFUND_AUDIT'
   | 'RETURN_APPROVE'
   | 'RETURN_REJECT'
   | 'CLOSE_CASE';
@@ -71,6 +72,13 @@ export function actionImpact(kind: SupportActionKind, target: string): ActionImp
         message: `Payment ${target} will be refunded through the PSP. This moves real money.`,
         confirmLabel: 'Refund',
         tone: 'danger',
+      };
+    case 'RECORD_REFUND_AUDIT':
+      return {
+        title: 'Record refund audit?',
+        message: `Payment ${target} is already refunded. This records the Support case audit note and does not send another PSP request.`,
+        confirmLabel: 'Record audit',
+        tone: 'primary',
       };
     case 'RETURN_APPROVE':
       return {
