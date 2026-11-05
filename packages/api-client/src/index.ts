@@ -662,7 +662,7 @@ export interface FaltuApiClient {
   transitionOrderStatus: (
     id: string,
     status: string,
-    opts?: { reason?: string; prepMinutes?: number; handoverCode?: string },
+    opts?: { reason?: string; prepMinutes?: number; handoverCode?: string; caseId?: string },
   ) => Promise<Order>;
   /** Store-side pickup handover code issuance (partner/manager/kitchen/picker/packer/admin). */
   issuePickupHandover: (orderId: string) => Promise<PickupHandover>;
@@ -732,7 +732,7 @@ export interface FaltuApiClient {
   /** Stage 10 lite: cancel pre-delivery + optional auto-refund. */
   cancelOrder: (
     orderId: string,
-    opts?: { reason?: string; code?: string },
+    opts?: { reason?: string; code?: string; caseId?: string },
   ) => Promise<
     Order & {
       refund?: {
@@ -2970,6 +2970,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         ...(opts?.reason != null ? { reason: opts.reason } : {}),
         ...(opts?.prepMinutes != null ? { prepMinutes: opts.prepMinutes } : {}),
         ...(opts?.handoverCode ? { handoverCode: opts.handoverCode } : {}),
+        ...(opts?.caseId ? { caseId: opts.caseId } : {}),
       }),
     issuePickupHandover: (id) =>
       request<PickupHandover>('POST', `/orders/${id}/pickup-handover`, {}),
@@ -2998,9 +2999,10 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     completeOrderReturn: (orderId) =>
       request<Order>('POST', `/orders/${orderId}/return/complete`),
     cancelOrder: (orderId, opts) => {
-      const body: { reason?: string; code?: string } = {};
+      const body: { reason?: string; code?: string; caseId?: string } = {};
       if (opts?.reason) body.reason = opts.reason;
       if (opts?.code) body.code = opts.code;
+      if (opts?.caseId) body.caseId = opts.caseId;
       return request<Order>(
         'POST',
         `/orders/${orderId}/cancel`,
