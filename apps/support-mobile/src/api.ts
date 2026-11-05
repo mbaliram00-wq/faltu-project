@@ -3,7 +3,7 @@
  * No backend changes; every request goes through createApiClient.
  */
 
-import { createApiClient, type Order, type SupportCase, type DispatchQueueItem, type RiderLoad, type ReturnRequest, type WelfareAccrual, type Notification, type ApiError } from '@faltu/api-client';
+import { createApiClient, type Order, type Payment, type SupportCase, type DispatchQueueItem, type RiderLoad, type ReturnRequest, type WelfareAccrual, type Notification, type ApiError } from '@faltu/api-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const BASE = 'http://localhost:3000';
@@ -98,7 +98,18 @@ export function useOrder(id: string | null | undefined) {
         client.getOrder(id, { includeEvents: true }),
         client.getOrderTimeline(id),
       ]);
-      return { order, timeline };
+      let payment: Payment | null = null;
+      let paymentError: string | null = null;
+      try {
+        payment = await client.getPaymentByOrder(id);
+      } catch (error) {
+        // A missing payment is valid for unpaid/COD orders. Other failures mean
+        // the Support agent cannot safely determine whether a refund case is required.
+        if ((error as ApiError)?.status !== 404) {
+          paymentError = (error as ApiError)?.message ?? 'Payment status could not be verified';
+        }
+      }
+      return { order, timeline, payment, paymentError };
     },
     [id],
     !!id
@@ -107,7 +118,9 @@ export function useOrder(id: string | null | undefined) {
 
 export function useSupportCases(orderId?: string | null) {
   return useQuery(
-    () => getClient().listSupportCases(orderId ? { orderId, limit: 200 } : { limit: 50 }),
+    () => orderId
+      ? getClient().listSupportCases({ orderId, limit: 200 })
+      : Promise.resolve([] as SupportCase[]),
     [orderId],
   );
 }
