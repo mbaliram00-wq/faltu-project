@@ -46,6 +46,8 @@ export interface RazorpayRefund {
   currency: string;
   payment_id: string;
   status: 'processed' | 'pending' | 'failed';
+  receipt?: string;
+  notes?: Record<string, string>;
   created_at: number;
 }
 
@@ -136,12 +138,13 @@ export function createRazorpayProvider(config: RazorpayConfig) {
       idempotencyKey?: string,
     ): Promise<RazorpayRefund> {
       const headers: Record<string, string> = {};
-      if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+      if (idempotencyKey) headers['X-Refund-Idempotency'] = idempotencyKey;
       return fetchRazorpay<RazorpayRefund>(config, `/payments/${paymentId}/refund`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
           amount: amountPaisa,
+          ...(idempotencyKey ? { receipt: idempotencyKey } : {}),
           notes,
         }),
       });
