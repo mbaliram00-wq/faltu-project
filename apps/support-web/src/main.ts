@@ -410,7 +410,9 @@ function ordersHtml() {
       </div>
       ${payment
         ? `<p class="muted">Payment <code>${short(String(payment.id))}</code> <span class="badge">${escapeHtml(String(payment.status))}</span> ${payment.amountPaisa} paisa</p>`
-        : '<p class="muted">No payment row</p>'}
+        : paymentLookupError
+          ? '<p class="muted">Payment row unavailable</p>'
+          : '<p class="muted">No payment row</p>'}
       ${paymentLookupError
         ? `<p class="muted">Payment status could not be verified: ${escapeHtml(paymentLookupError)}. Retry the order lookup before cancelling.</p>`
         : ''}
