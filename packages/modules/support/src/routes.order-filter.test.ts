@@ -78,6 +78,7 @@ describe('support case order filter route contract', () => {
       const response = await fetch(
         `${baseUrl}/support?orderId=${encodeURIComponent(orderId)}`,
       );
+      await response.arrayBuffer();
       expect(response.status).toBe(400);
       expect(supportService.listCases).not.toHaveBeenCalled();
     },
