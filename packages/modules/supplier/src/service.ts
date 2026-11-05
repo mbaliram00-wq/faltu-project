@@ -77,6 +77,11 @@ export async function createReplenishment(
   if (!Number.isInteger(input.quantity) || input.quantity < 1) {
     throw badRequest('quantity must be a positive integer');
   }
+  const product = await prisma.product.findFirst({
+    where: { id: input.productId, storeId: input.storeId },
+    select: { id: true },
+  });
+  if (!product) throw notFound('Product in store');
   const row = await prisma.replenishmentRequest.create({
     data: {
       storeId: input.storeId,

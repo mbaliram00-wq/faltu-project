@@ -163,3 +163,18 @@ The dark-store partner/manager console is an operations surface, not a substitut
 - Established sockets are revalidated on a bounded interval (3 seconds by default). A missing session id, denied entitlement, or authorization timeout removes the socket from fan-out and closes it with policy code 4001. Reconnect is checked again; a stale socket cannot regain access with an old token.
 - The gateway fails closed when the entitlement query times out or its dependencies fail. It does not trust a browser-provided store id; it compares the persisted session to the DB-backed account and Staff/store ownership records.
 - Verification includes deterministic unit cases and isolated Postgres + Redis integration tests for Staff deactivation and partner outlet-ownership removal. CI must pass on the current PR head before release.
+
+
+## Supplier replenishment authorization audit — 2026-11-04
+
+The current route-level policy is store-scoped. These endpoints are operational stock controls and are not buyer/rider surfaces.
+
+| Route | Allowed | Required source check |
+| --- | --- | --- |
+| `GET /supplier/replenishments` | Admin globally; partner, manager or supplier for one specified store | Database-backed partner ownership or active Staff mapping via inventory `canManageStore` |
+| `POST /supplier/replenishments` | Admin; partner for their own store | Same store check; product must belong to the requested store |
+| `POST /supplier/receipts` | Admin, owning partner, or active store manager/supplier | Resolve request/receipt store server-side, then check `canManageStore` before stock mutation |
+
+The supplier routes previously required only a JWT for list and receipt operations. This allowed a non-admin user to query the unfiltered replenishment queue and call the only retail stock receiving path without proving access to the target store. The scoped remediation is tracked in the current supplier-security PR; keep it unmerged until the route tests and exact-head CI run pass.
+
+The receipt resolver must check an existing `receiptId` first, because an idempotent replay returns the existing receipt regardless of the new requestId field. Authorization must therefore be performed against the store of the receipt that will actually be returned. Missing resolver or authorization dependencies fail closed.
