@@ -534,6 +534,58 @@ describe('payment refund request contract', () => {
   });
 });
 
+describe('support cancellation refund case contract', () => {
+  it('includes the linked case id in POST /orders/:id/cancel', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({ id: 'order-1', status: 'REFUNDED' }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.cancelOrder('order-1', {
+      reason: 'Support requested cancellation',
+      caseId: '00000000-0000-4000-8000-000000000123',
+    });
+
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:3000/orders/order-1/cancel');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({
+      reason: 'Support requested cancellation',
+      caseId: '00000000-0000-4000-8000-000000000123',
+    });
+  });
+
+  it('includes caseId in generic status cancellation payloads when provided', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({ id: 'order-1', status: 'CANCELLED' }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.transitionOrderStatus('order-1', 'CANCELLED', {
+      caseId: '00000000-0000-4000-8000-000000000123',
+    });
+
+    const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toEqual({
+      status: 'CANCELLED',
+      caseId: '00000000-0000-4000-8000-000000000123',
+    });
+  });
+});
+
 describe('rider location telemetry contract', () => {
   it('sends capture time and accuracy while preserving the optional vehicle type', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
