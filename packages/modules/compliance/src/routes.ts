@@ -6,7 +6,7 @@ import type { AuthPayload } from '@faltu/utils/auth';
 import * as service from './service.js';
 import { filingBodySchema } from './validators.js';
 
-const OPS_ROLES = new Set(['admin', 'partner', 'manager', 'support']);
+const OPS_ROLES = new Set(['admin', 'support']);
 
 export function createComplianceRoutes(): ReturnType<typeof Router> {
   // Name must stay `complianceRoutes.*` for docs/scripts/check-api-contract.mjs markers.

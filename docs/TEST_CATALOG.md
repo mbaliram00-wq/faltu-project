@@ -217,6 +217,7 @@
 | `packages/modules/catalog/src/staff-reactivation.auth.test.ts` | catalog | 3 tests |
 | `packages/modules/catalog/src/staff-role-allowlist.auth.test.ts` | catalog | 7 tests |
 | `packages/modules/compliance/src/compliance.test.ts` | compliance | 12 tests |
+| `packages/modules/compliance/src/routes.auth.test.ts` | compliance | 6 tests |
 | `packages/modules/config/src/config.test.ts` | config | 59 tests |
 | `packages/modules/config/src/store-geo.test.ts` | config | 6 tests |
 | `packages/modules/darkstore/src/darkstore.test.ts` | darkstore | 11 tests |
