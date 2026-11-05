@@ -48,6 +48,7 @@ import {
   type DeliveryPhase,
   type NotificationRoute,
   type OperationalState,
+  type PrimaryAction,
 } from '@faltu/delivery-app';
 import type { RiderData } from './useRiderData';
 import { APP_VERSION, ENABLE_COD_PROOF, openLocationSettings, requestRiderOtp, verifyRiderOtp } from './api';
