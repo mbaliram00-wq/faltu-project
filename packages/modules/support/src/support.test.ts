@@ -240,14 +240,14 @@ describe('replyToCase', () => {
 
 describe('updateCase', () => {
   it('sets resolvedAt on resolve', async () => {
-    mockSupportTransaction();
-    mockSupportTransaction();
+    const tx = mockSupportTransaction();
     (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
     (prisma.supportCase.update as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...caseRow,
       status: 'RESOLVED',
     });
     await updateCase('c1', { status: 'RESOLVED', agentId: 'a1' });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.supportCase.update).toHaveBeenCalledWith({
       where: { id: 'c1' },
       data: expect.objectContaining({
@@ -259,6 +259,7 @@ describe('updateCase', () => {
   });
 
   it('does not touch resolvedAt on intent-only update', async () => {
+    mockSupportTransaction();
     (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
     (prisma.supportCase.update as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
     await updateCase('c1', { intent: 'delivery', agentId: 'a1' });
@@ -280,6 +281,7 @@ describe('updateCase', () => {
   });
 
   it('clears resolvedAt when reopened', async () => {
+    mockSupportTransaction();
     (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...caseRow,
       status: 'RESOLVED',
