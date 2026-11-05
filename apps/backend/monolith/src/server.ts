@@ -1658,9 +1658,8 @@ app.use(
     isMenuStore,
   }),
 );
-// ETERNAL_SPLIT retail media (Zomato ads shape). Counters are written by the
-// Flink SQL jobs in infra/flink/ — this route only reads them, and degrades to
-// bid-only ordering when Redis is unreachable.
+// ETERNAL_SPLIT retail media. Event ingestion best-effort increments Redis
+// counters in-process; no Flink projection/dedupe consumer is deployed.
 app.use(
   '/ads',
   createAdsRoutes({

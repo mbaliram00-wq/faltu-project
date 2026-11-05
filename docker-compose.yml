@@ -142,10 +142,9 @@ services:
           memory: 512M
 
   # --- Roadmap platform services (Phase 3). Start with:           ---
-  #   docker compose --profile platform up -d redpanda valhalla temporal
-  # Flink SQL jobs (order projection, ads dedupe/recon) were deferred and
-  # removed — the analytics they would project is emitted in-process by the
-  # monolith (server.ts analyticsEvent). Runbook: docs/DEV_INFRA.md
+  #   docker compose --profile platform up -d redpanda valhalla
+  # No Flink SQL projection or Temporal worker is deployed. Ads counters are
+  # incremented best-effort in-process; deduplication/reconciliation are absent.
 
   redpanda:
     profiles: ['platform']
@@ -192,47 +191,6 @@ services:
         limits:
           cpus: '1'
           memory: 1G
-
-  # Temporal (ADR-035) — declared in docs since Phase 3, now actually live.
-  # auto-setup creates the `temporal` / `temporal_visibility` databases on the
-  # shared `postgres` service on first boot. The TS worker package
-  # (apps/backend/temporal-worker) starts only when TEMPORAL_URL is set.
-  temporal:
-    profiles: ['platform']
-    image: temporalio/auto-setup:1.25.2
-    environment:
-      - DB=postgres12_pgx
-      - DB_PORT=5432
-      - DB_NAME=faltudb
-      - POSTGRES_USER=faltu
-      - POSTGRES_PWD=werpassword
-      - POSTGRES_SEEDS=postgres
-    ports:
-      - '7233:7233' # gRPC (TEMPORAL_URL from the host)
-    depends_on:
-      postgres:
-        condition: service_healthy
-    deploy:
-      resources:
-        limits:
-          cpus: '1'
-          memory: 1G
-
-  temporal-ui:
-    profiles: ['platform']
-    image: temporalio/ui:2.34.0
-    environment:
-      - TEMPORAL_ADDRESS=temporal:7233
-      - TEMPORAL_CORS_ORIGINS=http://localhost:7234
-    ports:
-      - '7234:8080'
-    depends_on:
-      - temporal
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 256M
 
   valhalla:
     profiles: ['platform']

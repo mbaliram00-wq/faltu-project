@@ -1706,10 +1706,12 @@ audit but no stock is added.
 (ADR-005). `status` is `DRAFT | ACTIVE | PAUSED`; only ACTIVE campaigns rank.
 
 **POST /ads/events** accepts `{ campaignId, type: "impression"|"click", userId? }`
-and emits onto `faltu.analytics`. The Flink SQL job in
-`infra/flink/02-ads-dedupe.sql` dedupes per (user, campaign, type) over a 2-hour
-TTL and publishes counts to Redis. The response is `202` and the emit is
-fire-and-forget — a failed emit never fails the caller.
+and returns `202` with an event ID. The monolith asynchronously attempts a
+best-effort Redis increment for the campaign counter and, when configured,
+emits the event to Redpanda. There is no Flink consumer, deduplication, or
+reconciliation job in the current repository. Duplicate requests can inflate
+counts and Redis failures can lose them; these counters are approximate, not
+audited billing evidence.
 
 **GET /ads/rank** returns `score = bidPaisa × min(relevance, 1)`. Relevance is
 the click share of the impressions in Redis, so a zero-engagement campaign

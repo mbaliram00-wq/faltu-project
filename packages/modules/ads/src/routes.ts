@@ -1,8 +1,8 @@
 /**
  * Retail media HTTP surface (ETERNAL_SPLIT, Zomato ads shape).
  *
- * The counters `rankCampaigns` reads are written by the Flink SQL jobs in
- * infra/flink/, so this module only exposes campaign CRUD + event ingest.
+ * The monolith best-effort increments Redis counters during event ingest;
+ * no Flink projection, deduplication, or reconciliation consumer is deployed.
  * Redis is injected — this package never opens its own connection.
  */
 import { Router } from 'express';
@@ -28,7 +28,7 @@ export interface AdsRouteDeps {
   /** Redis counter reader — the monolith injects the client. Optional: absent
    *  Redis degrades rank to bid-only ordering rather than failing. */
   counters?: AdCounterReader;
-  /** Analytics sink so ingested events reach the Flink jobs. */
+  /** Optional analytics sink; the monolith also best-effort increments Redis counters. */
   onAdEvent?: (event: string, data: Record<string, unknown>) => Promise<void>;
 }
 

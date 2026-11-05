@@ -21,7 +21,7 @@
     { "id": "modef", "type": "backend", "label": "Mode F — Zomato", "sublabel": "menu, no StockSlot", "pos": [590, 310], "size": [230, 70], "sources": [{ "path": "apps/restaurant-mobile/src/labels.ts", "label": "kitchen CTAs" }] },
     { "id": "store", "type": "database", "label": "Postgres + Redis", "sublabel": "durable SoT + hot path", "pos": [20, 420], "size": [220, 54], "sources": [{ "path": "packages/db/prisma/schema.prisma", "label": "OLTP models" }] },
     { "id": "bus", "type": "messagebus", "label": "Redpanda Bus", "sublabel": "faltu.events", "pos": [300, 420], "size": [230, 54], "sources": [{ "path": "packages/modules/event-bus/src/index.ts", "label": "fail-open emit" }] },
-    { "id": "flink", "type": "backend", "label": "Flink SQL + Ads", "sublabel": "projection · recon", "pos": [590, 420], "size": [230, 54] }
+    { "id": "ads-counters", "type": "backend", "label": "Ads counters", "sublabel": "best-effort Redis increments", "pos": [590, 420], "size": [230, 54] }
   ],
   "boundaries": [
     { "kind": "region", "label": "Order spine — one state machine", "wraps": ["edge", "spine", "supplier", "modeq", "modef", "dispatch"], "pad": 16 }

@@ -4,9 +4,8 @@ import { badRequest, notFound } from '@faltu/utils/error';
 /**
  * ETERNAL_SPLIT retail media (Zomato ads shape, delivered deliberately small).
  *
- * Ranking = min(relevance, cap) × bidPaisa. Relevance is derived from the
- * Redis counters the Flink jobs write (infra/flink/02-ads-dedupe.sql), with a
- * recon floor from 03-ads-recon.sql so a Flink restart cannot under-report.
+ * Ranking = min(relevance, cap) × bidPaisa. Relevance comes from approximate
+ * Redis counters incremented best-effort by the monolith (no dedupe/recon job).
  *
  * Money is integer paisa (ADR-005). No bids move money here — the campaign row
  * is the contract; billing stays out of this module on purpose.
