@@ -132,6 +132,44 @@ describe('upsertRefundRow monotonic idempotency', () => {
     });
   });
 
+  it('writes a new Support refund claim through the supplied case-lock transaction client', async () => {
+    const transactionClient = {
+      refund: {
+        createMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn()
+          .mockResolvedValueOnce({ ...pendingRefund, status: 'PENDING' })
+          .mockResolvedValueOnce({ ...pendingRefund, status: 'PENDING' }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+
+    const result = await upsertRefundRow({
+      idempotencyKey: pendingRefund.idempotencyKey,
+      paymentId: pendingRefund.paymentId,
+      orderId: pendingRefund.orderId,
+      amountPaisa: pendingRefund.amountPaisa,
+      status: 'PENDING',
+      actorId: 'support-1',
+      supportCaseId: 'case-1',
+    }, transactionClient as never);
+
+    expect(result.id).toBe('refund-1');
+    expect(transactionClient.refund.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({
+        idempotencyKey: pendingRefund.idempotencyKey,
+        paymentId: pendingRefund.paymentId,
+        orderId: pendingRefund.orderId,
+        amountPaisa: pendingRefund.amountPaisa,
+        status: 'PENDING',
+        supportCaseId: 'case-1',
+      })],
+      skipDuplicates: true,
+    });
+    expect(transactionClient.refund.findUnique).toHaveBeenCalledTimes(2);
+    expect(transactionClient.refund.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.rootRefundCreateMany).not.toHaveBeenCalled();
+  });
+
   it('rejects reuse of one refund idempotency key for a different support case', async () => {
     tx.rootRefundFindUnique
       .mockResolvedValueOnce({
