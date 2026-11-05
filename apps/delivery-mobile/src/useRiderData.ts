@@ -69,6 +69,7 @@ import {
   serverLogout,
   WS_BASE,
 } from './api';
+import { normalizeNotificationPermission } from './notificationPermissions';
 import { orderIdFromLastNotification, registerForPush, subscribeNotificationTaps } from './push';
 import {
   getBackgroundPermission,
@@ -989,9 +990,7 @@ export function useRiderData(): RiderData {
     try {
       const Notifications = await import('expo-notifications');
       const perm = await Notifications.getPermissionsAsync();
-      setOsNotificationPermission(
-        perm.status === 'granted' ? 'granted' : perm.status === 'denied' ? 'denied' : 'undetermined',
-      );
+      setOsNotificationPermission(normalizeNotificationPermission(perm).status);
     } catch {
       // expo-notifications may be unavailable on some platforms; stay undetermined.
     }

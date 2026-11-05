@@ -95,7 +95,7 @@ async function fetchRazorpay<T>(
     return await res.json() as T;
   } catch (error) {
     if (controller.signal.aborted && !init.signal?.aborted) {
-      throw new Error(`Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`);
+      throw new Error(`Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`, { cause: error });
     }
     throw error;
   } finally {

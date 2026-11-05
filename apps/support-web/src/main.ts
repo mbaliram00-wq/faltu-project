@@ -307,6 +307,8 @@ async function lookup(id: string) {
   render();
   try {
     order = await api.getOrder(id);
+    const currentOrder = order;
+    if (!currentOrder) throw new Error('Order not found');
     const [loadedEvents, paymentResult] = await Promise.all([
       api.getOrderEvents(id).catch(() => [] as OrderEvent[]),
       api.getPaymentByOrder(id).then(
@@ -335,10 +337,10 @@ async function lookup(id: string) {
     }
     try {
       orderRefundCases = payment?.status === 'CONFIRMED' || payment?.status === 'REFUNDED'
-        ? await api.listSupportCases({ orderId: String(order.id), limit: 200 })
+        ? await api.listSupportCases({ orderId: String(currentOrder.id), limit: 200 })
         : [];
       const eligible = orderRefundCases.filter((item) =>
-        item.orderId === String(order.id) &&
+        item.orderId === String(currentOrder.id) &&
         item.buyerId === payment?.userId &&
         item.riderId === null &&
         item.intent === 'refund' &&
@@ -370,9 +372,10 @@ function tabBarHtml() {
 }
 
 function ordersHtml() {
-  const eligibleRefundCases = order
+  const activeOrder = order;
+  const eligibleRefundCases = activeOrder
     ? orderRefundCases.filter((item) =>
-        item.orderId === String(order.id) &&
+        item.orderId === String(activeOrder.id) &&
         item.buyerId === payment?.userId &&
         item.riderId === null &&
         item.intent === 'refund' &&
@@ -381,7 +384,7 @@ function ordersHtml() {
     : [];
   const selectedRefundCase = eligibleRefundCases.find((item) => item.id === selectedRefundCaseId) ?? null;
   const currentRefundCaseId = order && selectedRefundCase
-    ? refundCaseIdForOrder(selectedRefundCase, String(order.id))
+    ? refundCaseIdForOrder(selectedRefundCase, String(order.id), String(payment?.userId ?? ''))
     : null;
   const paidPaymentNeedsRefundCase = payment?.status === 'CONFIRMED';
   const refundAuditRepairAvailable = payment?.status === 'REFUNDED';
@@ -758,13 +761,14 @@ function render() {
         .finally(() => { loading = false; render(); });
     });
     if (order) {
+      const selectedOrder = order;
       bindEvent(document.querySelector('#refundCaseSelect'), 'change', () => {
         const selected = document.querySelector('#refundCaseSelect') as HTMLSelectElement | null;
         selectedRefundCaseId = selected?.value || null;
         render();
       });
       bindEvent(document.querySelector('#retryOrderRefundCases'), 'click', () => {
-        void lookup(String(order.id));
+        void lookup(String(selectedOrder.id));
       });
       bindEvent(document.querySelector('#advance'), 'click', () => {
         void (async () => {

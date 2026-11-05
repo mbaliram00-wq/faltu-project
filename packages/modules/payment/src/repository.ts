@@ -561,6 +561,7 @@ function toRefund(row: {
   id: string;
   paymentId: string;
   orderId: string;
+  idempotencyKey: string;
   amountPaisa: number;
   status: string;
   pspRefundId: string | null;
@@ -575,6 +576,7 @@ function toRefund(row: {
     id: row.id,
     paymentId: row.paymentId,
     orderId: row.orderId,
+    idempotencyKey: row.idempotencyKey,
     amountPaisa: row.amountPaisa,
     status: row.status as Refund['status'],
     pspRefundId: row.pspRefundId ?? undefined,

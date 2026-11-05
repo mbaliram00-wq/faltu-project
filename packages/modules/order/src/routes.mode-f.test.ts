@@ -117,7 +117,12 @@ describe('Mode F route-level guard', () => {
     });
     app.use(
       '/orders',
-      createOrderRoutes({ isMenuStore: async () => isMenuStoreFlag }) as never,
+      createOrderRoutes({
+        isMenuStore: async () => isMenuStoreFlag,
+        // Support cancellation preflight — the mode-f suite tests the Mode F
+        // guard, not the Support refund policy, so allow every request.
+        assertSupportCancellationRefundAllowed: async () => {},
+      }) as never,
     );
     server = app.listen(0);
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;

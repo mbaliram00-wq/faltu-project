@@ -26,6 +26,8 @@ export interface Refund {
   amountPaisa: Paisa;
   status: RefundStatus;
   pspRefundId?: string;
+  /** Durable PSP operation key (refund_{id}[_{cumulativePaisa}]). */
+  idempotencyKey?: string;
   reason?: string;
   actorId?: string;
   /** Support case linked to the durable authorization claim, when applicable. */

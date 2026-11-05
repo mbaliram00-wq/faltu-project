@@ -2930,7 +2930,7 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
     });
     const out = await decideMerchantCancel(orderId, actorId, 'confirm', { onOrderCancelled });
     expect(out).toHaveProperty('status', 'REFUNDED');
-    expect(onOrderCancelled).toHaveBeenCalledWith(orderId, actorId);
+    expect(onOrderCancelled).toHaveBeenCalledWith(orderId, actorId, undefined);
     expect(prisma.orderEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ note: 'Merchant agreed cancel: kitchen is slow' }),

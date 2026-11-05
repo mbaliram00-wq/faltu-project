@@ -179,12 +179,13 @@
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
 | `apps/rider-web/src/main.test.ts` | rider-web | 1 tests |
 | `apps/supplier-web/src/main.test.ts` | supplier-web | 1 tests |
-| `apps/support-mobile/src/action-safety.test.ts` | support-mobile | 5 tests |
+| `apps/support-mobile/src/action-safety.test.ts` | support-mobile | 6 tests |
 | `apps/support-mobile/src/attention.test.ts` | support-mobile | 4 tests |
 | `apps/support-mobile/src/dev-login.test.ts` | support-mobile | 3 tests |
 | `apps/support-mobile/src/present.test.ts` | support-mobile | 14 tests |
-| `apps/support-web/src/lib/action-safety.test.ts` | support-web | 6 tests |
+| `apps/support-web/src/lib/action-safety.test.ts` | support-web | 7 tests |
 | `apps/support-web/src/lib/case-timeline.test.ts` | support-web | 6 tests |
+| `apps/support-web/src/lib/refund-case.test.ts` | support-web | 8 tests |
 | `apps/support-web/src/main.test.ts` | support-web | 1 tests |
 | `packages/ai-gateway/src/degraded.test.ts` | ai-gateway | 1 tests |
 | `packages/ai-gateway/src/eval-golden.test.ts` | ai-gateway | 4 tests |
@@ -192,7 +193,7 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 20 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 24 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 99 tests |
@@ -258,20 +259,22 @@
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 12 tests |
-| `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 25 tests |
+| `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 27 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/amount-sync.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/checkout.test.ts` | payment | 41 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |
-| `packages/modules/payment/src/payment.test.ts` | payment | 6 tests |
+| `packages/modules/payment/src/payment.test.ts` | payment | 13 tests |
 | `packages/modules/payment/src/psp-env.test.ts` | payment | 3 tests |
 | `packages/modules/payment/src/razorpay-checkout.test.ts` | payment | 4 tests |
-| `packages/modules/payment/src/razorpay.test.ts` | payment | 9 tests |
+| `packages/modules/payment/src/razorpay.test.ts` | payment | 11 tests |
 | `packages/modules/payment/src/refund-engine.test.ts` | payment | 6 tests |
-| `packages/modules/payment/src/repository.refund-webhook.test.ts` | payment | 8 tests |
+| `packages/modules/payment/src/repository.refund-webhook.test.ts` | payment | 16 tests |
+| `packages/modules/payment/src/routes.refund-case.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/routes.webhook-event.test.ts` | payment | 9 tests |
+| `packages/modules/payment/src/service.support-refund.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
-| `packages/modules/payment/src/webhook-payload.test.ts` | payment | 4 tests |
+| `packages/modules/payment/src/webhook-payload.test.ts` | payment | 5 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 56 tests |
 | `packages/modules/returns/src/metrics.test.ts` | returns | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
@@ -280,7 +283,8 @@
 | `packages/modules/supplier/src/routes.receipt-idempotency.test.ts` | supplier | 4 tests |
 | `packages/modules/supplier/src/supplier.routes.test.ts` | supplier | 12 tests |
 | `packages/modules/supplier/src/supplier.test.ts` | supplier | 14 tests |
-| `packages/modules/support/src/support.test.ts` | support | 26 tests |
+| `packages/modules/support/src/routes.order-filter.test.ts` | support | 2 tests |
+| `packages/modules/support/src/support.test.ts` | support | 34 tests |
 | `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 39 tests |
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
 | `packages/modules/webhooks/src/webhooks.test.ts` | webhooks | 17 tests |
@@ -307,7 +311,7 @@
 | `apps/backend/monolith/src/auth-otp.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 8 tests |
-| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 10 tests |
+| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 24 tests |
@@ -318,7 +322,7 @@
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 11 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 5 tests |
 | `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 6 tests |
-| `packages/modules/webhooks/webhooks.delivery.integration.test.ts` | webhooks | 4 tests |
+| `packages/modules/webhooks/webhooks.delivery.integration.test.ts` | webhooks | 5 tests |
 
 ## 4. Not present yet (Planned in TESTING_STRATEGY)
 

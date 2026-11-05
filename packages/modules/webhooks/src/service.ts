@@ -456,7 +456,7 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
         heartbeatPromise = null;
       });
     }, heartbeatMs);
-    if (typeof heartbeat !== 'number') heartbeat.unref();
+    (heartbeat as unknown as { unref?: () => void }).unref?.();
 
     let ok = false;
     try {

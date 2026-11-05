@@ -43,7 +43,7 @@ import { createHash } from 'node:crypto';
 import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
 import { decodeProofImage } from './proof-evidence.js';
 import type { DeliveryOtpNotice } from './proof.js';
-import { collectCod, failCod, getCod } from './cod.js';
+import { collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
@@ -1486,6 +1486,22 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       await assertRiderOrOps(user, id);
       res.json(await getCod(id));
+    }),
+  );
+
+  /** Phase 9: recover an exact COD collection after timeout or app restart. */
+  orderRoutes.get(
+    '/:id/cod/collections/:key',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      const idempotencyKey = String(req.params['key'] ?? '');
+      if (!IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
+        throw badRequest('COD collection key must be 8–128 chars of [A-Za-z0-9._:-]');
+      }
+      res.json(await getCodCollectionAttempt(id, idempotencyKey));
     }),
   );
 

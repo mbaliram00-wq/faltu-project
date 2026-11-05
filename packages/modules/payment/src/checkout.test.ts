@@ -2,6 +2,21 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const refundDbMocks = vi.hoisted(() => ({
   paymentUpdateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  // In-memory ledger keyed by idempotency key. New repository code (Stage 1
+  // R7/PR144) writes rows with createMany + findUnique + updateMany instead of
+  // a single upsert call; this map keeps replay semantics coherent across the
+  // changed shape. The legacy upsert-call scan below stays for msg paths that
+  // still use tx.refund.upsert.
+  refundLedger: new Map<string, Record<string, unknown>>(),
+  refundCreateMany: vi.fn().mockImplementation(async ({ data }: { data: Array<Record<string, unknown>> }) => {
+    for (const row of data) {
+      const key = String(row['idempotencyKey']);
+      if (!refundDbMocks.refundLedger.has(key)) {
+        refundDbMocks.refundLedger.set(key, { id: `refund-ledger-1`, ...row });
+      }
+    }
+    return { count: data.length };
+  }),
   // Fake ledger keyed off recorded upsert calls: the engine reloads a committed
   // row by idempotency key inside its transaction, and a plain mockResolvedValue
   // override must still leave a visible committed row. Scanning the recorded
@@ -16,6 +31,14 @@ const refundDbMocks = vi.hoisted(() => ({
   })),
   refundFindUnique: vi.fn().mockImplementation(async ({ where }: { where?: { idempotencyKey?: string; id?: string } }) => {
     if (where?.idempotencyKey === undefined) return null;
+    const led = refundDbMocks.refundLedger.get(where.idempotencyKey);
+    if (led) return {
+      id: 'refund-row-1',
+      ...led,
+      supportCaseAuditRecordedAt: led['supportCaseAuditRecordedAt'] ?? null,
+      createdAt: led['createdAt'] ?? new Date(),
+      updatedAt: new Date(),
+    } as Record<string, unknown>;
     const committed = refundDbMocks.refundUpsert.mock.calls
       .reverse()
       .find((call) => call[0]?.where?.idempotencyKey === where.idempotencyKey);
@@ -33,7 +56,17 @@ const refundDbMocks = vi.hoisted(() => ({
     } as Record<string, unknown>;
   }),
   refundFindMany: vi.fn().mockResolvedValue([]),
-  refundUpdateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  refundUpdateMany: vi.fn().mockImplementation(async ({ where, data }: { where?: { idempotencyKey?: string }; data?: Record<string, unknown> }) => {
+    if (where?.idempotencyKey === undefined) return { count: 0 };
+    const row = refundDbMocks.refundLedger.get(where.idempotencyKey);
+    if (!row) return { count: 0 };
+    // PROCESSED is terminal: never let a stale PENDING/FAILED replay downgrade.
+    if (data?.['status'] && row['status'] === 'PROCESSED' && data['status'] !== 'PROCESSED') {
+      return { count: 0 };
+    }
+    Object.assign(row, data);
+    return { count: 1 };
+  }),
   orderOutboxUpsert: vi.fn().mockResolvedValue({ id: 'outbox-1' }),
 }));
 
@@ -49,6 +82,7 @@ vi.mock('@faltu/db', () => ({
     processedWebhook: { upsert: vi.fn() },
     refund: {
       upsert: refundDbMocks.refundUpsert,
+      createMany: refundDbMocks.refundCreateMany,
       findUnique: refundDbMocks.refundFindUnique,
       findMany: refundDbMocks.refundFindMany,
       updateMany: refundDbMocks.refundUpdateMany,
@@ -85,6 +119,7 @@ vi.mock('@faltu/db', () => ({
         refundOrderOutbox: { upsert: refundDbMocks.orderOutboxUpsert },
         refund: {
           upsert: refundDbMocks.refundUpsert,
+          createMany: refundDbMocks.refundCreateMany,
           findUnique: refundDbMocks.refundFindUnique,
           findMany: refundDbMocks.refundFindMany,
           updateMany: refundDbMocks.refundUpdateMany,
@@ -104,6 +139,7 @@ import {
 describe('createCheckout (service)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    refundDbMocks.refundLedger.clear();
   });
 
   it('rejects amount mismatch when getOrder wired', async () => {
@@ -153,6 +189,7 @@ describe('createCheckout (service)', () => {
 describe('confirmPayment (service)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    refundDbMocks.refundLedger.clear();
   });
 
   it('calls onConfirmed after confirm', async () => {
@@ -278,6 +315,7 @@ import { confirmFromWebhook, createCheckout as createCheckoutAgain, markFailedFr
 describe('createCheckout amount optional', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    refundDbMocks.refundLedger.clear();
   });
 
   it('fills amountPaisa from order when omitted', async () => {
@@ -458,6 +496,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
 describe('confirmFromWebhook', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    refundDbMocks.refundLedger.clear();
   });
 
   it('rejects bad secret', async () => {
@@ -497,6 +536,7 @@ describe('confirmFromWebhook', () => {
 describe('markFailedFromWebhook (PAYMENT_ARCHITECTURE.md 3DS table)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    refundDbMocks.refundLedger.clear();
   });
 
   const pending = {
@@ -571,6 +611,7 @@ import { markRefunded, adviseRefund, listRefunds } from './service.js';
 describe('markRefunded', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    refundDbMocks.refundLedger.clear();
   });
 
   it('rejects non-CONFIRMED', async () => {
@@ -871,6 +912,7 @@ describe('markRefunded', () => {
 describe('refund ledger (Stage 1 R4)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    refundDbMocks.refundLedger.clear();
   });
   const confirmedRow = {
     id: 'pay-1', orderId: 'ord-1', userId: 'user-1', amountPaisa: 1000,
@@ -936,16 +978,20 @@ describe('refund ledger (Stage 1 R4)', () => {
     await expect(markRefunded('pay-1', 'admin-1', { razorpay })).rejects.toMatchObject({
       details: { code: 'REFUND_PENDING' },
     });
-    expect(prisma.refund.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ create: expect.objectContaining({ status: 'PENDING', pspRefundId: 'rfnd_1' }) }),
+    expect(prisma.refund.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: [expect.objectContaining({ status: 'PENDING', pspRefundId: 'rfnd_1' })],
+        skipDuplicates: true,
+      }),
     );
     await markRefunded('pay-1', 'admin-1', { razorpay });
-    // Same key both times — the chain updates one row, never a second money-out.
-    expect(prisma.refund.upsert).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(prisma.refund.upsert).mock.calls[1]![0]).toMatchObject({
-      where: { idempotencyKey: 'refund_pay-1' },
-      create: expect.objectContaining({ status: 'PROCESSED' }),
-    });
+    // Same key both times — the chain finalizes one ledger row, never a
+    // second money-out (a re-enqueued PROCESSED slice would be a dup).
+    expect(prisma.refund.createMany).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(prisma.refund.upsert).mock.calls.some(
+      (call) => call[0]?.create?.['status'] === 'PROCESSED' &&
+        call[0]?.where?.idempotencyKey === 'refund_pay-1',
+    )).toBe(true);
   });
 
   it('PSP failure → FAILED ledger row', async () => {
@@ -960,8 +1006,11 @@ describe('refund ledger (Stage 1 R4)', () => {
     await expect(markRefunded('pay-1', 'admin-1', { razorpay })).rejects.toMatchObject({
       details: { code: 'REFUND_FAILED' },
     });
-    expect(prisma.refund.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ create: expect.objectContaining({ status: 'FAILED', pspRefundId: 'rfnd_9' }) }),
+    expect(prisma.refund.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: [expect.objectContaining({ status: 'FAILED', pspRefundId: 'rfnd_9' })],
+        skipDuplicates: true,
+      }),
     );
     expect(prisma.payment.update).not.toHaveBeenCalled();
   });
@@ -1010,6 +1059,7 @@ describe('adviseRefund', () => {
 describe('mock PSP card fingerprint (card velocity seam)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    refundDbMocks.refundLedger.clear();
   });
 
   function pendingRow() {

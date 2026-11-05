@@ -54,6 +54,10 @@ const caseRow = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Default: no unresolved refund rows. The R7 blocking tests override this to
+  // return a pending/stale-audit ledger row; without a default, that mock leaks
+  // into later updateCase tests and falsely blocks every status change.
+  (prisma.refund.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue(null);
 });
 
 function mockSupportTransaction() {

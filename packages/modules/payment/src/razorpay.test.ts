@@ -171,12 +171,16 @@ describe('Razorpay provider HTTP', () => {
       vi.stubGlobal('fetch', fetchMock);
       const provider = createRazorpayProvider(testConfig);
       const pending = provider.fetchPayment('pay_timeout');
+      // Attach the rejection expectation before the abort fires: inside
+      // advanceTimersByTimeAsync the abort listener rejects the chain, and
+      // vitest reports the rejection as unhandled if no handler exists yet.
+      const assertion = expect(pending).rejects.toThrow(
+        `Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`,
+      );
 
       await vi.advanceTimersByTimeAsync(RAZORPAY_REQUEST_TIMEOUT_MS);
 
-      await expect(pending).rejects.toThrow(
-        `Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`,
-      );
+      await assertion;
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect((fetchMock.mock.calls[0]?.[1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
     } finally {
@@ -199,12 +203,13 @@ describe('Razorpay provider HTTP', () => {
       vi.stubGlobal('fetch', fetchMock);
       const provider = createRazorpayProvider(testConfig);
       const pending = provider.fetchPayment('pay_body_timeout');
+      const assertion = expect(pending).rejects.toThrow(
+        `Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`,
+      );
 
       await vi.advanceTimersByTimeAsync(RAZORPAY_REQUEST_TIMEOUT_MS);
 
-      await expect(pending).rejects.toThrow(
-        `Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`,
-      );
+      await assertion;
       expect(fetchMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
