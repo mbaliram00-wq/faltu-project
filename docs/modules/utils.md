@@ -3,7 +3,7 @@
 **Last Updated:** 2026-07-25
 **Status: Implemented**
 **Package:** `@faltu/utils` · **Path:** `packages/utils`
-**Mount:** none (library; used by monolith, modules, ws-gateway)
+**Mount:** none (shared library; consumed by backend, web and mobile workspaces)
 
 ---
 
@@ -20,6 +20,7 @@ Single place for **cross-cutting Express/runtime concerns** so every domain modu
 | `@faltu/utils/error` | `src/error.ts` | `AppError`, `asyncHandler`, `notFound`, … |
 | `@faltu/utils/logger` | `src/logger.ts` | Pino + redaction |
 | `@faltu/utils/validate` | `src/validate.ts` | Zod middleware → 400 `VALIDATION_ERROR` |
+| `@faltu/utils/ids` | `src/ids.ts` | Presentation-only compact ID references for operator confirmation UI |
 
 Package `exports` in `package.json` point at `dist/*`.
 
@@ -48,7 +49,7 @@ Invalid env → process exit. Full docs: [ENV.md](../ENV.md).
 
 ## Tests
 
-`auth.test.ts`, `env.test.ts`, `error.test.ts`, `logger.test.ts`, `validate.test.ts`.
+`auth.test.ts`, `ids.test.ts`, `env.test.ts`, `error.test.ts`, `logger.test.ts`, `validate.test.ts`.
 
 ## How to change
 
@@ -74,4 +75,5 @@ Passkeys / BFF / DPoP ADRs — not in this package until scheduled.
 
 | Date | Notes |
 | --- | --- |
+| 2026-11-05 | Added `ids` subpath for shared operator confirmation ID display; presentation only, never use truncated IDs for requests or authorization. |
 | 2026-07-25 | Refined for Faltu Stage 1 JWT + subpath exports |
