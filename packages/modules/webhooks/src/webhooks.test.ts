@@ -49,6 +49,9 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
           $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
             const sql = strings.join('?');
             const mockNow = overrides.now?.() ?? new Date('2026-01-03T00:00:00Z');
+            if (sql.includes('SELECT clock_timestamp()')) {
+              return [{ now: mockNow }];
+            }
             if (sql.includes('WITH due AS')) {
               const [batch, leaseMs, leaseToken] = values as [number, number, string];
               return [...deliveries.values()]
