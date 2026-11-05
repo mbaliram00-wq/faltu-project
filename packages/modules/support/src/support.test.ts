@@ -27,6 +27,8 @@ vi.mock('@faltu/db', () => ({
     refund: {
       findFirst: vi.fn(),
       findMany: vi.fn(),
+      findUnique: vi.fn(),
+      createMany: vi.fn(),
       updateMany: vi.fn(),
     },
     $transaction: vi.fn(),
