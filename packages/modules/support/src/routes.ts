@@ -75,12 +75,17 @@ export function createSupportRoutes(deps: SupportServiceDeps): ReturnType<typeof
         }
         limit = n;
       }
+      const orderId =
+        req.query['orderId'] !== undefined && req.query['orderId'] !== ''
+          ? String(req.query['orderId']).trim()
+          : undefined;
       const rows = await service.listCases({
         ...(isOps
           ? {}
           : user.role === 'buyer'
             ? { buyerId: user.sub }
             : { riderId: user.sub }),
+        ...(orderId ? { orderId } : {}),
         status,
         limit,
       });
