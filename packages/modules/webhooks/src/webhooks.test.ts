@@ -43,11 +43,11 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
       $transaction: async <T>(fn: (tx: { $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Delivery[]> }) => Promise<T>): Promise<T> =>
         fn({
           $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
-            const [dueAt, _dueAt2, _batch, leaseUntil, leaseToken] = values as [Date, Date, number, Date, string];
+            const [dueAt, _dueAt2, batch, leaseUntil, leaseToken] = values as [Date, Date, number, Date, string, Date];
             return [...deliveries.values()]
               .filter((d) => d.deliveredAt === null && d.nextAttemptAt <= dueAt && (!d.lockedUntil || d.lockedUntil <= dueAt))
               .sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime())
-              .slice(0, 50)
+              .slice(0, batch)
               .map((d) => {
                 const claimed = { ...d, lockedUntil: leaseUntil, leaseToken };
                 deliveries.set(d.id, claimed);
@@ -81,9 +81,23 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
         update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
           const row = rows.get(args.where.id);
           if (!row) throw new Error('not found');
-          const updated = { ...row, ...args.data, updatedAt: new Date('2026-01-02T00:00:00Z') } as Row;
+          const patch = { ...args.data };
+          const increment = patch['failureCount'] as { increment?: number } | undefined;
+          if (increment && typeof increment.increment === 'number') {
+            patch['failureCount'] = row.failureCount + increment.increment;
+          }
+          const updated = { ...row, ...patch, updatedAt: new Date('2026-01-02T00:00:00Z') } as Row;
           rows.set(row.id, updated);
           return updated;
+        },
+        updateMany: async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+          const row = rows.get(String(args.where['id']));
+          if (!row) return { count: 0 };
+          if (typeof args.where['enabled'] === 'boolean' && row.enabled !== args.where['enabled']) return { count: 0 };
+          const failureCondition = args.where['failureCount'] as { gte?: number } | undefined;
+          if (failureCondition?.gte !== undefined && row.failureCount < failureCondition.gte) return { count: 0 };
+          rows.set(row.id, { ...row, ...args.data } as Row);
+          return { count: 1 };
         },
         delete: async (args: { where: { id: string } }) => {
           if (!rows.delete(args.where.id)) throw new Error('not found');
@@ -124,6 +138,8 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
         updateMany: async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
           const row = deliveries.get(String(args.where['id']));
           if (!row || row.leaseToken !== args.where['leaseToken'] || row.deliveredAt !== null) return { count: 0 };
+          const lockCondition = args.where['lockedUntil'] as { gt?: Date } | undefined;
+          if (lockCondition?.gt && (!row.lockedUntil || row.lockedUntil <= lockCondition.gt)) return { count: 0 };
           deliveries.set(row.id, { ...row, ...args.data } as Delivery);
           return { count: 1 };
         },
@@ -266,7 +282,6 @@ describe('webhook outbox', () => {
     expect(deps.posts[0]?.url).toBe('https://partner.example.com/hook');
     expect(deps.posts[0]?.headers['X-Faltu-Event']).toBe('order.status.changed');
     expect(deps.posts[0]?.headers['X-Faltu-Delivery-Id']).toBe('d1');
-    expect(deps.posts[0]?.headers['X-Faltu-Delivery-Id']).toBe('d1');
     expect(deps.posts[0]?.headers['X-Faltu-Signature']).toMatch(/^sha256=[0-9a-f]{64}$/);
     expect(JSON.parse(deps.posts[0]!.body)).toMatchObject({ event: 'order.status.changed', orderId: 'o1' });
     expect(deps.deliveries.get('d1')?.deliveredAt).toEqual(new Date('2026-01-03T00:00:00Z'));
@@ -298,6 +313,7 @@ describe('webhook outbox', () => {
     expect(del.attempts).toBe(1);
     expect(del.nextAttemptAt).toEqual(new Date('2026-01-03T00:00:02Z'));
     expect(deps.rows.get('w1')).toMatchObject({ failureCount: 1, enabled: true });
+    expect(typeof deps.rows.get('w1')?.failureCount).toBe('number');
   });
 
   it('disables the webhook and dead-letters the row at the failure threshold', async () => {
