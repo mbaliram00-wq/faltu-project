@@ -3045,9 +3045,8 @@ function startRefundOrderOutboxWorker() {
 function startWebhookWorker() {
   if (webhookWorkerTimer) return;
   webhookWorkerTimer = setInterval(async () => {
-    // Local guard prevents interval overlap on this replica. Across replicas,
-    // PostgreSQL SKIP LOCKED claims disjoint rows; Redis is not the correctness
-    // boundary and cannot expire while a claimed request is still active.
+    // Local guard caps this replica at one five-row batch. Across replicas,
+    // PostgreSQL SKIP LOCKED and renewable per-row leases prevent duplicate claims.
     if (webhookWorkerRunning) return;
     webhookWorkerRunning = true;
     try {
