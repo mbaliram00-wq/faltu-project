@@ -1,0 +1,148 @@
+/**
+ * Real PostgreSQL concurrency proofs for the outbound webhook outbox.
+ * Runs only under vitest.integration.ts with the disposable TEST_DATABASE_URL.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { processWebhookDeliveries } from './src/service.js';
+
+type PrismaClient = typeof import('@faltu/db').prisma;
+let prisma: PrismaClient;
+
+const testDatabaseUrl = process.env['TEST_DATABASE_URL'];
+const cleanupTasks: Array<() => Promise<void>> = [];
+
+beforeAll(async () => {
+  if (!testDatabaseUrl || !/test/i.test(new URL(testDatabaseUrl).pathname)) {
+    throw new Error('webhooks.delivery.integration requires a disposable TEST_DATABASE_URL');
+  }
+  const devDatabaseUrl = process.env['DEV_DATABASE_URL'];
+  if (devDatabaseUrl && new URL(devDatabaseUrl).pathname === new URL(testDatabaseUrl).pathname) {
+    throw new Error('webhooks.delivery.integration refuses the developer database');
+  }
+  process.env['DATABASE_URL'] = testDatabaseUrl;
+  const db = await import('@faltu/db');
+  prisma = db.prisma;
+});
+
+afterEach(async () => {
+  const tasks = cleanupTasks.splice(0);
+  for (const cleanup of tasks) await cleanup();
+});
+
+afterAll(async () => {
+  if (prisma) await prisma.$disconnect();
+});
+
+async function seedWebhook(deliveryCount: number, failureCount = 0) {
+  const storeId = randomUUID();
+  const webhookId = randomUUID();
+  const deliveryIds = Array.from({ length: deliveryCount }, () => randomUUID());
+
+  await prisma.store.create({
+    data: { id: storeId, name: `webhook-integration-${storeId}` },
+  });
+  await prisma.partnerWebhook.create({
+    data: {
+      id: webhookId,
+      storeId,
+      url: 'https://partner.example.com/webhooks/faltu',
+      secret: 'integration-test-secret-123456789',
+      failureCount,
+    },
+  });
+  await prisma.webhookDelivery.createMany({
+    data: deliveryIds.map((id, index) => ({
+      id,
+      webhookId,
+      event: 'order.status.changed',
+      payload: { event: 'order.status.changed', orderId: `order-${index}` },
+    })),
+  });
+
+  cleanupTasks.push(async () => {
+    await prisma.webhookDelivery.deleteMany({ where: { webhookId } });
+    await prisma.partnerWebhook.deleteMany({ where: { id: webhookId } });
+    await prisma.store.deleteMany({ where: { id: storeId } });
+  });
+
+  return { storeId, webhookId, deliveryIds };
+}
+
+describe('outbound webhook PostgreSQL concurrency', () => {
+  it('does not let a second worker POST a row leased by the first worker', async () => {
+    const seeded = await seedWebhook(1);
+    let markStarted!: () => void;
+    let releaseFirst!: () => void;
+    const firstStarted = new Promise<void>((resolve) => { markStarted = resolve; });
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    let firstPosts = 0;
+    let secondPosts = 0;
+
+    const firstWorker = processWebhookDeliveries({
+      prisma,
+      allowPrivateHosts: true,
+      post: async () => {
+        firstPosts += 1;
+        markStarted();
+        await firstGate;
+        return { ok: true, status: 200 };
+      },
+    });
+
+    await firstStarted;
+    const secondHandled = await processWebhookDeliveries({
+      prisma,
+      allowPrivateHosts: true,
+      post: async () => {
+        secondPosts += 1;
+        return { ok: true, status: 200 };
+      },
+    });
+
+    expect(secondHandled).toBe(0);
+    expect(secondPosts).toBe(0);
+    releaseFirst();
+    await expect(firstWorker).resolves.toBe(1);
+    expect(firstPosts).toBe(1);
+
+    const row = await prisma.webhookDelivery.findUnique({
+      where: { id: seeded.deliveryIds[0]! },
+    });
+    expect(row?.deliveredAt).toBeInstanceOf(Date);
+    expect(row?.leaseToken).toBeNull();
+    expect(row?.lockedUntil).toBeNull();
+  }, 30_000);
+
+  it('serializes five simultaneous failures into the auto-disable threshold', async () => {
+    const seeded = await seedWebhook(5);
+    let posts = 0;
+
+    const handled = await processWebhookDeliveries({
+      prisma,
+      allowPrivateHosts: true,
+      post: async () => {
+        posts += 1;
+        return { ok: false, status: 503 };
+      },
+    });
+
+    expect(handled).toBe(5);
+    expect(posts).toBe(5);
+    const webhook = await prisma.partnerWebhook.findUnique({
+      where: { id: seeded.webhookId },
+    });
+    expect(webhook).toMatchObject({
+      failureCount: 5,
+      enabled: false,
+    });
+    expect(webhook?.disabledAt).toBeInstanceOf(Date);
+
+    const deliveries = await prisma.webhookDelivery.findMany({
+      where: { id: { in: seeded.deliveryIds } },
+    });
+    expect(deliveries).toHaveLength(5);
+    expect(deliveries.every((row) => row.attempts === 1)).toBe(true);
+    expect(deliveries.some((row) => row.deliveredAt !== null)).toBe(true);
+  }, 30_000);
+});
