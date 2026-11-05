@@ -252,9 +252,8 @@ async function assertPublicResolvedHostWithinDeadline(
 /**
  * Claim at most five rows, process them concurrently, and renew each lease
  * immediately before the network side effect. DNS + HTTP deadlines are
- * strictly shorter than the renewed 45s lease. This makes batch duration
- * bounded independently of batch size and prevents a queued row from
- * expiring while earlier rows are sent sequentially.
+ * strictly shorter than the renewed 45s lease. This makes each row's network window
+ * bounded and prevents a queued row from expiring behind earlier deliveries.
  *
  * Failure streak changes use PostgreSQL's atomic increment and take effect
  * in database commit order, so concurrent deliveries cannot lose increments.
@@ -319,6 +318,29 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
     return result.count === 1;
   };
 
+  const recordFailure = async (row: WebhookDeliveryRow, webhook: PartnerWebhookRow): Promise<boolean> => {
+    // Atomic SQL increment, with the returned row defining this failure's
+    // place in the endpoint's serialized completion order.
+    const updated = (await db.update({
+      where: { id: webhook.id },
+      data: { failureCount: { increment: 1 }, lastFailureAt: now() },
+    })) as PartnerWebhookRow;
+    const failures = updated.failureCount;
+    const disable = shouldDisableWebhook(failures);
+    if (disable) {
+      await db.update({
+        where: { id: webhook.id },
+        data: { enabled: false, disabledAt: now() },
+      });
+    }
+    return mark(row, {
+      attempts: row.attempts + 1,
+      nextAttemptAt: new Date(now().getTime() + nextWebhookRetryDelayMs(failures)),
+      ...(disable ? { deliveredAt: now() } : {}),
+    });
+  };
+
+
   const sendOne = async (row: WebhookDeliveryRow): Promise<boolean> => {
     if (row.leaseToken !== leaseToken) return false;
     const webhook = (await db.findUnique({ where: { id: row.webhookId } })) as PartnerWebhookRow | null;
@@ -382,28 +404,6 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
       return acknowledged;
     }
     return recordFailure(row, webhook);
-  };
-
-  const recordFailure = async (row: WebhookDeliveryRow, webhook: PartnerWebhookRow): Promise<boolean> => {
-    // Atomic SQL increment, with the returned row defining this failure's
-    // place in the endpoint's serialized completion order.
-    const updated = (await db.update({
-      where: { id: webhook.id },
-      data: { failureCount: { increment: 1 }, lastFailureAt: now() },
-    })) as PartnerWebhookRow;
-    const failures = updated.failureCount;
-    const disable = shouldDisableWebhook(failures);
-    if (disable) {
-      await db.update({
-        where: { id: webhook.id },
-        data: { enabled: false, disabledAt: now() },
-      });
-    }
-    return mark(row, {
-      attempts: row.attempts + 1,
-      nextAttemptAt: new Date(now().getTime() + nextWebhookRetryDelayMs(failures)),
-      ...(disable ? { deliveredAt: now() } : {}),
-    });
   };
 
   // Bounded concurrency: no more than five partner POSTs per monolith tick.
