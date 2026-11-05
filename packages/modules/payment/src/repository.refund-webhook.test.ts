@@ -93,9 +93,15 @@ describe('upsertRefundRow monotonic idempotency', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('does not downgrade a concurrently processed refund on a stale PENDING replay', async () => {
+    const processedFullRefund = {
+      ...pendingRefund,
+      amountPaisa: 1_000,
+      idempotencyKey: 'refund_payment-1',
+      status: 'PROCESSED',
+    };
     tx.rootRefundFindUnique
-      .mockResolvedValueOnce({ ...pendingRefund, status: 'PROCESSED' })
-      .mockResolvedValueOnce({ ...pendingRefund, status: 'PROCESSED' });
+      .mockResolvedValueOnce(processedFullRefund)
+      .mockResolvedValueOnce(processedFullRefund);
     tx.rootRefundUpdateMany.mockResolvedValue({ count: 0 });
 
     const result = await upsertRefundRow({
