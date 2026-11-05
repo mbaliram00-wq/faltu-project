@@ -534,6 +534,27 @@ describe('payment refund request contract', () => {
   });
 });
 
+describe('support case order filter contract', () => {
+  it('requests support cases for the selected order', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify([]),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.listSupportCases({ orderId: 'order-1', limit: 200 });
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+      'http://localhost:3000/support?limit=200&orderId=order-1',
+    );
+  });
+});
+
 describe('support cancellation refund case contract', () => {
   it('includes the linked case id in POST /orders/:id/cancel', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
