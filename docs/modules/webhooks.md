@@ -7,7 +7,7 @@
 
 ## Overview
 
-Mounted unconditionally. Inbound HMAC primitives; outbound delivery via WebhookDelivery outbox + monolith worker (2s sweep, PostgreSQL SKIP LOCKED claims, 45s lease/fencing token, 8s HTTP deadline, backoff, auto-disable at 5 failures).
+Mounted unconditionally. Inbound HMAC primitives; outbound delivery via WebhookDelivery outbox + monolith worker (2s sweep, max 5 concurrent deliveries, PostgreSQL SKIP LOCKED claims, per-send 45s lease renewal, 3s DNS / 8s HTTP deadlines, atomic failure increments, backoff, auto-disable at 5 failures).
 
 ## Files
 
