@@ -71,11 +71,11 @@ Buyer, merchant, manager, admin and system cancellation paths retain their exist
 
 ### Support Mobile
 
-- The Orders screen reads payment status with the order and fetches cases for the exact selected order (`orderId`, limit 200) only for confirmed payments.
+- The Orders screen reads payment status with the order and fetches cases for the exact selected order (`orderId`, limit 200) for confirmed payments and already-refunded payments that may need Support audit repair.
 - Missing payment (404) does not require a refund case; payment lookup errors fail closed. A loading indicator and error/retry state are shown, and paid-order cancellation remains disabled until case lookup completes.
 - The operator selects the case; cancellation sends its ID through the API client.
 - The confirmation sheet and in-flight guard prevent accidental dismissal and duplicate requests.
-- The response distinguishes `REFUND_BLOCKED`, a returned refund status, and refresh failure.
+- The response distinguishes `REFUND_BLOCKED`, `PENDING`, `FAILED`, `PROCESSED`, unknown refund outcomes, and refresh failure; the ledger result is preserved even when the subsequent order refresh fails.
 
 ## 4. Generic REFUNDED status — protected
 
