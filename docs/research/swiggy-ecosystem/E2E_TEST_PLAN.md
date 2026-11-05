@@ -43,7 +43,8 @@ Critical journeys + failure cases + acceptance criteria. Runs at three levels in
 |---|---|
 | J1 | `apps/backend/monolith/src/journeys.integration.test.ts` — live server, real HTTP journey (pay → accept → prep → pack → assign → pick → deliver → rider settlement) |
 | J2 | `apps/backend/monolith/src/journeys.integration.test.ts` — dark-store journey (auto-accept → picklist → pick → pack → assign → deliver) |
-| J3 | `apps/backend/monolith/src/journeys.integration.test.ts` — cancel → refund → refund-ledger row |
+| J3 | `apps/backend/monolith/src/journeys.integration.test.ts` — buyer cancel → refund → refund-ledger row |
+| J9 | `apps/backend/monolith/src/journeys.integration.test.ts` — Support cancel rejects missing/wrong/closed cases and validates the refund ledger + case audit note |
 | F1 | `packages/modules/inventory/src/inventory.test.ts` (per-holder holds) + live race proof |
 | F2 | `packages/modules/payment/src/checkout.test.ts` (webhook idempotency) |
 | F4 | `packages/modules/dispatch/src/watchdog.test.ts` (stuck-order watchdog: re-offer + escalation dedupe) |
