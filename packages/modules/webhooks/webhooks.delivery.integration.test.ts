@@ -76,24 +76,34 @@ async function seedWebhook(deliveryCount: number, failureCount = 0) {
 }
 
 describe('outbound webhook PostgreSQL concurrency', () => {
-  it('does not let a second worker POST a row leased by the first worker', async () => {
+  it('bounds a delayed sender and prevents a second worker from posting its leased row', async () => {
     const db = dbClient();
     const seeded = await seedWebhook(1);
     let markStarted!: () => void;
-    let releaseFirst!: () => void;
     const firstStarted = new Promise<void>((resolve) => { markStarted = resolve; });
-    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
     let firstPosts = 0;
     let secondPosts = 0;
+    let aborted = false;
 
     const firstWorker = processWebhookDeliveries({
       prisma: db,
       allowPrivateHosts: true,
-      post: async () => {
+      // Simulate a receiver that would take 60s to respond. The sender deadline
+      // is deliberately shortened in this test; production uses 8s, far below
+      // the 45s renewed lease.
+      httpTimeoutMs: 250,
+      post: async (_url, init) => {
         firstPosts += 1;
         markStarted();
-        await firstGate;
-        return { ok: true, status: 200 };
+        if (!init.signal) throw new Error('sender must receive AbortSignal');
+        return new Promise<{ ok: boolean; status: number }>((resolve, reject) => {
+          const responseTimer = setTimeout(() => resolve({ ok: true, status: 200 }), 60_000);
+          init.signal!.addEventListener('abort', () => {
+            aborted = true;
+            clearTimeout(responseTimer);
+            reject(new Error('simulated slow receiver aborted by sender deadline'));
+          }, { once: true });
+        });
       },
     });
 
@@ -109,14 +119,15 @@ describe('outbound webhook PostgreSQL concurrency', () => {
 
     expect(secondHandled).toBe(0);
     expect(secondPosts).toBe(0);
-    releaseFirst();
     await expect(firstWorker).resolves.toBe(1);
     expect(firstPosts).toBe(1);
+    expect(aborted).toBe(true);
 
     const row = await db.webhookDelivery.findUnique({
       where: { id: seeded.deliveryIds[0]! },
     });
-    expect(row?.deliveredAt).toBeInstanceOf(Date);
+    expect(row?.deliveredAt).toBeNull();
+    expect(row?.attempts).toBe(1);
     expect(row?.leaseToken).toBeNull();
     expect(row?.lockedUntil).toBeNull();
   }, 30_000);
