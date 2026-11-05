@@ -48,7 +48,7 @@ OPEN ⇄ RESOLVED → CLOSED (terminal)
 | Method | Path | Auth |
 | --- | --- | --- |
 | POST | `/support` | buyer — open case (initial message + classified intent) |
-| GET | `/support` | buyer (own) / admin/support — filters `status`/`limit` |
+| GET | `/support` | buyer (own) / admin/support — filters `status`/`limit`/`orderId` (exact order filter for ops) |
 | GET | `/support/:id` | owner / admin/support — with message thread |
 | POST | `/support/:id/replies` | buyer (own, OPEN) / admin/support |
 | PATCH | `/support/:id` | admin/support — `status`/`intent` |
@@ -81,9 +81,8 @@ service, which asserts:
 
 - the case exists,
 - `intent = 'refund'`,
-- the case is not `CLOSED`,
-- the case is bound to the payment's own order (`orderId`), and
-- an open case must name an order at all.
+- status is exactly `OPEN` or `RESOLVED`,
+- the case is bound to the payment's exact order (`orderId`); missing and mismatched order links are rejected.
 
 After a successful refund the gate appends an audit message to the case
 ("Refund issued: … paisa from payment …"). Admins may pass the same `caseId` for that audit
