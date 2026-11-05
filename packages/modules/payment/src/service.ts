@@ -790,7 +790,7 @@ export interface SupportRefundGate {
     payment: Payment,
     actorId: string,
     caseId: string,
-    work: (appendAuditNote: (body: string) => Promise<void>) => Promise<T>,
+    work: (appendAuditNote: (paymentId: string, body: string) => Promise<void>) => Promise<T>,
   ): Promise<T>;
 }
 
