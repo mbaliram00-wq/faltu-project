@@ -68,8 +68,8 @@ Buyer, merchant, manager, admin and system cancellation paths retain their exist
 
 ### Support Mobile
 
-- The Orders screen fetches cases for the exact selected order (`orderId`, limit 200) and lists only refund-intent cases in OPEN/RESOLVED status.
-- A loading indicator and error/retry state are shown; cancellation remains disabled until the case lookup completes.
+- The Orders screen reads payment status with the order and fetches cases for the exact selected order (`orderId`, limit 200) only for confirmed payments.
+- Missing payment (404) does not require a refund case; payment lookup errors fail closed. A loading indicator and error/retry state are shown, and paid-order cancellation remains disabled until case lookup completes.
 - The operator selects the case; cancellation sends its ID through the API client.
 - The confirmation sheet and in-flight guard prevent accidental dismissal and duplicate requests.
 - The response distinguishes `REFUND_BLOCKED`, a returned refund status, and refresh failure.
@@ -95,6 +95,7 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 - Order service: cancellation forwards actor role and case ID into the automatic-refund callback.
 - Order route: Support POST cancellation requires the case-aware preflight; generic Support PATCH cancellation is rejected, including a same-status replay.
 - Generic REFUNDED route: support/admin attempts are rejected without an order transaction or event write.
+- Support Mobile's query hook now returns an explicit refresh success flag; cancellation and settlement use it to distinguish mutation success from refresh failure.
 - Existing action-safety tests cover Support Mobile settlement confirmation descriptors.
 
 ## Files changed by this slice
