@@ -591,8 +591,30 @@ export async function markRefunded(
   const alreadyRefunded = payment.refundedAmountPaisa ?? 0;
   const remaining = payment.amountPaisa - alreadyRefunded;
 
+  const recordPendingSupportAudit = async (paymentForAudit: Payment): Promise<void> => {
+    if (!supportCaseId) return;
+    if (!deps.supportRefunds) {
+      throw forbidden('Support refund authorization is not configured');
+    }
+    if (!(await repo.hasUnrecordedSupportRefund(paymentForAudit.id, supportCaseId))) return;
+    await deps.supportRefunds.withRefundAuthorization(
+      paymentForAudit,
+      actorId,
+      supportCaseId,
+      async (appendAuditNote) => {
+        await appendAuditNote(
+          paymentForAudit.id,
+          `Refund issued: ${paymentForAudit.refundedAmountPaisa ?? paymentForAudit.amountPaisa} paisa from payment ${paymentForAudit.id} (payment now ${paymentForAudit.status}).`,
+        );
+      },
+    );
+  };
+
   if (payment.status === 'REFUNDED') {
-    // Already fully refunded — replay is idempotent (side effect may re-fire).
+    // A webhook/reconciliation may have processed a previously pending PSP
+    // refund after the original request timed out. Repair its audit note here
+    // without sending another provider request.
+    await recordPendingSupportAudit(payment);
     if (deps.onRefunded) await deps.onRefunded(payment.orderId, actorId);
     return payment;
   }
@@ -635,20 +657,30 @@ export async function markRefunded(
     : `refund_${payment.id}_${newRefunded}`;
   const ledgerReason = reason ?? 'Customer request';
 
-  // Persist a durable Support authorization claim before any external PSP
-  // request. If the process crashes or the provider response is ambiguous,
-  // updateCase sees this PENDING row and cannot close/reclassify the case.
+  // Persist a durable Support authorization claim under the case lock, then
+  // release the transaction before contacting the PSP. Case updates take the
+  // same lock and reject while this ledger claim is PENDING or awaiting audit.
   if (supportCaseId) {
-    await repo.upsertRefundRow({
-      idempotencyKey,
-      paymentId: payment.id,
-      orderId: payment.orderId,
-      amountPaisa: amount,
-      status: 'PENDING',
-      reason: ledgerReason,
+    if (!deps.supportRefunds) {
+      throw forbidden('Support refund authorization is not configured');
+    }
+    await deps.supportRefunds.withRefundAuthorization(
+      payment,
       actorId,
       supportCaseId,
-    });
+      async () => {
+        await repo.upsertRefundRow({
+          idempotencyKey,
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          amountPaisa: amount,
+          status: 'PENDING',
+          reason: ledgerReason,
+          actorId,
+          supportCaseId,
+        });
+      },
+    );
   }
 
   // Call Razorpay refund API if provider is configured (production).
@@ -741,6 +773,10 @@ export async function markRefunded(
   // Only a full refund advances the order to REFUNDED; partial slices keep the
   // order in its current state (the rest of the order was still delivered).
   if (isFull && deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);
+  // Re-acquire the case lock only for the short audit transaction. If the
+  // process crashes between ledger commit and audit, the durable PROCESSED
+  // row without auditRecordedAt blocks case changes and this retry repairs it.
+  await recordPendingSupportAudit(updated);
   return updated;
 }
 
