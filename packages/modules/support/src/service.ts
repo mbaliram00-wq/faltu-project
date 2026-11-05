@@ -69,7 +69,7 @@ export async function withSupportRefundCaseAuthorization<T>(
   caseId: string | undefined,
   actorId: string,
   validateCase: (supportCase: SupportCase | null) => void,
-  work: (appendAuditNote: (body: string) => Promise<void>) => Promise<T>,
+  work: (appendAuditNote: (paymentId: string, body: string) => Promise<void>) => Promise<T>,
 ): Promise<T> {
   if (!caseId) {
     validateCase(null);
