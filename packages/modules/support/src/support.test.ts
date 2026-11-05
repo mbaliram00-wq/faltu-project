@@ -263,6 +263,48 @@ describe('updateCase', () => {
     });
   });
 
+  it('blocks status and intent changes while a linked refund is pending PSP reconciliation', async () => {
+    mockSupportTransaction();
+    (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
+    (prisma.refund.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: 'refund-1',
+      status: 'PENDING',
+    });
+
+    await expect(
+      updateCase('c1', { status: 'CLOSED', agentId: 'a1' }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
+    });
+    expect(prisma.supportCase.update).not.toHaveBeenCalled();
+
+    await expect(
+      updateCase('c1', { intent: 'delivery', agentId: 'a1' }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
+    });
+    expect(prisma.supportCase.update).not.toHaveBeenCalled();
+  });
+
+  it('blocks case mutation after processed refund until its audit note is recorded', async () => {
+    mockSupportTransaction();
+    (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
+    (prisma.refund.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: 'refund-1',
+      status: 'PROCESSED',
+    });
+
+    await expect(
+      updateCase('c1', { status: 'CLOSED', agentId: 'a1' }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
+    });
+    expect(prisma.supportCase.update).not.toHaveBeenCalled();
+  });
+
   it('does not touch resolvedAt on intent-only update', async () => {
     mockSupportTransaction();
     (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
