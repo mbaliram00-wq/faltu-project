@@ -95,7 +95,9 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 - Payment policy helper: valid OPEN/RESOLVED exact-order case; missing case; non-refund intent; CLOSED/unknown state; mismatched and unlinked order.
 - API client: manual refunds include a provided case ID while preserving body-less admin calls; cancellation sends the linked case ID to the dedicated POST endpoint; order-scoped Support case lookup uses the `orderId` query.
 - Support route: valid order UUID is passed to the exact-order query; malformed, blank and invalid values return 400 before the service query.
+- Refund repository: audit repair accepts legacy unlinked ledger rows only when the stored reason explicitly names the exact `Support case <id>` or `Support cancellation case <id>`; unrelated Admin/system refunds are not eligible.
 - Support Web helper: matching OPEN/RESOLVED case accepted; wrong order, other intent, CLOSED, missing and unlinked cases rejected.
+- Payment route: Support must supply `caseId`; Admin/system callers cannot attach `caseId` and accidentally create a Support-authored audit message.
 - Order service: cancellation forwards actor role and case ID into the automatic-refund callback.
 - Order route: Support POST cancellation requires the case-aware preflight; generic Support PATCH cancellation is rejected, including a same-status replay.
 - Generic REFUNDED route: support/admin attempts are rejected without an order transaction or event write.
