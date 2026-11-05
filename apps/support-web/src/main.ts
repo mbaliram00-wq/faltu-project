@@ -293,6 +293,12 @@ function selectedOrderRefundCaseIdFor(orderId: string): string | null {
 async function lookup(id: string) {
   const api = client();
   orderIdInput = id;
+  order = null;
+  payment = null;
+  advice = null;
+  events = [];
+  orderRefundCases = [];
+  selectedRefundCaseId = null;
   orderRefundCasesLoading = true;
   orderRefundCasesError = '';
   render();
@@ -397,12 +403,12 @@ function ordersHtml() {
       ${paidPaymentNeedsRefundCase
         ? currentRefundCaseId
           ? `<p class="muted">Refund authorization: linked case <code>${short(currentRefundCaseId)}</code>. Refund remains subject to server validation and provider status.</p>`
-          : '<p class="muted">Support cancellation and refunds for a confirmed payment require an OPEN or RESOLVED refund-intent case linked to this exact order. Open the case in the Cases tab, then return here. The server enforces this requirement.</p>'
+          : '<p class="muted">Support cancellation and refunds for a confirmed payment require an OPEN or RESOLVED refund-intent case linked to this exact order. Select the matching case above; the server enforces this requirement.</p>'
         : ''}
       ${paidPaymentNeedsRefundCase
         ? currentRefundCaseId
           ? '<p class="muted">The selected linked refund case authorizes either cancellation with automatic refund or the separate refund action. The server validates the case again before moving money.</p>'
-          : '<p class="muted">Support cancellation of a confirmed payment requires an OPEN or RESOLVED refund-intent case linked to this exact order. Open that case in the Cases tab before continuing.</p>'
+          : '<p class="muted">Support cancellation of a confirmed payment requires an OPEN or RESOLVED refund-intent case linked to this exact order. Select the matching case above before continuing.</p>'
         : ''}
       ${advice
         ? `<p class="muted">Refund advice: <strong>${escapeHtml(advice.verdict)}</strong> (score ${advice.score}) ${advice.triggeredRules.join(', ') || 'no rules'}</p>`
