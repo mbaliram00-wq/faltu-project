@@ -267,7 +267,6 @@ async function assertPublicResolvedHostWithinDeadline(
  */
 export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promise<number> {
   const db = store(deps);
-  const now = deps.now ?? (() => new Date());
   const leaseToken = randomBytes(16).toString('hex');
   const prisma = deps.prisma as unknown as {
     $transaction?: <T>(fn: (tx: {
@@ -320,7 +319,10 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
     row: WebhookDeliveryRow,
     outcome: 'success' | 'failure' | 'discard',
   ): Promise<boolean> => prisma.$transaction!(async (tx) => {
-    const timestamp = now();
+    const clockRows = await tx.$queryRaw`SELECT clock_timestamp() AS "now"`;
+    const databaseNow = clockRows[0]?.now;
+    if (!databaseNow) throw new Error('webhook finalization could not read PostgreSQL clock');
+    const timestamp = new Date(databaseNow);
     const owned = await tx.$queryRaw
       `SELECT "id" FROM "WebhookDelivery"
        WHERE "id" = ${row.id}
