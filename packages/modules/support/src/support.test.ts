@@ -23,6 +23,10 @@ vi.mock('@faltu/db', () => ({
     supportCaseMessage: {
       create: vi.fn(),
     },
+    refund: {
+      findFirst: vi.fn(),
+      updateMany: vi.fn(),
+    },
     $transaction: vi.fn(),
   },
 }));
@@ -53,6 +57,7 @@ function mockSupportTransaction() {
     $queryRaw: vi.fn().mockResolvedValue([]),
     supportCase: prisma.supportCase,
     supportCaseMessage: prisma.supportCaseMessage,
+    refund: prisma.refund,
   };
   (prisma.$transaction as ReturnType<typeof vi.fn>).mockImplementation(
     async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
@@ -315,9 +320,9 @@ describe('withSupportRefundCaseAuthorization', () => {
       sequence.push('validate');
       expect(row.orderId).toBe('order-1');
     });
-    const work = vi.fn(async (appendAuditNote: (body: string) => Promise<void>) => {
+    const work = vi.fn(async (appendAuditNote: (paymentId: string, body: string) => Promise<void>) => {
       sequence.push('work');
-      await appendAuditNote('Refund issued');
+      await appendAuditNote('payment-1', 'Refund issued');
       sequence.push('complete');
       return 'refund-result';
     });
@@ -338,6 +343,15 @@ describe('withSupportRefundCaseAuthorization', () => {
     expect(prisma.supportCase.update).toHaveBeenCalledWith({
       where: { id: 'c1' },
       data: { agentId: 'agent-1' },
+    });
+    expect(prisma.refund.updateMany).toHaveBeenCalledWith({
+      where: {
+        supportCaseId: 'c1',
+        paymentId: 'payment-1',
+        status: 'PROCESSED',
+        supportCaseAuditRecordedAt: null,
+      },
+      data: { supportCaseAuditRecordedAt: expect.any(Date) },
     });
   });
 
