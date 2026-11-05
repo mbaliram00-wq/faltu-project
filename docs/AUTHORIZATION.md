@@ -178,3 +178,19 @@ The current route-level policy is store-scoped. These endpoints are operational 
 The supplier routes previously required only a JWT for list and receipt operations. This allowed a non-admin user to query the unfiltered replenishment queue and call the only retail stock receiving path without proving access to the target store. The scoped remediation is tracked in the current supplier-security PR; keep it unmerged until the route tests and exact-head CI run pass.
 
 The receipt resolver must check an existing `receiptId` first, because an idempotent replay returns the existing receipt regardless of the new requestId field. Authorization must therefore be performed against the store of the receipt that will actually be returned. Missing resolver or authorization dependencies fail closed.
+
+## Supplier receipt quantity and recovery controls — 2026-11-04
+
+- Each receipt id is a stable idempotency key. Reusing it with a different request, quantity or cold-chain value is rejected.
+- A receipt first creates a durable `PENDING` claim while holding a PostgreSQL row lock on its replenishment request. Both `PENDING` and `COMMITTED` receipt quantities consume the request's remaining allowance; concurrent receipts therefore cannot claim the same remainder.
+- Inventory restocking receives the stable `supplier-receipt:{receiptId}` operation key. The inventory `StockOperation` journal and stock mutation commit in one database transaction. A retry after a lost response replays that journal entry rather than applying stock again.
+- Only after the stock operation is confirmed is the receipt moved to `COMMITTED` and the request status recalculated from the sum of committed receipt quantities.
+- Existing receipt rows are migrated as `COMMITTED`; new rows default to `PENDING`. A pending receipt reserves capacity and must be retried with the same receipt id. Do not delete or manually mark pending rows complete.
+- The supplier integration suite must pass against the disposable PostgreSQL database, including partial/exact receipts, cumulative overage, concurrent claims, same-id replay and recovery after a simulated lost stock response. A unit-only green run is not sufficient for this release gate.
+
+## Supplier store authorization — 2026-11-05
+
+- Non-admin replenishment reads require an explicit store scope and a current database-backed partner ownership or active manager/supplier Staff entitlement.
+- Replenishment creation is partner/admin only; partners must own the target store and the SKU must belong to that store.
+- Receipt entry is restricted to admin, owning partner, or active store manager/supplier. The route resolves the receipt's actual store before authorization, including idempotent replays.
+- Missing authorization/resolver dependencies fail closed. Browser-supplied store claims are not a substitute for persisted ownership or active staff assignment.
