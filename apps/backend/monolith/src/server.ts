@@ -1456,10 +1456,11 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
     incCounter('order_transition_failures_total', { from, to });
   },
   enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
-  // Support cancellation preflight: only require a refund case when the
-  // auto-refund flag is enabled and this order has a CONFIRMED payment.
+  // A Support cancellation of a confirmed payment always requires a linked
+  // refund-intent case, even when automatic refunds are feature-disabled. The
+  // feature flag controls whether money moves, not whether the cancellation
+  // receives an auditable authorization.
   assertSupportCancellationRefundAllowed: async (orderId: string, _actorId: string, caseId?: string) => {
-    if (!(await isFeatureEnabled('auto_refund_on_cancel'))) return;
     const payment = await getPaymentByOrderId(orderId);
     if (!payment || payment.status !== 'CONFIRMED') return;
     const supportCase = caseId ? await getSupportCase(caseId).catch(() => null) : null;
