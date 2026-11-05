@@ -142,9 +142,11 @@ export function createRazorpayProvider(config: RazorpayConfig) {
       return fetchRazorpay<RazorpayRefund>(config, `/payments/${paymentId}/refund`, {
         method: 'POST',
         headers,
+        // Keep the request body stable across retries. The internal key is
+        // persisted in notes for webhook recovery; do not copy it into receipt
+        // (Razorpay receipt has a separate length/uniqueness contract).
         body: JSON.stringify({
           amount: amountPaisa,
-          ...(idempotencyKey ? { receipt: idempotencyKey } : {}),
           notes,
         }),
       });
