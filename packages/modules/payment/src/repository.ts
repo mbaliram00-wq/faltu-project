@@ -684,12 +684,12 @@ export async function upsertRefundRow(input: {
  * second refund.
  */
 export async function hasUnrecordedSupportRefund(
-  paymentId: string,
+  idempotencyKey: string,
   supportCaseId: string,
 ): Promise<boolean> {
   const row = await prisma.refund.findFirst({
     where: {
-      paymentId,
+      idempotencyKey,
       status: 'PROCESSED',
       supportCaseAuditRecordedAt: null,
       OR: [{ supportCaseId }, { supportCaseId: null }],
