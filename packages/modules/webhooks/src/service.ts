@@ -56,6 +56,7 @@ export interface WebhookServiceDeps {
       update: unknown;
       updateMany: unknown;
     };
+    $transaction?: unknown;
   };
   /** POST sender — global fetch in monolith, mock in tests. */
   post?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{
@@ -191,6 +192,8 @@ export interface WebhookDeliveryRow {
   deliveredAt?: Date | null;
   nextAttemptAt: Date;
   createdAt?: Date;
+  lockedUntil?: Date | null;
+  leaseToken?: string | null;
 }
 
 function deliveryStore(deps: WebhookServiceDeps) {
@@ -255,7 +258,7 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
   const prisma = deps.prisma as unknown as {
     $transaction?: <T>(fn: (tx: {
       $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<WebhookDeliveryRow[]>;
-    }) => Promise<T>);
+    }) => Promise<T>) => Promise<T>;
   };
   if (!prisma.$transaction) throw new Error('webhook worker requires transactional PostgreSQL claim support');
 

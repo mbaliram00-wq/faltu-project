@@ -43,7 +43,7 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
       $transaction: async <T>(fn: (tx: { $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Delivery[]> }) => Promise<T>): Promise<T> =>
         fn({
           $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
-            const [dueAt, _dueAt2, leaseUntil, leaseToken] = values as [Date, Date, Date, string];
+            const [dueAt, _dueAt2, _batch, leaseUntil, leaseToken] = values as [Date, Date, number, Date, string];
             return [...deliveries.values()]
               .filter((d) => d.deliveredAt === null && d.nextAttemptAt <= dueAt && (!d.lockedUntil || d.lockedUntil <= dueAt))
               .sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime())
