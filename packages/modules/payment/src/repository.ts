@@ -356,6 +356,7 @@ export async function applyRefundSlice(input: {
   pspRefundId?: string;
   reason?: string;
   actorId?: string;
+  supportCaseId?: string;
 }): Promise<Payment | null> {
   if (
     input.expectedNextRefundedPaisa !== (input.expectedPreviousRefundedPaisa ?? 0) + input.amountPaisa ||
@@ -405,9 +406,11 @@ export async function applyRefundSlice(input: {
         pspRefundId: input.pspRefundId,
         reason: input.reason,
         actorId: input.actorId,
+        ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
       },
       update: {
         status: 'PROCESSED',
+        ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
         ...(input.pspRefundId ? { pspRefundId: input.pspRefundId } : {}),
         ...(input.actorId ? { actorId: input.actorId } : {}),
       },
@@ -563,6 +566,8 @@ function toRefund(row: {
   pspRefundId: string | null;
   reason: string | null;
   actorId: string | null;
+  supportCaseId: string | null;
+  supportCaseAuditRecordedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }): Refund {
@@ -575,6 +580,8 @@ function toRefund(row: {
     pspRefundId: row.pspRefundId ?? undefined,
     reason: row.reason ?? undefined,
     actorId: row.actorId ?? undefined,
+    supportCaseId: row.supportCaseId,
+    supportCaseAuditRecordedAt: row.supportCaseAuditRecordedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -594,6 +601,7 @@ export async function upsertRefundRow(input: {
   pspRefundId?: string;
   reason?: string;
   actorId?: string;
+  supportCaseId?: string;
 }): Promise<Refund> {
   const row = await prisma.refund.upsert({
     where: { idempotencyKey: input.idempotencyKey },
@@ -606,9 +614,11 @@ export async function upsertRefundRow(input: {
       pspRefundId: input.pspRefundId,
       reason: input.reason,
       actorId: input.actorId,
+      ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
     },
     update: {
       pspRefundId: input.pspRefundId,
+      ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
       actorId: input.actorId,
       // Final state always follows the input: FAILED → later PROCESSED retry,
       // or a crash-replay that jumps straight to PROCESSED. Never downgrades
