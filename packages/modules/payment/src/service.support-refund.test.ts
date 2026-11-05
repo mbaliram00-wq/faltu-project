@@ -33,10 +33,14 @@ function supportGate(lockState: { active: boolean }, auditNotes: string[]) {
       work: (appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>) => Promise<unknown>,
     ) => {
       lockState.active = true;
+      const transaction = { refund: {} };
       try {
-        return await work(async (_idempotencyKey, _paymentId, body) => {
-          auditNotes.push(body);
-        });
+        return await work(
+          async (_idempotencyKey, _paymentId, body) => {
+            auditNotes.push(body);
+          },
+          transaction as never,
+        );
       } finally {
         lockState.active = false;
       }
@@ -80,14 +84,17 @@ describe('markRefunded Support case claim lifecycle', () => {
 
     expect(result.status).toBe('REFUNDED');
     expect(gate.withRefundAuthorization).toHaveBeenCalledTimes(2);
-    expect(repository.upsertRefundRow).toHaveBeenCalledWith(expect.objectContaining({
-      idempotencyKey: 'refund_payment-1',
-      paymentId: 'payment-1',
-      orderId: 'order-1',
-      amountPaisa: 1_000,
-      status: 'PENDING',
-      supportCaseId: 'case-1',
-    }));
+    expect(repository.upsertRefundRow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: 'refund_payment-1',
+        paymentId: 'payment-1',
+        orderId: 'order-1',
+        amountPaisa: 1_000,
+        status: 'PENDING',
+        supportCaseId: 'case-1',
+      }),
+      { refund: {} },
+    );
     expect(providerCall).toHaveBeenCalledTimes(1);
     expect(repository.applyRefundSlice).toHaveBeenCalledWith(expect.objectContaining({
       idempotencyKey: 'refund_payment-1',
