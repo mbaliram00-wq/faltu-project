@@ -48,6 +48,7 @@ export interface WebhookServiceDeps {
       findMany: unknown;
       findUnique: unknown;
       update: unknown;
+      updateMany: unknown;
       delete: unknown;
     };
     webhookDelivery: {
