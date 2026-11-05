@@ -6,9 +6,10 @@
 
 ## Executive summary
 
-This slice fixes two client-side issues:
+This slice fixes three issues:
 1. Support Web's direct payment-refund path now sends a case id only when the selected case is a refund-intent case for the exact order and is OPEN or RESOLVED.
 2. Support Mobile settlement now requires explicit confirmation using the existing `SETTLE_ORDER` action descriptor and prevents dismissal / duplicate taps while the request is in flight.
+3. The generic order status endpoint can no longer set `REFUNDED` without the payment/return workflow.
 
 Support Web's combined "Cancel + refund" shortcut was removed. It transitioned the order through the generic status endpoint, then optionally called the refund endpoint without a linked case. The paid-order cancel action is disabled in Support Web until a case-aware server path exists.
 
@@ -100,6 +101,10 @@ The state machine permits `CANCELLED → REFUNDED`, and the previous role matrix
 - `apps/support-web/src/lib/refund-case.ts`
 - `apps/support-web/src/lib/refund-case.test.ts`
 - `apps/support-mobile/App.tsx`
+- `packages/modules/order/src/access.ts`
+- `packages/modules/order/src/access.test.ts`
+- `packages/modules/order/src/routes.ts`
+- `packages/modules/order/src/routes.status-idempotent.test.ts`
 - This audit report
 
 ## Verification limits
