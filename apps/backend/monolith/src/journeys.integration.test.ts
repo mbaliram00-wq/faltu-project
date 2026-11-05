@@ -546,7 +546,7 @@ describe('E2E journeys (optional, live server)', () => {
             FROM pg_locks
             WHERE locktype = 'advisory'
               AND classid = 19007::oid
-              AND objid = hashtext(${validCase})::oid
+              AND objid = ((hashtext(${validCase})::bigint & 4294967295)::oid)
               AND objsubid = 2
               AND NOT granted
           ) AS waiting
