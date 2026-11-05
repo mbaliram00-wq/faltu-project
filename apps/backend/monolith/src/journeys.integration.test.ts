@@ -434,7 +434,7 @@ describe('E2E journeys (optional, live server)', () => {
   });
 
   it('J9 — support cancellation requires an exact OPEN/RESOLVED refund case and records the refund', async (ctx) => {
-    if (!live || !buyer || !admin || !support) {
+    if (!live || !buyer || !admin || !support || !rider) {
       ctx.skip();
       return;
     }
@@ -452,6 +452,7 @@ describe('E2E journeys (optional, live server)', () => {
 
     const wrongOrderCase = await createRefundCase(buyer, support, other.id);
     const wrongIntentCase = await createRefundCase(buyer, support, target.id, { intent: 'delivery' });
+    const riderOwnedCase = await createRefundCase(rider, support, target.id);
     const closedCase = await createRefundCase(buyer, support, target.id, { status: 'CLOSED' });
     const validCase = await createRefundCase(buyer, support, target.id, { status: 'RESOLVED' });
 
@@ -469,6 +470,7 @@ describe('E2E journeys (optional, live server)', () => {
       attemptCancel().then((r) => ['missing case', r] as const),
       attemptCancel(wrongOrderCase).then((r) => ['wrong order', r] as const),
       attemptCancel(wrongIntentCase).then((r) => ['wrong intent', r] as const),
+      attemptCancel(riderOwnedCase).then((r) => ['rider-owned case', r] as const),
       attemptCancel(closedCase).then((r) => ['closed case', r] as const),
     ])) {
       expect(response.status, `${label}: ${JSON.stringify(response.body)}`).toBe(403);
