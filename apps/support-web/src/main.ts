@@ -307,17 +307,30 @@ async function lookup(id: string) {
   render();
   try {
     order = await api.getOrder(id);
-    events = await api.getOrderEvents(id);
-    try {
-      payment = await api.getPaymentByOrder(id);
-      if (payment.status === 'CONFIRMED') {
+    const [loadedEvents, paymentResult] = await Promise.all([
+      api.getOrderEvents(id).catch(() => [] as OrderEvent[]),
+      api.getPaymentByOrder(id).then(
+        (loadedPayment) => ({ payment: loadedPayment, error: '' }),
+        (err: unknown) => ({
+          payment: null,
+          error: err instanceof ApiError && err.status === 404
+            ? ''
+            : err instanceof Error
+              ? err.message
+              : 'Payment status could not be verified',
+        }),
+      ),
+    ]);
+    events = loadedEvents;
+    payment = paymentResult.payment;
+    paymentLookupError = paymentResult.error;
+    advice = null;
+    if (payment?.status === 'CONFIRMED') {
+      try {
         advice = await api.getRefundAdvice(payment.id, 'Customer support case');
-      } else advice = null;
-    } catch (err) {
-      payment = null;
-      advice = null;
-      if (!(err instanceof ApiError) || err.status !== 404) {
-        paymentLookupError = err instanceof Error ? err.message : 'Payment status could not be verified';
+      } catch {
+        // Advice is informational only; never discard the authoritative payment status.
+        advice = null;
       }
     }
     try {
