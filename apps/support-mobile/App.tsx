@@ -260,7 +260,12 @@ function OrdersScreen() {
   const { data: orders, error, isLoading, refetch } = useOrders();
   const [view, setView] = useState<'list' | 'detail'>('list');
   const [selected, setSelected] = useState<string | null>(null);
-  const { data: detail, isLoading: loadingDetail, error: detailError } = useOrder(selected);
+  const {
+    data: detail,
+    isLoading: loadingDetail,
+    error: detailError,
+    refetch: refetchDetail,
+  } = useOrder(selected);
   const orderPayment = detail?.payment ?? null;
   const paymentLookupError = detail?.paymentError ?? null;
   const refundCaseRequired = orderPayment?.status === 'CONFIRMED';
@@ -469,7 +474,7 @@ function OrdersScreen() {
             ) : <Text style={styles.muted}>No activity yet.</Text>}
 
             {canCancelNow && paymentLookupError ? (
-              <ErrorRow message={`Payment status could not be verified: ${paymentLookupError}. Retry the order lookup before cancelling.`} onRetry={() => setSelected(selected)} />
+              <ErrorRow message={`Payment status could not be verified: ${paymentLookupError}. Retry the order lookup before cancelling.`} onRetry={refetchDetail} />
             ) : null}
             {canCancelNow && refundCaseRequired ? (
               <>
