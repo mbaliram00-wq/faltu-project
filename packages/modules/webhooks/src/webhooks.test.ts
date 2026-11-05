@@ -40,19 +40,58 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
     deliveries,
     posts,
     prisma: {
-      $transaction: async <T>(fn: (tx: { $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Delivery[]> }) => Promise<T>): Promise<T> =>
+      $transaction: async <T>(fn: (tx: {
+        $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
+        partnerWebhook: { update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown> };
+        webhookDelivery: { update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown> };
+      }) => Promise<T>): Promise<T> =>
         fn({
-          $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
-            const [dueAt, _dueAt2, _batch, leaseUntil, leaseToken] = values as [Date, Date, number, Date, string];
-            return [...deliveries.values()]
-              .filter((d) => d.deliveredAt === null && d.nextAttemptAt <= dueAt && (!d.lockedUntil || d.lockedUntil <= dueAt))
-              .sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime())
-              .slice(0, 50)
-              .map((d) => {
-                const claimed = { ...d, lockedUntil: leaseUntil, leaseToken };
-                deliveries.set(d.id, claimed);
-                return claimed;
-              });
+          $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+            const sql = strings.join('?');
+            if (sql.includes('WITH due AS')) {
+              const [dueAt, _lockedAt, batch, leaseUntil, leaseToken] = values as [Date, Date, number, Date, string, Date];
+              return [...deliveries.values()]
+                .filter((d) => d.deliveredAt === null && d.nextAttemptAt <= dueAt && (!d.lockedUntil || d.lockedUntil <= dueAt))
+                .sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime())
+                .slice(0, batch)
+                .map((d) => {
+                  const claimed = { ...d, lockedUntil: leaseUntil, leaseToken };
+                  deliveries.set(d.id, claimed);
+                  return claimed;
+                });
+            }
+            if (sql.includes('FROM "WebhookDelivery"')) {
+              const [deliveryId, leaseToken, timestamp] = values as [string, string, Date];
+              const row = deliveries.get(deliveryId);
+              return row && row.deliveredAt === null && row.leaseToken === leaseToken &&
+                row.lockedUntil !== null && row.lockedUntil !== undefined && row.lockedUntil > timestamp
+                ? [{ id: deliveryId }]
+                : [];
+            }
+            if (sql.includes('FROM "PartnerWebhook"')) {
+              const [webhookId] = values as [string];
+              const row = rows.get(webhookId);
+              return row ? [{ id: row.id, failureCount: row.failureCount, enabled: row.enabled }] : [];
+            }
+            throw new Error('unexpected webhook worker SQL in unit mock');
+          },
+          partnerWebhook: {
+            update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+              const row = rows.get(args.where.id);
+              if (!row) throw new Error('not found');
+              const updated = { ...row, ...args.data, updatedAt: new Date('2026-01-02T00:00:00Z') } as Row;
+              rows.set(row.id, updated);
+              return updated;
+            },
+          },
+          webhookDelivery: {
+            update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+              const row = deliveries.get(args.where.id);
+              if (!row) throw new Error('not found');
+              const updated = { ...row, ...args.data, updatedAt: new Date('2026-01-02T00:00:00Z') } as Delivery;
+              deliveries.set(row.id, updated);
+              return updated;
+            },
           },
         }),
       partnerWebhook: {
