@@ -562,7 +562,6 @@ describe('support cancellation refund case contract', () => {
     });
   });
 
-;
 });
 
 describe('rider location telemetry contract', () => {
