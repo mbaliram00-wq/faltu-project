@@ -94,22 +94,23 @@ export function useOrder(id: string | null | undefined) {
     async () => {
       if (!id) return null;
       const client = getClient();
-      const [order, timeline] = await Promise.all([
+      const paymentLookup = client.getPaymentByOrder(id).then(
+        (payment) => ({ payment, paymentError: null as string | null }),
+        (error: unknown) => ({
+          // A missing payment is valid for unpaid/COD orders. Other failures mean
+          // the Support agent cannot safely determine whether a refund case is required.
+          payment: null,
+          paymentError: (error as ApiError)?.status === 404
+            ? null
+            : (error as ApiError)?.message ?? 'Payment status could not be verified',
+        }),
+      );
+      const [order, timeline, paymentResult] = await Promise.all([
         client.getOrder(id, { includeEvents: true }),
         client.getOrderTimeline(id),
+        paymentLookup,
       ]);
-      let payment: Payment | null = null;
-      let paymentError: string | null = null;
-      try {
-        payment = await client.getPaymentByOrder(id);
-      } catch (error) {
-        // A missing payment is valid for unpaid/COD orders. Other failures mean
-        // the Support agent cannot safely determine whether a refund case is required.
-        if ((error as ApiError)?.status !== 404) {
-          paymentError = (error as ApiError)?.message ?? 'Payment status could not be verified';
-        }
-      }
-      return { order, timeline, payment, paymentError };
+      return { order, timeline, ...paymentResult };
     },
     [id],
     !!id
