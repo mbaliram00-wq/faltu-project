@@ -313,9 +313,9 @@ function OrdersScreen() {
     try {
       const updated = await api.settleOrder(selected);
       setToast(`Settlement result: ${updated.status}`);
-      const refreshed = await refetch();
-      if (!refreshed) {
-        setToast(`Settlement result: ${updated.status}. Refresh failed; verify the order status before retrying.`);
+      const [ordersRefreshed, detailRefreshed] = await Promise.all([refetch(), refetchDetail()]);
+      if (!ordersRefreshed || !detailRefreshed) {
+        setToast(`Settlement result: ${updated.status}. Order details did not fully refresh; verify the current order status before retrying.`);
       }
     } catch {
       setToast('Settlement request failed. Refresh and verify the order status before retrying.');
@@ -324,7 +324,7 @@ function OrdersScreen() {
       setSettling(false);
       setSettleConfirm(false);
     }
-  }, [selected, refetch]);
+  }, [selected, refetch, refetchDetail]);
   const settleImpact = actionImpact('SETTLE_ORDER', selected ? short(selected) : 'order');
   const order = detail?.order;
   const timeline = detail?.timeline;
@@ -360,9 +360,9 @@ function OrdersScreen() {
         setToast(`Order cancelled · ${result.status}`);
       }
       setConfirm(false);
-      const refreshed = await refetch();
-      if (!refreshed) {
-        setToast('Cancellation result received, but the orders list could not be refreshed. Verify the order before retrying.');
+      const [ordersRefreshed, detailRefreshed] = await Promise.all([refetch(), refetchDetail()]);
+      if (!ordersRefreshed || !detailRefreshed) {
+        setToast('Cancellation result received, but order data did not fully refresh. Verify the current order and payment status before retrying.');
       }
     } catch (e) {
       setToast(e instanceof Error ? e.message : 'Cancellation failed. Refresh and verify before retrying.');
@@ -371,7 +371,7 @@ function OrdersScreen() {
       cancellationInFlight.current = false;
       setCancelling(false);
     }
-  }, [selected, selectedRefundCase, refundCaseRequired, paymentLookupError, refetch]);
+  }, [selected, selectedRefundCase, refundCaseRequired, paymentLookupError, refetch, refetchDetail]);
   // Server-authoritative eligibility. canCancel/canSettle mirror the order
   // state machine (present.ts) but the backend decision is what we show.
   const canCancelNow = canCancelForDetail;
