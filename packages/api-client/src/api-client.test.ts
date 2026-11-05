@@ -495,6 +495,45 @@ describe('createApiClient', () => {
 });
 
 
+describe('payment refund request contract', () => {
+  const makeClient = () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({ id: 'payment-1', status: 'REFUNDED' }),
+    });
+    return {
+      fetchImpl,
+      client: createApiClient({
+        baseUrl: 'http://localhost:3000',
+        getToken: () => 'tok',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    };
+  };
+
+  it('sends the linked support case id when provided', async () => {
+    const { client, fetchImpl } = makeClient();
+    await client.refundPayment('payment-1', { caseId: 'case-123' });
+
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:3000/payments/payment-1/refund');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ caseId: 'case-123' });
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+  });
+
+  it('keeps existing admin refund calls body-less when no case is supplied', async () => {
+    const { client, fetchImpl } = makeClient();
+    await client.refundPayment('payment-1');
+
+    const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+  });
+});
+
 describe('rider location telemetry contract', () => {
   it('sends capture time and accuracy while preserving the optional vehicle type', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
