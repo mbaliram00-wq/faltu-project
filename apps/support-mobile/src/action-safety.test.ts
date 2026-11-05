@@ -33,3 +33,16 @@ describe('shortTarget', () => {
     expect(shortTarget('abc')).toBe('abc');
   });
 });
+
+
+describe('refundOutcomeMessage', () => {
+  it('distinguishes blocked, pending, failed, processed and unknown ledger outcomes', async () => {
+    const { refundOutcomeMessage } = await import('./action-safety');
+    expect(refundOutcomeMessage({ paymentStatus: 'REFUND_BLOCKED', ledgerStatus: null })).toMatch(/no provider request was sent/i);
+    expect(refundOutcomeMessage({ paymentStatus: 'CONFIRMED', ledgerStatus: 'PENDING' })).toMatch(/pending provider confirmation/i);
+    expect(refundOutcomeMessage({ paymentStatus: 'CONFIRMED', ledgerStatus: 'FAILED' })).toMatch(/provider refund failed/i);
+    expect(refundOutcomeMessage({ paymentStatus: 'REFUNDED', ledgerStatus: 'PROCESSED' })).toBe('Refund processed.');
+    expect(refundOutcomeMessage({ paymentStatus: 'CONFIRMED', ledgerStatus: null })).toMatch(/outcome unconfirmed/i);
+    expect(refundOutcomeMessage(null)).toBeNull();
+  });
+});
