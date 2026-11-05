@@ -63,7 +63,7 @@ async function startServer(): Promise<void> {
   baseUrl = `http://127.0.0.1:${address.port}`;
 }
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
+async function request(path: string, init?: RequestInit): Promise<any> {
   const response = await fetch(`${baseUrl}${path}`, init);
   // Drain the response body so the ephemeral HTTP server can close cleanly.
   await response.arrayBuffer();
