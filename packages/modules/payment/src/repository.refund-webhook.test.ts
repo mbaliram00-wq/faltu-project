@@ -242,8 +242,12 @@ describe('reconcileRefundWebhook repository transaction', () => {
       },
     });
     expect(tx.refund.updateMany).toHaveBeenCalledWith({
-      where: { id: 'refund-1', pspRefundId: 'rfnd_provider_1', status: 'PENDING' },
-      data: { status: 'PROCESSED' },
+      where: {
+        id: 'refund-1',
+        status: 'PENDING',
+        OR: [{ pspRefundId: 'rfnd_provider_1' }, { pspRefundId: null }],
+      },
+      data: { status: 'PROCESSED', pspRefundId: 'rfnd_provider_1' },
     });
     expect(tx.payment.updateMany).toHaveBeenCalledWith({
       where: {
@@ -270,6 +274,91 @@ describe('reconcileRefundWebhook repository transaction', () => {
     } else {
       expect(tx.refundOrderOutbox.upsert).not.toHaveBeenCalled();
     }
+  });
+
+  it('recovers a lost createRefund response from the durable operation key and binds provider id', async () => {
+    const operationKey = 'refund_payment-1_500';
+    const pendingWithoutProviderId = {
+      ...pendingRefund,
+      pspRefundId: null,
+      idempotencyKey: operationKey,
+      status: 'PENDING',
+    };
+    const processedWithProviderId = {
+      ...pendingWithoutProviderId,
+      pspRefundId: 'rfnd_provider_recovered',
+      status: 'PROCESSED',
+    };
+    tx.refund.findMany.mockResolvedValue([]);
+    tx.refund.findUnique
+      .mockResolvedValueOnce(pendingWithoutProviderId)
+      .mockResolvedValueOnce(processedWithProviderId);
+    const processedPayment = {
+      ...paymentRow,
+      status: 'CONFIRMED',
+      refundedAmountPaisa: 500,
+    };
+    tx.payment.findUnique
+      .mockResolvedValueOnce(paymentRow)
+      .mockResolvedValueOnce(processedPayment);
+
+    const result = await reconcileRefundWebhook({
+      pspRefundId: 'rfnd_provider_recovered',
+      paymentGatewayTxId: 'pay_provider_1',
+      amountPaisa: 300,
+      status: 'PROCESSED',
+      refundIdempotencyKey: operationKey,
+    });
+
+    expect(result).toMatchObject({
+      outcome: 'APPLIED',
+      refund: {
+        idempotencyKey: operationKey,
+        pspRefundId: 'rfnd_provider_recovered',
+        status: 'PROCESSED',
+      },
+      payment: { status: 'CONFIRMED', refundedAmountPaisa: 500 },
+      supportAudit: {
+        caseId: 'case-1',
+        actorId: 'support-1',
+        idempotencyKey: operationKey,
+        auditRecordedAt: null,
+      },
+    });
+    expect(tx.refund.findMany).toHaveBeenCalledWith({
+      where: { pspRefundId: 'rfnd_provider_recovered' },
+      take: 2,
+    });
+    expect(tx.refund.findUnique).toHaveBeenNthCalledWith(1, {
+      where: { idempotencyKey: operationKey },
+    });
+    expect(tx.refund.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'refund-1',
+        status: 'PENDING',
+        OR: [{ pspRefundId: 'rfnd_provider_recovered' }, { pspRefundId: null }],
+      },
+      data: { status: 'PROCESSED', pspRefundId: 'rfnd_provider_recovered' },
+    });
+  });
+
+  it('rejects a provider refund id match when the echoed Faltu operation key differs', async () => {
+    tx.refund.findMany.mockResolvedValue([pendingRefund]);
+
+    const result = await reconcileRefundWebhook({
+      pspRefundId: 'rfnd_provider_1',
+      paymentGatewayTxId: 'pay_provider_1',
+      amountPaisa: 300,
+      status: 'PROCESSED',
+      refundIdempotencyKey: 'refund_different_operation',
+    });
+
+    expect(result).toMatchObject({
+      outcome: 'MISMATCH',
+      reason: 'REFUND_IDEMPOTENCY_KEY_MISMATCH',
+    });
+    expect(tx.refund.updateMany).not.toHaveBeenCalled();
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
   });
 
   it('does not update accounting when the ledger is already final', async () => {
@@ -333,8 +422,12 @@ describe('reconcileRefundWebhook repository transaction', () => {
 
     expect(result).toMatchObject({ outcome: 'APPLIED', refund: { status: 'FAILED' } });
     expect(tx.refund.updateMany).toHaveBeenCalledWith({
-      where: { id: 'refund-1', pspRefundId: 'rfnd_provider_1', status: 'PENDING' },
-      data: { status: 'FAILED' },
+      where: {
+        id: 'refund-1',
+        status: 'PENDING',
+        OR: [{ pspRefundId: 'rfnd_provider_1' }, { pspRefundId: null }],
+      },
+      data: { status: 'FAILED', pspRefundId: 'rfnd_provider_1' },
     });
     expect(tx.payment.updateMany).not.toHaveBeenCalled();
   });
