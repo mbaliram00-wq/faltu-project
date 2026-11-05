@@ -459,7 +459,7 @@ function OrdersScreen() {
               <>
                 <Text style={styles.sectionTitle}>Refund authorization</Text>
                 <Text style={styles.muted}>
-                  A confirmed prepaid payment that is auto-refunded on cancellation requires an OPEN or RESOLVED refund-intent case linked to this exact order. The server checks the case again before refunding.
+                  Support cancellation of a confirmed payment always requires an OPEN or RESOLVED refund-intent case linked to this exact order. The auto-refund feature flag still controls whether money moves; the server checks the case again immediately before any refund.
                 </Text>
                 {supportCasesError ? (
                   <ErrorRow message="Support cases could not be loaded. Retry before cancelling a paid order." onRetry={refetchSupportCases} />
