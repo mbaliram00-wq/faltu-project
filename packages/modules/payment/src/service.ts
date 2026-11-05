@@ -757,12 +757,18 @@ export function assertSupportRefundCaseAllowed(
   }
 }
 
-/** Refund role split (Stage 1 R7): support agents act only through a linked case. */
+/**
+ * Refund role split (Stage 1 R7): Support refunds execute while the exact case
+ * is locked against status/intent mutation. The work callback must complete
+ * before the Support module releases that case lock.
+ */
 export interface SupportRefundGate {
-  /** Throws forbidden when a support-role refund has no valid linked case. */
-  assertRefundAllowed(payment: Payment, actorId: string, caseId: string): Promise<void>;
-  /** Audit note on the linked case after a successful refund (best-effort). */
-  appendRefundNote(payment: Payment, actorId: string, caseId: string): Promise<void>;
+  withRefundAuthorization<T>(
+    payment: Payment,
+    actorId: string,
+    caseId: string,
+    work: (appendAuditNote: (body: string) => Promise<void>) => Promise<T>,
+  ): Promise<T>;
 }
 
 /**
