@@ -15,7 +15,6 @@
 | --- | --- |
 | Unit | `pnpm test` (Vitest, with coverage gate: `pnpm verify`) |
 | Integration | `pnpm test:integration` (needs Postgres/Redis as in CI) |
-| Buyer mobile TSX UI | `pnpm --filter @faltu/buyer-mobile test:tsx` |
 | Full verify | `pnpm verify` |
 
 ## 2. Unit tests (workspace)
@@ -68,10 +67,6 @@
 | `apps/buyer-app/src/stage3.test.ts` | buyer-app | 4 tests |
 | `apps/buyer-app/src/stock-badge.test.ts` | buyer-app | 5 tests |
 | `apps/buyer-app/src/threshold-nudge.test.ts` | buyer-app | 6 tests |
-| `apps/buyer-mobile/src/a11y-labels.test.tsx` | buyer-mobile | 17 tests |
-| `apps/buyer-mobile/src/components/BillSummary.test.tsx` | buyer-mobile | 6 tests |
-| `apps/buyer-mobile/src/components/ProductCard.test.tsx` | buyer-mobile | 6 tests |
-| `apps/buyer-mobile/src/components/RiderMap.test.tsx` | buyer-mobile | 1 tests |
 | `apps/buyer-mobile/src/components/TrackingTimelineView.test.ts` | buyer-mobile | 14 tests |
 | `apps/buyer-mobile/src/domain/checkout.test.ts` | buyer-mobile | 14 tests |
 | `apps/buyer-mobile/src/hooks/useAI.test.ts` | buyer-mobile | 3 tests |
@@ -80,16 +75,7 @@
 | `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
-| `apps/buyer-mobile/src/state/CartProvider.test.tsx` | buyer-mobile | 3 tests |
-| `apps/buyer-mobile/src/state/ConfigProvider.test.tsx` | buyer-mobile | 3 tests |
-| `apps/buyer-mobile/src/state/FavoritesContext.test.tsx` | buyer-mobile | 3 tests |
-| `apps/buyer-mobile/src/state/HomeContext.test.tsx` | buyer-mobile | 16 tests |
-| `apps/buyer-mobile/src/state/LocationContext.test.tsx` | buyer-mobile | 12 tests |
-| `apps/buyer-mobile/src/state/OrdersContext.test.tsx` | buyer-mobile | 8 tests |
 | `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts` | buyer-mobile | 16 tests |
-| `apps/buyer-mobile/src/state/SearchContext.test.tsx` | buyer-mobile | 13 tests |
-| `apps/buyer-mobile/src/state/SecureAuthProvider.test.tsx` | buyer-mobile | 10 tests |
-| `apps/buyer-mobile/src/state/ServiceContext.test.tsx` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/state/deepLinkRoute.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/state/recentSearches.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/theme/adaptive.test.ts` | buyer-mobile | 3 tests |
@@ -130,6 +116,7 @@
 | `apps/buyer-web/src/lib/toast.test.ts` | buyer-web | 6 tests |
 | `apps/buyer-web/src/lib/validate.test.ts` | buyer-web | 11 tests |
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
+| `apps/dark-store-mobile/src/copy.test.ts` | dark-store-mobile | 2 tests |
 | `apps/dark-store-mobile/src/pickup-handover.test.ts` | dark-store-mobile | 8 tests |
 | `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 2 tests |
 | `apps/dark-store-web/src/main.test.ts` | dark-store-web | 1 tests |
@@ -137,7 +124,7 @@
 | `apps/delivery-app/src/chrome.test.ts` | delivery-app | 5 tests |
 | `apps/delivery-app/src/cod-collect.test.ts` | delivery-app | 12 tests |
 | `apps/delivery-app/src/earnings-trust.test.ts` | delivery-app | 17 tests |
-| `apps/delivery-app/src/error-copy.test.ts` | delivery-app | 13 tests |
+| `apps/delivery-app/src/error-copy.test.ts` | delivery-app | 17 tests |
 | `apps/delivery-app/src/geofence.test.ts` | delivery-app | 6 tests |
 | `apps/delivery-app/src/i18n.test.ts` | delivery-app | 9 tests |
 | `apps/delivery-app/src/location-cadence.test.ts` | delivery-app | 8 tests |
@@ -148,7 +135,7 @@
 | `apps/delivery-app/src/pickup-handover.test.ts` | delivery-app | 2 tests |
 | `apps/delivery-app/src/profile-utils.test.ts` | delivery-app | 19 tests |
 | `apps/delivery-app/src/rider-labels.test.ts` | delivery-app | 5 tests |
-| `apps/delivery-app/src/rider-ux.test.ts` | delivery-app | 30 tests |
+| `apps/delivery-app/src/rider-ux.test.ts` | delivery-app | 29 tests |
 | `apps/delivery-app/src/shift-attendance.test.ts` | delivery-app | 13 tests |
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 8 tests |
 | `apps/delivery-mobile/src/backgroundLocation.test.ts` | delivery-mobile | 5 tests |
@@ -245,7 +232,7 @@
 | `packages/modules/event-bus/src/analytics.test.ts` | event-bus | 2 tests |
 | `packages/modules/event-bus/src/event-bus.test.ts` | event-bus | 7 tests |
 | `packages/modules/images/src/images.test.ts` | images | 14 tests |
-| `packages/modules/images/src/routes.test.ts` | images | 7 tests |
+| `packages/modules/images/src/routes.test.ts` | images | 2 tests |
 | `packages/modules/inventory/src/access.test.ts` | inventory | 7 tests |
 | `packages/modules/inventory/src/inventory.test.ts` | inventory | 42 tests |
 | `packages/modules/inventory/src/routes-idempotent.test.ts` | inventory | 5 tests |
@@ -266,12 +253,12 @@
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
 | `packages/modules/order/src/order.test.ts` | order | 155 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
-| `packages/modules/order/src/proof-cod.test.ts` | order | 27 tests |
-| `packages/modules/order/src/proof-evidence.test.ts` | order | 6 tests |
+| `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
+| `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 12 tests |
-| `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 10 tests |
+| `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 25 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/amount-sync.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/checkout.test.ts` | payment | 41 tests |
