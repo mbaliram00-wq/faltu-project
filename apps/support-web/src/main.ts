@@ -342,8 +342,10 @@ async function lookup(id: string) {
         item.intent === 'refund' &&
         (item.status === 'OPEN' || item.status === 'RESOLVED')
       );
+      // Financial authorization must be explicit; do not auto-select even
+      // when exactly one candidate exists.
       if (!eligible.some((item) => item.id === selectedRefundCaseId)) {
-        selectedRefundCaseId = eligible.length === 1 ? eligible[0]!.id : null;
+        selectedRefundCaseId = null;
       }
     } catch (err) {
       orderRefundCases = [];
