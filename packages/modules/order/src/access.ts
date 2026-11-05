@@ -128,12 +128,12 @@ const MANAGER_TO = new Set([
   'RETURNED',
   'RE_ATTEMPT',
 ]);
-/** Support: cancel, refund, complete/reject post-delivery return. */
-const SUPPORT_TO = new Set(['CANCELLED', 'REFUNDED', 'RETURNED', 'REJECTED']);
+/** Support: cancel and complete/reject post-delivery return. Refund status is payment-owned. */
+const SUPPORT_TO = new Set(['CANCELLED', 'RETURNED', 'REJECTED']);
 
 /**
  * Buyers: CANCELLED + RETURN_REQUESTED (post-delivery return).
- * Support: CANCELLED / REFUNDED / RETURNED when machine allows.
+ * Support: CANCELLED / RETURNED when machine allows. REFUNDED is payment-workflow-owned.
  * Store staff: role-specific edges when store matches.
  * Admins: any legal transition.
  */
