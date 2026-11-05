@@ -202,6 +202,20 @@ describe('PATCH /orders/:id/status — idempotent replay', () => {
       error: { message: 'Support cancellation must use POST /orders/:id/cancel' },
     });
     expect(assertSupportCancellationRefundAllowed).toHaveBeenCalledTimes(2);
+
+    // Even a same-status retry must use POST /cancel; PATCH cannot silently
+    // stand in for a refund-aware cancellation response.
+    row.status = 'CANCELLED';
+    const patchReplay = await fetch(`${base}/orders/order-1/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'CANCELLED' }),
+    });
+    expect(patchReplay.status).toBe(403);
+    expect(await patchReplay.json()).toMatchObject({
+      error: { message: 'Support cancellation must use POST /orders/:id/cancel' },
+    });
+    expect(assertSupportCancellationRefundAllowed).toHaveBeenCalledTimes(2);
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
