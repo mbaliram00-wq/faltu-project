@@ -66,7 +66,7 @@ export type { Order, CreateOrderInput } from './types.js';
 | `PATCH` | `/orders/:id/status` | Owner or admin; buyers only `CANCELLED` / `RETURN_REQUESTED`; body `{ status }` | `200` / `403` / `404` |
 | `POST` | `/orders/:id/return` | Buyer owner · DELIVERED · 24h | `200` RETURN_REQUESTED + window meta |
 | `POST` | `/orders/:id/return/complete` | Ops · RETURN_REQUESTED | `200` RETURNED + restock + optional `refund` |
-| `POST` | `/orders/:id/cancel` | Buyer/ops when CANCELLED allowed | `200` CANCELLED/REFUNDED/SETTLED + optional `refund` |
+| `POST` | `/orders/:id/cancel` | Buyer/ops when CANCELLED allowed; Support requires `caseId` for confirmed payments | `200` CANCELLED/REFUNDED/SETTLED + optional `refund`; Support case must be exact-order, refund-intent, OPEN/RESOLVED |
 | `POST` | `/orders/:id/settle` | admin/support/manager | `200` SETTLED |
 | `GET` | `/orders` | Admin omit `buyerId` → all (cap 200) | `200` |
 
@@ -85,7 +85,7 @@ Full bodies and examples: [API.md § orders](../API.md). Seed UUIDs: [ONBOARDING
 2d₂. **COD collection (P0, idempotent + tender-audited):** `POST /:id/cod/collect` requires an `Idempotency-Key` header scoped to the order. The durable `CodCollection` row records rider-reported `CASH`/`UPI` (legacy rows remain `NULL`/unknown; omitted method defaults to CASH for older clients). A replay must match amount and any previously captured tender or returns **409** `IDEMPOTENCY_CONFLICT`. `GET /:id/cod/collections/:key` returns the exact committed receipt so a mobile client can recover an ambiguous timeout or app restart without guessing from aggregate totals. The order update is CAS'd on `version` + `codCollectedPaisa`; PAID/FAILED/terminal states and overpay are refused. UPI is rider-reported, not PSP-verified. `POST /:id/cod/fail` can never overwrite PAID.
 2d′. **Post-delivery return (Stage 6):** `DELIVERED` → `RETURN_REQUESTED` (buyer, 24h); complete → `RETURNED` + `restockLines` AVAILABLE. RTO `RETURNED` still `releaseLines` HARD.
 2d″. **Auto-refund return (Stage 9):** complete post-delivery return → ledger `markRefunded` when flag `auto_refund_on_return` on; response includes `refund` meta.
-2d‴. **Auto-refund cancel (Stage 10):** `POST /orders/:id/cancel` or CANCELLED transition → release stock + `markRefunded` when flag `auto_refund_on_cancel` on; order often advances to `REFUNDED`.
+2d‴. **Auto-refund cancel (Stage 10):** `POST /orders/:id/cancel` → release stock + `markRefunded` when flag `auto_refund_on_cancel` on; Support cancellations of confirmed payments require a linked refund-intent case in OPEN/RESOLVED state, exact to the payment order, checked before cancellation and again before the refund. Support cannot cancel through generic status PATCH.
 2d⁗. **Auto-settle (Stage 11):** after ledger refund, flag `auto_settle_on_refund` advances `RETURNED`/`REFUNDED` → `SETTLEMENT_PENDING` → `SETTLED`. Manual: `POST /orders/:id/settle`.
 2d⁙. **Rating (Stage 17):** buyer may `POST /orders/:id/rating` once after delivery (Redis `faltu:order:rating:{id}`); timeline exposes `rating` + `actions.canRate`.
 2d₅b. **Edit rating (Stage 51):** `PATCH /orders/:id/rating` updates stars/comment; `canEditRating`; re-folds store aggregate.
