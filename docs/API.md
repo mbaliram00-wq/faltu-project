@@ -528,7 +528,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
 | `POST` | `/orders/:id/return/photo` | owner/ops | D.1 lite: AI forensics verdict on return photo `{ photoUrl }`; verdict persisted to note store |
-| `POST` | `/orders/:id/cancel` | Buyer/ops (ACL) | Cancel + refund; Stage 29–31 `{ reason?, code? }`. On a menu store from STORE_ACCEPTED→PACKED a **buyer** cancel parks as `mac: "PENDING"` instead |
+| `POST` | `/orders/:id/cancel` | Buyer/ops (ACL) | Cancel + optional auto-refund; Stage 29–31 `{ reason?, code? }`; support must pass `caseId` for confirmed-payment auto-refunds (refund-intent, exact order, OPEN/RESOLVED), checked again before refund. On a menu store from STORE_ACCEPTED→PACKED a **buyer** cancel parks as `mac: "PENDING"` instead |
 | `POST` | `/orders/:id/merchant-reject` | kitchen/partner/manager/admin | Mode F refuse a live order `{ code, reason?, productIds? }`; IOOS unlists the named items |
 | `POST` | `/orders/:id/mac` | kitchen/partner/manager/admin | Mode F answer a parked buyer cancel `{ decision: "confirm" \| "deny" }` |
 | `POST` | `/orders/:id/settle` | admin/support/manager | RETURNED/REFUNDED → SETTLED |
