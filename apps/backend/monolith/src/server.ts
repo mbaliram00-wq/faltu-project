@@ -103,6 +103,8 @@ import {
   syncAmountToOrderTotal,
   getPaymentByOrderId,
   markRefunded,
+  assertSupportRefundCaseAllowed,
+  type SupportRefundGate,
   mockCardFingerprint,
   createRazorpayProvider,
   assertLivePspInProduction,
@@ -151,8 +153,7 @@ import { createReturnRoutes, countStuckReturns } from '@faltu/modules/returns';
 import { createSupportRoutes } from '@faltu/modules/support';
 import {
   SUPPORT_INTENTS,
-  getCase as getSupportCase,
-  replyToCase as replyToSupportCase,
+  withSupportRefundCaseAuthorization,
 } from '@faltu/modules/support';
 import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
@@ -1139,6 +1140,16 @@ async function reserveStoreLinesInstrumented(
 // exists. The monolith sets readyOffer.run after createDispatchRoutes is built.
 const readyOffer: { run: ((orderId: string) => Promise<unknown>) | null } = { run: null };
 
+const supportRefundGate: SupportRefundGate = {
+  withRefundAuthorization: (payment, actorId, caseId, work) =>
+    withSupportRefundCaseAuthorization(
+      caseId,
+      actorId,
+      (supportCase) => assertSupportRefundCaseAllowed(payment, supportCase),
+      work,
+    ),
+};
+
 const orderStock: OrderServiceDeps = {
   reserveLines: whenStocked(isMenuStore, reserveStoreLinesInstrumented),
   releaseLines: whenStocked(isMenuStore, releaseLines),
@@ -1271,16 +1282,41 @@ const orderStock: OrderServiceDeps = {
     };
   },
   /** Stage 10–11: cancel refund → REFUNDED order, then optionally SETTLED. */
-  onOrderCancelled: async (orderId: string, actorId: string) => {
+  onOrderCancelled: async (
+    orderId: string,
+    actorId: string,
+    authorization?: { actorRole: string; caseId?: string },
+  ) => {
     const pay = await getPaymentByOrderId(orderId);
     if (!pay) return null;
     if (pay.status !== 'CONFIRMED' && pay.status !== 'REFUNDED') return null;
+
     try {
-      const updated = await markRefunded(pay.id, actorId, {
-        onRefunded: async (oid, aid) => {
-          await advanceToRefunded(oid, aid, orderStock);
+      const supportInitiated = authorization?.actorRole === 'support';
+      const supportCaseId = supportInitiated ? authorization?.caseId : undefined;
+      if (pay.status === 'CONFIRMED' && supportInitiated && !supportCaseId) {
+        return {
+          paymentId: pay.id,
+          paymentStatus: 'REFUND_BLOCKED',
+          amountPaisa: 0,
+          ledgerStatus: null,
+        };
+      }
+
+      const updated = await markRefunded(
+        pay.id,
+        actorId,
+        {
+          onRefunded: async (oid, aid) => {
+            await advanceToRefunded(oid, aid, orderStock);
+          },
+          ...(supportCaseId ? { supportRefunds: supportRefundGate } : {}),
         },
-      });
+        undefined,
+        supportCaseId ? `Support cancellation case ${supportCaseId}` : undefined,
+        supportCaseId,
+      );
+
       if (await isFeatureEnabled('auto_settle_on_refund')) {
         try {
           await advanceToSettled(orderId, actorId, orderStock);
@@ -1291,13 +1327,29 @@ const orderStock: OrderServiceDeps = {
       return {
         paymentId: updated.id,
         paymentStatus: updated.status,
-        amountPaisa: updated.amountPaisa,
+        amountPaisa: updated.refundedAmountPaisa ?? updated.amountPaisa,
         ledgerStatus: 'PROCESSED' as const,
       };
     } catch (err) {
+      if (
+        authorization?.actorRole === 'support' &&
+        err instanceof AppError &&
+        err.code === 'SUPPORT_REFUND_CASE_INVALID'
+      ) {
+        logger.warn(
+          { orderId, paymentId: pay.id, actorId, err },
+          'support cancel auto-refund blocked by locked refund-case policy',
+        );
+        return {
+          paymentId: pay.id,
+          paymentStatus: 'REFUND_BLOCKED',
+          amountPaisa: 0,
+          ledgerStatus: null,
+        };
+      }
+
       // markRefunded may have persisted a PENDING/FAILED ledger row before throwing.
-      // Re-read it so the cancel response can report the authoritative refund outcome
-      // instead of erasing it into refund: null. Never call the provider again here.
+      // Re-read it so the cancel response can report the authoritative refund outcome.
       let ledgerStatus: 'PENDING' | 'FAILED' | 'PROCESSED' | null = null;
       try {
         const latest = await prisma.refund.findFirst({
@@ -1310,14 +1362,21 @@ const orderStock: OrderServiceDeps = {
       } catch {
         // best-effort; leave ledgerStatus null (unknown)
       }
+      const latestPayment = await getPaymentByOrderId(orderId).catch(() => null);
       logger.warn(
-        { orderId, paymentId: pay.id, ledgerStatus, outcome: ledgerStatus ? 'persisted' : 'unknown' },
+        {
+          orderId,
+          paymentId: pay.id,
+          ledgerStatus,
+          paymentStatus: latestPayment?.status ?? pay.status,
+          outcome: ledgerStatus ? 'persisted' : 'unknown',
+        },
         'order cancel refund did not complete',
       );
       return {
         paymentId: pay.id,
-        paymentStatus: pay.status,
-        amountPaisa: pay.amountPaisa,
+        paymentStatus: latestPayment?.status ?? pay.status,
+        amountPaisa: latestPayment?.refundedAmountPaisa ?? latestPayment?.amountPaisa ?? pay.amountPaisa,
         ledgerStatus,
       };
     }
@@ -1417,6 +1476,16 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
     incCounter('order_transition_failures_total', { from, to });
   },
   enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
+  // A Support cancellation of a confirmed payment always requires a linked
+  // refund-intent case, even when automatic refunds are feature-disabled. The
+  // feature flag controls whether money moves, not whether the cancellation
+  // receives an auditable authorization.
+  assertSupportCancellationRefundAllowed: async (orderId: string, _actorId: string, caseId?: string) => {
+    const payment = await getPaymentByOrderId(orderId);
+    if (!payment || payment.status !== 'CONFIRMED') return;
+    const supportCase = caseId ? await getSupportCase(caseId).catch(() => null) : null;
+    assertSupportRefundCaseAllowed(payment, supportCase);
+  },
   // Rider delivery transitions are scoped to the rider's own assignment.
   assignedRiderOf: async (orderId: string) => (await getAssignment(orderId))?.riderId ?? null,
   getRiderFix: async (orderId: string) => {
@@ -1583,30 +1652,7 @@ app.use(
       // skips the refund (payment not CONFIRMED).
       await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
     },
-    // R7 support→refund policy gate: a support agent may refund only through an
-    // OPEN/RESOLVED refund-intent case bound to the payment's own order; every
-    // invoked refund also leaves an audit message on that case. Admins may
-    // optionally pass the same caseId for the audit note.
-    supportRefunds: {
-      assertRefundAllowed: async (payment, _actorId, caseId) => {
-        const supportCase = await getSupportCase(caseId).catch(() => null);
-        if (!supportCase) throw forbidden('Linked support case not found');
-        if (supportCase.intent !== 'refund')
-          throw forbidden('Support refunds require a refund-intent case');
-        if (supportCase.status === 'CLOSED') throw forbidden('Support case is closed');
-        if (supportCase.orderId && supportCase.orderId !== payment.orderId)
-          throw forbidden('Support case is bound to a different order');
-        if (supportCase.status === 'OPEN' && !supportCase.orderId)
-          throw forbidden('Support case must be linked to the payment order to refund');
-      },
-      appendRefundNote: async (payment, actorId, caseId) => {
-        await replyToSupportCase(caseId, {
-          authorId: actorId,
-          authorRole: 'support',
-          body: `Refund issued: ${payment.refundedAmountPaisa ?? payment.amountPaisa} paisa from payment ${payment.id} (payment now ${payment.status}).`,
-        });
-      },
-    },
+    supportRefunds: supportRefundGate,
   }),
 );
 app.use('/inventory', catalogLimiter, createInventoryRoutes({ idempotencyKv }));

@@ -55,6 +55,8 @@ export interface NormalizedRefundWebhook {
   gatewayTxId: string;
   amountPaisa: number;
   status: 'PROCESSED' | 'FAILED';
+  /** Faltu operation key copied into Razorpay refund notes/receipt for lost-response recovery. */
+  refundIdempotencyKey?: string;
 }
 
 /**
@@ -86,11 +88,27 @@ export function normalizeRefundWebhookBody(body: unknown): NormalizedRefundWebho
     return null;
   }
 
+  const notes =
+    e['notes'] && typeof e['notes'] === 'object' && !Array.isArray(e['notes'])
+      ? e['notes'] as Record<string, unknown>
+      : undefined;
+  const rawRefundKey =
+    typeof notes?.['faltuRefundIdempotencyKey'] === 'string'
+      ? notes['faltuRefundIdempotencyKey']
+      : typeof e['receipt'] === 'string'
+        ? e['receipt']
+        : undefined;
+  const refundIdempotencyKey =
+    rawRefundKey && /^[A-Za-z0-9_-]{10,128}$/.test(rawRefundKey)
+      ? rawRefundKey
+      : undefined;
+
   return {
     event,
     pspRefundId: e['id'],
     gatewayTxId: e['payment_id'],
     amountPaisa: e['amount'],
     status: event === 'refund.processed' ? 'PROCESSED' : 'FAILED',
+    ...(refundIdempotencyKey ? { refundIdempotencyKey } : {}),
   };
 }

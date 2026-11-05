@@ -11,6 +11,7 @@ import {
   KeyboardAvoidingView,
 } from 'react-native';
 import { Icon } from './src/icons';
+import { actionImpact } from './src/action-safety';
 import {
   useOrders, useOrder, useSupportCases, useSupportCase,
   useMyDispatchAssignments, useRiderJobs, useReturnRequests,
@@ -145,23 +146,24 @@ function Empty({ title, description, actionLabel, onAction }: {
   );
 }
 
-function Confirm({ visible, title, message, confirmLabel, cancelLabel, onConfirm, onCancel }: {
+function Confirm({ visible, title, message, confirmLabel, cancelLabel, onConfirm, onCancel, busy = false }: {
   visible: boolean; title: string; message: string;
   confirmLabel: string; cancelLabel: string; onConfirm: () => void; onCancel: () => void;
+  busy?: boolean;
 }) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable style={styles.overlay} onPress={onCancel}>
-        <View style={styles.sheet} accessibilityRole="alert" accessibilityViewIsModal onAccessibilityEscape={onCancel}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={busy ? () => undefined : onCancel}>
+      <Pressable style={styles.overlay} onPress={busy ? undefined : onCancel}>
+        <View style={styles.sheet} accessibilityRole="alert" accessibilityViewIsModal onAccessibilityEscape={busy ? undefined : onCancel}>
           <View style={styles.sheetHandle} />
           <Text style={styles.sheetTitle}>{title}</Text>
           <Text style={styles.sheetMessage}>{message}</Text>
           <View style={styles.sheetActions}>
-            <TouchableOpacity style={styles.sheetCancel} onPress={onCancel}>
-              <Text style={styles.sheetCancelText}>{cancelLabel}</Text>
+            <TouchableOpacity style={styles.sheetCancel} onPress={onCancel} disabled={busy}>
+              <Text style={styles.sheetCancelText}>{busy ? 'Please wait…' : cancelLabel}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.sheetConfirm} onPress={onConfirm}>
-              <Text style={styles.sheetConfirmText}>{confirmLabel}</Text>
+            <TouchableOpacity style={styles.sheetConfirm} onPress={onConfirm} disabled={busy}>
+              <Text style={styles.sheetConfirmText}>{busy ? 'Processing…' : confirmLabel}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -258,10 +260,36 @@ function OrdersScreen() {
   const { data: orders, error, isLoading, refetch } = useOrders();
   const [view, setView] = useState<'list' | 'detail'>('list');
   const [selected, setSelected] = useState<string | null>(null);
-  const { data: detail, isLoading: loadingDetail, error: detailError } = useOrder(selected);
+  const {
+    data: detail,
+    isLoading: loadingDetail,
+    error: detailError,
+    refetch: refetchDetail,
+  } = useOrder(selected);
+  const orderPayment = detail?.payment ?? null;
+  const paymentLookupError = detail?.paymentError ?? null;
+  const refundCaseRequired = orderPayment?.status === 'CONFIRMED';
+  const refundAuditRepairRequired = orderPayment?.status === 'REFUNDED';
+  const refundCaseActionRequired = refundCaseRequired || refundAuditRepairRequired;
+  const canCancelForDetail = Boolean(detail?.timeline?.actions?.canCancel);
+  const {
+    data: supportCases,
+    error: supportCasesError,
+    isLoading: supportCasesLoading,
+    refetch: refetchSupportCases,
+  } = useSupportCases(refundCaseActionRequired ? selected : null);
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [lookup, setLookup] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const cancellationInFlight = useRef(false);
+  const [selectedRefundCaseId, setSelectedRefundCaseId] = useState<string | null>(null);
+  const [refundConfirm, setRefundConfirm] = useState(false);
+  const [refunding, setRefunding] = useState(false);
+  const refundInFlight = useRef(false);
+  const [settleConfirm, setSettleConfirm] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const settlementInFlight = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t); } }, [toast]);
@@ -271,38 +299,151 @@ function OrdersScreen() {
 
   const filtered = useMemo(() => statusFilter ? orders?.filter((o: any) => o.status === statusFilter) : orders, [orders, statusFilter]);
 
-  const open = useCallback((id: string) => { setSelected(id); }, [setSelected]);
-  const back = useCallback(() => { setSelected(null); setLookup(''); }, [setSelected, setLookup]);
+  const open = useCallback((id: string) => {
+    setSelectedRefundCaseId(null);
+    setSelected(id);
+  }, [setSelected, setSelectedRefundCaseId]);
+  const back = useCallback(() => {
+    setSelected(null);
+    setSelectedRefundCaseId(null);
+    setLookup('');
+  }, [setSelected, setSelectedRefundCaseId, setLookup]);
 
   const doCancel = useCallback(() => setConfirm(true), []);
-  const doSettle = useCallback(async () => {
-    if (!selected) return;
+  const doSettle = useCallback(() => setSettleConfirm(true), []);
+  const executeSettle = useCallback(async () => {
+    if (!selected || settlementInFlight.current) return;
+    settlementInFlight.current = true;
+    setSettling(true);
     try {
-      await api.settleOrder(selected);
-      setToast('Settlement requested');
-      await refetch();
+      const updated = await api.settleOrder(selected);
+      setToast(`Settlement result: ${updated.status}`);
+      const [ordersRefreshed, detailRefreshed] = await Promise.all([refetch(), refetchDetail()]);
+      if (!ordersRefreshed || !detailRefreshed) {
+        setToast(`Settlement result: ${updated.status}. Order details did not fully refresh; verify the current order status before retrying.`);
+      }
     } catch {
-      setToast('Settlement request failed');
+      setToast('Settlement request failed. Refresh and verify the order status before retrying.');
+    } finally {
+      settlementInFlight.current = false;
+      setSettling(false);
+      setSettleConfirm(false);
     }
-  }, [selected, refetch]);
-  const executeCancel = useCallback(async () => {
-    try {
-      await api.cancelOrder(selected!, { reason: 'Support agent cancellation' });
-      setToast('Order cancelled');
-      setConfirm(false);
-      await refetch();
-    } catch {
-      setToast('Cancellation failed');
-      setConfirm(false);
-    }
-  }, [selected, refetch]);
-
+  }, [selected, refetch, refetchDetail]);
+  const settleImpact = actionImpact('SETTLE_ORDER', selected ? short(selected) : 'order');
   const order = detail?.order;
   const timeline = detail?.timeline;
+  const eligibleRefundCases = useMemo(
+    () => (supportCases ?? []).filter((item: any) =>
+      item.orderId === order?.id &&
+      item.buyerId === orderPayment?.userId &&
+      item.riderId == null &&
+      item.intent === 'refund' &&
+      (item.status === 'OPEN' || item.status === 'RESOLVED')
+    ),
+    [supportCases, order?.id],
+  );
+  const selectedRefundCase = eligibleRefundCases.find((item: any) => item.id === selectedRefundCaseId) ?? null;
+
+  const executeRefund = useCallback(async () => {
+    if (
+      !selected ||
+      !orderPayment ||
+      !selectedRefundCase ||
+      refundInFlight.current ||
+      paymentLookupError
+    ) {
+      setToast('Refund action blocked: confirm payment status and select the exact linked refund case.');
+      setRefundConfirm(false);
+      return;
+    }
+    const auditRepair = orderPayment.status === 'REFUNDED';
+    if (orderPayment.status !== 'CONFIRMED' && !auditRepair) {
+      setToast('Payment is not in a refundable or audit-repair state.');
+      setRefundConfirm(false);
+      return;
+    }
+    refundInFlight.current = true;
+    setRefunding(true);
+    try {
+      const updated = await api.refundPayment(orderPayment.id, selectedRefundCase.id);
+      setToast(
+        auditRepair
+          ? `Payment remains ${updated.status} · Support audit note recorded`
+          : `Refund request recorded · payment status ${updated.status}`,
+      );
+      setRefundConfirm(false);
+      const [ordersRefreshed, detailRefreshed, casesRefreshed] = await Promise.all([
+        refetch(),
+        refetchDetail(),
+        refetchSupportCases(),
+      ]);
+      if (!ordersRefreshed || !detailRefreshed || !casesRefreshed) {
+        setToast(
+          auditRepair
+            ? 'Refund audit request completed, but the current order/case view did not fully refresh.'
+            : `Refund request returned ${updated.status}, but the current order/case view did not fully refresh.`,
+        );
+      }
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Refund request failed. Verify the payment ledger before retrying.');
+      setRefundConfirm(false);
+    } finally {
+      refundInFlight.current = false;
+      setRefunding(false);
+    }
+  }, [
+    selected,
+    orderPayment,
+    selectedRefundCase,
+    paymentLookupError,
+    refetch,
+    refetchDetail,
+    refetchSupportCases,
+  ]);
+
+  const executeCancel = useCallback(async () => {
+    if (!selected || cancellationInFlight.current || paymentLookupError) return;
+    if (refundCaseRequired && !selectedRefundCase) {
+      setToast('Cancellation blocked: select an eligible refund case linked to this order.');
+      setConfirm(false);
+      return;
+    }
+    cancellationInFlight.current = true;
+    setCancelling(true);
+    try {
+      const result = await api.cancelOrder(selected, {
+        reason: 'Support agent cancellation',
+        ...(selectedRefundCase?.id ? { caseId: selectedRefundCase.id } : {}),
+      });
+      if (result.refund?.paymentStatus === 'REFUND_BLOCKED') {
+        setToast('Order cancelled, but refund authorization changed before payment. Re-open the linked case and verify the payment before retrying.');
+      } else if (result.refund?.paymentStatus) {
+        setToast(`Order cancelled · refund ${result.refund.paymentStatus}`);
+      } else {
+        setToast(`Order cancelled · ${result.status}`);
+      }
+      setConfirm(false);
+      const [ordersRefreshed, detailRefreshed] = await Promise.all([refetch(), refetchDetail()]);
+      if (!ordersRefreshed || !detailRefreshed) {
+        setToast('Cancellation result received, but order data did not fully refresh. Verify the current order and payment status before retrying.');
+      }
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Cancellation failed. Refresh and verify before retrying.');
+      setConfirm(false);
+    } finally {
+      cancellationInFlight.current = false;
+      setCancelling(false);
+    }
+  }, [selected, selectedRefundCase, refundCaseRequired, paymentLookupError, refetch, refetchDetail]);
   // Server-authoritative eligibility. canCancel/canSettle mirror the order
   // state machine (present.ts) but the backend decision is what we show.
-  const canCancelNow = Boolean(timeline?.actions?.canCancel);
+  const canCancelNow = canCancelForDetail;
   const canSettleNow = Boolean(timeline?.actions?.canSettle);
+  const cancelActionDisabled =
+    cancelling ||
+    !!paymentLookupError ||
+    (refundCaseRequired && (supportCasesLoading || !!supportCasesError || !selectedRefundCase));
   const terminalCancelled = order ? isTerminalCancelled(order.status) : false;
 
   if (view === 'detail' && !detail) {
@@ -312,7 +453,7 @@ function OrdersScreen() {
         <Header title="Order" onRefresh={refetch} refreshing={loadingDetail} unread={0} />
         <ScrollView contentContainerStyle={styles.pageContent}>
           {detailError ? (
-            <ErrorRow message={detailError} onRetry={() => setSelected(selected)} />
+            <ErrorRow message={detailError} onRetry={refetchDetail} />
           ) : (
             <View style={styles.center}><ActivityIndicator size="large" color={C.primary} /></View>
           )}
@@ -399,9 +540,75 @@ function OrdersScreen() {
               </View>
             ) : <Text style={styles.muted}>No activity yet.</Text>}
 
+            {canCancelNow && paymentLookupError ? (
+              <ErrorRow message={`Payment status could not be verified: ${paymentLookupError}. Retry the order lookup before cancelling.`} onRetry={refetchDetail} />
+            ) : null}
+            {refundCaseActionRequired ? (
+              <>
+                <Text style={styles.sectionTitle}>
+                  {refundAuditRepairRequired ? 'Refund audit case' : 'Refund authorization'}
+                </Text>
+                <Text style={styles.muted}>
+                  {refundAuditRepairRequired
+                    ? 'This payment is already REFUNDED. Select its linked OPEN or RESOLVED refund-intent case to record or repair the Support audit note. This action does not send another PSP request.'
+                    : 'This confirmed payment requires an OPEN or RESOLVED refund-intent case linked to this exact order, even when automatic refund is disabled. The server validates the case and records a durable refund claim before contacting the payment provider.'}
+                </Text>
+                {supportCasesError ? (
+                  <ErrorRow message="Support cases could not be loaded. Retry before cancelling this paid order." onRetry={refetchSupportCases} />
+                ) : supportCasesLoading ? (
+                  <View style={styles.center}>
+                    <ActivityIndicator size="small" color={C.primary} />
+                    <Text style={styles.muted}>Checking cases linked to this order…</Text>
+                  </View>
+                ) : eligibleRefundCases.length ? (
+                  <View>
+                    {eligibleRefundCases.map((item: any) => (
+                      <TouchableOpacity
+                        key={item.id}
+                        style={styles.itemRow}
+                        onPress={() => setSelectedRefundCaseId(item.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Select refund case ${item.subject || short(item.id)}`}
+                        testID={`refund-case-${item.id}`}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.itemName}>{item.subject || `Refund case ${short(item.id)}`}</Text>
+                          <Text style={styles.itemMeta}>{item.status} · {item.intent}</Text>
+                        </View>
+                        <Text style={styles.itemMeta}>{selectedRefundCaseId === item.id ? 'Selected' : 'Select'}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ) : (
+                  <Text style={styles.muted}>
+                    {refundAuditRepairRequired
+                      ? 'No eligible linked case is available to record the missing Support audit note.'
+                      : 'No OPEN/RESOLVED refund-intent case is linked to this order. Create or reopen the correct case before refunding or cancelling this confirmed payment.'}
+                  </Text>
+                )}
+              </>
+            ) : null}
+
             <Text style={styles.sectionTitle}>Actions</Text>
+            {refundCaseActionRequired ? (
+              <TouchableOpacity
+                style={[styles.dangerBtn, (supportCasesLoading || !!supportCasesError || !selectedRefundCase || refunding) && { opacity: 0.5 }]}
+                onPress={() => setRefundConfirm(true)}
+                disabled={supportCasesLoading || !!supportCasesError || !selectedRefundCase || refunding}
+                accessibilityLabel={refundAuditRepairRequired ? 'Record refund audit' : 'Refund payment'}
+              >
+                <Text style={styles.dangerBtnText}>
+                  {refundAuditRepairRequired ? 'Record refund audit' : 'Refund payment'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
             {canCancelNow ? (
-              <TouchableOpacity style={styles.dangerBtn} onPress={doCancel} accessibilityLabel="Cancel order">
+              <TouchableOpacity
+                style={[styles.dangerBtn, cancelActionDisabled && { opacity: 0.5 }]}
+                onPress={doCancel}
+                disabled={cancelActionDisabled}
+                accessibilityLabel="Cancel order"
+              >
                 <Text style={styles.dangerBtnText}>Cancel order</Text>
               </TouchableOpacity>
             ) : null}
@@ -422,11 +629,36 @@ function OrdersScreen() {
         <Confirm
           visible={confirm}
           title="Cancel this order?"
-          message="This order will be cancelled and no further delivery will occur."
-          confirmLabel="Cancel"
+          message={refundCaseRequired && selectedRefundCase
+            ? `This order will be cancelled using linked refund case ${short(selectedRefundCase.id)}. The server validates the case and records a durable refund claim before contacting the payment provider.`
+            : 'No confirmed payment was found for this order. The server remains authoritative for cancellation eligibility.'}
+          confirmLabel="Cancel order"
           cancelLabel="Keep order"
           onConfirm={executeCancel}
           onCancel={() => setConfirm(false)}
+          busy={cancelling}
+        />
+        <Confirm
+          visible={refundConfirm}
+          title={refundAuditRepairRequired ? 'Record refund audit?' : 'Refund payment?'}
+          message={refundAuditRepairRequired
+            ? `Payment ${short(orderPayment?.id ?? '')} is already refunded. This records the audit note on linked case ${short(selectedRefundCase?.id ?? '')} and does not send another PSP request.`
+            : `Payment ${short(orderPayment?.id ?? '')} will be refunded using linked case ${short(selectedRefundCase?.id ?? '')}. This moves money through the payment provider.`}
+          confirmLabel={refundAuditRepairRequired ? 'Record audit' : 'Refund'}
+          cancelLabel="Keep payment"
+          onConfirm={executeRefund}
+          onCancel={() => setRefundConfirm(false)}
+          busy={refunding}
+        />
+        <Confirm
+          visible={settleConfirm}
+          title={settleImpact.title}
+          message={settleImpact.message}
+          confirmLabel={settleImpact.confirmLabel}
+          cancelLabel="Keep order"
+          onConfirm={executeSettle}
+          onCancel={() => setSettleConfirm(false)}
+          busy={settling}
         />
         <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
       </View>

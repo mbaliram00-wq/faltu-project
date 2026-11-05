@@ -7,6 +7,9 @@ export interface RazorpayConfig {
   webhookSecret: string;
 }
 
+/** Bound provider latency so authorization transactions do not hold connections indefinitely. */
+export const RAZORPAY_REQUEST_TIMEOUT_MS = 15_000;
+
 export interface RazorpayOrder {
   id: string;
   entity: 'order';
@@ -43,6 +46,8 @@ export interface RazorpayRefund {
   currency: string;
   payment_id: string;
   status: 'processed' | 'pending' | 'failed';
+  receipt?: string;
+  notes?: Record<string, string>;
   created_at: number;
 }
 
@@ -63,19 +68,40 @@ async function fetchRazorpay<T>(
 ): Promise<T> {
   const url = `${config.apiBase}${path}`;
   const auth = Buffer.from(`${config.keyId}:${config.keySecret}`).toString('base64');
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Basic ${auth}`,
-      ...init.headers,
-    },
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: { description: 'Unknown error' } }));
-    throw new Error(`Razorpay ${res.status}: ${err.error?.description ?? res.statusText}`);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), RAZORPAY_REQUEST_TIMEOUT_MS);
+  const abortFromCaller = () => controller.abort(init.signal?.reason);
+  if (init.signal?.aborted) abortFromCaller();
+  else init.signal?.addEventListener('abort', abortFromCaller, { once: true });
+  try {
+    const res = await fetch(url, {
+      ...init,
+      // Always use the bounded controller so caller cancellation cannot bypass
+      // the provider timeout. Caller abort is forwarded into this controller.
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${auth}`,
+        ...init.headers,
+      },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: { description: 'Unknown error' } }));
+      throw new Error(`Razorpay ${res.status}: ${err.error?.description ?? res.statusText}`);
+    }
+    // Await body parsing before leaving try/finally; otherwise the timeout
+    // would be cleared at headers and a stalled response body could keep the
+    // case-authorization transaction open indefinitely.
+    return await res.json() as T;
+  } catch (error) {
+    if (controller.signal.aborted && !init.signal?.aborted) {
+      throw new Error(`Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    init.signal?.removeEventListener('abort', abortFromCaller);
   }
-  return res.json() as Promise<T>;
 }
 
 export function createRazorpayProvider(config: RazorpayConfig) {
@@ -112,10 +138,13 @@ export function createRazorpayProvider(config: RazorpayConfig) {
       idempotencyKey?: string,
     ): Promise<RazorpayRefund> {
       const headers: Record<string, string> = {};
-      if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+      if (idempotencyKey) headers['X-Refund-Idempotency'] = idempotencyKey;
       return fetchRazorpay<RazorpayRefund>(config, `/payments/${paymentId}/refund`, {
         method: 'POST',
         headers,
+        // Keep the request body stable across retries. The internal key is
+        // persisted in notes for webhook recovery; do not copy it into receipt
+        // (Razorpay receipt has a separate length/uniqueness contract).
         body: JSON.stringify({
           amount: amountPaisa,
           notes,

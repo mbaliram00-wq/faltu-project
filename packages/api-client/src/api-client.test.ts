@@ -495,6 +495,96 @@ describe('createApiClient', () => {
 });
 
 
+describe('payment refund request contract', () => {
+  const makeClient = () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({ id: 'payment-1', status: 'REFUNDED' }),
+    });
+    return {
+      fetchImpl,
+      client: createApiClient({
+        baseUrl: 'http://localhost:3000',
+        getToken: () => 'tok',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    };
+  };
+
+  it('sends the linked support case id when provided', async () => {
+    const { client, fetchImpl } = makeClient();
+    await client.refundPayment('payment-1', { caseId: '00000000-0000-4000-8000-000000000123' });
+
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:3000/payments/payment-1/refund');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ caseId: '00000000-0000-4000-8000-000000000123' });
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+  });
+
+  it('keeps existing admin refund calls body-less when no case is supplied', async () => {
+    const { client, fetchImpl } = makeClient();
+    await client.refundPayment('payment-1');
+
+    const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+  });
+});
+
+describe('support case order filter contract', () => {
+  it('requests support cases for the selected order', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify([]),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.listSupportCases({ orderId: 'order-1', limit: 200 });
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+      'http://localhost:3000/support?limit=200&orderId=order-1',
+    );
+  });
+});
+
+describe('support cancellation refund case contract', () => {
+  it('includes the linked case id in POST /orders/:id/cancel', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({ id: 'order-1', status: 'REFUNDED' }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.cancelOrder('order-1', {
+      reason: 'Support requested cancellation',
+      caseId: '00000000-0000-4000-8000-000000000123',
+    });
+
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:3000/orders/order-1/cancel');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({
+      reason: 'Support requested cancellation',
+      caseId: '00000000-0000-4000-8000-000000000123',
+    });
+  });
+
+});
+
 describe('rider location telemetry contract', () => {
   it('sends capture time and accuracy while preserving the optional vehicle type', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({

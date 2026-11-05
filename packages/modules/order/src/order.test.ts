@@ -1715,13 +1715,21 @@ describe('cancelOrder', () => {
       paymentStatus: 'REFUNDED',
       amountPaisa: 4500,
     });
-    const out = await cancelOrder(orderId, buyerId, { releaseLines, onOrderCancelled });
+    const out = await cancelOrder(
+      orderId,
+      buyerId,
+      { releaseLines, onOrderCancelled },
+      { refundAuthorization: { actorRole: 'support', caseId: 'support-case-1' } },
+    );
     expect(out.status).toBe('REFUNDED');
     expect(out.refund?.paymentId).toBe('pay-c');
     expect(out.cancelReason).toBeNull();
     expect(out.cancelCode).toBeNull();
     expect(releaseLines).toHaveBeenCalled();
-    expect(onOrderCancelled).toHaveBeenCalledWith(orderId, buyerId);
+    expect(onOrderCancelled).toHaveBeenCalledWith(orderId, buyerId, {
+      actorRole: 'support',
+      caseId: 'support-case-1',
+    });
   });
 
   it('saves Stage 29 cancel reason + Stage 31 code', async () => {

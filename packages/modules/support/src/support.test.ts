@@ -7,6 +7,7 @@ import {
   getCaseTimeline,
   replyToCase,
   updateCase,
+  withSupportRefundCaseAuthorization,
 } from './service.js';
 import { canTransitionSupportCase } from './types.js';
 import { createCaseSchema } from './validators.js';
@@ -20,7 +21,15 @@ vi.mock('@faltu/db', () => ({
       update: vi.fn(),
     },
     supportCaseMessage: {
+      findFirst: vi.fn(),
       create: vi.fn(),
+    },
+    refund: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      createMany: vi.fn(),
+      updateMany: vi.fn(),
     },
     $transaction: vi.fn(),
   },
@@ -46,6 +55,19 @@ const caseRow = {
 beforeEach(() => {
   vi.clearAllMocks();
 });
+
+function mockSupportTransaction() {
+  const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    supportCase: prisma.supportCase,
+    supportCaseMessage: prisma.supportCaseMessage,
+    refund: prisma.refund,
+  };
+  (prisma.$transaction as ReturnType<typeof vi.fn>).mockImplementation(
+    async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+  );
+  return tx;
+}
 
 describe('createCase', () => {
   it('classifies the case and creates the initial buyer message', async () => {
@@ -128,6 +150,16 @@ describe('listCases', () => {
       where: { riderId: 'r1', status: 'OPEN' },
       orderBy: { createdAt: 'desc' },
       take: 10,
+    });
+  });
+
+  it('filters by exact orderId before applying the result limit', async () => {
+    (prisma.supportCase.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    await listCases({ orderId: 'order-1', limit: 200 });
+    expect(prisma.supportCase.findMany).toHaveBeenCalledWith({
+      where: { orderId: 'order-1' },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
     });
   });
 });
@@ -217,12 +249,14 @@ describe('replyToCase', () => {
 
 describe('updateCase', () => {
   it('sets resolvedAt on resolve', async () => {
+    const tx = mockSupportTransaction();
     (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
     (prisma.supportCase.update as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...caseRow,
       status: 'RESOLVED',
     });
     await updateCase('c1', { status: 'RESOLVED', agentId: 'a1' });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.supportCase.update).toHaveBeenCalledWith({
       where: { id: 'c1' },
       data: expect.objectContaining({
@@ -233,7 +267,50 @@ describe('updateCase', () => {
     });
   });
 
+  it('blocks status and intent changes while a linked refund is pending PSP reconciliation', async () => {
+    mockSupportTransaction();
+    (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
+    (prisma.refund.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: 'refund-1',
+      status: 'PENDING',
+    });
+
+    await expect(
+      updateCase('c1', { status: 'CLOSED', agentId: 'a1' }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
+    });
+    expect(prisma.supportCase.update).not.toHaveBeenCalled();
+
+    await expect(
+      updateCase('c1', { intent: 'delivery', agentId: 'a1' }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
+    });
+    expect(prisma.supportCase.update).not.toHaveBeenCalled();
+  });
+
+  it('blocks case mutation after processed refund until its audit note is recorded', async () => {
+    mockSupportTransaction();
+    (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
+    (prisma.refund.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: 'refund-1',
+      status: 'PROCESSED',
+    });
+
+    await expect(
+      updateCase('c1', { status: 'CLOSED', agentId: 'a1' }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
+    });
+    expect(prisma.supportCase.update).not.toHaveBeenCalled();
+  });
+
   it('does not touch resolvedAt on intent-only update', async () => {
+    mockSupportTransaction();
     (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
     (prisma.supportCase.update as ReturnType<typeof vi.fn>).mockResolvedValue(caseRow);
     await updateCase('c1', { intent: 'delivery', agentId: 'a1' });
@@ -244,6 +321,7 @@ describe('updateCase', () => {
   });
 
   it('rejects updates on closed cases', async () => {
+    mockSupportTransaction();
     (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...caseRow,
       status: 'CLOSED',
@@ -254,6 +332,7 @@ describe('updateCase', () => {
   });
 
   it('clears resolvedAt when reopened', async () => {
+    mockSupportTransaction();
     (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...caseRow,
       status: 'RESOLVED',
@@ -264,6 +343,280 @@ describe('updateCase', () => {
       where: { id: 'c1' },
       data: expect.objectContaining({ status: 'OPEN', resolvedAt: null }),
     });
+  });
+});
+
+describe('withSupportRefundCaseAuthorization', () => {
+  it('holds the shared case lock through payment work and writes the audit note before release', async () => {
+    const tx = mockSupportTransaction();
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      ...caseRow,
+      orderId: 'order-1',
+      intent: 'refund',
+    } as never);
+    vi.mocked(prisma.supportCaseMessage.create).mockResolvedValue({ id: 'refund-message' } as never);
+    vi.mocked(prisma.supportCase.update).mockResolvedValue(caseRow as never);
+    vi.mocked(prisma.refund.findUnique).mockResolvedValue({
+      id: 'refund-1',
+      paymentId: 'payment-1',
+      status: 'PROCESSED',
+      supportCaseId: 'c1',
+      supportCaseAuditRecordedAt: null,
+    } as never);
+    vi.mocked(prisma.refund.updateMany).mockResolvedValue({ count: 1 } as never);
+
+    const sequence: string[] = [];
+    tx.$queryRaw.mockImplementation(async () => {
+      sequence.push('lock');
+      return [];
+    });
+    const validateCase = vi.fn((row: any) => {
+      sequence.push('validate');
+      expect(row.orderId).toBe('order-1');
+    });
+    const work = vi.fn(async (appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>) => {
+      sequence.push('work');
+      await appendAuditNote('refund-key-1', 'payment-1', 'Refund issued');
+      sequence.push('complete');
+      return 'refund-result';
+    });
+
+    const result = await withSupportRefundCaseAuthorization('c1', 'agent-1', validateCase, work);
+
+    expect(result).toBe('refund-result');
+    expect(sequence).toEqual(['lock', 'validate', 'work', 'complete']);
+    expect(work).toHaveBeenCalledTimes(1);
+    expect(prisma.supportCaseMessage.create).toHaveBeenCalledWith({
+      data: {
+        caseId: 'c1',
+        authorId: 'agent-1',
+        authorRole: 'support',
+        body: 'Refund issued',
+      },
+    });
+    expect(prisma.supportCase.update).toHaveBeenCalledWith({
+      where: { id: 'c1' },
+      data: { agentId: 'agent-1' },
+    });
+    expect(prisma.refund.updateMany).toHaveBeenCalledWith({
+      where: {
+        idempotencyKey: 'refund-key-1',
+        paymentId: 'payment-1',
+        status: 'PROCESSED',
+        supportCaseAuditRecordedAt: null,
+        OR: [{ supportCaseId: null }, { supportCaseId: 'c1' }],
+      },
+      data: {
+        supportCaseId: 'c1',
+        supportCaseAuditRecordedAt: expect.any(Date),
+      },
+    });
+  });
+
+  it('blocks case closure after a durable claim while the PSP call runs outside the case transaction', async () => {
+    let caseState: any = { ...caseRow, orderId: 'order-1', intent: 'refund' };
+    let refundState: any = null;
+    let transactionTail = Promise.resolve();
+    let lockRequestCount = 0;
+    let resolveSecondLock!: () => void;
+    const secondLockRequested = new Promise<void>((resolve) => {
+      resolveSecondLock = resolve;
+    });
+    let resolveProvider!: () => void;
+    const providerMayReturn = new Promise<void>((resolve) => {
+      resolveProvider = resolve;
+    });
+    let notifyProviderStarted!: () => void;
+    const providerStarted = new Promise<void>((resolve) => {
+      notifyProviderStarted = resolve;
+    });
+    let caseUpdateCalls = 0;
+    let closeSettled = false;
+
+    (prisma.$transaction as ReturnType<typeof vi.fn>).mockImplementation(
+      async (fn: (client: any) => Promise<unknown>) => {
+        let releaseTransactionLock: (() => void) | undefined;
+        const tx = {
+          $queryRaw: vi.fn(async () => {
+            lockRequestCount += 1;
+            if (lockRequestCount === 2) resolveSecondLock();
+            const prior = transactionTail;
+            let release!: () => void;
+            transactionTail = new Promise<void>((resolve) => { release = resolve; });
+            await prior;
+            releaseTransactionLock = release;
+            return [];
+          }),
+          supportCase: {
+            findUnique: vi.fn(async () => ({ ...caseState })),
+            update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+              caseUpdateCalls += 1;
+              caseState = { ...caseState, ...data };
+              return caseState;
+            }),
+          },
+          supportCaseMessage: {
+            findFirst: vi.fn(async () => null),
+            create: vi.fn(async () => ({ id: 'refund-audit-message' })),
+          },
+          refund: {
+            findFirst: vi.fn(async () => refundState),
+            updateMany: vi.fn(async () => ({ count: 1 })),
+          },
+        };
+        try {
+          return await fn(tx);
+        } finally {
+          releaseTransactionLock?.();
+        }
+      },
+    );
+
+    const providerCall = vi.fn(async () => {
+      notifyProviderStarted();
+      await providerMayReturn;
+      throw new Error('Razorpay request timed out; provider outcome is unknown');
+    });
+    const refundAttempt = (async () => {
+      await withSupportRefundCaseAuthorization(
+        'c1',
+        'agent-1',
+        (row) => {
+          if (!row || row.orderId !== 'order-1' || row.intent !== 'refund' ||
+            (row.status !== 'OPEN' && row.status !== 'RESOLVED')) {
+            throw new Error('case authorization invalid');
+          }
+        },
+        async () => {
+          // This durable row commits while the case lock is held. The provider
+          // request starts only after the short authorization transaction ends.
+          refundState = { id: 'refund-1', status: 'PENDING' };
+        },
+      );
+      return providerCall();
+    })();
+
+    await providerStarted;
+    const closeAttempt = updateCase('c1', { status: 'CLOSED', agentId: 'agent-2' })
+      .then(() => null, (error: unknown) => error)
+      .finally(() => { closeSettled = true; });
+
+    // Case closure acquires the lock immediately, sees the durable PENDING
+    // ledger claim, and fails without waiting for the PSP request to finish.
+    await secondLockRequested;
+    const closeError = await closeAttempt;
+    expect(closeError).toMatchObject({
+      statusCode: 409,
+      details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
+    });
+    expect(closeSettled).toBe(true);
+    expect(caseState.status).toBe('OPEN');
+    expect(caseUpdateCalls).toBe(0);
+
+    resolveProvider();
+    await expect(refundAttempt).rejects.toThrow('Razorpay request timed out');
+    expect(providerCall).toHaveBeenCalledTimes(1);
+    expect(caseState.status).toBe('OPEN');
+    expect(refundState).toMatchObject({ status: 'PENDING' });
+  });
+
+  it('links a legacy processed refund to the validated case during audit repair', async () => {
+    mockSupportTransaction();
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      ...caseRow,
+      orderId: 'order-1',
+      intent: 'refund',
+    } as never);
+    vi.mocked(prisma.refund.findUnique).mockResolvedValue({
+      id: 'legacy-refund',
+      paymentId: 'payment-1',
+      status: 'PROCESSED',
+      supportCaseId: null,
+      supportCaseAuditRecordedAt: null,
+    } as never);
+    vi.mocked(prisma.refund.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.supportCaseMessage.findFirst).mockResolvedValue(null);
+    vi.mocked(prisma.supportCaseMessage.create).mockResolvedValue({ id: 'audit-message' } as never);
+
+    await withSupportRefundCaseAuthorization(
+      'c1',
+      'agent-1',
+      (row) => expect(row?.orderId).toBe('order-1'),
+      async (appendAuditNote) => appendAuditNote('legacy-refund-key', 'payment-1', 'Refund audit repaired'),
+    );
+
+    expect(prisma.refund.updateMany).toHaveBeenCalledWith({
+      where: {
+        idempotencyKey: 'legacy-refund-key',
+        paymentId: 'payment-1',
+        status: 'PROCESSED',
+        supportCaseAuditRecordedAt: null,
+        OR: [{ supportCaseId: null }, { supportCaseId: 'c1' }],
+      },
+      data: {
+        supportCaseId: 'c1',
+        supportCaseAuditRecordedAt: expect.any(Date),
+      },
+    });
+    expect(prisma.supportCaseMessage.create).toHaveBeenCalledWith({
+      data: {
+        caseId: 'c1',
+        authorId: 'agent-1',
+        authorRole: 'support',
+        body: 'Refund audit repaired',
+      },
+    });
+  });
+
+  it('refuses to reassign a processed refund already attributed to a different case', async () => {
+    mockSupportTransaction();
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      ...caseRow,
+      orderId: 'order-1',
+      intent: 'refund',
+    } as never);
+    vi.mocked(prisma.refund.findUnique).mockResolvedValue({
+      id: 'refund-1',
+      paymentId: 'payment-1',
+      status: 'PROCESSED',
+      supportCaseId: 'other-case',
+      supportCaseAuditRecordedAt: null,
+    } as never);
+
+    await expect(
+      withSupportRefundCaseAuthorization(
+        'c1',
+        'agent-1',
+        (row) => expect(row?.orderId).toBe('order-1'),
+        async (appendAuditNote) => appendAuditNote('refund-key-1', 'payment-1', 'Refund audit repair'),
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: expect.objectContaining({ code: 'REFUND_CASE_LINK_CONFLICT' }),
+    });
+    expect(prisma.refund.updateMany).not.toHaveBeenCalled();
+    expect(prisma.supportCaseMessage.create).not.toHaveBeenCalled();
+  });
+
+  it('does not run payment work when the locked case fails validation', async () => {
+    mockSupportTransaction();
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      ...caseRow,
+      orderId: 'different-order',
+    } as never);
+    const work = vi.fn(async () => 'should-not-run');
+    await expect(
+      withSupportRefundCaseAuthorization(
+        'c1',
+        'agent-1',
+        (row) => {
+          expect(row?.orderId).toBe('different-order');
+          throw new Error('case does not match payment');
+        },
+        work,
+      ),
+    ).rejects.toThrow('case does not match payment');
+    expect(work).not.toHaveBeenCalled();
   });
 });
 
@@ -292,10 +645,12 @@ describe('support case state machine (Stage 1 R7)', () => {
   });
 
   it('OPEN → RESOLVED passes and stamps resolvedAt', async () => {
+    const tx = mockSupportTransaction();
     vi.mocked(prisma.supportCase.findUnique).mockResolvedValue(caseRow as never);
     vi.mocked(prisma.supportCase.update).mockResolvedValue({ ...caseRow, status: 'RESOLVED' } as never);
     const updated = await updateCase('c1', { status: 'RESOLVED', agentId: 'agent-1' });
     expect(updated.status).toBe('RESOLVED');
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.supportCase.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'RESOLVED' }),
@@ -304,6 +659,7 @@ describe('support case state machine (Stage 1 R7)', () => {
   });
 
   it('OPEN → OPEN is an idempotent no-op (no 409)', async () => {
+    mockSupportTransaction();
     vi.mocked(prisma.supportCase.findUnique).mockResolvedValue(caseRow as never);
     vi.mocked(prisma.supportCase.update).mockResolvedValue(caseRow as never);
     await updateCase('c1', { status: 'OPEN', agentId: 'agent-1' });
@@ -311,6 +667,7 @@ describe('support case state machine (Stage 1 R7)', () => {
   });
 
   it('CLOSED → anything is rejected at the door (case closed)', async () => {
+    mockSupportTransaction();
     vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({ ...caseRow, status: 'CLOSED' } as never);
     await expect(updateCase('c1', { status: 'OPEN', agentId: 'agent-1' })).rejects.toMatchObject({
       statusCode: 409,

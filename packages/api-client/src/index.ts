@@ -732,7 +732,7 @@ export interface FaltuApiClient {
   /** Stage 10 lite: cancel pre-delivery + optional auto-refund. */
   cancelOrder: (
     orderId: string,
-    opts?: { reason?: string; code?: string },
+    opts?: { reason?: string; code?: string; caseId?: string },
   ) => Promise<
     Order & {
       refund?: {
@@ -858,8 +858,8 @@ export interface FaltuApiClient {
     excludeStatusSuffix?: string;
 }) => Promise<Payment[]>;
   confirmPayment: (id: string, gatewayTxId: string) => Promise<Payment>;
-  /** Stage 1 ledger refund (admin/support) — no PSP call. */
-  refundPayment: (id: string) => Promise<Payment>;
+  /** Stage 1 ledger refund (admin/support) — support callers must link a refund-intent case. */
+  refundPayment: (id: string, opts?: { caseId?: string }) => Promise<Payment>;
   /** Pure-rule refund advice for support tooling. */
   getRefundAdvice: (id: string, reason?: string) => Promise<{
     score: number;
@@ -2299,6 +2299,7 @@ export interface FaltuApiClient {
   listSupportCases: (opts?: {
     status?: SupportCaseStatus;
     limit?: number;
+    orderId?: string;
   }) => Promise<SupportCase[]>;
   getSupportCase: (id: string) => Promise<SupportCase>;
   /** Stage 1 W7: case messages + the order's authoritative event trail. */
@@ -2867,6 +2868,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.buyerId) params.set('buyerId', opts.buyerId);
       if (opts?.status) params.set('status', opts.status);
       if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.orderId) params.set('orderId', opts.orderId);
       if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
       if (opts?.sort) params.set('sort', opts.sort);
       if (opts?.minTotalPaisa !== undefined) {
@@ -2998,9 +3000,10 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     completeOrderReturn: (orderId) =>
       request<Order>('POST', `/orders/${orderId}/return/complete`),
     cancelOrder: (orderId, opts) => {
-      const body: { reason?: string; code?: string } = {};
+      const body: { reason?: string; code?: string; caseId?: string } = {};
       if (opts?.reason) body.reason = opts.reason;
       if (opts?.code) body.code = opts.code;
+      if (opts?.caseId) body.caseId = opts.caseId;
       return request<Order>(
         'POST',
         `/orders/${orderId}/cancel`,
@@ -3084,7 +3087,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     },
     confirmPayment: (id, gatewayTxId) =>
       request<Payment>('POST', `/payments/${id}/confirm`, { gatewayTxId }),
-    refundPayment: (id) => request<Payment>('POST', `/payments/${id}/refund`),
+    refundPayment: (id, opts) =>
+      request<Payment>('POST', `/payments/${id}/refund`, opts?.caseId ? { caseId: opts.caseId } : undefined),
     getRefundAdvice: (id, reason) => {
       const q = reason ? `?reason=${encodeURIComponent(reason)}` : '';
       return request(`GET`, `/payments/${id}/refund-advice${q}`);

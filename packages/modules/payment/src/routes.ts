@@ -107,6 +107,9 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
           paymentGatewayTxId: refund.gatewayTxId,
           amountPaisa: refund.amountPaisa,
           status: refund.status,
+          ...(refund.refundIdempotencyKey
+            ? { refundIdempotencyKey: refund.refundIdempotencyKey }
+            : {}),
         },
         authInput,
         deps,
@@ -736,25 +739,27 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     if (!service.canRefundPayment(user)) throw forbidden('Refund not allowed for this role');
     const id = req.params['id'] as string;
     const caseId = req.body?.caseId as string | undefined;
-    // R7 policy: support agents refund ONLY through an open support case on the
-    // payment's order (the gate throws forbidden on any miss). Admins may pass
-    // a caseId for the audit note; system/return-path refunds carry no case.
-    if (deps.supportRefunds && (user.role === 'support' || caseId)) {
-      if (!caseId) throw forbidden('Support refunds require a linked support case (caseId)');
-      const paymentPre = await service.getPayment(id);
-      if (!paymentPre) throw notFound('Payment');
-      await deps.supportRefunds.assertRefundAllowed(paymentPre, user.sub, caseId);
+    if (caseId && user.role !== 'support') {
+      throw forbidden('Only Support may attach a refund case to a manual refund');
     }
+    if (user.role === 'support' && !caseId) {
+      throw forbidden('Support refunds require a linked support case (caseId)');
+    }
+    if (caseId && !deps.supportRefunds) {
+      throw forbidden('Support refund authorization is not configured');
+    }
+
+    // markRefunded reserves the case-linked PENDING ledger claim under the
+    // Support case lock, calls the PSP outside that transaction, then reacquires
+    // the lock to write the durable case audit note.
     const payment = await service.markRefunded(
       id,
       user.sub,
       deps,
       undefined,
       caseId ? `Support case ${caseId}` : undefined,
+      caseId,
     );
-    if (caseId && deps.supportRefunds) {
-      await deps.supportRefunds.appendRefundNote(payment, user.sub, caseId).catch(() => undefined);
-    }
     res.json(payment);
   }));
 

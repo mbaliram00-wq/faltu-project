@@ -49,6 +49,16 @@ export type OrderRouteDeps = OrderServiceDeps & {
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
   enforce?: (user: AuthPayload) => (resource: string, action: string) => boolean;
   /**
+   * Support cancel preflight: validates an OPEN/RESOLVED refund-intent case
+   * when a confirmed payment will be auto-refunded. Required for support-role
+   * cancellation and injected by the monolith composition root.
+   */
+  assertSupportCancellationRefundAllowed?: (
+    orderId: string,
+    actorId: string,
+    caseId?: string,
+  ) => Promise<void>;
+  /**
    * Delivery-transition guard for `role=rider`: resolve the rider currently
    * assigned to `orderId` (null when unassigned). Without this a rider could
    * transition any order of their store (invariant: rider acts only on own
@@ -1120,7 +1130,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (!canRequestTransition(user, existing.status, 'CANCELLED', existing)) {
         throw forbidden('Not allowed to cancel this order');
       }
-      const body = (req.body ?? {}) as { reason?: string; code?: string };
+      const body = (req.body ?? {}) as { reason?: string; code?: string; caseId?: string };
       // Merchant-agreed cancel (Mode F, Zomato MAC): once a restaurant has
       // accepted, the buyer's cancel parks and the kitchen answers it. Support,
       // ops and manager cancels never wait — they may bypass the kitchen.
@@ -1146,10 +1156,20 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       ) {
         throw conflict('Cannot cancel after packing', { code: 'CANCEL_AFTER_PACK' });
       }
+      // Support cancellation of a confirmed payment requires an auditable
+      // linked refund-intent case before cancellation commits, even if the
+      // auto-refund flag is off. The refund callback rechecks before money moves.
+      if (user.role === 'support') {
+        if (!deps.assertSupportCancellationRefundAllowed) {
+          throw forbidden('Support cancellation refund policy is not configured');
+        }
+        await deps.assertSupportCancellationRefundAllowed(id, user.sub, body.caseId);
+      }
       // Buyer may only cancel own orders (canAccessOrder already); ACL edge is CANCELLED
       const order = await service.cancelOrder(id, user.sub, deps, {
         reason: body.reason,
         code: body.code,
+        refundAuthorization: { actorRole: user.role, ...(body.caseId ? { caseId: body.caseId } : {}) },
       });
       res.status(200).json(order);
     }),
@@ -1232,11 +1252,24 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const assignedRiderId = await deps.assignedRiderOf(id);
       if (!riderOwnsAssignment(user, assignedRiderId)) throw forbidden('Not your delivery');
     }
+    // Support cancellation must use POST /:id/cancel so its case authorization
+    // and refund outcome are part of one explicit request/response contract.
+    // Check before idempotent replay so PATCH can never be used as the support
+    // cancellation entry point, including after the order already reached CANCELLED.
+    if (user.role === 'support' && req.body.status === 'CANCELLED') {
+      throw forbidden('Support cancellation must use POST /orders/:id/cancel');
+    }
     // Idempotent replay (timeout → retry): the transition already happened.
     // Return the committed row and never re-run stock hooks or event stamps.
     if (existing.status === req.body.status) {
       res.json(existing);
       return;
+    }
+    // REFUNDED is a financial result, not an operator-editable order status.
+    // Only the payment/refund and inspected-return workflows may advance it;
+    // a generic status PATCH must never manufacture a refund without a ledger row.
+    if (req.body.status === 'REFUNDED') {
+      throw forbidden('Refund status is owned by payment and return workflows');
     }
     // Delivery completion has one trusted entry point: POST /delivery-proof.
     // This blocks rider bypasses (including the old "complete without code" UI)

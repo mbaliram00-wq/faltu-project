@@ -115,7 +115,7 @@ Mount prefix: `/orders`
 | `order-add-items` | POST | `/orders/:id/items` | `packages/modules/order/src/routes.ts` | buyer owner | `addOrderItems` | +lines 5 min; payment amount sync |
 | `order-return` | POST | `/orders/:id/return` | `packages/modules/order/src/routes.ts` | buyer owner | — (legacy; returns module `/returns` supersedes, no client method) | Stage 6 + 32 `{ reason?, code?, evidence? }` (evidence requires code or reason) |
 | `order-return-complete` | POST | `/orders/:id/return/complete` | `packages/modules/order/src/routes.ts` | ops | `completeOrderReturn` | RETURNED + restock + Stage 9 refund meta |
-| `order-cancel` | POST | `/orders/:id/cancel` | `packages/modules/order/src/routes.ts` | ACL | `cancelOrder` | Refund + Stage 29–31 `{ reason?, code? }` |
+| `order-cancel` | POST | `/orders/:id/cancel` | `packages/modules/order/src/routes.ts` | ACL; support refunds require linked OPEN/RESOLVED refund-intent case | `cancelOrder` | `{ reason?, code?, caseId? }`; case rechecked at auto-refund callback |
 | `order-merchant-reject` | POST | `/orders/:id/merchant-reject` | `packages/modules/order/src/routes.ts` | kitchen/partner/manager/admin | `merchantRejectOrder` | Mode F refuse; `{ code, reason?, productIds? }`; IOOS unlists items |
 | `order-mac` | POST | `/orders/:id/mac` | `packages/modules/order/src/routes.ts` | kitchen/partner/manager/admin | `decideMerchantCancel` | Mode F answer a parked buyer cancel `{ decision }` |
 | `order-settle` | POST | `/orders/:id/settle` | `packages/modules/order/src/routes.ts` | admin/support/manager | `settleOrder` | Stage 11 settle to SETTLED |
@@ -143,7 +143,7 @@ Mount prefix: `/payments`
 | `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order; 403 when client-confirm disabled (real PSP) |
 | `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Confirm without JWT |
 | `payment-by-order` | GET | `/payments/by-order/:orderId` | `packages/modules/payment/src/routes.ts` | owner/admin/support | `getPaymentByOrder` | Lookup by order |
-| `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Ledger REFUNDED + order cancel/refund; writes a refund-ledger row keyed by the PSP idempotency key (R4, replay updates one row — never a second money-out); support-role refunds must pass `caseId` of an open refund-intent case bound to the order (R7) |
+| `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Admin omits `caseId`; Support requires exact-order buyer-owned non-rider refund-intent OPEN/RESOLVED case. Durable PENDING ledger claim before bounded PSP I/O; Support audit note/stamp after processing. Non-Support `caseId` rejected (R7) |
 | `listRefunds` | GET | `/payments/refunds` | `packages/modules/payment/src/routes.ts` | admin/support | `listRefunds` | Refund ledger rows + window rollup (total/processed amounts) (R4) |
 | `payment-refund-advice` | GET | `/payments/:id/refund-advice` | `packages/modules/payment/src/routes.ts` | admin/support | `getRefundAdvice` | assessRefund rules |
 

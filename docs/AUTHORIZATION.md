@@ -102,7 +102,7 @@ Order transitions append `OrderEvent` with `actorId` ([ORDER_STATE_MACHINE.md](.
 - **Rider:** `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY` through the assigned-delivery and proof gates.
 - **Kitchen:** restaurant/menu-store accept and preparation workflow; no grocery dark-store floor actions. Restaurant partners retain the corresponding menu-store prep transitions; this exception does not apply to grocery stores.
 - **Manager:** store acceptance, permitted cancellation, inventory and dispatch/ops actions for the matching store; floor progress is read-only.
-- **Support:** list all orders/payments; cancel / refund; refund-advice.
+- **Support:** list all orders/payments; cancel / refund / refund-advice. A confirmed-payment cancellation and an explicit refund require a refund-intent support case linked to the exact order and in OPEN or RESOLVED state; the server validates the case.
 - **Supplier:** restock + inventory/products for JWT storeId.
 - **Admin:** any legal transition.
 - **List filter:** optional `?status=` on `GET /orders`.

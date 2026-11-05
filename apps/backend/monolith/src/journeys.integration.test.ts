@@ -1,5 +1,5 @@
 /**
- * E2E journey suites (J1–J8) against the live monolith.
+ * E2E journey suites (J1–J9) against the live monolith.
  * Skips cleanly when the server is down (same contract as lifecycle.integration.test.ts).
  *
  * Run: make dev (or pnpm eco dev) then pnpm test:integration
@@ -8,8 +8,12 @@
  * J2 — Grocery (dark store): order → pay → auto-accept → pick (short-pick evidence) → pack → deliver
  * J3 — Cancel before STORE_ACCEPTED → payment refunded + refund-ledger row
  * J8 — Grocery photo evidence storage + default-off proof policy + OTP fallback
+ * J9 — Support cancellation requires an exact refund case and records the ledger/audit note
  */
 import { describe, it, expect, beforeAll } from 'vitest';
+import { prisma } from '@faltu/db';
+import { assertSupportRefundCaseAllowed } from '@faltu/modules/payment';
+import { updateCase, withSupportRefundCaseAuthorization } from '@faltu/modules/support';
 
 const BASE = process.env['API_URL'] ?? 'http://localhost:3000';
 const WEBHOOK_SECRET = process.env['PAYMENT_WEBHOOK_SECRET'] ?? 'dev-webhook-secret-change-me';
@@ -17,6 +21,7 @@ const WEBHOOK_SECRET = process.env['PAYMENT_WEBHOOK_SECRET'] ?? 'dev-webhook-sec
 const SEED = {
   buyerId: '11111111-1111-4111-8111-111111111111',
   adminId: '99999999-9999-4999-8999-999999999999',
+  supportId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
   partnerId: '88888888-8888-4888-8888-888888888888',
   pickerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   packerId: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1',
@@ -255,10 +260,38 @@ async function proveDelivery(
   expect(proof.body.orderStatus).toBe('DELIVERED');
 }
 
+async function createRefundCase(
+  buyerToken: Token,
+  supportToken: Token,
+  orderId: string,
+  opts: { intent?: string; status?: 'OPEN' | 'RESOLVED' | 'CLOSED' } = {},
+): Promise<string> {
+  const created = await call('POST', '/support', {
+    token: buyerToken,
+    body: {
+      subject: 'Refund request',
+      message: 'Please review the payment for this order.',
+      orderId,
+    },
+  });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const caseId = created.body.id as string;
+  const updated = await call('PATCH', `/support/${caseId}`, {
+    token: supportToken,
+    body: {
+      intent: opts.intent ?? 'refund',
+      ...(opts.status ? { status: opts.status } : {}),
+    },
+  });
+  expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+  return caseId;
+}
+
 describe('E2E journeys (optional, live server)', () => {
   let live = false;
   let buyer: Token | null = null;
   let admin: Token | null = null;
+  let support: Token | null = null;
   let partner: Token | null = null;
   let picker: Token | null = null;
   let rider: Token | null = null;
@@ -268,6 +301,7 @@ describe('E2E journeys (optional, live server)', () => {
     if (!live) return;
     buyer = await mint(SEED.buyerId, 'buyer');
     admin = await mint(SEED.adminId, 'admin');
+    support = await mint(SEED.supportId, 'support');
     partner = await mint(SEED.partnerId, 'partner', SEED.menuStoreId);
     picker = await mint(SEED.pickerId, 'picker', SEED.storeId);
     rider = await mint(SEED.riderId, 'rider');
@@ -400,6 +434,236 @@ describe('E2E journeys (optional, live server)', () => {
     expect(row, 'refund ledger row missing').toBeTruthy();
     expect(row!.status).toBe('PROCESSED');
     expect(row!.amountPaisa).toBe(order.totalPaisa);
+  });
+
+  it('J9 — support cancellation requires an exact OPEN/RESOLVED refund case and records the refund', async (ctx) => {
+    if (!live || !buyer || !admin || !support || !rider) {
+      ctx.skip();
+      return;
+    }
+
+    const { order: target, payment: targetPayment } = await createPaidOrder(
+      buyer,
+      SEED.menuStoreId,
+      SEED.menuProductId,
+    );
+    const { order: other } = await createPaidOrder(
+      buyer,
+      SEED.menuStoreId,
+      SEED.menuProductId,
+    );
+
+    const wrongOrderCase = await createRefundCase(buyer, support, other.id);
+    const wrongIntentCase = await createRefundCase(buyer, support, target.id, { intent: 'delivery' });
+    const riderOwnedCase = await createRefundCase(rider, support, target.id);
+    const closedCase = await createRefundCase(buyer, support, target.id, { status: 'CLOSED' });
+    const validCase = await createRefundCase(buyer, support, target.id, { status: 'RESOLVED' });
+
+    const attemptCancel = (caseId?: string) =>
+      call('POST', `/orders/${target.id}/cancel`, {
+        token: support!,
+        body: {
+          reason: 'Customer support refund request',
+          code: 'OTHER',
+          ...(caseId ? { caseId } : {}),
+        },
+      });
+
+    for (const [label, response] of await Promise.all([
+      attemptCancel().then((r) => ['missing case', r] as const),
+      attemptCancel(wrongOrderCase).then((r) => ['wrong order', r] as const),
+      attemptCancel(wrongIntentCase).then((r) => ['wrong intent', r] as const),
+      attemptCancel(riderOwnedCase).then((r) => ['rider-owned case', r] as const),
+      attemptCancel(closedCase).then((r) => ['closed case', r] as const),
+    ])) {
+      expect(response.status, `${label}: ${JSON.stringify(response.body)}`).toBe(403);
+    }
+
+    const unchangedOrder = await call('GET', `/orders/${target.id}`, { token: support });
+    expect(unchangedOrder.status).toBe(200);
+    expect(unchangedOrder.body.status).toBe('PAYMENT_CONFIRMED');
+    const unchangedPayment = await call('GET', `/payments/${targetPayment.id}`, { token: support });
+    expect(unchangedPayment.status).toBe(200);
+    expect(unchangedPayment.body.status).toBe('CONFIRMED');
+
+    // Deterministic TOCTOU proof: hold the case advisory lock while the
+    // durable PENDING refund claim is inserted. A concurrent case-close waits
+    // for the lock, then observes the committed claim and rejects the mutation.
+    const lockClaimKey = `refund_case_lock_${targetPayment.id}`;
+    let claimReady!: () => void;
+    const claimReadyPromise = new Promise<void>((resolve) => { claimReady = resolve; });
+    let releaseClaim!: () => void;
+    const releaseClaimPromise = new Promise<void>((resolve) => { releaseClaim = resolve; });
+    let claimError: unknown;
+    const claimTransaction = withSupportRefundCaseAuthorization(
+      validCase,
+      SEED.supportId,
+      (supportCase) => assertSupportRefundCaseAllowed(targetPayment, supportCase),
+      async (_appendAuditNote, tx) => {
+        await tx.refund.create({
+          data: {
+            idempotencyKey: lockClaimKey,
+            paymentId: targetPayment.id,
+            orderId: target.id,
+            amountPaisa: target.totalPaisa,
+            status: 'PENDING',
+            actorId: SEED.supportId,
+            supportCaseId: validCase,
+          },
+        });
+        claimReady();
+        await releaseClaimPromise;
+      },
+    ).catch((error: unknown) => {
+      claimError = error;
+      claimReady();
+      throw error;
+    });
+
+    try {
+      await claimReadyPromise;
+      if (claimError) throw claimError;
+      const closeCase = updateCase(validCase, {
+        status: 'CLOSED',
+        agentId: SEED.supportId,
+      });
+      const lockProbe = await prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<Array<{ locked: boolean }>>`
+          SELECT pg_try_advisory_xact_lock(19007, hashtext(${validCase})) AS locked
+        `;
+        return rows[0]?.locked ?? true;
+      });
+      expect(lockProbe).toBe(false);
+
+      // A call that ignores the case lock would complete before this deadline.
+      const closeCompletedEarly = await Promise.race([
+        closeCase.then(() => true, () => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 100)),
+      ]);
+      expect(closeCompletedEarly).toBe(false);
+
+      releaseClaim();
+      await claimTransaction;
+      await expect(closeCase).rejects.toMatchObject({
+        statusCode: 409,
+        details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
+      });
+    } finally {
+      releaseClaim();
+      await claimTransaction.catch(() => undefined);
+      await prisma.refund.deleteMany({ where: { idempotencyKey: lockClaimKey } });
+    }
+
+    const caseAfterRace = await call('GET', `/support/${validCase}`, { token: support });
+    expect(caseAfterRace.status).toBe(200);
+    expect(caseAfterRace.body.status).toBe('RESOLVED');
+
+    const cancelled = await attemptCancel(validCase);
+    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+    expect(cancelled.body.refund?.paymentStatus).toBe('REFUNDED');
+
+    const refundedPayment = await call('GET', `/payments/${targetPayment.id}`, { token: support });
+    expect(refundedPayment.status).toBe(200);
+    expect(refundedPayment.body.status).toBe('REFUNDED');
+    expect(refundedPayment.body.refundedAmountPaisa).toBe(target.totalPaisa);
+
+    const ledger = await call('GET', `/payments/refunds?orderId=${target.id}`, { token: admin });
+    expect(ledger.status, JSON.stringify(ledger.body)).toBe(200);
+    const rows = (ledger.body as { refunds?: { orderId: string; status: string; amountPaisa: number }[] }).refunds ?? [];
+    expect(rows.some((row) =>
+      row.orderId === target.id && row.status === 'PROCESSED' && row.amountPaisa === target.totalPaisa,
+    )).toBe(true);
+
+    const auditedCase = await call('GET', `/support/${validCase}`, { token: support });
+    expect(auditedCase.status).toBe(200);
+    expect(auditedCase.body.messages?.some((message: { authorRole: string; body: string }) =>
+      message.authorRole === 'support' && message.body.includes('Refund issued after order cancellation'),
+    )).toBe(true);
+
+    // The other order's valid case was deliberately rejected for the target.
+    // It still authorizes that exact order and lets the journey leave no pending payment behind.
+    const otherCancelled = await call('POST', `/orders/${other.id}/cancel`, {
+      token: support,
+      body: { reason: 'Close test order', code: 'OTHER', caseId: wrongOrderCase },
+    });
+    expect(otherCancelled.status, JSON.stringify(otherCancelled.body)).toBe(200);
+    expect(otherCancelled.body.refund?.paymentStatus).toBe('REFUNDED');
+
+    // A PSP can report "pending" first and confirm the refund in a later
+    // webhook. The durable claim must keep the case immutable until that
+    // webhook records the audit marker and Support message.
+    const { order: webhookOrder, payment: webhookPayment } = await createPaidOrder(
+      buyer,
+      SEED.menuStoreId,
+      SEED.menuProductId,
+    );
+    await prisma.order.update({
+      where: { id: webhookOrder.id },
+      data: { status: 'CANCELLED' },
+    });
+    const webhookCase = await createRefundCase(buyer, support, webhookOrder.id, { status: 'RESOLVED' });
+    const webhookPaymentGatewayId = `sim_int_${webhookOrder.id.slice(0, 8)}`;
+    const webhookPspRefundId = `rfnd_support_${webhookOrder.id.replace(/-/g, '').slice(0, 16)}`;
+    const webhookRefundKey = `refund_${webhookPayment.id}`;
+    await prisma.refund.create({
+      data: {
+        paymentId: webhookPayment.id,
+        orderId: webhookOrder.id,
+        amountPaisa: webhookOrder.totalPaisa,
+        status: 'PENDING',
+        // Simulate Razorpay creating the refund while our request times out
+        // before its response (and provider refund ID) reaches Faltu.
+        pspRefundId: null,
+        reason: `Support case ${webhookCase}`,
+        actorId: SEED.supportId,
+        supportCaseId: webhookCase,
+        idempotencyKey: webhookRefundKey,
+      },
+    });
+
+    const refundWebhook = await call('POST', '/payments/webhook', {
+      headers: { 'x-webhook-secret': WEBHOOK_SECRET },
+      body: {
+        event: 'refund.processed',
+        payload: {
+          refund: {
+            entity: {
+              entity: 'refund',
+              id: webhookPspRefundId,
+              payment_id: webhookPaymentGatewayId,
+              amount: webhookOrder.totalPaisa,
+              status: 'processed',
+              receipt: webhookRefundKey,
+              notes: { faltuRefundIdempotencyKey: webhookRefundKey },
+            },
+          },
+        },
+      },
+    });
+    expect(refundWebhook.status, JSON.stringify(refundWebhook.body)).toBe(200);
+    expect(refundWebhook.body).toMatchObject({
+      received: true,
+      applied: true,
+      refundStatus: 'PROCESSED',
+      paymentStatus: 'REFUNDED',
+    });
+
+    const webhookAudit = await call('GET', `/support/${webhookCase}`, { token: support });
+    expect(webhookAudit.status).toBe(200);
+    expect(webhookAudit.body.messages?.some((message: { authorRole: string; body: string }) =>
+      message.authorRole === 'support' && message.body.includes('Refund issued:'),
+    )).toBe(true);
+    const auditedWebhookRefund = await prisma.refund.findUnique({
+      where: { idempotencyKey: webhookRefundKey },
+    });
+    expect(auditedWebhookRefund?.supportCaseAuditRecordedAt).toBeInstanceOf(Date);
+    expect(auditedWebhookRefund?.pspRefundId).toBe(webhookPspRefundId);
+
+    const closeAuditedWebhookCase = await call('PATCH', `/support/${webhookCase}`, {
+      token: support,
+      body: { status: 'CLOSED' },
+    });
+    expect(closeAuditedWebhookCase.status, JSON.stringify(closeAuditedWebhookCase.body)).toBe(200);
   });
 
   it('J4 — proof gates DELIVERED and a verified proof closes it once', async (ctx) => {

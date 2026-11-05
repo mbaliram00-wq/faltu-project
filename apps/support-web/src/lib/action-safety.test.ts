@@ -8,6 +8,7 @@ const KINDS: SupportActionKind[] = [
   'COMPLETE_RETURN',
   'SETTLE_ORDER',
   'REFUND_PAYMENT',
+  'RECORD_REFUND_AUDIT',
   'RETURN_APPROVE',
   'RETURN_REJECT',
 ];
@@ -34,6 +35,13 @@ describe('actionImpact', () => {
       'RETURN_APPROVE',
     ];
     for (const kind of danger) expect(actionImpact(kind, 'x').tone).toBe('danger');
+  });
+
+  it('keeps refund audit repair primary and distinct from a PSP refund', () => {
+    const audit = actionImpact('RECORD_REFUND_AUDIT', 'pay-123');
+    expect(audit.tone).toBe('primary');
+    expect(audit.message).toContain('does not send another PSP request');
+    expect(audit.message).toContain('pay-123');
   });
 
   it('leaves rejection as primary (no money moves)', () => {

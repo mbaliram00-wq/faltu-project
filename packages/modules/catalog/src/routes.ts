@@ -12,6 +12,41 @@ import type { CatalogServiceDeps } from './service.js';
 
 export type CatalogRouteDeps = CatalogServiceDeps;
 
+/**
+ * Keep the Store Help Centre mutation path serialized with Support's refund
+ * authorization lock (namespace 19007). Store cases are not currently linked
+ * to orders, but must not become an alternate case-state mutation path.
+ */
+async function lockStoreSupportCase(
+  tx: Prisma.TransactionClient,
+  caseId: string,
+): Promise<void> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(19007, hashtext(${caseId}))`;
+}
+
+async function assertNoUnresolvedSupportRefund(
+  tx: Prisma.TransactionClient,
+  caseId: string,
+): Promise<void> {
+  const unresolved = await tx.refund.findFirst({
+    where: {
+      supportCaseId: caseId,
+      OR: [
+        { status: 'PENDING' },
+        { status: 'PROCESSED', supportCaseAuditRecordedAt: null },
+      ],
+    },
+    select: { id: true, status: true },
+  });
+  if (unresolved) {
+    throw conflict('Support case cannot change while its refund is pending reconciliation', {
+      code: 'REFUND_RECONCILIATION_REQUIRED',
+      refundId: unresolved.id,
+      refundStatus: unresolved.status,
+    });
+  }
+}
+
 /** Stage 71/75: shared limit + price range query parse. */
 function parseProductQueryExtras(req: {
   query: Record<string, unknown>;
@@ -1998,10 +2033,18 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       if (!STATUSES.includes(s as (typeof STATUSES)[number])) throw badRequest('status must be OPEN, RESOLVED or CLOSED');
       data.status = s;
     }
-    const updated = await prisma.supportCase.update({
-      where: { id },
-      data,
-      include: { messages: true },
+    const updated = await prisma.$transaction(async (tx) => {
+      await lockStoreSupportCase(tx, id);
+      const current = await tx.supportCase.findUnique({ where: { id } });
+      if (!current) throw notFound('SupportCase');
+      if (data.status !== undefined && data.status !== current.status) {
+        await assertNoUnresolvedSupportRefund(tx, id);
+      }
+      return tx.supportCase.update({
+        where: { id },
+        data,
+        include: { messages: true },
+      });
     });
     res.json(updated);
   }));
@@ -2014,7 +2057,20 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!supportCase) throw notFound('SupportCase');
     const allowed = user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, supportCase.storeId));
     if (!allowed) throw forbidden('Not allowed to delete this support case');
-    await prisma.supportCase.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await lockStoreSupportCase(tx, id);
+      const refundHistory = await tx.refund.findFirst({
+        where: { supportCaseId: id },
+        select: { id: true },
+      });
+      if (refundHistory) {
+        throw conflict('A support case referenced by a refund ledger row cannot be deleted', {
+          code: 'SUPPORT_CASE_REFUND_HISTORY',
+          refundId: refundHistory.id,
+        });
+      }
+      await tx.supportCase.delete({ where: { id } });
+    });
     res.json({ deleted: true });
   }));
 

@@ -15,6 +15,7 @@ export {
   canViewPayment,
   canRefundPayment,
   canListPayments,
+  assertSupportRefundCaseAllowed,
   listRefunds,
   syncAmountToOrderTotal,
   mockCardFingerprint,

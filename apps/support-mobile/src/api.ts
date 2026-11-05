@@ -3,7 +3,7 @@
  * No backend changes; every request goes through createApiClient.
  */
 
-import { createApiClient, type Order, type SupportCase, type DispatchQueueItem, type RiderLoad, type ReturnRequest, type WelfareAccrual, type Notification, type ApiError } from '@faltu/api-client';
+import { createApiClient, type Order, type Payment, type SupportCase, type DispatchQueueItem, type RiderLoad, type ReturnRequest, type WelfareAccrual, type Notification, type ApiError } from '@faltu/api-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const BASE = 'http://localhost:3000';
@@ -58,23 +58,24 @@ function useQuery<T>(
     };
   }, deps);
 
-  const refetch = useCallback(() => {
+  const refetch = useCallback(async (): Promise<boolean> => {
     version.current += 1;
     ctrl.current?.abort();
     ctrl.current = new AbortController();
     setIsLoading(true);
     setError(null);
-    fetcher()
-      .then((res) => {
-        if (ctrl.current?.signal.aborted) return;
-        setData(res);
-        setIsLoading(false);
-      })
-      .catch((e) => {
-        if (ctrl.current?.signal.aborted) return;
-        setError((e as ApiError)?.message ?? 'A network error occurred');
-        setIsLoading(false);
-      });
+    try {
+      const res = await fetcher();
+      if (ctrl.current?.signal.aborted) return false;
+      setData(res);
+      setIsLoading(false);
+      return true;
+    } catch (e) {
+      if (ctrl.current?.signal.aborted) return false;
+      setError((e as ApiError)?.message ?? 'A network error occurred');
+      setIsLoading(false);
+      return false;
+    }
   }, [fetcher]);
 
   return { data, error, isLoading, refetch };
@@ -94,19 +95,36 @@ export function useOrder(id: string | null | undefined) {
     async () => {
       if (!id) return null;
       const client = getClient();
-      const [order, timeline] = await Promise.all([
+      const paymentLookup = client.getPaymentByOrder(id).then(
+        (payment) => ({ payment, paymentError: null as string | null }),
+        (error: unknown) => ({
+          // A missing payment is valid for unpaid/COD orders. Other failures mean
+          // the Support agent cannot safely determine whether a refund case is required.
+          payment: null,
+          paymentError: (error as ApiError)?.status === 404
+            ? null
+            : (error as ApiError)?.message ?? 'Payment status could not be verified',
+        }),
+      );
+      const [order, timeline, paymentResult] = await Promise.all([
         client.getOrder(id, { includeEvents: true }),
         client.getOrderTimeline(id),
+        paymentLookup,
       ]);
-      return { order, timeline };
+      return { order, timeline, ...paymentResult };
     },
     [id],
     !!id
   );
 }
 
-export function useSupportCases() {
-  return useQuery(() => getClient().listSupportCases(), []);
+export function useSupportCases(orderId?: string | null) {
+  return useQuery(
+    () => orderId
+      ? getClient().listSupportCases({ orderId, limit: 200 })
+      : Promise.resolve([] as SupportCase[]),
+    [orderId],
+  );
 }
 
 export function useSupportCase(id: string | null | undefined) {
@@ -149,8 +167,10 @@ export function useNotificationsUnread() {
 
 /** One-shot calls for actions (no hook). All go through createApiClient. */
 export const api = {
-  cancelOrder: (orderId: string, opts?: { reason?: string; code?: string }) =>
+  cancelOrder: (orderId: string, opts?: { reason?: string; code?: string; caseId?: string }) =>
     getClient().cancelOrder(orderId, opts),
   settleOrder: (orderId: string) => getClient().settleOrder(orderId),
+  refundPayment: (paymentId: string, caseId: string) =>
+    getClient().refundPayment(paymentId, { caseId }),
   replySupportCase: (id: string, body: { body: string }) => getClient().replySupportCase(id, body),
 };

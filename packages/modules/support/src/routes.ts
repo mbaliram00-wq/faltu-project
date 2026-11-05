@@ -75,12 +75,21 @@ export function createSupportRoutes(deps: SupportServiceDeps): ReturnType<typeof
         }
         limit = n;
       }
+      const rawOrderId = req.query['orderId'];
+      const orderId = rawOrderId === undefined ? undefined : String(rawOrderId).trim();
+      if (
+        rawOrderId !== undefined &&
+        (!orderId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(orderId))
+      ) {
+        throw badRequest('orderId must be a UUID');
+      }
       const rows = await service.listCases({
         ...(isOps
           ? {}
           : user.role === 'buyer'
             ? { buyerId: user.sub }
             : { riderId: user.sub }),
+        ...(orderId ? { orderId } : {}),
         status,
         limit,
       });

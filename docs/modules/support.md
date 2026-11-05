@@ -48,7 +48,7 @@ OPEN ⇄ RESOLVED → CLOSED (terminal)
 | Method | Path | Auth |
 | --- | --- | --- |
 | POST | `/support` | buyer — open case (initial message + classified intent) |
-| GET | `/support` | buyer (own) / admin/support — filters `status`/`limit` |
+| GET | `/support` | buyer (own) / admin/support — filters `status`/`limit`/`orderId` (exact order filter for ops) |
 | GET | `/support/:id` | owner / admin/support — with message thread |
 | POST | `/support/:id/replies` | buyer (own, OPEN) / admin/support |
 | PATCH | `/support/:id` | admin/support — `status`/`intent` |
@@ -81,13 +81,19 @@ service, which asserts:
 
 - the case exists,
 - `intent = 'refund'`,
-- the case is not `CLOSED`,
-- the case is bound to the payment's own order (`orderId`), and
-- an open case must name an order at all.
+- status is exactly `OPEN` or `RESOLVED`,
+- the case is bound to the payment's exact order (`orderId`); missing and mismatched order links are rejected,
+- the case belongs to the payment's buyer (`buyerId` must equal `Payment.userId`), and
+- the case is buyer-owned, not rider-owned (`riderId` must be null).
 
-After a successful refund the gate appends an audit message to the case
-("Refund issued: … paisa from payment …"). Admins may pass the same `caseId` for that audit
-note; they are not forced to.
+Only Support manual-refund requests may attach a `caseId`; Admin refunds must omit it.
+This prevents an Admin/system refund from being mislabeled in the Support case history.
+
+The refund protocol takes the case-scoped PostgreSQL advisory lock while validating the
+case and committing a durable `PENDING` refund-ledger claim. The lock is released before
+PSP network I/O; case status/intent changes remain blocked by the pending claim, or by a
+processed refund whose `supportCaseAuditRecordedAt` has not yet been written. The audit
+message and ledger audit timestamp commit together under the same case lock.
 
 ## Out of scope (future phases)
 

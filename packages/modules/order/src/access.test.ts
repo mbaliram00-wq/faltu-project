@@ -333,9 +333,9 @@ describe('canRequestTransition', () => {
     ).toBe(false);
   });
 
-  it('support may cancel and refund status', () => {
+  it('support may cancel but cannot synthesize REFUNDED through a generic status transition', () => {
     expect(canRequestTransition({ sub: 's', role: 'support' }, 'CREATED', 'CANCELLED')).toBe(true);
-    expect(canRequestTransition({ sub: 's', role: 'support' }, 'CANCELLED', 'REFUNDED')).toBe(true);
+    expect(canRequestTransition({ sub: 's', role: 'support' }, 'CANCELLED', 'REFUNDED')).toBe(false);
     expect(
       canRequestTransition({ sub: 's', role: 'support' }, 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED'),
     ).toBe(false);

@@ -356,6 +356,7 @@ export async function applyRefundSlice(input: {
   pspRefundId?: string;
   reason?: string;
   actorId?: string;
+  supportCaseId?: string;
 }): Promise<Payment | null> {
   if (
     input.expectedNextRefundedPaisa !== (input.expectedPreviousRefundedPaisa ?? 0) + input.amountPaisa ||
@@ -405,9 +406,11 @@ export async function applyRefundSlice(input: {
         pspRefundId: input.pspRefundId,
         reason: input.reason,
         actorId: input.actorId,
+        ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
       },
       update: {
         status: 'PROCESSED',
+        ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
         ...(input.pspRefundId ? { pspRefundId: input.pspRefundId } : {}),
         ...(input.actorId ? { actorId: input.actorId } : {}),
       },
@@ -563,6 +566,8 @@ function toRefund(row: {
   pspRefundId: string | null;
   reason: string | null;
   actorId: string | null;
+  supportCaseId: string | null;
+  supportCaseAuditRecordedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }): Refund {
@@ -575,6 +580,8 @@ function toRefund(row: {
     pspRefundId: row.pspRefundId ?? undefined,
     reason: row.reason ?? undefined,
     actorId: row.actorId ?? undefined,
+    supportCaseId: row.supportCaseId,
+    supportCaseAuditRecordedAt: row.supportCaseAuditRecordedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -585,39 +592,116 @@ function toRefund(row: {
  * a replay (crash between PSP write and ledger write, or a PENDING retry)
  * updates the existing row instead of registering a second money-out.
  */
-export async function upsertRefundRow(input: {
-  idempotencyKey: string;
-  paymentId: string;
-  orderId: string;
-  amountPaisa: number;
-  status: Refund['status'];
-  pspRefundId?: string;
-  reason?: string;
-  actorId?: string;
-}): Promise<Refund> {
-  const row = await prisma.refund.upsert({
+export async function upsertRefundRow(
+  input: {
+    idempotencyKey: string;
+    paymentId: string;
+    orderId: string;
+    amountPaisa: number;
+    status: Refund['status'];
+    pspRefundId?: string;
+    reason?: string;
+    actorId?: string;
+    supportCaseId?: string;
+  },
+  client: Pick<Prisma.TransactionClient, 'refund'> = prisma,
+): Promise<Refund> {
+  const createData = {
+    idempotencyKey: input.idempotencyKey,
+    paymentId: input.paymentId,
+    orderId: input.orderId,
+    amountPaisa: input.amountPaisa,
+    status: input.status,
+    pspRefundId: input.pspRefundId,
+    reason: input.reason,
+    actorId: input.actorId,
+    ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
+  };
+
+  // createMany(skipDuplicates) is safe both in and out of a transaction: a
+  // concurrent creator does not abort a PostgreSQL transaction with P2002.
+  await client.refund.createMany({
+    data: [createData],
+    skipDuplicates: true,
+  });
+  const existing = await client.refund.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
-    create: {
+  });
+  if (!existing) throw new Error('REFUND_LEDGER_ROW_DISAPPEARED');
+
+  if (
+    existing.paymentId !== input.paymentId ||
+    existing.orderId !== input.orderId ||
+    existing.amountPaisa !== input.amountPaisa
+  ) {
+    throw conflict('Refund idempotency key is already bound to a different refund', {
+      code: 'REFUND_IDEMPOTENCY_KEY_CONFLICT',
       idempotencyKey: input.idempotencyKey,
-      paymentId: input.paymentId,
-      orderId: input.orderId,
-      amountPaisa: input.amountPaisa,
-      status: input.status,
-      pspRefundId: input.pspRefundId,
-      reason: input.reason,
-      actorId: input.actorId,
+    });
+  }
+  if (
+    existing.supportCaseId &&
+    input.supportCaseId &&
+    existing.supportCaseId !== input.supportCaseId
+  ) {
+    throw conflict('Refund idempotency key is already bound to another support case', {
+      code: 'REFUND_CASE_LINK_CONFLICT',
+      idempotencyKey: input.idempotencyKey,
+      refundId: existing.id,
+    });
+  }
+
+  // A duplicate request may have read CONFIRMED before a concurrent request
+  // committed the refund. Never let its PENDING/FAILED replay downgrade a
+  // PROCESSED row. FAILED → PENDING retry and PENDING → PROCESSED remain valid.
+  await client.refund.updateMany({
+    where: {
+      idempotencyKey: input.idempotencyKey,
+      ...(input.status === 'PROCESSED' ? {} : { status: { not: 'PROCESSED' } }),
     },
-    update: {
-      pspRefundId: input.pspRefundId,
-      actorId: input.actorId,
-      // Final state always follows the input: FAILED → later PROCESSED retry,
-      // or a crash-replay that jumps straight to PROCESSED. Never downgrades
-      // to PENDING in practice (a PENDING write only happens on the pending
-      // branch, which cannot run after the payment flipped REFUNDED).
+    data: {
+      ...(input.pspRefundId ? { pspRefundId: input.pspRefundId } : {}),
+      ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
+      ...(input.actorId ? { actorId: input.actorId } : {}),
       status: input.status,
     },
   });
+  const row = await client.refund.findUnique({
+    where: { idempotencyKey: input.idempotencyKey },
+  });
+  if (!row) throw new Error('REFUND_LEDGER_ROW_DISAPPEARED');
   return toRefund(row);
+}
+
+/**
+ * A Support refund may have reached the provider but not yet have a durable
+ * case audit note (for example, after a provider timeout or process restart).
+ * This lookup lets an idempotent retry repair that note without issuing a
+ * second refund.
+ */
+export async function hasUnrecordedSupportRefund(
+  idempotencyKey: string,
+  supportCaseId: string,
+): Promise<boolean> {
+  const row = await prisma.refund.findFirst({
+    where: {
+      idempotencyKey,
+      status: 'PROCESSED',
+      supportCaseAuditRecordedAt: null,
+      OR: [
+        { supportCaseId },
+        {
+          supportCaseId: null,
+          OR: [
+            { reason: `Support case ${supportCaseId}` },
+            { reason: `Support cancellation case ${supportCaseId}` },
+          ],
+        },
+      ],
+    },
+    select: { id: true },
+  });
+  return row !== null;
 }
 
 export type RefundWebhookStatus = 'PROCESSED' | 'FAILED';
@@ -640,11 +724,44 @@ async function enqueueRefundOrderSideEffect(
   });
 }
 
+export interface SupportRefundWebhookAuditContext {
+  caseId: string;
+  actorId: string | null;
+  idempotencyKey: string;
+  auditRecordedAt: Date | null;
+}
+
+function supportRefundWebhookAuditContext(ledger: {
+  supportCaseId: string | null;
+  actorId: string | null;
+  idempotencyKey: string;
+  supportCaseAuditRecordedAt: Date | null;
+}): SupportRefundWebhookAuditContext | undefined {
+  return ledger.supportCaseId
+    ? {
+        caseId: ledger.supportCaseId,
+        actorId: ledger.actorId,
+        idempotencyKey: ledger.idempotencyKey,
+        auditRecordedAt: ledger.supportCaseAuditRecordedAt,
+      }
+    : undefined;
+}
+
 export type RefundWebhookReconcileResult =
   | { outcome: 'NOT_FOUND' }
   | { outcome: 'MISMATCH'; reason: string }
-  | { outcome: 'FINAL'; refund: Refund; payment: Payment | null }
-  | { outcome: 'APPLIED'; refund: Refund; payment: Payment };
+  | {
+      outcome: 'FINAL';
+      refund: Refund;
+      payment: Payment | null;
+      supportAudit?: SupportRefundWebhookAuditContext;
+    }
+  | {
+      outcome: 'APPLIED';
+      refund: Refund;
+      payment: Payment;
+      supportAudit?: SupportRefundWebhookAuditContext;
+    };
 
 /**
  * Reconcile an authenticated PSP refund callback without double-counting money.
@@ -657,18 +774,37 @@ export async function reconcileRefundWebhook(input: {
   paymentGatewayTxId: string;
   amountPaisa: number;
   status: RefundWebhookStatus;
+  refundIdempotencyKey?: string;
 }): Promise<RefundWebhookReconcileResult> {
   return prisma.$transaction(async (tx) => {
-    const matches = await tx.refund.findMany({
+    let matches = await tx.refund.findMany({
       where: { pspRefundId: input.pspRefundId },
       take: 2,
     });
+
+    // If the provider created the refund but the HTTP response carrying its
+    // refund ID was lost, recover the pre-written PENDING claim using the
+    // operation key echoed in the refund's receipt/notes.
+    if (matches.length === 0 && input.refundIdempotencyKey) {
+      const byOperationKey = await tx.refund.findUnique({
+        where: { idempotencyKey: input.refundIdempotencyKey },
+      });
+      if (byOperationKey) {
+        if (byOperationKey.pspRefundId && byOperationKey.pspRefundId !== input.pspRefundId) {
+          return { outcome: 'MISMATCH' as const, reason: 'REFUND_IDEMPOTENCY_PROVIDER_ID_MISMATCH' };
+        }
+        matches = [byOperationKey];
+      }
+    }
     if (matches.length === 0) return { outcome: 'NOT_FOUND' as const };
     if (matches.length !== 1) {
       return { outcome: 'MISMATCH' as const, reason: 'AMBIGUOUS_REFUND_ID' };
     }
 
     const ledger = matches[0]!;
+    if (input.refundIdempotencyKey && ledger.idempotencyKey !== input.refundIdempotencyKey) {
+      return { outcome: 'MISMATCH' as const, reason: 'REFUND_IDEMPOTENCY_KEY_MISMATCH' };
+    }
     const paymentRow = await tx.payment.findUnique({ where: { id: ledger.paymentId } });
     if (!paymentRow) return { outcome: 'MISMATCH' as const, reason: 'PAYMENT_MISSING' };
     if (
@@ -693,12 +829,19 @@ export async function reconcileRefundWebhook(input: {
         outcome: 'FINAL' as const,
         refund: toRefund(ledger),
         payment: toPayment(paymentRow),
+        ...(supportRefundWebhookAuditContext(ledger)
+          ? { supportAudit: supportRefundWebhookAuditContext(ledger) }
+          : {}),
       };
     }
 
     const refundClaim = await tx.refund.updateMany({
-      where: { id: ledger.id, pspRefundId: input.pspRefundId, status: 'PENDING' },
-      data: { status: input.status },
+      where: {
+        id: ledger.id,
+        status: 'PENDING',
+        OR: [{ pspRefundId: input.pspRefundId }, { pspRefundId: null }],
+      },
+      data: { status: input.status, pspRefundId: input.pspRefundId },
     });
     if (refundClaim.count === 0) {
       const currentRefund = await tx.refund.findUnique({ where: { id: ledger.id } });
@@ -708,6 +851,9 @@ export async function reconcileRefundWebhook(input: {
         outcome: 'FINAL' as const,
         refund: toRefund(currentRefund),
         payment: currentPayment ? toPayment(currentPayment) : null,
+        ...(supportRefundWebhookAuditContext(currentRefund)
+          ? { supportAudit: supportRefundWebhookAuditContext(currentRefund) }
+          : {}),
       };
     }
 
@@ -718,6 +864,9 @@ export async function reconcileRefundWebhook(input: {
         outcome: 'APPLIED' as const,
         refund: toRefund(updatedRefund),
         payment: toPayment(paymentRow),
+        ...(supportRefundWebhookAuditContext(updatedRefund)
+          ? { supportAudit: supportRefundWebhookAuditContext(updatedRefund) }
+          : {}),
       };
     }
 
@@ -768,6 +917,9 @@ export async function reconcileRefundWebhook(input: {
       outcome: 'APPLIED' as const,
       refund: toRefund(updatedRefund),
       payment: toPayment(updatedPayment),
+      ...(supportRefundWebhookAuditContext(updatedRefund)
+        ? { supportAudit: supportRefundWebhookAuditContext(updatedRefund) }
+        : {}),
     };
   });
 }

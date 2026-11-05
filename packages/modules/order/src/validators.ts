@@ -153,6 +153,8 @@ export const cancelOrderSchema = z
     code: z
       .enum(['CHANGED_MIND', 'FOUND_CHEAPER', 'TOO_SLOW', 'DUPLICATE', 'OTHER'])
       .optional(),
+    /** R7: support cancellation refund authorization; ignored for other roles. */
+    caseId: z.string().uuid().optional(),
   })
   .default({});
 

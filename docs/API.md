@@ -528,7 +528,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
 | `POST` | `/orders/:id/return/photo` | owner/ops | D.1 lite: AI forensics verdict on return photo `{ photoUrl }`; verdict persisted to note store |
-| `POST` | `/orders/:id/cancel` | Buyer/ops (ACL) | Cancel + refund; Stage 29–31 `{ reason?, code? }`. On a menu store from STORE_ACCEPTED→PACKED a **buyer** cancel parks as `mac: "PENDING"` instead |
+| `POST` | `/orders/:id/cancel` | Buyer/ops (ACL) | Cancel + optional auto-refund; Stage 29–31 `{ reason?, code? }`; support must pass `caseId` for confirmed-payment auto-refunds (refund-intent, exact order, OPEN/RESOLVED), checked again before refund. On a menu store from STORE_ACCEPTED→PACKED a **buyer** cancel parks as `mac: "PENDING"` instead |
 | `POST` | `/orders/:id/merchant-reject` | kitchen/partner/manager/admin | Mode F refuse a live order `{ code, reason?, productIds? }`; IOOS unlists the named items |
 | `POST` | `/orders/:id/mac` | kitchen/partner/manager/admin | Mode F answer a parked buyer cancel `{ decision: "confirm" \| "deny" }` |
 | `POST` | `/orders/:id/settle` | admin/support/manager | RETURNED/REFUNDED → SETTLED |
@@ -538,7 +538,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/payments/:id` | Yes | Get payment by id |
 | `POST` | `/payments/:id/confirm` | Yes | Confirm payment with gateway transaction id; 403 when client-side confirm disabled (real PSP configured — webhook-only) |
 | `GET` | `/payments/by-order/:orderId` | owner/admin/support | Payment for order |
-| `POST` | `/payments/:id/refund` | admin/support | Ledger refund (no PSP) + refund-ledger row (R4). Support-role refunds require `caseId` of an open refund-intent support case bound to the order (R7) |
+| `POST` | `/payments/:id/refund` | admin/support | Admin refunds omit `caseId`; Support must pass a buyer-owned, non-rider refund-intent case in OPEN/RESOLVED linked to the exact payment order. Durable PENDING ledger claim precedes bounded PSP I/O; Support audit message + ledger stamp follow processing. Only Support may attach `caseId` (R7) |
 | `GET` | `/payments/refunds` | admin/support | Refund ledger rows (payment, order, amount, status, PSP id, actor, reason) + window rollup (R4) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
 | `POST` | `/payments/webhook` | Webhook secret | Confirm without JWT (`x-webhook-secret` or `x-razorpay-signature` HMAC) |

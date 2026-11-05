@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createHmac } from 'node:crypto';
-import { createRazorpayProvider, type RazorpayConfig } from './razorpay.js';
+import {
+  createRazorpayProvider,
+  RAZORPAY_REQUEST_TIMEOUT_MS,
+  type RazorpayConfig,
+} from './razorpay.js';
 
 const testConfig: RazorpayConfig = {
   keyId: 'rzp_test_key',
@@ -111,13 +115,21 @@ describe('Razorpay provider HTTP', () => {
     expect(auth).toContain('Basic');
   });
 
-  it('createRefund sends the idempotency header', async () => {
+  it('uses Razorpay refund idempotency header and stable webhook notes without a receipt', async () => {
+    const refundKey = 'refund_11111111-1111-4111-8111-111111111111';
+    const notes = { orderId: 'order-1', faltuRefundIdempotencyKey: refundKey };
     stubFetchOk({ id: 'refund_test', status: 'pending', payment_id: 'pay_1' });
     const provider = createRazorpayProvider(testConfig);
-    await provider.createRefund('pay_1', 5000, {}, 'refund_abc');
+    await provider.createRefund('pay_1', 5000, notes, refundKey);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe('refund_abc');
-  });
+    expect((init.headers as Record<string, string>)['X-Refund-Idempotency']).toBe(refundKey);
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBeUndefined();
+    expect(JSON.parse(String(init.body))).toEqual({
+      amount: 5000,
+      notes,
+    });
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('receipt');
+  });;
 
   it('createPayout POSTs to /payouts with fund account + reference id (C1.6)', async () => {
     stubFetchOk({ id: 'payout_1', status: 'processed', fund_account_id: 'fa_1', amount: 12_750, currency: 'INR' });
@@ -145,6 +157,58 @@ describe('Razorpay provider HTTP', () => {
       narration: 'Weekly payout s1',
       reference_id: 'k1',
     });
+  });
+
+  it('aborts provider requests after the configured timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          const signal = init.signal as AbortSignal;
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const provider = createRazorpayProvider(testConfig);
+      const pending = provider.fetchPayment('pay_timeout');
+
+      await vi.advanceTimersByTimeAsync(RAZORPAY_REQUEST_TIMEOUT_MS);
+
+      await expect(pending).rejects.toThrow(
+        `Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`,
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect((fetchMock.mock.calls[0]?.[1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the timeout active while reading a stalled response body', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_url: string, init: RequestInit) => ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: () => new Promise((_resolve, reject) => {
+          const signal = init.signal as AbortSignal;
+          signal.addEventListener('abort', () => reject(new Error('body aborted')));
+        }),
+      }));
+      vi.stubGlobal('fetch', fetchMock);
+      const provider = createRazorpayProvider(testConfig);
+      const pending = provider.fetchPayment('pay_body_timeout');
+
+      await vi.advanceTimersByTimeAsync(RAZORPAY_REQUEST_TIMEOUT_MS);
+
+      await expect(pending).rejects.toThrow(
+        `Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`,
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('throws a descriptive error on PSP failure', async () => {

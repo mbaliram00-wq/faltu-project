@@ -28,6 +28,10 @@ export interface Refund {
   pspRefundId?: string;
   reason?: string;
   actorId?: string;
+  /** Support case linked to the durable authorization claim, when applicable. */
+  supportCaseId?: string | null;
+  /** Null until the matching Support audit note is committed. */
+  supportCaseAuditRecordedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

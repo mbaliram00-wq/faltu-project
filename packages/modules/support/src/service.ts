@@ -1,4 +1,5 @@
 import { prisma } from '@faltu/db';
+import type { Prisma } from '@faltu/db';
 import { badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
 import type {
   SupportAuthorRole,
@@ -47,6 +48,104 @@ export interface CreateCaseInput {
 const OPEN: SupportCaseStatus = 'OPEN';
 const TERMINAL: SupportCaseStatus = 'CLOSED';
 
+/**
+ * Serialize every authorization-sensitive SupportCase mutation against a
+ * Support-triggered refund. Both sides must take this same transaction lock.
+ * The namespace separates case locks from any other advisory-lock users.
+ */
+async function lockSupportCase(tx: Prisma.TransactionClient, caseId: string): Promise<void> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(19007, hashtext(${caseId}))`;
+}
+
+/**
+ * Hold the case lock only for a short authorization/claim or audit transaction.
+ * The payment module persists a durable PENDING refund claim before calling the
+ * PSP outside this transaction; updateCase checks that claim before mutation.
+ *
+ * The supplied validator is shared with the payment module at the monolith
+ * composition root. Audit note + ledger audit timestamp commit together.
+ */
+export async function withSupportRefundCaseAuthorization<T>(
+  caseId: string | undefined,
+  actorId: string,
+  validateCase: (supportCase: SupportCase | null) => void,
+  work: (
+    appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>,
+    tx: Prisma.TransactionClient,
+  ) => Promise<T>,
+): Promise<T> {
+  if (!caseId) {
+    validateCase(null);
+    throw forbidden('Linked support case not found');
+  }
+
+  return prisma.$transaction(
+    async (tx) => {
+      await lockSupportCase(tx, caseId);
+      const row = await tx.supportCase.findUnique({ where: { id: caseId } });
+      validateCase(row as SupportCase | null);
+
+      const appendAuditNote = async (
+        idempotencyKey: string,
+        paymentId: string,
+        body: string,
+      ): Promise<void> => {
+        const refund = await tx.refund.findUnique({ where: { idempotencyKey } });
+        if (!refund || refund.paymentId !== paymentId || refund.status !== 'PROCESSED') {
+          throw conflict('Processed refund ledger row not found for audit repair', {
+            code: 'REFUND_LEDGER_NOT_FOUND',
+            paymentId,
+            idempotencyKey,
+          });
+        }
+        if (refund.supportCaseId && refund.supportCaseId !== caseId) {
+          throw conflict('Refund ledger is already attributed to another support case', {
+            code: 'REFUND_CASE_LINK_CONFLICT',
+            paymentId,
+            refundId: refund.id,
+          });
+        }
+        if (refund.supportCaseAuditRecordedAt !== null) return;
+
+        // Audit exactly the refund slice being authorized. Different partial
+        // refunds on the same payment may legitimately reference different cases.
+        const recorded = await tx.refund.updateMany({
+          where: {
+            idempotencyKey,
+            paymentId,
+            status: 'PROCESSED',
+            supportCaseAuditRecordedAt: null,
+            OR: [{ supportCaseId: null }, { supportCaseId: caseId }],
+          },
+          data: {
+            supportCaseId: caseId,
+            supportCaseAuditRecordedAt: new Date(),
+          },
+        });
+        if (recorded.count === 0) return;
+
+        const existingMessage = await tx.supportCaseMessage.findFirst({
+          where: { caseId, authorId: actorId, authorRole: 'support', body },
+          select: { id: true },
+        });
+        if (!existingMessage) {
+          await tx.supportCaseMessage.create({
+            data: { caseId, authorId: actorId, authorRole: 'support', body },
+          });
+        }
+        await tx.supportCase.update({
+          where: { id: caseId },
+          data: { agentId: actorId },
+        });
+      };
+      // The same Prisma transaction is exposed to the claim writer so the
+      // durable PENDING refund row commits atomically with this case lock.
+      return work(appendAuditNote, tx);
+    },
+    { maxWait: 5_000, timeout: 10_000 },
+  );
+}
+
 export async function createCase(
   input: CreateCaseInput,
   deps: SupportServiceDeps,
@@ -86,6 +185,7 @@ export async function createCase(
 export async function listCases(opts: {
   buyerId?: string;
   riderId?: string;
+  orderId?: string;
   status?: SupportCaseStatus;
   limit?: number;
 }): Promise<SupportCase[]> {
@@ -93,6 +193,7 @@ export async function listCases(opts: {
     where: {
       ...(opts.buyerId ? { buyerId: opts.buyerId } : {}),
       ...(opts.riderId ? { riderId: opts.riderId } : {}),
+      ...(opts.orderId ? { orderId: opts.orderId } : {}),
       ...(opts.status ? { status: opts.status } : {}),
     },
     orderBy: { createdAt: 'desc' },
@@ -184,38 +285,70 @@ export async function updateCase(
   id: string,
   opts: { status?: SupportCaseStatus; intent?: SupportIntent; agentId: string },
 ): Promise<SupportCase> {
-  const existing = await prisma.supportCase.findUnique({ where: { id } });
-  if (!existing) throw notFound('Support case not found');
-  if (existing.status === TERMINAL) throw conflict('Support case is closed');
-  if (opts.status && !SUPPORT_CASE_STATUSES.includes(opts.status)) {
-    throw badRequest('Invalid status');
-  }
-  // R7 transition machine: same-status stays an idempotent no-op; a real
-  // status move must follow SUPPORT_CASE_TRANSITIONS (CLOSED is terminal).
-  if (
-    opts.status &&
-    opts.status !== existing.status &&
-    !canTransitionSupportCase(existing.status as SupportCaseStatus, opts.status)
-  ) {
-    throw conflict(`Cannot transition support case ${existing.status} → ${opts.status}`, {
-      code: 'INVALID_CASE_TRANSITION',
-      from: existing.status,
-      to: opts.status,
-    });
-  }
-  const updated = await prisma.supportCase.update({
-    where: { id },
-    data: {
-      ...(opts.status ? { status: opts.status } : {}),
-      ...(opts.intent ? { intent: opts.intent } : {}),
-      agentId: opts.agentId,
-      ...(opts.status
-        ? {
-            resolvedAt:
-              opts.status === 'RESOLVED' || opts.status === 'CLOSED' ? new Date() : null,
-          }
-        : {}),
+  return prisma.$transaction(
+    async (tx) => {
+      // Case closure/reclassification must wait for any in-flight authorized
+      // refund that holds this same case-scoped advisory transaction lock.
+      await lockSupportCase(tx, id);
+      const existing = await tx.supportCase.findUnique({ where: { id } });
+      if (!existing) throw notFound('Support case not found');
+      if (existing.status === TERMINAL) throw conflict('Support case is closed');
+      if (opts.status && !SUPPORT_CASE_STATUSES.includes(opts.status)) {
+        throw badRequest('Invalid status');
+      }
+      // R7 transition machine: same-status stays an idempotent no-op; a real
+      // status move must follow SUPPORT_CASE_TRANSITIONS (CLOSED is terminal).
+      if (
+        opts.status &&
+        opts.status !== existing.status &&
+        !canTransitionSupportCase(existing.status as SupportCaseStatus, opts.status)
+      ) {
+        throw conflict(`Cannot transition support case ${existing.status} → ${opts.status}`, {
+          code: 'INVALID_CASE_TRANSITION',
+          from: existing.status,
+          to: opts.status,
+        });
+      }
+
+      const statusOrIntentChanges =
+        (opts.status !== undefined && opts.status !== existing.status) ||
+        (opts.intent !== undefined && opts.intent !== existing.intent);
+      if (statusOrIntentChanges) {
+        const unresolvedRefund = await tx.refund.findFirst({
+          where: {
+            supportCaseId: id,
+            OR: [
+              { status: 'PENDING' },
+              { status: 'PROCESSED', supportCaseAuditRecordedAt: null },
+            ],
+          },
+          select: { id: true, status: true },
+        });
+        if (unresolvedRefund) {
+          throw conflict('Support case cannot change while its refund is pending reconciliation', {
+            code: 'REFUND_RECONCILIATION_REQUIRED',
+            refundId: unresolvedRefund.id,
+            refundStatus: unresolvedRefund.status,
+          });
+        }
+      }
+
+      const updated = await tx.supportCase.update({
+        where: { id },
+        data: {
+          ...(opts.status ? { status: opts.status } : {}),
+          ...(opts.intent ? { intent: opts.intent } : {}),
+          agentId: opts.agentId,
+          ...(opts.status
+            ? {
+                resolvedAt:
+                  opts.status === 'RESOLVED' || opts.status === 'CLOSED' ? new Date() : null,
+              }
+            : {}),
+        },
+      });
+      return updated as SupportCase;
     },
-  });
-  return updated as SupportCase;
+    { maxWait: 5_000, timeout: 10_000 },
+  );
 }

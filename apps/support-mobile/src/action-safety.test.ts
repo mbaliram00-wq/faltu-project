@@ -8,6 +8,13 @@ describe('actionImpact', () => {
     expect(actionImpact('SETTLE_ORDER', 'o1').tone).toBe('danger');
   });
 
+  it('marks refund audit repair as primary and non-money-moving', () => {
+    const audit = actionImpact('RECORD_REFUND_AUDIT', 'pay-123');
+    expect(audit.tone).toBe('primary');
+    expect(audit.message).toContain('does not send another PSP request');
+    expect(audit.message).toContain('pay-123');
+  });
+
   it('marks case close as primary', () => {
     expect(actionImpact('CLOSE_CASE', 'c1').tone).toBe('primary');
   });

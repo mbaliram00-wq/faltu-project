@@ -1,6 +1,8 @@
 import * as repo from './repository.js';
+import type { Prisma } from '@faltu/db';
+import type { SupportRefundWebhookAuditContext } from './repository.js';
 import { createHash } from 'node:crypto';
-import { badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
+import { AppError, badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import { assessRefund, type RefundAssessment } from './refund-engine.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import { type RazorpayProvider } from './razorpay.js';
@@ -413,7 +415,53 @@ export async function reconcileRefundFromWebhook(
     });
   }
 
+  const recordSupportAudit = async (
+    refund: Refund,
+    payment: Payment | null,
+    audit: SupportRefundWebhookAuditContext | undefined,
+  ): Promise<void> => {
+    if (
+      !audit ||
+      refund.status !== 'PROCESSED' ||
+      audit.auditRecordedAt !== null
+    ) {
+      return;
+    }
+    if (!payment) {
+      throw conflict('Refunded payment is missing while repairing its Support case audit', {
+        code: 'REFUND_AUDIT_PAYMENT_MISSING',
+        refundId: refund.id,
+      });
+    }
+    if (!audit.actorId) {
+      throw conflict('Support refund ledger is missing its authorizing actor', {
+        code: 'REFUND_AUDIT_ACTOR_MISSING',
+        refundId: refund.id,
+      });
+    }
+    if (!deps.supportRefunds) {
+      throw forbidden('Support refund authorization is not configured for webhook audit repair');
+    }
+
+    const cancellation = refund.reason?.toLowerCase().includes('cancellation') ?? false;
+    const prefix = cancellation ? 'Refund issued after order cancellation' : 'Refund issued';
+    const body = `${prefix}: ${refund.amountPaisa} paisa from payment ${payment.id} (payment now ${payment.status}).`;
+
+    // The refund ledger is already PROCESSED, but its audit marker is still
+    // null. Re-acquire the same case lock used by claim creation and updateCase;
+    // the note + marker commit together before the webhook is acknowledged.
+    await deps.supportRefunds.withRefundAuthorization(
+      payment,
+      audit.actorId,
+      audit.caseId,
+      async (appendAuditNote) => {
+        await appendAuditNote(audit.idempotencyKey, payment.id, body);
+      },
+    );
+  };
+
   if (result.outcome === 'FINAL') {
+    await recordSupportAudit(result.refund, result.payment, result.supportAudit);
     const sameFinalState = result.refund.status === input.status;
     // The final row is a replay guard. A delayed contradictory event must not
     // regress PROCESSED ↔ FAILED; it is acknowledged but has no state effect.
@@ -434,6 +482,7 @@ export async function reconcileRefundFromWebhook(
     };
   }
 
+  await recordSupportAudit(result.refund, result.payment, result.supportAudit);
   if (
     input.status === 'PROCESSED' &&
     result.payment.status === 'REFUNDED' &&
@@ -450,7 +499,6 @@ export async function reconcileRefundFromWebhook(
     refundedAmountPaisa: result.payment.refundedAmountPaisa,
   };
 }
-
 export async function findByGatewayTxId(gatewayTxId: string): Promise<Payment | null> {
   return repo.findByGatewayTxId(gatewayTxId);
 }
@@ -581,6 +629,7 @@ export async function markRefunded(
   deps: PaymentServiceDeps = {},
   refundAmountPaisa?: number,
   reason?: string,
+  supportCaseId?: string,
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
@@ -590,8 +639,38 @@ export async function markRefunded(
   const alreadyRefunded = payment.refundedAmountPaisa ?? 0;
   const remaining = payment.amountPaisa - alreadyRefunded;
 
+  const recordPendingSupportAudit = async (
+    paymentForAudit: Payment,
+    refundIdempotencyKey: string,
+    auditContext?: string,
+  ): Promise<void> => {
+    if (!supportCaseId) return;
+    if (!deps.supportRefunds) {
+      throw forbidden('Support refund authorization is not configured');
+    }
+    if (!(await repo.hasUnrecordedSupportRefund(refundIdempotencyKey, supportCaseId))) return;
+    const prefix = auditContext?.toLowerCase().includes('cancellation')
+      ? 'Refund issued after order cancellation'
+      : 'Refund issued';
+    await deps.supportRefunds.withRefundAuthorization(
+      paymentForAudit,
+      actorId,
+      supportCaseId,
+      async (appendAuditNote) => {
+        await appendAuditNote(
+          refundIdempotencyKey,
+          paymentForAudit.id,
+          `${prefix}: ${paymentForAudit.refundedAmountPaisa ?? paymentForAudit.amountPaisa} paisa from payment ${paymentForAudit.id} (payment now ${paymentForAudit.status}).`,
+        );
+      },
+    );
+  };
+
   if (payment.status === 'REFUNDED') {
-    // Already fully refunded — replay is idempotent (side effect may re-fire).
+    // A webhook/reconciliation may have processed a previously pending PSP
+    // refund after the original request timed out. Repair its audit note here
+    // without sending another provider request.
+    await recordPendingSupportAudit(payment, `refund_${payment.id}`, reason);
     if (deps.onRefunded) await deps.onRefunded(payment.orderId, actorId);
     return payment;
   }
@@ -634,13 +713,45 @@ export async function markRefunded(
     : `refund_${payment.id}_${newRefunded}`;
   const ledgerReason = reason ?? 'Customer request';
 
+  // Persist a durable Support authorization claim under the case lock, then
+  // release the transaction before contacting the PSP. Case updates take the
+  // same lock and reject while this ledger claim is PENDING or awaiting audit.
+  if (supportCaseId) {
+    if (!deps.supportRefunds) {
+      throw forbidden('Support refund authorization is not configured');
+    }
+    await deps.supportRefunds.withRefundAuthorization(
+      payment,
+      actorId,
+      supportCaseId,
+      async (_appendAuditNote, tx) => {
+        await repo.upsertRefundRow({
+          idempotencyKey,
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          amountPaisa: amount,
+          status: 'PENDING',
+          reason: ledgerReason,
+          actorId,
+          supportCaseId,
+        }, tx);
+      },
+    );
+  }
+
   // Call Razorpay refund API if provider is configured (production).
   let pspRefundId: string | undefined;
   if (deps.razorpay && payment.gatewayTxId) {
     const razorpayRefund = await deps.razorpay.createRefund(
       payment.gatewayTxId,
       amount,
-      { reason: ledgerReason, orderId: payment.orderId },
+      {
+        orderId: payment.orderId,
+        // The webhook uses this durable operation id to recover a refund when
+        // the createRefund HTTP response was lost. Keep provider notes stable
+        // for every retry using the same X-Refund-Idempotency key.
+        faltuRefundIdempotencyKey: idempotencyKey,
+      },
       idempotencyKey,
     );
     // Ledger row first (upsert on the idempotency key → replay-safe), then the
@@ -656,6 +767,7 @@ export async function markRefunded(
         pspRefundId,
         reason: ledgerReason,
         actorId,
+        ...(supportCaseId ? { supportCaseId } : {}),
       });
       throw conflict('Razorpay refund failed', {
         code: 'REFUND_FAILED',
@@ -676,6 +788,7 @@ export async function markRefunded(
         pspRefundId,
         reason: ledgerReason,
         actorId,
+        ...(supportCaseId ? { supportCaseId } : {}),
       });
       const retryCount = await repo.bumpRefundRetry(id);
       const MAX_REFUND_RETRIES = 3;
@@ -710,6 +823,7 @@ export async function markRefunded(
     pspRefundId,
     reason: ledgerReason,
     actorId,
+    ...(supportCaseId ? { supportCaseId } : {}),
   });
   if (!updated) {
     // A duplicate request may have lost the compare-and-set to a concurrent
@@ -721,6 +835,10 @@ export async function markRefunded(
   // Only a full refund advances the order to REFUNDED; partial slices keep the
   // order in its current state (the rest of the order was still delivered).
   if (isFull && deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);
+  // Re-acquire the case lock only for the short audit transaction. If the
+  // process crashes between ledger commit and audit, the durable PROCESSED
+  // row without auditRecordedAt blocks case changes and this retry repairs it.
+  await recordPendingSupportAudit(updated, idempotencyKey, reason);
   return updated;
 }
 
@@ -735,12 +853,55 @@ export function canRefundPayment(user: { role: string }): boolean {
   return user.role === 'admin' || user.role === 'support';
 }
 
-/** Refund role split (Stage 1 R7): support agents act only through a linked case. */
+/**
+ * Shared R7 policy for every support-triggered refund path.
+ *
+ * A case is valid only when it is refund-intent, OPEN or RESOLVED, and bound
+ * to the exact payment order. A null orderId is never treated as a match.
+ */
+export function assertSupportRefundCaseAllowed(
+  payment: Pick<Payment, 'orderId' | 'userId'>,
+  supportCase: {
+    orderId: string | null;
+    buyerId: string | null;
+    riderId: string | null;
+    intent: string;
+    status: string;
+  } | null | undefined,
+): void {
+  const reject = (message: string): never => {
+    throw new AppError(403, 'SUPPORT_REFUND_CASE_INVALID', message);
+  };
+  if (!supportCase) reject('Linked support case not found');
+  if (supportCase.intent !== 'refund') {
+    reject('Support refunds require a refund-intent case');
+  }
+  if (supportCase.status !== 'OPEN' && supportCase.status !== 'RESOLVED') {
+    reject('Support refund case must be OPEN or RESOLVED');
+  }
+  if (supportCase.orderId !== payment.orderId) {
+    reject('Support case must be linked to the payment order');
+  }
+  if (supportCase.buyerId !== payment.userId || supportCase.riderId !== null) {
+    reject('Support refund case must belong to the payment buyer');
+  }
+}
+
+/**
+ * Refund role split (Stage 1 R7): Support refunds execute while the exact case
+ * is locked against status/intent mutation. The work callback must complete
+ * before the Support module releases that case lock.
+ */
 export interface SupportRefundGate {
-  /** Throws forbidden when a support-role refund has no valid linked case. */
-  assertRefundAllowed(payment: Payment, actorId: string, caseId: string): Promise<void>;
-  /** Audit note on the linked case after a successful refund (best-effort). */
-  appendRefundNote(payment: Payment, actorId: string, caseId: string): Promise<void>;
+  withRefundAuthorization<T>(
+    payment: Payment,
+    actorId: string,
+    caseId: string,
+    work: (
+      appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>,
+      tx: Prisma.TransactionClient,
+    ) => Promise<T>,
+  ): Promise<T>;
 }
 
 /**

@@ -484,6 +484,10 @@ model Refund {
   pspRefundId    String?  @unique
   reason         String?
   actorId        String?
+  /** Support case that authorized this refund (null for non-support/system refunds). */
+  supportCaseId  String?
+  /** Set only after the matching support audit message commits. */
+  supportCaseAuditRecordedAt DateTime?
   /**
    * Same key the PSP received (PAYMENT_ARCHITECTURE.md idempotency table) —
    * unique, so a crash-replay of the same refund updates the row instead of
@@ -493,11 +497,13 @@ model Refund {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   payment        Payment              @relation(fields: [paymentId], references: [id])
+  supportCase    SupportCase?         @relation(fields: [supportCaseId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   orderSideEffect RefundOrderOutbox?
 
   @@index([paymentId])
   @@index([orderId])
   @@index([status])
+  @@index([supportCaseId, status, supportCaseAuditRecordedAt])
 }
 
 /// Durable internal side effect: a fully processed refund must advance its order.
@@ -861,6 +867,7 @@ model SupportCase {
   updatedAt  DateTime             @updatedAt
   resolvedAt DateTime?
   messages   SupportCaseMessage[]
+  refunds    Refund[]
 
   @@index([buyerId])
   @@index([riderId])

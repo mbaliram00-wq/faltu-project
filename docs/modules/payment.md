@@ -1,7 +1,7 @@
 # Payment Module
 
-**Last Updated:** 2026-10-22
-**Status: Partial** — checkout/get/confirm live + order validation/advance at monolith; PSP webhooks & refund HTTP not mounted
+**Last Updated:** 2026-11-06
+**Status: Implemented with runtime verification pending** — checkout, refund HTTP, PSP webhook reconciliation and Support refund-claim protocol are present; current PR test/build/CI gates have not yet executed
 **Package:** `@faltu/modules/payment` · **Path:** `packages/modules/payment`
 **Mount:** `/payments` on `@faltu/monolith`
 **HTTP SSOT:** [../API.md](../API.md) · **Design target:** [../PAYMENT_ARCHITECTURE.md](../PAYMENT_ARCHITECTURE.md) (mostly Planned)
@@ -13,19 +13,21 @@
 Records **payment attempts** for an order and **confirms** them idempotently by `gatewayTxId`. Faltu does not put card data in Postgres — amounts are paisa; PSP work is out of band. Mount:
 
 ```ts
-app.use('/payments', createPaymentRoutes({ getOrder, onConfirmed }));
+app.use('/payments', createPaymentRoutes({ getOrder, onConfirmed, razorpay, supportRefunds }));
 ```
 
 ## Responsibilities
 
 | Does | Does not |
 | --- | --- |
-| Create `PENDING` Payment for orderId + userId | Call Razorpay (or any PSP) SDK |
-| Confirm → `CONFIRMED` + store gatewayTxId | Host public webhook HTTP (Stage 1) |
-| Dedupe confirm via existing gatewayTxId + `ProcessedWebhook` | Call Razorpay SDK |
-| Injected `onConfirmed` advances order (monolith) | Refund REST API |
+| Create `PENDING` Payment for orderId + userId | Store PAN/CVV or raw card credentials |
+| Confirm → `CONFIRMED` + store gatewayTxId | Trust an unauthenticated webhook or mismatched provider refund |
+| Dedupe confirm via existing gatewayTxId + `ProcessedWebhook` | Allow client confirmation when the real-PSP production guard disables it |
+| Injected `onConfirmed` / `onRefunded` advance order side effects (monolith) | Import the order or support module directly (ADR-013) |
+| Call injected Razorpay provider for checkout/refunds; enforce bounded request timeout and refund idempotency | Trust a provider event name without matching refund ID, payment ID and paisa amount |
+| Reconcile authenticated `refund.processed` / `refund.failed` callbacks against the durable refund ledger | |
+| Serialize Support refund authorization with case locks, durable PENDING claims and audit repair | Permit case close/reclassification while a linked refund is unresolved |
 | Pure `assessRefund` rules (library) | |
-| Reconcile authenticated `refund.processed` / `refund.failed` callbacks against the refund ledger | Trust an event name without matching provider refund ID, payment ID, and amount |
 
 ## Code map
 
@@ -43,9 +45,12 @@ packages/modules/payment/src/
 ## Public exports
 
 ```typescript
-export { paymentRoutes } from './routes.js';
-export type { Payment, CreateCheckoutInput } from './types.js';
-// assessRefund is NOT exported from index.ts today
+export { paymentRoutes, createPaymentRoutes } from './routes.js';
+export type { Payment, Refund, CreateCheckoutInput, RefundStatus } from './types.js';
+export { assertSupportRefundCaseAllowed } from './service.js';
+export type { PaymentServiceDeps, SupportRefundGate } from './service.js';
+export { assessRefund } from './refund-engine.js';
+export { createRazorpayProvider } from './razorpay.js';
 ```
 
 ## HTTP surface
@@ -53,14 +58,14 @@ export type { Payment, CreateCheckoutInput } from './types.js';
 | Method | Path | AuthZ | Notes |
 | --- | --- | --- | --- |
 | `POST` | `/payments/checkout` | JWT; `userId` from `sub` | Body: orderId, amountPaisa, provider |
-| `GET` | `/payments/:id` | Owner or admin | 404 if wrong owner |
+| `GET` | `/payments/:id` | Owner, admin or support | 404 if not visible to caller |
 | `POST` | `/payments/:id/confirm` | Owner or admin | Body: gatewayTxId; idempotent |
 | `GET` | `/payments/by-order/:orderId` | Owner, admin, support | Lookup by order |
-| `POST` | `/payments/:id/refund` | admin/support | CONFIRMED→REFUNDED ledger; body `{ caseId? }` — a support-role refund **requires** `caseId` of an open refund-intent support case bound to the order (R7) |
+| `POST` | `/payments/:id/refund` | admin/support | CONFIRMED→REFUNDED ledger; Support **must** pass `caseId` for an exact-order, buyer-owned, non-rider `refund` case in OPEN/RESOLVED; only Support may send `caseId` (R7) |
 | `GET` | `/payments/refunds` | admin/support | Refund ledger rows + window rollup (R4) |
 | `POST` | `/payments/webhook` | Shared secret or Razorpay HMAC; no JWT | `payment.captured` / `payment.failed`; `refund.processed` / `refund.failed` reconcile ledger by provider refund ID + payment ID + paise amount |
 
-See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs future webhooks.
+See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for the shared-secret/HMAC authentication contract and supported event routing.
 
 ## Domain rules
 
@@ -71,16 +76,23 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs fut
 5. **Checkout (when wired):** owner match; status CREATED|PENDING_PAYMENT; amount defaults to `totalPaisa` if omitted.
 6. **Webhook:** header secret must equal `PAYMENT_WEBHOOK_SECRET`; same confirm + order advance side effects.
 7. **Webhook event routing:** only `payment.captured` confirms and `payment.failed` fails a payment. Authenticated out-of-scope events (including `payment.authorized` and unsupported `refund.*` events) are acknowledged with `ignored: true` and do not mutate payment state. `refund.processed` and `refund.failed` are handled by the separate refund-ledger reconciliation path described below. Legacy flat Stage 1 bodies without an `event` still confirm.
-8. **Refund ledger (R4):** every refund writes a `Refund` row keyed by the PSP idempotency key
-   (`refund_{paymentId}` full, `refund_{paymentId}_{amountPaisa}` partial — unique). A replay
-   (crash between PSP write and ledger write, or a PENDING retry) **updates** that one row, so a
-   refund chain can never register a second money-out. `PENDING` while the PSP holds it, `PROCESSED`
-   once money is back, `FAILED` when the PSP refused. The ledger row is written **before**
-   `onRefunded` so the audit survives a failing state-advance hook.
+8. **Refund ledger (R4):** every refund writes a `Refund` row keyed by the provider
+   idempotency key (`refund_{paymentId}` full, `refund_{paymentId}_{amountPaisa}` partial — unique).
+   Support refunds first commit a durable `PENDING` claim with `supportCaseId` before PSP I/O.
+   Replays reuse the same row/key, so a timeout cannot create a second money-out. `PENDING` while
+   the provider outcome is unresolved, `PROCESSED` once money is back, `FAILED` when the provider
+   refuses. The Support audit message and `supportCaseAuditRecordedAt` commit with the case lock
+   after processing; case close/reclassification stays blocked while the claim is unresolved.
 9. **Support→refund gate (R7):** `deps.supportRefunds` (wired in the monolith composition root,
-   backed by the support module) is consulted for support-role refunds. The case must exist, carry
-   `intent = 'refund'`, not be `CLOSED`, and be bound to the payment's order. The refund also leaves
-   an audit message on the case.
+   backed by the support module) authorizes Support manual refunds and Support cancellation auto-refunds.
+   The case must exist, carry `intent = 'refund'`, have status `OPEN` or `RESOLVED`, match the
+   payment's exact `orderId`, belong to `Payment.userId`, and have `riderId = null`. Only Support
+   may attach `caseId` to a manual refund; Admin/system refunds must omit it to prevent false Support
+   audit attribution. The Support module locks the case and commits a durable `PENDING` refund-ledger
+   claim before PSP I/O. Case status/intent changes remain blocked until the PSP result is reconciled
+   and the Support audit message plus `supportCaseAuditRecordedAt` are committed under the same lock.
+   Ambiguous timeouts preserve the pending claim; webhook reconciliation repairs the audit without
+   issuing a second refund.
 10. **Partial refunds:** amount must be a positive integer paisa ≤ charged amount; a ₹0 refund is
     refused (it would flip a paid order to REFUNDED with no money back).
 11. **Late payment (F3):** a payment that lands for an order that is no longer payable
@@ -100,7 +112,7 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs fut
 | --- | --- |
 | `Payment` | orderId (unique), userId, amountPaisa, status, provider, gatewayTxId? |
 | `ProcessedWebhook` | unique gatewayTxId ledger for confirm idempotency |
-| `Refund` | refund ledger (R4): paymentId, orderId, amountPaisa, status (PENDING/PROCESSED/FAILED), pspRefundId?, reason?, actorId?, unique idempotencyKey |
+| `Refund` | refund ledger (R4): paymentId, orderId, amountPaisa, status, pspRefundId?, reason?, actorId?, supportCaseId?, supportCaseAuditRecordedAt?, unique idempotencyKey |
 
 ## Cross-module behavior
 
