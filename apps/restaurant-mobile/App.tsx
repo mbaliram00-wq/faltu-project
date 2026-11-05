@@ -119,7 +119,8 @@ import {
   type PushSetup,
 } from './src/push';
 import { ticketHtml } from './src/ticket-format';
-import { printTicket, shareTicket } from './src/ticket';
+import { assertPartnerSettlementOwnership, payoutStatusKey, settlementOrderCount, settlementStatementHtml, settlementStatusKey } from './src/finance-statement';
+import { printTicket, sharePdf, shareTicket } from './src/ticket';
 import {
   codOutstandingPaisa,
   handoverCodeDisplay,
@@ -215,17 +216,18 @@ const RESTAURANT_ROLES = new Set(['kitchen', 'partner', 'manager', 'admin']);
 const OWNER_ROLES = new Set(['partner', 'manager', 'admin']);
 
 /** Payout settlement week labels/tones (mirror payout-settlement statuses). */
-const SETTLEMENT_LABEL: Record<PayoutSettlement['status'], string> = {
-  CALCULATING: 'Calculating',
-  READY: 'Ready',
-  PAYOUT_CREATED: 'Paid out',
-  FAILED: 'Failed',
-};
 const SETTLEMENT_TONE: Record<PayoutSettlement['status'], Tone> = {
   CALCULATING: 'neutral',
   READY: 'info',
-  PAYOUT_CREATED: 'success',
+  PAYOUT_CREATED: 'info',
   FAILED: 'error',
+};
+const PAYOUT_TONE: Record<NonNullable<PayoutSettlement['payout']>['status'], Tone> = {
+  PENDING: 'neutral',
+  PROCESSING: 'info',
+  SUCCESS: 'success',
+  FAILED: 'error',
+  REVERSED: 'error',
 };
 
 function short(id: string): string {
@@ -364,6 +366,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [settlements, setSettlements] = useState<PayoutSettlement[]>([]);
+  const [settlementsLoadState, setSettlementsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [exportingStatements, setExportingStatements] = useState(false);
   const [feedback, setFeedback] = useState<
     {
       orderId: string;
@@ -405,6 +409,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Swiggy "All Outlets" business card: one report across the selected outlets. */
   const [business, setBusiness] = useState<BusinessReport | null>(null);
   const [metrics, setMetrics] = useState<MetricsResult | null>(null);
+  const [realCounts, setRealCounts] = useState<Record<string, number> | null>(null);
+  const [sparkAnswer, setSparkAnswer] = useState('');
   /** Owner's Hub range: 1 / 7 / 30 days (server clamps 1–30). */
   const [reportDays, setReportDays] = useState(7);
   const reportDaysRef = useRef(7);
@@ -467,6 +473,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** One-shot guard: the cold-start tap is read at most once per app session. */
   const coldStartRef = useRef<boolean>(false);
   const firstLoad = useRef(true);
+  /** Invalidate async reads when auth changes; a prior JWT must not repopulate a new session. */
+  const authGenerationRef = useRef(0);
+  const pendingLoadRef = useRef(false);
+  const loadRef = useRef<((opts?: { quiet?: boolean }) => Promise<void>) | null>(null);
 
   const now = useNow(orders.some((o) => primaryCta(String(o.status)) !== null) ? 1_000 : 30_000);
 
@@ -477,23 +487,109 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     AccessibilityInfo.announceForAccessibility(msg);
   }, []);
 
+  /** Clear all account-owned data before a JWT change or session expiry. */
+  const clearAccountSessionData = useCallback(() => {
+    setMe(null);
+    setStoreId('');
+    setStore(null);
+    setOrders([]);
+    setProducts([]);
+    setSettlements([]);
+    setSettlementsLoadState('idle');
+    setExportingStatements(false);
+    setFeedback([]);
+    setFeedbackQ('');
+    setAuthPhone('');
+    setAuthOtp('');
+    setAuthStage('phone');
+    setAuthError('');
+    setAuthPolicy(null);
+    setFeedbackStars(0);
+    setDishRatings([]);
+    setAdCampaigns([]);
+    setMyStores([]);
+    setReport(null);
+    setBusiness(null);
+    setMetrics(null);
+    setTimeline([]);
+    setTimelineFor('');
+    setRealCounts(null);
+    setSparkAnswer('');
+    setNotifications([]);
+    setUnreadCount(0);
+    setNotifOpen(false);
+    setNotifBusy(false);
+    setNotifError('');
+    setRiderInfo({});
+    setAcceptFor('');
+    setPrepDraft('');
+    setHandoverCode({});
+    setHandoverBusy('');
+    setPushSetup('pending');
+    ackedRef.current.clear();
+    seenEventsRef.current.clear();
+    coldStartRef.current = false;
+    setOutletSelection([]);
+    outletSelectionRef.current = [];
+    setOutletPicker(false);
+    setAddOutletOpen(false);
+    setAddOutletName('');
+    setAddOutletRestaurant('');
+    setAddOutletLocation('');
+    setAddOutletCuisine('');
+    setSearch('');
+    setOrderFilter('all');
+    setCatFilter('');
+    setShowAddDish(false);
+    setNewDishName('');
+    setNewDishPrice('');
+    setEditPriceFor('');
+    setEditPriceValue('');
+    setEditDescriptionValue('');
+    setDetailFields({});
+    setProductAddons([]);
+    setStoreStaff([]);
+    setStoreLeaves([]);
+    setStoreCases([]);
+    setCategoryConfigs([]);
+    setOwnerForm({});
+    setStoreAddons([]);
+    setMenuTab('items');
+    setShowCreateCategory(false);
+    setNewCategoryName('');
+    setEditImageUrlValue('');
+    setHubTab('overview');
+    setBusinessTab('sales');
+    setRatingRange('week');
+    setExpanded(null);
+    setRejectFor(null);
+    setRejectPicked(new Set());
+    setRejectPicker(false);
+    setTab('home');
+    setBusy('');
+    setSyncIssue('');
+    setLastLoadedAt(0);
+    setLoading(false);
+    setRefreshing(false);
+    setLive(false);
+  }, []);
+
   const api = useMemo(
     () =>
       createApiClient({
         baseUrl: API_BASE,
         getToken: () => token || null,
         onUnauthorized: () => {
+          authGenerationRef.current += 1;
+          pendingLoadRef.current = false;
           void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
           setToken('');
           setTokenDraft('');
-          setMe(null);
-          setOrders([]);
-          setProducts([]);
-          setStore(null);
+          clearAccountSessionData();
           say('Session expired — sign in again', 'warning');
         },
       }),
-    [token, say],
+    [token, say, clearAccountSessionData],
   );
 
   useEffect(() => {
@@ -524,11 +620,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         say('Paste a partner JWT first', 'warning');
         return;
       }
+      // Invalidate all reads made with the previous JWT and clear account-owned UI immediately.
+      authGenerationRef.current += 1;
+      clearAccountSessionData();
       setToken(t);
       setTokenDraft(t);
       await SecureStore.setItemAsync(TOKEN_KEY, t);
     },
-    [say],
+    [say, clearAccountSessionData],
   );
 
   const devLogin = useCallback(
@@ -634,165 +733,260 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   );
 
   const signOut = useCallback(async () => {
-    await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
+    authGenerationRef.current += 1;
+    pendingLoadRef.current = false;
+    // Clear the previous account from the UI before the secure-storage operation yields.
     setToken('');
     setTokenDraft('');
-    setMe(null);
-    setOrders([]);
-    setProducts([]);
-    setSettlements([]);
-    setFeedback([]);
-    setStore(null);
-    setReport(null);
-    setTimeline([]);
-    setTimelineFor('');
-    setRealCounts(null);
-    setSparkAnswer('');
-    setDishRatings([]);
-    setAdCampaigns([]);
+    clearAccountSessionData();
+    await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     say('Signed out');
-  }, [say]);
+  }, [say, clearAccountSessionData]);
 
   const loadInFlight = useRef(false);
+  // Capture the generation with this token-bound API client. A delayed callback
+  // from an old socket/render must not start a request using the old JWT.
+  const loadGeneration = authGenerationRef.current;
   const load = useCallback(
     async (opts: { quiet?: boolean } = {}) => {
-      if (loadInFlight.current) return; // drop overlapping refreshes
+      const generation = loadGeneration;
+      const isCurrentSession = () => generation === authGenerationRef.current;
+      if (!isCurrentSession()) return;
+      if (loadInFlight.current) {
+        pendingLoadRef.current = true;
+        return;
+      }
       loadInFlight.current = true;
       if (!opts.quiet) setLoading(true);
       try {
         const u = await api.me();
+        if (!isCurrentSession()) return;
         setMe(u);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
+
+        // Statements are self-scoped by JWT subject; they do not require a storeId claim.
+        if (u.role === 'partner') {
+          // Reuse cached rows only when they belong to this authenticated partner.
+          setSettlements((current) =>
+            current.every((row) => row.payeeId === u.sub && row.payeeType === 'partner') ? current : [],
+          );
+          setSettlementsLoadState('loading');
+          try {
+            const response = await api.listMySettlements(50);
+            if (!isCurrentSession()) return;
+            const rows = assertPartnerSettlementOwnership(response, u.sub);
+            setSettlements([...rows]);
+            setSettlementsLoadState('ready');
+          } catch {
+            if (!isCurrentSession()) return;
+            // Preserve only this partner's last successful snapshot; never display another account's data.
+            setSettlementsLoadState('error');
+          }
+        } else {
+          setSettlements([]);
+          setSettlementsLoadState('idle');
+        }
+
         if (sid) {
           try {
             const s = await api.getStore(sid);
+            if (!isCurrentSession()) return;
             setStore(s);
           } catch {
+            if (!isCurrentSession()) return;
             setStore(null);
           }
+        } else {
+          setStore(null);
         }
+
         // Outlets first: the board scope decides which stores' orders we pull.
         let outlets: { id: string; name: string; isOpen: boolean; intakeMode: string; approvedAt: string | null; location: string | null }[] = [];
         try {
-          outlets = (await api.listMyStores()).stores ?? [];
+          const response = await api.listMyStores();
+          if (!isCurrentSession()) return;
+          outlets = response.stores ?? [];
         } catch {
+          if (!isCurrentSession()) return;
           outlets = [];
         }
         setMyStores(outlets);
-        // Swiggy partner board: "All Outlets" — a partner sees every outlet they
-        // own, narrowed by the selection. Store staff still see only their store.
+
+        // The partner can narrow the board to selected owned outlets. Store staff see only their store.
         const scope = scopedOutletIds(outlets, outletSelectionRef.current);
         const boardScope = u.role === 'partner' && scope.length > 0 ? scope : undefined;
         const all = await api.listOrders(boardScope ? { storeIds: boardScope } : undefined);
-        // Business card (Swiggy "All Outlets"): one report for the scope.
+        if (!isCurrentSession()) return;
+
+        // Business card (All Outlets): one report for the scope.
         if (u.role === 'partner' && boardScope) {
           try {
-            setBusiness(await api.getBusinessReport({ days: reportDaysRef.current, storeIds: boardScope }));
+            const result = await api.getBusinessReport({ days: reportDaysRef.current, storeIds: boardScope });
+            if (!isCurrentSession()) return;
+            setBusiness(result);
           } catch {
+            if (!isCurrentSession()) return;
             setBusiness(null);
           }
         } else {
           setBusiness(null);
         }
-        // Foreign roles get a notice, not a board — their own orders must not drive
-        // the KDS, badges or the ringer.
+
+        // Foreign roles get a notice, not a board — their own orders must not drive the KDS or ringer.
         const inRoles = RESTAURANT_ROLES.has(String(u.role));
         setOrders(inRoles ? all : []);
-        // Ordinal counts: real per-buyer history; the loaded window stays the
-        // fallback so a failed fetch (kitchen 403, offline) never blanks the pill.
+
+        // Ordinal counts: retain the loaded-window fallback if the count endpoint is unavailable.
         if (inRoles && sid) {
           const buyerIds = [...new Set(all.map((o) => String(o.buyerId ?? '')).filter(Boolean))];
           if (buyerIds.length) {
-            setRealCounts(await api.customerOrderCounts(sid, buyerIds).catch(() => null));
+            const counts = await api.customerOrderCounts(sid, buyerIds).catch(() => null);
+            if (!isCurrentSession()) return;
+            setRealCounts(counts);
+          } else {
+            setRealCounts(null);
           }
+        } else {
+          setRealCounts(null);
         }
+
         if (sid) {
           try {
-            setProducts(await api.listStoreProducts(sid, { includeUnlisted: true }));
+            const result = await api.listStoreProducts(sid, { includeUnlisted: true });
+            if (!isCurrentSession()) return;
+            setProducts(result);
           } catch {
+            if (!isCurrentSession()) return;
             setProducts([]);
           }
           try {
-            setFeedback((await api.listStoreRatings(sid, 10)).items);
+            const result = await api.listStoreRatings(sid, 10);
+            if (!isCurrentSession()) return;
+            setFeedback(result.items);
           } catch {
+            if (!isCurrentSession()) return;
             setFeedback([]);
           }
-          // Zomato shot-6 drill: dishes inherit stars of the rated orders they shipped in.
+          // Dish ratings inherit stars of the rated orders they shipped in.
           try {
-            setDishRatings(await api.dishRatings(sid, 8));
+            const result = await api.dishRatings(sid, 8);
+            if (!isCurrentSession()) return;
+            setDishRatings(result);
           } catch {
+            if (!isCurrentSession()) return;
             setDishRatings([]);
           }
           try {
-            setStoreAddons((await api.listStoreAddons(sid)).addons ?? []);
+            const result = await api.listStoreAddons(sid);
+            if (!isCurrentSession()) return;
+            setStoreAddons(result.addons ?? []);
           } catch {
+            if (!isCurrentSession()) return;
             setStoreAddons([]);
           }
-          // Zomato Grow (shot-5): partner-only campaign read; a 403 here denies,
-          // an empty list means "no campaigns" — never a zeroed KPI.
+          // Partner-only campaign read: 403 denies access; an empty list means no campaigns.
           if (u.role === 'partner' || u.role === 'admin') {
             try {
-              setAdCampaigns(await api.listAdCampaigns(sid));
+              const result = await api.listAdCampaigns(sid);
+              if (!isCurrentSession()) return;
+              setAdCampaigns(result);
             } catch {
+              if (!isCurrentSession()) return;
               setAdCampaigns([]);
             }
           } else {
             setAdCampaigns([]);
           }
-          if (u.role === 'partner') {
-            try {
-              setSettlements(await api.listMySettlements(10));
-            } catch {
-              setSettlements([]);
-            }
-          }
           try {
-            setReport(await api.getStoreReport(sid, reportDaysRef.current));
+            const result = await api.getStoreReport(sid, reportDaysRef.current);
+            if (!isCurrentSession()) return;
+            setReport(result);
           } catch {
+            if (!isCurrentSession()) return;
             setReport(null);
           }
           try {
-            setMetrics(await api.getStoreMetrics(sid, reportDaysRef.current));
+            const result = await api.getStoreMetrics(sid, reportDaysRef.current);
+            if (!isCurrentSession()) return;
+            setMetrics(result);
           } catch {
+            if (!isCurrentSession()) return;
             setMetrics(null);
           }
           if (OWNER_ROLES.has(String(u.role))) {
             try {
-              setStoreStaff(await api.getStoreStaff(sid));
+              const result = await api.getStoreStaff(sid);
+              if (!isCurrentSession()) return;
+              setStoreStaff(result);
             } catch {
+              if (!isCurrentSession()) return;
               setStoreStaff([]);
             }
             try {
-              setStoreLeaves(await api.getStoreLeaves(sid));
+              const result = await api.getStoreLeaves(sid);
+              if (!isCurrentSession()) return;
+              setStoreLeaves(result);
             } catch {
+              if (!isCurrentSession()) return;
               setStoreLeaves([]);
             }
             try {
-              setStoreCases(await api.getStoreSupportCases(sid));
+              const result = await api.getStoreSupportCases(sid);
+              if (!isCurrentSession()) return;
+              setStoreCases(result);
             } catch {
+              if (!isCurrentSession()) return;
               setStoreCases([]);
             }
             try {
-              setCategoryConfigs(await api.getStoreCategories(sid));
+              const result = await api.getStoreCategories(sid);
+              if (!isCurrentSession()) return;
+              setCategoryConfigs(result);
             } catch {
+              if (!isCurrentSession()) return;
               setCategoryConfigs([]);
             }
+          } else {
+            setStoreStaff([]);
+            setStoreLeaves([]);
+            setStoreCases([]);
+            setCategoryConfigs([]);
           }
+        } else {
+          setProducts([]);
+          setFeedback([]);
+          setDishRatings([]);
+          setStoreAddons([]);
+          setAdCampaigns([]);
+          setReport(null);
+          setMetrics(null);
+          setStoreStaff([]);
+          setStoreLeaves([]);
+          setStoreCases([]);
+          setCategoryConfigs([]);
         }
+
+        if (!isCurrentSession()) return;
         setSyncIssue('');
         setLastLoadedAt(Date.now());
       } catch (e) {
+        if (!isCurrentSession()) return;
         const msg = friendlyError(e);
         setSyncIssue(msg);
         say(msg, 'error');
       } finally {
-        setLoading(false);
+        if (isCurrentSession()) setLoading(false);
         loadInFlight.current = false;
+        if (pendingLoadRef.current) {
+          pendingLoadRef.current = false;
+          void loadRef.current?.({ quiet: true });
+        }
       }
     },
-    [api, say],
+    [api, say, loadGeneration],
   );
+  loadRef.current = load;
 
   useEffect(() => {
     if (!booting && token) void load();
@@ -802,11 +996,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   useEffect(() => {
     if (!token) return;
+    const socketGeneration = authGenerationRef.current;
+    const isCurrentSocket = () => socketGeneration === authGenerationRef.current;
     const sock = connectOpsSocket({
       url: WS_URL,
-      getToken: () => token || null,
-      onEvent: () => void load({ quiet: true }),
+      getToken: () => (isCurrentSocket() ? token : null),
+      onEvent: () => {
+        if (isCurrentSocket()) void load({ quiet: true });
+      },
       onStatus: (s) => {
+        if (!isCurrentSocket()) return;
         const open = s === 'open';
         if (open) {
           if (!liveRef.current) AccessibilityInfo.announceForAccessibility('Live updates connected');
@@ -907,7 +1106,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   // jumps to the Orders tab with the search focused on that order.
   useEffect(() => {
     if (!token) return;
+    const subscriptionGeneration = loadGeneration;
+    const isCurrentSubscription = () => subscriptionGeneration === authGenerationRef.current;
     return subscribeToOrderPush((e) => {
+      if (!isCurrentSubscription()) return;
       const key = eventKey(e);
       if (key) {
         if (freshEventKeys(seenEventsRef.current, [key]).length === 0) return;
@@ -919,20 +1121,22 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       }
       void load({ quiet: true });
     });
-  }, [token, load]);
+  }, [token, load, loadGeneration]);
 
   // Cold start (app terminated): the tap that launched us is never delivered to
   // the response listener — read it once, after auth is present.
   useEffect(() => {
     if (!token || coldStartRef.current) return;
+    const coldStartGeneration = loadGeneration;
+    const isCurrentColdStart = () => coldStartGeneration === authGenerationRef.current;
     coldStartRef.current = true;
     void initialOrderPush().then((e) => {
-      if (!e?.orderId) return;
+      if (!isCurrentColdStart() || !e?.orderId) return;
       setTab('orders');
       setSearch(e.orderId);
       void load({ quiet: true });
     });
-  }, [token, load]);
+  }, [token, load, loadGeneration]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -941,21 +1145,28 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const run = useCallback(
     async (key: string, fn: () => Promise<string>) => {
-      // Double-tap guard: the same action must not fire twice before render.
-      if (inFlight.current.has(key)) return;
-      inFlight.current.add(key);
+      const generation = loadGeneration;
+      if (generation !== authGenerationRef.current) return;
+      // Scope duplicate-submit locks to the current account. An old request's
+      // finally block must never release a new account's same-named action.
+      const flightKey = `${generation}:${key}`;
+      if (inFlight.current.has(flightKey)) return;
+      inFlight.current.add(flightKey);
       setBusy(key);
       try {
-        say(await fn(), 'success');
+        const message = await fn();
+        if (generation === authGenerationRef.current) say(message, 'success');
       } catch (e) {
-        say(friendlyError(e), 'error');
-        if (isStale(e)) void load({ quiet: true });
+        if (generation === authGenerationRef.current) {
+          say(friendlyError(e), 'error');
+          if (isStale(e)) void load({ quiet: true });
+        }
       } finally {
-        inFlight.current.delete(key);
-        setBusy('');
+        inFlight.current.delete(flightKey);
+        if (generation === authGenerationRef.current) setBusy('');
       }
     },
-    [say, load],
+    [say, load, loadGeneration],
   );
 
   const advance = (o: Order, to: string, opts?: { prepMinutes?: number }) =>
@@ -984,19 +1195,23 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Read-only rider truth for the expanded card; 404 means no assignment yet. */
   const loadRider = useCallback(
     async (orderId: string) => {
+      const generation = loadGeneration;
+      if (generation !== authGenerationRef.current) return;
       setRiderInfo((prev) => ({ ...prev, [orderId]: 'loading' }));
       try {
-        const a = await api.getDispatchAssignment(orderId);
+        const assignment = await api.getDispatchAssignment(orderId);
+        if (generation !== authGenerationRef.current) return;
         setRiderInfo((prev) => ({
           ...prev,
-          [orderId]: { status: String(a.status), riderId: a.riderId ?? null },
+          [orderId]: { status: String(assignment.status), riderId: assignment.riderId ?? null },
         }));
       } catch (e) {
+        if (generation !== authGenerationRef.current) return;
         const msg = e instanceof Error ? e.message : String(e);
         setRiderInfo((prev) => ({ ...prev, [orderId]: /404|not found/i.test(msg) ? 'none' : 'error' }));
       }
     },
-    [api],
+    [api, loadGeneration],
   );
 
   /** MAC confirm is destructive: the buyer's order is cancelled. */
@@ -1041,46 +1256,55 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   };
 
   const openNotifications = useCallback(async () => {
+    const generation = loadGeneration;
+    const isCurrentSession = () => generation === authGenerationRef.current;
+    if (!isCurrentSession()) return;
     setNotifOpen(true);
     setNotifBusy(true);
     setNotifError('');
     try {
-      setNotifications(await api.listNotifications({ limit: 30 }));
-      void api
-        .getNotificationUnreadCount()
-        .then((r) => setUnreadCount(r.unread))
-        .catch(() => {});
+      const rows = await api.listNotifications({ limit: 30 });
+      if (!isCurrentSession()) return;
+      setNotifications(rows);
+      const unread = await api.getNotificationUnreadCount().catch(() => null);
+      if (isCurrentSession() && unread) setUnreadCount(unread.unread);
     } catch (e) {
+      if (!isCurrentSession()) return;
       setNotifications([]);
       setNotifError(friendlyError(e));
     } finally {
-      setNotifBusy(false);
+      if (isCurrentSession()) setNotifBusy(false);
     }
-  }, [api]);
+  }, [api, loadGeneration]);
 
   const markAllNotificationsRead = useCallback(async () => {
+    const generation = loadGeneration;
+    if (generation !== authGenerationRef.current) return;
     try {
       await api.markAllNotificationsRead();
+      if (generation !== authGenerationRef.current) return;
       setNotifications((rows) => rows.map((n) => ({ ...n, read: true })));
       setUnreadCount(0);
       say('Notifications marked read');
     } catch (e) {
-      say(friendlyError(e), 'error');
+      if (generation === authGenerationRef.current) say(friendlyError(e), 'error');
     }
-  }, [api, say]);
+  }, [api, say, loadGeneration]);
 
   const readNotification = useCallback(
     async (n: Notification) => {
-      if (n.read) return;
+      const generation = loadGeneration;
+      if (generation !== authGenerationRef.current || n.read) return;
       try {
         await api.markNotificationRead(n.id);
+        if (generation !== authGenerationRef.current) return;
         setNotifications((rows) => rows.map((row) => (row.id === n.id ? { ...row, read: true } : row)));
         setUnreadCount((c) => Math.max(0, c - 1));
       } catch {
         // Keep the row unread; the next open retries.
       }
     },
-    [api],
+    [api, loadGeneration],
   );
 
   useEffect(() => {
@@ -1103,19 +1327,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Issue a pickup handover code (explicit user action only). */
   const issueHandover = useCallback(
     async (orderId: string) => {
-      if (handoverBusy) return;
+      const generation = loadGeneration;
+      if (generation !== authGenerationRef.current || handoverBusy) return;
       setHandoverBusy(orderId);
       try {
-        const res = await api.issuePickupHandover(orderId);
-        setHandoverCode((prev) => ({ ...prev, [orderId]: res.handoverCode }));
+        const result = await api.issuePickupHandover(orderId);
+        if (generation !== authGenerationRef.current) return;
+        setHandoverCode((prev) => ({ ...prev, [orderId]: result.handoverCode }));
         say(t(lang, 'handover.issued'));
       } catch (e) {
-        say(friendlyError(e), 'error');
+        if (generation === authGenerationRef.current) say(friendlyError(e), 'error');
       } finally {
-        setHandoverBusy('');
+        if (generation === authGenerationRef.current) setHandoverBusy('');
       }
     },
-    [api, handoverBusy, lang, say],
+    [api, handoverBusy, lang, loadGeneration, say],
   );
 
   /** Open the merchant refusal panel (reason codes; IOOS picks items to 86). */
@@ -1151,24 +1377,36 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   /** Owner's Hub range shortcut — refetches only the report. */
   const pickReportDays = (d: number) => {
+    const generation = loadGeneration;
+    if (generation !== authGenerationRef.current) return;
     reportDaysRef.current = d;
     setReportDays(d);
-    // Business card follows the same range (Swiggy: one window for the scope).
+    // Business card follows the same range (one window for the scope).
     const scope = scopedOutletIds(myStores, outletSelectionRef.current);
     if (me?.role === 'partner' && scope.length > 0) {
       void api
         .getBusinessReport({ days: d, storeIds: scope })
-        .then(setBusiness)
-        .catch(() => setBusiness(null));
+        .then((result) => {
+          if (generation === authGenerationRef.current) setBusiness(result);
+        })
+        .catch(() => {
+          if (generation === authGenerationRef.current) setBusiness(null);
+        });
     }
     if (!storeId) return;
     void api
       .getStoreReport(storeId, d)
-      .then(setReport)
-      .catch(() => say('Report unavailable', 'error'));
+      .then((result) => {
+        if (generation === authGenerationRef.current) setReport(result);
+      })
+      .catch(() => {
+        if (generation === authGenerationRef.current) say('Report unavailable', 'error');
+      });
     void api
       .getStoreMetrics(storeId, d)
-      .then(setMetrics)
+      .then((result) => {
+        if (generation === authGenerationRef.current) setMetrics(result);
+      })
       .catch(() => {});
   };
 
@@ -1191,7 +1429,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
 
   const reloadProducts = async () => {
-    if (storeId) setProducts(await api.listStoreProducts(storeId, { includeUnlisted: true }));
+    const generation = loadGeneration;
+    if (generation !== authGenerationRef.current || !storeId) return;
+    const result = await api.listStoreProducts(storeId, { includeUnlisted: true });
+    if (generation === authGenerationRef.current) setProducts(result);
   };
 
   /** 86 toggle — `listed` is the menu availability switch (Mode F has no stock rows). */
@@ -1481,8 +1722,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const awaiting = useMemo(() => awaitingIds(orders), [orders]);
   const unacked = useMemo(() => unacknowledgedIds(awaiting, ackedRef.current), [awaiting, ackEpoch]);
-  const [realCounts, setRealCounts] = useState<Record<string, number> | null>(null);
-  const [sparkAnswer, setSparkAnswer] = useState('');
   const custCounts = useMemo(() => {
     if (realCounts) return new Map(Object.entries(realCounts));
     return customerOrderCounts(orders);
@@ -1520,6 +1759,43 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     },
     [store?.name, say],
   );
+
+  /** Export the partner's latest self-scoped settlement snapshot; no money is recalculated here. */
+  const exportPartnerStatements = useCallback(async () => {
+    const generation = loadGeneration;
+    if (generation !== authGenerationRef.current) return;
+    const key = `${generation}:statements-export`;
+    const payeeId = me?.role === 'partner' ? me.sub : '';
+    if (
+      inFlight.current.has(key) ||
+      !payeeId ||
+      settlements.length === 0 ||
+      settlementsLoadState === 'loading'
+    ) return;
+    inFlight.current.add(key);
+    setExportingStatements(true);
+    try {
+      const ownedSettlements = assertPartnerSettlementOwnership(settlements, payeeId);
+      const html = settlementStatementHtml(ownedSettlements, {
+        partnerName: me?.name ?? 'Partner',
+        lang,
+        stale: settlementsLoadState === 'error',
+      });
+      const shared = await sharePdf(html, t(lang, 'more.statementPdfTitle'));
+      if (generation !== authGenerationRef.current) return;
+      say(
+        t(lang, shared ? 'more.statementExportSuccess' : 'more.statementExportUnavailable'),
+        shared ? 'success' : 'error',
+      );
+    } catch {
+      if (generation === authGenerationRef.current) {
+        say(t(lang, 'more.statementExportUnavailable'), 'error');
+      }
+    } finally {
+      inFlight.current.delete(key);
+      if (generation === authGenerationRef.current) setExportingStatements(false);
+    }
+  }, [lang, loadGeneration, me?.name, me?.sub, say, settlements, settlementsLoadState]);
 
   const openOutlets = myStores.filter((o) => {
     const mode = String(o.intakeMode || '').toUpperCase();
@@ -3793,37 +4069,105 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         <>
       {anchor('statements', <SectionTitle>Finance</SectionTitle>)}
       <Card>
-        {settlements.length === 0 ? (
+        {settlementsLoadState === 'loading' && settlements.length === 0 ? (
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-            No settlements yet — partner payouts run weekly
+            {t(lang, 'more.settlementsLoading')}
+          </Text>
+        ) : settlementsLoadState === 'error' && settlements.length === 0 ? (
+          <View style={{ gap: space.sm }}>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+              {t(lang, 'more.settlementsLoadFailed')}
+            </Text>
+            <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={refreshing} onPress={onRefresh} />
+          </View>
+        ) : settlements.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+            {t(lang, 'more.noSettlements')}
           </Text>
         ) : (
-          settlements.slice(0, 6).map((s) => (
-            <View key={s.id} style={{ paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
-              <View style={styles.rowBetween}>
-                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }}>{s.week}</Text>
-                <Pill label={SETTLEMENT_LABEL[s.status] ?? s.status} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
+          <>
+            {settlementsLoadState === 'error' ? (
+              <View style={{ gap: 4, marginBottom: space.sm }}>
+                <Text style={{ color: colors.statusWarning, fontSize: 11 }}>
+                  {t(lang, 'more.settlementsShowingCached')}
+                </Text>
+                <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={refreshing} onPress={onRefresh} />
               </View>
-              {settlementLines(s).map((r) => (
-                <View key={r.label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>
-                    {r.label === 'Gross'
-                      ? t(lang, 'more.gross')
-                      : r.label === 'Deductions'
-                        ? t(lang, 'more.deductions')
-                        : t(lang, 'more.net')}
-                  </Text>
-                  <Text style={{ color: r.label === 'Net' ? colors.text : colors.textMuted, fontSize: 11, fontWeight: r.label === 'Net' ? '700' : '400' }}>
-                    {paisa(r.paisa)}
-                  </Text>
-                </View>
-              ))}
+            ) : settlementsLoadState === 'loading' ? (
+              <Text style={{ color: colors.textMuted, fontSize: 10, marginBottom: space.xs }}>
+                {t(lang, 'more.settlementsRefreshing')}
+              </Text>
+            ) : null}
+            <View style={{ alignItems: 'flex-end', marginBottom: space.xs }}>
+              <Btn
+                title={t(lang, 'more.exportPdf', { n: settlements.length })}
+                compact
+                variant="soft"
+                loading={exportingStatements}
+                disabled={settlementsLoadState === 'loading'}
+                onPress={() => void exportPartnerStatements()}
+                accessibilityLabel={t(lang, 'more.exportPdf', { n: settlements.length })}
+              />
             </View>
-          ))
+            {settlements.slice(0, 6).map((s) => (
+              <View key={s.id} style={{ paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
+                <View style={styles.rowBetween}>
+                  <Text style={{ color: colors.text, fontSize: 12, flex: 1 }}>{s.week}</Text>
+                  <Pill label={t(lang, settlementStatusKey(s.status))} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
+                </View>
+                {settlementLines(s).map((r) => (
+                  <View key={r.label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                      {r.label === 'Gross'
+                        ? t(lang, 'more.gross')
+                        : r.label === 'Deductions'
+                          ? t(lang, 'more.deductions')
+                          : t(lang, 'more.net')}
+                    </Text>
+                    <Text style={{ color: r.label === 'Net' ? colors.text : colors.textMuted, fontSize: 11, fontWeight: r.label === 'Net' ? '700' : '400' }}>
+                      {paisa(r.paisa)}
+                    </Text>
+                  </View>
+                ))}
+                <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 4 }}>
+                  {t(lang, 'more.ordersIncluded', { n: settlementOrderCount(s) })}
+                </Text>
+                {s.payout ? (
+                  <View style={{ marginTop: 6, gap: 3 }}>
+                    <View style={styles.rowBetween}>
+                      <Text style={{ color: colors.textMuted, fontSize: 11 }}>{t(lang, 'more.payout')}</Text>
+                      <Pill label={t(lang, payoutStatusKey(s.payout.status))} tone={PAYOUT_TONE[s.payout.status] ?? 'neutral'} />
+                    </View>
+                    <View style={styles.rowBetween}>
+                      <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
+                        {t(lang, 'more.payoutAmount')}: {paisa(s.payout.amountPaisa)}
+                      </Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 10 }}>{s.payout.method.toUpperCase()}</Text>
+                    </View>
+                    {s.payout.gatewayPayoutId ? (
+                      <Text selectable style={{ color: colors.textMuted, fontSize: 10 }}>
+                        {t(lang, 'more.payoutReference')}: {s.payout.gatewayPayoutId}
+                      </Text>
+                    ) : null}
+                    <Text style={{ color: colors.textMuted, fontSize: 10 }}>
+                      {s.payout.processedAt ? t(lang, 'more.payoutProcessed') : t(lang, 'more.payoutRecorded')} ·{' '}
+                      {relativeTimeText(lang, s.payout.processedAt ?? s.payout.createdAt)}
+                    </Text>
+                  </View>
+                ) : s.payout === null ? (
+                  <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 5 }}>
+                    {t(lang, 'more.noPayout')}
+                  </Text>
+                ) : (
+                  <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 5 }}>
+                    {t(lang, 'more.payoutDetailsUnavailable')}
+                  </Text>
+                )}
+              </View>
+            ))}
+            <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 6 }}>{t(lang, 'more.settlementNote')}</Text>
+          </>
         )}
-        {settlements.length > 0 ? (
-          <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 6 }}>{t(lang, 'more.settlementNote')}</Text>
-        ) : null}
       </Card>
         </>
       ) : null}

@@ -170,12 +170,14 @@
 | `apps/restaurant-mobile/src/alerts.test.ts` | restaurant-mobile | 12 tests |
 | `apps/restaurant-mobile/src/auth-screen.test.ts` | restaurant-mobile | 4 tests |
 | `apps/restaurant-mobile/src/authz.test.ts` | restaurant-mobile | 12 tests |
-| `apps/restaurant-mobile/src/i18n.test.ts` | restaurant-mobile | 14 tests |
+| `apps/restaurant-mobile/src/finance-statement.test.ts` | restaurant-mobile | 10 tests |
+| `apps/restaurant-mobile/src/i18n.test.ts` | restaurant-mobile | 16 tests |
 | `apps/restaurant-mobile/src/labels.test.ts` | restaurant-mobile | 45 tests |
 | `apps/restaurant-mobile/src/order-ops.test.ts` | restaurant-mobile | 18 tests |
 | `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/partner-scope.test.ts` | restaurant-mobile | 8 tests |
+| `apps/restaurant-mobile/src/pdf-share.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 7 tests |
 | `apps/restaurant-mobile/src/sync-state.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/ticket.test.ts` | restaurant-mobile | 3 tests |
@@ -280,7 +282,7 @@
 | `packages/modules/payment/src/routes.webhook-event.test.ts` | payment | 9 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-payload.test.ts` | payment | 4 tests |
-| `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 52 tests |
+| `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 56 tests |
 | `packages/modules/returns/src/metrics.test.ts` | returns | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 36 tests |

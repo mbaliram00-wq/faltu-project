@@ -286,6 +286,17 @@ describe('createApiClient', () => {
                   deductionsPaisa: 15000,
                   netPaisa: 85000,
                   status: 'READY',
+                  orderCount: 2,
+                  orderIds: null,
+                  payout: {
+                    id: 'pay1',
+                    amountPaisa: 85000,
+                    method: 'bank',
+                    status: 'PROCESSING',
+                    gatewayPayoutId: 'provider-ref-1',
+                    createdAt: '2026-10-12T01:00:00.000Z',
+                    processedAt: null,
+                  },
                   createdAt: '2026-10-12T00:00:00.000Z',
                   updatedAt: '2026-10-12T00:00:00.000Z',
                 },
@@ -303,6 +314,9 @@ describe('createApiClient', () => {
     const client = createApiClient({ baseUrl: 'http://localhost:3000', getToken: () => 'tok', fetchImpl });
     const settlements = await client.listMySettlements(5);
     expect(settlements[0]!.netPaisa).toBe(85000);
+    expect(settlements[0]!.orderCount).toBe(2);
+    expect(settlements[0]!.orderIds).toBeNull();
+    expect(settlements[0]!.payout).toMatchObject({ status: 'PROCESSING', gatewayPayoutId: 'provider-ref-1' });
     expect(fetchImpl).toHaveBeenCalledWith(
       'http://localhost:3000/payouts/settlements?limit=5',
       expect.anything(),

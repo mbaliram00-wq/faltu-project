@@ -16,6 +16,32 @@ describe('t', () => {
     expect(t('hi', 'tabs.orders')).toBe('ऑर्डर');
   });
 
+  it('localizes partner settlement statement details', () => {
+    expect(t('en', 'more.ordersIncluded', { n: 3 })).toBe('3 orders included');
+    expect(t('hi', 'more.ordersIncluded', { n: 3 })).toBe('3 ऑर्डर शामिल');
+    expect(t('en', 'more.noPayout')).toBe('No payout record yet');
+    expect(t('hi', 'more.noPayout')).toBe('अभी भुगतान रिकॉर्ड नहीं है');
+    expect(t('en', 'more.payoutDetailsUnavailable')).toContain('server version');
+    expect(t('hi', 'more.payoutDetailsUnavailable')).toContain('सर्वर संस्करण');
+    expect(t('hi', 'more.payoutProcessing')).toBe('प्रोसेस हो रहा है');
+    expect(t('hi', 'more.payoutPaid')).toBe('भुगतान हो गया');
+    expect(t('en', 'more.settlementsLoadFailed')).toContain('retry');
+    expect(t('hi', 'more.settlementsLoadFailed')).toContain('फिर कोशिश करें');
+    expect(t('hi', 'more.noSettlements')).toContain('अभी कोई सेटलमेंट नहीं है');
+    expect(t('hi', 'more.settlementPayoutCreated')).toBe('भुगतान बनाया गया');
+    expect(t('en', 'more.settlementUnknown')).toBe('Status unavailable');
+    expect(t('hi', 'more.settlementUnknown')).toBe('स्थिति उपलब्ध नहीं');
+    expect(t('en', 'more.payoutUnknown')).toBe('Status unavailable');
+    expect(t('hi', 'more.payoutUnknown')).toBe('स्थिति उपलब्ध नहीं');
+  });
+
+  it('localizes partner statement PDF actions', () => {
+    expect(t('en', 'more.exportPdf', { n: 50 })).toBe('Export PDF (50)');
+    expect(t('hi', 'more.exportPdf', { n: 50 })).toBe('PDF साझा करें (50)');
+    expect(t('en', 'more.statementExportUnavailable')).toContain('PDF');
+    expect(t('hi', 'more.statementExportUnavailable')).toContain('PDF');
+  });
+
   it('interpolates variables and leaves unknown ones visible', () => {
     expect(t('en', 'notif.unread', { n: 3 })).toBe('3 unread');
     expect(t('en', 'notif.unread', {})).toBe('{n} unread');

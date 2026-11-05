@@ -2457,6 +2457,17 @@ export interface PayoutSummary {
 }
 
 /** One weekly settlement row (partner/rider payout leg). */
+export interface PayoutSettlementPayout {
+  id: string;
+  amountPaisa: number;
+  method: string;
+  status: 'PENDING' | 'PROCESSING' | 'SUCCESS' | 'FAILED' | 'REVERSED';
+  gatewayPayoutId: string | null;
+  createdAt: string;
+  processedAt: string | null;
+}
+
+/** One weekly settlement row (partner/rider payout leg). */
 export interface PayoutSettlement {
   id: string;
   payeeId: string;
@@ -2467,6 +2478,11 @@ export interface PayoutSettlement {
   deductionsPaisa: number;
   netPaisa: number;
   status: 'CALCULATING' | 'READY' | 'PAYOUT_CREATED' | 'FAILED';
+  /** null when legacy settlement rows do not contain a usable order list. */
+  orderCount?: number | null;
+  /** Legacy response field; the partner UI uses orderCount, not raw order IDs. */
+  orderIds?: string[] | null;
+  payout?: PayoutSettlementPayout | null;
   createdAt: string;
   updatedAt: string;
 }

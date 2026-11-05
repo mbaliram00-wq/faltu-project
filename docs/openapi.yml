@@ -14534,7 +14534,7 @@ paths:
       tags:
       - Payouts
       summary: List settlements for a payee
-      description: 'C1.3 — self-scoped for riders/partners; admin/support pass payeeId + payeeType.'
+      description: 'C1.3 — self-scoped for riders/partners; admin/support pass payeeId + payeeType. Self-scoped history includes orderCount and a minimal payout summary; ops stale-attention rows remain settlement-only.'
       operationId: listSettlementsForPayee
       security:
       - bearerAuth: []
@@ -14576,11 +14576,76 @@ paths:
           maximum: 365
       responses:
         '200':
-          description: Settlement list
+          description: Settlement history with a minimal payout summary for self-scoped payees; operations stale-attention rows remain settlement-only.
           content:
             application/json:
               schema:
                 type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    payeeId:
+                      type: string
+                      format: uuid
+                    payeeType:
+                      type: string
+                      enum: [rider, partner]
+                    week:
+                      type: string
+                    grossPaisa:
+                      type: integer
+                    deductionsPaisa:
+                      type: integer
+                    netPaisa:
+                      type: integer
+                    status:
+                      type: string
+                      enum: [CALCULATING, READY, PAYOUT_CREATED, FAILED]
+                    orderCount:
+                      type: integer
+                      minimum: 0
+                      nullable: true
+                      description: Included on self-scoped payee history; null when legacy order IDs are unavailable; omitted on the ops stale-attention response.
+                    orderIds:
+                      type: array
+                      nullable: true
+                      items:
+                        type: string
+                        format: uuid
+                    payout:
+                      type: object
+                      nullable: true
+                      description: Included on self-scoped payee history; omitted on the ops stale-attention response.
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        amountPaisa:
+                          type: integer
+                        method:
+                          type: string
+                        status:
+                          type: string
+                          enum: [PENDING, PROCESSING, SUCCESS, FAILED, REVERSED]
+                        gatewayPayoutId:
+                          type: string
+                          nullable: true
+                        createdAt:
+                          type: string
+                          format: date-time
+                        processedAt:
+                          type: string
+                          format: date-time
+                          nullable: true
+                    createdAt:
+                      type: string
+                      format: date-time
+                    updatedAt:
+                      type: string
+                      format: date-time
         '401':
           $ref: '#/components/responses/Unauthorized'
         '400':
@@ -14589,8 +14654,8 @@ paths:
     post:
       tags:
       - Payouts
-      summary: Create a payout (admin/support)
-      description: 'C1.6 — idempotent on idempotencyKey. Calls the Razorpay payout API when a razorpayFundAccountId is in accountSnapshot; otherwise PENDING (dev). Marks the settlement PAYOUT_CREATED.'
+      summary: Create a payout (admin)
+      description: 'C1.6 — idempotent on idempotencyKey. Client-supplied razorpayFundAccountId is rejected until a trusted server-side beneficiary lookup exists; payout records remain manual/operational. Marks the settlement PAYOUT_CREATED.'
       operationId: createPayout
       security:
       - bearerAuth: []

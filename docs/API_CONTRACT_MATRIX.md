@@ -377,10 +377,10 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `payouts-weekly` | POST | `/payouts/weekly` | `packages/modules/payout-settlement/src/routes.ts` | admin | `calculateWeeklySettlements` | C1.2 weekly batch; rider 15% / partner 10% fee; READY upsert; READY/PAYOUT_CREATED never overwritten |
+| `payouts-weekly` | POST | `/payouts/weekly` | `packages/modules/payout-settlement/src/routes.ts` | admin | `calculateWeeklySettlements` | C1.2 weekly batch; rider flat ₹25/drop; partner 15% of food gross; READY upsert; READY/PAYOUT_CREATED never overwritten |
 | `payouts-earnings` | GET | `/payouts/earnings/me` | `packages/modules/payout-settlement/src/routes.ts` | rider/partner | `myEarnings` | C1.4 read-only accrual: current week, last settled week, pending payout total |
-| `payouts-list` | GET | `/payouts/settlements` | `packages/modules/payout-settlement/src/routes.ts` | self; admin/support w/ query | `listSettlementsForPayee` | C1.3 `?payeeId=&payeeType=&limit=` |
-| `payouts-create` | POST | `/payouts/payout` | `packages/modules/payout-settlement/src/routes.ts` | admin | `createPayout` | C1.6 idempotent on `idempotencyKey`; Razorpay payout when fund account snapshot; settlement → PAYOUT_CREATED |
+| `payouts-list` | GET | `/payouts/settlements` | `packages/modules/payout-settlement/src/routes.ts` | self; admin/support w/ query | `listSettlementsForPayee` | C1.3 payee-scoped statement with order count and minimal linked payout status/reference; no account snapshot or failure reason |
+| `payouts-create` | POST | `/payouts/payout` | `packages/modules/payout-settlement/src/routes.ts` | admin | `createPayout` | C1.6 idempotent on `idempotencyKey`; client-supplied destination rejected; manual/operational payout record; settlement → PAYOUT_CREATED |
 | `payouts-clawback-create` | POST | `/payouts/clawbacks` | `packages/modules/payout-settlement/src/routes.ts` | admin | `createClawback` | C1.5 PENDING clawback; original payout immutable |
 | `payouts-clawback-apply` | POST | `/payouts/clawbacks/:id/apply` | `packages/modules/payout-settlement/src/routes.ts` | admin | `applyClawback` | C1.5 decrement next payout; APPLIED; 409 non-PENDING / exceeds amount |
 | `payouts-financial` | POST | `/payouts/financial-settlement` | `packages/modules/payout-settlement/src/routes.ts` | admin | `ingestFinancialSettlement` | C2.1 PSP report vs CONFIRMED internal (day+provider); MATCHED / PENDING_REVIEW ≤₹1 / MISMATCH_OVER/UNDER |

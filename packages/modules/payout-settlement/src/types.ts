@@ -38,6 +38,22 @@ export interface PayoutSettlement {
   updatedAt: Date;
 }
 
+export interface PayoutSettlementPayoutSummary {
+  id: string;
+  amountPaisa: number;
+  method: string;
+  status: PayoutStatus;
+  gatewayPayoutId: string | null;
+  createdAt: Date;
+  processedAt: Date | null;
+}
+
+export interface PayoutSettlementStatement extends PayoutSettlement {
+  /** null when the legacy JSON order list is missing or malformed. */
+  orderCount: number | null;
+  payout: PayoutSettlementPayoutSummary | null;
+}
+
 export interface Payout {
   id: string;
   payeeId: string;
