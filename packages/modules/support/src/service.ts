@@ -83,6 +83,42 @@ export async function withSupportRefundCaseAuthorization<T>(
       validateCase(row as SupportCase | null);
 
       const appendAuditNote = async (paymentId: string, body: string): Promise<void> => {
+        const processedRefunds = await tx.refund.findMany({
+          where: { paymentId, status: 'PROCESSED' },
+          select: { id: true, supportCaseId: true },
+        });
+        if (!processedRefunds.length) {
+          throw conflict('Processed refund ledger row not found for audit repair', {
+            code: 'REFUND_LEDGER_NOT_FOUND',
+            paymentId,
+          });
+        }
+        const conflictingRefund = processedRefunds.find(
+          (refund) => refund.supportCaseId && refund.supportCaseId !== caseId,
+        );
+        if (conflictingRefund) {
+          throw conflict('Refund ledger is already attributed to another support case', {
+            code: 'REFUND_CASE_LINK_CONFLICT',
+            paymentId,
+            refundId: conflictingRefund.id,
+          });
+        }
+
+        // Also handles repair of a pre-existing refund whose ledger row was
+        // created before Support case linking was introduced. Never reassign
+        // a refund already attributed to a different case.
+        await tx.refund.updateMany({
+          where: {
+            paymentId,
+            status: 'PROCESSED',
+            OR: [{ supportCaseId: null }, { supportCaseId: caseId }],
+          },
+          data: {
+            supportCaseId: caseId,
+            supportCaseAuditRecordedAt: new Date(),
+          },
+        });
+
         const existingMessage = await tx.supportCaseMessage.findFirst({
           where: { caseId, authorId: actorId, authorRole: 'support', body },
           select: { id: true },
@@ -95,15 +131,6 @@ export async function withSupportRefundCaseAuthorization<T>(
         await tx.supportCase.update({
           where: { id: caseId },
           data: { agentId: actorId },
-        });
-        await tx.refund.updateMany({
-          where: {
-            supportCaseId: caseId,
-            paymentId,
-            status: 'PROCESSED',
-            supportCaseAuditRecordedAt: null,
-          },
-          data: { supportCaseAuditRecordedAt: new Date() },
         });
       };
       return work(appendAuditNote);
