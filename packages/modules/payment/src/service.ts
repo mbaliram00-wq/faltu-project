@@ -591,12 +591,18 @@ export async function markRefunded(
   const alreadyRefunded = payment.refundedAmountPaisa ?? 0;
   const remaining = payment.amountPaisa - alreadyRefunded;
 
-  const recordPendingSupportAudit = async (paymentForAudit: Payment): Promise<void> => {
+  const recordPendingSupportAudit = async (
+    paymentForAudit: Payment,
+    auditContext?: string,
+  ): Promise<void> => {
     if (!supportCaseId) return;
     if (!deps.supportRefunds) {
       throw forbidden('Support refund authorization is not configured');
     }
     if (!(await repo.hasUnrecordedSupportRefund(paymentForAudit.id, supportCaseId))) return;
+    const prefix = auditContext?.toLowerCase().includes('cancellation')
+      ? 'Refund issued after order cancellation'
+      : 'Refund issued';
     await deps.supportRefunds.withRefundAuthorization(
       paymentForAudit,
       actorId,
@@ -604,7 +610,7 @@ export async function markRefunded(
       async (appendAuditNote) => {
         await appendAuditNote(
           paymentForAudit.id,
-          `Refund issued: ${paymentForAudit.refundedAmountPaisa ?? paymentForAudit.amountPaisa} paisa from payment ${paymentForAudit.id} (payment now ${paymentForAudit.status}).`,
+          `${prefix}: ${paymentForAudit.refundedAmountPaisa ?? paymentForAudit.amountPaisa} paisa from payment ${paymentForAudit.id} (payment now ${paymentForAudit.status}).`,
         );
       },
     );
@@ -614,7 +620,7 @@ export async function markRefunded(
     // A webhook/reconciliation may have processed a previously pending PSP
     // refund after the original request timed out. Repair its audit note here
     // without sending another provider request.
-    await recordPendingSupportAudit(payment);
+    await recordPendingSupportAudit(payment, reason);
     if (deps.onRefunded) await deps.onRefunded(payment.orderId, actorId);
     return payment;
   }
@@ -776,7 +782,7 @@ export async function markRefunded(
   // Re-acquire the case lock only for the short audit transaction. If the
   // process crashes between ledger commit and audit, the durable PROCESSED
   // row without auditRecordedAt blocks case changes and this retry repairs it.
-  await recordPendingSupportAudit(updated);
+  await recordPendingSupportAudit(updated, reason);
   return updated;
 }
 
