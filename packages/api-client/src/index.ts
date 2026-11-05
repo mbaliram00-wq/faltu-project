@@ -4334,6 +4334,8 @@ export interface Staff {
   storeId: string;
   name: string;
   phone?: string | null;
+  /** Null/omitted means this roster entry has no authenticated login account linked. */
+  userId?: string | null;
   role: string;
   active: boolean;
   createdAt: string;

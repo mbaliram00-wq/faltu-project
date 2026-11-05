@@ -1666,6 +1666,9 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const phone = b.phone !== undefined ? String(b.phone).slice(0, 20) : null;
       const role = b.role !== undefined ? parseStaffRole(b.role) : 'kitchen';
       if (!name) throw badRequest('name must be a non-empty string');
+      if (!canManageStaffIdentity(user) && role !== 'kitchen') {
+        throw forbidden('Only administrators can assign non-kitchen staff roles');
+      }
       let userId: string | null | undefined;
       if (b.userId !== undefined) {
         if (!canManageStaffIdentity(user)) throw forbidden('Only administrators can link staff accounts');
@@ -1676,11 +1679,6 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
           const account = await prisma.user.findUnique({ where: { id: userId }, select: { deletedAt: true } });
           if (!account || account.deletedAt) throw badRequest('userId must reference an active user');
         }
-      }
-      if (b.role !== undefined && !canManageStaffIdentity(user)) {
-        // Partners/managers cannot create or elevate privileged staff mappings.
-        // Role changes require an administrator.
-        throw forbidden('Only administrators can change staff roles');
       }
       let member;
       try {

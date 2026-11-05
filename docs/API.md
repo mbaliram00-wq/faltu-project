@@ -602,9 +602,9 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin | Create add-on `{ name, pricePaisa (int paisa ≥ 0) }` |
 | `PATCH` | `/addons/:id` | partner/manager (own store), admin | Update add-on `{ name?, pricePaisa?, active? }` |
 | `DELETE` | `/addons/:id` | partner/manager (own store), admin | Delete add-on |
-| `GET` | `/stores/:storeId/staff` | partner/manager (own store), admin | Zomato staff roster `{ name, phone?, role: kitchen\|manager\|rider, active }` |
-| `POST` | `/stores/:storeId/staff` | partner, manager, admin | Add staff member |
-| `PATCH` | `/stores/:storeId/staff/:id` | partner, manager, admin | Update staff (`role`, `active`) |
+| `GET` | `/stores/:storeId/staff` | partner/manager (own store), admin | Staff roster including active state and whether an existing user account is linked. |
+| `POST` | `/stores/:storeId/staff` | partner, manager, admin | Add roster-only record; partner/manager default to kitchen role; only admin may assign another allowlisted role or link `userId`. No login or invitation is created. |
+| `PATCH` | `/stores/:storeId/staff/:id` | partner, manager, admin | Partner/manager may pause; only admin may reactivate, change role or link account. |
 | `DELETE` | `/stores/:storeId/staff/:id` | partner, manager, admin | Remove staff |
 | `GET` | `/stores/:storeId/leaves` | partner/manager (own store), admin | Zomato planned closures `{ label, startDate, endDate, reason? }` |
 | `POST` | `/stores/:storeId/leaves` | partner, manager, admin | Schedule a closure |

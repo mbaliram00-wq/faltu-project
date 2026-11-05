@@ -6901,7 +6901,8 @@ paths:
     post:
       tags:
       - Catalog
-      summary: Add staff member
+      summary: Add staff roster entry
+      description: 'Creates an operational roster record only. It does not create a login account or send an invitation. Partners/managers may add kitchen staff only; administrators may assign any allowlisted role and optionally link an existing active user account.'
       operationId: addStaff
       security:
       - bearerAuth: []
@@ -6929,7 +6930,13 @@ paths:
                   nullable: true
                 role:
                   type: string
+                  enum: [kitchen, picker, packer, manager, rider, supplier]
                   default: kitchen
+                  description: Partners/managers may only use kitchen; all other assignments are admin-only.
+                userId:
+                  type: string
+                  format: uuid
+                  description: Optional existing active account link; admin-only.
       responses:
         '201':
           description: Staff member created
@@ -6950,6 +6957,7 @@ paths:
       tags:
       - Catalog
       summary: Update staff member
+      description: 'Store operators may deactivate staff. Only administrators may reactivate, change role or change the linked account.'
       operationId: updateStaff
       security:
       - bearerAuth: []
@@ -6980,8 +6988,15 @@ paths:
                   type: string
                 role:
                   type: string
+                  description: Admin-only role changes.
+                userId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                  description: Admin-only existing account link; null unlinks the account.
                 active:
                   type: boolean
+                  description: Partner/manager may set false; only admin may set true.
       responses:
         '200':
           description: Updated staff member
@@ -16733,6 +16748,11 @@ components:
         phone:
           type: string
           nullable: true
+        userId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Existing authenticated account link; null means roster-only.
         role:
           type: string
         active:

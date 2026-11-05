@@ -171,10 +171,10 @@
 | `apps/restaurant-mobile/src/auth-screen.test.ts` | restaurant-mobile | 4 tests |
 | `apps/restaurant-mobile/src/authz.test.ts` | restaurant-mobile | 12 tests |
 | `apps/restaurant-mobile/src/finance-statement.test.ts` | restaurant-mobile | 10 tests |
-| `apps/restaurant-mobile/src/i18n.test.ts` | restaurant-mobile | 16 tests |
+| `apps/restaurant-mobile/src/i18n.test.ts` | restaurant-mobile | 17 tests |
 | `apps/restaurant-mobile/src/labels.test.ts` | restaurant-mobile | 45 tests |
 | `apps/restaurant-mobile/src/order-ops.test.ts` | restaurant-mobile | 18 tests |
-| `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 3 tests |
+| `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/partner-scope.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/pdf-share.test.ts` | restaurant-mobile | 5 tests |
@@ -214,7 +214,7 @@
 | `packages/modules/catalog/src/routes.auth.test.ts` | catalog | 20 tests |
 | `packages/modules/catalog/src/staff-linking.test.ts` | catalog | 1 tests |
 | `packages/modules/catalog/src/staff-reactivation.auth.test.ts` | catalog | 3 tests |
-| `packages/modules/catalog/src/staff-role-allowlist.auth.test.ts` | catalog | 3 tests |
+| `packages/modules/catalog/src/staff-role-allowlist.auth.test.ts` | catalog | 7 tests |
 | `packages/modules/compliance/src/compliance.test.ts` | compliance | 12 tests |
 | `packages/modules/config/src/config.test.ts` | config | 59 tests |
 | `packages/modules/config/src/store-geo.test.ts` | config | 6 tests |

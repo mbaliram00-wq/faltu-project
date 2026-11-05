@@ -23,3 +23,29 @@ export function barScaleMax(values: readonly number[]): number {
   if (!values.length) return 1;
   return Math.max(...values, 1);
 }
+
+export interface StaffCreateDraft {
+  name: string;
+  phone?: string;
+  role?: string;
+}
+
+/** Partner/manager roster creation stays at the backend's default kitchen role. */
+export function staffCreateInput(
+  actorRole: string,
+  draft: StaffCreateDraft,
+): { name: string; phone?: string; role?: string } {
+  const name = draft.name.trim();
+  const phone = draft.phone?.trim();
+  const role = draft.role?.trim();
+  return {
+    name,
+    ...(phone ? { phone } : {}),
+    ...(actorRole === 'admin' && role ? { role } : {}),
+  };
+}
+
+/** Only administrators can reactivate paused store staff. */
+export function canReactivateStaff(actorRole: string): boolean {
+  return actorRole === 'admin';
+}
