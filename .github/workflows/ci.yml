@@ -104,7 +104,6 @@ jobs:
           ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
   integration:
-    needs: [gate]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -215,9 +214,37 @@ jobs:
           OTP_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
   docker:
-    needs: [gate]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t monolith -f apps/backend/monolith/Dockerfile .
       - run: docker build -t ws-gateway -f apps/backend/ws-gateway/Dockerfile .
+
+
+  required:
+    name: Required CI result
+    if: always()
+    needs:
+      - gate
+      - integration
+      - docker
+      - expo-sdk58-android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all applicable checks to pass
+        env:
+          GATE_RESULT: ${{ needs.gate.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+          DOCKER_RESULT: ${{ needs.docker.result }}
+          EXPO_RESULT: ${{ needs.expo-sdk58-android.result }}
+          IS_EXPO_PR: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'chore/expo-sdk58-upgrade-') }}
+        run: |
+          set -euo pipefail
+          test "$GATE_RESULT" = success
+          test "$INTEGRATION_RESULT" = success
+          test "$DOCKER_RESULT" = success
+          if [[ "$IS_EXPO_PR" == "true" ]]; then
+            test "$EXPO_RESULT" = success
+          else
+            echo "Expo SDK58 matrix is not applicable to this event/branch."
+          fi
