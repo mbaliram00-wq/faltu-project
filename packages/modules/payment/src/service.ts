@@ -1,5 +1,6 @@
 import * as repo from './repository.js';
 import type { Prisma } from '@faltu/db';
+import type { SupportRefundWebhookAuditContext } from './repository.js';
 import { createHash } from 'node:crypto';
 import { AppError, badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import { assessRefund, type RefundAssessment } from './refund-engine.js';
@@ -417,12 +418,12 @@ export async function reconcileRefundFromWebhook(
   const recordSupportAudit = async (
     refund: Refund,
     payment: Payment | null,
-    audit: typeof result extends { supportAudit?: infer T } ? T : never,
+    audit: SupportRefundWebhookAuditContext | undefined,
   ): Promise<void> => {
     if (
       !audit ||
       refund.status !== 'PROCESSED' ||
-      !audit.auditRecordedAt
+      audit.auditRecordedAt !== null
     ) {
       return;
     }
