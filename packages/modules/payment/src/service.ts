@@ -593,13 +593,14 @@ export async function markRefunded(
 
   const recordPendingSupportAudit = async (
     paymentForAudit: Payment,
+    refundIdempotencyKey: string,
     auditContext?: string,
   ): Promise<void> => {
     if (!supportCaseId) return;
     if (!deps.supportRefunds) {
       throw forbidden('Support refund authorization is not configured');
     }
-    if (!(await repo.hasUnrecordedSupportRefund(paymentForAudit.id, supportCaseId))) return;
+    if (!(await repo.hasUnrecordedSupportRefund(refundIdempotencyKey, supportCaseId))) return;
     const prefix = auditContext?.toLowerCase().includes('cancellation')
       ? 'Refund issued after order cancellation'
       : 'Refund issued';
@@ -609,6 +610,7 @@ export async function markRefunded(
       supportCaseId,
       async (appendAuditNote) => {
         await appendAuditNote(
+          refundIdempotencyKey,
           paymentForAudit.id,
           `${prefix}: ${paymentForAudit.refundedAmountPaisa ?? paymentForAudit.amountPaisa} paisa from payment ${paymentForAudit.id} (payment now ${paymentForAudit.status}).`,
         );
@@ -620,7 +622,7 @@ export async function markRefunded(
     // A webhook/reconciliation may have processed a previously pending PSP
     // refund after the original request timed out. Repair its audit note here
     // without sending another provider request.
-    await recordPendingSupportAudit(payment, reason);
+    await recordPendingSupportAudit(payment, `refund_${payment.id}`, reason);
     if (deps.onRefunded) await deps.onRefunded(payment.orderId, actorId);
     return payment;
   }
@@ -782,7 +784,7 @@ export async function markRefunded(
   // Re-acquire the case lock only for the short audit transaction. If the
   // process crashes between ledger commit and audit, the durable PROCESSED
   // row without auditRecordedAt blocks case changes and this retry repairs it.
-  await recordPendingSupportAudit(updated, reason);
+  await recordPendingSupportAudit(updated, idempotencyKey, reason);
   return updated;
 }
 
@@ -841,7 +843,7 @@ export interface SupportRefundGate {
     payment: Payment,
     actorId: string,
     caseId: string,
-    work: (appendAuditNote: (paymentId: string, body: string) => Promise<void>) => Promise<T>,
+    work: (appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>) => Promise<T>,
   ): Promise<T>;
 }
 
