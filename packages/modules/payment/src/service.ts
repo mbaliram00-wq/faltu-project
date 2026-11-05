@@ -414,7 +414,53 @@ export async function reconcileRefundFromWebhook(
     });
   }
 
+  const recordSupportAudit = async (
+    refund: Refund,
+    payment: Payment | null,
+    audit: typeof result extends { supportAudit?: infer T } ? T : never,
+  ): Promise<void> => {
+    if (
+      !audit ||
+      refund.status !== 'PROCESSED' ||
+      !audit.auditRecordedAt
+    ) {
+      return;
+    }
+    if (!payment) {
+      throw conflict('Refunded payment is missing while repairing its Support case audit', {
+        code: 'REFUND_AUDIT_PAYMENT_MISSING',
+        refundId: refund.id,
+      });
+    }
+    if (!audit.actorId) {
+      throw conflict('Support refund ledger is missing its authorizing actor', {
+        code: 'REFUND_AUDIT_ACTOR_MISSING',
+        refundId: refund.id,
+      });
+    }
+    if (!deps.supportRefunds) {
+      throw forbidden('Support refund authorization is not configured for webhook audit repair');
+    }
+
+    const cancellation = refund.reason?.toLowerCase().includes('cancellation') ?? false;
+    const prefix = cancellation ? 'Refund issued after order cancellation' : 'Refund issued';
+    const body = `${prefix}: ${refund.amountPaisa} paisa from payment ${payment.id} (payment now ${payment.status}).`;
+
+    // The refund ledger is already PROCESSED, but its audit marker is still
+    // null. Re-acquire the same case lock used by claim creation and updateCase;
+    // the note + marker commit together before the webhook is acknowledged.
+    await deps.supportRefunds.withRefundAuthorization(
+      payment,
+      audit.actorId,
+      audit.caseId,
+      async (appendAuditNote) => {
+        await appendAuditNote(audit.idempotencyKey, payment.id, body);
+      },
+    );
+  };
+
   if (result.outcome === 'FINAL') {
+    await recordSupportAudit(result.refund, result.payment, result.supportAudit);
     const sameFinalState = result.refund.status === input.status;
     // The final row is a replay guard. A delayed contradictory event must not
     // regress PROCESSED ↔ FAILED; it is acknowledged but has no state effect.
@@ -435,6 +481,7 @@ export async function reconcileRefundFromWebhook(
     };
   }
 
+  await recordSupportAudit(result.refund, result.payment, result.supportAudit);
   if (
     input.status === 'PROCESSED' &&
     result.payment.status === 'REFUNDED' &&
@@ -451,7 +498,6 @@ export async function reconcileRefundFromWebhook(
     refundedAmountPaisa: result.payment.refundedAmountPaisa,
   };
 }
-
 export async function findByGatewayTxId(gatewayTxId: string): Promise<Payment | null> {
   return repo.findByGatewayTxId(gatewayTxId);
 }
