@@ -266,6 +266,7 @@ function OrdersScreen() {
   const [confirm, setConfirm] = useState(false);
   const [settleConfirm, setSettleConfirm] = useState(false);
   const [settling, setSettling] = useState(false);
+  const settlementInFlight = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t); } }, [toast]);
@@ -281,19 +282,25 @@ function OrdersScreen() {
   const doCancel = useCallback(() => setConfirm(true), []);
   const doSettle = useCallback(() => setSettleConfirm(true), []);
   const executeSettle = useCallback(async () => {
-    if (!selected || settling) return;
+    if (!selected || settlementInFlight.current) return;
+    settlementInFlight.current = true;
     setSettling(true);
     try {
       const updated = await api.settleOrder(selected);
       setToast(`Settlement result: ${updated.status}`);
-      await refetch();
+      try {
+        await refetch();
+      } catch {
+        setToast(`Settlement result: ${updated.status}. Refresh failed; verify the order status before retrying.`);
+      }
     } catch {
       setToast('Settlement request failed. Refresh and verify the order status before retrying.');
     } finally {
+      settlementInFlight.current = false;
       setSettling(false);
       setSettleConfirm(false);
     }
-  }, [selected, settling, refetch]);
+  }, [selected, refetch]);
   const settleImpact = actionImpact('SETTLE_ORDER', selected ? short(selected) : 'order');
   const executeCancel = useCallback(async () => {
     try {
