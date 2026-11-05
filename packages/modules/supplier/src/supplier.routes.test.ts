@@ -29,7 +29,11 @@ let baseUrl = '';
 let actor: AuthPayload;
 const canManageStore = vi.fn<(user: AuthPayload, storeId: string) => Promise<boolean>>();
 const resolveReceiptStoreId = vi.fn<(requestId: string, receiptId: string) => Promise<string | null>>();
-const applyReceipt = vi.fn<(storeId: string, lines: { productId: string; quantity: number }[]) => Promise<boolean>>();
+const applyReceipt = vi.fn<(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+  operationKey: string,
+) => Promise<boolean>>();
 const isMenuStore = vi.fn<(storeId: string) => Promise<boolean>>();
 
 async function startServer(): Promise<void> {
@@ -222,7 +226,11 @@ describe('supplier route authorization', () => {
     });
     expect(response.status).toBe(201);
     expect(resolveReceiptStoreId).toHaveBeenCalledWith('request-a', 'receipt-a');
-    expect(applyReceipt).toHaveBeenCalledWith('store-a', [{ productId: 'sku-a', quantity: 2 }]);
+    expect(applyReceipt).toHaveBeenCalledWith(
+      'store-a',
+      [{ productId: 'sku-a', quantity: 2 }],
+      'supplier-receipt:receipt-a',
+    );
     expect(db.inboundReceipt.create).toHaveBeenCalled();
   });
 
