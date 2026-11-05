@@ -115,12 +115,27 @@ describe('Razorpay provider HTTP', () => {
     expect(auth).toContain('Basic');
   });
 
-  it('createRefund sends the idempotency header', async () => {
+  it('createRefund uses Razorpay refund idempotency header, receipt and notes', async () => {
     stubFetchOk({ id: 'refund_test', status: 'pending', payment_id: 'pay_1' });
     const provider = createRazorpayProvider(testConfig);
-    await provider.createRefund('pay_1', 5000, {}, 'refund_abc');
+    await provider.createRefund(
+      'pay_1',
+      5000,
+      { orderId: 'order-1', faltuRefundIdempotencyKey: 'refund_payment_123', reason: 'Support refund' },
+      'refund_payment_123',
+    );
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe('refund_abc');
+    expect((init.headers as Record<string, string>)['X-Refund-Idempotency']).toBe('refund_payment_123');
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBeUndefined();
+    expect(JSON.parse(String(init.body))).toEqual({
+      amount: 5000,
+      receipt: 'refund_payment_123',
+      notes: {
+        orderId: 'order-1',
+        faltuRefundIdempotencyKey: 'refund_payment_123',
+        reason: 'Support refund',
+      },
+    });
   });
 
   it('createPayout POSTs to /payouts with fund account + reference id (C1.6)', async () => {
