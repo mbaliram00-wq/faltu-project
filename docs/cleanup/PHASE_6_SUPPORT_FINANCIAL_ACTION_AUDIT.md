@@ -96,24 +96,30 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 
 ## Files changed by this slice
 
-- `packages/modules/payment/src/service.ts`
-- `packages/modules/payment/src/index.ts`
-- `packages/modules/payment/src/payment.test.ts`
-- `packages/modules/order/src/service.ts`
-- `packages/modules/order/src/routes.ts`
-- `packages/modules/order/src/validators.ts`
-- `packages/modules/order/src/access.ts`
-- `packages/modules/order/src/order.test.ts`
-- `packages/modules/order/src/access.test.ts`
-- `packages/modules/order/src/routes.status-idempotent.test.ts`
 - `apps/backend/monolith/src/server.ts`
-- `packages/api-client/src/index.ts`
-- `packages/api-client/src/api-client.test.ts`
+- `apps/support-mobile/App.tsx`
+- `apps/support-mobile/src/api.ts`
 - `apps/support-web/src/main.ts`
 - `apps/support-web/src/lib/refund-case.ts`
 - `apps/support-web/src/lib/refund-case.test.ts`
-- `apps/support-mobile/src/api.ts`
-- `apps/support-mobile/App.tsx`
+- `packages/api-client/src/index.ts`
+- `packages/api-client/src/api-client.test.ts`
+- `packages/modules/order/src/access.ts`
+- `packages/modules/order/src/access.test.ts`
+- `packages/modules/order/src/order.test.ts`
+- `packages/modules/order/src/routes.ts`
+- `packages/modules/order/src/routes.status-idempotent.test.ts`
+- `packages/modules/order/src/service.ts`
+- `packages/modules/order/src/validators.ts`
+- `packages/modules/payment/src/index.ts`
+- `packages/modules/payment/src/payment.test.ts`
+- `packages/modules/payment/src/service.ts`
+- `packages/modules/support/src/routes.ts`
+- `packages/modules/support/src/service.ts`
+- `packages/modules/support/src/support.test.ts`
+- `docs/API.md`
+- `docs/API_CONTRACT_MATRIX.md`
+- `docs/modules/support.md`
 - This audit report
 
 ## Verification limits
