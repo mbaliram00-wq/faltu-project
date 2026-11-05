@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionImpact, shortTarget, type SupportActionKind } from './action-safety';
+import { actionImpact, refundOutcomeMessage, shortTarget, type SupportActionKind } from './action-safety';
 
 const KINDS: SupportActionKind[] = [
   'FORCE_DELIVERED',
@@ -66,8 +66,7 @@ describe('shortTarget', () => {
 
 
 describe('refundOutcomeMessage', () => {
-  it('distinguishes blocked, pending, failed, processed and unknown ledger outcomes', async () => {
-    const { refundOutcomeMessage } = await import('./action-safety');
+  it('distinguishes blocked, pending, failed, processed and unknown ledger outcomes', () => {
     expect(refundOutcomeMessage({ paymentStatus: 'REFUND_BLOCKED', ledgerStatus: null })).toMatch(/no provider request was sent/i);
     expect(refundOutcomeMessage({ paymentStatus: 'CONFIRMED', ledgerStatus: 'PENDING' })).toMatch(/pending provider confirmation/i);
     expect(refundOutcomeMessage({ paymentStatus: 'CONFIRMED', ledgerStatus: 'FAILED' })).toMatch(/provider refund failed/i);
