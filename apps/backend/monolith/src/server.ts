@@ -120,7 +120,6 @@ import {
   releaseLines,
   consumeLines,
   restockLines,
-  canManageStore,
   listStoreLevels,
   expireSoftReservations,
   SOFT_HOLD_MS,
@@ -154,6 +153,7 @@ import { createSupportRoutes } from '@faltu/modules/support';
 import {
   SUPPORT_INTENTS,
   withSupportRefundCaseAuthorization,
+  getCase,
 } from '@faltu/modules/support';
 import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
@@ -1483,7 +1483,7 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
   assertSupportCancellationRefundAllowed: async (orderId: string, _actorId: string, caseId?: string) => {
     const payment = await getPaymentByOrderId(orderId);
     if (!payment || payment.status !== 'CONFIRMED') return;
-    const supportCase = caseId ? await getSupportCase(caseId).catch(() => null) : null;
+    const supportCase = caseId ? await getCase(caseId).catch(() => null) : null;
     assertSupportRefundCaseAllowed(payment, supportCase);
   },
   // Rider delivery transitions are scoped to the rider's own assignment.

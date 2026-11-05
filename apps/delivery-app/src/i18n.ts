@@ -601,3 +601,18 @@ export function t(locale: Locale, key: string, vars?: Record<string, string | nu
     vars[name] === undefined ? `{${name}}` : String(vars[name]),
   );
 }
+
+/** Sorted keys exposed for release-time translation completeness checks. */
+export function dictionaryKeys(locale: Locale): string[] {
+  return Object.keys(DICTS[locale]).sort();
+}
+
+/** Named interpolation tokens declared by a locale, without EN fallback. */
+export function interpolationKeys(locale: Locale, key: string): string[] {
+  const template = DICTS[locale][key] ?? '';
+  const names = new Set<string>();
+  for (const match of template.matchAll(/\{(\w+)\}/g)) {
+    if (match[1]) names.add(match[1]);
+  }
+  return [...names].sort();
+}

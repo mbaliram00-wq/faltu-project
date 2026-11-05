@@ -136,6 +136,7 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
           rows.set(row.id, updated);
           return updated;
         },
+        updateMany: async () => ({ count: 0 }),
         delete: async (args: { where: { id: string } }) => {
           if (!rows.delete(args.where.id)) throw new Error('not found');
         },

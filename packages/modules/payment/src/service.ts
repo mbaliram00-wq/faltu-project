@@ -869,21 +869,20 @@ export function assertSupportRefundCaseAllowed(
     status: string;
   } | null | undefined,
 ): void {
-  const reject = (message: string): never => {
-    throw new AppError(403, 'SUPPORT_REFUND_CASE_INVALID', message);
-  };
-  if (!supportCase) reject('Linked support case not found');
+  if (!supportCase) {
+    throw new AppError(403, 'SUPPORT_REFUND_CASE_INVALID', 'Linked support case not found');
+  }
   if (supportCase.intent !== 'refund') {
-    reject('Support refunds require a refund-intent case');
+    throw new AppError(403, 'SUPPORT_REFUND_CASE_INVALID', 'Support refunds require a refund-intent case');
   }
   if (supportCase.status !== 'OPEN' && supportCase.status !== 'RESOLVED') {
-    reject('Support refund case must be OPEN or RESOLVED');
+    throw new AppError(403, 'SUPPORT_REFUND_CASE_INVALID', 'Support refund case must be OPEN or RESOLVED');
   }
   if (supportCase.orderId !== payment.orderId) {
-    reject('Support case must be linked to the payment order');
+    throw new AppError(403, 'SUPPORT_REFUND_CASE_INVALID', 'Support case must be linked to the payment order');
   }
   if (supportCase.buyerId !== payment.userId || supportCase.riderId !== null) {
-    reject('Support refund case must belong to the payment buyer');
+    throw new AppError(403, 'SUPPORT_REFUND_CASE_INVALID', 'Support refund case must belong to the payment buyer');
   }
 }
 

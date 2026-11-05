@@ -89,5 +89,5 @@ export {
 } from './checkout-idem.js';
 export type { CheckoutClaimResult } from './checkout-idem.js';
 
-export { decodeProofImage, sniffProofImageType, MAX_PROOF_IMAGE_BYTES } from './proof-evidence.js';
+export { decodeProofImage, MAX_PROOF_IMAGE_BYTES } from './proof-evidence.js';
 export type { DecodedProofImage } from './proof-evidence.js';

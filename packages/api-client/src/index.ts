@@ -2868,7 +2868,6 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.buyerId) params.set('buyerId', opts.buyerId);
       if (opts?.status) params.set('status', opts.status);
       if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
-      if (opts?.orderId) params.set('orderId', opts.orderId);
       if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
       if (opts?.sort) params.set('sort', opts.sort);
       if (opts?.minTotalPaisa !== undefined) {
@@ -4205,6 +4204,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const params = new URLSearchParams();
       if (opts?.status) params.set('status', opts.status);
       if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.orderId) params.set('orderId', opts.orderId);
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<SupportCase[]>('GET', `/support${q}`);
     },
