@@ -30,11 +30,11 @@ function supportGate(lockState: { active: boolean }, auditNotes: string[]) {
       _payment: Payment,
       _actorId: string,
       _caseId: string,
-      work: (appendAuditNote: (paymentId: string, body: string) => Promise<void>) => Promise<unknown>,
+      work: (appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>) => Promise<unknown>,
     ) => {
       lockState.active = true;
       try {
-        return await work(async (_paymentId, body) => {
+        return await work(async (_idempotencyKey, _paymentId, body) => {
           auditNotes.push(body);
         });
       } finally {
