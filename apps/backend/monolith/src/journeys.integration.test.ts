@@ -611,7 +611,9 @@ describe('E2E journeys (optional, live server)', () => {
         orderId: webhookOrder.id,
         amountPaisa: webhookOrder.totalPaisa,
         status: 'PENDING',
-        pspRefundId: webhookPspRefundId,
+        // Simulate Razorpay creating the refund while our request times out
+        // before its response (and provider refund ID) reaches Faltu.
+        pspRefundId: null,
         reason: `Support case ${webhookCase}`,
         actorId: SEED.supportId,
         supportCaseId: webhookCase,
@@ -631,6 +633,8 @@ describe('E2E journeys (optional, live server)', () => {
               payment_id: webhookPaymentGatewayId,
               amount: webhookOrder.totalPaisa,
               status: 'processed',
+              receipt: webhookRefundKey,
+              notes: { faltuRefundIdempotencyKey: webhookRefundKey },
             },
           },
         },
@@ -653,6 +657,7 @@ describe('E2E journeys (optional, live server)', () => {
       where: { idempotencyKey: webhookRefundKey },
     });
     expect(auditedWebhookRefund?.supportCaseAuditRecordedAt).toBeInstanceOf(Date);
+    expect(auditedWebhookRefund?.pspRefundId).toBe(webhookPspRefundId);
 
     const closeAuditedWebhookCase = await call('PATCH', `/support/${webhookCase}`, {
       token: support,
