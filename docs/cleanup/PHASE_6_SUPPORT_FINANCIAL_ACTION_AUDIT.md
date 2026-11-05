@@ -73,6 +73,14 @@ That means a support cancellation of a CONFIRMED payment can reach the automatic
 
 Do not rely on a disabled client button as the security control.
 
+### 3a. Generic order status route could manufacture REFUNDED — fixed in this branch
+
+The state machine permits `CANCELLED → REFUNDED`, and the previous role matrix included `REFUNDED` in the support transitions. The generic `PATCH /orders/:id/status` route called `transitionOrder` directly; that path changes the order row and event but does not call the payment refund ledger. This could make the order appear REFUNDED without a matching payment refund. Admin's broad transition policy also meant the generic route was capable of the same state-only mutation.
+
+**Change:** The generic status route now rejects a new `REFUNDED` transition for every role. The support transition matrix no longer advertises `REFUNDED` as a generic transition. Payment and inspected-return workflows continue to use their internal service paths to advance the order after the financial/return operation.
+
+**Regression coverage added (not executed locally):** Route test attempts the transition as both support and admin and asserts 403 with no order transaction or event write. Existing same-status retries remain idempotent.
+
 ### 4. Return inspection — separate authorized workflow
 
 - `POST /returns/:id/inspect` uses `opsOnly` and allows admin/support.
