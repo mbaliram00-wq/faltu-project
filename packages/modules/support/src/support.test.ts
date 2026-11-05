@@ -130,6 +130,16 @@ describe('listCases', () => {
       take: 10,
     });
   });
+
+  it('filters by exact orderId before applying the result limit', async () => {
+    (prisma.supportCase.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    await listCases({ orderId: 'order-1', limit: 200 });
+    expect(prisma.supportCase.findMany).toHaveBeenCalledWith({
+      where: { orderId: 'order-1' },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+  });
 });
 
 describe('getCase', () => {
