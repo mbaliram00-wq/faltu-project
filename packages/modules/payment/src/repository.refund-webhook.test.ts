@@ -70,11 +70,11 @@ describe('hasUnrecordedSupportRefund repository lookup', () => {
   it('finds processed ledger rows whose Support audit timestamp is still null', async () => {
     tx.rootRefundFindFirst.mockResolvedValue({ id: 'refund-1' });
 
-    await expect(hasUnrecordedSupportRefund('payment-1', 'case-1')).resolves.toBe(true);
+    await expect(hasUnrecordedSupportRefund('refund_payment-1', 'case-1')).resolves.toBe(true);
 
     expect(tx.rootRefundFindFirst).toHaveBeenCalledWith({
       where: {
-        paymentId: 'payment-1',
+        idempotencyKey: 'refund_payment-1',
         status: 'PROCESSED',
         supportCaseAuditRecordedAt: null,
         OR: [{ supportCaseId: 'case-1' }, { supportCaseId: null }],
@@ -85,7 +85,7 @@ describe('hasUnrecordedSupportRefund repository lookup', () => {
 
   it('returns false when the processed refund already has an audit timestamp', async () => {
     tx.rootRefundFindFirst.mockResolvedValue(null);
-    await expect(hasUnrecordedSupportRefund('payment-1', 'case-1')).resolves.toBe(false);
+    await expect(hasUnrecordedSupportRefund('refund_payment-1', 'case-1')).resolves.toBe(false);
   });
 });
 
