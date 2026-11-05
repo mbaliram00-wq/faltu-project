@@ -688,7 +688,16 @@ export async function hasUnrecordedSupportRefund(
       idempotencyKey,
       status: 'PROCESSED',
       supportCaseAuditRecordedAt: null,
-      OR: [{ supportCaseId }, { supportCaseId: null }],
+      OR: [
+        { supportCaseId },
+        {
+          supportCaseId: null,
+          OR: [
+            { reason: `Support case ${supportCaseId}` },
+            { reason: `Support cancellation case ${supportCaseId}` },
+          ],
+        },
+      ],
     },
     select: { id: true },
   });
