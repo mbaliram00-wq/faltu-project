@@ -107,6 +107,9 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
           paymentGatewayTxId: refund.gatewayTxId,
           amountPaisa: refund.amountPaisa,
           status: refund.status,
+          ...(refund.refundIdempotencyKey
+            ? { refundIdempotencyKey: refund.refundIdempotencyKey }
+            : {}),
         },
         authInput,
         deps,
