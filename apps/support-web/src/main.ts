@@ -285,6 +285,11 @@ async function lookupRider(riderId: string) {
   render();
 }
 
+function selectedOrderRefundCaseIdFor(orderId: string): string | null {
+  const selected = orderRefundCases.find((item) => item.id === selectedRefundCaseId) ?? null;
+  return selected ? refundCaseIdForOrder(selected, orderId) : null;
+}
+
 async function lookup(id: string) {
   const api = client();
   orderIdInput = id;
@@ -723,7 +728,7 @@ function render() {
       bindEvent(document.querySelector('#cancel'), 'click', () => {
         void (async () => {
           if (!order) return;
-          const caseId = currentRefundCaseId ?? undefined;
+          const caseId = selectedOrderRefundCaseIdFor(String(order.id)) ?? undefined;
           if (payment?.status === 'CONFIRMED' && !caseId) {
             setStatus('Cancellation blocked: open an OPEN/RESOLVED refund-intent case linked to this order.');
             return;
@@ -788,7 +793,7 @@ function render() {
       bindEvent(document.querySelector('#refund'), 'click', () => {
         void (async () => {
           if (!order || !payment || payment.status !== 'CONFIRMED') return;
-          const caseId = currentRefundCaseId;
+          const caseId = selectedOrderRefundCaseIdFor(String(order.id));
           if (!caseId) {
             setStatus('Refund blocked: open an OPEN/RESOLVED refund-intent case linked to this order.');
             return;
