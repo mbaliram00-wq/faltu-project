@@ -713,12 +713,20 @@ function render() {
           }
           if (!(await confirmModal('REFUND_PAYMENT', String(payment.id)))) return;
           loading = true; render();
-          void client()
-            .refundPayment(String(payment.id), { caseId })
-            .then((updated) => lookup(String(order!.id)).then(() => updated))
-            .then((updated) => setStatus(`Refund request recorded · payment status ${updated.status}`))
-            .catch((e) => setStatus(String(e)))
-            .finally(() => { loading = false; render(); });
+          try {
+            const updated = await client().refundPayment(String(payment.id), { caseId });
+            setStatus(`Refund request recorded · payment status ${updated.status}`);
+            try {
+              await lookup(String(order.id));
+            } catch {
+              setStatus(`Refund request recorded · payment status ${updated.status}; order details could not be refreshed.`);
+            }
+          } catch (e) {
+            setStatus(String(e));
+          } finally {
+            loading = false;
+            render();
+          }
         })();
       });
     }
