@@ -603,30 +603,77 @@ export async function upsertRefundRow(input: {
   actorId?: string;
   supportCaseId?: string;
 }): Promise<Refund> {
-  const row = await prisma.refund.upsert({
+  const createData = {
+    idempotencyKey: input.idempotencyKey,
+    paymentId: input.paymentId,
+    orderId: input.orderId,
+    amountPaisa: input.amountPaisa,
+    status: input.status,
+    pspRefundId: input.pspRefundId,
+    reason: input.reason,
+    actorId: input.actorId,
+    ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
+  };
+
+  let existing = await prisma.refund.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
-    create: {
+  });
+  if (!existing) {
+    try {
+      const created = await prisma.refund.create({ data: createData });
+      return toRefund(created);
+    } catch (err) {
+      // Parallel retries can both observe no row. The unique idempotency key
+      // chooses one creator; the loser reloads and performs a guarded update.
+      if ((err as { code?: string })?.code !== 'P2002') throw err;
+      existing = await prisma.refund.findUnique({
+        where: { idempotencyKey: input.idempotencyKey },
+      });
+      if (!existing) throw err;
+    }
+  }
+
+  if (
+    existing.paymentId !== input.paymentId ||
+    existing.orderId !== input.orderId ||
+    existing.amountPaisa !== input.amountPaisa
+  ) {
+    throw conflict('Refund idempotency key is already bound to a different refund', {
+      code: 'REFUND_IDEMPOTENCY_KEY_CONFLICT',
       idempotencyKey: input.idempotencyKey,
-      paymentId: input.paymentId,
-      orderId: input.orderId,
-      amountPaisa: input.amountPaisa,
-      status: input.status,
-      pspRefundId: input.pspRefundId,
-      reason: input.reason,
-      actorId: input.actorId,
-      ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
+    });
+  }
+  if (
+    existing.supportCaseId &&
+    input.supportCaseId &&
+    existing.supportCaseId !== input.supportCaseId
+  ) {
+    throw conflict('Refund idempotency key is already bound to another support case', {
+      code: 'REFUND_CASE_LINK_CONFLICT',
+      idempotencyKey: input.idempotencyKey,
+      refundId: existing.id,
+    });
+  }
+
+  // A duplicate request may have read CONFIRMED before a concurrent request
+  // committed the refund. Never let its PENDING/FAILED replay downgrade a
+  // PROCESSED row. FAILED → PENDING retry and PENDING → PROCESSED remain valid.
+  await prisma.refund.updateMany({
+    where: {
+      idempotencyKey: input.idempotencyKey,
+      ...(input.status === 'PROCESSED' ? {} : { status: { not: 'PROCESSED' } }),
     },
-    update: {
-      pspRefundId: input.pspRefundId,
+    data: {
+      ...(input.pspRefundId ? { pspRefundId: input.pspRefundId } : {}),
       ...(input.supportCaseId ? { supportCaseId: input.supportCaseId } : {}),
-      actorId: input.actorId,
-      // Final state always follows the input: FAILED → later PROCESSED retry,
-      // or a crash-replay that jumps straight to PROCESSED. Never downgrades
-      // to PENDING in practice (a PENDING write only happens on the pending
-      // branch, which cannot run after the payment flipped REFUNDED).
+      ...(input.actorId ? { actorId: input.actorId } : {}),
       status: input.status,
     },
   });
+  const row = await prisma.refund.findUnique({
+    where: { idempotencyKey: input.idempotencyKey },
+  });
+  if (!row) throw new Error('REFUND_LEDGER_ROW_DISAPPEARED');
   return toRefund(row);
 }
 
