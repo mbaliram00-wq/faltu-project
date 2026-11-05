@@ -43,7 +43,7 @@ beforeAll(() => {
 const load = async () => {
   const [db, supplier, inventory] = await Promise.all([
     import('@faltu/db'),
-    import('./service.js'),
+    import('./src/service.js'),
     import('../inventory/src/service.js'),
   ]);
   return { prisma: db.prisma, supplier, inventory };
@@ -106,6 +106,7 @@ async function seedRequest(quantity: number) {
     getLevel: () => inventory.getLevel(storeId, productId),
     prisma,
     supplier,
+    inventory,
   };
 }
 
