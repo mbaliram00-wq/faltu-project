@@ -127,6 +127,7 @@ function setupDelegateMocks() {
       throw Object.assign(new Error('duplicate receipt id'), { code: 'P2002' });
     }
     const created = {
+      id: String(data.id ?? `receipt-${db.receipts.size + 1}`),
       ...data,
       receivedAt: new Date('2026-11-04T00:00:00.000Z'),
       createdAt: new Date('2026-11-04T00:00:00.000Z'),
