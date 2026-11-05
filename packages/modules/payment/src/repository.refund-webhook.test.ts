@@ -196,6 +196,12 @@ describe('reconcileRefundWebhook repository transaction', () => {
       outcome: 'APPLIED',
       refund: { status: 'PROCESSED', amountPaisa },
       payment: { status, refundedAmountPaisa: nextRefunded },
+      supportAudit: {
+        caseId: 'case-1',
+        actorId: 'support-1',
+        idempotencyKey: 'refund_payment-1_500',
+        auditRecordedAt: null,
+      },
     });
     expect(tx.refund.updateMany).toHaveBeenCalledWith({
       where: { id: 'refund-1', pspRefundId: 'rfnd_provider_1', status: 'PENDING' },
@@ -238,7 +244,16 @@ describe('reconcileRefundWebhook repository transaction', () => {
       status: 'PROCESSED',
     });
 
-    expect(result).toMatchObject({ outcome: 'FINAL', refund: { status: 'PROCESSED' } });
+    expect(result).toMatchObject({
+      outcome: 'FINAL',
+      refund: { status: 'PROCESSED' },
+      supportAudit: {
+        caseId: 'case-1',
+        actorId: 'support-1',
+        idempotencyKey: 'refund_payment-1_500',
+        auditRecordedAt: null,
+      },
+    });
     expect(tx.refund.updateMany).not.toHaveBeenCalled();
     expect(tx.payment.updateMany).not.toHaveBeenCalled();
   });
