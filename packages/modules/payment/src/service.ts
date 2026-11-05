@@ -745,7 +745,13 @@ export async function markRefunded(
     const razorpayRefund = await deps.razorpay.createRefund(
       payment.gatewayTxId,
       amount,
-      { reason: ledgerReason, orderId: payment.orderId },
+      {
+        orderId: payment.orderId,
+        // The webhook uses this durable operation id to recover a refund when
+        // Razorpay processed it but the createRefund HTTP response was lost.
+        faltuRefundIdempotencyKey: idempotencyKey,
+        reason: ledgerReason.slice(0, 128),
+      },
       idempotencyKey,
     );
     // Ledger row first (upsert on the idempotency key → replay-safe), then the
