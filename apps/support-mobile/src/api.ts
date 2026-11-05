@@ -58,23 +58,24 @@ function useQuery<T>(
     };
   }, deps);
 
-  const refetch = useCallback(() => {
+  const refetch = useCallback(async (): Promise<boolean> => {
     version.current += 1;
     ctrl.current?.abort();
     ctrl.current = new AbortController();
     setIsLoading(true);
     setError(null);
-    fetcher()
-      .then((res) => {
-        if (ctrl.current?.signal.aborted) return;
-        setData(res);
-        setIsLoading(false);
-      })
-      .catch((e) => {
-        if (ctrl.current?.signal.aborted) return;
-        setError((e as ApiError)?.message ?? 'A network error occurred');
-        setIsLoading(false);
-      });
+    try {
+      const res = await fetcher();
+      if (ctrl.current?.signal.aborted) return false;
+      setData(res);
+      setIsLoading(false);
+      return true;
+    } catch (e) {
+      if (ctrl.current?.signal.aborted) return false;
+      setError((e as ApiError)?.message ?? 'A network error occurred');
+      setIsLoading(false);
+      return false;
+    }
   }, [fetcher]);
 
   return { data, error, isLoading, refetch };
