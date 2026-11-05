@@ -275,6 +275,7 @@
 | `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 56 tests |
 | `packages/modules/returns/src/metrics.test.ts` | returns | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
+| `packages/modules/rider-onboarding/src/lifecycle.test.ts` | rider-onboarding | 5 tests |
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 36 tests |
 | `packages/modules/supplier/src/routes.receipt-idempotency.test.ts` | supplier | 4 tests |
 | `packages/modules/supplier/src/supplier.routes.test.ts` | supplier | 12 tests |
