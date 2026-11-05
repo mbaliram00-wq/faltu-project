@@ -273,7 +273,7 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
   const leaseUntil = new Date(now().getTime() + WEBHOOK_DELIVERY_LEASE_MS);
   const prisma = deps.prisma as unknown as {
     $transaction?: <T>(fn: (tx: {
-      $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Array<Record<string, unknown>>>;
+      $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
       partnerWebhook: {
         update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown>;
       };
@@ -441,7 +441,16 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
     let ok = false;
     try {
       const body = JSON.stringify(row.payload);
-      const timeout = setTimeout(() => controller.abort(), postTimeoutMs);
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => {
+          controller.abort();
+          reject(new Error('webhook HTTP deadline exceeded'));
+        }, postTimeoutMs);
+        controller.signal.addEventListener('abort', () => {
+          reject(new Error('webhook request aborted'));
+        }, { once: true });
+      });
       try {
         const response = await Promise.race([
           post(webhook.url, {
@@ -455,19 +464,13 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
             body,
             signal: controller.signal,
           }),
-          new Promise<never>((_, reject) => {
-            const deadline = setTimeout(() => reject(new Error('webhook HTTP deadline exceeded')), postTimeoutMs);
-            controller.signal.addEventListener('abort', () => {
-              clearTimeout(deadline);
-              reject(new Error('webhook request aborted'));
-            }, { once: true });
-          }),
+          deadline,
         ]);
         ok = response.ok;
       } catch {
         ok = false;
       } finally {
-        clearTimeout(timeout);
+        if (timeout) clearTimeout(timeout);
       }
     } finally {
       clearInterval(heartbeat);
