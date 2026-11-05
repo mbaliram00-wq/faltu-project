@@ -32,7 +32,7 @@ The order ID must exactly match the payment's order ID. A resolved case with no 
 
 ### Dedicated route preflight
 
-`POST /orders/:id/cancel` now accepts optional `caseId`. For a support actor, it fails closed if the monolith policy dependency is not configured. The monolith preflight requires and validates a case when automatic cancel-refund is enabled and the order has a `CONFIRMED` payment.
+`POST /orders/:id/cancel` now accepts optional `caseId`. For a support actor, it fails closed if the monolith policy dependency is not configured. The monolith preflight requires and validates a case when the order has a `CONFIRMED` payment. This case requirement remains in force even when the automatic-refund feature flag is off; the flag controls whether money moves, not whether the cancellation has an auditable authorization.
 
 ### Immediate revalidation at the refund boundary
 
