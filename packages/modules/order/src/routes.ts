@@ -1238,6 +1238,12 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       res.json(existing);
       return;
     }
+    // REFUNDED is a financial result, not an operator-editable order status.
+    // Only the payment/refund and inspected-return workflows may advance it;
+    // a generic status PATCH must never manufacture a refund without a ledger row.
+    if (req.body.status === 'REFUNDED') {
+      throw forbidden('Refund status is owned by payment and return workflows');
+    }
     // Delivery completion has one trusted entry point: POST /delivery-proof.
     // This blocks rider bypasses (including the old "complete without code" UI)
     // and prevents any other role from manufacturing fulfillment evidence.
