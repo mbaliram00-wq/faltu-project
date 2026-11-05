@@ -354,9 +354,13 @@ describe('withSupportRefundCaseAuthorization', () => {
     } as never);
     vi.mocked(prisma.supportCaseMessage.create).mockResolvedValue({ id: 'refund-message' } as never);
     vi.mocked(prisma.supportCase.update).mockResolvedValue(caseRow as never);
-    vi.mocked(prisma.refund.findMany).mockResolvedValue([
-      { id: 'refund-1', supportCaseId: 'c1', supportCaseAuditRecordedAt: null },
-    ] as never);
+    vi.mocked(prisma.refund.findUnique).mockResolvedValue({
+      id: 'refund-1',
+      paymentId: 'payment-1',
+      status: 'PROCESSED',
+      supportCaseId: 'c1',
+      supportCaseAuditRecordedAt: null,
+    } as never);
     vi.mocked(prisma.refund.updateMany).mockResolvedValue({ count: 1 } as never);
 
     const sequence: string[] = [];
@@ -368,9 +372,9 @@ describe('withSupportRefundCaseAuthorization', () => {
       sequence.push('validate');
       expect(row.orderId).toBe('order-1');
     });
-    const work = vi.fn(async (appendAuditNote: (paymentId: string, body: string) => Promise<void>) => {
+    const work = vi.fn(async (appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>) => {
       sequence.push('work');
-      await appendAuditNote('payment-1', 'Refund issued');
+      await appendAuditNote('refund-key-1', 'payment-1', 'Refund issued');
       sequence.push('complete');
       return 'refund-result';
     });
@@ -394,7 +398,7 @@ describe('withSupportRefundCaseAuthorization', () => {
     });
     expect(prisma.refund.updateMany).toHaveBeenCalledWith({
       where: {
-        id: { in: ['refund-1'] },
+        idempotencyKey: 'refund-key-1',
         paymentId: 'payment-1',
         status: 'PROCESSED',
         supportCaseAuditRecordedAt: null,
@@ -519,9 +523,13 @@ describe('withSupportRefundCaseAuthorization', () => {
       orderId: 'order-1',
       intent: 'refund',
     } as never);
-    vi.mocked(prisma.refund.findMany).mockResolvedValue([
-      { id: 'legacy-refund', supportCaseId: null, supportCaseAuditRecordedAt: null },
-    ] as never);
+    vi.mocked(prisma.refund.findUnique).mockResolvedValue({
+      id: 'legacy-refund',
+      paymentId: 'payment-1',
+      status: 'PROCESSED',
+      supportCaseId: null,
+      supportCaseAuditRecordedAt: null,
+    } as never);
     vi.mocked(prisma.refund.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.supportCaseMessage.findFirst).mockResolvedValue(null);
     vi.mocked(prisma.supportCaseMessage.create).mockResolvedValue({ id: 'audit-message' } as never);
@@ -530,12 +538,12 @@ describe('withSupportRefundCaseAuthorization', () => {
       'c1',
       'agent-1',
       (row) => expect(row?.orderId).toBe('order-1'),
-      async (appendAuditNote) => appendAuditNote('payment-1', 'Refund audit repaired'),
+      async (appendAuditNote) => appendAuditNote('legacy-refund-key', 'payment-1', 'Refund audit repaired'),
     );
 
     expect(prisma.refund.updateMany).toHaveBeenCalledWith({
       where: {
-        id: { in: ['legacy-refund'] },
+        idempotencyKey: 'legacy-refund-key',
         paymentId: 'payment-1',
         status: 'PROCESSED',
         supportCaseAuditRecordedAt: null,
@@ -563,16 +571,20 @@ describe('withSupportRefundCaseAuthorization', () => {
       orderId: 'order-1',
       intent: 'refund',
     } as never);
-    vi.mocked(prisma.refund.findMany).mockResolvedValue([
-      { id: 'refund-1', supportCaseId: 'other-case', supportCaseAuditRecordedAt: null },
-    ] as never);
+    vi.mocked(prisma.refund.findUnique).mockResolvedValue({
+      id: 'refund-1',
+      paymentId: 'payment-1',
+      status: 'PROCESSED',
+      supportCaseId: 'other-case',
+      supportCaseAuditRecordedAt: null,
+    } as never);
 
     await expect(
       withSupportRefundCaseAuthorization(
         'c1',
         'agent-1',
         (row) => expect(row?.orderId).toBe('order-1'),
-        async (appendAuditNote) => appendAuditNote('payment-1', 'Refund audit repair'),
+        async (appendAuditNote) => appendAuditNote('refund-key-1', 'payment-1', 'Refund audit repair'),
       ),
     ).rejects.toMatchObject({
       statusCode: 409,
