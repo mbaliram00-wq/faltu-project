@@ -87,7 +87,7 @@ describe('map-match ops boundary', () => {
     'denies %s from all protected map-match handlers',
     async (role) => {
       activeRole = role;
-      const requests: Array<Promise<Response>> = [
+      const requests: Array<Promise<globalThis.Response>> = [
         fetch(baseUrl + '/map-match/status'),
         fetch(baseUrl + '/map-match/tracks/rider-1'),
         fetch(baseUrl + '/map-match/track/track-1'),

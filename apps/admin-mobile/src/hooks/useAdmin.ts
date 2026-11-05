@@ -174,7 +174,7 @@ function messageOf(e: unknown): string {
 const PROBE_TIMEOUT_MS = 4000;
 
 /** fetch bounded by a timeout, so no probe can stall the console. */
-async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
+async function fetchWithTimeout(url: string, ms: number): Promise<globalThis.Response> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
   try {
