@@ -52,7 +52,7 @@ async function startServer(deps: { authorization?: boolean } = {}): Promise<void
   baseUrl = `http://127.0.0.1:${address.port}`;
 }
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
+async function request(path: string, init?: RequestInit): Promise<globalThis.Response> {
   const response = await fetch(`${baseUrl}${path}`, init);
   await response.arrayBuffer();
   return response;
