@@ -1252,6 +1252,13 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const assignedRiderId = await deps.assignedRiderOf(id);
       if (!riderOwnsAssignment(user, assignedRiderId)) throw forbidden('Not your delivery');
     }
+    // Support cancellation must use POST /:id/cancel so its case authorization
+    // and refund outcome are part of one explicit request/response contract.
+    // Check before idempotent replay so PATCH can never be used as the support
+    // cancellation entry point, including after the order already reached CANCELLED.
+    if (user.role === 'support' && req.body.status === 'CANCELLED') {
+      throw forbidden('Support cancellation must use POST /orders/:id/cancel');
+    }
     // Idempotent replay (timeout → retry): the transition already happened.
     // Return the committed row and never re-run stock hooks or event stamps.
     if (existing.status === req.body.status) {
@@ -1263,11 +1270,6 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     // a generic status PATCH must never manufacture a refund without a ledger row.
     if (req.body.status === 'REFUNDED') {
       throw forbidden('Refund status is owned by payment and return workflows');
-    }
-    // Support cancellation must use POST /:id/cancel so its case authorization
-    // and refund outcome are part of one explicit request/response contract.
-    if (user.role === 'support' && req.body.status === 'CANCELLED') {
-      throw forbidden('Support cancellation must use POST /orders/:id/cancel');
     }
     // Delivery completion has one trusted entry point: POST /delivery-proof.
     // This blocks rider bypasses (including the old "complete without code" UI)
