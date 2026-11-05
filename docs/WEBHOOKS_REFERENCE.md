@@ -91,11 +91,12 @@ Delivery contract:
 Retry & disable policy:
 
 1. Each transition enqueues one `WebhookDelivery` outbox row per enabled webhook (durable — survives restarts).
-2. A monolith worker sweeps due rows every 2s; PostgreSQL `FOR UPDATE SKIP LOCKED` claims each row with a 45-second lease and fencing token before network I/O. Each attempt is a single signed `POST` with an 8-second deadline and `X-Faltu-Delivery-Id`.
-3. Exponential backoff between attempts: 2s → 4s → 8s → 16s (cap 60s), scheduled via `nextAttemptAt`.
-4. After 5 consecutive failures the webhook is auto-disabled (`enabled=false`, `disabledAt` set), no longer dispatched, and the failed row is dead-lettered (marked delivered — no DLQ; revisit if volume grows).
-5. Success resets the failure streak; re-enabling via admin PATCH also resets it. Expired leases are reclaimable after worker failure; stale workers cannot acknowledge a row after another worker claims it.
-6. Delivery is best-effort and never blocks the order transition. Semantics are at-least-once: receivers should deduplicate by `X-Faltu-Delivery-Id`, because a sender crash after receiver commit but before local acknowledgement can cause replay.
+2. Every 2 seconds, each monolith replica claims up to five due rows with PostgreSQL `FOR UPDATE SKIP LOCKED`. A per-replica guard allows only one active batch; each batch sends at most five POSTs concurrently. PostgreSQL claims/leases—not Redis—coordinate replicas.
+3. Each row receives a 45-second lease and a worker token. The worker revalidates and extends ownership immediately before POST, then renews the lease every 15 seconds while the request is active. A stale/superseded owner cannot send after failing the ownership check or acknowledge another worker's claim.
+4. DNS resolution is bounded to 3 seconds and each HTTP request to 8 seconds. The sender exposes `X-Faltu-Delivery-Id` so receivers can deduplicate retries.
+5. Failure streaks use PostgreSQL atomic increments. Auto-disable is a conditional update that only applies while the current failure count remains at least five and the endpoint is still enabled; this prevents concurrent lost increments and a stale failure from overriding a success reset. After five consecutive failures, the webhook is disabled and the failing row is dead-lettered (marked delivered — no DLQ; revisit if volume grows).
+6. Success resets the failure streak; re-enabling via admin PATCH also resets it. Exponential backoff remains 2s → 4s → 8s → 16s (cap 60s), scheduled via `nextAttemptAt`.
+7. Delivery is best-effort and never blocks the order transition. Semantics are at-least-once: a receiver can see a replay if the sender crashes after the receiver commits but before local acknowledgement; deduplicate by `X-Faltu-Delivery-Id`.
 
 Secret handling: the secret is auto-generated (or caller-supplied, min 16 chars) and returned exactly once at creation — it is never readable again from the API.
 
