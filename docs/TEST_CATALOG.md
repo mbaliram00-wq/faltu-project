@@ -205,7 +205,8 @@
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
 | `packages/api-client/src/api-client.test.ts` | api-client | 16 tests |
-| `packages/modules/ads/src/ads.test.ts` | ads | 6 tests |
+| `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
+| `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 99 tests |
 | `packages/modules/cart/src/routes-checkout-replay.test.ts` | cart | 6 tests |
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 47 tests |
