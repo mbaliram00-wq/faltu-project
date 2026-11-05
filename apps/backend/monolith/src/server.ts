@@ -110,6 +110,7 @@ import {
 } from '@faltu/modules/payment';
 import {
   createInventoryRoutes,
+  canManageStore,
   reserveLines,
   promoteLines,
   softReserveLines,
@@ -130,7 +131,6 @@ import {
   deleteDeviceTokenOf,
   getPreference,
 } from '@faltu/modules/notification';
-import { sniffProofImageType } from '@faltu/modules/order';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
 import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries } from '@faltu/modules/dispatch';
@@ -433,32 +433,6 @@ const mapMatchService = new MapMatchService({
 // 10-min idle expiry: a rider stalling under 4 fixes cannot leak a window key.
 const mapMatchWindow = new MatchWindow(redisKv, { windowTtlSec: 600 });
 const imageService = new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' });
-const imageStorage = diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads');
-/**
- * Legacy proof photos predate the StoredImageRecord.private marker. Their
- * record.productId is the order id, unlike public catalog images (product id).
- * Verify that distinction and also cover already-associated legacy proofs.
- * Cache results by image id to avoid a database lookup on each CDN miss.
- */
-async function isLegacyPrivateProofImage(id: string, productId: string | null): Promise<boolean> {
-  const cacheKey = `faltu:img:legacy-proof-private:${id}`;
-  const cached = await redis.get(cacheKey);
-  if (cached === '1') return true;
-  if (cached === '0') return false;
-
-  const owningOrder = productId
-    ? await prisma.order.findUnique({ where: { id: productId }, select: { id: true } })
-    : null;
-  const associatedProof = owningOrder
-    ? null
-    : await prisma.deliveryProof.findFirst({
-        where: { photoUrl: `/images/${id}` },
-        select: { orderId: true },
-      });
-  const isPrivate = Boolean(owningOrder || associatedProof);
-  await redis.set(cacheKey, isPrivate ? '1' : '0', 'EX', isPrivate ? 86400 : 3600);
-  return isPrivate;
-}
 
 /** WebP encoder (sharp, max 1024px, quality 80) — lazy import so sharp absence never breaks boot. */
 let webpEncoderPromise: Promise<ImageEncoder | undefined> | undefined;
@@ -981,10 +955,9 @@ app.use(
   },
   imageRoutes({
     service: imageService,
-    storage: imageStorage,
+    storage: diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads'),
     baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
     encoder: loadWebpEncoder(),
-    isLegacyPrivateProof: isLegacyPrivateProofImage,
     placeholder: async (productId) => {
       const product = await prisma.product.findUnique({
         where: { id: productId },
@@ -1471,46 +1444,24 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
       onError: (err) => logger.warn({ err, orderId }, 'Delivery OTP notification failed'),
     });
   },
-  // Delivery proof bytes are stored separately from public catalog images.
+  // P0: server-side evidence storage for delivery proof photos. Reuses the
+  // existing image pipeline (disk storage + CDN-shaped URL) — no new storage.
   uploadProofEvidence: async ({ orderId, bytes, contentType }) => {
     const stored = await storeImage(
       {
         kv: redisKv,
-        storage: imageStorage,
+        storage: diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads'),
         baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
         encoder: await loadWebpEncoder(),
       },
-      { bytes, productId: orderId, contentType: contentType ?? 'image/jpeg', private: true },
+      { bytes, productId: orderId, contentType: contentType ?? 'image/jpeg' },
     );
-    return { url: `/orders/${orderId}/delivery-proof/photo/${stored.id}`, id: stored.id };
+    return { url: stored.url, id: stored.id };
   },
   resolveProofEvidence: async (id: string) => {
     const record = await imageService.getRecord(id);
-    if (!record?.private) return null;
+    if (!record) return null;
     return { orderId: record.productId ?? '' };
-  },
-  readProofEvidence: async (id: string) => {
-    const [record, bytes] = await Promise.all([imageService.getRecord(id), imageStorage.get(id)]);
-    if (!bytes) return null;
-
-    // Never trust contentType on stored legacy records: older upload handlers
-    // accepted client-supplied MIME values. Verify the actual bytes and only
-    // serve the three supported raster formats on the private reader.
-    const safeBytes = Buffer.from(bytes);
-    const contentType = sniffProofImageType(safeBytes);
-    if (!contentType) return null;
-
-    if (record?.private && record.productId) {
-      return { orderId: record.productId, bytes: safeBytes, contentType };
-    }
-
-    // Historical evidence used /images/:id before private metadata existed.
-    const legacyProof = await prisma.deliveryProof.findFirst({
-      where: { photoUrl: `/images/${id}` },
-      select: { orderId: true },
-    });
-    if (!legacyProof) return null;
-    return { orderId: legacyProof.orderId, bytes: safeBytes, contentType };
   },
   // Order-create idempotency is now durable (OrderCreationIdempotency table);
   // Redis is no longer on this path. Kept as a no-op seam for compatibility.
@@ -1664,6 +1615,7 @@ app.use(
 app.use(
   '/ads',
   createAdsRoutes({
+    canManageStore,
     counters: async (storeId: string) => {
       const rows = await prisma.adCampaign.findMany({
         where: { storeId, status: 'ACTIVE' },

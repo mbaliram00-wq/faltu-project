@@ -5,6 +5,7 @@
  */
 export {
   createCampaign,
+  getCampaign,
   listCampaigns,
   setCampaignStatus,
   rankCampaigns,

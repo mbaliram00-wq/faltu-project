@@ -163,3 +163,18 @@ The dark-store partner/manager console is an operations surface, not a substitut
 - Established sockets are revalidated on a bounded interval (3 seconds by default). A missing session id, denied entitlement, or authorization timeout removes the socket from fan-out and closes it with policy code 4001. Reconnect is checked again; a stale socket cannot regain access with an old token.
 - The gateway fails closed when the entitlement query times out or its dependencies fail. It does not trust a browser-provided store id; it compares the persisted session to the DB-backed account and Staff/store ownership records.
 - Verification includes deterministic unit cases and isolated Postgres + Redis integration tests for Staff deactivation and partner outlet-ownership removal. CI must pass on the current PR head before release.
+
+
+## Retail media / ads campaign scope (2026-11-04)
+
+| Route | Buyer | Partner | Admin |
+|---|---|---|---|
+| `GET /ads/campaigns` | Deny | Own store only; explicit storeId and DB-backed ownership | Global or explicit store |
+| `POST /ads/campaigns` | Deny | Own store only; product must belong to that store | Any existing store; product/store pairing enforced |
+| `PATCH /ads/campaigns/:id` | Deny | Campaign's persisted store must be owned | Allow |
+| `POST /ads/events` | Active campaigns only; identity is session-derived | Deny | Deny |
+| `GET /ads/rank` | Active ranking for requested store | Own store only | Allow |
+
+Partner authorization reuses inventory's `canManageStore` database check; missing authorization wiring denies partner campaign management. The campaign service validates the product/store pair before inserting a campaign.
+
+**Residual integrity risk:** buyer event submissions are authenticated and bound to the session identity, but this HTTP event path is not yet deduplicated or protected by server-verifiable impression/click proofs. Do not use raw client counters as chargeable billing evidence.
