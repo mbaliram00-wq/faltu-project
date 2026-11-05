@@ -269,19 +269,24 @@ function OrdersScreen() {
   const orderPayment = detail?.payment ?? null;
   const paymentLookupError = detail?.paymentError ?? null;
   const refundCaseRequired = orderPayment?.status === 'CONFIRMED';
+  const refundAuditRepairRequired = orderPayment?.status === 'REFUNDED';
+  const refundCaseActionRequired = refundCaseRequired || refundAuditRepairRequired;
   const canCancelForDetail = Boolean(detail?.timeline?.actions?.canCancel);
   const {
     data: supportCases,
     error: supportCasesError,
     isLoading: supportCasesLoading,
     refetch: refetchSupportCases,
-  } = useSupportCases(refundCaseRequired && canCancelForDetail ? selected : null);
+  } = useSupportCases(refundCaseActionRequired ? selected : null);
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [lookup, setLookup] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const cancellationInFlight = useRef(false);
   const [selectedRefundCaseId, setSelectedRefundCaseId] = useState<string | null>(null);
+  const [refundConfirm, setRefundConfirm] = useState(false);
+  const [refunding, setRefunding] = useState(false);
+  const refundInFlight = useRef(false);
   const [settleConfirm, setSettleConfirm] = useState(false);
   const [settling, setSettling] = useState(false);
   const settlementInFlight = useRef(false);
@@ -337,6 +342,63 @@ function OrdersScreen() {
     [supportCases, order?.id],
   );
   const selectedRefundCase = eligibleRefundCases.find((item: any) => item.id === selectedRefundCaseId) ?? null;
+
+  const executeRefund = useCallback(async () => {
+    if (
+      !selected ||
+      !orderPayment ||
+      !selectedRefundCase ||
+      refundInFlight.current ||
+      paymentLookupError
+    ) {
+      setToast('Refund action blocked: confirm payment status and select the exact linked refund case.');
+      setRefundConfirm(false);
+      return;
+    }
+    const auditRepair = orderPayment.status === 'REFUNDED';
+    if (orderPayment.status !== 'CONFIRMED' && !auditRepair) {
+      setToast('Payment is not in a refundable or audit-repair state.');
+      setRefundConfirm(false);
+      return;
+    }
+    refundInFlight.current = true;
+    setRefunding(true);
+    try {
+      const updated = await api.refundPayment(orderPayment.id, selectedRefundCase.id);
+      setToast(
+        auditRepair
+          ? `Payment remains ${updated.status} · Support audit note recorded`
+          : `Refund request recorded · payment status ${updated.status}`,
+      );
+      setRefundConfirm(false);
+      const [ordersRefreshed, detailRefreshed, casesRefreshed] = await Promise.all([
+        refetch(),
+        refetchDetail(),
+        refetchSupportCases(),
+      ]);
+      if (!ordersRefreshed || !detailRefreshed || !casesRefreshed) {
+        setToast(
+          auditRepair
+            ? 'Refund audit request completed, but the current order/case view did not fully refresh.'
+            : `Refund request returned ${updated.status}, but the current order/case view did not fully refresh.`,
+        );
+      }
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Refund request failed. Verify the payment ledger before retrying.');
+      setRefundConfirm(false);
+    } finally {
+      refundInFlight.current = false;
+      setRefunding(false);
+    }
+  }, [
+    selected,
+    orderPayment,
+    selectedRefundCase,
+    paymentLookupError,
+    refetch,
+    refetchDetail,
+    refetchSupportCases,
+  ]);
 
   const executeCancel = useCallback(async () => {
     if (!selected || cancellationInFlight.current || paymentLookupError) return;
@@ -479,11 +541,15 @@ function OrdersScreen() {
             {canCancelNow && paymentLookupError ? (
               <ErrorRow message={`Payment status could not be verified: ${paymentLookupError}. Retry the order lookup before cancelling.`} onRetry={refetchDetail} />
             ) : null}
-            {canCancelNow && refundCaseRequired ? (
+            {refundCaseActionRequired ? (
               <>
-                <Text style={styles.sectionTitle}>Refund authorization</Text>
+                <Text style={styles.sectionTitle}>
+                  {refundAuditRepairRequired ? 'Refund audit case' : 'Refund authorization'}
+                </Text>
                 <Text style={styles.muted}>
-                  This confirmed payment requires an OPEN or RESOLVED refund-intent case linked to this exact order, even when automatic refund is disabled. The server checks the case again immediately before any refund.
+                  {refundAuditRepairRequired
+                    ? 'This payment is already REFUNDED. Select its linked OPEN or RESOLVED refund-intent case to record or repair the Support audit note. This action does not send another PSP request.'
+                    : 'This confirmed payment requires an OPEN or RESOLVED refund-intent case linked to this exact order, even when automatic refund is disabled. The server checks the case again immediately before any refund.'}
                 </Text>
                 {supportCasesError ? (
                   <ErrorRow message="Support cases could not be loaded. Retry before cancelling this paid order." onRetry={refetchSupportCases} />
@@ -512,12 +578,28 @@ function OrdersScreen() {
                     ))}
                   </View>
                 ) : (
-                  <Text style={styles.muted}>No OPEN/RESOLVED refund-intent case is linked to this order. Create or reopen the correct case before cancelling this confirmed payment.</Text>
+                  <Text style={styles.muted}>
+                    {refundAuditRepairRequired
+                      ? 'No eligible linked case is available to record the missing Support audit note.'
+                      : 'No OPEN/RESOLVED refund-intent case is linked to this order. Create or reopen the correct case before refunding or cancelling this confirmed payment.'}
+                  </Text>
                 )}
               </>
             ) : null}
 
             <Text style={styles.sectionTitle}>Actions</Text>
+            {refundCaseActionRequired ? (
+              <TouchableOpacity
+                style={[styles.dangerBtn, (supportCasesLoading || !!supportCasesError || !selectedRefundCase || refunding) && { opacity: 0.5 }]}
+                onPress={() => setRefundConfirm(true)}
+                disabled={supportCasesLoading || !!supportCasesError || !selectedRefundCase || refunding}
+                accessibilityLabel={refundAuditRepairRequired ? 'Record refund audit' : 'Refund payment'}
+              >
+                <Text style={styles.dangerBtnText}>
+                  {refundAuditRepairRequired ? 'Record refund audit' : 'Refund payment'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
             {canCancelNow ? (
               <TouchableOpacity
                 style={[styles.dangerBtn, cancelActionDisabled && { opacity: 0.5 }]}
@@ -553,6 +635,18 @@ function OrdersScreen() {
           onConfirm={executeCancel}
           onCancel={() => setConfirm(false)}
           busy={cancelling}
+        />
+        <Confirm
+          visible={refundConfirm}
+          title={refundAuditRepairRequired ? 'Record refund audit?' : 'Refund payment?'}
+          message={refundAuditRepairRequired
+            ? `Payment ${short(orderPayment?.id ?? '')} is already refunded. This records the audit note on linked case ${short(selectedRefundCase?.id ?? '')} and does not send another PSP request.`
+            : `Payment ${short(orderPayment?.id ?? '')} will be refunded using linked case ${short(selectedRefundCase?.id ?? '')}. This moves money through the payment provider.`}
+          confirmLabel={refundAuditRepairRequired ? 'Record audit' : 'Refund'}
+          cancelLabel="Keep payment"
+          onConfirm={executeRefund}
+          onCancel={() => setRefundConfirm(false)}
+          busy={refunding}
         />
         <Confirm
           visible={settleConfirm}
