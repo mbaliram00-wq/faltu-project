@@ -357,6 +357,7 @@ describe('withSupportRefundCaseAuthorization', () => {
     vi.mocked(prisma.refund.findMany).mockResolvedValue([
       { id: 'refund-1', supportCaseId: 'c1', supportCaseAuditRecordedAt: null },
     ] as never);
+    vi.mocked(prisma.refund.updateMany).mockResolvedValue({ count: 1 } as never);
 
     const sequence: string[] = [];
     tx.$queryRaw.mockImplementation(async () => {
