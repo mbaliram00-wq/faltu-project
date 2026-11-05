@@ -6,6 +6,7 @@ export {
   getCaseTimeline,
   replyToCase,
   updateCase,
+  withSupportRefundCaseAuthorization,
   type SupportServiceDeps,
   type CreateCaseInput,
   type SupportTimelineEntry,
