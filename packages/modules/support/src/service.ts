@@ -58,12 +58,12 @@ async function lockSupportCase(tx: Prisma.TransactionClient, caseId: string): Pr
 }
 
 /**
- * Hold the case lock across the full refund/provider operation. Case status and
- * intent changes use the same lock, so an OPEN/RESOLVED case cannot be closed
- * or reclassified between authorization and the financial mutation.
+ * Hold the case lock only for a short authorization/claim or audit transaction.
+ * The payment module persists a durable PENDING refund claim before calling the
+ * PSP outside this transaction; updateCase checks that claim before mutation.
  *
  * The supplied validator is shared with the payment module at the monolith
- * composition root. Audit notes are written inside the locked transaction.
+ * composition root. Audit note + ledger audit timestamp commit together.
  */
 export async function withSupportRefundCaseAuthorization<T>(
   caseId: string | undefined,
@@ -85,7 +85,7 @@ export async function withSupportRefundCaseAuthorization<T>(
       const appendAuditNote = async (paymentId: string, body: string): Promise<void> => {
         const processedRefunds = await tx.refund.findMany({
           where: { paymentId, status: 'PROCESSED' },
-          select: { id: true, supportCaseId: true },
+          select: { id: true, supportCaseId: true, supportCaseAuditRecordedAt: true },
         });
         if (!processedRefunds.length) {
           throw conflict('Processed refund ledger row not found for audit repair', {
@@ -104,13 +104,20 @@ export async function withSupportRefundCaseAuthorization<T>(
           });
         }
 
+        const unrecordedRefundIds = processedRefunds
+          .filter((refund) => refund.supportCaseAuditRecordedAt === null)
+          .map((refund) => refund.id);
+        if (!unrecordedRefundIds.length) return;
+
         // Also handles repair of a pre-existing refund whose ledger row was
         // created before Support case linking was introduced. Never reassign
         // a refund already attributed to a different case.
-        await tx.refund.updateMany({
+        const recorded = await tx.refund.updateMany({
           where: {
+            id: { in: unrecordedRefundIds },
             paymentId,
             status: 'PROCESSED',
+            supportCaseAuditRecordedAt: null,
             OR: [{ supportCaseId: null }, { supportCaseId: caseId }],
           },
           data: {
@@ -118,6 +125,7 @@ export async function withSupportRefundCaseAuthorization<T>(
             supportCaseAuditRecordedAt: new Date(),
           },
         });
+        if (recorded.count === 0) return;
 
         const existingMessage = await tx.supportCaseMessage.findFirst({
           where: { caseId, authorId: actorId, authorRole: 'support', body },
@@ -135,7 +143,7 @@ export async function withSupportRefundCaseAuthorization<T>(
       };
       return work(appendAuditNote);
     },
-    { maxWait: 5_000, timeout: 30_000 },
+    { maxWait: 5_000, timeout: 10_000 },
   );
 }
 
