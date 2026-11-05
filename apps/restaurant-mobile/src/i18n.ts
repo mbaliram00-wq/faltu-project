@@ -169,11 +169,11 @@ const EN = {
   'more.language': 'Language',
   'more.hours': 'Store hours',
   'more.hoursReadOnly': 'Set by Faltu city operations — contact support to change.',
-  'more.gross': 'Gross',
-  'more.deductions': 'Deductions',
-  'more.net': 'Net',
+  'more.gross': 'Food gross',
+  'more.deductions': 'Platform fee',
+  'more.net': 'Net payable',
   'more.settlementNote':
-    'Deductions are platform fees and adjustments. Itemised breakdown is not exposed by the current API.',
+    'Food gross excludes delivery fees. The deduction is the platform fee calculated on food gross; this view does not provide separate GST, TDS, refund or adjustment lines.',
 
   'common.retry': 'Retry',
   'common.close': 'Close',
@@ -336,11 +336,11 @@ const HI: Record<MessageKey, string> = {
   'more.language': 'भाषा',
   'more.hours': 'स्टोर समय',
   'more.hoursReadOnly': 'फाल्टू सिटी ऑप्स तय करता है — बदलने के लिए सहायता से संपर्क करें।',
-  'more.gross': 'ग्रॉस',
-  'more.deductions': 'कटौती',
-  'more.net': 'नेट',
+  'more.gross': 'खाने की सकल बिक्री',
+  'more.deductions': 'प्लेटफ़ॉर्म शुल्क',
+  'more.net': 'देय शुद्ध राशि',
   'more.settlementNote':
-    'कटौती में प्लेटफ़ॉर्म फीस और समायोजन हैं। मौजूदा API पूरा ब्यौरा नहीं देता।',
+    'खाने की सकल बिक्री में डिलीवरी शुल्क शामिल नहीं है। कटौती खाने की सकल बिक्री पर गणना किया गया प्लेटफ़ॉर्म शुल्क है। इस विवरण में GST, TDS, रिफंड या अन्य समायोजन की अलग-अलग पंक्तियाँ उपलब्ध नहीं हैं।',
 
   'common.retry': 'फिर कोशिश करें',
   'common.close': 'बंद करें',

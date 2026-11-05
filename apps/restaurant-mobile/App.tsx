@@ -110,7 +110,14 @@ import {
 } from './src/partner-scope';
 import { funnelPct, barScaleMax, HUB_TABS, type HubTab } from './src/owner-hub';
 import { ring, silence } from './src/ringer';
-import { registerForPush, initialOrderPush, subscribeToOrderPush, type PushSetup } from './src/push';
+import {
+  registerForPush,
+  refreshPushRegistration,
+  subscribeToPushTokenChanges,
+  initialOrderPush,
+  subscribeToOrderPush,
+  type PushSetup,
+} from './src/push';
 import { ticketHtml } from './src/ticket-format';
 import { printTicket, shareTicket } from './src/ticket';
 import {
@@ -832,18 +839,67 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
   }, []);
 
-  // Register this device for new-order push; failure only downgrades the badge.
+  // Keep the OS device token in sync. Retry on foreground after transient
+  // network failures; native token rotation is persisted immediately.
   useEffect(() => {
     if (!token) {
       setPushSetup('pending');
       return;
     }
-    let stale = false;
-    void registerForPush((t, p) => api.registerDeviceToken(t, p)).then((r) => {
-      if (!stale) setPushSetup(r);
+
+    let active = true;
+    let registering = false;
+    let refreshQueued = false;
+    let latestRotatedToken = '';
+    // All token writers share one queue. If the initial token read resolves
+    // after an OS rotation, persist the newer rotated token, never the stale read.
+    let registrationQueue: Promise<unknown> = Promise.resolve();
+    const register = (deviceToken: string, platform?: string) => {
+      const tokenToPersist = latestRotatedToken || deviceToken;
+      const write = registrationQueue.then(() => api.registerDeviceToken(tokenToPersist, platform));
+      registrationQueue = write.then(() => undefined, () => undefined);
+      return write;
+    };
+
+    const stopTokenListener = subscribeToPushTokenChanges(
+      register,
+      (status) => {
+        if (active) setPushSetup(status);
+      },
+      (rotatedToken) => {
+        latestRotatedToken = rotatedToken;
+      },
+    );
+
+    const syncRegistration = async (requestPermission: boolean) => {
+      if (registering) {
+        refreshQueued = true;
+        return;
+      }
+      registering = true;
+      try {
+        const status = requestPermission
+          ? await registerForPush(register)
+          : await refreshPushRegistration(register);
+        if (active) setPushSetup(status);
+      } finally {
+        registering = false;
+        if (active && refreshQueued) {
+          refreshQueued = false;
+          void syncRegistration(false);
+        }
+      }
+    };
+
+    void syncRegistration(true);
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void syncRegistration(false);
     });
+
     return () => {
-      stale = true;
+      active = false;
+      stopTokenListener();
+      appStateSubscription.remove();
     };
   }, [token, api]);
 

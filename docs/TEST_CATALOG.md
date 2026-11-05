@@ -170,12 +170,13 @@
 | `apps/restaurant-mobile/src/alerts.test.ts` | restaurant-mobile | 12 tests |
 | `apps/restaurant-mobile/src/auth-screen.test.ts` | restaurant-mobile | 4 tests |
 | `apps/restaurant-mobile/src/authz.test.ts` | restaurant-mobile | 12 tests |
-| `apps/restaurant-mobile/src/i18n.test.ts` | restaurant-mobile | 13 tests |
+| `apps/restaurant-mobile/src/i18n.test.ts` | restaurant-mobile | 14 tests |
 | `apps/restaurant-mobile/src/labels.test.ts` | restaurant-mobile | 45 tests |
 | `apps/restaurant-mobile/src/order-ops.test.ts` | restaurant-mobile | 18 tests |
 | `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/partner-scope.test.ts` | restaurant-mobile | 8 tests |
+| `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 7 tests |
 | `apps/restaurant-mobile/src/sync-state.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/ticket.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-web/src/alerts.test.ts` | restaurant-web | 10 tests |
