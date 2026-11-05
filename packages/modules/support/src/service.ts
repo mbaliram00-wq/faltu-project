@@ -86,6 +86,7 @@ export async function createCase(
 export async function listCases(opts: {
   buyerId?: string;
   riderId?: string;
+  orderId?: string;
   status?: SupportCaseStatus;
   limit?: number;
 }): Promise<SupportCase[]> {
@@ -93,6 +94,7 @@ export async function listCases(opts: {
     where: {
       ...(opts.buyerId ? { buyerId: opts.buyerId } : {}),
       ...(opts.riderId ? { riderId: opts.riderId } : {}),
+      ...(opts.orderId ? { orderId: opts.orderId } : {}),
       ...(opts.status ? { status: opts.status } : {}),
     },
     orderBy: { createdAt: 'desc' },
