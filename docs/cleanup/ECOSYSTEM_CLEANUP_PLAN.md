@@ -134,3 +134,5 @@ For each focused PR:
 ## Decision
 
 Proceed in this order: repository truth → app ownership and workflow evidence → smallest safe app consolidation → package consumer audit → infrastructure cost review. Avoid a broad refactor or mass deletion.
+
+- **Phase 6 — duplicate helper consolidation:** tracked in [PHASE_6_DUPLICATE_HELPER_CONSOLIDATION.md](./PHASE_6_DUPLICATE_HELPER_CONSOLIDATION.md). Identical operator ID display formatting is centralized in `@faltu/utils/ids` for admin-mobile, admin-web, picker-mobile and support-web. Role-specific action confirmation logic remains local. support-mobile's copy is intentionally retained because adding `@faltu/utils` solely for this helper would add a new dependency surface.
