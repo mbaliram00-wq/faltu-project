@@ -204,7 +204,7 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 16 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 18 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 99 tests |
@@ -288,8 +288,9 @@
 | `packages/modules/returns/src/metrics.test.ts` | returns | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 36 tests |
+| `packages/modules/supplier/src/routes.receipt-idempotency.test.ts` | supplier | 4 tests |
 | `packages/modules/supplier/src/supplier.routes.test.ts` | supplier | 12 tests |
-| `packages/modules/supplier/src/supplier.test.ts` | supplier | 3 tests |
+| `packages/modules/supplier/src/supplier.test.ts` | supplier | 14 tests |
 | `packages/modules/support/src/support.test.ts` | support | 26 tests |
 | `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 39 tests |
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
@@ -327,6 +328,7 @@
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 5 tests |
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 11 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 5 tests |
+| `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 6 tests |
 
 ## 4. Not present yet (Planned in TESTING_STRATEGY)
 

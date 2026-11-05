@@ -14185,6 +14185,28 @@ paths:
                 properties:
                   replenishments:
                     type: array
+                    items:
+                      type: object
+                      required: [id, storeId, productId, quantity, receivedQuantity, pendingQuantity, remainingQuantity, pendingReceipts, status, createdAt]
+                      properties:
+                        id: { type: string, format: uuid }
+                        storeId: { type: string, format: uuid }
+                        productId: { type: string, format: uuid }
+                        quantity: { type: integer, minimum: 1 }
+                        receivedQuantity: { type: integer, minimum: 0 }
+                        pendingQuantity: { type: integer, minimum: 0 }
+                        remainingQuantity: { type: integer, minimum: 0 }
+                        pendingReceipts:
+                          type: array
+                          items:
+                            type: object
+                            required: [id, quantity, coldChain]
+                            properties:
+                              id: { type: string }
+                              quantity: { type: integer, minimum: 1 }
+                              coldChain: { type: boolean }
+                        status: { type: string, enum: [OPEN, RECEIVED, CANCELLED] }
+                        createdAt: { type: string, format: date-time }
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -14234,10 +14256,19 @@ paths:
       tags:
       - Supplier
       summary: Receive goods against a replenishment request
-      description: 'Idempotent per client-supplied receiptId (defaults to a server UUID). Receiving is the only writer of retail stock. A store with cuisine set is a restaurant (Mode F) — the receipt row is written for audit but no StockSlot is added.'
+      description: 'A stable receiptId in the request body or Idempotency-Key header is mandatory. PostgreSQL row-lock claims enforce cumulative receipt quantities; PENDING claims reserve quantity until the inventory StockOperation journal confirms stock. Retrying the same key replays stock application safely. Successful responses represent COMMITTED receipts. Restaurant Mode F receipts are audit-only.'
       operationId: receiveReplenishment
       security:
       - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]{8,128}$'
       requestBody:
         required: true
         content:
@@ -14257,15 +14288,42 @@ paths:
                   default: false
                 receiptId:
                   type: string
-                  format: uuid
-                  description: Idempotency key; server-generated when omitted
+                  minLength: 8
+                  maxLength: 128
+                  pattern: '^[A-Za-z0-9._:-]{8,128}$'
+                  description: Stable idempotency key; required when Idempotency-Key header is omitted
       responses:
         '201':
-          description: Receipt recorded
+          description: Receipt committed after stock application
           content:
             application/json:
               schema:
                 type: object
+                required: [receipt]
+                properties:
+                  receipt:
+                    type: object
+                    required: [id, requestId, storeId, productId, quantity, coldChain, receivedAt]
+                    properties:
+                      id:
+                        type: string
+                      requestId:
+                        type: string
+                        format: uuid
+                      storeId:
+                        type: string
+                        format: uuid
+                      productId:
+                        type: string
+                        format: uuid
+                      quantity:
+                        type: integer
+                        minimum: 1
+                      coldChain:
+                        type: boolean
+                      receivedAt:
+                        type: string
+                        format: date-time
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

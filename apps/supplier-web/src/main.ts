@@ -44,7 +44,7 @@ let supplyOrders: { id: string; storeId: string; status: string; grossPaisa: num
 let statements: { id: string; cycleStart: string; cycleEnd: string; grossPaisa: number; commissionPaisa: number; deductionsPaisa: number; netPaisa: number; status: string }[] = [];
 let notifications: Notification[] = [];
 let supplyUnavailable = false;
-let replenishments: { id: string; storeId: string; productId: string; quantity: number; status: string; createdAt: string }[] = [];
+let replenishments: { id: string; storeId: string; productId: string; quantity: number; receivedQuantity: number; pendingQuantity: number; remainingQuantity: number; pendingReceipts: { id: string; quantity: number; coldChain: boolean }[]; status: string; createdAt: string }[] = [];
 let replenishProductId = '';
 let replenishQty = 10;
 let statusMsg = '';
@@ -190,12 +190,32 @@ function render() {
       if (loading) return;
       const requestId = (btn as HTMLElement).dataset['receive']!;
       const qty = Number((btn as HTMLElement).dataset['qty'] ?? '0');
+      // A pending server claim already has its own retry button/id. Keep a
+      // separate local key only for a new attempt whose response may be lost
+      // before the server claim becomes visible.
+      const retryReceiptId = (btn as HTMLElement).dataset['receiptId'];
+      const receiptStorageKey = retryReceiptId
+        ? null
+        : `faltu:supplier:receipt:new:${storeId()}:${requestId}:${qty}`;
+      const storedReceiptId = receiptStorageKey ? localStorage.getItem(receiptStorageKey) : null;
+      const storedClaimIsVisible = storedReceiptId
+        ? replenishments.some((request) =>
+            request.id === requestId && request.pendingReceipts.some((receipt) => receipt.id === storedReceiptId),
+          )
+        : false;
+      const receiptId = retryReceiptId ?? (
+        storedReceiptId && !storedClaimIsVisible ? storedReceiptId : crypto.randomUUID()
+      );
+      if (receiptStorageKey) localStorage.setItem(receiptStorageKey, receiptId);
       loading = true;
       render();
       void client()
-        .receiveReplenishment({ requestId, quantity: qty, receiptId: crypto.randomUUID() })
+        .receiveReplenishment({ requestId, quantity: qty, receiptId })
         .then(() => loadReplenishments())
-        .then(() => setStatus(`Received ${qty} × ${short(requestId)}`))
+        .then(() => {
+          if (receiptStorageKey) localStorage.removeItem(receiptStorageKey);
+          setStatus(`Received ${qty} × ${short(requestId)}`);
+        })
         .catch((e) => setStatus(String(e)))
         .finally(() => { loading = false; render(); });
     });
@@ -412,11 +432,11 @@ function renderReplenish() {
               ? replenishments
                   .map((r) => `<tr>
               <td>${escapeHtml(productName(r.productId))}<br/><code class="muted">${short(r.productId)}</code></td>
-              <td>${r.quantity}</td>
+              <td><strong>${r.receivedQuantity}/${r.quantity}</strong><br/><small class="muted">${r.remainingQuantity} remaining · ${r.pendingQuantity} pending</small></td>
               <td><span class="badge">${r.status}</span></td>
               <td class="row">${
                 r.status === 'OPEN'
-                  ? `<button type="button" data-receive="${r.id}" data-qty="${r.quantity}" ${loading ? 'disabled' : ''}>Receive</button>`
+                  ? r.pendingReceipts.map((receipt) => `<button type="button" data-receive="${r.id}" data-qty="${receipt.quantity}" data-receipt-id="${escapeHtml(receipt.id)}" ${loading ? 'disabled' : ''}>Retry ${receipt.quantity}</button>`).join('') + (r.remainingQuantity > 0 ? `<button type="button" data-receive="${r.id}" data-qty="${r.remainingQuantity}" ${loading ? 'disabled' : ''}>Receive ${r.remainingQuantity}</button>` : '')
                   : '<span class="muted">—</span>'
               }</td>
             </tr>`)

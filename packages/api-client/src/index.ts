@@ -31,6 +31,19 @@ export class ApiError extends Error {
   }
 }
 
+export interface ReplenishmentRecord {
+  id: string;
+  storeId: string;
+  productId: string;
+  quantity: number;
+  receivedQuantity: number;
+  pendingQuantity: number;
+  remainingQuantity: number;
+  pendingReceipts: { id: string; quantity: number; coldChain: boolean }[];
+  status: string;
+  createdAt: string;
+}
+
 export interface HealthResponse {
   status: string;
   service?: string;
@@ -1647,16 +1660,7 @@ export interface FaltuApiClient {
   /** Supplier: accept/reject/fulfill a supply order. */
   transitionSupplyOrder: (id: string, to: 'ACCEPTED' | 'REJECTED' | 'FULFILLED') => Promise<unknown>;
   /** Supplier (ETERNAL_SPLIT supply): replenishment requests. */
-  listReplenishments: (opts?: { storeId?: string; status?: 'OPEN' | 'RECEIVED' | 'CANCELLED' }) => Promise<
-    {
-      id: string;
-      storeId: string;
-      productId: string;
-      quantity: number;
-      status: string;
-      createdAt: string;
-    }[]
-  >;
+  listReplenishments: (opts?: { storeId?: string; status?: 'OPEN' | 'RECEIVED' | 'CANCELLED' }) => Promise<ReplenishmentRecord[]>;
   /** Supplier (ETERNAL_SPLIT supply): raise a replenishment request. */
   createReplenishment: (input: {
     storeId: string;
@@ -1668,7 +1672,8 @@ export interface FaltuApiClient {
     requestId: string;
     quantity: number;
     coldChain?: boolean;
-    receiptId?: string;
+    /** Stable client-generated idempotency key; reuse unchanged on every retry. */
+    receiptId: string;
   }) => Promise<{
     receipt: {
       id: string;
@@ -3740,12 +3745,16 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     listSupplyOrders: () => request('GET', '/supplier/orders'),
     transitionSupplyOrder: (id, to) => request('POST', `/supplier/orders/${encodeURIComponent(id)}/transition`, { to }),
     listSupplierStatements: () => request('GET', '/supplier/statements'),
-    listReplenishments: (opts) => {
+    listReplenishments: async (opts) => {
       const params = new URLSearchParams();
       if (opts?.storeId) params.set('storeId', opts.storeId);
       if (opts?.status) params.set('status', opts.status);
       const qs = params.toString();
-      return request('GET', `/supplier/replenishments${qs ? `?${qs}` : ''}`);
+      const response = await request<{ replenishments: ReplenishmentRecord[] }>(
+        'GET',
+        `/supplier/replenishments${qs ? `?${qs}` : ''}`,
+      );
+      return response.replenishments;
     },
     createReplenishment: (input) => request('POST', '/supplier/replenishments', input),
     receiveReplenishment: (input) => request('POST', '/supplier/receipts', input),

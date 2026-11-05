@@ -1606,7 +1606,8 @@ app.use('/inventory', catalogLimiter, createInventoryRoutes({ idempotencyKv }));
 app.use(
   '/supplier',
   createSupplierRoutes({
-    applyReceipt: restockLines,
+    applyReceipt: (storeId, lines, operationKey) =>
+      restockLines(storeId, lines, undefined, operationKey),
     canManageStore,
     resolveReceiptStoreId: async (requestId, receiptId) => {
       // On a replay, authorize against the receipt that will actually be
