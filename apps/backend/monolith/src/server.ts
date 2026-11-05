@@ -3009,10 +3009,9 @@ let surgePrecomputeTimer: ReturnType<typeof setInterval> | null = null;
 // WebhookDelivery rows every 2s; retries survive restarts via the DB outbox.
 const WEBHOOK_WORKER_INTERVAL_MS = 2_000;
 const WEBHOOK_WORKER_LOCK_KEY = 'faltu:webhooks:outbox-worker-lock';
-// Lock must outlive one delivery round (batch of 50 POSTs); 15s covers a slow
-// round, and if a round truly outlives it the row sweep is still per-row
-// idempotent — the lock's job is to stop the common 2x-delivery case.
-const WEBHOOK_WORKER_LOCK_TTL_SEC = 15;
+// One tick claims at most five rows and processes them concurrently. DNS is
+// capped at 3s and each HTTP request at 8s; 30s leaves margin for DB work.
+const WEBHOOK_WORKER_LOCK_TTL_SEC = 30;
 let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
 // Internal refund → order side-effect outbox. DB row locks/leases coordinate
 // replicas; Redis is deliberately not a dependency for this recovery path.
