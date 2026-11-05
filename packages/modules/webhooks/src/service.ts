@@ -59,10 +59,20 @@ export interface WebhookServiceDeps {
     $transaction?: unknown;
   };
   /** POST sender — global fetch in monolith, mock in tests. */
-  post?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{
+  post?: (url: string, init: {
+    method: string;
+    headers: Record<string, string>;
+    body: string;
+    signal?: AbortSignal;
+  }) => Promise<{
     ok: boolean;
     status?: number;
   }>;
+  /** Internal worker overrides used by deterministic timeout tests. */
+  postTimeoutMs?: number;
+  dnsTimeoutMs?: number;
+  deliveryLeaseMs?: number;
+  transactionTimeoutMs?: number;
   /** DNS resolver for the delivery-time SSRF re-check (mock in tests). */
   lookupHost?: (hostname: string) => Promise<Array<{ address: string; family: number }>>;
   /** SSRF guard bypass — monolith enables only in non-production. */
@@ -213,12 +223,14 @@ function deliveryStore(deps: WebhookServiceDeps) {
   };
 }
 
-/** Rows swept per worker tick. */
+/** Maximum rows one worker invocation may process. Rows are claimed individually. */
 export const WEBHOOK_WORKER_BATCH = 50;
-/** A worker owns a delivery for at most 45 seconds; expired claims are reclaimable. */
+/** One delivery claim is renewed immediately before a bounded HTTP request. */
 export const WEBHOOK_DELIVERY_LEASE_MS = 45_000;
-/** Partner receivers must tolerate at-least-once delivery after a crash post-send. */
+/** Outbound network calls have hard deadlines below the refreshed row lease. */
 export const WEBHOOK_HTTP_TIMEOUT_MS = 8_000;
+export const WEBHOOK_DNS_TIMEOUT_MS = 3_000;
+export const WEBHOOK_TRANSACTION_TIMEOUT_MS = 10_000;
 
 /**
  * Persist one outbound delivery to the outbox. The worker retries it across
@@ -242,113 +254,207 @@ export async function enqueueWebhookDelivery(
 }
 
 /**
- * Atomically claim due deliveries before network I/O. PostgreSQL SKIP LOCKED
- * lets multiple monolith replicas process disjoint rows. Lease tokens fence
- * stale workers from acknowledging rows reclaimed by a newer worker.
+ * Claim one due delivery at a time. The database lease therefore starts close
+ * to the send attempt rather than expiring while a large sequential batch waits.
+ * Multiple monolith replicas coordinate through PostgreSQL SKIP LOCKED; Redis
+ * is not part of delivery correctness.
  *
- * Delivery is at-least-once: a receiver commit followed by a sender crash
- * before acknowledgement can replay. Receivers should deduplicate by ID.
+ * DNS resolution is bounded and the lease is renewed immediately before POST.
+ * The hard HTTP deadline is shorter than that renewed lease. Outcome writes
+ * verify the fencing token in a transaction and update the parent failure
+ * streak with a database-side increment, so concurrent failures cannot be lost.
+ *
+ * Delivery remains at-least-once if a receiver commits and the sender crashes
+ * before local acknowledgement. Receivers must deduplicate the delivery ID.
  */
 export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promise<number> {
   const db = store(deps);
   const outbox = deliveryStore(deps);
   const now = deps.now ?? (() => new Date());
-  const leaseToken = randomBytes(16).toString('hex');
-  const leaseUntil = new Date(now().getTime() + 45_000);
+  const postTimeoutMs = deps.postTimeoutMs ?? WEBHOOK_HTTP_TIMEOUT_MS;
+  const dnsTimeoutMs = deps.dnsTimeoutMs ?? WEBHOOK_DNS_TIMEOUT_MS;
+  const leaseMs = deps.deliveryLeaseMs ?? WEBHOOK_DELIVERY_LEASE_MS;
+  const txTimeoutMs = deps.transactionTimeoutMs ?? WEBHOOK_TRANSACTION_TIMEOUT_MS;
+  const post = deps.post ?? ((url, init) => fetch(url, init));
   const prisma = deps.prisma as unknown as {
-    $transaction?: <T>(fn: (tx: {
-      $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<WebhookDeliveryRow[]>;
-    }) => Promise<T>) => Promise<T>;
+    $transaction?: <T>(
+      fn: (tx: {
+        $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>;
+        partnerWebhook: {
+          update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<PartnerWebhookRow>;
+        };
+        webhookDelivery: {
+          update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown>;
+        };
+      }) => Promise<T>,
+      options?: { maxWait?: number; timeout?: number },
+    ) => Promise<T>;
   };
-  if (!prisma.$transaction) throw new Error('webhook worker requires transactional PostgreSQL claim support');
-
-  const rows = await prisma.$transaction((tx) => tx.$queryRaw`
-    WITH due AS (
-      SELECT "id"
-      FROM "WebhookDelivery"
-      WHERE "deliveredAt" IS NULL
-        AND "nextAttemptAt" <= ${now()}
-        AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${now()})
-      ORDER BY "createdAt" ASC
-      LIMIT ${WEBHOOK_WORKER_BATCH}
-      FOR UPDATE SKIP LOCKED
-    )
-    UPDATE "WebhookDelivery" AS delivery
-    SET "lockedUntil" = ${leaseUntil},
-        "leaseToken" = ${leaseToken},
-        "updatedAt" = ${now()}
-    FROM due
-    WHERE delivery."id" = due."id"
-    RETURNING delivery."id", delivery."webhookId", delivery."event",
-      delivery."payload", delivery."attempts", delivery."deliveredAt",
-      delivery."nextAttemptAt", delivery."createdAt",
-      delivery."lockedUntil", delivery."leaseToken"
-  `);
-  if (rows.length === 0) return 0;
-
-  const mark = async (row: WebhookDeliveryRow, data: Record<string, unknown>): Promise<boolean> => {
-    const result = await outbox.updateMany({
-      where: { id: row.id, deliveredAt: null, leaseToken },
-      data: { ...data, lockedUntil: null, leaseToken: null },
-    });
-    return result.count === 1;
-  };
+  if (typeof prisma.$transaction !== 'function') {
+    throw new Error('webhook worker requires transactional PostgreSQL claim/finalize support');
+  }
 
   let handled = 0;
-  for (const row of rows) {
+  for (let index = 0; index < WEBHOOK_WORKER_BATCH; index += 1) {
+    const claimTime = now();
+    const leaseToken = randomBytes(16).toString('hex');
+    const leaseUntil = new Date(claimTime.getTime() + leaseMs);
+    const claimedRows = await prisma.$transaction(async (tx) => {
+      return tx.$queryRaw`
+        WITH due AS (
+          SELECT "id"
+          FROM "WebhookDelivery"
+          WHERE "deliveredAt" IS NULL
+            AND "nextAttemptAt" <= ${claimTime}
+            AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${claimTime})
+          ORDER BY "createdAt" ASC
+          LIMIT 1
+          FOR UPDATE SKIP LOCKED
+        )
+        UPDATE "WebhookDelivery" AS delivery
+        SET "lockedUntil" = ${leaseUntil},
+            "leaseToken" = ${leaseToken},
+            "updatedAt" = ${claimTime}
+        FROM due
+        WHERE delivery."id" = due."id"
+        RETURNING delivery."id", delivery."webhookId", delivery."event",
+          delivery."payload", delivery."attempts", delivery."deliveredAt",
+          delivery."nextAttemptAt", delivery."createdAt",
+          delivery."lockedUntil", delivery."leaseToken"
+      ` as WebhookDeliveryRow[];
+    }, { maxWait: 5_000, timeout: txTimeoutMs });
+    const row = claimedRows[0] as WebhookDeliveryRow | undefined;
+    if (!row) break;
     if (row.leaseToken !== leaseToken) continue;
+
     const webhook = (await db.findUnique({ where: { id: row.webhookId } })) as PartnerWebhookRow | null;
-    if (!webhook || !webhook.enabled) {
-      if (await mark(row, { deliveredAt: now(), attempts: row.attempts + 1 })) handled += 1;
-      continue;
-    }
-
-    const body = JSON.stringify(row.payload);
-    let failed = false;
-    try {
-      await assertPublicResolvedHost(new URL(webhook.url).hostname, deps.lookupHost, deps.allowPrivateHosts);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8_000);
+    let ok = false;
+    let status: number | undefined;
+    if (webhook?.enabled) {
       try {
-        const sender = deps.post ?? ((url, init) => fetch(url, init));
-        const response = await sender(webhook.url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Faltu-Signature': signPartnerWebhook(webhook.secret, body),
-            'X-Faltu-Event': row.event,
-            'X-Faltu-Delivery-Id': row.id,
+        let dnsTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            assertPublicResolvedHost(new URL(webhook.url).hostname, deps.lookupHost, deps.allowPrivateHosts),
+            new Promise<never>((_, reject) => {
+              dnsTimer = setTimeout(() => reject(new Error('webhook DNS lookup timed out')), dnsTimeoutMs);
+            }),
+          ]);
+        } finally {
+          if (dnsTimer) clearTimeout(dnsTimer);
+        }
+
+        // Renew only if this worker still owns a non-expired fencing token.
+        // This is deliberately the final database operation before the POST.
+        const sendStart = now();
+        const renewed = await outbox.updateMany({
+          where: {
+            id: row.id,
+            deliveredAt: null,
+            leaseToken,
+            lockedUntil: { gt: sendStart },
           },
-          body,
-          signal: controller.signal,
-        } as Parameters<NonNullable<WebhookServiceDeps['post']>>[1]);
-        failed = !response.ok;
-      } finally {
-        clearTimeout(timer);
+          data: { lockedUntil: new Date(sendStart.getTime() + leaseMs) },
+        });
+        if (renewed.count === 1) {
+          const controller = new AbortController();
+          let postTimer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            const body = JSON.stringify(row.payload);
+            const response = await Promise.race([
+              post(webhook.url, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Faltu-Signature': signPartnerWebhook(webhook.secret, body),
+                  'X-Faltu-Event': row.event,
+                  'X-Faltu-Delivery-Id': row.id,
+                },
+                body,
+                signal: controller.signal,
+              }),
+              new Promise<never>((_, reject) => {
+                postTimer = setTimeout(() => {
+                  controller.abort();
+                  reject(new Error('webhook POST timed out'));
+                }, postTimeoutMs);
+              }),
+            ]);
+            ok = response.ok;
+            status = response.status;
+          } finally {
+            if (postTimer) clearTimeout(postTimer);
+          }
+        } else {
+          // Another worker reclaimed this delivery after our DNS check.
+          // Never make an external request with a stale lease.
+          continue;
+        }
+      } catch {
+        ok = false;
       }
-    } catch {
-      failed = true;
     }
 
-    if (!failed) {
-      if (await mark(row, { deliveredAt: now() })) {
-        await db.update({ where: { id: webhook.id }, data: { failureCount: 0, lastSuccessAt: now(), lastFailureAt: null } });
-        handled += 1;
-      }
-      continue;
-    }
+    const finishedAt = now();
+    const finalized = await prisma.$transaction(async (tx) => {
+      const owned = await tx.$queryRaw`
+        SELECT "id"
+        FROM "WebhookDelivery"
+        WHERE "id" = ${row.id}
+          AND "deliveredAt" IS NULL
+          AND "leaseToken" = ${leaseToken}
+          AND "lockedUntil" > ${finishedAt}
+        FOR UPDATE
+      `;
+      if (owned.length === 0) return false;
 
-    const failures = webhook.failureCount + 1;
-    if (shouldDisableWebhook(failures)) {
-      await db.update({ where: { id: webhook.id }, data: { failureCount: failures, lastFailureAt: now(), enabled: false, disabledAt: now() } });
-      if (await mark(row, { deliveredAt: now(), attempts: row.attempts + 1 })) handled += 1;
-    } else if (await mark(row, {
-      attempts: row.attempts + 1,
-      nextAttemptAt: new Date(now().getTime() + nextWebhookRetryDelayMs(failures)),
-    })) {
-      await db.update({ where: { id: webhook.id }, data: { failureCount: failures, lastFailureAt: now() } });
-      handled += 1;
-    }
+      if (!webhook || !webhook.enabled) {
+        await tx.webhookDelivery.update({
+          where: { id: row.id },
+          data: { deliveredAt: finishedAt, attempts: row.attempts + 1, lockedUntil: null, leaseToken: null },
+        });
+        return true;
+      }
+
+      if (ok) {
+        await tx.partnerWebhook.update({
+          where: { id: webhook.id },
+          data: { failureCount: 0, lastSuccessAt: finishedAt, lastFailureAt: null },
+        });
+        await tx.webhookDelivery.update({
+          where: { id: row.id },
+          data: { deliveredAt: finishedAt, lockedUntil: null, leaseToken: null },
+        });
+        return true;
+      }
+
+      // Prisma's increment is a single SQL UPDATE, not a read/modify/write.
+      // The parent row lock serializes failure increments and success resets.
+      const failedWebhook = await tx.partnerWebhook.update({
+        where: { id: webhook.id },
+        data: { failureCount: { increment: 1 }, lastFailureAt: finishedAt },
+      });
+      const failures = failedWebhook.failureCount;
+      const disable = shouldDisableWebhook(failures);
+      if (disable) {
+        await tx.partnerWebhook.update({
+          where: { id: webhook.id },
+          data: { enabled: false, disabledAt: finishedAt },
+        });
+      }
+      await tx.webhookDelivery.update({
+        where: { id: row.id },
+        data: {
+          attempts: row.attempts + 1,
+          nextAttemptAt: new Date(finishedAt.getTime() + nextWebhookRetryDelayMs(failures)),
+          ...(disable ? { deliveredAt: finishedAt } : {}),
+          lockedUntil: null,
+          leaseToken: null,
+        },
+      });
+      return true;
+    }, { maxWait: 5_000, timeout: txTimeoutMs });
+    if (finalized) handled += 1;
   }
   return handled;
 }
