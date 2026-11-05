@@ -45,7 +45,7 @@ async function startServer(): Promise<void> {
   baseUrl = `http://127.0.0.1:${address.port}`;
 }
 
-async function post(body: unknown): Promise<Response> {
+async function post(body: unknown): Promise<globalThis.Response> {
   const response = await fetch(baseUrl + '/supplier/receipts', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
