@@ -145,6 +145,67 @@ export interface StoredImageRecord {
 /** UUID shape guard — also kills path traversal on disk-backed ids. */
 export const IMAGE_UUID_RE = /^[0-9a-f-]{36}$/;
 
+export type SupportedImageContentType = 'image/jpeg' | 'image/png' | 'image/webp';
+export const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_UPLOAD_BASE64_CHARS = Math.ceil(MAX_IMAGE_UPLOAD_BYTES / 3) * 4;
+const CANONICAL_IMAGE_BASE64_RE =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/** Detect an actual raster format from its file signature; never trust a filename or MIME header. */
+export function sniffImageContentType(
+  input: Buffer | Uint8Array,
+): SupportedImageContentType | null {
+  const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  ) {
+    return 'image/png';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes.toString('ascii', 0, 4) === 'RIFF' &&
+    bytes.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+/** Strictly decode a public image upload and require declared MIME to match its signature. */
+export function decodeImageUpload(
+  data: unknown,
+  declaredContentType?: unknown,
+): { bytes: Buffer; contentType: SupportedImageContentType } | null {
+  if (
+    typeof data !== 'string' ||
+    data.length === 0 ||
+    data.length > MAX_IMAGE_UPLOAD_BASE64_CHARS ||
+    !CANONICAL_IMAGE_BASE64_RE.test(data)
+  ) {
+    return null;
+  }
+  const bytes = Buffer.from(data, 'base64');
+  if (
+    bytes.length === 0 ||
+    bytes.length > MAX_IMAGE_UPLOAD_BYTES ||
+    bytes.toString('base64') !== data
+  ) {
+    return null;
+  }
+  const detected = sniffImageContentType(bytes);
+  if (!detected) return null;
+  const declared =
+    typeof declaredContentType === 'string' && declaredContentType.trim()
+      ? declaredContentType.trim().toLowerCase()
+      : detected;
+  if (declared !== detected) return null;
+  return { bytes, contentType: detected };
+}
+
 export interface StoreImageDeps {
   kv: ImagesKv;
   storage: ImageStorage;

@@ -1084,3 +1084,9 @@ Current claims structure: 9 roles + per-store permissions + org context estimate
 | **Firebase misconfiguration cascade** (4.8% of apps affected) | High — Firestore is the real-time layer for all 9 mobile apps | Automated rules testing in CI. Quarterly audit of all collections. |
 | **OAuth 2.1 enforcement** (Spotify 2025 cutover, PKCE mandatory) | Medium — BFF pattern handles OAuth server-side | Verify PKCE is enforced on all OAuth flows through the BFF. DPoP validation covers sender-constraining. |
 | **Retail/e-commerce credential stuffing + session hijacking** (46% of retail breaches involve customer PII) | High — 9 mobile apps, millions of users, payment + PII data | DPoP, passkey-first auth, device binding, risk scoring. Audit session revocation latency. |
+
+## Public image boundary
+
+The public `/images/upload` and `/images/:id` pipeline is for catalog-safe raster images only. Uploads must be canonical base64 and their bytes must match JPEG, PNG or WebP signatures; retrieval derives the response MIME from the bytes and sends `X-Content-Type-Options: nosniff`. SVG, HTML, arbitrary documents and unknown binary formats are not accepted or served through this public path.
+
+**Never store rider KYC, identity documents, bank evidence, vehicle documents, face/liveness artifacts or other personal evidence in this public image pipeline.** Those workflows remain disabled until a separate private evidence store has authenticated applicant/reviewer access, object-level authorization, encryption, short-lived access, retention/deletion controls and audit logging. This image hardening does not implement or approve KYC collection.

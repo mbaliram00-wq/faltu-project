@@ -5,14 +5,12 @@ import { requireRole } from '@faltu/utils/auth';
 import {
   IMAGE_UUID_RE,
   ImageService,
+  decodeImageUpload,
+  sniffImageContentType,
   storeImage,
   type ImageEncoder,
   type ImageStorage,
 } from './index.js';
-
-/** 5 MB decoded payload cap (base64 inflates ~1.33x on the wire). */
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export interface ImageRouteDeps {
   service: ImageService;
@@ -45,20 +43,20 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
     requireRole('admin', 'ops'),
     async (req: Request, res: Response) => {
       const body = (req.body ?? {}) as { data?: unknown; productId?: string; contentType?: string };
-      const data = body.data;
-      if (typeof data !== 'string' || !BASE64_RE.test(data)) {
-        res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'data must be a base64 string' } });
-        return;
-      }
-      const bytes = Buffer.from(data, 'base64');
-      if (bytes.byteLength === 0 || bytes.byteLength > MAX_UPLOAD_BYTES) {
-        res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'image empty or exceeds 5MB' } });
+      const decoded = decodeImageUpload(body.data, body.contentType);
+      if (!decoded) {
+        res.status(400).json({
+          error: {
+            code: 'BAD_REQUEST',
+            message: 'data must be canonical base64 for a JPEG, PNG or WebP image and match contentType',
+          },
+        });
         return;
       }
       const encoder = await deps.encoder;
       const stored = await storeImage(
         { kv: deps.service.kv, storage: deps.storage, baseUrl: deps.baseUrl, encoder },
-        { bytes, productId: body.productId, contentType: body.contentType },
+        { bytes: decoded.bytes, productId: body.productId, contentType: decoded.contentType },
       );
       res.status(201).json({ id: stored.id, url: stored.url, webp: stored.webp });
     },
@@ -83,6 +81,7 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
       if (fallback) {
         res.setHeader('ETag', fallback.etag);
         res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         if (String(req.headers['if-none-match'] ?? '') === fallback.etag) {
           res.status(304).end();
           return;
@@ -98,9 +97,16 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
       return;
     }
+    // Derive the response MIME from the stored bytes, not mutable upload metadata.
+    // This also prevents historical contentType values from serving HTML/SVG on the public origin.
+    const contentType = sniffImageContentType(bytes);
+    if (!contentType || (record.webp && contentType !== 'image/webp')) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
+      return;
+    }
     res.setHeader('Cache-Control', 'public, max-age=86400');
-    const type = record.webp ? 'image/webp' : (record.contentType ?? 'image/png');
-    res.type(type).send(bytes);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type(contentType).send(bytes);
   });
 
   return r;

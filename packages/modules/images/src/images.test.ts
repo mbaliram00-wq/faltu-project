@@ -6,6 +6,8 @@ import {
   pickVariant,
   cdnVariantUrl,
   srcset,
+  decodeImageUpload,
+  sniffImageContentType,
   cacheControl,
   ImageService,
   memImagesKv,
@@ -17,6 +19,34 @@ import {
 } from './index.js';
 
 const CDN = { baseUrl: 'https://cdn.faltu.app' };
+
+describe('public image upload validation', () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const webp = Buffer.from('RIFF0000WEBP');
+
+  it('sniffs only the supported raster signatures', () => {
+    expect(sniffImageContentType(jpeg)).toBe('image/jpeg');
+    expect(sniffImageContentType(png)).toBe('image/png');
+    expect(sniffImageContentType(webp)).toBe('image/webp');
+    expect(sniffImageContentType(Buffer.from('<svg></svg>'))).toBeNull();
+    expect(sniffImageContentType(Buffer.from('<html></html>'))).toBeNull();
+  });
+
+  it('decodes canonical image base64 and infers the MIME when omitted', () => {
+    expect(decodeImageUpload(jpeg.toString('base64'))).toEqual({
+      bytes: jpeg,
+      contentType: 'image/jpeg',
+    });
+  });
+
+  it('rejects MIME spoofing, active formats and non-canonical base64', () => {
+    expect(decodeImageUpload(jpeg.toString('base64'), 'text/html')).toBeNull();
+    expect(decodeImageUpload(Buffer.from('<svg></svg>').toString('base64'), 'image/svg+xml')).toBeNull();
+    expect(decodeImageUpload('Zh==', 'image/jpeg')).toBeNull();
+    expect(decodeImageUpload(Buffer.from('<!doctype html>').toString('base64'), 'image/png')).toBeNull();
+  });
+});
 
 describe('variant ladder', () => {
   it('picks closest-at-or-below target', () => {
