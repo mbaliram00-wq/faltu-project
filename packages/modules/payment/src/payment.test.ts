@@ -1,5 +1,44 @@
 import { describe, it, expect } from 'vitest';
 import { assessRefund } from './refund-engine.js';
+import { assertSupportRefundCaseAllowed } from './service.js';
+
+describe('assertSupportRefundCaseAllowed', () => {
+  const payment = { orderId: 'order-1' };
+  const linkedCase = { id: 'case-1', orderId: 'order-1', intent: 'refund', status: 'OPEN' };
+
+  it('accepts OPEN and RESOLVED refund cases linked to the exact payment order', () => {
+    expect(() => assertSupportRefundCaseAllowed(payment, linkedCase)).not.toThrow();
+    expect(() => assertSupportRefundCaseAllowed(payment, { ...linkedCase, status: 'RESOLVED' })).not.toThrow();
+  });
+
+  it('rejects a missing case', () => {
+    expect(() => assertSupportRefundCaseAllowed(payment, null)).toThrow('Linked support case not found');
+  });
+
+  it('rejects non-refund intent', () => {
+    expect(() => assertSupportRefundCaseAllowed(payment, { ...linkedCase, intent: 'other' })).toThrow(
+      'Support refunds require a refund-intent case',
+    );
+  });
+
+  it('rejects CLOSED and unknown case states', () => {
+    expect(() => assertSupportRefundCaseAllowed(payment, { ...linkedCase, status: 'CLOSED' })).toThrow(
+      'Support refund case must be OPEN or RESOLVED',
+    );
+    expect(() => assertSupportRefundCaseAllowed(payment, { ...linkedCase, status: 'PENDING' })).toThrow(
+      'Support refund case must be OPEN or RESOLVED',
+    );
+  });
+
+  it('rejects a case linked to another order or no order', () => {
+    expect(() => assertSupportRefundCaseAllowed(payment, { ...linkedCase, orderId: 'order-2' })).toThrow(
+      'Support case must be linked to the payment order',
+    );
+    expect(() => assertSupportRefundCaseAllowed(payment, { ...linkedCase, orderId: null })).toThrow(
+      'Support case must be linked to the payment order',
+    );
+  });
+});
 
 describe('assessRefund', () => {
   const baseCtx = {
