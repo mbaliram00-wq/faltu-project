@@ -87,22 +87,28 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 - Admin Mobile already centralizes mutations through `useAdmin.request()` and `confirm()`, with an in-flight guard and post-mutation refresh.
 - Picker Mobile already uses `usePicker.request()` and `confirm()` with an in-flight guard. Its confirmation rules are intentionally specific to picking, shortfalls, substitutions and restock; they should not be replaced with a universal Support/Admin action model.
 
-## 7. Regression coverage added (not executed)
+## 7. Regression coverage authored (not executed)
 
 - Payment policy helper: valid OPEN/RESOLVED exact-order case; missing case; non-refund intent; CLOSED/unknown state; mismatched and unlinked order.
-- API client and Support route: manual refunds include a provided case ID while preserving body-less admin calls; cancellation sends the linked case ID to the dedicated POST endpoint; order-scoped case lookup validates and filters the `orderId` UUID query.
+- API client: manual refunds include a provided case ID while preserving body-less admin calls; cancellation sends the linked case ID to the dedicated POST endpoint; order-scoped Support case lookup uses the `orderId` query.
+- Support route: valid order UUID is passed to the exact-order query; malformed, blank and invalid values return 400 before the service query.
 - Support Web helper: matching OPEN/RESOLVED case accepted; wrong order, other intent, CLOSED, missing and unlinked cases rejected.
 - Order service: cancellation forwards actor role and case ID into the automatic-refund callback.
 - Order route: Support POST cancellation requires the case-aware preflight; generic Support PATCH cancellation is rejected, including a same-status replay.
-- Monolith J9 integration journey: missing case, wrong order, wrong intent and CLOSED case are rejected without cancelling the order; valid RESOLVED case refunds the payment, writes a processed ledger row and appends the Support audit message.
 - Generic REFUNDED route: support/admin attempts are rejected without an order transaction or event write.
-- Support Mobile's query hook now returns an explicit refresh success flag; cancellation and settlement use it to distinguish mutation success from refresh failure.
+- Monolith J9 integration journey: missing, wrong-order, wrong-intent and CLOSED cases are rejected before order/payment mutation; valid RESOLVED case cancels, writes a refund ledger row, and records the Support audit message. The second linked order is then cancelled using its own case.
 - Existing action-safety tests cover Support Mobile settlement confirmation descriptors.
+
+## 8. Residual P1 — refund authorization time-of-check/time-of-use window
+
+The order route performs a preflight case check, and the monolith callback re-reads the case immediately before calling `markRefunded`. This materially narrows the stale-case window, but it is **not an atomic lock** across Support case state and the payment mutation/provider call. A case could theoretically be closed or unlinked after the callback's second read but before the refund is committed by the payment flow.
+
+Before treating this path as fully production-hardened, add a serialized authorization/locking mechanism or durable refund-authorization claim that Support case closure cannot race, then test the interleaving deterministically. The live J9 journey exercises the invalid and valid preflight cases but does not yet prove this concurrent interleaving. Keep this residual P1 open until that work and its integration test pass.
 
 ## Files changed by this slice
 
-- `apps/backend/monolith/src/server.ts`
 - `apps/backend/monolith/src/journeys.integration.test.ts`
+- `apps/backend/monolith/src/server.ts`
 - `apps/support-mobile/App.tsx`
 - `apps/support-mobile/src/api.ts`
 - `apps/support-web/src/main.ts`
@@ -121,12 +127,16 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 - `packages/modules/payment/src/payment.test.ts`
 - `packages/modules/payment/src/service.ts`
 - `packages/modules/support/src/routes.ts`
+- `packages/modules/support/src/routes.order-filter.test.ts`
 - `packages/modules/support/src/service.ts`
 - `packages/modules/support/src/support.test.ts`
-- `packages/modules/support/src/routes.order-filter.test.ts`
 - `docs/API.md`
 - `docs/API_CONTRACT_MATRIX.md`
+- `docs/AUTHORIZATION.md`
+- `docs/IMPLEMENTATION_STATUS.md`
+- `docs/modules/order.md`
 - `docs/modules/support.md`
+- `docs/research/swiggy-ecosystem/E2E_TEST_PLAN.md`
 - This audit report
 
 ## Verification limits
@@ -135,4 +145,4 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 - Tests were added/updated but **not executed**. No local checkout or package install is available in this session.
 - No TypeScript build, web build, Expo build, Android build, device test, or live refund/cancellation integration journey was run.
 - GitHub Actions runner allocation remains blocked as recorded in Issue #54. A run that fails before runner allocation and executes zero steps is not a source test result.
-- Keep PR #144 in draft until CI actually runs, required tests pass, and the cancellation/refund race path is exercised in an integration environment.
+- Keep PR #144 in draft until CI actually runs and required tests pass. The residual TOCTOU P1 above also needs an atomic/serialized authorization design and deterministic concurrency test before merge.
