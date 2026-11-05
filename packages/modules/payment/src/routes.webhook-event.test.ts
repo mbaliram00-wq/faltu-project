@@ -61,7 +61,7 @@ afterEach(async () => {
   });
 });
 
-async function sendWebhook(body: unknown, includeSecret = true): Promise<Response> {
+async function sendWebhook(body: unknown, includeSecret = true): Promise<globalThis.Response> {
   return fetch(baseUrl + '/payments/webhook', {
     method: 'POST',
     headers: {

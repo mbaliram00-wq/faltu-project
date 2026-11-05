@@ -64,7 +64,7 @@ async function typesenseFetch(
   cfg: TypesenseConfig,
   path: string,
   init: RequestInit = {},
-): Promise<Response> {
+): Promise<globalThis.Response> {
   if (!breakerAllow()) throw new Error('typesense circuit open');
   if (breakerState === 'HALF_OPEN') breakerTrialInFlight = true;
   const headers: Record<string, string> = {
