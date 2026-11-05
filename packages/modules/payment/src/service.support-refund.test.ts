@@ -30,7 +30,10 @@ function supportGate(lockState: { active: boolean }, auditNotes: string[]) {
       _payment: Payment,
       _actorId: string,
       _caseId: string,
-      work: (appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>) => Promise<unknown>,
+      work: (
+        appendAuditNote: (idempotencyKey: string, paymentId: string, body: string) => Promise<void>,
+        tx: unknown,
+      ) => Promise<unknown>,
     ) => {
       lockState.active = true;
       const transaction = { refund: {} };
