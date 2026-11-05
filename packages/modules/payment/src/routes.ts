@@ -736,25 +736,42 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     if (!service.canRefundPayment(user)) throw forbidden('Refund not allowed for this role');
     const id = req.params['id'] as string;
     const caseId = req.body?.caseId as string | undefined;
-    // R7 policy: support agents refund ONLY through an open support case on the
-    // payment's order (the gate throws forbidden on any miss). Admins may pass
-    // a caseId for the audit note; system/return-path refunds carry no case.
-    if (deps.supportRefunds && (user.role === 'support' || caseId)) {
-      if (!caseId) throw forbidden('Support refunds require a linked support case (caseId)');
+    // Support cannot fall back to an unlinked refund if its policy gate is not
+    // configured. Admins may omit a case; when they provide one it is validated
+    // and audited through the same locked authorization path.
+    if (user.role === 'support' && !caseId) {
+      throw forbidden('Support refunds require a linked support case (caseId)');
+    }
+    if (user.role === 'support' && !deps.supportRefunds) {
+      throw forbidden('Support refund authorization is not configured');
+    }
+
+    if (caseId && deps.supportRefunds) {
       const paymentPre = await service.getPayment(id);
       if (!paymentPre) throw notFound('Payment');
-      await deps.supportRefunds.assertRefundAllowed(paymentPre, user.sub, caseId);
+      const payment = await deps.supportRefunds.withRefundAuthorization(
+        paymentPre,
+        user.sub,
+        caseId,
+        async (appendAuditNote) => {
+          const refunded = await service.markRefunded(
+            id,
+            user.sub,
+            deps,
+            undefined,
+            `Support case ${caseId}`,
+          );
+          await appendAuditNote(
+            `Refund issued: ${refunded.refundedAmountPaisa ?? refunded.amountPaisa} paisa from payment ${refunded.id} (payment now ${refunded.status}).`,
+          ).catch(() => undefined);
+          return refunded;
+        },
+      );
+      res.json(payment);
+      return;
     }
-    const payment = await service.markRefunded(
-      id,
-      user.sub,
-      deps,
-      undefined,
-      caseId ? `Support case ${caseId}` : undefined,
-    );
-    if (caseId && deps.supportRefunds) {
-      await deps.supportRefunds.appendRefundNote(payment, user.sub, caseId).catch(() => undefined);
-    }
+
+    const payment = await service.markRefunded(id, user.sub, deps);
     res.json(payment);
   }));
 
