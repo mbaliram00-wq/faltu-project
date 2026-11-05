@@ -149,6 +149,7 @@ Issue [#145](https://github.com/mbaliram00-wq/faltu-project/issues/145) now trac
 - `docs/IMPLEMENTATION_STATUS.md`
 - `docs/cleanup/PHASE_6_SUPPORT_FINANCIAL_ACTION_AUDIT.md`
 - `docs/modules/order.md`
+- `docs/modules/payment.md`
 - `docs/modules/support.md`
 - `docs/research/swiggy-ecosystem/E2E_TEST_PLAN.md`
 - `packages/api-client/src/api-client.test.ts`
