@@ -551,7 +551,7 @@ function OrdersScreen() {
                 <Text style={styles.muted}>
                   {refundAuditRepairRequired
                     ? 'This payment is already REFUNDED. Select its linked OPEN or RESOLVED refund-intent case to record or repair the Support audit note. This action does not send another PSP request.'
-                    : 'This confirmed payment requires an OPEN or RESOLVED refund-intent case linked to this exact order, even when automatic refund is disabled. The server checks the case again immediately before any refund.'}
+                    : 'This confirmed payment requires an OPEN or RESOLVED refund-intent case linked to this exact order, even when automatic refund is disabled. The server validates the case and records a durable refund claim before contacting the payment provider.'}
                 </Text>
                 {supportCasesError ? (
                   <ErrorRow message="Support cases could not be loaded. Retry before cancelling this paid order." onRetry={refetchSupportCases} />
@@ -630,7 +630,7 @@ function OrdersScreen() {
           visible={confirm}
           title="Cancel this order?"
           message={refundCaseRequired && selectedRefundCase
-            ? `This order will be cancelled using linked refund case ${short(selectedRefundCase.id)}. The server rechecks the case before any refund.`
+            ? `This order will be cancelled using linked refund case ${short(selectedRefundCase.id)}. The server validates the case and records a durable refund claim before contacting the payment provider.`
             : 'No confirmed payment was found for this order. The server remains authoritative for cancellation eligibility.'}
           confirmLabel="Cancel order"
           cancelLabel="Keep order"
