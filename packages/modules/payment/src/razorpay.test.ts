@@ -176,6 +176,33 @@ describe('Razorpay provider HTTP', () => {
     }
   });
 
+  it('keeps the timeout active while reading a stalled response body', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_url: string, init: RequestInit) => ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: () => new Promise((_resolve, reject) => {
+          const signal = init.signal as AbortSignal;
+          signal.addEventListener('abort', () => reject(new Error('body aborted')));
+        }),
+      }));
+      vi.stubGlobal('fetch', fetchMock);
+      const provider = createRazorpayProvider(testConfig);
+      const pending = provider.fetchPayment('pay_body_timeout');
+
+      await vi.advanceTimersByTimeAsync(RAZORPAY_REQUEST_TIMEOUT_MS);
+
+      await expect(pending).rejects.toThrow(
+        `Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`,
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('throws a descriptive error on PSP failure', async () => {
     fetchMock.mockResolvedValue({
       ok: false,
