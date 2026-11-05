@@ -108,3 +108,29 @@ export function actionImpact(kind: SupportActionKind, target: string): ActionImp
 export function shortTarget(id: string): string {
   return id.length > 8 ? `${id.slice(0, 8)}…` : id;
 }
+
+/**
+ * Describe the durable refund outcome, not only the Payment.status. A payment
+ * can remain CONFIRMED while the PSP refund ledger is PENDING or FAILED.
+ */
+export function refundOutcomeMessage(
+  refund: {
+    paymentStatus: string;
+    ledgerStatus?: 'PENDING' | 'FAILED' | 'PROCESSED' | null;
+  } | null | undefined,
+): string | null {
+  if (!refund) return null;
+  if (refund.paymentStatus === 'REFUND_BLOCKED') {
+    return 'Refund blocked: no provider request was sent. Review the linked case before retrying.';
+  }
+  if (refund.ledgerStatus === 'PENDING') {
+    return 'Refund pending provider confirmation. Do not submit another refund; wait for webhook reconciliation and verify the ledger.';
+  }
+  if (refund.ledgerStatus === 'FAILED') {
+    return 'Provider refund failed. Check the refund ledger and provider response before any new attempt.';
+  }
+  if (refund.ledgerStatus === 'PROCESSED' || refund.paymentStatus === 'REFUNDED') {
+    return 'Refund processed.';
+  }
+  return `Refund outcome unconfirmed (payment status ${refund.paymentStatus}). Verify the refund ledger before retrying.`;
+}
