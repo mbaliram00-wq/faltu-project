@@ -765,12 +765,28 @@ export async function reconcileRefundWebhook(input: {
   paymentGatewayTxId: string;
   amountPaisa: number;
   status: RefundWebhookStatus;
+  refundIdempotencyKey?: string;
 }): Promise<RefundWebhookReconcileResult> {
   return prisma.$transaction(async (tx) => {
-    const matches = await tx.refund.findMany({
+    let matches = await tx.refund.findMany({
       where: { pspRefundId: input.pspRefundId },
       take: 2,
     });
+
+    // If the provider created the refund but the HTTP response carrying its
+    // refund ID was lost, recover the pre-written PENDING claim using the
+    // operation key echoed in the refund's receipt/notes.
+    if (matches.length === 0 && input.refundIdempotencyKey) {
+      const byOperationKey = await tx.refund.findUnique({
+        where: { idempotencyKey: input.refundIdempotencyKey },
+      });
+      if (byOperationKey) {
+        if (byOperationKey.pspRefundId && byOperationKey.pspRefundId !== input.pspRefundId) {
+          return { outcome: 'MISMATCH' as const, reason: 'REFUND_IDEMPOTENCY_PROVIDER_ID_MISMATCH' };
+        }
+        matches = [byOperationKey];
+      }
+    }
     if (matches.length === 0) return { outcome: 'NOT_FOUND' as const };
     if (matches.length !== 1) {
       return { outcome: 'MISMATCH' as const, reason: 'AMBIGUOUS_REFUND_ID' };
@@ -808,8 +824,12 @@ export async function reconcileRefundWebhook(input: {
     }
 
     const refundClaim = await tx.refund.updateMany({
-      where: { id: ledger.id, pspRefundId: input.pspRefundId, status: 'PENDING' },
-      data: { status: input.status },
+      where: {
+        id: ledger.id,
+        status: 'PENDING',
+        OR: [{ pspRefundId: input.pspRefundId }, { pspRefundId: null }],
+      },
+      data: { status: input.status, pspRefundId: input.pspRefundId },
     });
     if (refundClaim.count === 0) {
       const currentRefund = await tx.refund.findUnique({ where: { id: ledger.id } });
