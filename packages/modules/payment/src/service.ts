@@ -748,9 +748,9 @@ export async function markRefunded(
       {
         orderId: payment.orderId,
         // The webhook uses this durable operation id to recover a refund when
-        // Razorpay processed it but the createRefund HTTP response was lost.
+        // the createRefund HTTP response was lost. Keep provider notes stable
+        // for every retry using the same X-Refund-Idempotency key.
         faltuRefundIdempotencyKey: idempotencyKey,
-        reason: ledgerReason.slice(0, 128),
       },
       idempotencyKey,
     );
