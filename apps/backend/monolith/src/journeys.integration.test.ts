@@ -17,6 +17,7 @@ const WEBHOOK_SECRET = process.env['PAYMENT_WEBHOOK_SECRET'] ?? 'dev-webhook-sec
 const SEED = {
   buyerId: '11111111-1111-4111-8111-111111111111',
   adminId: '99999999-9999-4999-8999-999999999999',
+  supportId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
   partnerId: '88888888-8888-4888-8888-888888888888',
   pickerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   packerId: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1',
@@ -255,10 +256,38 @@ async function proveDelivery(
   expect(proof.body.orderStatus).toBe('DELIVERED');
 }
 
+async function createRefundCase(
+  buyerToken: Token,
+  supportToken: Token,
+  orderId: string,
+  opts: { intent?: string; status?: 'OPEN' | 'RESOLVED' | 'CLOSED' } = {},
+): Promise<string> {
+  const created = await call('POST', '/support', {
+    token: buyerToken,
+    body: {
+      subject: 'Refund request',
+      message: 'Please review the payment for this order.',
+      orderId,
+    },
+  });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const caseId = created.body.id as string;
+  const updated = await call('PATCH', `/support/${caseId}`, {
+    token: supportToken,
+    body: {
+      intent: opts.intent ?? 'refund',
+      ...(opts.status ? { status: opts.status } : {}),
+    },
+  });
+  expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+  return caseId;
+}
+
 describe('E2E journeys (optional, live server)', () => {
   let live = false;
   let buyer: Token | null = null;
   let admin: Token | null = null;
+  let support: Token | null = null;
   let partner: Token | null = null;
   let picker: Token | null = null;
   let rider: Token | null = null;
@@ -268,6 +297,7 @@ describe('E2E journeys (optional, live server)', () => {
     if (!live) return;
     buyer = await mint(SEED.buyerId, 'buyer');
     admin = await mint(SEED.adminId, 'admin');
+    support = await mint(SEED.supportId, 'support');
     partner = await mint(SEED.partnerId, 'partner', SEED.menuStoreId);
     picker = await mint(SEED.pickerId, 'picker', SEED.storeId);
     rider = await mint(SEED.riderId, 'rider');
@@ -400,6 +430,86 @@ describe('E2E journeys (optional, live server)', () => {
     expect(row, 'refund ledger row missing').toBeTruthy();
     expect(row!.status).toBe('PROCESSED');
     expect(row!.amountPaisa).toBe(order.totalPaisa);
+  });
+
+  it('J9 — support cancellation requires an exact OPEN/RESOLVED refund case and records the refund', async (ctx) => {
+    if (!live || !buyer || !admin || !support) {
+      ctx.skip();
+      return;
+    }
+
+    const { order: target, payment: targetPayment } = await createPaidOrder(
+      buyer,
+      SEED.menuStoreId,
+      SEED.menuProductId,
+    );
+    const { order: other } = await createPaidOrder(
+      buyer,
+      SEED.menuStoreId,
+      SEED.menuProductId,
+    );
+
+    const wrongOrderCase = await createRefundCase(buyer, support, other.id);
+    const wrongIntentCase = await createRefundCase(buyer, support, target.id, { intent: 'delivery' });
+    const closedCase = await createRefundCase(buyer, support, target.id, { status: 'CLOSED' });
+    const validCase = await createRefundCase(buyer, support, target.id, { status: 'RESOLVED' });
+
+    const attemptCancel = (caseId?: string) =>
+      call('POST', `/orders/${target.id}/cancel`, {
+        token: support!,
+        body: {
+          reason: 'Customer support refund request',
+          code: 'OTHER',
+          ...(caseId ? { caseId } : {}),
+        },
+      });
+
+    for (const [label, response] of await Promise.all([
+      attemptCancel().then((r) => ['missing case', r] as const),
+      attemptCancel(wrongOrderCase).then((r) => ['wrong order', r] as const),
+      attemptCancel(wrongIntentCase).then((r) => ['wrong intent', r] as const),
+      attemptCancel(closedCase).then((r) => ['closed case', r] as const),
+    ])) {
+      expect(response.status, `${label}: ${JSON.stringify(response.body)}`).toBe(403);
+    }
+
+    const unchangedOrder = await call('GET', `/orders/${target.id}`, { token: support });
+    expect(unchangedOrder.status).toBe(200);
+    expect(unchangedOrder.body.status).toBe('PAYMENT_CONFIRMED');
+    const unchangedPayment = await call('GET', `/payments/${targetPayment.id}`, { token: support });
+    expect(unchangedPayment.status).toBe(200);
+    expect(unchangedPayment.body.status).toBe('CONFIRMED');
+
+    const cancelled = await attemptCancel(validCase);
+    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+    expect(cancelled.body.refund?.paymentStatus).toBe('REFUNDED');
+
+    const refundedPayment = await call('GET', `/payments/${targetPayment.id}`, { token: support });
+    expect(refundedPayment.status).toBe(200);
+    expect(refundedPayment.body.status).toBe('REFUNDED');
+    expect(refundedPayment.body.refundedAmountPaisa).toBe(target.totalPaisa);
+
+    const ledger = await call('GET', `/payments/refunds?orderId=${target.id}`, { token: admin });
+    expect(ledger.status, JSON.stringify(ledger.body)).toBe(200);
+    const rows = (ledger.body as { refunds?: { orderId: string; status: string; amountPaisa: number }[] }).refunds ?? [];
+    expect(rows.some((row) =>
+      row.orderId === target.id && row.status === 'PROCESSED' && row.amountPaisa === target.totalPaisa,
+    )).toBe(true);
+
+    const auditedCase = await call('GET', `/support/${validCase}`, { token: support });
+    expect(auditedCase.status).toBe(200);
+    expect(auditedCase.body.messages?.some((message: { authorRole: string; body: string }) =>
+      message.authorRole === 'support' && message.body.includes('Refund issued after order cancellation'),
+    )).toBe(true);
+
+    // The other order's valid case was deliberately rejected for the target.
+    // It still authorizes that exact order and lets the journey leave no pending payment behind.
+    const otherCancelled = await call('POST', `/orders/${other.id}/cancel`, {
+      token: support,
+      body: { reason: 'Close test order', code: 'OTHER', caseId: wrongOrderCase },
+    });
+    expect(otherCancelled.status, JSON.stringify(otherCancelled.body)).toBe(200);
+    expect(otherCancelled.body.refund?.paymentStatus).toBe('REFUNDED');
   });
 
   it('J4 — proof gates DELIVERED and a verified proof closes it once', async (ctx) => {
