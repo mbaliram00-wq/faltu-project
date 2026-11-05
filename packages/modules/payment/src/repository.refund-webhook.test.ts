@@ -19,10 +19,11 @@ const tx = vi.hoisted(() => ({
   rootRefundFindFirst: vi.fn(),
   rootRefundFindUnique: vi.fn(),
   rootRefundCreate: vi.fn(),
+  rootRefundCreateMany: vi.fn(),
   rootRefundUpdateMany: vi.fn(),
 }));
 
-vi.mock('@faltu/db', () => ({ prisma: { $transaction: vi.fn(), payment: { findUnique: tx.rootPaymentFindUnique }, refund: { findFirst: tx.rootRefundFindFirst, findUnique: tx.rootRefundFindUnique, create: tx.rootRefundCreate, updateMany: tx.rootRefundUpdateMany } } }));
+vi.mock('@faltu/db', () => ({ prisma: { $transaction: vi.fn(), payment: { findUnique: tx.rootPaymentFindUnique }, refund: { findFirst: tx.rootRefundFindFirst, findUnique: tx.rootRefundFindUnique, create: tx.rootRefundCreate, createMany: tx.rootRefundCreateMany, updateMany: tx.rootRefundUpdateMany } } }));
 
 import { prisma } from '@faltu/db';
 import { applyRefundSlice, hasUnrecordedSupportRefund, reconcileRefundWebhook, upsertRefundRow } from './repository.js';
@@ -90,7 +91,10 @@ describe('hasUnrecordedSupportRefund repository lookup', () => {
 });
 
 describe('upsertRefundRow monotonic idempotency', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tx.rootRefundCreateMany.mockResolvedValue({ count: 0 });
+  });
 
   it('does not downgrade a concurrently processed refund on a stale PENDING replay', async () => {
     const processedFullRefund = {
@@ -129,11 +133,17 @@ describe('upsertRefundRow monotonic idempotency', () => {
   });
 
   it('rejects reuse of one refund idempotency key for a different support case', async () => {
-    tx.rootRefundFindUnique.mockResolvedValue({
-      ...pendingRefund,
-      status: 'PENDING',
-      supportCaseId: 'case-1',
-    });
+    tx.rootRefundFindUnique
+      .mockResolvedValueOnce({
+        ...pendingRefund,
+        status: 'PENDING',
+        supportCaseId: 'case-1',
+      })
+      .mockResolvedValueOnce({
+        ...pendingRefund,
+        status: 'PENDING',
+        supportCaseId: 'case-1',
+      });
 
     await expect(
       upsertRefundRow({
