@@ -170,5 +170,7 @@ export const api = {
   cancelOrder: (orderId: string, opts?: { reason?: string; code?: string; caseId?: string }) =>
     getClient().cancelOrder(orderId, opts),
   settleOrder: (orderId: string) => getClient().settleOrder(orderId),
+  refundPayment: (paymentId: string, caseId: string) =>
+    getClient().refundPayment(paymentId, { caseId }),
   replySupportCase: (id: string, body: { body: string }) => getClient().replySupportCase(id, body),
 };
