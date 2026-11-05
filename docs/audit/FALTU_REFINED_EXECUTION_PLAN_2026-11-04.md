@@ -258,3 +258,35 @@ This addendum supersedes any earlier point-in-time SHA/run references above wher
 
 ### Tool boundary
 The GitHub connector can inspect/change GitHub metadata and files but cannot run local `pnpm`, Prisma migration validation, Docker, iOS/Android builds or physical-device tests. These remain unverified until CI or a local/device runner supplies exact-SHA evidence.
+
+
+---
+
+## Execution update — 2026-11-05 (GitHub connector re-check)
+
+### Baseline and CI
+- Default branch `master` is at `5490edae577d51c457a935b0632a4563fd7ddb2c` (2026-11-05 01:21:44Z).
+- PRs #130, #133, #134 and #136 are merged; their diffs contain the dispatch order-store check, catalog report role allowlist + persisted manager assignment check, compliance global-report restriction, and cumulative/crash-safe supplier receipt flow respectively. Do not duplicate those changes.
+- Latest master CI run is [41947997028](https://github.com/mbaliram00-wq/faltu-project/actions/runs/41947997028). Gate, integration, Docker and aggregate jobs conclude failure; step arrays are empty and log downloads return `BlobNotFound`. This is evidence of unavailable job execution/logs, not a source-code test failure or pass.
+- Branch `master` reports `protected=false` and protection `enabled=false`; required status checks are off. This is a verified release governance gap. Enable protection and require the quality gate, integration, Docker, and relevant native matrix checks after runner provisioning is restored.
+- Repository owner must inspect Actions settings, hosted runner availability/entitlement, billing/spending controls and UI annotations (issue #54).
+
+### Webhook issue #121 — source confirmed still unsafe
+On current master:
+- `WEBHOOK_WORKER_BATCH=50`, `WEBHOOK_DELIVERY_LEASE_MS=45_000`, `WEBHOOK_HTTP_TIMEOUT_MS=8_000`.
+- `processWebhookDeliveries` claims all due rows with a single 45s lease and sends them sequentially. Fifty timeout-only deliveries can exceed 400 seconds; each row is not renewed/rechecked immediately before POST.
+- `apps/backend/monolith/src/server.ts` additionally acquires a Redis worker lock with 15s TTL, which may expire while the batch is still sending.
+- Failure handling loads one webhook snapshot then writes absolute `failureCount + 1`; concurrent deliveries can lose increments. Success resets to zero separately, without a defined serialized ordering against concurrent failures.
+- Existing `packages/modules/webhooks/src/webhooks.test.ts` uses in-memory maps/mocks; it does not validate PostgreSQL `FOR UPDATE SKIP LOCKED`, lease renewal or multi-worker races.
+- Existing behavior documents at-least-once delivery. Preserve stable `X-Faltu-Delivery-Id`; exactly-once external POST cannot be promised.
+
+### Isolated implementation branch
+- Created `fix/webhook-outbox-lease-safety-2026-11-05` from exact master SHA `5490edae577d51c457a935b0632a4563fd7ddb2c`.
+- This branch is intentionally not merged. A safe code implementation requires a proper DB-backed per-row lease renewal/fresh ownership check immediately before POST, plus serialized per-webhook success/failure state transitions. It also needs real PostgreSQL two-worker delayed-sender and concurrent-failure tests.
+- The connected GitHub API cannot execute pnpm, provision PostgreSQL/Redis, run migrations or inspect actual database concurrency. No claim of verification is made. Do not replace these mandatory tests with more in-memory mocks.
+
+### Next actions
+1. Repository owner restores runner execution and configures branch protection/required checks (issue #54).
+2. Continue implementation on the isolated webhook branch with transaction/lease protocol and PostgreSQL-backed integration fixture; keep #121 open.
+3. Re-run CI on the exact PR head and attach real DB concurrency evidence. Keep the PR draft until all required checks pass.
+4. Keep production webhook enablement blocked until this release gate passes.
