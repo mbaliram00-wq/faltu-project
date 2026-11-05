@@ -715,11 +715,44 @@ async function enqueueRefundOrderSideEffect(
   });
 }
 
+export interface SupportRefundWebhookAuditContext {
+  caseId: string;
+  actorId: string | null;
+  idempotencyKey: string;
+  auditRecordedAt: Date | null;
+}
+
+function supportRefundWebhookAuditContext(ledger: {
+  supportCaseId: string | null;
+  actorId: string | null;
+  idempotencyKey: string;
+  supportCaseAuditRecordedAt: Date | null;
+}): SupportRefundWebhookAuditContext | undefined {
+  return ledger.supportCaseId
+    ? {
+        caseId: ledger.supportCaseId,
+        actorId: ledger.actorId,
+        idempotencyKey: ledger.idempotencyKey,
+        auditRecordedAt: ledger.supportCaseAuditRecordedAt,
+      }
+    : undefined;
+}
+
 export type RefundWebhookReconcileResult =
   | { outcome: 'NOT_FOUND' }
   | { outcome: 'MISMATCH'; reason: string }
-  | { outcome: 'FINAL'; refund: Refund; payment: Payment | null }
-  | { outcome: 'APPLIED'; refund: Refund; payment: Payment };
+  | {
+      outcome: 'FINAL';
+      refund: Refund;
+      payment: Payment | null;
+      supportAudit?: SupportRefundWebhookAuditContext;
+    }
+  | {
+      outcome: 'APPLIED';
+      refund: Refund;
+      payment: Payment;
+      supportAudit?: SupportRefundWebhookAuditContext;
+    };
 
 /**
  * Reconcile an authenticated PSP refund callback without double-counting money.
@@ -768,6 +801,9 @@ export async function reconcileRefundWebhook(input: {
         outcome: 'FINAL' as const,
         refund: toRefund(ledger),
         payment: toPayment(paymentRow),
+        ...(supportRefundWebhookAuditContext(ledger)
+          ? { supportAudit: supportRefundWebhookAuditContext(ledger) }
+          : {}),
       };
     }
 
@@ -783,6 +819,9 @@ export async function reconcileRefundWebhook(input: {
         outcome: 'FINAL' as const,
         refund: toRefund(currentRefund),
         payment: currentPayment ? toPayment(currentPayment) : null,
+        ...(supportRefundWebhookAuditContext(currentRefund)
+          ? { supportAudit: supportRefundWebhookAuditContext(currentRefund) }
+          : {}),
       };
     }
 
@@ -793,6 +832,9 @@ export async function reconcileRefundWebhook(input: {
         outcome: 'APPLIED' as const,
         refund: toRefund(updatedRefund),
         payment: toPayment(paymentRow),
+        ...(supportRefundWebhookAuditContext(updatedRefund)
+          ? { supportAudit: supportRefundWebhookAuditContext(updatedRefund) }
+          : {}),
       };
     }
 
@@ -843,6 +885,9 @@ export async function reconcileRefundWebhook(input: {
       outcome: 'APPLIED' as const,
       refund: toRefund(updatedRefund),
       payment: toPayment(updatedPayment),
+      ...(supportRefundWebhookAuditContext(updatedRefund)
+        ? { supportAudit: supportRefundWebhookAuditContext(updatedRefund) }
+        : {}),
     };
   });
 }
