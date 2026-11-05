@@ -7,6 +7,9 @@ export interface RazorpayConfig {
   webhookSecret: string;
 }
 
+/** Bound provider latency so authorization transactions do not hold connections indefinitely. */
+export const RAZORPAY_REQUEST_TIMEOUT_MS = 15_000;
+
 export interface RazorpayOrder {
   id: string;
   entity: 'order';
@@ -63,19 +66,31 @@ async function fetchRazorpay<T>(
 ): Promise<T> {
   const url = `${config.apiBase}${path}`;
   const auth = Buffer.from(`${config.keyId}:${config.keySecret}`).toString('base64');
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Basic ${auth}`,
-      ...init.headers,
-    },
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: { description: 'Unknown error' } }));
-    throw new Error(`Razorpay ${res.status}: ${err.error?.description ?? res.statusText}`);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), RAZORPAY_REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      ...init,
+      signal: init.signal ?? controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${auth}`,
+        ...init.headers,
+      },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: { description: 'Unknown error' } }));
+      throw new Error(`Razorpay ${res.status}: ${err.error?.description ?? res.statusText}`);
+    }
+    return res.json() as Promise<T>;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error(`Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
   }
-  return res.json() as Promise<T>;
 }
 
 export function createRazorpayProvider(config: RazorpayConfig) {
