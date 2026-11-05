@@ -1027,7 +1027,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const pick = (rows: { id: string; name: string }[]) =>
         requested.length ? rows.filter((r) => requested.includes(r.id)) : rows;
 
-      let outlets: { id: string; name: string }[] = [];
+      let outlets: { id: string; name: string }[];
       if (user.role === 'partner') {
         const owned = await prisma.store.findMany({
           where: { partnerId: user.sub },
