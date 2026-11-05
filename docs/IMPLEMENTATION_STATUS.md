@@ -41,7 +41,7 @@
 | **Refund ledger (R4)**                                                   | ✅ `Refund` rows keyed by the PSP idempotency key (ADR-045) + `GET /payments/refunds` |
 | **Support→refund gate (R7)**                                            | ✅ support refunds and confirmed-payment cancellations require an exact-order refund-intent case in OPEN/RESOLVED state; cancellation validates before mutation and again before auto-refund |
 | **Stuck-dispatch watchdog (R6)**                                         | ✅ 30s sweep re-offers `PACKED` orders whose offer pool lapsed (5-min escalation dedupe) |
-| **E2E journeys J1–J3**                                                   | ✅ live integration suite (`journeys.integration.test.ts`) — food, grocery, cancel→refund |
+| **E2E journeys J1–J9**                                                   | ✅ live integration suite (`journeys.integration.test.ts`) — food, grocery, buyer cancel→refund, Support case-authorized cancel→refund (runtime verification pending) |
 | **Case timeline + admin exceptions (W7)**                                  | ✅ `GET /support/:id/timeline` (messages + authoritative order events) + `/ops/alerts` money exceptions |
 | **Consoles show the new surfaces (W8)**                                   | ✅ admin-web ops dashboard renders money exceptions; support-web case detail renders the timeline (extracted renderer + tests) |
 
