@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express, { type Express } from 'express';
 import type { Server } from 'node:http';
 
@@ -81,7 +81,12 @@ describe('catalog route authorization', () => {
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });
 
-  afterAll(() => server?.close());
+  afterEach(async () => {
+    if (!server) return;
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  });
 
   async function req(method: string, path: string, body?: unknown) {
     const res = await fetch(`${base}${path}`, {
@@ -203,4 +208,44 @@ describe('catalog route authorization', () => {
     vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({ id: '44444444-4444-4444-8444-444444444444', storeId: '22222222-2222-4222-8222-222222222222', subject: 'x', status: 'OPEN', messages: [] } as never);
     expect(await req('GET', '/catalog/stores/22222222-2222-4222-8222-222222222222/support-cases/44444444-4444-4444-8444-444444444444')).toBe(403);
   });
+
+  it.each(['picker', 'packer', 'kitchen', 'supplier', 'rider', 'buyer'])(
+    '%s cannot read the cross-outlet business report even with a storeId claim',
+    async (role) => {
+      actingAs = role;
+      actingSub = `${role}-1`;
+      const status = await req('GET', '/catalog/business/report');
+      expect(status).toBe(403);
+      expect(prisma.store.findMany).not.toHaveBeenCalled();
+      expect(prisma.store.findUnique).not.toHaveBeenCalled();
+    },
+  );
+
+  it('allows a manager with an active persisted Staff assignment to view its own outlet report', async () => {
+    actingAs = 'manager';
+    actingSub = 'manager-1';
+    const status = await req('GET', '/catalog/business/report');
+    expect(status).toBe(200);
+    expect(prisma.staff.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        userId: 'manager-1',
+        storeId: actingStore,
+        role: 'manager',
+        active: true,
+      }),
+    }));
+    expect(prisma.store.findUnique).toHaveBeenCalledWith({
+      where: { id: actingStore },
+      select: { id: true, name: true },
+    });
+  });
+
+  it('denies a manager without an active persisted Staff assignment', async () => {
+    actingAs = 'manager';
+    actingSub = 'manager-unmapped';
+    const status = await req('GET', '/catalog/business/report');
+    expect(status).toBe(403);
+    expect(prisma.store.findUnique).not.toHaveBeenCalled();
+  });
+
 });

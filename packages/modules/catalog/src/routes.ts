@@ -1010,6 +1010,9 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     requireAuth,
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (!['partner', 'manager', 'admin', 'support'].includes(user.role)) {
+        throw forbidden('Business reports are restricted to partners, managers and operations staff');
+      }
       const days =
         req.query['days'] !== undefined && req.query['days'] !== ''
           ? Number(req.query['days'])
@@ -1024,7 +1027,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const pick = (rows: { id: string; name: string }[]) =>
         requested.length ? rows.filter((r) => requested.includes(r.id)) : rows;
 
-      let outlets: { id: string; name: string }[] = [];
+      let outlets: { id: string; name: string }[];
       if (user.role === 'partner') {
         const owned = await prisma.store.findMany({
           where: { partnerId: user.sub },
@@ -1038,7 +1041,12 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
           orderBy: { createdAt: 'asc' },
         });
         outlets = pick(all);
-      } else if (user.storeId) {
+      } else {
+        // Managers see only the outlet with a currently active, DB-backed
+        // Staff assignment. Never infer financial access from a JWT storeId.
+        if (!user.storeId || !(await canManageCatalogStore(user, user.storeId))) {
+          throw forbidden('Not allowed to view this store business report');
+        }
         const own = await prisma.store.findUnique({
           where: { id: user.storeId },
           select: { id: true, name: true },
