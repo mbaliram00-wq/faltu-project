@@ -373,6 +373,8 @@ function ordersHtml() {
   const eligibleRefundCases = order
     ? orderRefundCases.filter((item) =>
         item.orderId === String(order.id) &&
+        item.buyerId === payment?.userId &&
+        item.riderId === null &&
         item.intent === 'refund' &&
         (item.status === 'OPEN' || item.status === 'RESOLVED')
       )
