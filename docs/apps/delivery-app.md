@@ -46,15 +46,17 @@ rider's GPS feed powers the entire logistics layer.
 
 ## Performance Budgets
 
+These are **product targets, not measured results**. Establish device/network baselines with [the Phase 7 field protocol](../audit/rider-gps-reliability-phase7-2026-11-01.md) before using them as release evidence.
+
 | Metric                         | Target (p95)     | Measurement                                |
 | ------------------------------ | ---------------- | ------------------------------------------ |
-| Cold start                     | < 2.0s           | Metro profiler + Sentry tracing            |
-| Time to online (app → GPS fix) | < 5s             | `expo-location` watch callback             |
-| Dispatch offer → modal visible | < 500ms          | Firestore onSnapshot latency               |
-| GPS batch write latency        | < 1s per batch   | TanStack Query timing                      |
+| Cold start                     | < 2.0s           | Android Macrobenchmark / startup trace      |
+| Time to online (app → accepted GPS fix) | < 5s     | Rider app + server timestamps               |
+| Dispatch offer → modal visible | < 500ms          | Socket/poll receipt to rendered offer       |
+| GPS POST response latency      | < 1s             | Network profiler + server request timing    |
 | Navigation instruction latency | < 200ms per turn | Map SDK callback                           |
-| Battery drain (8h shift)       | < 30%            | Android Battery Historian / iOS Energy Log |
-| Data usage (8h shift)          | < 50MB           | Network profiler                           |
+| Battery drain (8h field session) | < 30%           | Android Battery Historian / device stats   |
+| Data usage (8h field session)  | < 50MB           | Android data usage / network profiler      |
 | JS bundle size                 | < 10MB           | Metro bundle analyzer                      |
 
 ---
@@ -79,11 +81,9 @@ See [UI_UX_SYSTEM.md](../UI_UX_SYSTEM.md#lee-matrix--per-app) for delivery-app L
 
 ### Critical LEE Rules for Rider App
 
-1. **Offline is critical** — rider loses income without connectivity. `WOfflineBanner` persistent at top. GPS queued
-   locally.
+1. **Offline is critical** — keep `WOfflineBanner` persistent. Non-terminal order-status actions queue in memory for retry; GPS fixes are **not** queued locally. After reconnect, the next fresh fix restores live location. Do not present a missed GPS interval as replayed history.
 2. **Offer modal must never lag** — 30s acceptance window. Show skeleton immediately, populate as offer data streams in.
-3. **Navigation survives offline** — cached route displayed with "Offline — ETA may be delayed" banner. GPS continues
-   tracking.
+3. **Navigation survives offline** — keep the cached route visible with an "Offline — ETA may be delayed" banner. Remote live location becomes stale while network writes fail; it resumes on the next accepted fresh GPS fix.
 4. **Delivery proof cached** — photo stored locally if upload fails. Retried on reconnect.
 5. **Error boundary** — navigation and dispatch offer screens wrapped individually. A crash in navigation must not kill
    the dispatch offer listener.
@@ -109,7 +109,7 @@ Sentry.setUser({ id: pseudonymizedRiderId });
 
 | Scenario                                         | Capture Point                                  | Severity |
 | ------------------------------------------------ | ---------------------------------------------- | -------- |
-| GPS batch write consistently fails               | `PATCH /v1/logistics/location` retry exhausted | error    |
+| Foreground/background `POST /dispatch/location` repeatedly fails | GPS/network error code + HTTP status | error |
 | Dispatch offer accept fails after rider confirms | `PATCH /v1/dispatch/accept` error              | error    |
 | Navigation SDK crashes                           | `react-native-maps` error boundary             | fatal    |
 | Photo capture for delivery proof fails           | Camera callback error                          | warning  |
@@ -174,49 +174,43 @@ export function useRiderAnalytics() {
 The rider's GPS location is the backbone of dispatch, ETA, and live tracking. This is the most performance-sensitive
 data path in the app.
 
-### Rate Limiting
+### Rate Limiting and request contract
 
-- **Max 1 GPS write / 5 seconds** (enforced client-side and server-side)
-- Batching: accumulate GPS points, flush every 5s via `PATCH /v1/logistics/location`
-- Payload: `{ riderId, lat, lng, speed, heading, timestamp, accuracy, batteryLevel }`
-- Queue size monitor: if batch grows > 50 points (250s of offline), drop oldest 10
+- Server throttles rider location writes to **1 request per 5 seconds**.
+- Foreground app cadence: **15 seconds during an active delivery**, **60 seconds while online and idle**.
+- Native background tracking is started only for an active delivery when foreground and background location permission are granted. It requests high accuracy every **15 seconds** with a **30m distance interval**.
+- Live route: `POST /dispatch/location` (not the planned `/v1/location/ingest` service). The rider sends `lat`, `lng`, source capture time `at`, and optional `accuracy`.
+- The server accepts `at` only within 30 seconds old / 5 seconds future. Server `updatedAt` remains the receipt/update time; client capture time is not treated as server time.
+- The rider client sends one latest fix per foreground/background callback. It does **not** persist a GPS history queue or replay stale points after a network outage. A failed background POST is dropped; a subsequent fresh callback can recover.
 
-### GPS Lifecycle
+### Current GPS lifecycle (code-verified)
 
+```text
+Foreground (online)
+  active delivery: getDevicePosition → POST /dispatch/location every 15s
+  idle online:     getDevicePosition → POST /dispatch/location every 60s
+
+Native background (active delivery + both permissions)
+  expo-location: Accuracy.High, timeInterval 15s, distanceInterval 30m
+       → headless task → POST /dispatch/location
+
+Server
+  validate coordinates + optional capture time + optional accuracy
+       → rate guard (1/5s) → Redis/KV location with 60s TTL
+       → dispatch / order tracking reads latest live fix
 ```
-expo-location (background)
-    │
-    ├─── GPS point every 5s (significant-change on iOS)
-    │
-    ├─── Queue in AsyncStorage (offline resilience)
-    │
-    ├─── Flush queue via PATCH /v1/logistics/location ──► Logistics Service
-    │                                                         │
-    │                                                         ├─── H3 encode (res 12)
-    │                                                         ├─── Write to Firestore: riders/{riderId}
-    │                                                         ├─── Write to ScyllaDB (time-series)
-    │                                                         └─── Publish to Redpanda (rider.location.updated)
-    │
-    └─── Firestore onSnapshot ◄── Buyer app, Dispatch, Eagle Eye
-```
 
-### Accuracy Degradation Handling
+### Accuracy and offline behavior
 
-| GPS Accuracy          | Action                                                      | User Feedback                                  |
-| --------------------- | ----------------------------------------------------------- | ---------------------------------------------- |
-| < 10m (GPS high)      | Normal operation                                            | —                                              |
-| 10-50m (GPS medium)   | Accept with accuracy metadata in payload                    | —                                              |
-| 50-200m (GPS low)     | Request higher accuracy via `expo-location`                 | "GPS signal weak — move to open area" toast    |
-| > 200m or unavailable | Fall back to last known location + cell tower triangulation | "GPS lost — using approximate location" banner |
+The current app passes the OS-reported horizontal accuracy radius through to the backend and keeps the source capture timestamp for freshness validation. It does not yet classify accuracy into quality bands, force a second high-accuracy acquisition, use cell-tower triangulation, or persist GPS samples for offline replay. Treat a weak/stale fix as a location-quality issue; do not fabricate movement or treat an unaccepted point as live.
 
-### Battery Optimization
+The dispatch location record expires after 60 seconds without a fresh write. Availability has a separate 300-second heartbeat TTL. These are distinct signals: a rider may remain in an active delivery after their dispatch availability changes, and background tracking follows the active delivery rather than the online toggle.
 
-- Foreground service with low-power geofence (Android) — 500m radius before waking GPS
-- Significant-change location updates (iOS) — only fires when cell tower changes
-- GPS pauses when rider is stationary > 2 min — resumes on motion detection
-- Geofence triggers high-frequency GPS (1s) when approaching store/Buyer (within 200m)
-- Fallback to last known location if GPS unavailable
-- **Target: 8h shift consumes < 30% battery**
+### Battery and connectivity
+
+The native background service uses a foreground notification while sharing location during an active delivery. There is no verified 500m geofence wake-up, stationary pause, 1-second approach cadence, or battery-saving motion algorithm in the current code. Those remain experiments pending Battery Historian and field-device evidence.
+
+A network outage does not create a local GPS backlog. The rider sees stale/unavailable location and the next accepted live fix restores tracking. The delivery state flow and its in-memory non-terminal action queue are separate from GPS ingestion.
 
 ### Dispatch Offer Flow
 
@@ -253,7 +247,7 @@ indexing, and speed verification happen server-side (Location Ingestion Service)
 ### Navigation Safety
 
 - No manual text input while moving > 5 km/h — voice-only interaction
-- "Arrived" auto-detected via geofence (50m radius around destination)
+- Store arrival has a code-backed radius flow; buyer-destination geofence arrival and the 50m radius described here remain target behavior, not confirmed current functionality.
 - Speed limit display when rider exceeds 80 km/h (India city limit + margin)
 - Accident detection: sudden deceleration > 15 km/h/s → pause timer + emergency contact prompt
 - Screen dims at night (ambient light sensor) to prevent distraction
@@ -336,14 +330,17 @@ Profile. Voice AI and payout bot also respect rider's language preference.
 - Shift bidding: riders bid for high-demand time slots
 - LEE: `WSkeleton` for leaderboard, `WEmptyState` "No shifts available"
 
-### Offline Resilience
+### Offline Resilience — current vs planned
 
-- **GPS queue**: points stored in AsyncStorage, batched on reconnect (max 50 per batch)
-- **Dispatch offer**: state persisted locally (AsyncStorage) — prevents double-accept
-- **Delivery confirmation**: photo + data cached, retried on network recovery (max 3 retries, exponential backoff)
-- **Route cache**: last known route stored locally for re-display
-- **Offline earnings**: cached earnings summary, stale indicator "Last updated X min ago"
-- **Reconnect behaviour**: flush GPS queue → refresh dispatch offers → sync delivery confirmations → update earnings
+| Capability | Current implementation | Status |
+| --- | --- | --- |
+| GPS live location | No local GPS history queue. Failed foreground/background posts are not replayed; next fresh fix can restore live location. | Implemented; continuity through dead zones is not supported. |
+| Delivery state | Active order id is stored in device-private storage and restored after app restart. Non-terminal status actions queue in memory while offline and reconcile against server state. | Partial; an OS process kill loses queued taps. |
+| Delivery proof photo | Client upload uses the authorized evidence endpoint; no offline upload queue is claimed by this Phase 7 work. | Network required; verify any later persistence change separately. |
+| Route cache | This spec proposes a cached route, but current-device cache behavior has not been demonstrated in the Phase 7 audit. | Planned / unverified. |
+| Earnings cache | This spec proposes a last-known summary; no guarantee is made by the GPS path. | Planned / unverified. |
+
+Reconnect refreshes server-backed orders, offers and other app data. A fresh GPS fix is posted as a current live sample; no stale GPS batch is flushed. Do not display historical position continuity that was never recorded.
 
 ### Audio Alerts
 
@@ -473,32 +470,28 @@ All screens conform to [UI_UX_SYSTEM.md](../UI_UX_SYSTEM.md#accessibility) WCAG 
 
 Configured per [TESTING_STRATEGY.md](../TESTING_STRATEGY.md):
 
-### Unit Tests
+### Unit and integration tests — current paths
 
-| Target                                                  | Coverage | Tool |
-| ------------------------------------------------------- | -------- | ---- |
-| GPS batch logic (rate limit, queue, compression)        | > 90%    | Jest |
-| Offer state machine (accept/reject/timeout transitions) | 100%     | Jest |
-| Earnings calculation utilities                          | > 90%    | Jest |
-| Offline queue (enqueue/dequeue/flush)                   | > 90%    | Jest |
+The current rider app uses Vitest. The following tests exist in the repository; passing status must be read from the CI run for the relevant commit, not inferred from file presence.
 
-### Integration Tests
+| Test file | Coverage |
+| --- | --- |
+| `apps/delivery-mobile/src/gps.test.ts` | Permission flow, GPS-off handling, first fix timeout, timestamp/accuracy metadata, timer cleanup and diagnostic redaction |
+| `apps/delivery-mobile/src/backgroundLocationTask.test.ts` | Native task payload handling, metadata forwarding, invalid coordinate rejection and network failure containment |
+| `packages/api-client/src/api-client.test.ts` | API route/body/auth contract, including optional GPS metadata and legacy coordinate-only callers |
+| `apps/delivery-app/src/location-cadence.test.ts` | Foreground active/idle ping cadence and permission gating |
+| `apps/delivery-app/src/offline-queue.test.ts` | In-memory non-terminal order-action queue; this is not a GPS queue |
 
-| Scenario                                      | Infrastructure    | Tool |
-| --------------------------------------------- | ----------------- | ---- |
-| GPS batch → PATCH endpoint → Firestore write  | Firebase Emulator | Jest |
-| Offer onSnapshot → Offer modal → Accept PATCH | Firebase Emulator | Jest |
-| Delivery photo cache → Retry on reconnect     | AsyncStorage mock | Jest |
-| Navigation route fetch → Map display          | Mock Map SDK      | Jest |
+### Historical target tests — not the live architecture
 
-### PACT Contract Tests
+The following legacy table described a proposed Firebase/PACT architecture and is not a description of current code. Do not add these as release gates without first adopting the corresponding service and route:
 
-| Provider          | Endpoint                       | Contract                        |
-| ----------------- | ------------------------------ | ------------------------------- |
-| Logistics Service | `PATCH /v1/logistics/location` | `delivery-logistics.json`       |
-| Dispatch Service  | `PATCH /v1/dispatch/accept`    | `delivery-dispatch.json`        |
-| Dispatch Service  | `PATCH /v1/dispatch/reject`    | `delivery-dispatch-reject.json` |
-| Payout Service    | `GET /v1/payout/rider/{id}`    | `delivery-payout.json`          |
+- GPS batch writes to Firestore and persistent offline GPS history;
+- Firestore offer subscriptions;
+- `PATCH /v1/logistics/location`, `PATCH /v1/dispatch/accept`, and `PATCH /v1/dispatch/reject` contracts;
+- offline photo caching and replay.
+
+The live location contract is the unversioned monolith endpoint `POST /dispatch/location` documented in [API.md](../API.md).
 
 ### E2E Journeys
 
@@ -506,7 +499,7 @@ Configured per [TESTING_STRATEGY.md](../TESTING_STRATEGY.md):
 | --- | ------------------------------------------------------------------------ | -------------------------- |
 | 1   | Go online → Receive offer → Accept → Navigate → Pickup → Deliver         | Detox + mock server        |
 | 2   | Offer received → Reject → Next offer arrives                             | Detox                      |
-| 3   | GPS offline for 5 min → Reconnect → Batch flush → Location synced        | Maestro + Airplane mode    |
+| 3   | GPS offline for 5 min → Reconnect → Fresh fix accepted; no stale GPS replay | Maestro + Airplane mode |
 | 4   | Delivery photo fails to upload → cached → retried on reconnect           | Maestro                    |
 | 5   | Navigation while app backgrounded → Foreground → Still on correct screen | Detox                      |
 | 6   | Shift start → 8 hours → Forced offline (drive-hour limit)                | Detox                      |
@@ -561,7 +554,7 @@ sentry-cli releases files delivery-app@1.0.5 upload-sourcemaps --dist 456 --rewr
 pnpm eco e2e --app delivery
 
 # Load test (GPS endpoint)
-pnpm eco drill:smoke --endpoint /v1/logistics/location
+pnpm eco drill:smoke --endpoint /dispatch/location
 ```
 
 ### CI/CD Gates

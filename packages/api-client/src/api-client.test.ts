@@ -493,3 +493,60 @@ describe('createApiClient', () => {
   });
 
 });
+
+
+describe('rider location telemetry contract', () => {
+  it('sends capture time and accuracy while preserving the optional vehicle type', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () =>
+        JSON.stringify({
+          riderId: 'r1',
+          lat: 26.7,
+          lng: 85.1,
+          accuracy: 18.5,
+          updatedAt: '2026-10-31T03:00:01.000Z',
+        }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.updateDispatchLocation(26.7, 85.1, 'scooter', {
+      at: '2026-10-31T03:00:00.000Z',
+      accuracy: 18.5,
+    });
+
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:3000/dispatch/location');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({
+      lat: 26.7,
+      lng: 85.1,
+      vehicleType: 'scooter',
+      at: '2026-10-31T03:00:00.000Z',
+      accuracy: 18.5,
+    });
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+  });
+
+  it('keeps legacy coordinate-only callers backward compatible', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({ riderId: 'r1', lat: 26.7, lng: 85.1, updatedAt: '2026-10-31T03:00:01.000Z' }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.updateDispatchLocation(26.7, 85.1);
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({ lat: 26.7, lng: 85.1 });
+  });
+});

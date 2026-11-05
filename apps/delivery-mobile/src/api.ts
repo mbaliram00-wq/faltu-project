@@ -494,11 +494,47 @@ export function normalizeLocationError(e: unknown): DevicePositionError {
   return e as DevicePositionError;
 }
 
-/** Dev-only telemetry (§4): permission, fix outcome, no tokens/secrets. */
+/**
+ * Only coarse reliability fields are allowed into GPS diagnostics.
+ * Exact coordinates, tokens, identifiers and free-form native messages are
+ * deliberately excluded. Enable in a dedicated field build with
+ * EXPO_PUBLIC_GPS_DIAGNOSTICS=true; production defaults remain silent.
+ */
+const GPS_DIAGNOSTIC_FIELDS = new Set([
+  'status',
+  'canAskAgain',
+  'accuracyM',
+  'latencyMs',
+  'fixAgeMs',
+  'code',
+  'httpStatus',
+  'hasData',
+  'hasCoords',
+  'source',
+]);
+
+export function sanitizeGpsDiagnostics(
+  data?: Record<string, unknown>,
+): Record<string, string | number | boolean | null> | undefined {
+  if (!data) return undefined;
+  const safe: Record<string, string | number | boolean | null> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (!GPS_DIAGNOSTIC_FIELDS.has(key)) continue;
+    if (typeof value === 'string') safe[key] = value.slice(0, 80);
+    else if (typeof value === 'number' && Number.isFinite(value)) safe[key] = value;
+    else if (typeof value === 'boolean' || value === null) safe[key] = value;
+  }
+  return safe;
+}
+
+const GPS_DIAGNOSTICS_ENABLED =
+  (typeof __DEV__ !== 'undefined' && __DEV__) ||
+  process.env.EXPO_PUBLIC_GPS_DIAGNOSTICS === 'true';
+
 export function logGps(event: string, data?: Record<string, unknown>): void {
-  if (typeof __DEV__ === 'undefined' || !__DEV__) return;
-  // eslint-disable-next-line no-console -- RN device debug channel (ADR-007 covers server-side only)
-  console.log(`[gps] ${event}`, data ?? '');
+  if (!GPS_DIAGNOSTICS_ENABLED) return;
+  // eslint-disable-next-line no-console -- opt-in, allow-listed device diagnostics only
+  console.log(`[gps] ${event}`, sanitizeGpsDiagnostics(data) ?? '');
 }
 
 async function askForegroundPermission(
@@ -515,9 +551,18 @@ async function askForegroundPermission(
   return { status: asked.status, canAskAgain: asked.canAskAgain };
 }
 
+export interface DevicePositionSample {
+  lat: number;
+  lng: number;
+  /** OS-reported horizontal accuracy radius; null when the provider omits it. */
+  accuracyM: number | null;
+  /** Original OS fix capture time, not the later HTTP request time. */
+  capturedAt: string;
+}
+
 export async function getDevicePosition(opts?: {
   requestIfDenied?: boolean;
-}): Promise<{ lat: number; lng: number }> {
+}): Promise<DevicePositionSample> {
   const Location = await import('expo-location');
 
   // GPS switch first: with it off, getCurrentPositionAsync hangs (no valid
@@ -550,23 +595,43 @@ export async function getDevicePosition(opts?: {
 
   // No OS "improved accuracy" dialog mid-shift: the off-GPS path is handled
   // above; a dialog popping every 15s while the rider is driving is worse.
+  const fixStartedAt = Date.now();
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const fix = await Promise.race([
     Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.High,
       mayShowUserSettingsDialog: false,
     }),
-    new Promise<never>((_, reject) =>
-      setTimeout(
+    new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(
         () => reject(Object.assign(new Error('GPS fix timed out'), { code: GPS_TIMEOUT_CODE }) as DevicePositionError),
         GPS_FIX_TIMEOUT_MS,
-      ),
-    ),
-  ]).catch((e) => {
-    throw normalizeLocationError(e);
-  });
+      );
+    }),
+  ])
+    .catch((e) => {
+      throw normalizeLocationError(e);
+    })
+    .finally(() => {
+      // Fast fixes are common; do not leave a 30s timer alive after every ping.
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    });
+
   const { latitude, longitude } = fix.coords;
-  logGps('fix', { lat: Number(latitude.toFixed(5)), lng: Number(longitude.toFixed(5)), accuracyM: fix.coords.accuracy ?? null });
-  return { lat: latitude, lng: longitude };
+  const fixTs = (fix as { timestamp?: number }).timestamp;
+  const rawCapturedAtMs = typeof fixTs === 'number' && Number.isFinite(fixTs) ? fixTs : Date.now();
+  const capturedAtMs = Number.isFinite(new Date(rawCapturedAtMs).getTime()) ? rawCapturedAtMs : Date.now();
+  const accuracyM =
+    typeof fix.coords.accuracy === 'number' && Number.isFinite(fix.coords.accuracy) && fix.coords.accuracy >= 0
+      ? fix.coords.accuracy
+      : null;
+  const capturedAt = new Date(capturedAtMs).toISOString();
+  logGps('fix', {
+    accuracyM,
+    latencyMs: Date.now() - fixStartedAt,
+    fixAgeMs: Date.now() - capturedAtMs,
+  });
+  return { lat: latitude, lng: longitude, accuracyM, capturedAt };
 }
 
 /** Rider-facing recovery for a permanently-denied location prompt. */

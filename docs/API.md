@@ -675,7 +675,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/dispatch/my-assignments` | rider (admin/support + `?riderId`) | Jobs; limit/status · Stage 127 offset |
 | `GET` | `/dispatch/my-history` | rider | Completed / failed / returned deliveries (limit 1–100, default 20) |
 | `GET` | `/dispatch/loads` | partner/manager/admin/support | Loads; filters · Stage 137 withGps · Stage 156 sort |
-| `POST` | `/dispatch/location` | rider | Body `{ lat, lng, at? }` GPS ping (stale>30s/future rejected) |
+| `POST` | `/dispatch/location` | rider | Body `{ lat, lng }` plus optional `at` (source capture time; >30s stale / >5s future rejected), `accuracy`, `speed`, `heading`, `batteryLevel`, `vehicleType` |
 | `GET` | `/dispatch/location/:riderId` | rider (self) / ops / buyer (assigned rider) | One rider location |
 | `GET` | `/dispatch/locations` | ops / rider (self) | Pool locations; Stage 157 offset · Stage 178 sort |
 | `POST` | `/dispatch/location/batch` | rider | Up to 20 pings/call, per-ping staleness guard, 10s throttle |
