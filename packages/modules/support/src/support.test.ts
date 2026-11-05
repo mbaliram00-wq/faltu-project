@@ -21,6 +21,7 @@ vi.mock('@faltu/db', () => ({
       update: vi.fn(),
     },
     supportCaseMessage: {
+      findFirst: vi.fn(),
       create: vi.fn(),
     },
     refund: {
