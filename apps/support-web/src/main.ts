@@ -4,6 +4,7 @@
  */
 import {
   createApiClient,
+  ApiError,
   type AuthUser,
   type Order,
   type OrderEvent,
@@ -55,6 +56,7 @@ let orderIdInput = '';
 let order: Order | null = null;
 let events: OrderEvent[] = [];
 let payment: Payment | null = null;
+let paymentLookupError = '';
 let advice: { score: number; verdict: string; triggeredRules: string[] } | null = null;
 let recent: Order[] = [];
 let buyerFilter = '';
@@ -295,6 +297,7 @@ async function lookup(id: string) {
   orderIdInput = id;
   order = null;
   payment = null;
+  paymentLookupError = '';
   advice = null;
   events = [];
   orderRefundCases = [];
@@ -310,12 +313,17 @@ async function lookup(id: string) {
       if (payment.status === 'CONFIRMED') {
         advice = await api.getRefundAdvice(payment.id, 'Customer support case');
       } else advice = null;
-    } catch {
+    } catch (err) {
       payment = null;
       advice = null;
+      if (!(err instanceof ApiError) || err.status !== 404) {
+        paymentLookupError = err instanceof Error ? err.message : 'Payment status could not be verified';
+      }
     }
     try {
-      orderRefundCases = await api.listSupportCases({ orderId: String(order.id), limit: 200 });
+      orderRefundCases = payment?.status === 'CONFIRMED'
+        ? await api.listSupportCases({ orderId: String(order.id), limit: 200 })
+        : [];
       const eligible = orderRefundCases.filter((item) =>
         item.orderId === String(order.id) &&
         item.intent === 'refund' &&
@@ -357,6 +365,11 @@ function ordersHtml() {
     ? refundCaseIdForOrder(selectedRefundCase, String(order.id))
     : null;
   const paidPaymentNeedsRefundCase = payment?.status === 'CONFIRMED';
+  const cancelDisabled =
+    loading ||
+    orderRefundCasesLoading ||
+    !!paymentLookupError ||
+    (paidPaymentNeedsRefundCase && !currentRefundCaseId);
   let html = `
     <section class="card">
       <label>Order UUID</label>
@@ -377,7 +390,7 @@ function ordersHtml() {
       </h2>
       <div class="row">
         <button type="button" id="advance" disabled="${loading}">→ Delivered</button>
-        <button type="button" class="danger" id="cancel" ${loading || orderRefundCasesLoading || (paidPaymentNeedsRefundCase && !currentRefundCaseId) ? 'disabled' : ''}>Cancel order</button>
+        <button type="button" class="danger" id="cancel" ${cancelDisabled ? 'disabled' : ''}>Cancel order</button>
         ${String(order.status) === 'RETURN_REQUESTED' ? `<button type="button" id="completeReturn" disabled="${loading}">Complete return</button>` : ''}
         ${['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(order.status)) ? `<button type="button" id="settle" disabled="${loading}">Settle</button>` : ''}
         ${payment ? `<button type="button" class="danger" id="refund" ${loading || payment.status !== 'CONFIRMED' || !currentRefundCaseId ? 'disabled' : ''}>Refund payment</button>` : ''}
@@ -385,6 +398,9 @@ function ordersHtml() {
       ${payment
         ? `<p class="muted">Payment <code>${short(String(payment.id))}</code> <span class="badge">${escapeHtml(String(payment.status))}</span> ${payment.amountPaisa} paisa</p>`
         : '<p class="muted">No payment row</p>'}
+      ${paymentLookupError
+        ? `<p class="muted">Payment status could not be verified: ${escapeHtml(paymentLookupError)}. Retry the order lookup before cancelling.</p>`
+        : ''}
       ${paidPaymentNeedsRefundCase
         ? `<div style="margin:.5rem 0;padding:.6rem;border:1px solid var(--border,#ddd);border-radius:.5rem">
             <label for="refundCaseSelect">Refund authorization case</label>
@@ -734,6 +750,10 @@ function render() {
       bindEvent(document.querySelector('#cancel'), 'click', () => {
         void (async () => {
           if (!order) return;
+          if (paymentLookupError) {
+            setStatus('Cancellation blocked: payment status could not be verified. Retry the order lookup.');
+            return;
+          }
           const caseId = selectedOrderRefundCaseIdFor(String(order.id)) ?? undefined;
           if (payment?.status === 'CONFIRMED' && !caseId) {
             setStatus('Cancellation blocked: open an OPEN/RESOLVED refund-intent case linked to this order.');
