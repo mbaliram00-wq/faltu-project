@@ -9,6 +9,9 @@
  * so this covers the order/payment/return actions the API actually exposes.
  */
 
+import { shortTarget } from '@faltu/utils/ids';
+export { shortTarget };
+
 export type SupportActionKind =
   | 'FORCE_DELIVERED'
   | 'CANCEL_ORDER'
@@ -96,7 +99,3 @@ export function actionImpact(kind: SupportActionKind, target: string): ActionImp
   }
 }
 
-/** Short human reference for an id used in a confirmation message. */
-export function shortTarget(id: string): string {
-  return id.length > 8 ? `${id.slice(0, 8)}…` : id;
-}
