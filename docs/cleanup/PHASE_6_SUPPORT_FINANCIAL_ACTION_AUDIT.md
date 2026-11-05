@@ -99,49 +99,80 @@ Previously, Support Mobile called `api.settleOrder` directly. It now uses the ex
 - Monolith J9 integration journey: missing, wrong-order, wrong-intent and CLOSED cases are rejected before order/payment mutation; valid RESOLVED case cancels, writes a refund ledger row, and records the Support audit message. The second linked order is then cancelled using its own case.
 - Existing action-safety tests cover Support Mobile settlement confirmation descriptors.
 
-## 8. Residual P1 — refund authorization time-of-check/time-of-use window
+## 8. P1 authorization race — serialized case lock + durable ledger claim implemented
 
-The order route performs a preflight case check, and the monolith callback re-reads the case immediately before calling `markRefunded`. This materially narrows the stale-case window, but it is **not an atomic lock** across Support case state and the payment mutation/provider call. A case could theoretically be closed or unlinked after the callback's second read but before the refund is committed by the payment flow.
+The previous route-preflight-plus-second-read design was insufficient because a case could change between the re-read and the provider mutation. This branch now uses a shared PostgreSQL transaction-scoped advisory lock, namespace `19007`, keyed by the Support case ID.
 
-Before treating this path as fully production-hardened, add a serialized authorization/locking mechanism or durable refund-authorization claim that Support case closure cannot race, then test the interleaving deterministically. The live J9 journey exercises the invalid and valid preflight cases but does not yet prove this concurrent interleaving. Keep this residual P1 open until that work and its integration test pass.
+The lock and ledger protocol is:
+
+1. Manual Support refunds and Support cancellation auto-refunds acquire the same case lock and validate the case while holding it.
+2. `markRefunded` writes a durable `PENDING` refund-ledger row with `supportCaseId` before any PSP request. The row carries the PSP idempotency key.
+3. Support `updateCase` and Catalog's Store Help Centre status mutation acquire the same case lock. They reject status/intent changes while a linked refund is `PENDING`, or `PROCESSED` with no `supportCaseAuditRecordedAt`.
+4. The lock stays held while the bounded PSP request runs and until the audit message plus ledger audit timestamp commit. Razorpay requests have a 15-second timeout that remains active through response-body parsing; the authorization transaction timeout is 30 seconds.
+5. If the PSP request times out or the process fails after the durable `PENDING` row is committed, the transaction lock is released but the ledger claim remains. Case close/reclassification stays blocked until the refund is retried/reconciled.
+6. If the PSP succeeds but the audit write fails or the transaction times out, the `PROCESSED` ledger row remains without the audit timestamp; case mutation remains blocked and Support can use the explicit audit-repair action without sending another PSP refund.
+7. Audit repair links legacy processed refund rows to the selected validated case. It refuses to reassign a refund already linked to another case. Case deletion is also blocked by the refund foreign-key restriction and the Catalog route guard.
+
+The Store Help Centre writer in `packages/modules/catalog/src/routes.ts` was included after a repository-wide writer audit; it now uses the same advisory-lock namespace and pending/audit guard. The Support module writer uses the same lock. No other direct status/intent writers were found in the inspected repository search.
+
+### Concurrency coverage and remaining verification
+
+A deterministic Support service test now pauses a simulated PSP request after the durable `PENDING` claim is written, starts a concurrent case-close operation, proves the close waits on the shared lock, then simulates an ambiguous provider timeout. After the lock releases, the pending-ledger guard rejects the close and the case remains OPEN.
+
+This is a **mocked service-level concurrency test**, not a live PostgreSQL advisory-lock integration test. J9 separately exercises the live monolith HTTP path for missing, wrong-order, wrong-intent and CLOSED cases, plus a successful refund ledger and audit message. CI runner provisioning still prevents those tests from executing here.
+
+Keep Issue #145 open until the PostgreSQL-backed interleaving is exercised in an integration environment, the final-head CI suite executes successfully, and the test verifies the order status, payment status, refund ledger and Support audit stamp independently.
 
 ## Files changed by this slice
 
 - `apps/backend/monolith/src/journeys.integration.test.ts`
 - `apps/backend/monolith/src/server.ts`
 - `apps/support-mobile/App.tsx`
+- `apps/support-mobile/src/action-safety.test.ts`
+- `apps/support-mobile/src/action-safety.ts`
 - `apps/support-mobile/src/api.ts`
-- `apps/support-web/src/main.ts`
-- `apps/support-web/src/lib/refund-case.ts`
+- `apps/support-web/src/lib/action-safety.test.ts`
+- `apps/support-web/src/lib/action-safety.ts`
 - `apps/support-web/src/lib/refund-case.test.ts`
-- `packages/api-client/src/index.ts`
-- `packages/api-client/src/api-client.test.ts`
-- `packages/modules/order/src/access.ts`
-- `packages/modules/order/src/access.test.ts`
-- `packages/modules/order/src/order.test.ts`
-- `packages/modules/order/src/routes.ts`
-- `packages/modules/order/src/routes.status-idempotent.test.ts`
-- `packages/modules/order/src/service.ts`
-- `packages/modules/order/src/validators.ts`
-- `packages/modules/payment/src/index.ts`
-- `packages/modules/payment/src/payment.test.ts`
-- `packages/modules/payment/src/service.ts`
-- `packages/modules/support/src/routes.ts`
-- `packages/modules/support/src/routes.order-filter.test.ts`
-- `packages/modules/support/src/service.ts`
-- `packages/modules/support/src/support.test.ts`
+- `apps/support-web/src/lib/refund-case.ts`
+- `apps/support-web/src/main.ts`
 - `docs/API.md`
 - `docs/API_CONTRACT_MATRIX.md`
 - `docs/AUTHORIZATION.md`
 - `docs/IMPLEMENTATION_STATUS.md`
+- `docs/cleanup/PHASE_6_SUPPORT_FINANCIAL_ACTION_AUDIT.md`
 - `docs/modules/order.md`
 - `docs/modules/support.md`
 - `docs/research/swiggy-ecosystem/E2E_TEST_PLAN.md`
-- This audit report
+- `packages/api-client/src/api-client.test.ts`
+- `packages/api-client/src/index.ts`
+- `packages/db/prisma/migrations-baseline/20261105190000_support_refund_case_claim/migration.sql`
+- `packages/db/prisma/schema.prisma`
+- `packages/modules/catalog/src/routes.ts`
+- `packages/modules/order/src/access.test.ts`
+- `packages/modules/order/src/access.ts`
+- `packages/modules/order/src/order.test.ts`
+- `packages/modules/order/src/routes.status-idempotent.test.ts`
+- `packages/modules/order/src/routes.ts`
+- `packages/modules/order/src/service.ts`
+- `packages/modules/order/src/validators.ts`
+- `packages/modules/payment/src/index.ts`
+- `packages/modules/payment/src/payment.test.ts`
+- `packages/modules/payment/src/razorpay.test.ts`
+- `packages/modules/payment/src/razorpay.ts`
+- `packages/modules/payment/src/repository.ts`
+- `packages/modules/payment/src/routes.ts`
+- `packages/modules/payment/src/service.ts`
+- `packages/modules/payment/src/types.ts`
+- `packages/modules/support/src/index.ts`
+- `packages/modules/support/src/routes.order-filter.test.ts`
+- `packages/modules/support/src/routes.ts`
+- `packages/modules/support/src/service.ts`
+- `packages/modules/support/src/support.test.ts`
 
 ## Verification limits
 
-- Relevant repository source, call sites, route policy, shared payment policy, order service callback, and monolith wiring were inspected.
+- Relevant repository source, all discovered SupportCase status writers, route policy, shared payment policy, refund ledger claim, PostgreSQL advisory-lock callers, order service callback, monolith wiring and audit-repair paths were inspected.
 - Tests were added/updated but **not executed**. No local checkout or package install is available in this session.
 - No TypeScript build, web build, Expo build, Android build, device test, or live refund/cancellation integration journey was run.
 - GitHub Actions runner allocation remains blocked as recorded in Issue #54. A run that fails before runner allocation and executes zero steps is not a source test result.
