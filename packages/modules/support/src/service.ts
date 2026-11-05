@@ -82,13 +82,22 @@ export async function withSupportRefundCaseAuthorization<T>(
       const row = await tx.supportCase.findUnique({ where: { id: caseId } });
       validateCase(row as SupportCase | null);
 
-      const appendAuditNote = async (body: string): Promise<void> => {
+      const appendAuditNote = async (paymentId: string, body: string): Promise<void> => {
         await tx.supportCaseMessage.create({
           data: { caseId, authorId: actorId, authorRole: 'support', body },
         });
         await tx.supportCase.update({
           where: { id: caseId },
           data: { agentId: actorId },
+        });
+        await tx.refund.updateMany({
+          where: {
+            supportCaseId: caseId,
+            paymentId,
+            status: 'PROCESSED',
+            supportCaseAuditRecordedAt: null,
+          },
+          data: { supportCaseAuditRecordedAt: new Date() },
         });
       };
       return work(appendAuditNote);
@@ -260,6 +269,30 @@ export async function updateCase(
           to: opts.status,
         });
       }
+
+      const statusOrIntentChanges =
+        (opts.status !== undefined && opts.status !== existing.status) ||
+        (opts.intent !== undefined && opts.intent !== existing.intent);
+      if (statusOrIntentChanges) {
+        const unresolvedRefund = await tx.refund.findFirst({
+          where: {
+            supportCaseId: id,
+            OR: [
+              { status: 'PENDING' },
+              { status: 'PROCESSED', supportCaseAuditRecordedAt: null },
+            ],
+          },
+          select: { id: true, status: true },
+        });
+        if (unresolvedRefund) {
+          throw conflict('Support case cannot change while its refund is pending reconciliation', {
+            code: 'REFUND_RECONCILIATION_REQUIRED',
+            refundId: unresolvedRefund.id,
+            refundStatus: unresolvedRefund.status,
+          });
+        }
+      }
+
       const updated = await tx.supportCase.update({
         where: { id },
         data: {
