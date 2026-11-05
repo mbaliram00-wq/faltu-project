@@ -336,6 +336,8 @@ function OrdersScreen() {
   const eligibleRefundCases = useMemo(
     () => (supportCases ?? []).filter((item: any) =>
       item.orderId === order?.id &&
+      item.buyerId === orderPayment?.userId &&
+      item.riderId == null &&
       item.intent === 'refund' &&
       (item.status === 'OPEN' || item.status === 'RESOLVED')
     ),
