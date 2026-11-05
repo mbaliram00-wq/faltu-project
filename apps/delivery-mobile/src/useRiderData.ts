@@ -4,7 +4,6 @@
  * reverted) against the server answer.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { normalizeNotificationPermission } from './notificationPermissions';
 import type {
   CodView,
   DispatchHistoryItem,
@@ -24,11 +23,12 @@ import {
   PING_INTERVAL_MS,
   shouldPingLocation,
   COD_MIN_PAISA,
+  codRetryOutcome,
   newCodIdempotencyKey,
   confirmAvailability,
   createOfflineQueue,
   detectLocale,
-  localizedErrorCopy,
+  errorCopy,
   isActiveDelivery,
   isLocale,
   isWithinArrivalRadius,
@@ -52,10 +52,6 @@ import {
   canUseDeviceLocation,
   checkLocationReadiness,
   clearToken,
-  clearCodAttempt,
-  loadCodAttempts,
-  saveCodAttempt,
-  type StoredCodAttempt,
   createClient,
   devLogin,
   errorCode,
@@ -108,8 +104,8 @@ export interface RiderData {
   notifications: Notification[];
   payout: PayoutSummary | null;
   cod: CodView | null;
-  /** Unresolved, durable COD requests keyed by order; tender/amount lock retry. */
-  codPendingAttempts?: Record<string, Pick<StoredCodAttempt, 'method' | 'amountPaisa'>>;
+  /** Photo evidence controls are shown only when the server rollout flag is enabled. */
+  photoProofEnabled: boolean;
   history: DispatchHistoryItem[];
   selectedOrderId: string | null;
   activeOrder: Order | null;
@@ -150,7 +146,7 @@ export interface RiderData {
   uploadProofPhoto(orderId: string, base64: string, contentType?: string): Promise<{ id: string; url: string } | null>;
   /** Complete delivery using a server-issued evidence id. */
   submitPhotoProof(orderId: string, photoId: string): Promise<boolean>;
-  collectCod(orderId: string, amountPaisa?: number, method?: 'CASH' | 'UPI'): Promise<boolean>;
+  collectCod(orderId: string, amountPaisa?: number): Promise<boolean>;
   failCod(orderId: string): Promise<boolean>;
   pingLocation(requestIfDenied?: boolean): Promise<void>;
   /** Android "Allow all the time" state for background tracking. */
@@ -206,6 +202,7 @@ export function useRiderData(): RiderData {
 
   const [token, setToken] = useState<string>(tokenRef.current);
   const [authed, setAuthed] = useState(false);
+  const [photoProofEnabled, setPhotoProofEnabled] = useState(false);
   const [booting, setBooting] = useState(false);
   const [riderId, setRiderId] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -235,7 +232,6 @@ export function useRiderData(): RiderData {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [payout, setPayout] = useState<PayoutSummary | null>(null);
   const [cod, setCod] = useState<CodView | null>(null);
-  const [codPendingAttempts, setCodPendingAttempts] = useState<Record<string, Pick<StoredCodAttempt, 'method' | 'amountPaisa'>>>({});
   const [history, setHistory] = useState<DispatchHistoryItem[]>([]);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [arrivedPickup, setArrivedPickup] = useState(false);
@@ -275,6 +271,29 @@ export function useRiderData(): RiderData {
   /** Offline transitions that already advanced the UI but not yet the server. */
   const [optimisticStatus, setOptimisticStatus] = useState<Record<string, string>>({});
 
+  // PHOTO controls stay hidden unless the backend explicitly enables the flag.
+  // Lookup failure is fail-closed; OTP proof remains available.
+  useEffect(() => {
+    let stale = false;
+    if (!authed) {
+      setPhotoProofEnabled(false);
+      return () => {
+        stale = true;
+      };
+    }
+    void client
+      .getFlag('photo_delivery_proof')
+      .then((flag) => {
+        if (!stale) setPhotoProofEnabled(flag.enabled === true && flag.killSwitch !== true);
+      })
+      .catch(() => {
+        if (!stale) setPhotoProofEnabled(false);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [authed, client]);
+
   const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);
     void saveLocalePref(next);
@@ -306,30 +325,19 @@ export function useRiderData(): RiderData {
    * amount, so a retry after a timeout is a server-side replay, never a
    * second collection. Cleared once the outcome is settled.
    */
-  const codAttemptRef = useRef<Record<string, StoredCodAttempt>>({});
+  const codAttemptRef = useRef<Record<string, { key: string; amountPaisa: number }>>({});
+
+  // Keep the handler stable for existing async callbacks while always using
+  // the currently selected rider locale when an error is surfaced.
+  const failLocaleRef = useRef<Locale>(locale);
+  failLocaleRef.current = locale;
 
   /** Every failure goes through here so the banner keeps its retry code. */
   const fail = useCallback((e: unknown) => {
     const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : errorCode(e);
-    setStatus({ copy: localizedErrorCopy(code, locale), code });
-  }, [locale]);
-
-  // Recover exact keyed COD attempts before a rider can start another tender.
-  useEffect(() => {
-    let alive = true;
-    void loadCodAttempts().then((attempts) => {
-      if (!alive) return;
-      const merged = { ...attempts, ...codAttemptRef.current };
-      codAttemptRef.current = merged;
-      setCodPendingAttempts(Object.fromEntries(
-        Object.entries(merged).map(([id, attempt]) => [id, { method: attempt.method, amountPaisa: attempt.amountPaisa }]),
-      ));
-    }).catch((e: unknown) => {
-      if (alive) fail(e);
-    });
-    return () => { alive = false; };
-  }, [fail]);
->>>>>>> d289a135 (feat(rider): render operational errors in selected locale)
+    const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : errorMessage(e);
+    setStatus({ copy: errorCopy(code, message, failLocaleRef.current), code });
+  }, []);
 
   const reload = useCallback(async () => {
     const [me, list, mine, offs, notifs] = await Promise.all([
@@ -536,7 +544,7 @@ export function useRiderData(): RiderData {
           // pops a dialog mid-toggle (the rider would lose context).
           if (ready.permission !== 'granted' || !ready.gpsEnabled) {
             const code = ready.permission !== 'granted' ? 'LOCATION_PERMISSION' : 'GPS_DISABLED';
-            setStatus({ code, copy: localizedErrorCopy(code, locale) });
+            setStatus({ code, copy: errorCopy(code) });
             return;
           }
           // Acquire a fresh fix while the machine is watching it.
@@ -559,7 +567,7 @@ export function useRiderData(): RiderData {
               setPermission('denied');
               dispatchOperational({ type: 'READINESS', permission: 'denied', gpsEnabled: true });
             }
-            setStatus({ copy: localizedErrorCopy('NETWORK', locale), code: 'NETWORK' });
+            setStatus({ copy: errorCopy('NETWORK', msg) });
             return;
           } finally {
             setPinging(false);
@@ -573,7 +581,7 @@ export function useRiderData(): RiderData {
           setAvailabilityState(confirmAvailability(rec.online));
           setStatus({ copy: null });
         } catch (e) {
-          const copy = localizedErrorCopy(errorCode(e), locale);
+          const copy = errorCopy(errorCode(e), errorMessage(e));
           const last = confirmedOnlineRef.current ?? false;
           dispatchOperational({ type: 'SERVER_FAIL', online: true, message: copy.title });
           setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
@@ -595,7 +603,7 @@ export function useRiderData(): RiderData {
         setAvailabilityState(confirmAvailability(rec.online));
         setStatus({ copy: null });
       } catch (e) {
-        const copy = localizedErrorCopy(errorCode(e), locale);
+        const copy = errorCopy(errorCode(e), errorMessage(e));
         const last = confirmedOnlineRef.current ?? true;
         dispatchOperational({ type: 'SERVER_FAIL', online: false, message: copy.title });
         setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
@@ -620,7 +628,7 @@ export function useRiderData(): RiderData {
         if (code && OFFER_GONE_CODES.has(code)) {
           // Another rider won / expired — drop it locally, no scary banner.
           setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
-          setStatus({ copy: localizedErrorCopy(code, locale), code });
+          setStatus({ copy: errorCopy(code) });
         } else {
           fail(e);
         }
@@ -643,7 +651,7 @@ export function useRiderData(): RiderData {
         const code = errorCode(e);
         if (code && OFFER_GONE_CODES.has(code)) {
           setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
-          setStatus({ copy: localizedErrorCopy(code, locale), code });
+          setStatus({ copy: errorCopy(code) });
         } else {
           fail(e);
         }
@@ -705,14 +713,13 @@ export function useRiderData(): RiderData {
             const statusCode = needsPickupNetwork ? 'PICKUP_NEEDS_NETWORK' : 'COMPLETION_NEEDS_NETWORK';
             setStatus({
               code: statusCode,
-              copy: localizedErrorCopy(statusCode, locale),
+              copy: errorCopy(statusCode, undefined, locale),
             });
             if (needsPickupNetwork) {
               // The request may have reached the server before the response was
               // lost. Refresh server truth before the rider retries a one-use code.
               void reload().then(() => setStatus({ copy: null })).catch(() => undefined);
             }
->>>>>>> d4706bdb (fix(rider): localize all operational error banners)
             return false;
           }
           queue.enqueue({ orderId, to });
@@ -816,173 +823,61 @@ export function useRiderData(): RiderData {
   );
 
   const collectCod = useCallback(
-    async (orderId: string, amountPaisa?: number, method: 'CASH' | 'UPI' = 'CASH'): Promise<boolean> => {
+    async (orderId: string, amountPaisa?: number): Promise<boolean> => {
       setPendingAction('cod:collect');
-      let attempt: StoredCodAttempt | undefined;
-      let requestSent = false;
-      const setPendingAttempt = (value: StoredCodAttempt | null) => {
-        if (value) {
-          codAttemptRef.current[orderId] = value;
-          setCodPendingAttempts((current) => ({
-            ...current,
-            [orderId]: { method: value.method, amountPaisa: value.amountPaisa },
-          }));
-        } else {
-          delete codAttemptRef.current[orderId];
-          setCodPendingAttempts((current) => {
-            const next = { ...current };
-            delete next[orderId];
-            return next;
-          });
-        }
-      };
-      const clearPersistedAttempt = async () => {
-        // If device storage cannot be cleared after a confirmed receipt, a
-        // stale key is harmless: the next process will verify it via the API.
-        await clearCodAttempt(orderId).catch(() => undefined);
-        setPendingAttempt(null);
-      };
-      const errorCodeOf = (e: unknown): string | undefined => {
-        if (errorCode(e)) return errorCode(e);
-        return typeof e === 'object' && e !== null && 'code' in e
-          ? String((e as { code: unknown }).code)
-          : undefined;
-      };
-      const assertReceiptMatchesAttempt = (
-        receipt: { amountPaisa: number; method: 'CASH' | 'UPI' | null },
-        expected: StoredCodAttempt,
-      ) => {
-        if (
-          receipt.amountPaisa !== expected.amountPaisa ||
-          (receipt.method !== null && receipt.method !== expected.method)
-        ) {
-          throw Object.assign(
-            new Error('The saved COD request does not match the server receipt. Do not collect again; contact operations.'),
-            { code: 'COD_RECEIPT_MISMATCH' },
-          );
-        }
-      };
-
+      let collectedBefore = 0;
+      let attempted = false;
       try {
-        let pending = codAttemptRef.current[orderId];
-        if (!pending) {
-          const stored = await loadCodAttempts();
-          pending = stored[orderId];
-          if (pending) setPendingAttempt(pending);
-        }
-
-        if (pending) {
-          attempt = pending;
-          // Never silently change tender or amount while a prior request may
-          // still be in flight or may have committed without its response.
-          if (
-            pending.method !== method ||
-            (amountPaisa !== undefined && Math.round(amountPaisa) !== pending.amountPaisa)
-          ) {
-            setPendingAttempt(pending);
-            setStatus({
-              code: 'COD_METHOD_LOCKED',
-              copy: {
-                title: t('cod.pendingTitle'),
-                safe: t('cod.pendingSafe'),
-                next: t('cod.pendingNext', { method: pending.method, amount: (pending.amountPaisa / 100).toFixed(2) }),
-              },
-            });
-            return false;
-          }
-
-          // A prior process may have committed the collection. This exact
-          // lookup is authoritative; aggregate COD totals are not proof that
-          // this specific idempotency key landed.
-          try {
-            const receipt = await client.getOrderCodCollectionAttempt(orderId, pending.idempotencyKey);
-            assertReceiptMatchesAttempt(receipt, pending);
-            const current = await client.getOrderCod(orderId);
-            await clearPersistedAttempt();
-            setCod(current);
-            setStatus({ copy: null });
-            return true;
-          } catch (lookupError) {
-            const lookupCode = errorCodeOf(lookupError);
-            if (lookupCode !== 'NOT_FOUND') throw lookupError;
-            // 404 proves this key is not recorded yet. Retry the same immutable
-            // tuple; if an earlier POST is still completing, the unique key
-            // serializes it on the server.
-          }
-        } else {
-          const view = await client.getOrderCod(orderId);
-          const amount = Math.min(
-            Math.max(COD_MIN_PAISA, Math.round(amountPaisa ?? view.outstandingPaisa)),
-            view.outstandingPaisa,
-          );
-          if (amount <= 0) {
-            setCod(view);
-            setStatus({ copy: null });
-            return false;
-          }
-          attempt = {
-            idempotencyKey: newCodIdempotencyKey(),
-            amountPaisa: amount,
-            method,
-            createdAt: Date.now(),
-          };
-          // Durable write must succeed before the collection request is sent.
-          // If SecureStore is unavailable, fail closed rather than send an
-          // amount whose idempotency key cannot survive an OS kill.
-          await saveCodAttempt(orderId, attempt);
-          setPendingAttempt(attempt);
-        }
-
-        if (!attempt) throw new Error('COD attempt could not be prepared');
-        requestSent = true;
-        const updated = await client.collectOrderCod(orderId, attempt.amountPaisa, {
-          idempotencyKey: attempt.idempotencyKey,
-          method: attempt.method,
+        const view = await client.getOrderCod(orderId);
+        collectedBefore = view.collectedPaisa;
+        // Partial collections are allowed server-side; default to the full
+        // outstanding amount so the one-tap path needs no typing.
+        const amount = Math.min(
+          Math.max(COD_MIN_PAISA, Math.round(amountPaisa ?? view.outstandingPaisa)),
+          view.outstandingPaisa,
+        );
+        attempted = true;
+        // Reuse the in-flight key only for the same amount: a retry is then an
+        // idempotent replay on the server instead of a second collection.
+        const pending = codAttemptRef.current[orderId];
+        const attempt =
+          pending && pending.amountPaisa === amount
+            ? pending
+            : { key: newCodIdempotencyKey(), amountPaisa: amount };
+        codAttemptRef.current[orderId] = attempt;
+        const updated = await client.collectOrderCod(orderId, amount, {
+          idempotencyKey: attempt.key,
         });
-        await clearPersistedAttempt();
+        delete codAttemptRef.current[orderId];
         setCod(updated);
         setStatus({ copy: null });
         return true;
       } catch (e) {
-        const code = errorCodeOf(e);
-        if (requestSent && attempt && (code === undefined || code === 'NETWORK')) {
-          // The POST response was ambiguous. Resolve only by the exact key.
-          try {
-            const receipt = await client.getOrderCodCollectionAttempt(orderId, attempt.idempotencyKey);
-            assertReceiptMatchesAttempt(receipt, attempt);
-            const after = await client.getOrderCod(orderId);
-            await clearPersistedAttempt();
+        // The server ADDS the amount. A timed-out collect may have landed, so a
+        // blind retry would record the same cash twice — re-read before
+        // deciding. Only an ambiguous transport failure is worth reconciling.
+        // `attempted` matters: if the initial read failed too, a later non-zero
+        // total is someone else's collection, not proof that this one landed.
+        const code = errorCode(e);
+        if (attempted && (code === undefined || code === 'NETWORK')) {
+          const after = await client.getOrderCod(orderId).catch(() => null);
+          if (codRetryOutcome(collectedBefore, after?.collectedPaisa ?? null) === 'LANDED' && after) {
+            delete codAttemptRef.current[orderId];
             setCod(after);
             setStatus({ copy: null });
             return true;
-          } catch (lookupError) {
-            // 404 or a mismatched/unavailable receipt must not release the key:
-            // no new payment attempt is allowed until this one is resolved.
-            setPendingAttempt(attempt);
-            if (errorCodeOf(lookupError) === 'COD_RECEIPT_MISMATCH') {
-              fail(lookupError);
-              return false;
-            }
           }
-        } else if (
-          attempt &&
-          ['COD_OVERPAY', 'COD_ALREADY_PAID', 'COD_FAILED', 'NOT_COD', 'COD_ORDER_TERMINAL', 'VALIDATION_ERROR'].includes(code ?? '')
-        ) {
-          // These responses guarantee the transaction was rejected. Refresh
-          // the aggregate and release the saved tuple for a corrected attempt.
-          await clearPersistedAttempt();
-          const refreshed = await client.getOrderCod(orderId).catch(() => null);
-          if (refreshed) setCod(refreshed);
-        } else if (attempt) {
-          setPendingAttempt(attempt);
         }
+        // A definitive server rejection means nothing was recorded: the next
+        // attempt (possibly another amount) is a new operation, not a retry.
+        if (code !== undefined && code !== 'NETWORK') delete codAttemptRef.current[orderId];
         fail(e);
         return false;
       } finally {
         setPendingAction(null);
       }
     },
-    [client, fail, t],
+    [client],
   );
 
   const failCod = useCallback(
@@ -1084,8 +979,10 @@ export function useRiderData(): RiderData {
   const refreshOsPermission = useCallback(async () => {
     try {
       const Notifications = await import('expo-notifications');
-      const permission = normalizeNotificationPermission(await Notifications.getPermissionsAsync());
-      setOsNotificationPermission(permission.status);
+      const perm = await Notifications.getPermissionsAsync();
+      setOsNotificationPermission(
+        perm.status === 'granted' ? 'granted' : perm.status === 'denied' ? 'denied' : 'undetermined',
+      );
     } catch {
       // expo-notifications may be unavailable on some platforms; stay undetermined.
     }
@@ -1346,13 +1243,13 @@ export function useRiderData(): RiderData {
         setStatus({ copy: null });
         return true;
       }
-      setStatus({ code: 'LOCATION_PERMISSION', copy: localizedErrorCopy('LOCATION_PERMISSION', locale) });
+      setStatus({ code: 'LOCATION_PERMISSION', copy: errorCopy('LOCATION_PERMISSION') });
       return false;
     } catch (e) {
       fail(e);
       return false;
     }
-  }, [fail, locale]);
+  }, [fail]);
 
   const position: DeliveryPosition = useMemo(
     () => ({
@@ -1510,7 +1407,7 @@ export function useRiderData(): RiderData {
     notifications,
     payout,
     cod,
-    codPendingAttempts,
+    photoProofEnabled,
     history,
     selectedOrderId,
     activeOrder,

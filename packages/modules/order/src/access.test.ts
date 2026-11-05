@@ -351,12 +351,12 @@ describe('canRequestTransition', () => {
     expect(canRequestTransition({ sub: 'a', role: 'admin' }, 'PAYMENT_CONFIRMED', 'CANCELLED', order)).toBe(true);
   });
 
-  it('rider can complete the legitimate fulfillment sequence', () => {
+  it('rider may progress through fulfillment but delivery requires the proof endpoint', () => {
     const order = { storeId: 'store-1' };
     const r = { sub: 'r', role: 'rider', storeId: 'store-1' };
     expect(canRequestTransition(r, 'ASSIGNED', 'PICKED_UP', order)).toBe(true);
     expect(canRequestTransition(r, 'PICKED_UP', 'IN_TRANSIT', order)).toBe(true);
-    expect(canRequestTransition(r, 'IN_TRANSIT', 'DELIVERED', order)).toBe(true);
+    expect(canRequestTransition(r, 'IN_TRANSIT', 'DELIVERED', order)).toBe(false);
   });
 
 

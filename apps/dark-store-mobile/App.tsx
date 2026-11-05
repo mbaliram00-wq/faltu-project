@@ -34,6 +34,7 @@ import { Feather } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { makeMockClient } from './src/mock/mockClient';
+import { canIssuePickupHandover, isPickupHandoverDisplayCodeActive, pickupHandoverFlagEnabled } from './src/pickup-handover';
 import {
   createApiClient,
   type AuthUser,
@@ -53,7 +54,6 @@ import { relativeTime } from '@faltu/utils/time';
 import { paisa } from '@faltu/utils/ui';
 import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t, LOCALES, type Locale } from './src/copy';
-import { canIssuePickupHandover, livePickupHandoverCode, pickupHandoverFlagEnabled, type IssuedPickupHandover } from './src/pickup-handover';
 import { showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
 import {
   Btn,
@@ -227,13 +227,16 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [adjustMode, setAdjustMode] = useState<'add' | 'remove' | 'set'>('add');
   const [adjustQty, setAdjustQty] = useState('');
   const [locale, setLocale] = useState<Locale>('en');
+  const [replacingId, setReplacingId] = useState('');
+  const [candidates, setCandidates] = useState<{ productId: string; name?: string | null; pricePaisa: number; score: number }[]>([]);
   const [selected, setSelected] = useState<Order | null>(null);
-  const [pickupHandoverEnabled, setPickupHandoverEnabled] = useState(false);
-  const [pickupHandover, setPickupHandover] = useState<IssuedPickupHandover | null>(null);
-  const pickupCodeNeedsClock = Boolean(
-    pickupHandover && Number.isFinite(Date.parse(pickupHandover.expiresAt)) && Date.now() < Date.parse(pickupHandover.expiresAt),
+  /** Short-lived store-issued pickup codes; memory only, never logged or persisted. */
+  const [pickupHandoverCodes, setPickupHandoverCodes] = useState<Record<string, { code: string; expiresAt: string }>>({});
+  const pickupCodeNeedsClock = Object.values(pickupHandoverCodes).some((value) =>
+    isPickupHandoverDisplayCodeActive(value, Date.now()),
   );
   const now = useNow(pickupCodeNeedsClock ? 1_000 : 60_000);
+  const [pickupHandoverEnabled, setPickupHandoverEnabled] = useState(false);
   const [timeline, setTimeline] = useState<OrderTimeline | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [picklist, setPicklist] = useState<any>(null);
@@ -267,7 +270,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setSupplyOrders([]);
     setStatements([]);
     setSelected(null);
-    setPickupHandover(null);
+    setPickupHandoverCodes({});
     setPickupHandoverEnabled(false);
   }, []);
 
@@ -291,6 +294,31 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     },
     [MOCK, mockScenario, token, clearSession, say],
   );
+
+  useEffect(() => {
+    let stale = false;
+    setPickupHandoverEnabled(false);
+    setPickupHandoverCodes({});
+
+    if (!token || MOCK || !canIssuePickupHandover(me?.role)) {
+      return () => {
+        stale = true;
+      };
+    }
+
+    void api.getFlag('pickup_handover_verification')
+      .then((flag) => {
+        if (!stale) setPickupHandoverEnabled(pickupHandoverFlagEnabled(flag));
+      })
+      .catch(() => {
+        // Fail closed when the rollout state cannot be confirmed.
+        if (!stale) setPickupHandoverEnabled(false);
+      });
+
+    return () => {
+      stale = true;
+    };
+  }, [api, token, MOCK, me?.role]);
 
   useEffect(() => {
     if (!MOCK || token) return;
@@ -379,6 +407,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setTokenDraft(r.token);
       await SecureStore.setItemAsync(TOKEN_KEY, r.token);
       setSelected(null);
+      setPickupHandoverCodes({});
       say(`Switched to ${r.storeName}`, 'success');
     },
     [api, say],
@@ -407,37 +436,35 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
         }
-        const ops = showsOpsMutations(surfaceFor(u.role));
-        const [o, inv, st] = await Promise.all([
+        const [o, inv, q, loads, st] = await Promise.all([
           api.listOrders(),
           api.listStoreInventory(sid),
+          api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
+          api.listDispatchLoads().catch(() => [] as RiderLoad[]),
           api.getStore(sid).catch(() => null),
         ]);
         setOrders(o);
+        const assignedIds = new Set(o.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
+        setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
         setInventory(inv);
+        setDispatchQueue(q);
+        setRiderLoads(loads);
         setStore(st);
         setDegraded(false);
         setLastSyncAt(new Date());
-        if (ops) {
-          const [q, loads, supply, statementRows] = await Promise.all([
-            api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
-            api.listDispatchLoads().catch(() => [] as RiderLoad[]),
-            api.listSupplyOrders().then((rows) => ({ available: true, rows })).catch(() => ({ available: false, rows: [] as SupplyOrder[] })),
-            api.listSupplierStatements().then((rows) => ({ available: true, rows })).catch(() => ({ available: false, rows: [] as Statement[] })),
-          ]);
-          setDispatchQueue(q);
-          setRiderLoads(loads);
-          setSupplyOrders(supply.rows);
-          setSupplyAvailable(supply.available);
-          setStatements(statementRows.rows);
-          setStatementsAvailable(statementRows.available);
-        } else {
-          setDispatchQueue([]);
-          setRiderLoads([]);
-          setSupplyOrders([]);
+        try {
+          setSupplyOrders(await api.listSupplyOrders());
+          setSupplyAvailable(true);
+        } catch {
           setSupplyAvailable(false);
-          setStatements([]);
+          setSupplyOrders([]);
+        }
+        try {
+          setStatements(await api.listSupplierStatements());
+          setStatementsAvailable(true);
+        } catch {
           setStatementsAvailable(false);
+          setStatements([]);
         }
         try {
           setNotifications(await api.listNotifications({ limit: 40 }));
@@ -586,8 +613,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const openTimeline = (o: Order) =>
     run(`timeline:${o.id}`, async () => {
       setSelected(o);
-      setPickupHandover(null);
-      setPickupHandoverEnabled(false);
       setTimeline(null);
       setTimelineLoading(true);
       try {
@@ -595,26 +620,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       } finally {
         setTimelineLoading(false);
       }
-      if (String(o.status) === 'ASSIGNED' && !MOCK && canIssuePickupHandover(me?.role)) {
-        try {
-          const flag = await api.getFlag('pickup_handover_verification');
-          setPickupHandoverEnabled(pickupHandoverFlagEnabled(flag));
-        } catch {
-          // Fail closed: do not offer a code when flag state cannot be confirmed.
-          setPickupHandoverEnabled(false);
-        }
-      }
       return '';
-    });
-
-  const issuePickupHandover = (orderId: string) =>
-    run(`handover:${orderId}`, async () => {
-      if (!pickupHandoverEnabled || String(selected?.id) !== orderId || String(selected?.status) !== 'ASSIGNED') {
-        throw new Error('Pickup handover is not available for this order');
-      }
-      const issued = await api.issuePickupHandover(orderId);
-      setPickupHandover({ orderId: issued.orderId, handoverCode: issued.handoverCode, expiresAt: issued.expiresAt });
-      return t(locale, 'handoverIssued');
     });
 
   const dispatchOrder = (id: string) =>
@@ -629,6 +635,66 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       const r = await api.createDispatchOffers(id);
       await load({ quiet: true });
       return `Offered ${short(id)} to ${r.count} rider(s)`;
+    });
+
+  /** Issue a single-use, ten-minute pickup code for an assigned grocery order. */
+  const issuePickupHandover = (id: string) =>
+    run(`handover:${id}`, async () => {
+      const assigned = orders.some((order) => String(order.id) === id && String(order.status) === 'ASSIGNED');
+      if (!pickupHandoverEnabled || !canIssuePickupHandover(me?.role) || !assigned) {
+        throw new Error('Pickup handover is not available for this assigned order');
+      }
+
+      // Re-check the authoritative rollout before every issuance. A stale open
+      // screen must not keep issuing codes after an admin disables the flag.
+      const flag = await api.getFlag('pickup_handover_verification');
+      const enabled = pickupHandoverFlagEnabled(flag);
+      setPickupHandoverEnabled(enabled);
+      if (!enabled) {
+        setPickupHandoverCodes((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        throw new Error('Pickup handover verification is disabled');
+      }
+
+      const result = await api.issuePickupHandover(id);
+      if (String(result.orderId) !== id || !/^[A-Z0-9]{6}$/.test(String(result.handoverCode))) {
+        throw new Error('Server returned an invalid pickup handover code');
+      }
+      setPickupHandoverCodes((prev) => ({
+        ...prev,
+        [id]: { code: String(result.handoverCode).toUpperCase(), expiresAt: result.expiresAt },
+      }));
+      return `Pickup code issued for ${short(id)} — show it only to the assigned rider`;
+    });
+
+  const advance = (id: string, to: 'PICKING' | 'PACKING' | 'PACKED') =>
+    run(`advance:${id}:${to}`, async () => {
+      const updated = await api.transitionOrderStatus(id, to);
+      setSelected(updated);
+      await load({ quiet: true });
+      return to === 'PICKING' ? t(locale, 'startPick') : to === 'PACKING' ? 'Packing' : t(locale, 'markPacked');
+    });
+
+  const loadSubs = (orderId: string, productId: string) =>
+    run(`subs:${productId}`, async () => {
+      const list = await api.suggestSubstituteCandidates(orderId, productId);
+      setReplacingId(productId);
+      setCandidates(list);
+      return list.length ? `${list.length} replacements` : 'No replacement in stock';
+    });
+
+  const applySub = (orderId: string, productId: string, substituteProductId: string) =>
+    run(`sub:${productId}:${substituteProductId}`, async () => {
+      const updated = await api.substituteOrderItem(orderId, { productId, substituteProductId });
+      setSelected(updated);
+      setReplacingId('');
+      setCandidates([]);
+      await load({ quiet: true });
+      const delta = updated.substitutionDeltaPaisa;
+      return `Replaced · ${delta > 0 ? '+' : ''}${paisa(delta)}`;
     });
 
   const autoAssign = () =>
@@ -970,9 +1036,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
       st === 'PAYMENT_CONFIRMED' && opsMutations
         ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
-        : st === 'PACKED' && opsMutations
-          ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
-          : null;
+        : st === 'STORE_ACCEPTED'
+          ? { title: t(locale, 'startPick'), onPress: () => void advance(String(o.id), 'PICKING'), loadingKey: `advance:${o.id}:PICKING` }
+          : st === 'PICKING'
+            ? { title: 'Mark packing', onPress: () => void advance(String(o.id), 'PACKING'), loadingKey: `advance:${o.id}:PACKING` }
+            : st === 'PACKING'
+              ? { title: t(locale, 'markPacked'), onPress: () => void advance(String(o.id), 'PACKED'), loadingKey: `advance:${o.id}:PACKED` }
+              : st === 'PACKED' && opsMutations
+                ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
+                : null;
     return (
       <Press
         onPress={() => void openTimeline(o)}
@@ -1021,6 +1093,12 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       </Press>
     );
   };
+
+  const floorQueue = orders.filter((o) =>
+    surface === 'floor-pick'
+      ? String(o.status) === 'STORE_ACCEPTED' || String(o.status) === 'PICKING'
+      : String(o.status) === 'PICKING' || String(o.status) === 'PACKING',
+  );
 
   const renderDashboard = () => {
   const delayedCount = orders.filter((o) => {
@@ -1090,10 +1168,22 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         ) : null}
       </Card>
       {surface !== 'ops' ? (
-        <Card>
-          <Text style={{ color: colors.text, fontWeight: '700' }}>{t(locale, 'floorMovedTitle')}</Text>
-          <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 4 }}>{t(locale, 'floorMovedBody')}</Text>
-        </Card>
+        <>
+          <SectionTitle>
+            {surface === 'floor-pick' ? t(locale, 'pickNext') : t(locale, 'packNext')}
+            {floorQueue.length ? ` · ${floorQueue.length}` : ''}
+          </SectionTitle>
+          <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.xs }}>{t(locale, 'noBarcode')}</Text>
+          {floorQueue.length === 0 ? (
+            <Card>
+              <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+                {surface === 'floor-pick' ? t(locale, 'pickEmpty') : t(locale, 'packEmpty')}
+              </Text>
+            </Card>
+          ) : (
+            floorQueue.slice(0, 3).map((o) => <View key={String(o.id)}>{orderCard(o)}</View>)
+          )}
+        </>
       ) : null}
       <SectionTitle>Needs attention</SectionTitle>
       {loading && orders.length === 0 ? (
@@ -1343,7 +1433,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const canReturn = ['admin', 'support'].includes(String(me?.role)) && st === 'RETURN_REQUESTED';
     return (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}>
-        <Press onPress={() => { setSelected(null); setPickupHandover(null); setPickupHandoverEnabled(false); }} accessibilityLabel="Back to orders" style={{ marginBottom: space.xs }}>
+        <Press onPress={() => setSelected(null)} accessibilityLabel="Back to orders" style={{ marginBottom: space.xs }}>
           <Text style={{ color: colors.accent, fontWeight: '600' }}>← Back to orders</Text>
         </Press>
         {st === 'PICKING' ? (
@@ -1391,49 +1481,48 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Btn title={t(locale, 'acceptOrder')} disabled={degraded} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
             </View>
           ) : null}
-          {['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
+          {st === 'STORE_ACCEPTED' ? (
             <View style={{ marginTop: space.sm }}>
-              <Text style={{ color: colors.textMuted, fontSize: 13 }}>{t(locale, 'floorReadOnly')}</Text>
+              <Btn
+                title={t(locale, 'startPick')}
+                disabled={degraded}
+                loading={busy === `advance:${o.id}:PICKING`}
+                onPress={() =>
+                  Alert.alert(t(locale, 'startPick'), t(locale, 'confirmPick'), [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: t(locale, 'startPick'), onPress: () => void advance(String(o.id), 'PICKING') },
+                  ])
+                }
+              />
             </View>
           ) : null}
-          {st === 'PACKED' && opsMutations ? (
+          {st === 'PICKING' ? (
+            <View style={{ marginTop: space.sm, gap: space.xs }}>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(locale, 'noBarcode')}</Text>
+              <Btn
+                title={t(locale, 'markPacked')}
+                disabled={degraded}
+                loading={busy === `advance:${o.id}:PACKED`}
+                onPress={() => {
+                  const short = (o.items ?? []).some((it) => (invFor(String(it.productId))?.available ?? 0) < it.quantity);
+                  Alert.alert(t(locale, 'markPacked'), short ? t(locale, 'confirmPackShort') : t(locale, 'confirmPack'), [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: t(locale, 'markPacked'), onPress: () => void advance(String(o.id), 'PACKED') },
+                  ]);
+                }}
+              />
+            </View>
+          ) : null}
+          {st === 'PACKED' ? (
             <View style={{ marginTop: space.sm }}>
               <Btn
                 title={t(locale, 'openDispatch')}
                 onPress={() => {
                   setSelected(null);
-                  setPickupHandover(null);
-                  setPickupHandoverEnabled(false);
                   setTab('more');
                   setMoreView('dispatch');
                 }}
               />
-            </View>
-          ) : null}
-          {st === 'ASSIGNED' && pickupHandoverEnabled && canIssuePickupHandover(me?.role) ? (
-            <View style={{ marginTop: space.md, gap: space.xs }}>
-              <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>
-                {t(locale, 'handoverTitle')}
-              </Text>
-              {(() => {
-                const code = livePickupHandoverCode(pickupHandover, String(o.id), now);
-                return code ? (
-                  <Text accessibilityLabel={'Pickup handover code ' + code} selectable
-                    style={{ color: colors.text, fontSize: 26, fontWeight: '800', letterSpacing: 5, textAlign: 'center', paddingVertical: space.sm }}>
-                    {code}
-                  </Text>
-                ) : (
-                  <Btn title={t(locale, 'handoverGenerate')} compact disabled={degraded}
-                    loading={busy === 'handover:' + o.id}
-                    onPress={() => void issuePickupHandover(String(o.id))}
-                    accessibilityHint={t(locale, 'handoverInstruction')}
-                    testID={'pickup-handover-' + String(o.id)}
-                  />
-                );
-              })()}
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                {t(locale, 'handoverInstruction')}
-              </Text>
             </View>
           ) : null}
           {canReturn ? (
@@ -1492,16 +1581,67 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     {it.substituteOfProductId ? ' · substitute' : ''} · stock {inv?.available ?? 0}
                   </Text>
                 </View>
+                {st === 'PICKING' && !it.substituteOfProductId ? (
+                  <Btn
+                    title={t(locale, 'replace')}
+                    variant="ghost"
+                    compact
+                    loading={busy === `subs:${it.productId}`}
+                    onPress={() => void loadSubs(String(o.id), String(it.productId))}
+                  />
+                ) : null}
               </View>
               {picklist?.items ? (() => {
                 const pi = picklist.items.find((x: any) => x.productId === it.productId);
                 if (!pi) return null;
                 return (
-                  <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 6 }}>
-                    Picked by floor team: {pi.pickedQty}/{pi.quantity}
-                  </Text>
+                  <View style={[styles.rowBetween, { marginTop: 6 }]}>
+                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>Picked {pi.pickedQty}/{pi.quantity}</Text>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <Btn
+                        title="-"
+                        variant="ghost"
+                        compact
+                        onPress={() => void api.setPickItemPickedQty(String(o.id), String(it.productId), Math.max(0, pi.pickedQty - 1)).then(() => api.getOrderPicklist(String(o.id)).then(setPicklist))}
+                        accessibilityLabel={`Unmark 1 ${it.name ?? ''}`}
+                      />
+                      <Btn
+                        title="+"
+                        variant="soft"
+                        compact
+                        onPress={() => void api.setPickItemPickedQty(String(o.id), String(it.productId), Math.min(pi.quantity, pi.pickedQty + 1)).then(() => api.getOrderPicklist(String(o.id)).then(setPicklist))}
+                        accessibilityLabel={`Mark 1 ${it.name ?? ''}`}
+                      />
+                    </View>
+                  </View>
                 );
               })() : null}
+              {replacingId === String(it.productId) ? (
+                <View style={{ marginTop: space.xs, gap: 6 }}>
+                  {candidates.length === 0 ? (
+                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>No replacement in stock</Text>
+                  ) : (
+                    candidates.slice(0, 5).map((c) => (
+                      <Btn
+                        key={c.productId}
+                        title={`${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}`}
+                        variant="soft"
+                        compact
+                        loading={busy === `sub:${it.productId}:${c.productId}`}
+                        onPress={() =>
+                          Alert.alert(t(locale, 'replaceTitle'), `${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}`, [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: t(locale, 'replace'),
+                              onPress: () => void applySub(String(o.id), String(it.productId), c.productId),
+                            },
+                          ])
+                        }
+                      />
+                    ))
+                  )}
+                </View>
+              ) : null}
             </Card>
           );
         })}
@@ -1601,6 +1741,65 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           );
         })
       )}
+
+      {opsMutations && pickupHandoverEnabled && canIssuePickupHandover(me?.role) ? (
+        <>
+          <SectionTitle>{t(locale, 'pickupHandoverTitle')}</SectionTitle>
+          {orders.filter((o) => String(o.status) === 'ASSIGNED').length === 0 ? (
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.sm }}>
+              {t(locale, 'pickupHandoverEmpty')} {t(locale, 'pickupHandoverHint')}
+            </Text>
+          ) : (
+            orders
+              .filter((o) => String(o.status) === 'ASSIGNED')
+              .map((o) => {
+                const id = String(o.id);
+                const issued = pickupHandoverCodes[id];
+                const activeCode = isPickupHandoverDisplayCodeActive(issued, now);
+                return (
+                  <Card key={id} style={{ marginBottom: space.xs }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={{ color: colors.text, fontFamily: 'monospace', fontWeight: '700' }}>
+                          Order {short(id)}…
+                        </Text>
+                        <Pill label={t(locale, 'pickupHandoverAssigned')} tone="success" />
+                        {activeCode && issued ? (
+                          <>
+                            <Text
+                              selectable
+                              accessibilityLabel={t(locale, 'pickupHandoverCodeLabel')}
+                              style={{ color: colors.text, fontSize: 20, fontWeight: '800', letterSpacing: 3 }}
+                            >
+                              {issued.code}
+                            </Text>
+                            <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                              {t(locale, 'pickupHandoverExpires')} {new Date(issued.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. {t(locale, 'pickupHandoverInstruction')}
+                            </Text>
+                          </>
+                        ) : issued ? (
+                          <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t(locale, 'pickupHandoverExpired')}</Text>
+                        ) : (
+                          <Text style={{ color: colors.textMuted, fontSize: 11 }}>{t(locale, 'pickupHandoverHint')}</Text>
+                        )}
+                      </View>
+                      <Btn
+                        title={activeCode ? t(locale, 'pickupHandoverIssued') : issued ? t(locale, 'pickupHandoverNew') : t(locale, 'pickupHandoverIssue')}
+                        compact
+                        testID={`pickup-handover-${short(id)}`}
+                        accessibilityLabel={`${t(locale, 'pickupHandoverIssue')} · ${short(id)}`}
+                        variant={activeCode ? 'ghost' : 'soft'}
+                        disabled={Boolean(activeCode) || degraded}
+                        loading={busy === `handover:${id}`}
+                        onPress={() => void issuePickupHandover(id)}
+                      />
+                    </View>
+                  </Card>
+                );
+              })
+          )}
+        </>
+      ) : null}
     </ScrollView>
   );
 
@@ -2618,15 +2817,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         </Text>
       </View>
 
-      {opsMutations ? moreSection('Operations', (
+      {moreSection('Operations', (
         <>
           {moreRow('truck', 'Dispatch', 'Rider queue, offers, auto-assign', () => setMoreView('dispatch'))}
           {moreRow('box', 'Supply', 'Replenishment and stock', () => setMoreView('supply'))}
         </>
-      )) : null}
-      {opsMutations ? moreSection('Business', (
+      ))}
+      {moreSection('Business', (
         moreRow('file-text', 'Earnings', 'Settlement and payout history', () => setMoreView('statements'))
-      )) : null}
+      ))}
       {moreSection('Communication', (
         moreRow('bell', 'Notifications', 'Order and system alerts', () => setMoreView('alerts'), unread || undefined)
       ))}

@@ -1,8 +1,28 @@
+/** In-memory presentation guard for a server-issued pickup handover code. */
+export interface PickupHandoverDisplayCode {
+  code: string;
+  expiresAt: string;
+}
+
 /**
- * Mirrors the backend flag evaluation when the backend supplies no user,
- * device, cohort or geo context to the pickup-handover check. Targeted and
- * partial-rollout flags therefore stay hidden rather than promising a gate
- * that the server will not enforce for this caller.
+ * The server remains authoritative when the rider redeems the code. This
+ * helper only prevents the store UI from continuing to display a code after
+ * the server-provided expiry timestamp according to the device clock.
+ */
+export function isPickupHandoverDisplayCodeActive(
+  value: PickupHandoverDisplayCode | null | undefined,
+  nowMs = Date.now(),
+): boolean {
+  if (!value) return false;
+  const code = value.code.trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return false;
+  const expiresAt = Date.parse(value.expiresAt);
+  return Number.isFinite(expiresAt) && expiresAt > nowMs;
+}
+
+/**
+ * Mirror the backend's context-free flag evaluation. The store client cannot
+ * evaluate user/device/cohort/geo targeting, so those rollouts must stay hidden.
  */
 export function pickupHandoverFlagEnabled(flag: unknown, now = Date.now()): boolean {
   if (!flag || typeof flag !== 'object' || Array.isArray(flag)) return false;
@@ -24,25 +44,6 @@ export function pickupHandoverFlagEnabled(flag: unknown, now = Date.now()): bool
     const entries = value[key];
     return Array.isArray(entries) && entries.length > 0;
   });
-}
-
-export interface IssuedPickupHandover {
-  orderId: string;
-  handoverCode: string;
-  expiresAt: string;
-}
-
-/** Codes stay associated with one selected order and disappear at expiry. */
-export function livePickupHandoverCode(
-  issued: IssuedPickupHandover | null | undefined,
-  orderId: string,
-  now = Date.now(),
-): string | null {
-  if (!issued || issued.orderId !== orderId) return null;
-  const expiry = Date.parse(issued.expiresAt);
-  if (!Number.isFinite(expiry) || now >= expiry) return null;
-  const code = issued.handoverCode.trim().toUpperCase();
-  return /^[A-Z0-9]{6}$/.test(code) ? code : null;
 }
 
 /** Roles explicitly authorized by POST /orders/:id/pickup-handover. */

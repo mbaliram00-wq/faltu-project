@@ -19,8 +19,8 @@
 | P0-1 | `IN_TRANSIT → DELIVERED` accepted with no proof of delivery | **Fixed** — enforced in the DB transaction |
 | P0-2 | COD collection additive and non-idempotent: a retried POST recorded cash twice | **Fixed** — durable keyed ledger |
 | P0-3 | Concurrent COD collects could lose an update or overpay | **Fixed** — insert-first + CAS on `version` and `codCollectedPaisa` |
-| P0-4 | `PHOTO`/`SIGNATURE` proof is rider self-attestation — no buyer or evidence check | **Open** — product/policy decision |
-| P0-5 | Pickup handover (`ASSIGNED → PICKED_UP`) has no server-side verification | **Open** — missing store-side infrastructure |
+| P0-4 | `PHOTO`/`SIGNATURE` proof is rider-submitted evidence, not independent buyer confirmation | **Implemented behind default-off flag** — server-stored private evidence, order binding and access control; rollout/device validation remains open |
+| P0-5 | Pickup handover (`ASSIGNED → PICKED_UP`) requires a short-lived store-issued code when enabled | **Implemented behind default-off flag** — restaurant, grocery dispatch and rider surfaces wired; device/E2E rollout validation remains open |
 | P0-6 | No authorized customer-contact endpoint for the assigned rider | **Open** — backend dependency |
 
 ---
@@ -40,7 +40,7 @@
 - Unit coverage: `packages/modules/order/src/order.test.ts:755-775` — `DELIVERED` from `IN_TRANSIT` without proof throws `PROOF_REQUIRED` and writes neither the order row nor the event; a `PENDING` proof is refused; a `VERIFIED` proof succeeds.
 - Integration coverage: `apps/backend/monolith/src/journeys.integration.test.ts` J4 — a real assigned rider gets **409** and the order stays `IN_TRANSIT`; after OTP proof the order is `DELIVERED`, and a second proof submission is **409 `INVALID_PROOF_STATE`**.
 
-**Residual:** the gate proves *a proof exists and is verified*. For `PHOTO`/`SIGNATURE` the "verification" is the rider's own submission (`proof.ts:135-140` upserts then immediately verifies). See P0-4.
+**Residual:** the server now requires private, server-stored, order-associated evidence for `PHOTO`/`SIGNATURE`; the generic public image route cannot serve it. This proves evidence capture and assignment/order binding, not independent buyer confirmation, scene authenticity or delivery location. Keep the flag off until product policy and real Android capture/readback checks are approved.
 
 ---
 
@@ -103,7 +103,7 @@ Two collections with *different* keys are two legitimate operations (the rider c
 
 **Evidence (verified):** `packages/modules/order/src/proof-policy.ts`, `proof.ts`, `repository.ts:644-660`, `routes.ts:1208-1240`. Unit + integration green (see §3).
 
-**Residual:** photo proof is gated behind the flag by default (P1 product decision — enable per deployment once the rider app wires the upload step). GPS/EXIF validation and perceptual-hash dedupe are future hardening, not launch blockers given OTP is the default for COD/high-value.
+**Residual:** `photo_delivery_proof` remains default OFF. Rider camera controls read the server flag and stay hidden on disabled/error; upload validates base64, JPEG/PNG/WebP signatures and 5 MB size. Evidence is private and order-scoped. Physical-device permission, process-death, retry, GPS/EXIF and duplicate-image checks still need verification.
 
 ---
 
@@ -118,7 +118,7 @@ Two collections with *different* keys are two legitimate operations (the rider c
 
 **Why default-off:** "Do not gate every order behind a verification feature that has not been deployed." Existing flows (rider self-attestation) are unchanged until an operator enables the flag. Restaurant and grocery pickup both use the same store-side issuance path.
 
-**Residual:** the partner app must surface the issued code to store staff (no code change needed server-side); the rider app must submit `handoverCode` on `PICKED_UP`. Both are UI work tracked alongside the flag rollout.
+**Residual:** `apps/restaurant-mobile` and the grocery Dark Store Dispatch surface issue codes; `apps/delivery-mobile` accepts the optional handover code on `PICKED_UP`. Codes are short-lived and single-use. `pickup_handover_verification` remains default OFF pending food/grocery end-to-end device tests and an ops rollout plan.
 
 ---
 
@@ -182,8 +182,8 @@ The proof gate needs no client ordering — old clients already request and subm
 
 **NO-GO for full production launch** while these remain open:
 
-1. **P0-4 residual** — PHOTO/SIGNATURE proof is gated behind `photo_delivery_proof` (default OFF) and requires server-stored evidence; the rider app still needs to wire the upload step. OTP is the only path in the default deployment, so COD/high-value deliveries are verified. Low-value prepaid PHOTO proof is unavailable until the flag is enabled.
-2. **P0-5 residual** — the pickup handover mechanism ships behind `pickup_handover_verification` (default OFF). The store-side app must surface the issued code before the flag can be flipped; until then, pickup remains rider-attested but is now auditable (`Order.pickedUpAt` is stamped on every `PICKED_UP` transition).
+1. **P0-4 residual** — private PHOTO evidence is implemented, but the `photo_delivery_proof` flag remains OFF. OTP stays the only completion path by default and remains mandatory for COD/high-value orders. Real Android capture/retry/readback and product-policy approval remain required before enabling photo proof.
+2. **P0-5 residual** — restaurant and grocery store/dispatch issuance plus rider code entry are implemented. The `pickup_handover_verification` flag remains OFF until both food and grocery flows pass CI and physical-device tests; until then, pickup remains rider-attested and timestamp-audited.
 3. **P0-6 residual** — no backend contact endpoint exists; the rider UI shows an honest unavailable state and the contract is documented. The SOS emergency number (112) remains the verified working safety capability.
 
 **GO to ship this integrity + policy + handover-mechanism change** (app-first deploy ordering above). All server-side P0s are enforced at the database transaction or behind a default-off flag, with unit + integration coverage. `pnpm verify` reports **233 files / 2509 passed, 1 skipped, 1 failed** — the single failure is `apps/restaurant-mobile/src/order-ops.test.ts` ("shows COD due until cash is collected"), a pre-existing mismatch in the in-flight restaurant work (`codStatus: 'COLLECTED'` vs the server's `PAID`), unrelated to this delivery change. The delivery/order module suites (268 + 143 + 27 + 50) are all green.

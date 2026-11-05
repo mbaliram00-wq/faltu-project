@@ -114,7 +114,7 @@ const PACKER_TO = new Set(['PACKING', 'PACKED']);
 const RIDER_TO = new Set([
   'PICKED_UP',
   'IN_TRANSIT',
-  'DELIVERED',
+  // Delivery completion must use submitDeliveryProof, never generic status PATCH.
   'FAILED_DELIVERY',
   'RETURNED', // reverse logistics; releases HARD stock
   'RE_ATTEMPT',

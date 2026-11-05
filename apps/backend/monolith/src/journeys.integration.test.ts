@@ -1,5 +1,5 @@
 /**
- * E2E journey suites (E2E_TEST_PLAN.md J1–J3) against the live monolith.
+ * E2E journey suites (J1–J8) against the live monolith.
  * Skips cleanly when the server is down (same contract as lifecycle.integration.test.ts).
  *
  * Run: make dev (or pnpm eco dev) then pnpm test:integration
@@ -7,6 +7,7 @@
  * J1 — Food (menu store): order → pay → accept → prep → pack → assign → pick → deliver → settle
  * J2 — Grocery (dark store): order → pay → auto-accept → pick (short-pick evidence) → pack → deliver
  * J3 — Cancel before STORE_ACCEPTED → payment refunded + refund-ledger row
+ * J8 — Grocery photo evidence storage + default-off proof policy + OTP fallback
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 
@@ -564,4 +565,62 @@ describe('E2E journeys (optional, live server)', () => {
     expect(view.body.collectedPaisa).toBe(accepted * amount);
     expect(view.body.collectedPaisa).toBeLessThanOrEqual(view.body.duePaisa);
   });
+
+  it('J8 — default-off photo proof rejects evidence upload and cannot close the order', async (ctx) => {
+    if (!live || !buyer || !admin || !picker || !rider) {
+      ctx.skip();
+      return;
+    }
+
+    // This journey verifies the default-off rollout gate. It never flips a
+    // shared environment flag or stores evidence the client cannot use.
+    const flag = await call('GET', '/config/flags/photo_delivery_proof', { token: admin });
+    expect(flag.status, JSON.stringify(flag.body)).toBe(200);
+    if (flag.body?.enabled === true && flag.body?.killSwitch !== true) {
+      ctx.skip();
+      return;
+    }
+
+    const { order } = await createPaidOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    expect(order.totalPaisa).toBeLessThan(50_000); // prepaid, below the OTP-only high-value threshold
+    const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
+
+    for (const status of ['PICKED_UP', 'IN_TRANSIT']) {
+      const moved = await call('PATCH', `/orders/${order.id}/status`, {
+        token: deliveryToken,
+        body: { status },
+      });
+      expect(moved.status, `${status} → ${JSON.stringify(moved.body)}`).toBe(200);
+    }
+
+    // The upload route itself is flag-gated. Default-off means no storage write
+    // and no server-issued evidence ID is returned.
+    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==';
+    const upload = await call('POST', `/orders/${order.id}/delivery-proof/photo`, {
+      token: deliveryToken,
+      body: { data: pngBase64, contentType: 'image/png' },
+    });
+    expect(upload.status, JSON.stringify(upload.body)).toBe(409);
+    expect(upload.body.error?.details?.code).toBe('PROOF_TYPE_DISABLED');
+    expect(upload.body.id).toBeUndefined();
+
+    // A guessed or stale ID cannot bypass the same server-side policy.
+    const photoSubmit = await call('POST', `/orders/${order.id}/delivery-proof`, {
+      token: deliveryToken,
+      body: { type: 'PHOTO', photoId: '00000000-0000-4000-8000-000000000000' },
+    });
+    expect(photoSubmit.status, JSON.stringify(photoSubmit.body)).toBe(409);
+    expect(photoSubmit.body.error?.details?.code).toBe('PROOF_TYPE_DISABLED');
+
+    const still = await call('GET', `/orders/${order.id}`, { token: buyer });
+    expect(still.body.status).toBe('IN_TRANSIT');
+    const noProof = await call('GET', `/orders/${order.id}/delivery-proof`, { token: deliveryToken });
+    expect(noProof.status).toBe(404);
+
+    // OTP is the safe supported completion path while photo proof is disabled.
+    await proveDelivery(order.id, deliveryToken, buyer);
+    const delivered = await call('GET', `/orders/${order.id}`, { token: buyer });
+    expect(delivered.body.status).toBe('DELIVERED');
+  });
+
 });
