@@ -11,6 +11,7 @@ import {
   KeyboardAvoidingView,
 } from 'react-native';
 import { Icon } from './src/icons';
+import { actionImpact } from './src/action-safety';
 import {
   useOrders, useOrder, useSupportCases, useSupportCase,
   useMyDispatchAssignments, useRiderJobs, useReturnRequests,
@@ -145,23 +146,24 @@ function Empty({ title, description, actionLabel, onAction }: {
   );
 }
 
-function Confirm({ visible, title, message, confirmLabel, cancelLabel, onConfirm, onCancel }: {
+function Confirm({ visible, title, message, confirmLabel, cancelLabel, onConfirm, onCancel, busy = false }: {
   visible: boolean; title: string; message: string;
   confirmLabel: string; cancelLabel: string; onConfirm: () => void; onCancel: () => void;
+  busy?: boolean;
 }) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable style={styles.overlay} onPress={onCancel}>
-        <View style={styles.sheet} accessibilityRole="alert" accessibilityViewIsModal onAccessibilityEscape={onCancel}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={busy ? () => undefined : onCancel}>
+      <Pressable style={styles.overlay} onPress={busy ? undefined : onCancel}>
+        <View style={styles.sheet} accessibilityRole="alert" accessibilityViewIsModal onAccessibilityEscape={busy ? undefined : onCancel}>
           <View style={styles.sheetHandle} />
           <Text style={styles.sheetTitle}>{title}</Text>
           <Text style={styles.sheetMessage}>{message}</Text>
           <View style={styles.sheetActions}>
-            <TouchableOpacity style={styles.sheetCancel} onPress={onCancel}>
-              <Text style={styles.sheetCancelText}>{cancelLabel}</Text>
+            <TouchableOpacity style={styles.sheetCancel} onPress={onCancel} disabled={busy}>
+              <Text style={styles.sheetCancelText}>{busy ? 'Please wait…' : cancelLabel}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.sheetConfirm} onPress={onConfirm}>
-              <Text style={styles.sheetConfirmText}>{confirmLabel}</Text>
+            <TouchableOpacity style={styles.sheetConfirm} onPress={onConfirm} disabled={busy}>
+              <Text style={styles.sheetConfirmText}>{busy ? 'Processing…' : confirmLabel}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -262,6 +264,8 @@ function OrdersScreen() {
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [lookup, setLookup] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [settleConfirm, setSettleConfirm] = useState(false);
+  const [settling, setSettling] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t); } }, [toast]);
@@ -275,16 +279,22 @@ function OrdersScreen() {
   const back = useCallback(() => { setSelected(null); setLookup(''); }, [setSelected, setLookup]);
 
   const doCancel = useCallback(() => setConfirm(true), []);
-  const doSettle = useCallback(async () => {
-    if (!selected) return;
+  const doSettle = useCallback(() => setSettleConfirm(true), []);
+  const executeSettle = useCallback(async () => {
+    if (!selected || settling) return;
+    setSettling(true);
     try {
-      await api.settleOrder(selected);
-      setToast('Settlement requested');
+      const updated = await api.settleOrder(selected);
+      setToast(`Settlement result: ${updated.status}`);
       await refetch();
     } catch {
-      setToast('Settlement request failed');
+      setToast('Settlement request failed. Refresh and verify the order status before retrying.');
+    } finally {
+      setSettling(false);
+      setSettleConfirm(false);
     }
-  }, [selected, refetch]);
+  }, [selected, settling, refetch]);
+  const settleImpact = actionImpact('SETTLE_ORDER', selected ? short(selected) : 'order');
   const executeCancel = useCallback(async () => {
     try {
       await api.cancelOrder(selected!, { reason: 'Support agent cancellation' });
@@ -427,6 +437,16 @@ function OrdersScreen() {
           cancelLabel="Keep order"
           onConfirm={executeCancel}
           onCancel={() => setConfirm(false)}
+        />
+        <Confirm
+          visible={settleConfirm}
+          title={settleImpact.title}
+          message={settleImpact.message}
+          confirmLabel={settleImpact.confirmLabel}
+          cancelLabel="Keep order"
+          onConfirm={executeSettle}
+          onCancel={() => setSettleConfirm(false)}
+          busy={settling}
         />
         <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
       </View>
