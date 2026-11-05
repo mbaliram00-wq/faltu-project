@@ -164,4 +164,48 @@ describe('outbound webhook PostgreSQL concurrency', () => {
     expect(deliveries.every((row) => row.attempts === 1)).toBe(true);
     expect(deliveries.some((row) => row.deliveredAt !== null)).toBe(true);
   }, 30_000);
+
+  it('lets two PostgreSQL workers claim disjoint batches without duplicate delivery IDs', async () => {
+    const db = dbClient();
+    const seeded = await seedWebhook(10);
+    const postedIds = new Set<string>();
+    let postCount = 0;
+    let releasePosts!: () => void;
+    const allPostsStarted = new Promise<void>((resolve) => { releasePosts = resolve; });
+
+    const sender = async (_url: string, init: {
+      headers: Record<string, string>;
+      signal?: AbortSignal;
+    }) => {
+      const deliveryId = init.headers['X-Faltu-Delivery-Id'];
+      if (!deliveryId) throw new Error('delivery ID header is required');
+      postedIds.add(deliveryId);
+      postCount += 1;
+      if (postCount === 10) releasePosts();
+      await allPostsStarted;
+      return { ok: true, status: 200 };
+    };
+
+    const [firstHandled, secondHandled] = await Promise.all([
+      processWebhookDeliveries({
+        prisma: db,
+        allowPrivateHosts: true,
+        post: sender,
+      }),
+      processWebhookDeliveries({
+        prisma: db,
+        allowPrivateHosts: true,
+        post: sender,
+      }),
+    ]);
+
+    expect(firstHandled).toBe(5);
+    expect(secondHandled).toBe(5);
+    expect(postCount).toBe(10);
+    expect(postedIds).toEqual(new Set(seeded.deliveryIds));
+    const delivered = await db.webhookDelivery.count({
+      where: { id: { in: seeded.deliveryIds }, deliveredAt: { not: null } },
+    });
+    expect(delivered).toBe(10);
+  }, 30_000);
 });
