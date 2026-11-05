@@ -152,8 +152,7 @@ import { createReturnRoutes, countStuckReturns } from '@faltu/modules/returns';
 import { createSupportRoutes } from '@faltu/modules/support';
 import {
   SUPPORT_INTENTS,
-  getCase as getSupportCase,
-  replyToCase as replyToSupportCase,
+  withSupportRefundCaseAuthorization,
 } from '@faltu/modules/support';
 import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
@@ -1281,45 +1280,41 @@ const orderStock: OrderServiceDeps = {
     if (!pay) return null;
     if (pay.status !== 'CONFIRMED' && pay.status !== 'REFUNDED') return null;
 
-    // The route preflight prevents ordinary bad requests from cancelling the
-    // order. Re-check at the money boundary as well: the case may have been
-    // closed or changed between preflight and this callback.
-    if (pay.status === 'CONFIRMED' && authorization?.actorRole === 'support') {
-      try {
-        const supportCase = authorization.caseId
-          ? await getSupportCase(authorization.caseId).catch(() => null)
-          : null;
-        assertSupportRefundCaseAllowed(pay, supportCase);
-      } catch (err) {
-        logger.warn(
-          { orderId, paymentId: pay.id, actorId, err },
-          'support cancel auto-refund blocked by refund-case policy',
-        );
-        return {
-          paymentId: pay.id,
-          paymentStatus: 'REFUND_BLOCKED',
-          amountPaisa: 0,
-          ledgerStatus: null,
-        };
-      }
-    }
-
     try {
-      const updated = await markRefunded(pay.id, actorId, {
-        onRefunded: async (oid, aid) => {
-          await advanceToRefunded(oid, aid, orderStock);
-        },
-      });
-      if (pay.status === 'CONFIRMED' && authorization?.actorRole === 'support' && authorization.caseId) {
-        // Keep the authorization decision auditable in the buyer's support case.
-        await replyToSupportCase(authorization.caseId, {
-          authorId: actorId,
-          authorRole: 'support',
-          body: `Refund issued after order cancellation: ${updated.refundedAmountPaisa ?? updated.amountPaisa} paisa from payment ${updated.id} (payment now ${updated.status}).`,
-        }).catch((err) => {
-          logger.warn({ orderId, paymentId: updated.id, caseId: authorization.caseId, err }, 'support refund audit note failed');
+      const issueRefund = async (
+        appendAuditNote?: (body: string) => Promise<void>,
+      ) => {
+        const updated = await markRefunded(pay.id, actorId, {
+          onRefunded: async (oid, aid) => {
+            await advanceToRefunded(oid, aid, orderStock);
+          },
         });
-      }
+        if (pay.status === 'CONFIRMED' && authorization?.actorRole === 'support' && appendAuditNote) {
+          await appendAuditNote(
+            `Refund issued after order cancellation: ${updated.refundedAmountPaisa ?? updated.amountPaisa} paisa from payment ${updated.id} (payment now ${updated.status}).`,
+          ).catch((err) => {
+            logger.warn(
+              { orderId, paymentId: updated.id, caseId: authorization.caseId, err },
+              'support refund audit note failed',
+            );
+          });
+        }
+        return updated;
+      };
+
+      // Lock case state against status/intent changes until markRefunded and
+      // the audit note complete. The same lock is used by manual refund and
+      // updateCase; a close/reclassification cannot race this money movement.
+      const updated =
+        pay.status === 'CONFIRMED' && authorization?.actorRole === 'support'
+          ? await withSupportRefundCaseAuthorization(
+              authorization.caseId,
+              actorId,
+              (supportCase) => assertSupportRefundCaseAllowed(pay, supportCase),
+              (appendAuditNote) => issueRefund(appendAuditNote),
+            )
+          : await issueRefund();
+
       if (await isFeatureEnabled('auto_settle_on_refund')) {
         try {
           await advanceToSettled(orderId, actorId, orderStock);
@@ -1334,6 +1329,23 @@ const orderStock: OrderServiceDeps = {
         ledgerStatus: 'PROCESSED' as const,
       };
     } catch (err) {
+      if (
+        authorization?.actorRole === 'support' &&
+        err instanceof AppError &&
+        err.code === 'SUPPORT_REFUND_CASE_INVALID'
+      ) {
+        logger.warn(
+          { orderId, paymentId: pay.id, actorId, err },
+          'support cancel auto-refund blocked by locked refund-case policy',
+        );
+        return {
+          paymentId: pay.id,
+          paymentStatus: 'REFUND_BLOCKED',
+          amountPaisa: 0,
+          ledgerStatus: null,
+        };
+      }
+
       // markRefunded may have persisted a PENDING/FAILED ledger row before throwing.
       // Re-read it so the cancel response can report the authoritative refund outcome
       // instead of erasing it into refund: null. Never call the provider again here.
@@ -1632,22 +1644,17 @@ app.use(
       // skips the refund (payment not CONFIRMED).
       await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
     },
-    // R7 support→refund policy gate: a support agent may refund only through an
-    // OPEN/RESOLVED refund-intent case bound to the payment's own order; every
-    // invoked refund also leaves an audit message on that case. Admins may
-    // optionally pass the same caseId for the audit note.
+    // R7 support→refund policy gate: hold the exact case lock across the
+    // payment/provider mutation and the case audit note. updateCase takes the
+    // same lock before changing status or intent.
     supportRefunds: {
-      assertRefundAllowed: async (payment, _actorId, caseId) => {
-        const supportCase = await getSupportCase(caseId).catch(() => null);
-        assertSupportRefundCaseAllowed(payment, supportCase);
-      },
-      appendRefundNote: async (payment, actorId, caseId) => {
-        await replyToSupportCase(caseId, {
-          authorId: actorId,
-          authorRole: 'support',
-          body: `Refund issued: ${payment.refundedAmountPaisa ?? payment.amountPaisa} paisa from payment ${payment.id} (payment now ${payment.status}).`,
-        });
-      },
+      withRefundAuthorization: (payment, actorId, caseId, work) =>
+        withSupportRefundCaseAuthorization(
+          caseId,
+          actorId,
+          (supportCase) => assertSupportRefundCaseAllowed(payment, supportCase),
+          work,
+        ),
     },
   }),
 );
