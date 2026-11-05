@@ -287,7 +287,7 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
       FROM "WebhookDelivery"
       WHERE "deliveredAt" IS NULL
         AND "nextAttemptAt" <= ${claimTime}
-        AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${claimTime}
+        AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${claimTime})
       ORDER BY "createdAt" ASC
       LIMIT ${WEBHOOK_WORKER_BATCH}
       FOR UPDATE SKIP LOCKED
