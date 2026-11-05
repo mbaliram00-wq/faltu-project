@@ -8,6 +8,9 @@
  * Pure + unit-tested so the wording lives in one place rather than in handlers.
  */
 
+import { shortTarget } from '@faltu/utils/ids';
+export { shortTarget };
+
 export type AdminActionKind =
   | 'ADVANCE_DELIVERED'
   | 'CANCEL_ORDER'
@@ -111,7 +114,3 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
   }
 }
 
-/** Short human reference for an id used in a confirmation message. */
-export function shortTarget(id: string): string {
-  return id.length > 8 ? `${id.slice(0, 8)}…` : id;
-}
