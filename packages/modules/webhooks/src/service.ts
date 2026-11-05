@@ -222,6 +222,26 @@ function deliveryStore(deps: WebhookServiceDeps) {
   };
 }
 
+/**
+ * Persist one outbound delivery to the durable outbox. The worker retries it
+ * across restarts; enqueueing never performs network I/O.
+ */
+export async function enqueueWebhookDelivery(
+  deps: WebhookServiceDeps,
+  webhook: { id: string },
+  payload: Record<string, unknown>,
+): Promise<WebhookDeliveryRow> {
+  const outbox = deliveryStore(deps);
+  const row = (await outbox.create({
+    data: {
+      webhookId: webhook.id,
+      event: String(payload.event ?? ''),
+      payload,
+    },
+  })) as unknown as WebhookDeliveryRow;
+  return row;
+}
+
 /** Small claim batch bounds outstanding requests and lease age. */
 export const WEBHOOK_WORKER_BATCH = 5;
 /** Each claimed row is held for 45s and renewed before its outbound POST. */
