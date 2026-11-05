@@ -261,7 +261,7 @@ function OrdersScreen() {
   const [view, setView] = useState<'list' | 'detail'>('list');
   const [selected, setSelected] = useState<string | null>(null);
   const { data: detail, isLoading: loadingDetail, error: detailError } = useOrder(selected);
-  const { data: supportCases, error: supportCasesError, refetch: refetchSupportCases } = useSupportCases();
+  const { data: supportCases, error: supportCasesError, refetch: refetchSupportCases } = useSupportCases(selected);
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [lookup, setLookup] = useState('');
   const [confirm, setConfirm] = useState(false);
