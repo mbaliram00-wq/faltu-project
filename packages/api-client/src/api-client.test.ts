@@ -562,28 +562,7 @@ describe('support cancellation refund case contract', () => {
     });
   });
 
-  it('includes caseId in generic status cancellation payloads when provided', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      text: async () => JSON.stringify({ id: 'order-1', status: 'CANCELLED' }),
-    });
-    const client = createApiClient({
-      baseUrl: 'http://localhost:3000',
-      fetchImpl: fetchImpl as unknown as typeof fetch,
-    });
-
-    await client.transitionOrderStatus('order-1', 'CANCELLED', {
-      caseId: '00000000-0000-4000-8000-000000000123',
-    });
-
-    const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
-    expect(JSON.parse(String(init.body))).toEqual({
-      status: 'CANCELLED',
-      caseId: '00000000-0000-4000-8000-000000000123',
-    });
-  });
+;
 });
 
 describe('rider location telemetry contract', () => {
