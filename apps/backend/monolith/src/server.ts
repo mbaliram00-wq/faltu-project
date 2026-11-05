@@ -1366,14 +1366,21 @@ const orderStock: OrderServiceDeps = {
       } catch {
         // best-effort; leave ledgerStatus null (unknown)
       }
+      const latestPayment = await getPaymentByOrderId(orderId).catch(() => null);
       logger.warn(
-        { orderId, paymentId: pay.id, ledgerStatus, outcome: ledgerStatus ? 'persisted' : 'unknown' },
+        {
+          orderId,
+          paymentId: pay.id,
+          ledgerStatus,
+          paymentStatus: latestPayment?.status ?? pay.status,
+          outcome: ledgerStatus ? 'persisted' : 'unknown',
+        },
         'order cancel refund did not complete',
       );
       return {
         paymentId: pay.id,
-        paymentStatus: pay.status,
-        amountPaisa: pay.amountPaisa,
+        paymentStatus: latestPayment?.status ?? pay.status,
+        amountPaisa: latestPayment?.refundedAmountPaisa ?? latestPayment?.amountPaisa ?? pay.amountPaisa,
         ledgerStatus,
       };
     }
