@@ -68,10 +68,15 @@ async function fetchRazorpay<T>(
   const auth = Buffer.from(`${config.keyId}:${config.keySecret}`).toString('base64');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), RAZORPAY_REQUEST_TIMEOUT_MS);
+  const abortFromCaller = () => controller.abort(init.signal?.reason);
+  if (init.signal?.aborted) abortFromCaller();
+  else init.signal?.addEventListener('abort', abortFromCaller, { once: true });
   try {
     const res = await fetch(url, {
       ...init,
-      signal: init.signal ?? controller.signal,
+      // Always use the bounded controller so caller cancellation cannot bypass
+      // the provider timeout. Caller abort is forwarded into this controller.
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Basic ${auth}`,
@@ -82,14 +87,18 @@ async function fetchRazorpay<T>(
       const err = await res.json().catch(() => ({ error: { description: 'Unknown error' } }));
       throw new Error(`Razorpay ${res.status}: ${err.error?.description ?? res.statusText}`);
     }
-    return res.json() as Promise<T>;
+    // Await body parsing before leaving try/finally; otherwise the timeout
+    // would be cleared at headers and a stalled response body could keep the
+    // case-authorization transaction open indefinitely.
+    return await res.json() as T;
   } catch (error) {
-    if (controller.signal.aborted) {
+    if (controller.signal.aborted && !init.signal?.aborted) {
       throw new Error(`Razorpay request timed out after ${RAZORPAY_REQUEST_TIMEOUT_MS}ms`);
     }
     throw error;
   } finally {
     clearTimeout(timeout);
+    init.signal?.removeEventListener('abort', abortFromCaller);
   }
 }
 
