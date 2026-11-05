@@ -48,23 +48,32 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
         fn({
           $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
             const sql = strings.join('?');
+            const mockNow = overrides.now?.() ?? new Date('2026-01-03T00:00:00Z');
             if (sql.includes('WITH due AS')) {
-              const [dueAt, _lockedAt, batch, leaseUntil, leaseToken] = values as [Date, Date, number, Date, string, Date];
+              const [batch, leaseMs, leaseToken] = values as [number, number, string];
               return [...deliveries.values()]
-                .filter((d) => d.deliveredAt === null && d.nextAttemptAt <= dueAt && (!d.lockedUntil || d.lockedUntil <= dueAt))
+                .filter((d) => d.deliveredAt === null && d.nextAttemptAt <= mockNow && (!d.lockedUntil || d.lockedUntil <= mockNow))
                 .sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime())
                 .slice(0, batch)
                 .map((d) => {
-                  const claimed = { ...d, lockedUntil: leaseUntil, leaseToken };
+                  const claimed = { ...d, lockedUntil: new Date(mockNow.getTime() + leaseMs), leaseToken };
                   deliveries.set(d.id, claimed);
                   return claimed;
                 });
             }
+            if (sql.includes('UPDATE "WebhookDelivery"')) {
+              const [leaseMs, deliveryId, leaseToken] = values as [number, string, string];
+              const row = deliveries.get(deliveryId);
+              if (!row || row.deliveredAt !== null || row.leaseToken !== leaseToken ||
+                  !row.lockedUntil || row.lockedUntil <= mockNow) return [];
+              deliveries.set(row.id, { ...row, lockedUntil: new Date(mockNow.getTime() + leaseMs) } as Delivery);
+              return [{ id: deliveryId }];
+            }
             if (sql.includes('FROM "WebhookDelivery"')) {
-              const [deliveryId, leaseToken, timestamp] = values as [string, string, Date];
+              const [deliveryId, leaseToken] = values as [string, string];
               const row = deliveries.get(deliveryId);
               return row && row.deliveredAt === null && row.leaseToken === leaseToken &&
-                row.lockedUntil !== null && row.lockedUntil !== undefined && row.lockedUntil > timestamp
+                row.lockedUntil !== null && row.lockedUntil !== undefined && row.lockedUntil > mockNow
                 ? [{ id: deliveryId }]
                 : [];
             }
