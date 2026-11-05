@@ -59,10 +59,19 @@ export interface WebhookServiceDeps {
     $transaction?: unknown;
   };
   /** POST sender — global fetch in monolith, mock in tests. */
-  post?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{
+  post?: (url: string, init: {
+    method: string;
+    headers: Record<string, string>;
+    body: string;
+    signal?: AbortSignal;
+  }) => Promise<{
     ok: boolean;
     status?: number;
   }>;
+  /** Internal overrides for bounded PostgreSQL integration tests. */
+  deliveryLeaseMs?: number;
+  httpTimeoutMs?: number;
+  dnsTimeoutMs?: number;
   /** DNS resolver for the delivery-time SSRF re-check (mock in tests). */
   lookupHost?: (hostname: string) => Promise<Array<{ address: string; family: number }>>;
   /** SSRF guard bypass — monolith enables only in non-production. */
@@ -213,25 +222,17 @@ function deliveryStore(deps: WebhookServiceDeps) {
   };
 }
 
-/** Rows swept per worker tick. */
-export const WEBHOOK_WORKER_BATCH = 50;
-/** A worker owns a delivery for at most 45 seconds; expired claims are reclaimable. */
-export const WEBHOOK_DELIVERY_LEASE_MS = 45_000;
-/** Partner receivers must tolerate at-least-once delivery after a crash post-send. */
-export const WEBHOOK_HTTP_TIMEOUT_MS = 8_000;
-
 /**
- * Persist one outbound delivery to the outbox. The worker retries it across
- * restarts — the old in-process chain lost pending retries on restart.
- * Never blocks the caller; failures surface in the worker tick.
+ * Persist one outbound delivery to the durable outbox. The worker retries it
+ * across restarts; enqueueing never performs network I/O.
  */
 export async function enqueueWebhookDelivery(
   deps: WebhookServiceDeps,
   webhook: { id: string },
   payload: Record<string, unknown>,
 ): Promise<WebhookDeliveryRow> {
-  const db = deliveryStore(deps);
-  const row = (await db.create({
+  const outbox = deliveryStore(deps);
+  const row = (await outbox.create({
     data: {
       webhookId: webhook.id,
       event: String(payload.event ?? ''),
@@ -241,20 +242,57 @@ export async function enqueueWebhookDelivery(
   return row;
 }
 
+/** Small claim batch bounds outstanding requests and lease age. */
+export const WEBHOOK_WORKER_BATCH = 5;
+/** Each claimed row is held for 45s and renewed before its outbound POST. */
+export const WEBHOOK_DELIVERY_LEASE_MS = 45_000;
+/** Maximum time a delivery request may remain in flight. */
+export const WEBHOOK_HTTP_TIMEOUT_MS = 8_000;
+/** Bound DNS resolution so it cannot consume an unbounded portion of the lease. */
+export const WEBHOOK_DNS_TIMEOUT_MS = 3_000;
+
+async function assertPublicResolvedHostWithinDeadline(
+  hostname: string,
+  deps: WebhookServiceDeps,
+  timeoutMs: number,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      assertPublicResolvedHost(hostname, deps.lookupHost, deps.allowPrivateHosts),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('webhook DNS lookup timed out')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /**
- * Atomically claim due deliveries before network I/O. PostgreSQL SKIP LOCKED
- * lets multiple monolith replicas process disjoint rows. Lease tokens fence
- * stale workers from acknowledging rows reclaimed by a newer worker.
+ * Claim at most five rows, process them concurrently, and renew each lease
+ * immediately before the network side effect. DNS + HTTP deadlines are
+ * strictly shorter than the renewed 45s lease. This makes each row's network window
+ * bounded and prevents a queued row from expiring behind earlier deliveries.
  *
- * Delivery is at-least-once: a receiver commit followed by a sender crash
- * before acknowledgement can replay. Receivers should deduplicate by ID.
+ * Failure streak changes use PostgreSQL's atomic increment and take effect
+ * in database commit order, so concurrent deliveries cannot lose increments.
+ * Delivery is at-least-once after a crash post-receiver-commit; partners must
+ * deduplicate using X-Faltu-Delivery-Id.
  */
 export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promise<number> {
   const db = store(deps);
   const outbox = deliveryStore(deps);
   const now = deps.now ?? (() => new Date());
+  const leaseMs = deps.deliveryLeaseMs ?? WEBHOOK_DELIVERY_LEASE_MS;
+  const httpTimeoutMs = deps.httpTimeoutMs ?? WEBHOOK_HTTP_TIMEOUT_MS;
+  const dnsTimeoutMs = deps.dnsTimeoutMs ?? WEBHOOK_DNS_TIMEOUT_MS;
+  if (leaseMs <= httpTimeoutMs + dnsTimeoutMs) {
+    throw new Error('webhook lease must exceed DNS + HTTP deadlines');
+  }
+  const claimTime = now();
+  const leaseUntil = new Date(claimTime.getTime() + leaseMs);
   const leaseToken = randomBytes(16).toString('hex');
-  const leaseUntil = new Date(now().getTime() + 45_000);
   const prisma = deps.prisma as unknown as {
     $transaction?: <T>(fn: (tx: {
       $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<WebhookDeliveryRow[]>;
@@ -267,88 +305,128 @@ export async function processWebhookDeliveries(deps: WebhookServiceDeps): Promis
       SELECT "id"
       FROM "WebhookDelivery"
       WHERE "deliveredAt" IS NULL
-        AND "nextAttemptAt" <= ${now()}
-        AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${now()})
+        AND "nextAttemptAt" <= ${claimTime}
+        AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${claimTime})
       ORDER BY "createdAt" ASC
       LIMIT ${WEBHOOK_WORKER_BATCH}
       FOR UPDATE SKIP LOCKED
     )
     UPDATE "WebhookDelivery" AS delivery
-    SET "lockedUntil" = ${leaseUntil},
-        "leaseToken" = ${leaseToken},
-        "updatedAt" = ${now()}
+    SET "lockedUntil" = ${leaseUntil}
+        , "leaseToken" = ${leaseToken}
+        , "updatedAt" = ${claimTime}
     FROM due
     WHERE delivery."id" = due."id"
     RETURNING delivery."id", delivery."webhookId", delivery."event",
       delivery."payload", delivery."attempts", delivery."deliveredAt",
       delivery."nextAttemptAt", delivery."createdAt",
       delivery."lockedUntil", delivery."leaseToken"
-  `);
+  `) as WebhookDeliveryRow[];
   if (rows.length === 0) return 0;
 
   const mark = async (row: WebhookDeliveryRow, data: Record<string, unknown>): Promise<boolean> => {
+    const checkedAt = now();
     const result = await outbox.updateMany({
-      where: { id: row.id, deliveredAt: null, leaseToken },
+      where: {
+        id: row.id,
+        deliveredAt: null,
+        leaseToken,
+        lockedUntil: { gt: checkedAt },
+      },
       data: { ...data, lockedUntil: null, leaseToken: null },
     });
     return result.count === 1;
   };
 
-  let handled = 0;
-  for (const row of rows) {
-    if (row.leaseToken !== leaseToken) continue;
-    const webhook = (await db.findUnique({ where: { id: row.webhookId } })) as PartnerWebhookRow | null;
-    if (!webhook || !webhook.enabled) {
-      if (await mark(row, { deliveredAt: now(), attempts: row.attempts + 1 })) handled += 1;
-      continue;
+  const recordFailure = async (row: WebhookDeliveryRow, webhook: PartnerWebhookRow): Promise<boolean> => {
+    // Atomic SQL increment, with the returned row defining this failure's
+    // place in the endpoint's serialized completion order.
+    const updated = (await db.update({
+      where: { id: webhook.id },
+      data: { failureCount: { increment: 1 }, lastFailureAt: now() },
+    })) as PartnerWebhookRow;
+    const failures = updated.failureCount;
+    const disable = shouldDisableWebhook(failures);
+    if (disable) {
+      await db.update({
+        where: { id: webhook.id },
+        data: { enabled: false, disabledAt: now() },
+      });
     }
-
-    const body = JSON.stringify(row.payload);
-    let failed = false;
-    try {
-      await assertPublicResolvedHost(new URL(webhook.url).hostname, deps.lookupHost, deps.allowPrivateHosts);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8_000);
-      try {
-        const sender = deps.post ?? ((url, init) => fetch(url, init));
-        const response = await sender(webhook.url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Faltu-Signature': signPartnerWebhook(webhook.secret, body),
-            'X-Faltu-Event': row.event,
-            'X-Faltu-Delivery-Id': row.id,
-          },
-          body,
-          signal: controller.signal,
-        } as Parameters<NonNullable<WebhookServiceDeps['post']>>[1]);
-        failed = !response.ok;
-      } finally {
-        clearTimeout(timer);
-      }
-    } catch {
-      failed = true;
-    }
-
-    if (!failed) {
-      if (await mark(row, { deliveredAt: now() })) {
-        await db.update({ where: { id: webhook.id }, data: { failureCount: 0, lastSuccessAt: now(), lastFailureAt: null } });
-        handled += 1;
-      }
-      continue;
-    }
-
-    const failures = webhook.failureCount + 1;
-    if (shouldDisableWebhook(failures)) {
-      await db.update({ where: { id: webhook.id }, data: { failureCount: failures, lastFailureAt: now(), enabled: false, disabledAt: now() } });
-      if (await mark(row, { deliveredAt: now(), attempts: row.attempts + 1 })) handled += 1;
-    } else if (await mark(row, {
+    return mark(row, {
       attempts: row.attempts + 1,
       nextAttemptAt: new Date(now().getTime() + nextWebhookRetryDelayMs(failures)),
-    })) {
-      await db.update({ where: { id: webhook.id }, data: { failureCount: failures, lastFailureAt: now() } });
-      handled += 1;
+      ...(disable ? { deliveredAt: now() } : {}),
+    });
+  };
+
+
+  const sendOne = async (row: WebhookDeliveryRow): Promise<boolean> => {
+    if (row.leaseToken !== leaseToken) return false;
+    const webhook = (await db.findUnique({ where: { id: row.webhookId } })) as PartnerWebhookRow | null;
+    if (!webhook || !webhook.enabled) {
+      return mark(row, { deliveredAt: now(), attempts: row.attempts + 1 });
     }
-  }
-  return handled;
+
+    let responseOk = false;
+    try {
+      await assertPublicResolvedHostWithinDeadline(new URL(webhook.url).hostname, deps, dnsTimeoutMs);
+    } catch {
+      // A DNS timeout or blocked address is a failed attempt, not a POST.
+      return recordFailure(row, webhook);
+    }
+
+    // Renew only if this worker still owns an unexpired lease. A stale worker
+    // must not issue the external POST after another worker has reclaimed it.
+    const renewedAt = now();
+    const renewed = await outbox.updateMany({
+      where: {
+        id: row.id,
+        deliveredAt: null,
+        leaseToken,
+        lockedUntil: { gt: renewedAt },
+      },
+      data: { lockedUntil: new Date(renewedAt.getTime() + leaseMs) },
+    });
+    if (renewed.count !== 1) return false;
+
+    const body = JSON.stringify(row.payload);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), httpTimeoutMs);
+    try {
+      const sender = deps.post ?? ((url, init) => fetch(url, init));
+      const response = await sender(webhook.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Faltu-Signature': signPartnerWebhook(webhook.secret, body),
+          'X-Faltu-Event': row.event,
+          'X-Faltu-Delivery-Id': row.id,
+        },
+        body,
+        signal: controller.signal,
+      });
+      responseOk = response.ok;
+    } catch {
+      responseOk = false;
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (responseOk) {
+      const acknowledged = await mark(row, { deliveredAt: now() });
+      if (acknowledged) {
+        await db.update({
+          where: { id: webhook.id },
+          data: { failureCount: 0, lastSuccessAt: now(), lastFailureAt: null },
+        });
+      }
+      return acknowledged;
+    }
+    return recordFailure(row, webhook);
+  };
+
+  // Bounded concurrency: no more than five partner POSTs per monolith tick.
+  const results = await Promise.all(rows.map((row) => sendOne(row)));
+  return results.filter(Boolean).length;
 }
