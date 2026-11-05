@@ -123,7 +123,7 @@ For each focused PR:
 8. Full `pnpm verify` where a real checkout is available.
 9. CI green and PR review before merge.
 
-## Current execution status
+## Execution status at Phase 0 baseline (2026-11-04)
 
 - Phase 0 documentation correction is committed to this branch.
 - No app, package, route, dependency, database table, or infrastructure component has been deleted.
@@ -134,3 +134,17 @@ For each focused PR:
 ## Decision
 
 Proceed in this order: repository truth → app ownership and workflow evidence → smallest safe app consolidation → package consumer audit → infrastructure cost review. Avoid a broad refactor or mass deletion.
+
+## Latest execution ledger (2026-11-05)
+
+This ledger supersedes the Phase 0 baseline snapshot above.
+
+- **Phase 0 — repository truth:** inventory and documentation reconciliation merged through PR #114. The baseline contained 20 direct app workspaces and 22 backend module packages imported by the monolith.
+- **Phase 1 — app portfolio:** evidence-based recommendations recorded in [APP_PORTFOLIO_PHASE_1.md](./APP_PORTFOLIO_PHASE_1.md). No app retirement was approved because install/adoption, release ownership and operational usage data were unavailable. Manager-mobile, supplier-mobile and support-mobile remain freeze/review candidates, not approved deletions.
+- **Phase 2 — backend/dependencies:** PR #116 merged. The unused `@faltu/buyer-app` dependency was removed from the monolith; three backend packages gained explicit package test commands. No backend domain module was deleted.
+- **Phase 3 — shared frontend foundations:** PR #117 merged. Existing `@faltu/api-client` and `@faltu/web-tokens` were retained; package-level test commands were added. No blanket auth/fetch rewrite or new design-system package was introduced.
+- **Phase 4 — infrastructure/CI audit:** findings recorded in [INFRASTRUCTURE_CI_AUDIT_PHASE_4.md](./INFRASTRUCTURE_CI_AUDIT_PHASE_4.md). PR #119 removed dormant Temporal Compose services and corrected Flink/ads infrastructure documentation. PostgreSQL, Redis, optional Redpanda, Valhalla, Typesense and monitoring were retained. Runtime cost savings remain unmeasured.
+- **Phase 5 — infrastructure follow-through:** Flink SQL deployment artifacts and `infra/flink/` are absent; the runbook reflects deployed Compose services. Local Compose and runtime smoke validation remain pending.
+- **Phase 6 — quality-gate hardening:** implementation is tracked in [PHASE_6_COVERAGE_POLICY.md](./PHASE_6_COVERAGE_POLICY.md). All 20 direct app workspaces now have either an enforced line floor or an explicit, reasoned baseline exemption. The nine mobile apps and `restaurant-web` are not assigned arbitrary thresholds. No app or runtime dependency was deleted in this slice.
+
+**Outstanding verification:** GitHub Actions still reports jobs failing before runner assignment (`runner_id: 0`, no recorded steps). No local frozen install, full `pnpm verify`, complete integration run or full Android device matrix is claimed as passed. Keep Phase 6 changes unmerged until a runner executes the focused tests and required gates successfully.
