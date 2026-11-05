@@ -12,6 +12,9 @@
  * Pure + unit-tested so the wording lives in one place, not in handlers.
  */
 
+import { shortTarget } from '@faltu/utils/ids';
+export { shortTarget };
+
 export type AdminActionKind =
   | 'ADVANCE_DELIVERED'
   | 'CANCEL_ORDER'
@@ -183,7 +186,3 @@ export function needsConfirmation(tone: ActionTone): boolean {
   return tone !== 'safe';
 }
 
-/** Short human reference for an id used in a confirmation message. */
-export function shortTarget(id: string): string {
-  return id.length > 8 ? `${id.slice(0, 8)}…` : id;
-}
