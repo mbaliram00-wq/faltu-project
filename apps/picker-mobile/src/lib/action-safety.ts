@@ -11,6 +11,9 @@
  * deliberately NOT here: confirming every stepper tap would add a dialog to the
  * picker's highest-frequency action. Order-level and money-touching changes are.
  */
+import { shortTarget } from '@faltu/utils/ids';
+export { shortTarget };
+
 export type PickerActionKind = 'START_PICK' | 'PACK_ORDER' | 'PACK_WITH_SHORTFALL' | 'APPLY_SUBSTITUTE' | 'RESTOCK';
 
 export type ActionTone = 'important' | 'destructive';
@@ -62,7 +65,3 @@ export function actionImpact(kind: PickerActionKind, target: string): ActionImpa
   }
 }
 
-/** Short human reference for an id used in a confirmation message. */
-export function shortTarget(id: string): string {
-  return id.length > 8 ? `${id.slice(0, 8)}…` : id;
-}
