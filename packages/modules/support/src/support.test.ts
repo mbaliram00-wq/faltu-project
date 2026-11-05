@@ -398,6 +398,109 @@ describe('withSupportRefundCaseAuthorization', () => {
     });
   });
 
+  it('blocks case closure racing a timed-out PSP request while the durable refund claim is pending', async () => {
+    let caseState: any = { ...caseRow, orderId: 'order-1', intent: 'refund' };
+    let refundState: any = null;
+    let transactionTail = Promise.resolve();
+    let lockRequestCount = 0;
+    let resolveSecondLock!: () => void;
+    const secondLockRequested = new Promise<void>((resolve) => {
+      resolveSecondLock = resolve;
+    });
+    let resolveProvider!: () => void;
+    const providerMayReturn = new Promise<void>((resolve) => {
+      resolveProvider = resolve;
+    });
+    let notifyProviderStarted!: () => void;
+    const providerStarted = new Promise<void>((resolve) => {
+      notifyProviderStarted = resolve;
+    });
+    let caseUpdateCalls = 0;
+
+    (prisma.$transaction as ReturnType<typeof vi.fn>).mockImplementation(
+      async (fn: (client: any) => Promise<unknown>) => {
+        let releaseTransactionLock: (() => void) | undefined;
+        const tx = {
+          $queryRaw: vi.fn(async () => {
+            lockRequestCount += 1;
+            if (lockRequestCount === 2) resolveSecondLock();
+            const prior = transactionTail;
+            let release!: () => void;
+            transactionTail = new Promise<void>((resolve) => { release = resolve; });
+            await prior;
+            releaseTransactionLock = release;
+            return [];
+          }),
+          supportCase: {
+            findUnique: vi.fn(async () => ({ ...caseState })),
+            update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+              caseUpdateCalls += 1;
+              caseState = { ...caseState, ...data };
+              return caseState;
+            }),
+          },
+          supportCaseMessage: {
+            findFirst: vi.fn(async () => null),
+            create: vi.fn(async () => ({ id: 'refund-audit-message' })),
+          },
+          refund: {
+            findFirst: vi.fn(async () => refundState),
+            updateMany: vi.fn(async () => ({ count: 1 })),
+          },
+        };
+        try {
+          return await fn(tx);
+        } finally {
+          releaseTransactionLock?.();
+        }
+      },
+    );
+
+    const providerCall = vi.fn(async () => {
+      // markRefunded persists this ledger claim before issuing the PSP request.
+      refundState = { id: 'refund-1', status: 'PENDING' };
+      notifyProviderStarted();
+      await providerMayReturn;
+      throw new Error('Razorpay request timed out; provider outcome is unknown');
+    });
+    const refundAttempt = withSupportRefundCaseAuthorization(
+      'c1',
+      'agent-1',
+      (row) => {
+        if (!row || row.orderId !== 'order-1' || row.intent !== 'refund' ||
+          (row.status !== 'OPEN' && row.status !== 'RESOLVED')) {
+          throw new Error('case authorization invalid');
+        }
+      },
+      async () => providerCall(),
+    );
+
+    await providerStarted;
+    let closeSettled = false;
+    const closeAttempt = updateCase('c1', { status: 'CLOSED', agentId: 'agent-2' })
+      .then(() => null, (error: unknown) => error)
+      .finally(() => { closeSettled = true; });
+
+    // The closure attempts the same case lock and must wait while the provider
+    // call is unresolved. It cannot change the case between authorization and PSP outcome.
+    await secondLockRequested;
+    expect(closeSettled).toBe(false);
+    expect(caseState.status).toBe('OPEN');
+    expect(caseUpdateCalls).toBe(0);
+
+    resolveProvider();
+    await expect(refundAttempt).rejects.toThrow('Razorpay request timed out');
+    const closeError = await closeAttempt;
+    expect(closeError).toMatchObject({
+      statusCode: 409,
+      details: expect.objectContaining({ code: 'REFUND_RECONCILIATION_REQUIRED' }),
+    });
+    expect(providerCall).toHaveBeenCalledTimes(1);
+    expect(caseUpdateCalls).toBe(0);
+    expect(caseState.status).toBe('OPEN');
+    expect(refundState).toMatchObject({ status: 'PENDING' });
+  });
+
   it('does not run payment work when the locked case fails validation', async () => {
     mockSupportTransaction();
     vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
