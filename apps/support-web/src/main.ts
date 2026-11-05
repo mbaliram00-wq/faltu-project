@@ -663,9 +663,7 @@ function render() {
       bindEvent(document.querySelector('#cancel'), 'click', () => {
         void (async () => {
           if (!order) return;
-          const caseId = payment?.status === 'CONFIRMED'
-            ? refundCaseIdForOrder(selectedCase, String(order.id))
-            : refundCaseIdForOrder(selectedCase, String(order.id)) ?? undefined;
+          const caseId = refundCaseIdForOrder(selectedCase, String(order.id)) ?? undefined;
           if (payment?.status === 'CONFIRMED' && !caseId) {
             setStatus('Cancellation blocked: open an OPEN/RESOLVED refund-intent case linked to this order.');
             return;
