@@ -858,8 +858,8 @@ export interface FaltuApiClient {
     excludeStatusSuffix?: string;
 }) => Promise<Payment[]>;
   confirmPayment: (id: string, gatewayTxId: string) => Promise<Payment>;
-  /** Stage 1 ledger refund (admin/support) — no PSP call. */
-  refundPayment: (id: string) => Promise<Payment>;
+  /** Stage 1 ledger refund (admin/support) — support callers must link a refund-intent case. */
+  refundPayment: (id: string, opts?: { caseId?: string }) => Promise<Payment>;
   /** Pure-rule refund advice for support tooling. */
   getRefundAdvice: (id: string, reason?: string) => Promise<{
     score: number;
@@ -3084,7 +3084,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     },
     confirmPayment: (id, gatewayTxId) =>
       request<Payment>('POST', `/payments/${id}/confirm`, { gatewayTxId }),
-    refundPayment: (id) => request<Payment>('POST', `/payments/${id}/refund`),
+    refundPayment: (id, opts) =>
+      request<Payment>('POST', `/payments/${id}/refund`, opts?.caseId ? { caseId: opts.caseId } : undefined),
     getRefundAdvice: (id, reason) => {
       const q = reason ? `?reason=${encodeURIComponent(reason)}` : '';
       return request(`GET`, `/payments/${id}/refund-advice${q}`);
