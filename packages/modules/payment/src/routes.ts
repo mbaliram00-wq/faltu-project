@@ -760,10 +760,12 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
             deps,
             undefined,
             `Support case ${caseId}`,
+            caseId,
           );
           await appendAuditNote(
+            refunded.id,
             `Refund issued: ${refunded.refundedAmountPaisa ?? refunded.amountPaisa} paisa from payment ${refunded.id} (payment now ${refunded.status}).`,
-          ).catch(() => undefined);
+          );
           return refunded;
         },
       );
