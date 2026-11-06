@@ -2271,6 +2271,40 @@ const dispatchDeps = {
     });
     return target ? canManageStore(user, target.storeId) : false;
   },
+  // Escalation history is capped at 50 rows. Batch-resolve orders and check
+  // persisted ownership/staff assignments in bounded queries for list reads.
+  canManageOrderStores: async (user: AuthPayload, orderIds: string[]) => {
+    const targets = await prisma.order.findMany({
+      where: { id: { in: [...new Set(orderIds)] } },
+      select: { id: true, storeId: true },
+    });
+    const storeIds = [...new Set(targets.map((order) => order.storeId))];
+    if (storeIds.length === 0) return [];
+
+    let allowedStoreIds: Set<string>;
+    if (user.role === 'partner') {
+      const stores = await prisma.store.findMany({
+        where: { id: { in: storeIds }, partnerId: user.sub },
+        select: { id: true },
+      });
+      allowedStoreIds = new Set(stores.map((store) => store.id));
+    } else if (user.role === 'manager') {
+      const staff = await prisma.staff.findMany({
+        where: {
+          storeId: { in: storeIds },
+          userId: user.sub,
+          active: true,
+          role: user.role,
+          user: { is: { deletedAt: null } },
+        },
+        select: { storeId: true },
+      });
+      allowedStoreIds = new Set(staff.map((assignment) => assignment.storeId));
+    } else {
+      return [];
+    }
+    return targets.filter((order) => allowedStoreIds.has(order.storeId)).map((order) => order.id);
+  },
   // Weather feed for the ops surge status/zones routes (fail-open; see
     // surgeWeatherAt above). Nested seams below pass it per-call.
     weatherAt: surgeWeatherAt,
