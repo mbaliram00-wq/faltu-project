@@ -277,7 +277,8 @@ export async function createPayout(
   const existing = await prisma.payout.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
   });
-  if (existing) return existing as Payout;  let payeeId = input.payeeId;
+  if (existing) return existing as Payout;
+  let payeeId = input.payeeId;
   let payeeType = input.payeeType;
   if (input.settlementId) {
     const settlement = await prisma.payoutSettlement.findUnique({
@@ -326,11 +327,9 @@ export async function createPayout(
     );
   }
 
-  // Durable ledger row for manual payout processing. The Razorpay branch
-  // below cannot receive a request-supplied destination: this function rejects
-  // that field until a trusted server-side beneficiary lookup exists. When
-  // live transfers are re-enabled, resolve the verified destination first and
-  // add an atomic payout claim before submitting to the PSP.
+  // Durable ledger row for manual payout processing. This module has no PSP
+  // execution path; caller-supplied provider destinations remain rejected
+  // until a trusted beneficiary lifecycle and atomic payout claim are reviewed.
   let payout: Payout;
   try {
     payout = (await prisma.payout.create({
