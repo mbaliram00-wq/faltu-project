@@ -235,7 +235,7 @@
 | `packages/modules/event-bus/src/analytics.test.ts` | event-bus | 2 tests |
 | `packages/modules/event-bus/src/event-bus.test.ts` | event-bus | 7 tests |
 | `packages/modules/images/src/images.test.ts` | images | 13 tests |
-| `packages/modules/images/src/routes.test.ts` | images | 2 tests |
+| `packages/modules/images/src/routes.test.ts` | images | 9 tests |
 | `packages/modules/inventory/src/access.test.ts` | inventory | 7 tests |
 | `packages/modules/inventory/src/inventory.test.ts` | inventory | 42 tests |
 | `packages/modules/inventory/src/routes-idempotent.test.ts` | inventory | 5 tests |
