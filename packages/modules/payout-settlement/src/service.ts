@@ -273,22 +273,12 @@ export async function getStaleSettlements(
 /** C1.6: Create payout ledger entry (idempotent); unverified PSP destinations fail closed. */
 export async function createPayout(
   input: PayoutCreateInput,
-  razorpayProvider?: {
-    createPayout: (params: {
-      amount: number;
-      currency: string;
-      mode: string;
-      purpose: string;
-      fundAccountId: string;
-      narration: string;
-      idempotencyKey: string;
-    }) => Promise<{ id: string; status: string }>;
-  },
 ): Promise<Payout> {
   const existing = await prisma.payout.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
   });
-  if (existing) return existing as Payout;  let payeeId = input.payeeId;
+  if (existing) return existing as Payout;
+  let payeeId = input.payeeId;
   let payeeType = input.payeeType;
   if (input.settlementId) {
     const settlement = await prisma.payoutSettlement.findUnique({
@@ -337,11 +327,9 @@ export async function createPayout(
     );
   }
 
-  // Durable ledger row for manual payout processing. The Razorpay branch
-  // below cannot receive a request-supplied destination: this function rejects
-  // that field until a trusted server-side beneficiary lookup exists. When
-  // live transfers are re-enabled, resolve the verified destination first and
-  // add an atomic payout claim before submitting to the PSP.
+  // Durable ledger row for manual payout processing. This module has no PSP
+  // execution path; caller-supplied provider destinations remain rejected
+  // until a trusted beneficiary lifecycle and atomic payout claim are reviewed.
   let payout: Payout;
   try {
     payout = (await prisma.payout.create({
@@ -358,8 +346,7 @@ export async function createPayout(
     })) as Payout;
   } catch (err: unknown) {
     // Concurrent create with the same idempotencyKey → return the winner's row
-    // instead of surfacing a unique-violation 500 (and the loser must not
-    // re-run the PSP below).
+    // instead of surfacing a unique-violation 500 or creating a second ledger row.
     const code = (err as { code?: string })?.code;
     if (code !== 'P2002') throw err;
     const winner = await prisma.payout.findUnique({
@@ -369,50 +356,21 @@ export async function createPayout(
     return winner as Payout;
   }
 
-  let status: PayoutStatus = 'PENDING';
-  let gatewayPayoutId: string | undefined;
-
-  if (razorpayProvider && (input.accountSnapshot as Record<string, unknown>)?.razorpayFundAccountId) {
-    try {
-      const res = await razorpayProvider.createPayout({
-        amount: input.amountPaisa,
-        currency: 'INR',
-        mode: 'IMPS',
-        purpose: 'payout',
-        fundAccountId: (input.accountSnapshot as Record<string, unknown>).razorpayFundAccountId as string,
-        narration: `Weekly payout ${input.settlementId ?? 'manual'}`,
-        idempotencyKey: input.idempotencyKey,
-      });
-      gatewayPayoutId = res.id;
-      status = res.status === 'processed' ? 'SUCCESS' : 'PROCESSING';
-    } catch {
-      status = 'FAILED';
-    }
-  }
-
+  // Payout creation is ledger-only. Live PSP transfers are intentionally
+  // unavailable until a server-managed beneficiary registry, verification
+  // lifecycle and atomic settlement claim are implemented and reviewed.
   const final = {
     ...payout,
-    status,
-    gatewayPayoutId: gatewayPayoutId ?? null,
-    failureReason: status === 'FAILED' ? 'PSP call failed' : null,
-    processedAt: status === 'SUCCESS' ? new Date() : null,
+    status: 'PENDING' as const,
+    gatewayPayoutId: null,
+    failureReason: null,
+    processedAt: null,
   };
 
-  await prisma.payout.update({
-    where: { id: payout.id },
-    data: {
-      status,
-      gatewayPayoutId: final.gatewayPayoutId,
-      failureReason: final.failureReason,
-      processedAt: final.processedAt,
-    },
-  });
-
-  // Only a payout that reached the PSP (SUCCESS/PROCESSING) locks the
-  // settlement as PAYOUT_CREATED. On PSP failure the settlement stays READY —
-  // the weekly calc re-includes it and a retry can pick it up. Marking it
-  // PAYOUT_CREATED on failure would permanently hide the money.
-  if (input.settlementId && status !== 'FAILED') {
+  // This is an administrative payout ledger item, not proof of money movement.
+  // A settlement's PAYOUT_CREATED state records that the ledger entry exists;
+  // consumers must continue to inspect the payout's own PENDING status.
+  if (input.settlementId) {
     await prisma.payoutSettlement.update({
       where: { id: input.settlementId },
       data: { status: 'PAYOUT_CREATED' },

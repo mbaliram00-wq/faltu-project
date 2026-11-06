@@ -50,19 +50,7 @@ const financialSettlementSchema = z.object({
   rawReport: z.record(z.string(), z.unknown()),
 });
 
-export function createPayoutSettlementRoutes(deps: {
-  razorpayProvider?: {
-    createPayout: (params: {
-      amount: number;
-      currency: string;
-      mode: string;
-      purpose: string;
-      fundAccountId: string;
-      narration: string;
-      idempotencyKey: string;
-    }) => Promise<{ id: string; status: string }>;
-  };
-} = {}): ReturnType<typeof Router> {
+export function createPayoutSettlementRoutes(): ReturnType<typeof Router> {
   const payoutSettlementRoutes: ReturnType<typeof Router> = Router();
 
   /** C1.2: Admin trigger weekly settlement calculation. */
@@ -114,7 +102,7 @@ export function createPayoutSettlementRoutes(deps: {
     }),
   );
 
-  /** C1.6: Create payout (admin/support) — PSP call when razorpayProvider wired. */
+  /** C1.6: Create an admin payout ledger item; PSP execution is disabled. */
   payoutSettlementRoutes.post(
     '/payout',
     requireAuth,
@@ -123,7 +111,6 @@ export function createPayoutSettlementRoutes(deps: {
     asyncHandler(async (req: Request, res: Response) => {
       const payout = await service.createPayout(
         req.body as Parameters<typeof service.createPayout>[0],
-        deps.razorpayProvider,
       );
       res.status(201).json(payout);
     }),

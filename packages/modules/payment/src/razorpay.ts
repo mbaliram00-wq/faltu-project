@@ -51,15 +51,6 @@ export interface RazorpayRefund {
   created_at: number;
 }
 
-export interface RazorpayPayout {
-  id: string;
-  entity: 'payout';
-  fund_account_id: string;
-  amount: number;
-  currency: string;
-  status: 'created' | 'processed' | 'pending' | 'cancelled' | 'failed' | 'reversed';
-  created_at: number;
-}
 
 async function fetchRazorpay<T>(
   config: RazorpayConfig,
@@ -148,30 +139,6 @@ export function createRazorpayProvider(config: RazorpayConfig) {
         body: JSON.stringify({
           amount: amountPaisa,
           notes,
-        }),
-      });
-    },
-
-    /** Payouts API (C1.6): transfer to a fund account, idempotent by reference_id. */
-    async createPayout(params: {
-      amount: number;
-      currency: string;
-      mode: string;
-      purpose: string;
-      fundAccountId: string;
-      narration: string;
-      idempotencyKey: string;
-    }): Promise<RazorpayPayout> {
-      return fetchRazorpay<RazorpayPayout>(config, '/payouts', {
-        method: 'POST',
-        body: JSON.stringify({
-          fund_account_id: params.fundAccountId,
-          amount: params.amount,
-          currency: params.currency,
-          mode: params.mode,
-          purpose: params.purpose,
-          narration: params.narration,
-          reference_id: params.idempotencyKey,
         }),
       });
     },

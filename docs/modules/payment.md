@@ -163,7 +163,7 @@ sequenceDiagram
 - Order transitions remain owned by the monolith composition root; full refunds enqueue a durable internal order-side-effect row in the same transaction as payment/refund accounting.
 - `Payment.gatewayTxId` is not unique in schema (dedupe via findFirst + ProcessedWebhook unique).
 - Refund engine (assessRefund) advisory only; `markRefunded` paths call it but the returned advice is not enforced as a gate.
-- Razorpay Payout API (fund accounts) not wired in monolith — `createPayout` accepts the injected provider, payout route runs ledger-only PENDING unless the provider is passed.
+- Razorpay payout transfers are intentionally not exposed by the payment provider. The payout-settlement route is ledger-only (`PENDING`) and has no PSP dependency until a verified beneficiary lifecycle and atomic payout claim are implemented and reviewed.
 
 ## Live (2026-08-08)
 

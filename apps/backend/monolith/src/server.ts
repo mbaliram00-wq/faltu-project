@@ -1743,9 +1743,7 @@ app.use('/notifications', createNotificationRoutes({
     !user.jti || !(await isSessionRevoked(redisKv, user.jti)),
 }));
 app.use('/compliance', createComplianceRoutes());
-app.use('/payouts', adminLimiter, createPayoutSettlementRoutes({
-  razorpayProvider,
-}));
+app.use('/payouts', adminLimiter, createPayoutSettlementRoutes());
 /** Account registration (passkey enrollment starts from here). */
 app.post(
   '/auth/register',

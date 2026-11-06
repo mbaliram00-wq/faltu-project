@@ -16,18 +16,17 @@ const testConfig: RazorpayConfig = {
 describe('Razorpay provider', () => {
   it('exports all required functions', () => {
     const provider = createRazorpayProvider(testConfig);
+    expect(provider).not.toHaveProperty('createPayout');
     expect(provider).toHaveProperty('createOrder');
     expect(provider).toHaveProperty('fetchOrder');
     expect(provider).toHaveProperty('fetchPayment');
     expect(provider).toHaveProperty('createRefund');
-    expect(provider).toHaveProperty('createPayout');
     expect(provider).toHaveProperty('verifyWebhookSignature');
     expect(provider).toHaveProperty('parseWebhookEvent');
     expect(typeof provider.createOrder).toBe('function');
     expect(typeof provider.fetchOrder).toBe('function');
     expect(typeof provider.fetchPayment).toBe('function');
     expect(typeof provider.createRefund).toBe('function');
-    expect(typeof provider.createPayout).toBe('function');
     expect(typeof provider.verifyWebhookSignature).toBe('function');
     expect(typeof provider.parseWebhookEvent).toBe('function');
   });
@@ -131,33 +130,7 @@ describe('Razorpay provider HTTP', () => {
     expect(JSON.parse(String(init.body))).not.toHaveProperty('receipt');
   });;
 
-  it('createPayout POSTs to /payouts with fund account + reference id (C1.6)', async () => {
-    stubFetchOk({ id: 'payout_1', status: 'processed', fund_account_id: 'fa_1', amount: 12_750, currency: 'INR' });
-    const provider = createRazorpayProvider(testConfig);
-    const payout = await provider.createPayout({
-      amount: 12_750,
-      currency: 'INR',
-      mode: 'IMPS',
-      purpose: 'payout',
-      fundAccountId: 'fa_1',
-      narration: 'Weekly payout s1',
-      idempotencyKey: 'k1',
-    });
-    expect(payout.id).toBe('payout_1');
-    expect(payout.status).toBe('processed');
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://api.razorpay.com/v1/payouts');
-    expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body as string)).toMatchObject({
-      fund_account_id: 'fa_1',
-      amount: 12_750,
-      currency: 'INR',
-      mode: 'IMPS',
-      purpose: 'payout',
-      narration: 'Weekly payout s1',
-      reference_id: 'k1',
-    });
-  });
+
 
   it('aborts provider requests after the configured timeout', async () => {
     vi.useFakeTimers();
