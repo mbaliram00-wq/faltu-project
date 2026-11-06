@@ -132,7 +132,10 @@ export async function flushPendingPartnerLogouts(apiBase: string): Promise<boole
         },
         body: JSON.stringify(item.deviceToken ? { deviceToken: item.deviceToken } : {}),
       });
-      if (!response.ok) remaining.push(item);
+      // A 401 means this old session is already expired/revoked. Retaining
+      // it cannot make logout succeed; the next authenticated account's
+      // registration transfers the token through the global unique key.
+      if (!response.ok && response.status !== 401) remaining.push(item);
     } catch {
       remaining.push(item);
     }
