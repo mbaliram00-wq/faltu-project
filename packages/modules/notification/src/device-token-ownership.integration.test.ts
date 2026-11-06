@@ -32,7 +32,7 @@ let deviceTokenOf: typeof import('./store.js')['deviceTokenOf'];
 let deleteDeviceTokenOf: typeof import('./store.js')['deleteDeviceTokenOf'];
 
 beforeAll(async () => {
-  if (!testDbUrl || !/test/i.test(new URL(testDbUrl).pathname)) {
+  if (!testDbUrl || !new URL(testDbUrl).pathname.toLowerCase().includes('test')) {
     throw new Error('device-token-ownership.integration requires an isolated TEST_DATABASE_URL');
   }
 
