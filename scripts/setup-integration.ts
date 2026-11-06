@@ -92,8 +92,10 @@ function ensureTestDatabase(db: IsolatedTestDb): void {
       `THEN RAISE EXCEPTION 'missing'; END IF; END $$;`,
   );
   if (probe.ok) {
-    console.log(`[integration] test database "${db.dbName}" already exists — reusing it`);
-    return;
+    // The DB is disposable by contract: a leftover (e.g. a killed run) would
+    // leak state that breaks determinism, so a stale copy is dropped first.
+    console.log(`[integration] dropping STALE disposable test database "${db.dbName}"`);
+    dropTestDatabase(db);
   }
   console.log(`[integration] creating disposable test database "${db.dbName}"`);
   const created = prismaDbExecute(db.adminUrl, `CREATE DATABASE "${db.dbName}";`);
