@@ -2792,7 +2792,7 @@ function render() {
                           : ` · <span class="badge">need ${st.quantity}, have ${st.available}</span>`;
                     const product = products.find((pr) => pr.id === i.productId);
                     const displayName = product?.name ?? `Item ${short(String(i.productId))}`;
-                    const quotedLine = currentCheckoutQuote()?.pricing.lines.find((line) => line.productId === String(i.productId));
+                    const quotedLine = currentCheckoutQuote()?.pricing?.lines?.find((line) => line.productId === String(i.productId));
                     const estimatedUnitPaisa = (product?.pricePaisa ?? 0) + addonPaisaOf(i.customizations);
                     const visibleLineTotal = quotedLine
                       ? fmtPaisa(quotedLine.lineTotalPaisa)

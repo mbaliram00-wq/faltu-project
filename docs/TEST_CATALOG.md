@@ -104,6 +104,7 @@
 | `apps/buyer-mobile/src/utils/storeDetail.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/utils/veg.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/voice/useVoiceSession.test.ts` | buyer-mobile | 15 tests |
+| `apps/buyer-web/src/checkout-payment-interaction.test.ts` | buyer-web | 7 tests |
 | `apps/buyer-web/src/checkout-tender.test.ts` | buyer-web | 5 tests |
 | `apps/buyer-web/src/lib/errors.test.ts` | buyer-web | 9 tests |
 | `apps/buyer-web/src/lib/labels.test.ts` | buyer-web | 2 tests |
