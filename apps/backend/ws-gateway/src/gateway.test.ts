@@ -41,7 +41,8 @@ async function startGateway(
     subscriber: bus.connect(),
     allowedOrigins: opts.allowedOrigins,
     heartbeatMs: opts.heartbeatMs,
-    authorizeConnection: opts.authorizeConnection,
+    // Unit tests isolate channel behavior; production supplies the live DB/Redis policy.
+    authorizeConnection: opts.authorizeConnection ?? (async () => true),
     authorizationCheckMs: opts.authorizationCheckMs,
     authorizationTimeoutMs: opts.authorizationTimeoutMs,
   });
@@ -505,6 +506,7 @@ describe('fleet-ops bridge (location stream → ops:fleet)', () => {
       verifyToken: verifyStaff,
       redis: bus.connect(),
       subscriber: bus.connect(),
+      authorizeConnection: async () => true,
       kafkaBrokers: ['fake:9092'],
     });
     gateways.push(gw);
@@ -584,6 +586,22 @@ describe('explicit ops role authorization', () => {
 
 
 describe('live authorization checks', () => {
+  it('requires the live authorization dependency and a positive polling interval', () => {
+    const bus = fakeRedisBus();
+    expect(() => createWsGateway({
+      redis: bus.connect(),
+      subscriber: bus.connect(),
+    } as never)).toThrow('createWsGateway requires authorizeConnection');
+
+    const timedBus = fakeRedisBus();
+    expect(() => createWsGateway({
+      redis: timedBus.connect(),
+      subscriber: timedBus.connect(),
+      authorizeConnection: async () => true,
+      authorizationCheckMs: 0,
+    })).toThrow('authorizationCheckMs must be a positive integer');
+  });
+
   const liveUser = {
     sub: 'user-1', role: 'buyer', jti: 'family-1', sessionId: 'session-hash-1',
   } as AuthPayload;
