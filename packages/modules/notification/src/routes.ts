@@ -389,6 +389,22 @@ export function createNotificationRoutes(): ReturnType<typeof Router> {
     }),
   );
 
+  /** Remove the caller's own device-token registration (logout/account switch). */
+  notificationRoutes.delete(
+    '/devices',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+      if (!token || token.length > 512) {
+        throw badRequest('token must be a non-empty string (≤ 512 chars)');
+      }
+      // Store deletion is scoped to user.sub as well as the token; knowledge of
+      // another account's FCM token never grants the caller authority to remove it.
+      res.json(await store.deleteDeviceTokenOf(user.sub, token));
+    }),
+  );
+
   /** Preference center (NOTIFICATIONS.md §4): channel toggles + quiet hours. */
   notificationRoutes.get(
     '/preferences',
