@@ -12353,8 +12353,40 @@ paths:
       tags:
       - Notifications
       summary: Register device token
-      description: 'Per-user latest wins. Used by outbound providers (FCM when FCM_SERVICE_ACCOUNT set, console fallback).'
+      description: 'One authenticated account owns a native device token at a time. Registering it under another account transfers ownership.'
       operationId: registerDeviceToken
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - token
+              properties:
+                token:
+                  type: string
+                platform:
+                  type: string
+      responses:
+        '200':
+          description: Registered or transferred
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags:
+      - Notifications
+      summary: Remove caller device token
+      description: 'Deletes only the token mapping owned by the authenticated account; a token transferred to another account is left untouched.'
+      operationId: unregisterDeviceToken
       security:
       - bearerAuth: []
       requestBody:
@@ -12370,11 +12402,16 @@ paths:
                   type: string
       responses:
         '200':
-          description: Registered
+          description: Removal result
           content:
             application/json:
               schema:
                 type: object
+                required:
+                - deleted
+                properties:
+                  deleted:
+                    type: integer
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
