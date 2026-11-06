@@ -112,9 +112,15 @@ async function queuePendingLogoutRevocation(
 export async function flushPendingLogoutRevocations(): Promise<boolean> {
   let pending: PendingLogoutRevocation[] = [];
   const now = Date.now();
+  let raw: string | null;
   try {
-    const raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
-    if (!raw) return true;
+    raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+  } catch {
+    // A transient secure-storage read failure must not destroy a retry record.
+    return false;
+  }
+  if (!raw) return true;
+  try {
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed)) {
       pending = parsed.filter((item): item is PendingLogoutRevocation =>
@@ -127,6 +133,8 @@ export async function flushPendingLogoutRevocations(): Promise<boolean> {
     }
   } catch {
     // Invalid records are discarded; credentials are never retained indefinitely.
+    await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => {});
+    return true;
   }
 
   const remaining: PendingLogoutRevocation[] = [];
@@ -148,10 +156,14 @@ export async function flushPendingLogoutRevocations(): Promise<boolean> {
       remaining.push(item);
     }
   }
-  if (remaining.length > 0) {
-    await SecureStore.setItemAsync(PENDING_LOGOUT_KEY, JSON.stringify(remaining));
-  } else {
-    await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => {});
+  try {
+    if (remaining.length > 0) {
+      await SecureStore.setItemAsync(PENDING_LOGOUT_KEY, JSON.stringify(remaining));
+    } else {
+      await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY);
+    }
+  } catch {
+    return false;
   }
   return remaining.length === 0;
 }
@@ -177,9 +189,9 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     // Retry any offline logout before the notification provider can register a
     // restored account on this physical installation.
-    void flushPendingLogoutRevocations();
+    void flushPendingLogoutRevocations().catch(() => false);
     const appStateSubscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void flushPendingLogoutRevocations();
+      if (state === 'active') void flushPendingLogoutRevocations().catch(() => false);
     });
     let done = false;
     const finish = (token: string | null, refreshToken: string | null) => {
@@ -256,7 +268,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       ).catch(() => {});
       // Do not hold the UI on a network request. The saved queue retries on
       // resume, cold start and before the next account signs in.
-      void flushPendingLogoutRevocations();
+      void flushPendingLogoutRevocations().catch(() => false);
     }
     await clearTokens();
     refreshTokenRef.current = null;
@@ -277,9 +289,9 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         refreshTokenRef.current,
         deviceToken,
       ).catch(() => {});
-      await flushPendingLogoutRevocations();
+      await flushPendingLogoutRevocations().catch(() => false);
     } else {
-      await flushPendingLogoutRevocations();
+      await flushPendingLogoutRevocations().catch(() => false);
     }
     await saveTokens(t, refreshToken);
     if (refreshToken) refreshTokenRef.current = refreshToken;
