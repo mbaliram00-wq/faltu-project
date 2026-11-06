@@ -455,3 +455,41 @@ PR [#158](https://github.com/mbaliram00-wq/faltu-project/pull/158) is merged and
 Master workflow [run #1218](https://github.com/mbaliram00-wq/faltu-project/actions/runs/42210874931), exact SHA `113c4cc7e90b7dba6e96075973580a024983f667`, was retried once (attempt 2). Gate, integration, Docker and Required CI result again reported `runner_id: 0`, empty runner name and `steps: []`; Expo Android was skipped. No project test, build, migration or documentation command ran. This is a runner allocation failure, not a source-test result.
 
 **Status:** source fixes are integrated across multiple tracked items, but the open issue queue is not all fixed, runtime verification is not complete, and Faltu is not production-ready. Do not close verification issues or enable money movement based on source presence alone.
+
+
+## Post-merge verification update — 2026-11-06
+
+**Exact master baseline:** `b099ba9f9619b07954f7323439939218b55e24d6`.
+
+PRs [#161](https://github.com/mbaliram00-wq/faltu-project/pull/161), [#162](https://github.com/mbaliram00-wq/faltu-project/pull/162) and [#163](https://github.com/mbaliram00-wq/faltu-project/pull/163) are now merged. The open-PR queue is empty at this check. Their merged source is not runtime verification.
+
+### Post-merge scope
+
+- **#162 — WebSocket entitlement coverage:** the real Postgres/Redis integration suite now contains 11 cases. The two new cases assert store-A order events are not delivered to a store-B picker socket, and measure staff-deactivation revocation against a 5-second test ceiling using the production 3-second poll / 1.5-second authorization timeout configuration.
+- **#163 — dispatch target-order authorization:** the monolith now delegates to `canManageOrderStore`, which loads the target order's persisted `storeId` and calls the existing database-backed `canManageStore`. The new isolated-Postgres integration test covers partner ownership, active manager Staff mapping, cross-store denial, stale JWT `storeId`, inactive Staff and missing orders. Existing dispatch route tests cover route-level denial, authorized paths, missing-seam fail-closed behavior and global admin/support access.
+- **#161 — documentation reconciliation:** current issue/source state and outstanding execution/policy blockers are recorded. The later master commit regenerated `docs/TEST_CATALOG.md` after the #162/#163 additions.
+
+### Current verification evidence
+
+Master CI [run #1222](https://github.com/mbaliram00-wq/faltu-project/actions/runs/42224824839) targets the exact master SHA above and completed with failure before any runner step. The raw jobs report:
+
+| Job | Result | Runner | Steps |
+|---|---|---:|---:|
+| `gate (24)` | failure | 0 | 0 |
+| `integration` | failure | 0 | 0 |
+| `docker` | failure | 0 | 0 |
+| `Required CI result` | failure | 0 | 0 |
+| `expo-sdk58-android` | skipped | — | 0 |
+
+Each required job started and completed within roughly 1–3 seconds, with `runner_id: 0`, empty runner name and no steps. No unit test, Postgres/Redis integration test, migration, typecheck, documentation check, Docker build or Android build ran. This is not evidence that the source tests passed or failed; the runner never started them.
+
+The CI workflow declares GitHub-hosted `ubuntu-latest` runners. The connector cannot inspect repository Actions policy, hosted-runner entitlement or account billing/spending settings. Issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) remains an owner-side blocker. Branch protection is also still not enabled on `master` (`protected: false)); keep issue [#154](https://github.com/mbaliram00-wq/faltu-project/issues/154) open and keep the repository private.
+
+### Required next execution
+
+1. Owner resolves runner allocation using repository Actions settings, account/organization policy and billing/spending controls; rerun a minimal workflow.
+2. Run the exact-head gate, dispatch route tests, isolated-Postgres dispatch integration, and Postgres/Redis WebSocket suite on the current master.
+3. Run `pnpm verify`, `pnpm check:docs`, Docker builds and the applicable mobile build/device matrix; record actual logs and device/build identifiers.
+4. Close #53 and #129 only after their exact acceptance tests pass. Do not enable PSP transfers or infer rider/KYC/rate-card policy from these merges.
+
+**Status:** PRs #161–#163 are merged, but the repo is still not verification-complete or production-ready. No test or build result is claimed by this update.
