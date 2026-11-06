@@ -208,6 +208,7 @@ import { conflict } from '@faltu/utils/error';
 import { WS_BROADCAST_CHANNEL, userChannel } from '@faltu/utils/ws-channels';
 import type { Request, Response, NextFunction } from 'express';
 import { policyEnforcer } from './policy.js';
+import { canManageOrderStore } from './dispatch-store-access.js';
 import { attachCookieAuth, clearAuthCookies, csrfGuard, readCookie, REFRESH_COOKIE, requireCookieAuth, setAuthCookies, SESSION_COOKIE } from './cookies.js';
 
 function maskPhone(phone: string): string {
@@ -2262,13 +2263,7 @@ const dispatchDeps = {
   riderPool: DISPATCH_RIDER_POOL,
   // Partner/manager writes must be bound to the target order's persisted store,
   // not only the storeId claim on the caller's token.
-  canManageOrderStore: async (user: AuthPayload, orderId: string) => {
-    const target = await prisma.order.findUnique({
-      where: { id: orderId },
-      select: { storeId: true },
-    });
-    return target ? canManageStore(user, target.storeId) : false;
-  },
+  canManageOrderStore,
   // Escalation history is capped at 50 rows. Batch-resolve orders and check
   // persisted ownership/staff assignments in bounded queries for list reads.
   canManageOrderStores: async (user: AuthPayload, orderIds: string[]) => {
