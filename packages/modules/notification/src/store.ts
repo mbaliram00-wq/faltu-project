@@ -714,9 +714,11 @@ export async function upsertDeviceToken(
   platform?: string,
 ): Promise<{ id: string; userId: string; token: string; platform: string | null }> {
   return prisma.deviceToken.upsert({
-    where: { userId_token: { userId, token } },
+    // The token is globally unique: registering from another authenticated
+    // account atomically transfers ownership instead of leaving two recipients.
+    where: { token },
     create: { userId, token, platform },
-    update: { platform },
+    update: { userId, platform },
   });
 }
 
