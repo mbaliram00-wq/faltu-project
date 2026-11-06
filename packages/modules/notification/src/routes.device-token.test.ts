@@ -44,6 +44,12 @@ async function startServer(
   baseUrl = `http://127.0.0.1:${address.port}`;
 }
 
+async function stopServer(): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  });
+}
+
 async function removeDevice(body: unknown): Promise<globalThis.Response> {
   const response = await fetch(baseUrl + '/notifications/devices', {
     method: 'DELETE',
@@ -69,9 +75,7 @@ describe('notification device-token removal route', () => {
   });
 
   afterEach(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => error ? reject(error) : resolve());
-    });
+    await stopServer();
   });
 
   it('removes only a token owned by the authenticated principal', async () => {
