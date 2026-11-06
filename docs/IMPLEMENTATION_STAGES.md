@@ -112,7 +112,7 @@ _Maps to ROADMAP Phase 2/4 financial items. Refund engine already exists — thi
 | C1.3 | State flow | ✅ Order `SETTLEMENT_PENDING → SETTLED` transitions + `OrderEvent` rows (states already canonical) |
 | C1.4 | Earnings read | ✅ `GET /payouts/earnings/me` rider/partner read-only accrual (real-time display, not money movement — CONTEXT §5) |
 | C1.5 | Clawback path | ✅ Fraud clawback: deduct from next payout; `payout_clawbacks` table, original payout immutable (`POST /payouts/clawbacks` + `:id/apply`) |
-| C1.6 | PSP payout role | ⚠️ Provider adapter exists, but live transfers are fail-closed until a verified server-side beneficiary mapping exists; caller-supplied `razorpayFundAccountId` returns `PAYOUT_DESTINATION_UNVERIFIED` |
+| C1.6 | PSP payout role | ⛔ Live payout execution is disabled: payout routes have no PSP client injection and create only `PENDING` ledger items; caller-supplied `razorpayFundAccountId` returns `PAYOUT_DESTINATION_UNVERIFIED`. Re-enable only after verified beneficiary lifecycle, atomic settlement claim, sandbox/integration tests and Finance/Compliance sign-off |
 
 ### C2. Financial Settlement (reconciliation)
 
