@@ -5,6 +5,7 @@ import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError } from '@faltu/utils/error';
 
 const db = vi.hoisted(() => ({
+  $transaction: vi.fn<(run: (tx: never) => Promise<unknown>) => Promise<unknown>>(),
   product: {
     findFirst: vi.fn(),
   },
@@ -17,6 +18,8 @@ const db = vi.hoisted(() => ({
   inboundReceipt: {
     findUnique: vi.fn(),
     create: vi.fn(),
+    aggregate: vi.fn(),
+    update: vi.fn(),
   },
 }));
 
@@ -29,7 +32,7 @@ let baseUrl = '';
 let actor: AuthPayload;
 const canManageStore = vi.fn<(user: AuthPayload, storeId: string) => Promise<boolean>>();
 const resolveReceiptStoreId = vi.fn<(requestId: string, receiptId: string) => Promise<string | null>>();
-const applyReceipt = vi.fn<(storeId: string, lines: { productId: string; quantity: number }[]) => Promise<boolean>>();
+const applyReceipt = vi.fn<(storeId: string, lines: { productId: string; quantity: number }[], operationKey: string) => Promise<boolean>>();
 const isMenuStore = vi.fn<(storeId: string) => Promise<boolean>>();
 
 async function startServer(): Promise<void> {
@@ -73,6 +76,11 @@ async function request(path: string, init?: RequestInit): Promise<any> {
 describe('supplier route authorization', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
+    db.$transaction.mockImplementation(async (run) => run({
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      replenishmentRequest: db.replenishmentRequest,
+      inboundReceipt: db.inboundReceipt,
+    } as never));
     actor = { sub: 'partner-a', role: 'partner' };
     canManageStore.mockImplementation(async (_user, storeId) => storeId === 'store-a');
     resolveReceiptStoreId.mockResolvedValue('store-a');
@@ -95,13 +103,41 @@ describe('supplier route authorization', () => {
       quantity: 2,
       status: 'OPEN',
     });
-    db.replenishmentRequest.update.mockResolvedValue({});
-    db.inboundReceipt.findUnique.mockResolvedValue(null);
+    db.replenishmentRequest.update.mockResolvedValue({
+      id: 'request-a',
+      storeId: 'store-a',
+      productId: 'sku-a',
+      quantity: 2,
+      status: 'RECEIVED',
+      createdAt: new Date('2026-11-04T00:00:00.000Z'),
+    });
+    db.inboundReceipt.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'receipt-a',
+        requestId: 'request-a',
+        quantity: 2,
+        coldChain: false,
+        status: 'PENDING',
+        receivedAt: new Date('2026-11-04T00:00:00.000Z'),
+      });
+    db.inboundReceipt.aggregate
+      .mockResolvedValueOnce({ _sum: { quantity: 0 } })
+      .mockResolvedValueOnce({ _sum: { quantity: 2 } });
+    db.inboundReceipt.update.mockResolvedValue({
+      id: 'receipt-a',
+      requestId: 'request-a',
+      quantity: 2,
+      coldChain: false,
+      status: 'COMMITTED',
+      receivedAt: new Date('2026-11-04T00:00:00.000Z'),
+    });
     db.inboundReceipt.create.mockResolvedValue({
       id: 'receipt-a',
       requestId: 'request-a',
       quantity: 2,
       coldChain: false,
+      status: 'PENDING',
       receivedAt: new Date('2026-11-04T00:00:00.000Z'),
     });
     await startServer();
@@ -222,7 +258,11 @@ describe('supplier route authorization', () => {
     });
     expect(response.status).toBe(201);
     expect(resolveReceiptStoreId).toHaveBeenCalledWith('request-a', 'receipt-a');
-    expect(applyReceipt).toHaveBeenCalledWith('store-a', [{ productId: 'sku-a', quantity: 2 }]);
+    expect(applyReceipt).toHaveBeenCalledWith(
+      'store-a',
+      [{ productId: 'sku-a', quantity: 2 }],
+      'supplier-receipt:receipt-a',
+    );
     expect(db.inboundReceipt.create).toHaveBeenCalled();
   });
 
