@@ -7,6 +7,7 @@
  * that reads from React state at call time (not at client-creation time).
  */
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useAuth } from '../hooks/useAuth';
 import { initApiClient, setOnUnauthorized } from '../infrastructure/apiClient';
@@ -17,8 +18,18 @@ import { logEvent } from '../observability/logger';
 
 const TOKEN_KEY = 'faltu_auth_token';
 const REFRESH_KEY = 'faltu_refresh_token';
+const PUSH_TOKEN_KEY = 'faltu_push_device_token';
+const PENDING_LOGOUT_KEY = 'faltu_pending_logout_revocations';
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24h — matches server-issued JWT expiry
 const REFRESH_BEFORE_MS = 5 * 60 * 1000; // refresh 5 min before expiry
+const MAX_PENDING_LOGOUTS = 5;
+
+interface PendingLogoutRevocation {
+  accessToken: string;
+  refreshToken: string | null;
+  deviceToken: string | null;
+  expiresAt: number;
+}
 
 export interface SecureAuthContextValue {
   token: string;
@@ -56,18 +67,91 @@ async function clearTokens(): Promise<void> {
 }
 
 /**
- * Sign OUT: kill the session on the server (the ADR-024 session cookie holds
- * the same JWT as the bearer, so revoking the jti kills both).
+ * Keep a bounded logout record so an offline sign-out can still revoke the
+ * session and its push-token mapping when connectivity returns. Bearer and
+ * refresh credentials are stored only in SecureStore and expire from this
+ * queue no later than the access-token lifetime (24 hours).
  */
-async function revokeSessionOnServer(token: string, refreshToken?: string): Promise<void> {
+async function queuePendingLogoutRevocation(
+  accessToken: string,
+  refreshToken: string | null,
+  deviceToken: string | null,
+): Promise<void> {
+  const now = Date.now();
+  let pending: PendingLogoutRevocation[] = [];
   try {
-    await fetch(`${apiBaseUrl()}/auth/logout`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ token: refreshToken }),
-    });
+    const raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        pending = parsed.filter((item): item is PendingLogoutRevocation =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as PendingLogoutRevocation).accessToken === 'string' &&
+          typeof (item as PendingLogoutRevocation).expiresAt === 'number' &&
+          (item as PendingLogoutRevocation).expiresAt > now,
+        );
+      }
+    }
   } catch {
-    // backend unreachable — the cookie survives until the next sign-in
+    pending = [];
+  }
+  pending = pending.filter((item) => item.accessToken !== accessToken);
+  pending.push({
+    accessToken,
+    refreshToken,
+    deviceToken,
+    expiresAt: now + TOKEN_TTL_MS,
+  });
+  await SecureStore.setItemAsync(
+    PENDING_LOGOUT_KEY,
+    JSON.stringify(pending.slice(-MAX_PENDING_LOGOUTS)),
+  );
+}
+
+export async function flushPendingLogoutRevocations(): Promise<void> {
+  let pending: PendingLogoutRevocation[] = [];
+  const now = Date.now();
+  try {
+    const raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      pending = parsed.filter((item): item is PendingLogoutRevocation =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as PendingLogoutRevocation).accessToken === 'string' &&
+        typeof (item as PendingLogoutRevocation).expiresAt === 'number' &&
+        (item as PendingLogoutRevocation).expiresAt > now,
+      );
+    }
+  } catch {
+    // Invalid records are discarded; credentials are never retained indefinitely.
+  }
+
+  const remaining: PendingLogoutRevocation[] = [];
+  for (const item of pending) {
+    try {
+      const res = await fetch(`${apiBaseUrl()}/auth/logout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${item.accessToken}`,
+        },
+        body: JSON.stringify({
+          ...(item.refreshToken ? { token: item.refreshToken } : {}),
+          ...(item.deviceToken ? { deviceToken: item.deviceToken } : {}),
+        }),
+      });
+      if (!res.ok) remaining.push(item);
+    } catch {
+      remaining.push(item);
+    }
+  }
+  if (remaining.length > 0) {
+    await SecureStore.setItemAsync(PENDING_LOGOUT_KEY, JSON.stringify(remaining));
+  } else {
+    await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => {});
   }
 }
 
@@ -90,6 +174,12 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    // Retry any offline logout before the notification provider can register a
+    // restored account on this physical installation.
+    void flushPendingLogoutRevocations();
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void flushPendingLogoutRevocations();
+    });
     let done = false;
     const finish = (token: string | null, refreshToken: string | null) => {
       if (done) return;
@@ -106,7 +196,10 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     void loadTokens().then(({ token, refreshToken }) => finish(token, refreshToken));
     // ponytail: SecureStore can hang on a cold emulator; don't block Home forever
     const t = setTimeout(() => finish(null, null), 1500);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      appStateSubscription.remove();
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -153,7 +246,17 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
 
   async function endSession(reason: 'logout' | 'unauthorized'): Promise<void> {
     const dying = tokenRef.current;
-    if (dying) await revokeSessionOnServer(dying, refreshTokenRef.current ?? undefined);
+    if (dying) {
+      const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
+      await queuePendingLogoutRevocation(
+        dying,
+        refreshTokenRef.current,
+        deviceToken,
+      ).catch(() => {});
+      // Do not hold the UI on a network request. The saved queue retries on
+      // resume, cold start and before the next account signs in.
+      void flushPendingLogoutRevocations();
+    }
     await clearTokens();
     refreshTokenRef.current = null;
     parentSetToken('');
@@ -165,6 +268,18 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   }
 
   async function setToken(t: string, refreshToken?: string): Promise<void> {
+    const previous = tokenRef.current;
+    if (previous && previous !== t) {
+      const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
+      await queuePendingLogoutRevocation(
+        previous,
+        refreshTokenRef.current,
+        deviceToken,
+      ).catch(() => {});
+      await flushPendingLogoutRevocations();
+    } else {
+      await flushPendingLogoutRevocations();
+    }
     await saveTokens(t, refreshToken);
     if (refreshToken) refreshTokenRef.current = refreshToken;
     // No session-cookie teardown here: the server revokes the session id
