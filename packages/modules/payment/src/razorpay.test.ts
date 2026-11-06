@@ -16,6 +16,7 @@ const testConfig: RazorpayConfig = {
 describe('Razorpay provider', () => {
   it('exports all required functions', () => {
     const provider = createRazorpayProvider(testConfig);
+    expect(provider).not.toHaveProperty('createPayout');
     expect(provider).toHaveProperty('createOrder');
     expect(provider).toHaveProperty('fetchOrder');
     expect(provider).toHaveProperty('fetchPayment');
