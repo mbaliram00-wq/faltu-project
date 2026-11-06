@@ -68,7 +68,7 @@ describe('dispatch target-order store authorization', () => {
   });
 
   afterEach(async () => {
-    if (server) await stopServer();
+    await stopServer();
   });
 
   it.each(['partner', 'manager'])('denies %s assignment when the target order store is not authorized', async (role) => {
