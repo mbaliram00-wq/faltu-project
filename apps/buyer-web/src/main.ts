@@ -286,6 +286,18 @@ let checkoutAddress: any = null;
 let checkoutPromo: any = null;
 let checkoutPaymentMethod: string = 'cod';
 
+/**
+ * Backend-supported tenders for buyer-web checkout (`cart` validators: `PREPAID | COD`).
+ * Web has no PSP seam (no Razorpay JS) — UPI/Wallet/Card would all funnel to
+ * PREPAID behind the mock-PSP dev confirm, so they must not be offered as
+ * distinct rails here. Unknown values fail closed: they cannot be submitted.
+ */
+export function resolveCheckoutTender(selected: string): 'PREPAID' | 'COD' {
+  if (selected === 'cod') return 'COD';
+  if (selected === 'prepaid') return 'PREPAID';
+  throw new Error(`Unsupported payment method on buyer web: ${selected}. Pick Cash on Delivery or Pay Online (Prepaid).`);
+}
+
 /** Countdown timer state — ticks live on active order timeline. */
 let countdownInterval: ReturnType<typeof setInterval> | null = null;
 let countdownDeadline: number | null = null;
@@ -1185,7 +1197,7 @@ function checkoutQuoteOptions() {
     ...(deliveryNoteCode ? { deliveryNoteCode } : {}),
     ...(cookingInstructions.trim() ? { cookingInstructions: cookingInstructions.trim() } : {}),
     ...(noCutlery ? { noCutlery: true } : {}),
-    paymentMethod: 'PREPAID' as const,
+    paymentMethod: resolveCheckoutTender(checkoutPaymentMethod),
   };
 }
 
@@ -5979,20 +5991,10 @@ function checkoutPaymentStep(): string {
             <span class="checkout-payment-icon">${icon('creditCard')}</span>
             <span class="checkout-payment-label">Cash on Delivery</span>
           </label>
-          <label class="checkout-payment-option ${checkoutPaymentMethod === 'upi' ? 'checkout-payment-option--selected' : ''}">
-            <input type="radio" name="payment" value="upi" ${checkoutPaymentMethod === 'upi' ? 'checked' : ''} />
+          <label class="checkout-payment-option ${checkoutPaymentMethod === 'prepaid' ? 'checkout-payment-option--selected' : ''}">
+            <input type="radio" name="payment" value="prepaid" ${checkoutPaymentMethod === 'prepaid' ? 'checked' : ''} />
             <span class="checkout-payment-icon">${icon('phone')}</span>
-            <span class="checkout-payment-label">UPI</span>
-          </label>
-          <label class="checkout-payment-option ${checkoutPaymentMethod === 'wallet' ? 'checkout-payment-option--selected' : ''}">
-            <input type="radio" name="payment" value="wallet" ${checkoutPaymentMethod === 'wallet' ? 'checked' : ''} />
-            <span class="checkout-payment-icon">${icon('user')}</span>
-            <span class="checkout-payment-label">Wallet</span>
-          </label>
-          <label class="checkout-payment-option ${checkoutPaymentMethod === 'card' ? 'checkout-payment-option--selected' : ''}">
-            <input type="radio" name="payment" value="card" ${checkoutPaymentMethod === 'card' ? 'checked' : ''} />
-            <span class="checkout-payment-icon">${icon('creditCard')}</span>
-            <span class="checkout-payment-label">Credit/Debit Card</span>
+            <span class="checkout-payment-label">Pay Online (Prepaid)</span>
           </label>
         </div>
       </fieldset>
