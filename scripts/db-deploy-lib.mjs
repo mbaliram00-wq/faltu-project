@@ -124,7 +124,8 @@ export function parseMigrationObjects(sqlText) {
   }
   const checks = [...flat.matchAll(/ADD CONSTRAINT\s+"?(\w+)"?\s+CHECK/gi)].map((m) => m[1]);
   const indexes = [...flat.matchAll(/CREATE (?:UNIQUE )?INDEX (?:IF NOT EXISTS )?"(\w+)"/g)].map((m) => m[1]);
-  return { tables, columns, checks, indexes };
+  const droppedIndexes = [...flat.matchAll(/DROP INDEX (?:IF EXISTS )?"(\w+)"/gi)].map((m) => m[1]);
+  return { tables, columns, checks, indexes, droppedIndexes };
 }
 
 /**
@@ -146,6 +147,10 @@ export function attributeMigrationObjects(activeDir, archiveDir) {
     }
   }
   const owned = { tables: [], columns: [], checks: [], indexes: [] };
+  // Indexes dropped or replaced by a later migration are no longer required —
+  // the invariant probe must not demand removed objects (e.g. the token
+  // migration replaces DeviceToken_userId_token_key with a global index).
+  const dropped = new Set();
   const seen = new Set();
   for (const f of files) {
     const o = parseMigrationObjects(readFileSync(f.path, 'utf8'));
@@ -162,7 +167,9 @@ export function attributeMigrationObjects(activeDir, archiveDir) {
     for (const i of o.indexes) {
       if (!seen.has(`i:${i}`)) { seen.add(`i:${i}`); owned.indexes.push([f.name, i]); }
     }
+    for (const i of o.droppedIndexes ?? []) dropped.add(i);
   }
+  owned.indexes = owned.indexes.filter(([, i]) => !dropped.has(i));
   return owned;
 }
 
