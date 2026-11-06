@@ -61,7 +61,6 @@ describe('syncAmountToOrderTotal', () => {
     const razorpay = {
       createRefund: vi.fn(),
       createOrder: vi.fn(),
-      createPayout: vi.fn(),
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
@@ -88,7 +87,6 @@ describe('syncAmountToOrderTotal', () => {
     const razorpay = {
       createRefund: vi.fn(),
       createOrder: vi.fn(),
-      createPayout: vi.fn(),
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
