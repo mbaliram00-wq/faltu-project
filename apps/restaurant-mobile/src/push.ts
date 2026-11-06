@@ -97,9 +97,15 @@ export async function queuePendingPartnerLogout(
 export async function flushPendingPartnerLogouts(apiBase: string): Promise<boolean> {
   let pending: PendingPartnerLogout[] = [];
   const now = Date.now();
+  let raw: string | null;
   try {
-    const raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
-    if (!raw) return true;
+    raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+  } catch {
+    // A transient secure-storage read failure must not erase a pending logout.
+    return false;
+  }
+  if (!raw) return true;
+  try {
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed)) {
       pending = parsed.filter((item): item is PendingPartnerLogout =>
@@ -112,6 +118,8 @@ export async function flushPendingPartnerLogouts(apiBase: string): Promise<boole
     }
   } catch {
     // Corrupt queue is discarded rather than retaining an unbounded credential.
+    await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => {});
+    return true;
   }
   const remaining: PendingPartnerLogout[] = [];
   for (const item of pending) {
@@ -129,10 +137,14 @@ export async function flushPendingPartnerLogouts(apiBase: string): Promise<boole
       remaining.push(item);
     }
   }
-  if (remaining.length > 0) {
-    await SecureStore.setItemAsync(PENDING_LOGOUT_KEY, JSON.stringify(remaining));
-  } else {
-    await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => {});
+  try {
+    if (remaining.length > 0) {
+      await SecureStore.setItemAsync(PENDING_LOGOUT_KEY, JSON.stringify(remaining));
+    } else {
+      await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY);
+    }
+  } catch {
+    return false;
   }
   return remaining.length === 0;
 }
