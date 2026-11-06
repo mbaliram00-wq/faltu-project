@@ -1,7 +1,7 @@
 # Phase 6 — explicit application coverage policy
 
 **Date:** 2026-11-05  
-**Status:** Implemented on a focused branch; CI and local execution pending  
+**Status (2026-11-06):** Merged to master via PR #141; CI and local execution pending  
 **Scope:** Make the per-app coverage gate account for every application workspace without inventing thresholds.
 
 ## Finding
@@ -40,7 +40,7 @@ pnpm check:docs
 pnpm verify
 ```
 
-These commands have **not** been executed in this remote GitHub session. The repository's latest Actions jobs have failed before runner assignment (`runner_id: 0`, empty runner name, no steps); this does not constitute a test result. Do not merge until a runner executes the focused tests and required verification successfully.
+These commands have **not** been executed in this remote GitHub session. The policy is already merged through PR #141, but merge status is not verification. The latest master Actions run failed before runner assignment (`runner_id: 0`, empty runner name, no steps); no focused test or required gate ran. Keep the issue open and do not mark this phase verified until the generator/coverage tests, `pnpm check:app-coverage`, `pnpm check:docs` and `pnpm verify` execute and pass on the current master head.
 
 ## Not changed
 
