@@ -151,7 +151,9 @@ export async function flushPendingLogoutRevocations(): Promise<boolean> {
           ...(item.deviceToken ? { deviceToken: item.deviceToken } : {}),
         }),
       });
-      if (!res.ok) remaining.push(item);
+      // A 401 means the old session is already expired/revoked. The
+      // next authenticated account can safely claim the unique device token.
+      if (!res.ok && res.status !== 401) remaining.push(item);
     } catch {
       remaining.push(item);
     }
