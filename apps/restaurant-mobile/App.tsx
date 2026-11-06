@@ -582,6 +582,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         baseUrl: API_BASE,
         getToken: () => token || null,
         onUnauthorized: () => {
+          if (token) {
+            void queuePendingPartnerLogout(token)
+              .then(() => flushPendingPartnerLogouts(API_BASE))
+              .catch(() => {});
+          }
           authGenerationRef.current += 1;
           pendingLoadRef.current = false;
           void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
