@@ -1163,9 +1163,7 @@ paths:
       tags:
       - Images
       summary: Serve uploaded image bytes by id
-      description: 'UUID ids only. Serves stored bytes (webp/png) with
-        Cache-Control max-age 86400; missing files fall back to the deterministic
-        product placeholder SVG when resolvable, else 404.
+      description: 'UUID ids only. Stored objects are served only when metadata exists, the record is not private or a legacy delivery proof, and bytes match JPEG/PNG/WebP signatures. MIME is derived from bytes; nosniff is set. Private, unknown and missing-metadata objects return non-cacheable 404s. Missing files may use a deterministic backend-generated product/store SVG placeholder when resolvable.'
 
         '
       operationId: getImageById
