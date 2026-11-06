@@ -278,6 +278,7 @@ export async function createPayout(
     where: { idempotencyKey: input.idempotencyKey },
   });
   if (existing) return existing as Payout;
+
   let payeeId = input.payeeId;
   let payeeType = input.payeeType;
   if (input.settlementId) {
@@ -300,11 +301,8 @@ export async function createPayout(
     }
     payeeId = settlement.payeeId;
     payeeType = settlement.payeeType as 'rider' | 'partner';
-    // Ledger truth: a settlement-linked payout pays that settlement's net, and
-    // only a READY settlement may pay (a fresh-key retry on an already-paid
-    // settlement is a double payout — same-key retries early-return above).
     if (input.amountPaisa !== settlement.netPaisa) {
-      throw conflict(`Payout amount must equal the settlement net`, {
+      throw conflict('Payout amount must equal the settlement net', {
         code: 'PAYOUT_AMOUNT_MISMATCH',
         settlementNetPaisa: settlement.netPaisa,
       });
@@ -316,6 +314,7 @@ export async function createPayout(
       });
     }
   }
+
   if (!payeeId || !payeeType) {
     throw badRequest('payeeId/payeeType required when no settlementId');
   }
@@ -327,57 +326,85 @@ export async function createPayout(
     );
   }
 
-  // Durable ledger row for manual payout processing. This module has no PSP
-  // execution path; caller-supplied provider destinations remain rejected
-  // until a trusted beneficiary lifecycle and atomic payout claim are reviewed.
+  // The conditional READY→PAYOUT_CREATED claim and payout ledger insert are
+  // one transaction. Concurrent fresh-key requests cannot both claim the
+  // same settlement, and a failed insert rolls the claim back to READY.
   let payout: Payout;
   try {
-    payout = (await prisma.payout.create({
-      data: {
-        payeeId,
-        payeeType,
-        settlementId: input.settlementId,
-        amountPaisa: input.amountPaisa,
-        method: input.method,
-        accountSnapshot: input.accountSnapshot,
-        status: 'PENDING',
-        idempotencyKey: input.idempotencyKey,
-      },
-    })) as Payout;
+    payout = await prisma.$transaction(async (tx) => {
+      if (input.settlementId) {
+        const claim = await tx.payoutSettlement.updateMany({
+          where: {
+            id: input.settlementId,
+            status: 'READY',
+            payeeId,
+            payeeType,
+            netPaisa: input.amountPaisa,
+          },
+          data: { status: 'PAYOUT_CREATED' },
+        });
+        if (claim.count !== 1) {
+          // The same idempotency key may have won a concurrent request after
+          // the initial read. Reuse it rather than surfacing a false conflict.
+          const winner = await tx.payout.findUnique({
+            where: { idempotencyKey: input.idempotencyKey },
+          });
+          if (winner) return winner as Payout;
+          throw conflict(`Settlement ${input.settlementId} is not READY for payout`, {
+            code: 'SETTLEMENT_NOT_READY',
+          });
+        }
+      }
+
+      return tx.payout.create({
+        data: {
+          payeeId,
+          payeeType,
+          settlementId: input.settlementId,
+          amountPaisa: input.amountPaisa,
+          method: input.method,
+          accountSnapshot: input.accountSnapshot,
+          status: 'PENDING',
+          idempotencyKey: input.idempotencyKey,
+        },
+      }) as Promise<Payout>;
+    });
   } catch (err: unknown) {
-    // Concurrent create with the same idempotencyKey → return the winner's row
-    // instead of surfacing a unique-violation 500 or creating a second ledger row.
     const code = (err as { code?: string })?.code;
     if (code !== 'P2002') throw err;
-    const winner = await prisma.payout.findUnique({
+
+    // Idempotency-key uniqueness: return the committed winner.
+    const idempotencyWinner = await prisma.payout.findUnique({
       where: { idempotencyKey: input.idempotencyKey },
     });
-    if (!winner) throw err;
-    return winner as Payout;
+    if (idempotencyWinner) return idempotencyWinner as Payout;
+
+    // Settlement uniqueness: translate an existing ledger row into a
+    // deterministic conflict instead of leaking a raw Prisma P2002 as HTTP 500.
+    if (input.settlementId) {
+      const settlementWinner = await prisma.payout.findUnique({
+        where: { settlementId: input.settlementId },
+      });
+      if (settlementWinner) {
+        throw conflict('A payout ledger entry already exists for this settlement', {
+          code: 'PAYOUT_ALREADY_CREATED',
+          payoutId: settlementWinner.id,
+        });
+      }
+    }
+    throw err;
   }
 
   // Payout creation is ledger-only. Live PSP transfers are intentionally
-  // unavailable until a server-managed beneficiary registry, verification
-  // lifecycle and atomic settlement claim are implemented and reviewed.
-  const final = {
+  // unavailable until a server-managed beneficiary registry and verification
+  // lifecycle are implemented and reviewed.
+  return {
     ...payout,
-    status: 'PENDING' as const,
+    status: 'PENDING',
     gatewayPayoutId: null,
     failureReason: null,
     processedAt: null,
   };
-
-  // This is an administrative payout ledger item, not proof of money movement.
-  // A settlement's PAYOUT_CREATED state records that the ledger entry exists;
-  // consumers must continue to inspect the payout's own PENDING status.
-  if (input.settlementId) {
-    await prisma.payoutSettlement.update({
-      where: { id: input.settlementId },
-      data: { status: 'PAYOUT_CREATED' },
-    });
-  }
-
-  return final;
 }
 
 /** C1.4: Get earnings (read-only accrual) for a payee. */

@@ -7,7 +7,7 @@
 
 ## Overview
 
-Payout ledger, clawbacks and financial settlement rows. `POST /payouts/payout` creates an administrative ledger item only (`PENDING`); the payout module has no PSP client injection or outbound transfer path. Live transfers remain disabled until a server-managed beneficiary registry, verification/update/revocation lifecycle, atomic settlement claim and sandbox/integration evidence are reviewed.
+Payout ledger, clawbacks and financial settlement rows. `POST /payouts/payout` creates an administrative ledger item only (`PENDING`); the payout module has no PSP client injection or outbound transfer path. For a settlement-linked ledger row, the service claims `READY → PAYOUT_CREATED` with a conditional write and inserts the `PENDING` payout in one Prisma transaction. Live transfers remain disabled until a server-managed beneficiary registry, verification/update/revocation lifecycle and sandbox/integration evidence are reviewed.
 
 ## Settlement formulas
 
