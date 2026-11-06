@@ -1500,7 +1500,7 @@
         "tags": [
           "Images"
         ],
-        "summary": "Upload an image (admin/ops, base64 JSON)",
+        "summary": "Upload a catalog-safe raster image (admin/ops, base64 JSON)",
         "description": "Body { data: base64, productId?, contentType? }. Decoded cap 5MB; sharp WebP encode (max 1024px, q80) when installed. Returns id, url and webp flag. Rate-limited.\n",
         "operationId": "uploadImage",
         "security": [
@@ -1526,7 +1526,13 @@
                     "type": "string"
                   },
                   "contentType": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "image/jpeg",
+                      "image/png",
+                      "image/webp"
+                    ],
+                    "description": "Optional declared MIME; must match the byte signature"
                   }
                 }
               }
