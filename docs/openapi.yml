@@ -1106,9 +1106,8 @@ paths:
       tags:
       - Images
       summary: Upload a catalog-safe raster image (admin/ops, base64 JSON)
-      description: 'Public catalog images only. Body { data: canonical base64, productId?, contentType? }. Decoded cap 5MB. Only JPEG, PNG and WebP signatures are accepted; optional contentType must match the bytes. SVG, HTML, documents and unknown binary are rejected. Sharp WebP encode (max 1024px, q80) is used when installed. Private delivery-proof and KYC evidence do not use this route.'
-
-        '
+      description: >-
+        Public catalog images only. Body { data: canonical base64, productId?, contentType? }. Decoded cap 5MB. Only JPEG, PNG and WebP signatures are accepted; optional contentType must match the bytes. SVG, HTML, documents and unknown binary are rejected. Sharp WebP encode (max 1024px, q80) is used when installed. Private delivery-proof and KYC evidence do not use this route.
       operationId: uploadImage
       security:
       - bearerAuth: []
@@ -1163,9 +1162,8 @@ paths:
       tags:
       - Images
       summary: Serve uploaded image bytes by id
-      description: 'UUID ids only. Stored objects are served only when metadata exists, the record is not private or a legacy delivery proof, and bytes match JPEG/PNG/WebP signatures. MIME is derived from bytes; nosniff is set. Private, unknown and missing-metadata objects return non-cacheable 404s. Missing files may use a deterministic backend-generated product/store SVG placeholder when resolvable.'
-
-        '
+      description: >-
+        UUID ids only. Stored objects are served only when metadata exists, the record is not private or a legacy delivery proof, and bytes match JPEG/PNG/WebP signatures. MIME is derived from bytes; nosniff is set. Private, unknown and missing-metadata objects return non-cacheable 404s. Missing files may use a deterministic backend-generated product/store SVG placeholder when resolvable.
       operationId: getImageById
       parameters:
       - name: id
@@ -1178,6 +1176,10 @@ paths:
         '200':
           description: Image bytes
           content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
             image/webp:
               schema:
                 type: string
