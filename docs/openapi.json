@@ -12756,52 +12756,6 @@
         }
       }
     },
-    "/config/cities/{slug}": {
-      "get": {
-        "tags": [
-          "Config"
-        ],
-        "summary": "Get one city config",
-        "operationId": "getCity",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "example": "gurgaon"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "City config",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CityConfig"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          }
-        }
-      }
-    },
     "/config/cities": {
       "get": {
         "tags": [
@@ -13323,6 +13277,175 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/config/cities/{slug}": {
+      "patch": {
+        "tags": [
+          "Config"
+        ],
+        "summary": "Update city config overlay (admin)",
+        "description": "Admin-only hot-update of Redis `faltu:city:{slug}` overlay. Whitelisted fields only (delivery fee, free-delivery threshold, SLA, hours, radius, surge peak bands); anchors, timezone, currency stay code-bound. Effective immediately on next read.\n",
+        "operationId": "updateCity",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "gurgaon"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "deliveryFeePaisa": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "freeDeliveryAbovePaisa": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "slaMinutes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "openLocal": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                    "example": "07:00"
+                  },
+                  "closeLocal": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                    "example": "23:00"
+                  },
+                  "radiusKm": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "peakBands": {
+                    "type": "array",
+                    "description": "Per-city surge peak windows (endHour exclusive; endHour \u2264 startHour wraps midnight).",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "startHour",
+                        "endHour",
+                        "multiplier"
+                      ],
+                      "properties": {
+                        "startHour": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 23
+                        },
+                        "endHour": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 23
+                        },
+                        "multiplier": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 3
+                        }
+                      }
+                    }
+                  }
+                },
+                "minProperties": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated city config (defaults + overlay merged)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CityConfig"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "City writes not configured"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Config"
+        ],
+        "summary": "Get one city config",
+        "operationId": "getCity",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "gurgaon"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "City config",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CityConfig"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
