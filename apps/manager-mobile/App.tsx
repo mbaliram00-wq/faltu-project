@@ -269,8 +269,8 @@ export default function App() {
             },
           },
         ],
-        { cancelable: true },
       );
+      // cancelable defaults to true on Android; shim type has no options param
     },
     [cancel, markReturned],
   );
