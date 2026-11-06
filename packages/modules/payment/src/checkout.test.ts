@@ -764,7 +764,6 @@ describe('markRefunded', () => {
     const razorpay = {
       createRefund: vi.fn().mockResolvedValue({ id: 'rfnd_1', status: 'processed' }),
       createOrder: vi.fn(),
-      createPayout: vi.fn(),
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
@@ -797,7 +796,6 @@ describe('markRefunded', () => {
     const razorpay = {
       createRefund: vi.fn().mockResolvedValue({ id: 'rfnd_1', status: 'failed' }),
       createOrder: vi.fn(),
-      createPayout: vi.fn(),
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
@@ -827,7 +825,6 @@ describe('markRefunded', () => {
     const razorpay = {
       createRefund: vi.fn().mockResolvedValue({ id: 'rfnd_1', status: 'pending' }),
       createOrder: vi.fn(),
-      createPayout: vi.fn(),
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
@@ -859,7 +856,6 @@ describe('markRefunded', () => {
     const razorpay = {
       createRefund: vi.fn().mockResolvedValue({ id: 'rfnd_1', status: 'pending' }),
       createOrder: vi.fn(),
-      createPayout: vi.fn(),
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
@@ -894,7 +890,6 @@ describe('markRefunded', () => {
     const razorpay = {
       createRefund: vi.fn().mockResolvedValue({ id: 'rfnd_1', status: 'processed' }),
       createOrder: vi.fn(),
-      createPayout: vi.fn(),
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
@@ -970,7 +965,7 @@ describe('refund ledger (Stage 1 R4)', () => {
       createRefund: vi.fn()
         .mockResolvedValueOnce({ id: 'rfnd_1', status: 'queued' })
         .mockResolvedValueOnce({ id: 'rfnd_1', status: 'processed' }),
-      createOrder: vi.fn(), createPayout: vi.fn(),
+      createOrder: vi.fn(),
       fetchOrder: vi.fn(), fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(),
       keyId: 'rzp_test',
@@ -998,7 +993,7 @@ describe('refund ledger (Stage 1 R4)', () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(confirmedRow as never);
     const razorpay = {
       createRefund: vi.fn().mockResolvedValue({ id: 'rfnd_9', status: 'failed' }),
-      createOrder: vi.fn(), createPayout: vi.fn(),
+      createOrder: vi.fn(),
       fetchOrder: vi.fn(), fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(),
       keyId: 'rzp_test',
