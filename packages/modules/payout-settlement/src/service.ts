@@ -390,8 +390,8 @@ export async function createPayout(
   }
 
   // Payout creation is ledger-only. Live PSP transfers are intentionally
-  // unavailable until a server-managed beneficiary registry, verification
-  // lifecycle and atomic settlement claim are implemented and reviewed.
+  // unavailable until a server-managed beneficiary registry and verification
+  // lifecycle are implemented and reviewed.
   return {
     ...payout,
     status: 'PENDING',
