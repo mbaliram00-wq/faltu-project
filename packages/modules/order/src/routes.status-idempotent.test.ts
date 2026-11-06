@@ -543,6 +543,19 @@ describe('POST /orders/:id/delivery-proof/photo — assigned rider evidence uplo
     });
     const secureServer = secureApp.listen(0);
     try {
+      // Photo reads require a persisted VERIFIED PHOTO proof row bound to the URL.
+      vi.mocked(prisma.deliveryProof.findUnique).mockResolvedValue({
+        id: 'proof-1',
+        orderId: 'order-1',
+        riderId: 'rider-1',
+        type: 'PHOTO',
+        status: 'VERIFIED',
+        attempts: 0,
+        otpHash: null,
+        photoUrl: '/orders/order-1/delivery-proof/photo/photo-1',
+        verifiedAt: new Date(),
+        createdAt: new Date(),
+      } as never);
       const secureBase = `http://127.0.0.1:${(secureServer.address() as { port: number }).port}`;
       const response = await fetch(`${secureBase}/orders/order-1/delivery-proof/photo/photo-1`);
       expect(response.status).toBe(200);
@@ -551,6 +564,7 @@ describe('POST /orders/:id/delivery-proof/photo — assigned rider evidence uplo
       expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
       expect(readProofEvidence).toHaveBeenCalledWith('photo-1');
     } finally {
+      vi.mocked(prisma.deliveryProof.findUnique).mockResolvedValue(null);
       await new Promise<void>((resolve) => secureServer.close(() => resolve()));
     }
   });
@@ -745,7 +759,8 @@ describe('PATCH /orders/:id/status — verified pickup handover', () => {
       const secureBase = `http://127.0.0.1:${(secureServer.address() as { port: number }).port}`;
       const response = await fetch(`${secureBase}/orders/order-1/delivery-proof/photo/photo-2`);
       expect(response.status).toBe(404);
-      expect(readProofEvidence).toHaveBeenCalledWith('photo-2');
+      // URL-bound proof row: mismatched photo ids are blocked before storage is touched.
+      expect(readProofEvidence).not.toHaveBeenCalled();
     } finally {
       await new Promise<void>((resolve) => secureServer.close(() => resolve()));
     }
