@@ -279,7 +279,7 @@
 | `packages/modules/payment/src/service.support-refund.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-payload.test.ts` | payment | 5 tests |
-| `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 56 tests |
+| `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 58 tests |
 | `packages/modules/returns/src/metrics.test.ts` | returns | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
 | `packages/modules/rider-onboarding/src/lifecycle.test.ts` | rider-onboarding | 5 tests |
@@ -326,6 +326,7 @@
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 10 tests |
 | `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
+| `packages/modules/payout-settlement/src/payout-settlement.integration.test.ts` | payout-settlement | 3 tests |
 | `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 5 tests |
 | `packages/modules/webhooks/webhooks.delivery.integration.test.ts` | webhooks | 4 tests |
 
