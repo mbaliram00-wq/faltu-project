@@ -148,3 +148,30 @@ This ledger supersedes the Phase 0 baseline snapshot above.
 - **Phase 6 — quality-gate hardening:** implementation is tracked in [PHASE_6_COVERAGE_POLICY.md](./PHASE_6_COVERAGE_POLICY.md). All 20 direct app workspaces now have either an enforced line floor or an explicit, reasoned baseline exemption. The nine mobile apps and `restaurant-web` are not assigned arbitrary thresholds. No app or runtime dependency was deleted in this slice.
 
 **Outstanding verification:** GitHub Actions still reports jobs failing before runner assignment (`runner_id: 0`, no recorded steps). No local frozen install, full `pnpm verify`, complete integration run or full Android device matrix is claimed as passed. Keep Phase 6 changes unmerged until a runner executes the focused tests and required gates successfully.
+
+
+## Latest execution ledger (2026-11-06)
+
+This section supersedes the 2026-11-05 Phase 6 merge/verification wording above. It records source and GitHub state as observed on 2026-11-06; it does not convert authored tests into passing tests.
+
+- **Repository head:** `master` is at `59fee7de883b0624474ebd1c015012299c849e01`. Compared with the previous audited master `dd8f786b35f10fc998280927886905b069fa264f`, the current head is 31 commits ahead and zero behind.
+- **Phase 6 — explicit app coverage policy:** merged via [PR #141](https://github.com/mbaliram00-wq/faltu-project/pull/141). All 20 direct app workspaces have an explicit floor or reasoned exemption. The exemptions are not evidence of adequate mobile UI coverage; React Native TSX instrumentation and mobile behavioral/device evidence remain outstanding.
+- **Phase 6 — mobile dependency trim:** merged via [PR #142](https://github.com/mbaliram00-wq/faltu-project/pull/142). Eight mobile app manifests dropped unused direct navigation dependencies; buyer-mobile retains its actively consumed packages. Frozen-lockfile install and affected app builds remain unverified; no bundle/install savings are claimed.
+- **Phase 6 — duplicate implementation audit:** [PR #143](https://github.com/mbaliram00-wq/faltu-project/pull/143) merged the source audit. It intentionally did not extract role-specific Admin, Support and Picker action descriptors or add a package for the trivial `shortTarget` helper. Treat this as an audit/recommendation, not duplicate-code removal.
+- **Webhook reliability:** [PRs #138–140](https://github.com/mbaliram00-wq/faltu-project/pull/140) merged the outbox lease and finalization changes. PostgreSQL concurrency scenarios are present in source; they still need execution against isolated Postgres.
+- **Phase 7 — manager mobile action safety:** [PR #146](https://github.com/mbaliram00-wq/faltu-project/pull/146) merged the state-gated cancellation/return confirmation changes. Manager app tests, builds and device checks remain outstanding.
+- **Security follow-through:** [PR #151](https://github.com/mbaliram00-wq/faltu-project/pull/151) merged single-owner push-token/logout cleanup; [PR #152](https://github.com/mbaliram00-wq/faltu-project/pull/152) merged raster-only public image validation/read hardening; [PR #153](https://github.com/mbaliram00-wq/faltu-project/pull/153) merged mandatory live WebSocket entitlement authorization. The image route received a later master follow-up at `59fee7de` to preserve the no-record/no-object placeholder path while continuing to deny stored bytes without metadata. These are source integrations, not runtime verification.
+- **Closed without formal PR merge:** [#144](https://github.com/mbaliram00-wq/faltu-project/pull/144) and [#149](https://github.com/mbaliram00-wq/faltu-project/pull/149) are closed with `merged_at = null`. Source reconciliation records their principal refund-authorization and dispatch target-store protections on master; do not describe either PR as merged. Their linked issues remain open for verification.
+- **Runner blocker:** latest master push [CI run #1203](https://github.com/mbaliram00-wq/faltu-project/actions/runs/42173951463) failed before runner allocation. Gate, integration, Docker and required-result jobs report `runner_id: 0`, empty runner name and zero steps; Expo Android was skipped. No source test, typecheck, build, Docker or migration command ran in that attempt. See [Issue #54](https://github.com/mbaliram00-wq/faltu-project/issues/54).
+- **Branch governance:** the GitHub branch API reports `master.protected = false` and protection disabled. The private repository's rulesets API returns an upgrade-required 403. Keep Faltu private; an eligible GitHub plan is needed before configuring classic branch protection/rulesets. Track this in [Issue #154](https://github.com/mbaliram00-wq/faltu-project/issues/154). Do not guess required-check names until the runner is healthy and check contexts have executed.
+- **Scope/retirement decision:** no app, backend domain module, data table or service is approved for retirement by this cleanup. App adoption/release evidence and runtime cost metrics are still missing.
+
+### Current exit gates
+
+1. Restore GitHub Actions hosted-runner allocation and record a real runner execution on current master.
+2. Keep the repository private and enable an eligible plan; then protect `master` with PR review, no force-push/deletion, and verified required check contexts.
+3. Run frozen-lockfile install, targeted module suites, generated-doc checks, `pnpm verify`, isolated PostgreSQL/Redis integration suites and affected workspace builds.
+4. Run Android device checks for buyer, partner, manager, picker, supplier, support and rider workflows where changed; record device/build and offline/background outcomes.
+5. Refresh issue evidence and close release gates only after the exact current commit has passing execution evidence.
+
+**Status:** implementation cleanup is substantially integrated, but the cleanup programme is **not verification-complete or production-ready**. No local checkout, local test run or physical-device test was performed by this GitHub-only execution.
