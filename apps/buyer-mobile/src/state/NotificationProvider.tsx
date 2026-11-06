@@ -8,7 +8,9 @@ import React, { createContext, useContext, useEffect, useRef, useState, useCallb
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { resolveEasProjectId } from '../utils/expoProjectId';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import { useSecureAuth } from './SecureAuthProvider';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { toast } from '../components/ToastContainer';
@@ -34,13 +36,27 @@ Notifications.setNotificationHandler({
   }),
 });
 
-async function registerToken(token: string): Promise<void> {
+const PUSH_DEVICE_TOKEN_KEY = 'faltu_push_device_token';
+
+async function rememberPushToken(token: string): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(PUSH_DEVICE_TOKEN_KEY, token);
+  } catch (e) {
+    logError('push_token_secure_store_failed', e);
+  }
+}
+
+async function registerToken(token: string, authenticated: boolean): Promise<boolean> {
+  await rememberPushToken(token);
+  if (!authenticated) return false;
   try {
     await getApiClient().registerDeviceToken(token, Platform.OS);
     logEvent('push_token_registered');
+    return true;
   } catch (e) {
     // Observable failure, no token/credential material in the message.
     logError('device_token_registration_deferred', e);
+    return false;
   }
 }
 
@@ -48,7 +64,9 @@ async function registerToken(token: string): Promise<void> {
 
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
   const nav = useNavigation<BottomTabNavigationProp<TabParamList>>();
+  const { token: authToken } = useSecureAuth();
   const [pushToken, setPushToken] = useState<string | null>(null);
+  const registeredForSessionRef = useRef('');
   const [permissionStatus, setPermissionStatus] = useState<Notifications.PermissionStatus | null>(null);
   const notificationListenerRef = useRef<Notifications.EventSubscription | null>(null);
   const responseListenerRef = useRef<Notifications.EventSubscription | null>(null);
@@ -65,7 +83,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         try {
           const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
           setPushToken(data);
-          await registerToken(data);
+          await rememberPushToken(data);
         } catch (err) {
           logError('push_registration_failed', err);
         }
@@ -108,13 +126,20 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         try {
           const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
           setPushToken(data);
-          await registerToken(data);
+          await rememberPushToken(data);
         } catch (err) {
           // Never print the token; error text is provider-SDK text (e.g. missing Firebase config).
           logError('push_registration_failed', err);
         }
       }
     })();
+
+    const tokenSubscription = Notifications.addPushTokenListener((deviceToken) => {
+      const value = typeof deviceToken.data === 'string' ? deviceToken.data.trim() : '';
+      if (!value) return;
+      setPushToken(value);
+      void rememberPushToken(value);
+    });
 
     notificationListenerRef.current = Notifications.addNotificationReceivedListener((notification) => {
       toast('info', notification.request.content.title ?? 'Notification');
@@ -136,8 +161,25 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     return () => {
       notificationListenerRef.current?.remove();
       responseListenerRef.current?.remove();
+      tokenSubscription.remove();
     };
   }, [nav]);
+
+  const registerCurrentToken = useCallback(async () => {
+    if (!authToken || !pushToken) return;
+    const key = authToken + ':' + pushToken;
+    if (registeredForSessionRef.current === key) return;
+    const registered = await registerToken(pushToken, Boolean(authToken));
+    if (registered) registeredForSessionRef.current = key;
+  }, [authToken, pushToken]);
+
+  useEffect(() => {
+    void registerCurrentToken();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void registerCurrentToken();
+    });
+    return () => subscription.remove();
+  }, [registerCurrentToken]);
 
   return (
     <NotificationCtx.Provider value={{ pushToken, permissionStatus, requestPermission }}>
