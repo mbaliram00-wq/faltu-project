@@ -200,8 +200,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     hb.unref();
   }
 
-  {
-    authorizationTimer = setInterval(() => {
+  authorizationTimer = setInterval(() => {
       void (async () => {
         if (authorizationCheckRunning) return;
         authorizationCheckRunning = true;
@@ -245,9 +244,8 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
           authorizationCheckRunning = false;
         }
       })();
-    }, authorizationCheckMs);
-    authorizationTimer.unref?.();
-  }
+  }, authorizationCheckMs);
+  authorizationTimer.unref?.();
 
   function fanout(payload: EventPayload): void {
     for (const s of subs.values()) {
