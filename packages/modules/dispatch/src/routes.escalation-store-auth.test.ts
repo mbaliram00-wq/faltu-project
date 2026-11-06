@@ -61,13 +61,11 @@ async function startServer(actor: AuthPayload, deps: DispatchRouteDeps = {}): Pr
 }
 
 async function send(method: 'GET' | 'POST', path: string, body?: unknown): Promise<globalThis.Response> {
-  const response = await fetch(baseUrl + path, {
+  return fetch(baseUrl + path, {
     method,
     headers: { 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  await response.arrayBuffer();
-  return response;
 }
 
 async function stopServer(): Promise<void> {
