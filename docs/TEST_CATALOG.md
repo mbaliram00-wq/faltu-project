@@ -55,7 +55,7 @@
 | `apps/backend/monolith/src/versioning.test.ts` | monolith | 11 tests |
 | `apps/backend/ws-gateway/src/authorization.test.ts` | ws-gateway | 6 tests |
 | `apps/backend/ws-gateway/src/e2e-mirror.test.ts` | ws-gateway | 1 tests |
-| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 28 tests |
+| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 29 tests |
 | `apps/buyer-app/src/basket-goal.test.ts` | buyer-app | 11 tests |
 | `apps/buyer-app/src/cart-stepper.test.ts` | buyer-app | 10 tests |
 | `apps/buyer-app/src/design-tokens.test.ts` | buyer-app | 7 tests |
