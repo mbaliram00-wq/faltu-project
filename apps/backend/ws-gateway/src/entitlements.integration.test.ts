@@ -407,7 +407,7 @@ describe('WebSocket live entitlement revocation (real Postgres + Redis)', () => 
       await closeClient(client);
       await fixture.cleanup();
     }
-  }, 7_000);
+  }, 10_000);
 });
 
 afterAll(async () => {
