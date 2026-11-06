@@ -11,7 +11,7 @@ vi.mock('@faltu/db', () => {
     count: vi.fn(),
     updateMany: vi.fn(),
   };
-  const deviceToken = { upsert: vi.fn(), findMany: vi.fn() };
+  const deviceToken = { upsert: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() };
   const notificationPreference = { findUnique: vi.fn(), upsert: vi.fn() };
   return { prisma: { notification, deviceToken, notificationPreference } };
 });
@@ -30,6 +30,7 @@ import {
   markAllRead,
   upsertDeviceToken,
   deviceTokenOf,
+  deleteDeviceTokenOf,
   getPreference,
   setPreference,
 } from './store.js';
