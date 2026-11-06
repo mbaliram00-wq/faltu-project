@@ -144,7 +144,6 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   if (!Number.isInteger(authorizationTimeoutMs) || authorizationTimeoutMs < 1 || authorizationTimeoutMs > 1_500) {
     throw new Error('authorizationTimeoutMs must be an integer from 1 to 1500');
   }
-  let authorizationTimer: ReturnType<typeof setInterval> | undefined;
   let authorizationCheckRunning = false;
   const authorize = async (user: AuthPayload): Promise<boolean> => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -200,7 +199,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     hb.unref();
   }
 
-  authorizationTimer = setInterval(() => {
+  const authorizationTimer = setInterval(() => {
     void (async () => {
       if (authorizationCheckRunning) return;
       authorizationCheckRunning = true;
