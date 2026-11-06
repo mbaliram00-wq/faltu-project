@@ -72,8 +72,8 @@ Older Stage 1 / multi-service architecture prose is historical and must not be u
 | --- | --- | --- | --- | --- | --- | --- |
 | `image-product` | GET | `/images/:productId` | `apps/backend/monolith/src/server.ts` | None | `getProductImage` | Deterministic placeholder SVG; ETag + cache 86400; uuid ids fall through to byte serving |
 | `image-meta` | GET | `/images/meta/:productId` | `packages/modules/images/src/routes.ts` | None | `getImageMeta` | Uploaded-image record or 404 |
-| `image-upload` | POST | `/images/upload` | `packages/modules/images/src/routes.ts` | admin/ops | `uploadImage` | base64 JSON ≤5MB; sharp WebP encode when installed; 201 `{ id, url, webp }` |
-| `image-get` | GET | `/images/:id` | `packages/modules/images/src/routes.ts` | None | `getImageById` | Serve bytes (webp/png); placeholder fallback, else 404 |
+| `image-upload` | POST | `/images/upload` | `packages/modules/images/src/routes.ts` | admin/ops | `uploadImage` | canonical base64 JPEG/PNG/WebP only; byte signature must match optional `contentType`; ≤5MB; SVG/documents/unknown binary rejected; sharp WebP encode when installed |
+| `image-get` | GET | `/images/:id` | `packages/modules/images/src/routes.ts` | None | `getImageById` | Serve only signature-verified JPEG/PNG/WebP; MIME derived from bytes; private/legacy proof and missing-metadata records return 404; `nosniff`; deterministic backend SVG placeholder fallback |
 
 ---
 
