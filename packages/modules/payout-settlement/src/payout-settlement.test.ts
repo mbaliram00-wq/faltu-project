@@ -5,7 +5,7 @@ vi.mock('@faltu/db', () => {
     order: { findMany: vi.fn().mockResolvedValue([]) },
     user: { findMany: vi.fn() },
     dispatchAssignment: { findMany: vi.fn() },
-    payoutSettlement: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
+    payoutSettlement: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     payout: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     payoutClawback: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
     payment: { aggregate: vi.fn(), findMany: vi.fn() },
@@ -324,14 +324,15 @@ describe('createPayout', () => {
     expect(prisma.payout.create).not.toHaveBeenCalled();
   });
 
-  it('creates PENDING payout and marks settlement PAYOUT_CREATED', async () => {
+  it('creates a PENDING payout in the same transaction that claims the settlement', async () => {
     vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
     vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
       id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 12_750,
     } as never);
+    vi.mocked(prisma.payoutSettlement.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.payout.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'p1', ...args.data })) as never);
-    vi.mocked(prisma.payoutSettlement.update).mockResolvedValue({} as never);
+
     const out = await createPayout({
       payeeId: 'r1',
       payeeType: 'rider',
@@ -341,10 +342,62 @@ describe('createPayout', () => {
       accountSnapshot: {},
       idempotencyKey: 'k1',
     });
+
     expect(out).toMatchObject({ status: 'PENDING', amountPaisa: 12_750 });
-    expect(prisma.payoutSettlement.update).toHaveBeenCalledWith({
-      where: { id: 's1' },
+    expect(prisma.payoutSettlement.updateMany).toHaveBeenCalledWith({
+      where: { id: 's1', status: 'READY' },
       data: { status: 'PAYOUT_CREATED' },
+    });
+    expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
+    expect(prisma.payout.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not insert a payout when the atomic settlement claim was lost', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
+      id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 12_750,
+    } as never);
+    vi.mocked(prisma.payoutSettlement.updateMany).mockResolvedValue({ count: 0 } as never);
+
+    await expect(createPayout({
+      payeeId: 'r1',
+      payeeType: 'rider',
+      settlementId: 's1',
+      amountPaisa: 12_750,
+      method: 'bank',
+      accountSnapshot: {},
+      idempotencyKey: 'racing-key',
+    })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'SETTLEMENT_NOT_READY' },
+    });
+
+    expect(prisma.payout.create).not.toHaveBeenCalled();
+  });
+
+  it('maps a conflicting settlement payout to a typed 409 instead of leaking P2002', async () => {
+    const existingSettlementPayout = { id: 'existing-payout', settlementId: 's1', status: 'PENDING' };
+    vi.mocked(prisma.payout.findUnique)
+      .mockResolvedValueOnce(null) // initial idempotency read
+      .mockResolvedValueOnce(null) // concurrent idempotency winner read
+      .mockResolvedValueOnce(existingSettlementPayout as never); // settlement unique read
+    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
+      id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 12_750,
+    } as never);
+    vi.mocked(prisma.payoutSettlement.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.payout.create).mockRejectedValue({ code: 'P2002' });
+
+    await expect(createPayout({
+      payeeId: 'r1',
+      payeeType: 'rider',
+      settlementId: 's1',
+      amountPaisa: 12_750,
+      method: 'bank',
+      accountSnapshot: {},
+      idempotencyKey: 'fresh-key',
+    })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'PAYOUT_ALREADY_CREATED' },
     });
   });
 
