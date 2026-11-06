@@ -1092,6 +1092,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       }
       registering = true;
       try {
+        // Do not let a stale account registration race ahead of a queued logout.
+        const previousAccountRevoked = await flushPendingPartnerLogouts(API_BASE);
+        if (!previousAccountRevoked) {
+          if (active) setPushSetup('error');
+          return;
+        }
         const status = requestPermission
           ? await registerForPush(register)
           : await refreshPushRegistration(register);
