@@ -35,6 +35,7 @@ e2e-artifacts/
 **/android/app/.cxx/
 **/android/build/
 **/android/.gradle/
+**/android/.kotlin/
 **/android/local.properties
 *.apk
 *.aab
