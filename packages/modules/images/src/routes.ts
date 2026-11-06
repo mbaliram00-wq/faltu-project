@@ -18,14 +18,19 @@ export interface ImageRouteDeps {
   baseUrl: string;
   /** May be unresolved (lazy sharp import at mount) — resolved per request. */
   encoder?: ImageEncoder | Promise<ImageEncoder | undefined>;
-  /** SVG placeholder for products without an uploaded image (audit H3-adjacent
-   * UX: /images/<productId> must never 404 for a seeded product). */
+  /** SVG placeholder for products without uploaded images. */
   placeholder?: (productId: string) => Promise<{ svg: string; etag: string } | undefined> | { svg: string; etag: string } | undefined;
-  /** Detect historical proof photos created before StoredImageRecord.private existed. */
-  isLegacyPrivateProof?: (id: string, productId: string | null) => Promise<boolean>;
+  /** Required: detect historical proof photos created before StoredImageRecord.private existed. */
+  isLegacyPrivateProof: (id: string, productId: string | null) => Promise<boolean>;
 }
 
 export function imageRoutes(deps: ImageRouteDeps): Router {
+  // Fail at mount time rather than silently exposing legacy evidence when a
+  // caller forgets to provide the proof-ownership lookup.
+  if (typeof deps.isLegacyPrivateProof !== 'function') {
+    throw new Error('imageRoutes requires isLegacyPrivateProof to protect historical delivery-proof images');
+  }
+
   const r = Router();
 
   r.get('/meta/:productId', async (req: Request, res: Response) => {
@@ -80,8 +85,7 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
       return;
     }
-    const legacyPrivate =
-      (await deps.isLegacyPrivateProof?.(id, record.productId ?? null)) === true;
+    const legacyPrivate = await deps.isLegacyPrivateProof(id, record.productId ?? null);
     if (legacyPrivate) {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
       return;
