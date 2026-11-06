@@ -224,6 +224,7 @@
 | `packages/modules/dispatch/src/offers.test.ts` | dispatch | 23 tests |
 | `packages/modules/dispatch/src/offline-sweep.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/reposition.test.ts` | dispatch | 4 tests |
+| `packages/modules/dispatch/src/routes.escalation-store-auth.test.ts` | dispatch | 8 tests |
 | `packages/modules/dispatch/src/routes.ops-auth.test.ts` | dispatch | 3 tests |
 | `packages/modules/dispatch/src/routes.target-store-auth.test.ts` | dispatch | 6 tests |
 | `packages/modules/dispatch/src/service-bus.test.ts` | dispatch | 2 tests |
@@ -270,7 +271,7 @@
 | `packages/modules/payment/src/payment.test.ts` | payment | 13 tests |
 | `packages/modules/payment/src/psp-env.test.ts` | payment | 3 tests |
 | `packages/modules/payment/src/razorpay-checkout.test.ts` | payment | 4 tests |
-| `packages/modules/payment/src/razorpay.test.ts` | payment | 11 tests |
+| `packages/modules/payment/src/razorpay.test.ts` | payment | 10 tests |
 | `packages/modules/payment/src/refund-engine.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/repository.refund-webhook.test.ts` | payment | 16 tests |
 | `packages/modules/payment/src/routes.refund-case.test.ts` | payment | 2 tests |
