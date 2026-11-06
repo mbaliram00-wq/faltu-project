@@ -394,12 +394,14 @@ describe('WebSocket live entitlement revocation (real Postgres + Redis)', () => 
         where: { id: fixture.staffId },
         data: { active: false },
       });
-      await expectRevokedAndReconnectDenied(fixture, client, closed);
+      const close = await closed;
       const revocationMs = Date.now() - changedAt;
+      expect(close.code).toBe(4001);
 
       // Production checks every 3s and denies a slow authorization read at
       // 1.5s: 4.5s nominal bound, with 500ms scheduling/transport tolerance.
       expect(revocationMs).toBeLessThanOrEqual(5_000);
+      await expectRevokedAndReconnectDenied(fixture, client, Promise.resolve(close));
     } finally {
       await closeClient(client);
       await fixture.cleanup();
