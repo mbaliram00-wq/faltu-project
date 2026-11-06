@@ -437,6 +437,32 @@ const mapMatchWindow = new MatchWindow(redisKv, { windowTtlSec: 600 });
 const imageService = new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' });
 const imageStorage = diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads');
 
+/**
+ * Legacy proof photos predate StoredImageRecord.private. Their productId is
+ * the order id, unlike public catalog images (product id). Also check existing
+ * DeliveryProof references so older evidence remains private after migration.
+ * Cache by image id to avoid a database lookup on each public CDN request.
+ */
+async function isLegacyPrivateProofImage(id: string, productId: string | null): Promise<boolean> {
+  const cacheKey = `faltu:img:legacy-proof-private:${id}`;
+  const cached = await redis.get(cacheKey);
+  if (cached === '1') return true;
+  if (cached === '0') return false;
+
+  const owningOrder = productId
+    ? await prisma.order.findUnique({ where: { id: productId }, select: { id: true } })
+    : null;
+  const associatedProof = owningOrder
+    ? null
+    : await prisma.deliveryProof.findFirst({
+        where: { photoUrl: `/images/${id}` },
+        select: { orderId: true },
+      });
+  const isPrivate = Boolean(owningOrder || associatedProof);
+  await redis.set(cacheKey, isPrivate ? '1' : '0', 'EX', isPrivate ? 86400 : 3600);
+  return isPrivate;
+}
+
 /** WebP encoder (sharp, max 1024px, quality 80) — lazy import so sharp absence never breaks boot. */
 let webpEncoderPromise: Promise<ImageEncoder | undefined> | undefined;
 function loadWebpEncoder(): Promise<ImageEncoder | undefined> {
@@ -961,6 +987,7 @@ app.use(
     storage: imageStorage,
     baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
     encoder: loadWebpEncoder(),
+    isLegacyPrivateProof: isLegacyPrivateProofImage,
     placeholder: async (productId) => {
       const product = await prisma.product.findUnique({
         where: { id: productId },
