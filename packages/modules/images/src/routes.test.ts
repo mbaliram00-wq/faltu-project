@@ -18,16 +18,19 @@ describe('imageRoutes public/private boundary', () => {
   let storage: ImageStorage;
   let files: Map<string, Buffer>;
   let legacyPrivateIds: Set<string>;
+  let storageReads: number;
 
   beforeEach(async () => {
     const kv = memImagesKv();
     files = new Map<string, Buffer>();
     legacyPrivateIds = new Set<string>();
+    storageReads = 0;
     storage = {
       async put(id, bytes) {
         files.set(id, Buffer.from(bytes));
       },
       async get(id) {
+        storageReads += 1;
         return files.get(id) ?? null;
       },
     };
@@ -124,8 +127,10 @@ describe('imageRoutes public/private boundary', () => {
     );
 
     expect((await service.getRecord(stored.id))?.private).toBe(true);
+    const readsBefore = storageReads;
     const response = await fetch(`${baseUrl}/${stored.id}`);
     expect(response.status).toBe(404);
+    expect(storageReads).toBe(readsBefore);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
   });
@@ -136,9 +141,11 @@ describe('imageRoutes public/private boundary', () => {
       { bytes: PUBLIC_BYTES, productId: 'historical-order' },
     );
     legacyPrivateIds.add(stored.id);
+    const readsBefore = storageReads;
 
     const response = await fetch(`${baseUrl}/${stored.id}`);
     expect(response.status).toBe(404);
+    expect(storageReads).toBe(readsBefore);
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
