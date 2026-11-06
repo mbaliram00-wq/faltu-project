@@ -139,6 +139,27 @@ describe('payout settlement claim (real PostgreSQL)', () => {
     expect(storedSettlement).toMatchObject({ status: 'PAYOUT_CREATED' });
   });
 
+  it('rolls back the settlement claim when the payout insert hits settlement uniqueness', async () => {
+    const settlement = await seedSettlement();
+    await createPayout(payoutInput(settlement, 'existing:' + randomUUID()));
+
+    // Simulate a legacy/inconsistent READY row with an existing payout. The
+    // insert must fail, and the attempted claim must roll back with it.
+    await prisma.payoutSettlement.update({
+      where: { id: settlement.id },
+      data: { status: 'READY' },
+    });
+
+    await expect(createPayout(payoutInput(settlement, 'fresh:' + randomUUID()))).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'PAYOUT_ALREADY_CREATED' },
+    });
+
+    expect(await prisma.payout.count({ where: { settlementId: settlement.id } })).toBe(1);
+    expect(await prisma.payoutSettlement.findUnique({ where: { id: settlement.id } }))
+      .toMatchObject({ status: 'READY' });
+  });
+
   it('returns the same ledger row for concurrent retries with one idempotency key', async () => {
     const settlement = await seedSettlement();
     const idempotencyKey = 'same-key:' + randomUUID();
