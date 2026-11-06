@@ -1501,7 +1501,7 @@
           "Images"
         ],
         "summary": "Upload a catalog-safe raster image (admin/ops, base64 JSON)",
-        "description": "Body { data: base64, productId?, contentType? }. Decoded cap 5MB; sharp WebP encode (max 1024px, q80) when installed. Returns id, url and webp flag. Rate-limited.\n",
+        "description": "Public catalog images only. Body { data: canonical base64, productId?, contentType? }. Decoded cap 5MB. Only JPEG, PNG and WebP signatures are accepted; optional contentType must match the bytes. SVG, HTML, documents and unknown binary are rejected. Sharp WebP encode (max 1024px, q80) is used when installed. Private delivery-proof and KYC evidence do not use this route.",
         "operationId": "uploadImage",
         "security": [
           {
@@ -1520,7 +1520,7 @@
                 "properties": {
                   "data": {
                     "type": "string",
-                    "description": "base64-encoded image bytes (\u2264 5MB decoded)"
+                    "description": "canonical base64-encoded JPEG, PNG or WebP bytes (\u2264 5MB decoded)"
                   },
                   "productId": {
                     "type": "string"
@@ -1586,7 +1586,7 @@
           "Images"
         ],
         "summary": "Serve uploaded image bytes by id",
-        "description": "UUID ids only. Serves stored bytes (webp/png) with Cache-Control max-age 86400; missing files fall back to the deterministic product placeholder SVG when resolvable, else 404.\n",
+        "description": "UUID ids only. Stored objects are served only when metadata exists, the record is not private or a legacy delivery proof, and bytes match JPEG/PNG/WebP signatures. MIME is derived from bytes; nosniff is set. Private, unknown and missing-metadata objects return non-cacheable 404s. Missing files may use a deterministic backend-generated product/store SVG placeholder when resolvable.",
         "operationId": "getImageById",
         "parameters": [
           {
@@ -1603,6 +1603,12 @@
           "200": {
             "description": "Image bytes",
             "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
               "image/webp": {
                 "schema": {
                   "type": "string",
