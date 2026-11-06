@@ -494,8 +494,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/openapi.yaml` | No | OpenAPI 3.1 document (YAML) |
 | `GET` | `/images/:productId` | No | Product image — deterministic placeholder SVG (ETag + cache 86400); uuid ids fall through to byte serving |
 | `GET` | `/images/meta/:productId` | No | Uploaded image metadata for product (404 if none) |
-| `POST` | `/images/upload` | admin/ops | Upload `{ data: base64, productId?, contentType? }` (≤5MB decoded) → 201 `{ id, url, webp }` |
-| `GET` | `/images/:id` | No | Serve uploaded image bytes (webp/png; placeholder fallback when resolvable) |
+| `POST` | `/images/upload` | admin/ops | Upload catalog-safe raster `{ data: canonical base64, productId?, contentType? }` (≤5MB decoded); only JPEG/PNG/WebP signatures are accepted and optional `contentType` must match; SVG/documents/unknown binary rejected → 201 `{ id, url, webp }` |
+| `GET` | `/images/:id` | No | Serve only signature-verified JPEG/PNG/WebP bytes; MIME is derived from bytes and `nosniff` is set; private/current and legacy delivery-proof images return 404; trusted backend SVG placeholders remain supported |
 | `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order; optional `deliveryLat`/`deliveryLng` (both or neither) persist the drop-off pin; line `customizations[]` supported (priced add-ons fold into the line unit price) |
 | `GET` | `/orders` | Yes | List orders; filters · Stage 149 statusPrefix · Stage 171 updated window |
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
