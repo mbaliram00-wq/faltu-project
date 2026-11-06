@@ -1105,10 +1105,8 @@ paths:
     post:
       tags:
       - Images
-      summary: Upload an image (admin/ops, base64 JSON)
-      description: 'Body { data: base64, productId?, contentType? }. Decoded cap
-        5MB; sharp WebP encode (max 1024px, q80) when installed. Returns id, url
-        and webp flag. Rate-limited.
+      summary: Upload a catalog-safe raster image (admin/ops, base64 JSON)
+      description: 'Public catalog images only. Body { data: canonical base64, productId?, contentType? }. Decoded cap 5MB. Only JPEG, PNG and WebP signatures are accepted; optional contentType must match the bytes. SVG, HTML, documents and unknown binary are rejected. Sharp WebP encode (max 1024px, q80) is used when installed. Private delivery-proof and KYC evidence do not use this route.'
 
         '
       operationId: uploadImage
@@ -1125,11 +1123,16 @@ paths:
               properties:
                 data:
                   type: string
-                  description: base64-encoded image bytes (≤ 5MB decoded)
+                  description: canonical base64-encoded JPEG, PNG or WebP bytes (≤ 5MB decoded)
                 productId:
                   type: string
                 contentType:
                   type: string
+                  enum:
+                  - image/jpeg
+                  - image/png
+                  - image/webp
+                  description: Optional declared MIME; must match the byte signature
       responses:
         '201':
           description: Image stored
