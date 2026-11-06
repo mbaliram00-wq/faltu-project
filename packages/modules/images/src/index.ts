@@ -198,11 +198,13 @@ export function decodeImageUpload(
   }
   const detected = sniffImageContentType(bytes);
   if (!detected) return null;
-  const declared =
-    typeof declaredContentType === 'string' && declaredContentType.trim()
-      ? declaredContentType.trim().toLowerCase()
-      : detected;
-  if (declared !== detected) return null;
+  // Optional means omitted, not null, blank or an unexpected JSON type.
+  // Never silently ignore a malformed caller-supplied MIME declaration.
+  if (declaredContentType !== undefined) {
+    if (typeof declaredContentType !== 'string') return null;
+    const declared = declaredContentType.trim().toLowerCase();
+    if (!declared || declared !== detected) return null;
+  }
   return { bytes, contentType: detected };
 }
 
