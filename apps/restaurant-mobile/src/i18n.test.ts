@@ -40,6 +40,7 @@ describe('t', () => {
     expect(t('hi', 'more.exportPdf', { n: 50 })).toBe('PDF साझा करें (50)');
     expect(t('en', 'more.statementExportUnavailable')).toContain('PDF');
     expect(t('hi', 'more.statementExportUnavailable')).toContain('PDF');
+  });
 
   it('explains staff roster and admin-only controls in both languages', () => {
     expect(t('en', 'staff.rosterOnly')).toContain('does not create login access');
