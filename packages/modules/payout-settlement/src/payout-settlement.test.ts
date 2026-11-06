@@ -345,7 +345,13 @@ describe('createPayout', () => {
 
     expect(out).toMatchObject({ status: 'PENDING', amountPaisa: 12_750 });
     expect(prisma.payoutSettlement.updateMany).toHaveBeenCalledWith({
-      where: { id: 's1', status: 'READY' },
+      where: {
+        id: 's1',
+        status: 'READY',
+        payeeId: 'r1',
+        payeeType: 'rider',
+        netPaisa: 12_750,
+      },
       data: { status: 'PAYOUT_CREATED' },
     });
     expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
