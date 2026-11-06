@@ -216,6 +216,14 @@ describe('restaurant push registration lifecycle', () => {
     );
     expect(mocks.secureStore.has('faltu_partner_pending_push_logouts')).toBe(false);
   });
+
+  it('drops a logout retry when the old session is already revoked', async () => {
+    await queuePendingPartnerLogout('already-revoked-session');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }));
+
+    await expect(flushPendingPartnerLogouts('https://api.faltu.example')).resolves.toBe(true);
+    expect(mocks.secureStore.has('faltu_partner_pending_push_logouts')).toBe(false);
+  });
 });
 
 afterEach(() => {
