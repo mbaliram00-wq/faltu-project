@@ -42,7 +42,7 @@ vi.mock('../infrastructure/apiClient', () => ({
 }));
 
 import { AuthProvider } from '../hooks/useAuth';
-import { SecureAuthProvider, useSecureAuth, type SecureAuthContextValue } from './SecureAuthProvider';
+import { flushPendingLogoutRevocations, SecureAuthProvider, useSecureAuth, type SecureAuthContextValue } from './SecureAuthProvider';
 
 let ctx: SecureAuthContextValue;
 function Probe() {
@@ -275,6 +275,23 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
     });
     expect(store.has('faltu_pending_logout_revocations')).toBe(false);
     expect(ctx.token).toBe('new-account-jwt');
+  });
+
+  it('drops a queued logout when the previous session is already revoked', async () => {
+    store.set('faltu_pending_logout_revocations', JSON.stringify([{
+      accessToken: 'already-revoked-jwt',
+      refreshToken: null,
+      deviceToken: 'native-device-token',
+      expiresAt: Date.now() + 60_000,
+    }]));
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: { code: 'UNAUTHORIZED' } }),
+    })));
+
+    await expect(flushPendingLogoutRevocations()).resolves.toBe(true);
+    expect(store.has('faltu_pending_logout_revocations')).toBe(false);
   });
 
   it('keeps the session when the backend is unreachable during sign-in', async () => {
