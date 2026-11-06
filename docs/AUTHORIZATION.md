@@ -178,3 +178,8 @@ The current route-level policy is store-scoped. These endpoints are operational 
 The supplier routes previously required only a JWT for list and receipt operations. This allowed a non-admin user to query the unfiltered replenishment queue and call the only retail stock receiving path without proving access to the target store. The scoped remediation is tracked in the current supplier-security PR; keep it unmerged until the route tests and exact-head CI run pass.
 
 The receipt resolver must check an existing `receiptId` first, because an idempotent replay returns the existing receipt regardless of the new requestId field. Authorization must therefore be performed against the store of the receipt that will actually be returned. Missing resolver or authorization dependencies fail closed.
+
+
+## Dispatch escalation tenant scope — 2026-11-06
+
+The shared Redis escalation log is not itself an authorization boundary. Partner and manager access to `GET /dispatch/escalations` is filtered by each event's target order and the persisted target-store entitlement. The `POST /dispatch/escalations/:id/resolve` and `POST /dispatch/escalations/:id/reassign` routes must verify that same target order before mutating the escalation or assigning a rider. Missing target-store authorization fails closed. Admin/support retain global dispatch access. A JWT `storeId` or client-supplied store identifier is not proof of escalation ownership.
