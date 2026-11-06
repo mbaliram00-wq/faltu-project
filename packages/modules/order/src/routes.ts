@@ -40,7 +40,7 @@ import {
 } from './validators.js';
 import { isValidStatus, canTransition } from './state-machine.js';
 import { createHash } from 'node:crypto';
-import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
+import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof, toPublicDeliveryProof } from './proof.js';
 import { decodeProofImage } from './proof-evidence.js';
 import type { DeliveryOtpNotice } from './proof.js';
 import { collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
@@ -1393,7 +1393,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       await assertRiderOrOps(user, id);
       const proof = await getDeliveryProof(id);
       if (!proof) throw notFound('DeliveryProof');
-      res.json(proof);
+      res.json(toPublicDeliveryProof(proof));
     }),
   );
 
@@ -1437,6 +1437,16 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const photoId = req.params['photoId'] as string;
       await assertRiderOrOps(user, id);
       if (!deps.readProofEvidence) throw notFound('DeliveryProof evidence');
+      const proof = await getDeliveryProof(id);
+      const expectedPhotoPath = '/orders/' + id + '/delivery-proof/photo/' + photoId;
+      if (
+        !proof ||
+        proof.type !== 'PHOTO' ||
+        proof.status !== 'VERIFIED' ||
+        proof.photoUrl !== expectedPhotoPath
+      ) {
+        throw notFound('DeliveryProof evidence');
+      }
       const evidence = await deps.readProofEvidence(photoId);
       if (!evidence || evidence.orderId !== id) throw notFound('DeliveryProof evidence');
       res.setHeader('Cache-Control', 'private, no-store');
