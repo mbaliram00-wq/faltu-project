@@ -225,6 +225,7 @@
 | `packages/modules/dispatch/src/offline-sweep.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/reposition.test.ts` | dispatch | 4 tests |
 | `packages/modules/dispatch/src/routes.ops-auth.test.ts` | dispatch | 3 tests |
+| `packages/modules/dispatch/src/routes.target-store-auth.test.ts` | dispatch | 6 tests |
 | `packages/modules/dispatch/src/service-bus.test.ts` | dispatch | 2 tests |
 | `packages/modules/dispatch/src/surge.test.ts` | dispatch | 16 tests |
 | `packages/modules/dispatch/src/watchdog.test.ts` | dispatch | 6 tests |
