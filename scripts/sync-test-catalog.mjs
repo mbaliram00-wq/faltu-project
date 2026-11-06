@@ -164,14 +164,14 @@ if (isMain) {
     // Ignore only this generated field so crossing UTC midnight cannot fail an
     // otherwise unchanged catalog. Test paths, counts and prose remain exact.
     const normalizeForCheck = (text) =>
-      text.replace(/^\\*\\*Last Updated:\\*\\* \\d{4}-\\d{2}-\\d{2}$/m, '**Last Updated:** <generated-date>');
+      text.replace(/^\*\*Last Updated:\*\* \d{4}-\d{2}-\d{2}$/m, '**Last Updated:** <generated-date>');
     const actual = normalizeForCheck(actualText);
     const expected = normalizeForCheck(expectedText);
 
     if (actual !== expected) {
       console.error('TEST_CATALOG.md is stale — run: node scripts/sync-test-catalog.mjs');
-      const actualLines = actual.split(/\\r?\\n/);
-      const expectedLines = expected.split(/\\r?\\n/);
+      const actualLines = actual.split(/\r?\n/);
+      const expectedLines = expected.split(/\r?\n/);
       const max = Math.max(actualLines.length, expectedLines.length);
       let shown = 0;
       for (let i = 0; i < max && shown < 20; i += 1) {
