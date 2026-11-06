@@ -2087,7 +2087,21 @@ app.post(
   '/auth/logout',
   publicLimiter,
   asyncHandler(async (req: Request, res: Response) => {
-    const body = (req.body ?? {}) as { token?: string };
+    const body = (req.body ?? {}) as { token?: string; deviceToken?: unknown };
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
+    if (body.deviceToken !== undefined) {
+      const deviceToken = typeof body.deviceToken === 'string' ? body.deviceToken.trim() : '';
+      if (!deviceToken || deviceToken.length > 512) {
+        throw badRequest('deviceToken must be a non-empty string (≤ 512 chars)');
+      }
+      if (!user?.sub) {
+        throw new AppError(401, 'UNAUTHORIZED', 'An authenticated session is required to remove a device token');
+      }
+      // Remove the caller's exact token mapping before revoking this session.
+      // A stale logout retry can never delete a token that has since transferred
+      // to a different account because deletion is scoped to userId + token.
+      await deleteDeviceTokenOf(user.sub, deviceToken);
+    }
     if (body.token) {
       await otpKv.del(`faltu:auth:refresh:${body.token}`);
     }
