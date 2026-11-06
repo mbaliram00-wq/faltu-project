@@ -141,19 +141,11 @@ describe('private delivery proof photo route', () => {
     expect(body).not.toHaveProperty('requestedNonce');
   });
 
-  it('allows the owning buyer to read proof metadata for their order', async () => {
+  it('denies buyer proof-metadata access even when the buyer owns the order', async () => {
     actingSub = 'buyer-1';
     actingRole = 'buyer';
     const response = await fetch(`${base}/orders/order-1/delivery-proof`);
-    expect(response.status).toBe(200);
-    const body = await response.json() as Record<string, unknown>;
-    expect(body).toMatchObject({
-      orderId: 'order-1',
-      status: 'VERIFIED',
-      photoUrl: '/orders/order-1/delivery-proof/photo/photo-1',
-    });
-    expect(body).not.toHaveProperty('otpHash');
-    expect(body).not.toHaveProperty('requestedNonce');
+    expect(response.status).toBe(403);
   });
 
   it('does not reveal proof metadata to another buyer', async () => {
@@ -163,13 +155,12 @@ describe('private delivery proof photo route', () => {
     expect(response.status).toBe(404);
   });
 
-  it('allows the owning buyer to read their delivered order proof photo', async () => {
+  it('denies buyer proof-photo access even when the buyer owns the order', async () => {
     actingSub = 'buyer-1';
     actingRole = 'buyer';
     const response = await fetch(`${base}/orders/order-1/delivery-proof/photo/photo-1`);
-    expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(Buffer.from(await response.arrayBuffer())).toEqual(imageBytes);
+    expect(response.status).toBe(403);
+    expect(readProofEvidence).not.toHaveBeenCalled();
   });
 
   it('does not reveal a proof photo to another buyer', async () => {

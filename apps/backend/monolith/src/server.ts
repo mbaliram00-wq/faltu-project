@@ -2212,6 +2212,15 @@ const darkStoreDemandByCell = (() => {
 const dispatchDeps = {
   defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   riderPool: DISPATCH_RIDER_POOL,
+  // Partner/manager writes must be bound to the target order's persisted store,
+  // not only the storeId claim on the caller's token.
+  canManageOrderStore: async (user: AuthPayload, orderId: string) => {
+    const target = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { storeId: true },
+    });
+    return target ? canManageStore(user, target.storeId) : false;
+  },
   // Weather feed for the ops surge status/zones routes (fail-open; see
     // surgeWeatherAt above). Nested seams below pass it per-call.
     weatherAt: surgeWeatherAt,

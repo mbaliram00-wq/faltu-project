@@ -27,7 +27,11 @@ let baseUrl = '';
 async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json());
-  app.use('/supplier', createSupplierRoutes({ isMenuStore: async () => true }));
+  app.use('/supplier', createSupplierRoutes({
+    canManageStore: async (_user, storeId) => storeId === 'store-1',
+    resolveReceiptStoreId: async () => 'store-1',
+    isMenuStore: async () => true,
+  }));
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof AppError) {
       res.status(err.statusCode).json(err.toJson());

@@ -27,7 +27,29 @@ import { AppError } from '@faltu/utils/error';
 
 const DISPATCH_ROLES = new Set(['admin', 'partner', 'manager', 'support']);
 
-export type DispatchRouteDeps = DispatchServiceDeps;
+export type DispatchRouteDeps = DispatchServiceDeps & {
+  /**
+   * Resolve the target order's store on the server and confirm the actor's
+   * current DB-backed partner ownership or active manager Staff assignment.
+   * Missing = deny for partner/manager; admin/support remain global.
+   */
+  canManageOrderStore?: (user: AuthPayload, orderId: string) => Promise<boolean>;
+};
+
+async function assertTargetOrderStoreAccess(
+  user: AuthPayload,
+  orderId: string,
+  deps: DispatchRouteDeps,
+): Promise<void> {
+  if (user.role === 'admin' || user.role === 'support') return;
+  if (
+    (user.role !== 'partner' && user.role !== 'manager') ||
+    !deps.canManageOrderStore ||
+    !(await deps.canManageOrderStore(user, orderId))
+  ) {
+    throw forbidden('Not allowed to dispatch an order outside your store');
+  }
+}
 
 function storeScope(user: AuthPayload): string | null {
   if (user.role === 'admin' || user.role === 'support' || user.role === 'rider') return null;
@@ -1095,6 +1117,7 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         throw forbidden('Only partner/manager/admin/support may assign');
       }
       const { orderId, riderId } = req.body as { orderId: string; riderId?: string };
+      await assertTargetOrderStoreAccess(user, orderId, deps);
       const assignment = await service.assignOrder(orderId, riderId, user.sub, deps);
       res.status(201).json(assignment);
     }),
@@ -1133,6 +1156,7 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         throw forbidden('Only partner/manager/admin/support may create offers');
       }
       const body = req.body as { orderId: string; riderId?: string };
+      await assertTargetOrderStoreAccess(user, body.orderId, deps);
       const offers = await service.createOffers(body.orderId, undefined, deps, body.riderId);
       res.status(201).json({ count: offers.length, offers });
     }),
