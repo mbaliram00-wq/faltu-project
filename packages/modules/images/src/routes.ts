@@ -81,11 +81,11 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
 
     // Check metadata and legacy proof ownership before reading object bytes.
     const record = await deps.service.getRecord(id);
-    if (!record || record.private === true) {
+    if (record?.private === true) {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
       return;
     }
-    const legacyPrivate = await deps.isLegacyPrivateProof(id, record.productId ?? null);
+    const legacyPrivate = await deps.isLegacyPrivateProof(id, record?.productId ?? null);
     if (legacyPrivate) {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
       return;
@@ -104,6 +104,13 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
         res.type('image/svg+xml').send(fallback.svg);
         return;
       }
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
+      return;
+    }
+
+    // Stored bytes without a persisted record are historical/unknown objects —
+    // fail closed rather than trusting opaque bytes.
+    if (!record) {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
       return;
     }
