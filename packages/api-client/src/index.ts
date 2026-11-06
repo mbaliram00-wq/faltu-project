@@ -2017,8 +2017,10 @@ export interface FaltuApiClient {
   /** Notification preferences: channel toggles + quiet hours. */
   getNotificationPreferences: () => Promise<{ push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null }>;
   updateNotificationPreferences: (prefs: { channels?: { push?: boolean; sms?: boolean; email?: boolean }; quietStart?: string | null; quietEnd?: string | null }) => Promise<{ push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null }>;
-  /** Register FCM/APNs device token for push notifications. */
+  /** Register or atomically transfer this installation's FCM/APNs token to the caller. */
   registerDeviceToken: (token: string, platform?: string) => Promise<unknown>;
+  /** Remove a device token owned by the caller; a transferred token is a no-op. */
+  unregisterDeviceToken: (token: string) => Promise<{ deleted: number }>;
   listDispatchQueue: (opts?: {
     limit?: number;
     status?: string;
@@ -3972,6 +3974,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request<{ push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null }>('PUT', '/notifications/preferences', prefs),
     registerDeviceToken: (token, platform) =>
       request<unknown>('PUT', '/notifications/devices', { token, platform }),
+    unregisterDeviceToken: (token) =>
+      request<{ deleted: number }>('DELETE', '/notifications/devices', { token }),
     listDispatchQueue: (opts) => {
       const params = new URLSearchParams();
       if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
