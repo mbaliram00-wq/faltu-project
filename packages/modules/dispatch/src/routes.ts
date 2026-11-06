@@ -34,6 +34,12 @@ export type DispatchRouteDeps = DispatchServiceDeps & {
    * Missing = deny for partner/manager; admin/support remain global.
    */
   canManageOrderStore?: (user: AuthPayload, orderId: string) => Promise<boolean>;
+  /**
+   * Batch equivalent used to scope the capped escalation list without one
+   * order/store lookup per event. Return only order IDs the actor may manage.
+   * Missing = empty list for partner/manager; admin/support remain global.
+   */
+  canManageOrderStores?: (user: AuthPayload, orderIds: string[]) => Promise<string[]>;
 };
 
 async function assertTargetOrderStoreAccess(
@@ -49,6 +55,17 @@ async function assertTargetOrderStoreAccess(
   ) {
     throw forbidden('Not allowed to dispatch an order outside your store');
   }
+}
+
+async function assertEscalationStoreAccess(
+  user: AuthPayload,
+  escalationId: string,
+  deps: DispatchRouteDeps,
+): Promise<void> {
+  if (user.role === 'admin' || user.role === 'support') return;
+  const escalation = (await service.listEscalations(deps)).find((item) => item.id === escalationId);
+  if (!escalation) throw notFound('Escalation');
+  await assertTargetOrderStoreAccess(user, escalation.orderId, deps);
 }
 
 function storeScope(user: AuthPayload): string | null {
@@ -1328,7 +1345,21 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       if (!DISPATCH_ROLES.has(user.role)) {
         throw forbidden('Only partner/manager/admin/support may view escalations');
       }
-      res.json({ escalations: await service.listEscalations(deps) });
+      const allEscalations = await service.listEscalations(deps);
+      if (user.role === 'admin' || user.role === 'support') {
+        res.json({ escalations: allEscalations });
+        return;
+      }
+      if (!deps.canManageOrderStores || allEscalations.length === 0) {
+        res.json({ escalations: [] });
+        return;
+      }
+      const allowedOrderIds = new Set(
+        await deps.canManageOrderStores(user, [...new Set(allEscalations.map((item) => item.orderId))]),
+      );
+      res.json({
+        escalations: allEscalations.filter((item) => allowedOrderIds.has(item.orderId)),
+      });
     }),
   );
 
@@ -1342,6 +1373,7 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         throw forbidden('Only partner/manager/admin/support may resolve escalations');
       }
       const id = req.params['id'] as string;
+      await assertEscalationStoreAccess(user, id, deps);
       const note =
         typeof req.body?.note === 'string' && req.body.note.trim() !== ''
           ? req.body.note.trim().slice(0, 500)
@@ -1360,6 +1392,7 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         throw forbidden('Only partner/manager/admin/support may reassign escalations');
       }
       const id = req.params['id'] as string;
+      await assertEscalationStoreAccess(user, id, deps);
       const riderId = typeof req.body?.riderId === 'string' ? req.body.riderId.trim() : '';
       if (!riderId) {
         throw badRequest('riderId required');

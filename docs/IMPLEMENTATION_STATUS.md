@@ -391,3 +391,8 @@ returns/offers path) on 2026-08-03.
 - **Cleanup batch:** PRs #141–#143 and #146 are merged (coverage policy, mobile dependency trim, duplicate implementation audit, and manager-mobile action safety). Tests/builds remain subject to an executable CI run.
 
 **Verification boundary:** This GitHub-only pass inspected current source and metadata, retried the failed master jobs, and updated audit tracking. It did not run local pnpm/Vitest/Prisma/Docker commands, Android/iOS builds, or device tests. Test files and implementations are not test-pass evidence.
+
+
+## Dispatch escalation scope — proposed in PR #157 (2026-11-06)
+
+Current master still exposes the shared escalation log and its resolve/reassign operations to partner/manager roles without checking the event's target order store. Draft PR #157 adds database-backed filtering for the capped list plus target-order checks before writes. The monolith batch lookup resolves event order IDs to persisted store IDs, then confirms partner ownership or active manager Staff assignment. Route regression tests are authored but have not run. Keep issue #157 open until focused tests, package/monolith build and exact-head CI pass.

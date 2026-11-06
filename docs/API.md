@@ -693,9 +693,9 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/dispatch/surge/zones` | any JWT | H3 res-7 surge zones + per-zone multiplier (5-min cache) |
 | `GET` | `/dispatch/nearest` | rider/ops | H3 res-9 kRing nearest riders; `k_ring` 0–4, `limit` 1–20 |
 | `GET` | `/dispatch/reposition-suggestions` | partner/manager/admin/support | Advisory pre-positioning suggestions; `?minDemandMultiplier=` (≥1) `?limit=` (1–100) |
-| `GET` | `/dispatch/escalations` | partner/manager/admin/support | Capped newest-first NO_GOOD_MATCH escalation log |
-| `POST` | `/dispatch/escalations/:id/resolve` | partner/manager/admin/support | Mark escalation handled; `{ note? }` (≤500) — idempotent |
-| `POST` | `/dispatch/escalations/:id/reassign` | partner/manager/admin/support | Force-assign escalated order to `{ riderId, note? }`; closes escalation → 201 |
+| `GET` | `/dispatch/escalations` | partner/manager/admin/support | Capped newest-first log; partner/manager see only events for orders in their DB-authorized store scope; admin/support global |
+| `POST` | `/dispatch/escalations/:id/resolve` | partner/manager/admin/support | Mark escalation handled; `{ note? }` (≤500) — idempotent; partner/manager must own/manage the event's target order store |
+| `POST` | `/dispatch/escalations/:id/reassign` | partner/manager/admin/support | Force-assign escalated order to `{ riderId, note? }`; closes escalation → 201; partner/manager must own/manage the event's target order store |
 | `GET` | `/dispatch/batch/status` | admin | Batch collector status: `{ peak, pending, windowMs, lastFlushAt, lastFlushCount }` |
 | `POST` | `/dispatch/batch/flush` | admin | Force-flush queued batch jobs via Hungarian solver (no 500ms wait) |
 | `PATCH` | `/dispatch/batch/peak` | admin | Body `{ peak: boolean }` — ops override of peak batching gate |
