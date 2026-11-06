@@ -41,7 +41,8 @@ async function startGateway(
     subscriber: bus.connect(),
     allowedOrigins: opts.allowedOrigins,
     heartbeatMs: opts.heartbeatMs,
-    authorizeConnection: opts.authorizeConnection,
+    // Unit tests isolate channel behavior; production supplies the live DB/Redis policy.
+    authorizeConnection: opts.authorizeConnection ?? (async () => true),
     authorizationCheckMs: opts.authorizationCheckMs,
     authorizationTimeoutMs: opts.authorizationTimeoutMs,
   });
@@ -505,6 +506,7 @@ describe('fleet-ops bridge (location stream → ops:fleet)', () => {
       verifyToken: verifyStaff,
       redis: bus.connect(),
       subscriber: bus.connect(),
+      authorizeConnection: async () => true,
       kafkaBrokers: ['fake:9092'],
     });
     gateways.push(gw);
@@ -584,6 +586,38 @@ describe('explicit ops role authorization', () => {
 
 
 describe('live authorization checks', () => {
+  it('requires live authorization and bounds the polling/timeout to the documented revocation SLA', () => {
+    const bus = fakeRedisBus();
+    expect(() => createWsGateway({
+      redis: bus.connect(),
+      subscriber: bus.connect(),
+    } as never)).toThrow('createWsGateway requires authorizeConnection');
+
+    const zeroIntervalBus = fakeRedisBus();
+    expect(() => createWsGateway({
+      redis: zeroIntervalBus.connect(),
+      subscriber: zeroIntervalBus.connect(),
+      authorizeConnection: async () => true,
+      authorizationCheckMs: 0,
+    })).toThrow('authorizationCheckMs must be an integer from 1 to 3000');
+
+    const longIntervalBus = fakeRedisBus();
+    expect(() => createWsGateway({
+      redis: longIntervalBus.connect(),
+      subscriber: longIntervalBus.connect(),
+      authorizeConnection: async () => true,
+      authorizationCheckMs: 3001,
+    })).toThrow('authorizationCheckMs must be an integer from 1 to 3000');
+
+    const longTimeoutBus = fakeRedisBus();
+    expect(() => createWsGateway({
+      redis: longTimeoutBus.connect(),
+      subscriber: longTimeoutBus.connect(),
+      authorizeConnection: async () => true,
+      authorizationTimeoutMs: 1501,
+    })).toThrow('authorizationTimeoutMs must be an integer from 1 to 1500');
+  });
+
   const liveUser = {
     sub: 'user-1', role: 'buyer', jti: 'family-1', sessionId: 'session-hash-1',
   } as AuthPayload;

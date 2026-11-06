@@ -3,12 +3,13 @@ import { Redis } from 'ioredis';
 import WebSocket from 'ws';
 import type { AddressInfo } from 'node:net';
 import { createWsGateway } from './gateway.js';
-// signToken removed (opaque sessions); this e2e is skipped in CI.
+import type { AuthPayload } from '@faltu/utils/auth';
 import { createBusProducer, BUS_TOPIC } from '@faltu/modules/event-bus';
 
 const brokers = process.env['KAFKA_BROKER']?.split(',');
 const redisUrl = process.env['REDIS_URL'];
-const secret = process.env['OTP_HMAC_SECRET'] ?? 'test-secret-0123456789abcdef0123456789abcdef';
+const E2E_USER_ID = 'e2e-mirror-user';
+const E2E_TOKEN = 'dummy-session-token';
 
 /**
  * Live e2e (roadmap 126): Kafka mirror → gateway consumer → fanout → ws client.
@@ -22,11 +23,22 @@ describe.skipIf(!brokers || !redisUrl)('e2e Kafka mirror', () => {
   let sub: Redis;
 
   beforeAll(async () => {
-    process.env['OTP_HMAC_SECRET'] = secret;
     process.env['KAFKA_CONSUMER_GROUP_ID'] = `e2e-mirror-${Date.now()}`;
     pub = new Redis(redisUrl!);
     sub = new Redis(redisUrl!);
-    gw = createWsGateway({ redis: pub, subscriber: sub, kafkaBrokers: brokers });
+    gw = createWsGateway({
+      redis: pub,
+      subscriber: sub,
+      verifyToken: async (token) => token === E2E_TOKEN ? ({
+        sub: E2E_USER_ID,
+        role: 'buyer',
+        sessionId: 'e2e-mirror-session',
+        jti: 'e2e-mirror-family',
+      } as AuthPayload) : null,
+      authorizeConnection: async (user) =>
+        user.sub === E2E_USER_ID && user.role === 'buyer',
+      kafkaBrokers: brokers,
+    });
     await new Promise<void>((resolve) => gw.server.listen(0, resolve));
     port = (gw.server.address() as AddressInfo).port;
   });
@@ -38,8 +50,8 @@ describe.skipIf(!brokers || !redisUrl)('e2e Kafka mirror', () => {
   });
 
   it('delivers a bus event to a subscribed ws client', async () => {
-    const userId = 'e2e-mirror-user';
-    const token = 'dummy-session-token';
+    const userId = E2E_USER_ID;
+    const token = E2E_TOKEN;
     const ws = new WebSocket(`ws://localhost:${port}?token=${encodeURIComponent(token)}`);
     const connected = new Promise<void>((resolve, reject) => {
       ws.on('message', (m) => {
