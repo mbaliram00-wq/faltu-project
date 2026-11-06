@@ -1,7 +1,7 @@
 # Phase 6 — remove unused mobile navigation dependencies
 
 **Date:** 2026-11-05  
-**Status:** Implemented on a focused branch; install/build/CI verification pending  
+**Status (2026-11-06):** Merged to master via PR #142; install/build/CI verification pending  
 **Scope:** Remove direct React Native navigation packages from mobile apps with no source consumers.
 
 ## Evidence
@@ -57,7 +57,7 @@ pnpm --filter @faltu/restaurant-mobile build
 
 Then run Expo compatibility checks / Android builds for all affected apps and the repository-wide `pnpm verify`.
 
-These commands have not been executed in this remote GitHub session. Keep this PR unmerged until the current head passes frozen-lockfile installation and affected native app builds. Current repository Actions runs are failing before runner allocation (`runner_id: 0`, no recorded steps), so those failures must not be presented as package/build failures.
+These commands have not been executed in this remote GitHub session. The dependency trim is already merged through PR #142, but its install/build claims remain unverified. Current repository Actions runs fail before runner allocation (`runner_id: 0`, no recorded steps), so these failures must not be presented as package/build failures. Run the frozen-lockfile install, all nine app builds, Expo compatibility checks and Android builds from a real checkout before declaring this slice verified.
 
 ## Deliberately not changed
 
