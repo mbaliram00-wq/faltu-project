@@ -409,3 +409,49 @@ PR [#158](https://github.com/mbaliram00-wq/faltu-project/pull/158) is merged and
 - **Support refund safety:** PR #144 remains closed without formal merge. Durable refund/cancellation source is present, but issue #145 remains open pending PostgreSQL/Redis migration and integration execution.
 - **Current master CI:** push run [#1211](https://github.com/mbaliram00-wq/faltu-project/actions/runs/42186605079), head above, failed before runner allocation. Gate, integration, Docker and required aggregate each report `runner_id: 0`, empty runner name and zero steps; Expo Android was skipped. No test, typecheck, build, Docker or migration command executed.
 - **Verification boundary:** GitHub source and metadata were inspected. No local checkout, package command, database migration, integration suite or physical-device test was run in this session. Merged source is not equivalent to verified runtime behavior.
+
+
+## Open-issue remediation re-check — 2026-11-06 (current master)
+
+**Exact source baseline:** `master` at `113c4cc7e90b7dba6e96075973580a024983f667`. This is a source/issue reconciliation, not a runtime verification report.
+
+### Implemented on master; execution evidence still required
+
+| Issue | Current source state | Remaining proof |
+|---|---|---|
+| [#28](https://github.com/mbaliram00-wq/faltu-project/issues/28) | Demo inventory probes use the seeded admin identity; production store authorization is unchanged. | `pnpm demo:e2e`, integration and exact-head CI. |
+| [#29](https://github.com/mbaliram00-wq/faltu-project/issues/29), [#102](https://github.com/mbaliram00-wq/faltu-project/issues/102) | AST-based Vitest declaration counting and regenerated `docs/TEST_CATALOG.md` are on master. | Generator tests, deterministic regeneration and `pnpm check:docs`. |
+| [#53](https://github.com/mbaliram00-wq/faltu-project/issues/53) | WS handshakes and connected sockets revalidate opaque session, revocation, account role, active staff assignment and partner ownership; checks run at a bounded 3s interval and fail closed. | Isolated Postgres/Redis integration suite, cross-store tests and measured revocation latency. |
+| [#120](https://github.com/mbaliram00-wq/faltu-project/issues/120) | Device tokens have one global owner; transfer, user-scoped delete and stale-logout fencing are implemented. | PostgreSQL integration plus physical Android offline/process-killed/account-switch tests. |
+| [#121](https://github.com/mbaliram00-wq/faltu-project/issues/121) | Outbox uses bounded Postgres claims, per-delivery renewable leases, heartbeat and transactional finalization; delivery is at-least-once. | Four Postgres concurrency/lease integration scenarios and exact-head CI. |
+| [#122](https://github.com/mbaliram00-wq/faltu-project/issues/122) | CI runs gate, integration and Docker independently; required aggregate still fails closed on missing/failed applicable jobs. | Workflow execution on a functioning runner and aggregate failure-path verification. |
+| [#124](https://github.com/mbaliram00-wq/faltu-project/issues/124), [#126](https://github.com/mbaliram00-wq/faltu-project/issues/126) | Supplier routes enforce persisted store access and product/store matching; receipt quantity is reserved cumulatively under Postgres locks and inventory retry uses a stable StockOperation key. | Supplier route suite and Postgres concurrency/recovery integration suite. |
+| [#128](https://github.com/mbaliram00-wq/faltu-project/issues/128) | Global welfare reports/accruals are limited to admin/support; rider transparency is self-only. | Authorization tests and exact-head `pnpm verify`. |
+| [#129](https://github.com/mbaliram00-wq/faltu-project/issues/129) | Manual dispatch assignment/offers require server-resolved target-order store entitlement for partner/manager; missing seam denies. | Route regression tests, integration and full verification. |
+| [#131](https://github.com/mbaliram00-wq/faltu-project/issues/131) | Business reports allow only partner/manager/admin/support; partner ownership and active manager Staff assignment are database-derived. | Role-denial tests and exact-head `pnpm verify`. |
+| [#145](https://github.com/mbaliram00-wq/faltu-project/issues/145) | Durable Support refund claim, advisory-lock serialization, idempotency and PostgreSQL J9 interleaving are present in source. | Clean-baseline migration, J9 and focused package suites against isolated Postgres/Redis. |
+
+### Incomplete by design — requires external approval or owner action
+
+| Issue | Why code is not being guessed |
+|---|---|
+| [#31](https://github.com/mbaliram00-wq/faltu-project/issues/31) | Live PSP payout remains disabled. Beneficiary identity, verification method, account-change review/revocation and Finance/Compliance approval are not supplied. PR #160 added an atomic settlement claim and ledger insert, not disbursement. |
+| [#32](https://github.com/mbaliram00-wq/faltu-project/issues/32) | Trusted `ops`/`finance` provisioning authority and audit process are not defined; OTP must not become a role-grant mechanism. |
+| [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) | Hosted Actions jobs are failing before runner allocation; this cannot be repaired by changing application source or weakening CI. |
+| [#97](https://github.com/mbaliram00-wq/faltu-project/issues/97) | SMS provider contract, pricing, throughput, delivery receipts and approved spend ceilings are unavailable; retain conservative existing limits. |
+| [#98](https://github.com/mbaliram00-wq/faltu-project/issues/98) | Rider eligibility requires reviewed Legal/Operations policy, minimal fields, reviewer authority, existing-rider backfill and active-delivery rollout. No automatic approval or blanket lockout. |
+| [#99](https://github.com/mbaliram00-wq/faltu-project/issues/99) | Private KYC evidence storage needs approved data categories, retention/deletion, reviewer permissions, key management and privacy sign-off; public images remain unsuitable. |
+| [#101](https://github.com/mbaliram00-wq/faltu-project/issues/101) | ₹25 is an explicitly unapproved placeholder. No amount, rate dimensions or effective date may be invented; historical settlement snapshots must remain immutable. |
+| [#154](https://github.com/mbaliram00-wq/faltu-project/issues/154) | Branch protection/rulesets require repository-owner plan/settings access; do not publish the private repository or invent required-check names. |
+
+### Product and release-readiness work still open
+
+- [#25](https://github.com/mbaliram00-wq/faltu-project/issues/25) and [#32](https://github.com/mbaliram00-wq/faltu-project/issues/32): complete mounted route-to-role matrix and trusted provisioning evidence.
+- [#26](https://github.com/mbaliram00-wq/faltu-project/issues/26), [#59](https://github.com/mbaliram00-wq/faltu-project/issues/59), [#71](https://github.com/mbaliram00-wq/faltu-project/issues/71): end-to-end app/role audit, dark-store/picker operational UX and rider eight-phase readiness; require builds and physical-device evidence.
+- [#92](https://github.com/mbaliram00-wq/faltu-project/issues/92): all nine mobile manifests now declare Expo `~58.0.22`, React `19.3.0`, React Native `0.88.1` and TypeScript `~6.0.3`; compatibility checks, clean frozen install, Android builds and device journeys remain unexecuted.
+
+### Latest CI evidence
+
+Master workflow [run #1218](https://github.com/mbaliram00-wq/faltu-project/actions/runs/42210874931), exact SHA `113c4cc7e90b7dba6e96075973580a024983f667`, was retried once (attempt 2). Gate, integration, Docker and Required CI result again reported `runner_id: 0`, empty runner name and `steps: []`; Expo Android was skipped. No project test, build, migration or documentation command ran. This is a runner allocation failure, not a source-test result.
+
+**Status:** source fixes are integrated across multiple tracked items, but the open issue queue is not all fixed, runtime verification is not complete, and Faltu is not production-ready. Do not close verification issues or enable money movement based on source presence alone.
