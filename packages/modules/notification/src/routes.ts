@@ -1,10 +1,15 @@
 import { Router } from 'express';
 import { requireAuth } from '@faltu/utils/auth';
-import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
+import { AppError, asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
 import type { AuthPayload } from '@faltu/utils/auth';
 import * as store from './store.js';
 
-export function createNotificationRoutes(): ReturnType<typeof Router> {
+export interface NotificationRouteDeps {
+  /** Re-check the current session after a token write to close logout races. */
+  isSessionActive?: (user: AuthPayload) => Promise<boolean>;
+}
+
+export function createNotificationRoutes(deps: NotificationRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `notificationRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const notificationRoutes: ReturnType<typeof Router> = Router();
 
@@ -385,7 +390,15 @@ export function createNotificationRoutes(): ReturnType<typeof Router> {
         typeof req.body?.platform === 'string' && req.body.platform.trim() !== ''
           ? req.body.platform.trim().slice(0, 32)
           : undefined;
-      res.json(await store.upsertDeviceToken(user.sub, token, platform));
+      const registered = await store.upsertDeviceToken(user.sub, token, platform);
+      // Authentication middleware ran before the database write. Re-check
+      // session revocation after the write: a logout can race this request
+      // after requireAuth but before the token is committed.
+      if (deps.isSessionActive && !(await deps.isSessionActive(user))) {
+        await store.deleteDeviceTokenOf(user.sub, token);
+        throw new AppError(401, 'UNAUTHORIZED', 'Session revoked');
+      }
+      res.json(registered);
     }),
   );
 
