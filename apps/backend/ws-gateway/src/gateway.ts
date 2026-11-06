@@ -138,11 +138,11 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   const heartbeatMs = opts.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
   const authorizationCheckMs = opts.authorizationCheckMs ?? 3_000;
   const authorizationTimeoutMs = opts.authorizationTimeoutMs ?? 1_500;
-  if (!Number.isInteger(authorizationCheckMs) || authorizationCheckMs < 1) {
-    throw new Error('authorizationCheckMs must be a positive integer');
+  if (!Number.isInteger(authorizationCheckMs) || authorizationCheckMs < 1 || authorizationCheckMs > 3_000) {
+    throw new Error('authorizationCheckMs must be an integer from 1 to 3000');
   }
-  if (!Number.isInteger(authorizationTimeoutMs) || authorizationTimeoutMs < 1) {
-    throw new Error('authorizationTimeoutMs must be a positive integer');
+  if (!Number.isInteger(authorizationTimeoutMs) || authorizationTimeoutMs < 1 || authorizationTimeoutMs > 1_500) {
+    throw new Error('authorizationTimeoutMs must be an integer from 1 to 1500');
   }
   let authorizationTimer: ReturnType<typeof setInterval> | undefined;
   let authorizationCheckRunning = false;
