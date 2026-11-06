@@ -334,7 +334,13 @@ export async function createPayout(
     payout = await prisma.$transaction(async (tx) => {
       if (input.settlementId) {
         const claim = await tx.payoutSettlement.updateMany({
-          where: { id: input.settlementId, status: 'READY' },
+          where: {
+            id: input.settlementId,
+            status: 'READY',
+            payeeId,
+            payeeType,
+            netPaisa: input.amountPaisa,
+          },
           data: { status: 'PAYOUT_CREATED' },
         });
         if (claim.count !== 1) {
