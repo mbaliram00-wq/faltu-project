@@ -245,9 +245,10 @@
 | `packages/modules/moderation/src/moderation.test.ts` | moderation | 26 tests |
 | `packages/modules/moderation/src/ticket-classifier.test.ts` | moderation | 14 tests |
 | `packages/modules/notification/src/expo-push.test.ts` | notification | 23 tests |
-| `packages/modules/notification/src/notification.test.ts` | notification | 20 tests |
+| `packages/modules/notification/src/notification.test.ts` | notification | 22 tests |
 | `packages/modules/notification/src/notify.test.ts` | notification | 9 tests |
 | `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |
+| `packages/modules/notification/src/routes.device-token.test.ts` | notification | 5 tests |
 | `packages/modules/order/src/access-secure.test.ts` | order | 12 tests |
 | `packages/modules/order/src/access.secure.test.ts` | order | 7 tests |
 | `packages/modules/order/src/access.test.ts` | order | 37 tests |
@@ -316,12 +317,13 @@
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 5 tests |
-| `apps/backend/monolith/src/server.integration.test.ts` | monolith | 24 tests |
+| `apps/backend/monolith/src/server.integration.test.ts` | monolith | 25 tests |
 | `apps/backend/ws-gateway/src/entitlements.integration.test.ts` | ws-gateway | 11 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 4 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 5 tests |
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 11 tests |
+| `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 2 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 5 tests |
 | `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 6 tests |
 | `packages/modules/webhooks/webhooks.delivery.integration.test.ts` | webhooks | 5 tests |
