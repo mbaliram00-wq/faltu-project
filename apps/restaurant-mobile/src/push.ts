@@ -94,12 +94,12 @@ export async function queuePendingPartnerLogout(
  * A stale session's DELETE is scoped by the backend to its own userId, so a
  * retry cannot remove a token already transferred to the next account.
  */
-export async function flushPendingPartnerLogouts(apiBase: string): Promise<void> {
+export async function flushPendingPartnerLogouts(apiBase: string): Promise<boolean> {
   let pending: PendingPartnerLogout[] = [];
   const now = Date.now();
   try {
     const raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
-    if (!raw) return;
+    if (!raw) return true;
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed)) {
       pending = parsed.filter((item): item is PendingPartnerLogout =>
@@ -134,6 +134,7 @@ export async function flushPendingPartnerLogouts(apiBase: string): Promise<void>
   } else {
     await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => {});
   }
+  return remaining.length === 0;
 }
 
 
