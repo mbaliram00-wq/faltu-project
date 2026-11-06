@@ -116,6 +116,8 @@ import {
   subscribeToPushTokenChanges,
   initialOrderPush,
   subscribeToOrderPush,
+  queuePendingPartnerLogout,
+  flushPendingPartnerLogouts,
   type PushSetup,
 } from './src/push';
 import { ticketHtml } from './src/ticket-format';
@@ -594,6 +596,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   useEffect(() => {
     void (async () => {
+      // A previous offline sign-out is retried before restoring/registering
+      // another account on this installation.
+      await flushPendingPartnerLogouts(API_BASE);
       const legacy = await AsyncStorage.getItem(TOKEN_KEY).catch(() => null);
       if (legacy) {
         try {
@@ -620,6 +625,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         say('Paste a partner JWT first', 'warning');
         return;
       }
+      // Revoke the previous login and release its push mapping before switching
+      // accounts. If offline, queue the old credential in SecureStore for <=24h.
+      if (token && token !== t) {
+        await queuePendingPartnerLogout(token).catch(() => {});
+      }
+      await flushPendingPartnerLogouts(API_BASE);
       // Invalidate all reads made with the previous JWT and clear account-owned UI immediately.
       authGenerationRef.current += 1;
       clearAccountSessionData();
@@ -627,7 +638,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       setTokenDraft(t);
       await SecureStore.setItemAsync(TOKEN_KEY, t);
     },
-    [say, clearAccountSessionData],
+    [say, clearAccountSessionData, token],
   );
 
   const devLogin = useCallback(
@@ -733,15 +744,19 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   );
 
   const signOut = useCallback(async () => {
+    // Queue the server revocation before clearing local credentials. The retry
+    // record contains the old bearer only in SecureStore and expires after 24h.
+    if (token) await queuePendingPartnerLogout(token).catch(() => {});
     authGenerationRef.current += 1;
     pendingLoadRef.current = false;
-    // Clear the previous account from the UI before the secure-storage operation yields.
+    // Clear the previous account from the UI before the network retry yields.
     setToken('');
     setTokenDraft('');
     clearAccountSessionData();
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
+    void flushPendingPartnerLogouts(API_BASE);
     say('Signed out');
-  }, [say, clearAccountSessionData]);
+  }, [say, clearAccountSessionData, token]);
 
   const loadInFlight = useRef(false);
   // Capture the generation with this token-bound API client. A delayed callback
@@ -1092,7 +1107,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
     void syncRegistration(true);
     const appStateSubscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void syncRegistration(false);
+      if (state === 'active') {
+        void flushPendingPartnerLogouts(API_BASE);
+        void syncRegistration(false);
+      }
     });
 
     return () => {
