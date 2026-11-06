@@ -664,7 +664,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `DELETE` | `/notifications` | Yes | Stage 65: clear entire inbox → `{ deleted }` |
 | `GET` | `/notifications/unread-count` | Yes | Stage 21/128/158/179 type/since/until |
 | `POST` | `/notifications/read-all` | Yes | Stage 21: mark all caller notifications read → `{ updated }` |
-| `PUT` | `/notifications/devices` | Yes | Register FCM push token → `{ id, userId, token, platform }` (NOTIFICATIONS.md) |
+| `PUT` | `/notifications/devices` | Yes | Register/transfer FCM token to the authenticated account (NOTIFICATIONS.md) |
+| `DELETE` | `/notifications/devices` | Yes | Remove the caller's own FCM token mapping; transferred tokens are unaffected |
 | `GET` | `/notifications/preferences` | Yes | Preference center: `{ channels:{push,sms,email}, quietStart, quietEnd, timezone }` |
 | `PUT` | `/notifications/preferences` | Yes | Update prefs (channel toggles, quiet hours "HH:MM", timezone) |
 | `GET` | `/notifications/:id` | Yes | Get notification (owner or admin/support) |
