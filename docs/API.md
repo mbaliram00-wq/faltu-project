@@ -1606,7 +1606,7 @@ Settlement history, newest week first. `?limit=` max 200. Current self-scoped AP
 | `accountSnapshot` | object | Yes | Audit snapshot only; caller-supplied `razorpayFundAccountId` is rejected with 409 `PAYOUT_DESTINATION_UNVERIFIED` |
 | `idempotencyKey` | string | Yes | Retry-safe create (≤128 chars) |
 
-When `settlementId` is supplied, the server derives the payee from that settlement and rejects conflicting caller-supplied `payeeId`/`payeeType` with 409 `PAYOUT_PAYEE_MISMATCH`. Caller-supplied `razorpayFundAccountId` is rejected with 409 `PAYOUT_DESTINATION_UNVERIFIED`; no server-side verified beneficiary mapping exists yet, so this endpoint must not initiate a live PSP transfer. Same `idempotencyKey` returns the existing payout. Manual payout workflows remain separate and require operational controls.
+When `settlementId` is supplied, the server derives the payee from that settlement and rejects conflicting caller-supplied `payeeId`/`payeeType` with 409 `PAYOUT_PAYEE_MISMATCH`. Caller-supplied `razorpayFundAccountId` is rejected with 409 `PAYOUT_DESTINATION_UNVERIFIED`. This endpoint is ledger-only: it creates a `PENDING` payout record and cannot call Razorpay; payout routes have no PSP client dependency. Same `idempotencyKey` returns the existing payout. Do not treat ledger creation or `PAYOUT_CREATED` as evidence that money moved. Live transfers require a verified server-side beneficiary lifecycle and separate release review.
 
 #### `POST /payouts/clawbacks` (admin)
 
