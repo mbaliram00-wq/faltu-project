@@ -13,12 +13,129 @@
  */
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 export type PushSetup = 'registered' | 'denied' | 'unavailable' | 'error';
 export type DeviceTokenRegistrar = (token: string, platform?: string) => Promise<unknown>;
 
+
 const ORDER_CHANNEL = 'orders';
+const DEVICE_TOKEN_KEY = 'faltu_partner_push_device_token';
+const PENDING_LOGOUT_KEY = 'faltu_partner_pending_push_logouts';
+const PENDING_LOGOUT_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_PENDING_LOGOUTS = 5;
+
+interface PendingPartnerLogout {
+  accessToken: string;
+  deviceToken: string | null;
+  expiresAt: number;
+}
+
+/** Read the last native token even when the app is restarted before sign-out. */
+export async function storedDevicePushToken(): Promise<string | null> {
+  try {
+    return (await SecureStore.getItemAsync(DEVICE_TOKEN_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function rememberDevicePushToken(token: string): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(DEVICE_TOKEN_KEY, token);
+  } catch {
+    // Push may still register; logout cleanup remains best-effort on this device.
+  }
+}
+
+/**
+ * Persist logout before clearing local credentials. Access credentials are
+ * retained only in SecureStore and expire from this queue after 24 hours.
+ */
+export async function queuePendingPartnerLogout(
+  accessToken: string,
+): Promise<void> {
+  if (!accessToken) return;
+  const deviceToken = await storedDevicePushToken();
+  const now = Date.now();
+  let pending: PendingPartnerLogout[] = [];
+  try {
+    const raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        pending = parsed.filter((item): item is PendingPartnerLogout =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as PendingPartnerLogout).accessToken === 'string' &&
+          typeof (item as PendingPartnerLogout).expiresAt === 'number' &&
+          (item as PendingPartnerLogout).expiresAt > now,
+        );
+      }
+    }
+  } catch {
+    pending = [];
+  }
+  pending = pending.filter((item) => item.accessToken !== accessToken);
+  pending.push({
+    accessToken,
+    deviceToken,
+    expiresAt: now + PENDING_LOGOUT_TTL_MS,
+  });
+  await SecureStore.setItemAsync(
+    PENDING_LOGOUT_KEY,
+    JSON.stringify(pending.slice(-MAX_PENDING_LOGOUTS)),
+  );
+}
+
+/**
+ * Retry bounded logout/device-token revocations on boot, sign-in and resume.
+ * A stale session's DELETE is scoped by the backend to its own userId, so a
+ * retry cannot remove a token already transferred to the next account.
+ */
+export async function flushPendingPartnerLogouts(apiBase: string): Promise<void> {
+  let pending: PendingPartnerLogout[] = [];
+  const now = Date.now();
+  try {
+    const raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      pending = parsed.filter((item): item is PendingPartnerLogout =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as PendingPartnerLogout).accessToken === 'string' &&
+        typeof (item as PendingPartnerLogout).expiresAt === 'number' &&
+        (item as PendingPartnerLogout).expiresAt > now,
+      );
+    }
+  } catch {
+    // Corrupt queue is discarded rather than retaining an unbounded credential.
+  }
+  const remaining: PendingPartnerLogout[] = [];
+  for (const item of pending) {
+    try {
+      const response = await fetch(apiBase.replace(/\\/+$/, '') + '/auth/logout', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + item.accessToken,
+        },
+        body: JSON.stringify(item.deviceToken ? { deviceToken: item.deviceToken } : {}),
+      });
+      if (!response.ok) remaining.push(item);
+    } catch {
+      remaining.push(item);
+    }
+  }
+  if (remaining.length > 0) {
+    await SecureStore.setItemAsync(PENDING_LOGOUT_KEY, JSON.stringify(remaining));
+  } else {
+    await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => {});
+  }
+}
+
 
 function hasNotificationPermission(response: unknown): boolean {
   if (typeof response !== 'object' || response === null) return false;
@@ -67,6 +184,7 @@ async function registerCurrentDeviceToken(
     const token = await Notifications.getDevicePushTokenAsync();
     const value = tokenValue(token);
     if (!value) return 'error';
+    await rememberDevicePushToken(value);
     await register(value, Platform.OS);
     return 'registered';
   } catch {
@@ -135,6 +253,7 @@ export function subscribeToPushTokenChanges(
   const subscription = Notifications.addPushTokenListener((token) => {
     const value = tokenValue(token);
     if (!value || value === lastRegisteredToken || value === registeringToken) return;
+    void rememberDevicePushToken(value);
     onToken?.(value);
     queuedToken = value;
     void drainQueuedToken();
