@@ -109,12 +109,12 @@ async function queuePendingLogoutRevocation(
   );
 }
 
-export async function flushPendingLogoutRevocations(): Promise<void> {
+export async function flushPendingLogoutRevocations(): Promise<boolean> {
   let pending: PendingLogoutRevocation[] = [];
   const now = Date.now();
   try {
     const raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
-    if (!raw) return;
+    if (!raw) return true;
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed)) {
       pending = parsed.filter((item): item is PendingLogoutRevocation =>
@@ -153,6 +153,7 @@ export async function flushPendingLogoutRevocations(): Promise<void> {
   } else {
     await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => {});
   }
+  return remaining.length === 0;
 }
 
 export function SecureAuthProvider({ children }: { children: React.ReactNode }) {
