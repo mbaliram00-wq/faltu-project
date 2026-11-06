@@ -346,8 +346,7 @@ export async function createPayout(
     })) as Payout;
   } catch (err: unknown) {
     // Concurrent create with the same idempotencyKey → return the winner's row
-    // instead of surfacing a unique-violation 500 (and the loser must not
-    // re-run the PSP below).
+    // instead of surfacing a unique-violation 500 or creating a second ledger row.
     const code = (err as { code?: string })?.code;
     if (code !== 'P2002') throw err;
     const winner = await prisma.payout.findUnique({
