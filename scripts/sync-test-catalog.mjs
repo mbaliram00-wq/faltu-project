@@ -10,9 +10,10 @@
  * Wired into `pnpm check:docs` so a stale catalog fails the verify gate.
  */
 import { readdirSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
-import { join, dirname, relative } from 'node:path';
+import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
+import ts from 'typescript';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CATALOG = join(ROOT, 'docs', 'TEST_CATALOG.md');
@@ -33,10 +34,38 @@ function collectTests(dir, out, depth = 0) {
   }
 }
 
+/**
+ * Count actual Vitest/Jest declaration calls using the TypeScript AST.
+ * Property methods like RegExp.test(), comments and string literals are ignored.
+ */
+export function countTestDeclarations(source, fileName = 'test.ts') {
+  const sourceFile = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  let count = 0;
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const isDirectTest = ts.isIdentifier(callee) && (callee.text === 'it' || callee.text === 'test');
+      const isEachTest =
+        ts.isPropertyAccessExpression(callee) &&
+        callee.name.text === 'each' &&
+        ts.isIdentifier(callee.expression) &&
+        (callee.expression.text === 'it' || callee.expression.text === 'test');
+      if (isDirectTest || isEachTest) count += 1;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return count;
+}
+
 function countTests(file) {
-  const src = readFileSync(file, 'utf8');
-  const m = src.match(/\b(it|test)(\.each)?\s*\(/g);
-  return m ? m.length : 0;
+  return countTestDeclarations(readFileSync(file, 'utf8'), file);
 }
 
 function areaOf(rel) {
@@ -121,37 +150,41 @@ ${intRows}
 `;
 }
 
-const checkMode = process.argv.includes('--check');
-if (checkMode) {
-  const tmp = join(mkdtempSync(join(tmpdir(), 'catalog-')), 'TEST_CATALOG.md');
-  writeFileSync(tmp, render());
-  const a = readFileSync(CATALOG, 'utf8');
-  const b = readFileSync(tmp, 'utf8');
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-  // The date records when the catalog was regenerated, not when CI ran.
-  // Ignore only this generated field so crossing UTC midnight cannot fail an
-  // otherwise unchanged catalog. Test paths, counts and prose remain exact.
-  const normalizeForCheck = (text) =>
-text.replace(/^\*\*Last Updated:\*\* \d{4}-\d{2}-\d{2}$/m, '**Last Updated:** <generated-date>');
-  const comparableActual = normalizeForCheck(a);
-  const comparableExpected = normalizeForCheck(b);
+if (isMain) {
+  const checkMode = process.argv.includes('--check');
+  if (checkMode) {
+    const tmp = join(mkdtempSync(join(tmpdir(), 'catalog-')), 'TEST_CATALOG.md');
+    writeFileSync(tmp, render());
+    const actualText = readFileSync(CATALOG, 'utf8');
+    const expectedText = readFileSync(tmp, 'utf8');
 
-  if (comparableActual !== comparableExpected) {
-    console.error('TEST_CATALOG.md is stale — run: node scripts/sync-test-catalog.mjs');
-    const actual = comparableActual.split(/\r?\n/);
-    const expected = comparableExpected.split(/\r?\n/);
-    const max = Math.max(actual.length, expected.length);
-    let shown = 0;
-    for (let i = 0; i < max && shown < 20; i += 1) {
-      if (actual[i] !== expected[i]) {
-        console.error(`line ${i + 1}: catalog=${JSON.stringify(actual[i] ?? null)} generated=${JSON.stringify(expected[i] ?? null)}`);
-        shown += 1;
+    // The date records when the catalog was regenerated, not when CI ran.
+    // Ignore only this generated field so crossing UTC midnight cannot fail an
+    // otherwise unchanged catalog. Test paths, counts and prose remain exact.
+    const normalizeForCheck = (text) =>
+      text.replace(/^\*\*Last Updated:\*\* \d{4}-\d{2}-\d{2}$/m, '**Last Updated:** <generated-date>');
+    const actual = normalizeForCheck(actualText);
+    const expected = normalizeForCheck(expectedText);
+
+    if (actual !== expected) {
+      console.error('TEST_CATALOG.md is stale — run: node scripts/sync-test-catalog.mjs');
+      const actualLines = actual.split(/\r?\n/);
+      const expectedLines = expected.split(/\r?\n/);
+      const max = Math.max(actualLines.length, expectedLines.length);
+      let shown = 0;
+      for (let i = 0; i < max && shown < 20; i += 1) {
+        if (actualLines[i] !== expectedLines[i]) {
+          console.error(`line ${i + 1}: catalog=${JSON.stringify(actualLines[i] ?? null)} generated=${JSON.stringify(expectedLines[i] ?? null)}`);
+          shown += 1;
+        }
       }
+      process.exit(1);
     }
-    process.exit(1);
+    console.log('TEST_CATALOG.md is fresh');
+  } else {
+    writeFileSync(CATALOG, render());
+    console.log(`TEST_CATALOG.md regenerated (${new Date().toISOString().slice(0, 10)})`);
   }
-  console.log('TEST_CATALOG.md is fresh');
-} else {
-  writeFileSync(CATALOG, render());
-  console.log(`TEST_CATALOG.md regenerated (${new Date().toISOString().slice(0, 10)})`);
 }

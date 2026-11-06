@@ -148,7 +148,7 @@
 | `apps/manager-mobile/src/action-safety.test.ts` | manager-mobile | 5 tests |
 | `apps/manager-web/src/lib/facility-health.test.ts` | manager-web | 8 tests |
 | `apps/manager-web/src/main.test.ts` | manager-web | 1 tests |
-| `apps/picker-mobile/src/a11y-roles.test.ts` | picker-mobile | 3 tests |
+| `apps/picker-mobile/src/a11y-roles.test.ts` | picker-mobile | 1 tests |
 | `apps/picker-mobile/src/lib/action-safety.test.ts` | picker-mobile | 5 tests |
 | `apps/picker-mobile/src/lib/dev-login.test.ts` | picker-mobile | 4 tests |
 | `apps/picker-mobile/src/lib/format.test.ts` | picker-mobile | 10 tests |
@@ -167,7 +167,7 @@
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/partner-scope.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/pdf-share.test.ts` | restaurant-mobile | 5 tests |
-| `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 7 tests |
+| `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/sync-state.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/ticket.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-web/src/alerts.test.ts` | restaurant-web | 10 tests |
@@ -234,7 +234,7 @@
 | `packages/modules/eta/src/eta.test.ts` | eta | 7 tests |
 | `packages/modules/event-bus/src/analytics.test.ts` | event-bus | 2 tests |
 | `packages/modules/event-bus/src/event-bus.test.ts` | event-bus | 7 tests |
-| `packages/modules/images/src/images.test.ts` | images | 14 tests |
+| `packages/modules/images/src/images.test.ts` | images | 13 tests |
 | `packages/modules/images/src/routes.test.ts` | images | 2 tests |
 | `packages/modules/inventory/src/access.test.ts` | inventory | 7 tests |
 | `packages/modules/inventory/src/inventory.test.ts` | inventory | 42 tests |
@@ -314,19 +314,19 @@
 | `apps/backend/monolith/src/auth-otp.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 8 tests |
-| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 11 tests |
+| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 9 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
-| `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 5 tests |
+| `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 25 tests |
-| `apps/backend/ws-gateway/src/entitlements.integration.test.ts` | ws-gateway | 11 tests |
+| `apps/backend/ws-gateway/src/entitlements.integration.test.ts` | ws-gateway | 9 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
-| `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 4 tests |
-| `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 5 tests |
-| `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 11 tests |
-| `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 test |
-| `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 5 tests |
-| `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 6 tests |
-| `packages/modules/webhooks/webhooks.delivery.integration.test.ts` | webhooks | 5 tests |
+| `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 3 tests |
+| `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 4 tests |
+| `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 10 tests |
+| `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 tests |
+| `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
+| `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 5 tests |
+| `packages/modules/webhooks/webhooks.delivery.integration.test.ts` | webhooks | 4 tests |
 
 ## 4. Not present yet (Planned in TESTING_STRATEGY)
 
