@@ -353,8 +353,6 @@ describe('createPayout', () => {
     vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
       id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 12_750,
     } as never);
-    const razorpayProvider = { createPayout: vi.fn() };
-
     await expect(createPayout({
       payeeId: 'r2',
       payeeType: 'rider',
@@ -363,21 +361,16 @@ describe('createPayout', () => {
       method: 'upi',
       accountSnapshot: { razorpayFundAccountId: 'fa_other' },
       idempotencyKey: 'mismatch-key',
-    }, razorpayProvider)).rejects.toMatchObject({
+    })).rejects.toMatchObject({
       statusCode: 409,
       details: { code: 'PAYOUT_PAYEE_MISMATCH' },
     });
 
     expect(prisma.payout.create).not.toHaveBeenCalled();
-    expect(razorpayProvider.createPayout).not.toHaveBeenCalled();
   });
 
   it('rejects a caller-supplied Razorpay fund account before creating a payout', async () => {
     vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
-    const razorpayProvider = {
-      createPayout: vi.fn().mockResolvedValue({ id: 'rp_1', status: 'processed' }),
-    };
-
     await expect(createPayout({
       payeeId: 'r1',
       payeeType: 'rider',
@@ -385,13 +378,12 @@ describe('createPayout', () => {
       method: 'upi',
       accountSnapshot: { razorpayFundAccountId: 'fa_untrusted' },
       idempotencyKey: 'untrusted-destination',
-    }, razorpayProvider)).rejects.toMatchObject({
+    })).rejects.toMatchObject({
       statusCode: 409,
       details: { code: 'PAYOUT_DESTINATION_UNVERIFIED' },
     });
 
     expect(prisma.payout.create).not.toHaveBeenCalled();
-    expect(razorpayProvider.createPayout).not.toHaveBeenCalled();
   });
 
   it('does not mark a settlement paid when its destination is unverified', async () => {
@@ -399,8 +391,6 @@ describe('createPayout', () => {
     vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
       id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 12_750,
     } as never);
-    const razorpayProvider = { createPayout: vi.fn() };
-
     await expect(createPayout({
       payeeId: 'r1',
       payeeType: 'rider',
@@ -409,14 +399,13 @@ describe('createPayout', () => {
       method: 'upi',
       accountSnapshot: { razorpayFundAccountId: 'fa_untrusted' },
       idempotencyKey: 'unverified-settlement-destination',
-    }, razorpayProvider)).rejects.toMatchObject({
+    })).rejects.toMatchObject({
       statusCode: 409,
       details: { code: 'PAYOUT_DESTINATION_UNVERIFIED' },
     });
 
     expect(prisma.payout.create).not.toHaveBeenCalled();
     expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
-    expect(razorpayProvider.createPayout).not.toHaveBeenCalled();
   });
 });
 
