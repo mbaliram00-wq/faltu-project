@@ -38,8 +38,8 @@ interface RedisLike {
 
 export interface WsGatewayOptions {
   verifyToken?: (token: string) => Promise<AuthPayload | null>;
-  /** Re-check the live session and database entitlement; errors are treated as denial. */
-  authorizeConnection?: (user: AuthPayload) => Promise<boolean>;
+  /** Required live session and database entitlement check; errors are treated as denial. */
+  authorizeConnection: (user: AuthPayload) => Promise<boolean>;
   /** Maximum interval between live entitlement checks. Defaults to 3 seconds. */
   authorizationCheckMs?: number;
   /** Slow authorization reads fail closed after this duration. Defaults to 1.5 seconds. */
@@ -126,6 +126,9 @@ export function fleetOpsChannel(event: unknown): string | null {
 }
 
 export function createWsGateway(opts: WsGatewayOptions): WsGateway {
+  if (typeof opts.authorizeConnection !== 'function') {
+    throw new Error('createWsGateway requires authorizeConnection for live session and entitlement checks');
+  }
   const verify = opts.verifyToken ?? (async () => null);
   const redis = opts.redis;
   const subscriber = opts.subscriber;
@@ -135,23 +138,27 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   const heartbeatMs = opts.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
   const authorizationCheckMs = opts.authorizationCheckMs ?? 3_000;
   const authorizationTimeoutMs = opts.authorizationTimeoutMs ?? 1_500;
+  if (!Number.isInteger(authorizationCheckMs) || authorizationCheckMs < 1) {
+    throw new Error('authorizationCheckMs must be a positive integer');
+  }
+  if (!Number.isInteger(authorizationTimeoutMs) || authorizationTimeoutMs < 1) {
+    throw new Error('authorizationTimeoutMs must be a positive integer');
+  }
   let authorizationTimer: ReturnType<typeof setInterval> | undefined;
   let authorizationCheckRunning = false;
-  const authorize = opts.authorizeConnection
-    ? async (user: AuthPayload): Promise<boolean> => {
-        let timeout: ReturnType<typeof setTimeout> | undefined;
-        try {
-          return await Promise.race([
-            opts.authorizeConnection!(user).then((allowed) => allowed === true, () => false),
-            new Promise<boolean>((resolve) => {
-              timeout = setTimeout(() => resolve(false), authorizationTimeoutMs);
-            }),
-          ]);
-        } finally {
-          if (timeout) clearTimeout(timeout);
-        }
-      }
-    : undefined;
+  const authorize = async (user: AuthPayload): Promise<boolean> => {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        opts.authorizeConnection(user).then((allowed) => allowed === true, () => false),
+        new Promise<boolean>((resolve) => {
+          timeout = setTimeout(() => resolve(false), authorizationTimeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  };
 
   /** Per-socket liveness (dead TCP sockets linger in `subs` otherwise). */
   const liveness = new WeakMap<WebSocket, { missedPongs: number }>();
@@ -193,7 +200,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     hb.unref();
   }
 
-  if (opts.authorizeConnection && authorizationCheckMs > 0) {
+  {
     authorizationTimer = setInterval(() => {
       void (async () => {
         if (authorizationCheckRunning) return;
@@ -225,7 +232,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
             [...sessions.values()].map(async (connections) => {
               const representative = connections[0]!;
               try {
-                if (!(await authorize!(representative.auth))) {
+                if (!(await authorize(representative.auth))) {
                   for (const conn of connections) revokeConnection(conn);
                 }
               } catch {
@@ -413,7 +420,7 @@ function applyMessage(subState: Subscription, msg: IncomingMessage): void {
 async function authenticate(
   req: HttpIncomingMessage,
   verify: (token: string) => Promise<AuthPayload | null>,
-  authorize?: (user: AuthPayload) => Promise<boolean>,
+  authorize: (user: AuthPayload) => Promise<boolean>,
 ): Promise<AuthPayload | null> {
   const proto = String(req.headers['sec-websocket-protocol'] ?? '');
   const parts = proto.split(',').map((p) => p.trim()).filter(Boolean);
@@ -424,7 +431,7 @@ async function authenticate(
   try {
     const user = await verify(token);
     if (!user || !user.sub) return null;
-    if (authorize && !(await authorize(user))) return null;
+    if (!(await authorize(user))) return null;
     return user;
   } catch {
     // Redis/database errors during authorization must reject the handshake.
