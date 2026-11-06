@@ -269,20 +269,34 @@ describe('device token registry (prisma)', () => {
     vi.clearAllMocks();
   });
 
-  it('upserts per (userId, token)', async () => {
+  it('assigns one token to the currently authenticated account', async () => {
     vi.mocked(prisma.deviceToken.upsert).mockResolvedValue({
       id: 'dt1',
-      userId: 'u1',
+      userId: 'user-b',
       token: 'tok',
       platform: 'android',
     } as never);
-    const row = await upsertDeviceToken('u1', 'tok', 'android');
-    expect(row.token).toBe('tok');
+    const row = await upsertDeviceToken('user-b', 'tok', 'android');
+    expect(row).toMatchObject({ userId: 'user-b', token: 'tok', platform: 'android' });
     expect(prisma.deviceToken.upsert).toHaveBeenCalledWith({
-      where: { userId_token: { userId: 'u1', token: 'tok' } },
-      create: { userId: 'u1', token: 'tok', platform: 'android' },
-      update: { platform: 'android' },
+      where: { token: 'tok' },
+      create: { userId: 'user-b', token: 'tok', platform: 'android' },
+      update: { userId: 'user-b', platform: 'android' },
     });
+  });
+
+  it('supports an account switch by transferring the unique token mapping', async () => {
+    vi.mocked(prisma.deviceToken.upsert).mockResolvedValue({
+      id: 'dt1',
+      userId: 'user-b',
+      token: 'shared-device-token',
+      platform: 'android',
+    } as never);
+    await upsertDeviceToken('user-b', 'shared-device-token', 'android');
+    expect(prisma.deviceToken.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { token: 'shared-device-token' },
+      update: { userId: 'user-b', platform: 'android' },
+    }));
   });
 
   it('resolves the latest-updated token per user', async () => {
@@ -301,6 +315,14 @@ describe('device token registry (prisma)', () => {
   it('returns null when user has no tokens', async () => {
     vi.mocked(prisma.deviceToken.findMany).mockResolvedValue([] as never);
     expect(await deviceTokenOf('nobody')).toBeNull();
+  });
+
+  it('removes only the registration owned by the authenticated user', async () => {
+    vi.mocked(prisma.deviceToken.deleteMany).mockResolvedValue({ count: 0 } as never);
+    await expect(deleteDeviceTokenOf('user-a', 'shared-device-token')).resolves.toEqual({ deleted: 0 });
+    expect(prisma.deviceToken.deleteMany).toHaveBeenCalledWith({
+      where: { userId: 'user-a', token: 'shared-device-token' },
+    });
   });
 });
 
