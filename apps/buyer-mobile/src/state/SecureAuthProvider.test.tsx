@@ -207,6 +207,70 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
     });
   });
 
+  it('removes the current push-token mapping during authenticated logout', async () => {
+    store.set('faltu_push_device_token', 'native-device-token');
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    await signedIn('valid-jwt');
+
+    await act(async () => { await ctx.clearToken(); });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:3000/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer valid-jwt' }),
+        body: JSON.stringify({ deviceToken: 'native-device-token' }),
+      }),
+    ));
+  });
+
+  it('keeps an offline logout revocation in SecureStore for a bounded retry', async () => {
+    store.set('faltu_push_device_token', 'native-device-token');
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network down'); }));
+    await signedIn('valid-jwt', 'refresh-jwt');
+
+    await act(async () => { await ctx.clearToken(); });
+
+    const raw = store.get('faltu_pending_logout_revocations');
+    expect(raw).toBeDefined();
+    const pending = JSON.parse(raw!) as Array<{
+      accessToken: string;
+      refreshToken: string | null;
+      deviceToken: string | null;
+      expiresAt: number;
+    }>;
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({
+      accessToken: 'valid-jwt',
+      refreshToken: 'refresh-jwt',
+      deviceToken: 'native-device-token',
+    });
+    expect(pending[0]!.expiresAt).toBeGreaterThan(Date.now());
+    expect(pending[0]!.expiresAt).toBeLessThanOrEqual(Date.now() + 24 * 60 * 60 * 1000);
+  });
+
+  it('flushes the previous account revocation before saving a replacement account', async () => {
+    store.set('faltu_pending_logout_revocations', JSON.stringify([{
+      accessToken: 'old-account-jwt',
+      refreshToken: null,
+      deviceToken: 'native-device-token',
+      expiresAt: Date.now() + 60_000,
+    }]));
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderProvider();
+    await flush();
+    await act(async () => { await ctx.setToken('new-account-jwt'); });
+
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer old-account-jwt' },
+      body: JSON.stringify({ deviceToken: 'native-device-token' }),
+    });
+    expect(store.has('faltu_pending_logout_revocations')).toBe(false);
+    expect(ctx.token).toBe('new-account-jwt');
+  });
+
   it('keeps the session when the backend is unreachable during sign-in', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network down'); }));
 
