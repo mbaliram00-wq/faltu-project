@@ -124,7 +124,7 @@ export async function flushPendingPartnerLogouts(apiBase: string): Promise<boole
   const remaining: PendingPartnerLogout[] = [];
   for (const item of pending) {
     try {
-      const response = await fetch(apiBase.replace(/\\/+$/, '') + '/auth/logout', {
+      const response = await fetch(apiBase.replace(/\/+$/, '') + '/auth/logout', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
