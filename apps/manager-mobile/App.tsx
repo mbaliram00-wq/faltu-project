@@ -37,6 +37,11 @@ import {
   type PromoCode,
   type CityConfig,
 } from '@faltu/api-client';
+import {
+  canCancelOrder,
+  managerOrderActionImpact,
+  type ManagerOrderActionKind,
+} from './src/action-safety';
 
 const API_BASE =
   (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
@@ -247,6 +252,29 @@ export default function App() {
     });
   }, [api, loadAll, withLoading]);
 
+  const confirmOrderAction = useCallback(
+    (kind: ManagerOrderActionKind, orderId: string) => {
+      const impact = managerOrderActionImpact(kind, short(orderId));
+      Alert.alert(
+        impact.title,
+        impact.message,
+        [
+          { text: 'Keep order', style: 'cancel' },
+          {
+            text: impact.confirmLabel,
+            style: 'destructive',
+            onPress: () => {
+              if (kind === 'CANCEL_ORDER') void cancel(orderId);
+              else void markReturned(orderId);
+            },
+          },
+        ],
+        { cancelable: true },
+      );
+    },
+    [cancel, markReturned],
+  );
+
   const restock = useCallback(async (productId: string) => {
     await withLoading(async () => {
       await api.restockInventory(storeId, productId, 10);
@@ -344,13 +372,23 @@ export default function App() {
               </View>
               <View style={s.actions}>
                 {st === 'FAILED_DELIVERY' ? (
-                  <TouchableOpacity style={s.accentBtn} onPress={() => void markReturned(String(o.id))}>
+                  <TouchableOpacity
+                    disabled={loading}
+                    style={s.accentBtn}
+                    onPress={() => confirmOrderAction('MARK_RETURNED', String(o.id))}
+                  >
                     <Text style={s.accentBtnText}>Returned</Text>
                   </TouchableOpacity>
                 ) : null}
-                <TouchableOpacity style={s.dangerBtn} onPress={() => void cancel(String(o.id))}>
-                  <Text style={s.dangerBtnText}>Cancel</Text>
-                </TouchableOpacity>
+                {canCancelOrder(st) ? (
+                  <TouchableOpacity
+                    disabled={loading}
+                    style={s.dangerBtn}
+                    onPress={() => confirmOrderAction('CANCEL_ORDER', String(o.id))}
+                  >
+                    <Text style={s.dangerBtnText}>Cancel</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             </View>
           );
