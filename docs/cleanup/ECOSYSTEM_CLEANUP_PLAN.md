@@ -190,3 +190,16 @@ This section supersedes the 2026-11-05 Phase 6 merge/verification wording above.
 - **No additional cleanup deletion approved:** no application, backend domain module or database table is approved for retirement. Cost savings remain unmeasured, and app-adoption/release evidence is still missing.
 
 **Current programme status:** source cleanup is substantially integrated, but the programme remains **not verification-complete and not production-ready**. Next priority is restoring executable CI, then running the exact-head focused tests, typechecks/builds, PostgreSQL/Redis integration suites, `pnpm verify` and relevant Android device journeys. Do not merge any further behavior change based only on source inspection.
+
+
+## Open-issue execution reconciliation — 2026-11-06
+
+Current master baseline: `113c4cc7e90b7dba6e96075973580a024983f667`. Refer to [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md#open-issue-remediation-re-check--2026-11-06-current-master) for the issue-by-issue source matrix, policy/owner blockers and release gates.
+
+- PR #160 is merged: payout settlement claim and ledger insert are atomic, with real-Postgres race/rollback tests authored. Payout rows remain `PENDING`; the PSP disbursement path remains removed pending beneficiary verification and Finance/Compliance approval.
+- Source-level remediation is present for the tracked supplier, compliance, dispatch, business-report, push-token, webhook and WebSocket issues. Their tests/integration suites remain execution gates, not passed checks.
+- The nine mobile app manifests share Expo `~58.0.22`, React `19.3.0`, React Native `0.88.1`, TypeScript `~6.0.3`; actual native builds and device journeys remain unverified.
+- Latest master run #1218 retry attempt 2 still failed before runner allocation with zero steps. Keep #54 and #154 open; owner-side Actions/billing/branch-governance configuration is required.
+- Rider eligibility, identity-evidence retention and the rider rate card remain policy gates. Do not infer approvals or invent compensation.
+
+No implementation change should be merged or declared verified until a functioning runner executes the exact-head checks and required isolated database/device evidence is recorded.
