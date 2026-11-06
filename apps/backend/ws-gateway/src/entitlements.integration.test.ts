@@ -348,6 +348,7 @@ describe('WebSocket live entitlement revocation (real Postgres + Redis)', () => 
       await closeClient(client);
       await fixture.cleanup();
     }
+  });
 
   it('does not fan out an authorized store event to another store', async () => {
     const storeA = await createFixture('picker');
@@ -407,8 +408,6 @@ describe('WebSocket live entitlement revocation (real Postgres + Redis)', () => 
       await fixture.cleanup();
     }
   }, 7_000);
-
-  });
 });
 
 afterAll(async () => {
