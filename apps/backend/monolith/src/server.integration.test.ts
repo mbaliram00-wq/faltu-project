@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 
 // The integration suite runs against its own monolith instance (see
@@ -296,5 +297,46 @@ describe('server integration', () => {
       });
       expect(status).toBe(200);
     });
+  });
+});
+
+
+describe('POST /auth/logout device-token cleanup', () => {
+  it('removes the caller device-token mapping and revokes its session', async () => {
+    const userId = '11111111-1111-4111-8111-111111111111';
+    const deviceToken = 'logout-integration-' + randomUUID();
+    const login = await fetchJson('/auth/dev-login', {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+    expect(login.status).toBe(200);
+    const accessToken = (login.body as { token: string }).token;
+
+    const registration = await fetchJson('/notifications/devices', {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ token: deviceToken, platform: 'android' }),
+    });
+    expect(registration.status).toBe(200);
+
+    const db = await import('@faltu/db');
+    const registered = await db.prisma.deviceToken.findUnique({ where: { token: deviceToken } });
+    expect(registered?.userId).toBe(userId);
+
+    const logout = await fetchJson('/auth/logout', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ deviceToken }),
+    });
+    expect(logout.status).toBe(200);
+    expect(logout.body).toMatchObject({ ok: true });
+
+    const removed = await db.prisma.deviceToken.findUnique({ where: { token: deviceToken } });
+    expect(removed).toBeNull();
+
+    const staleSession = await fetchJson('/auth/me', {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(staleSession.status).toBe(401);
   });
 });
