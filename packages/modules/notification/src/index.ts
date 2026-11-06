@@ -1,4 +1,5 @@
 export { createNotificationRoutes, notificationRoutes } from './routes.js';
+export type { NotificationRouteDeps } from './routes.js';
 export { upsertDeviceToken, deviceTokenOf, deleteDeviceTokenOf, getPreference, setPreference } from './store.js';
 export type { NotificationPreference } from './store.js';
 export {
