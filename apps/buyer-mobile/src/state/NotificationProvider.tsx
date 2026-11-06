@@ -10,7 +10,7 @@ import Constants from 'expo-constants';
 import { resolveEasProjectId } from '../utils/expoProjectId';
 import { AppState, Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { useSecureAuth } from './SecureAuthProvider';
+import { flushPendingLogoutRevocations, useSecureAuth } from './SecureAuthProvider';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { toast } from '../components/ToastContainer';
@@ -169,6 +169,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     if (!authToken || !pushToken) return;
     const key = authToken + ':' + pushToken;
     if (registeredForSessionRef.current === key) return;
+    // Drain the previous account's revocation before assigning this token to
+    // the new account. A failed drain is retried on the next foreground.
+    const previousAccountRevoked = await flushPendingLogoutRevocations();
+    if (!previousAccountRevoked) return;
     const registered = await registerToken(pushToken, Boolean(authToken));
     if (registered) registeredForSessionRef.current = key;
   }, [authToken, pushToken]);
