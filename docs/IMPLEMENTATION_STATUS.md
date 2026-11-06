@@ -28,6 +28,23 @@
 
 ---
 
+## Targeted verification addendum — 2026-11-06 cleanup/security merge batch
+
+This addendum supersedes stale "PR branch" or "not yet integrated" wording in the earlier targeted table where it conflicts with the current master source. It records source presence separately from runtime verification.
+
+| Area | Current master source evidence | Verification / release status |
+|---|---|---|
+| WebSocket entitlement contract | PR #153 is merged. `apps/backend/ws-gateway/src/gateway.ts` requires `authorizeConnection` in the factory contract and rejects a missing runtime dependency; periodic checks are mandatory and bounded to a maximum 3,000 ms polling interval and 1,500 ms authorization timeout. The production server wires the database/Redis entitlement resolver. | Regression tests are present, including omitted-authorizer and invalid-interval cases. PostgreSQL/Redis entitlement integration, cross-store fan-out and measured revocation latency have not executed on this head. Issue #53 remains open. |
+| Public catalog image boundary | PR #152 is merged. `packages/modules/images/src/routes.ts` validates raster uploads, re-sniffs stored bytes, derives response MIME from bytes, sets `nosniff`, defaults to `no-store`, and rejects private/legacy proof images. Current master follow-up `59fee7de` preserves generated placeholder lookup when there are no stored bytes, while denying stored bytes that have no metadata record. | Route regression tests cover raster upload/read, spoofed MIME, private proof denial, unknown stored bytes without metadata, and placeholder fallback. No image package test/build or monolith build has run on this head. Issue #99 remains open for the separate private KYC/evidence store, retention/deletion, access audit and privacy approvals. |
+| Push-token ownership | PR #151 is merged. Prisma enforces global token uniqueness; registration transfers ownership, authenticated delete is user-scoped, logout cleanup fences late registration and mobile clients keep bounded offline revocation queues. | PostgreSQL transfer and route/unit test source exists. It has not been executed here; physical Android checks for background/process-killed, offline logout, token rotation and shared-account switching remain mandatory. Issue #120 remains open. |
+| Support refund authorization | The current master source includes the durable Support-case-linked PENDING claim, shared advisory-lock checks and J9 concurrency/recovery coverage. PR #144 itself is closed without formal merge (`merged_at = null`); do not use its PR status as evidence of a merge. | J9, migration application, payment/order/support/catalog suites and isolated Postgres verification have not executed. Keep support-initiated automatic refunds behind the existing fail-closed gate. Issue #145 remains open. |
+| Dispatch target-store authorization | Current master source includes the target-order store check before manual assign and offer creation. PR #149 is closed without formal merge; its latest branch comparison against current master differs only by a test-file adjustment, and the issue reconciliation is based on current source. | Route tests and integration checks have not run on this head. Issue #129 remains open pending current-head verification. |
+| GitHub Actions and branch governance | Latest master is `59fee7de883b0624474ebd1c015012299c849e01`. Push run [#1203](https://github.com/mbaliram00-wq/faltu-project/actions/runs/42173951463) records zero runner IDs and empty step arrays for gate, integration, Docker and required aggregate; Expo Android was skipped. The branch API reports `master.protected = false`. | No project command ran in the latest workflow attempt. The private-repository rulesets endpoint returned an upgrade-required 403. Keep the repo private; an eligible GitHub plan and runner recovery are required before branch protection and required checks can be configured. Track #54 and #154. |
+
+**Verification rule:** merged source, authored tests, executed CI, isolated database verification and physical-device acceptance are separate states. A merge is not a green test result. Do not label any affected release path production-ready until the exact current master head has passing evidence for the relevant gates.
+
+---
+
 ## Where we actually are
 
 | Bar                                                                     | State                                                                     |
