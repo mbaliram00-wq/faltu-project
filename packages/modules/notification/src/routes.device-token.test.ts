@@ -1,0 +1,100 @@
+import express, { type NextFunction, type Request, type Response } from 'express';
+import type { Server } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AuthPayload } from '@faltu/utils/auth';
+import { AppError } from '@faltu/utils/error';
+
+const storeMocks = vi.hoisted(() => ({
+  deleteDeviceTokenOf: vi.fn(),
+}));
+vi.mock('./store.js', () => storeMocks);
+
+import { createNotificationRoutes } from './routes.js';
+
+let server: Server;
+let baseUrl = '';
+let actor: AuthPayload | undefined;
+
+async function startServer(): Promise<void> {
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as Request & { user?: AuthPayload }).user = actor;
+    next();
+  });
+  app.use('/notifications', createNotificationRoutes());
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof AppError) {
+      res.status(err.statusCode).json(err.toJson());
+      return;
+    }
+    res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+  });
+
+  server = app.listen(0);
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.once('listening', resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('notification test server did not bind a TCP port');
+  baseUrl = `http://127.0.0.1:${address.port}`;
+}
+
+async function removeDevice(body: unknown): Promise<globalThis.Response> {
+  const response = await fetch(baseUrl + '/notifications/devices', {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  await response.arrayBuffer();
+  return response;
+}
+
+describe('notification device-token removal route', () => {
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    actor = { sub: 'user-a', role: 'buyer' };
+    storeMocks.deleteDeviceTokenOf.mockResolvedValue({ deleted: 1 });
+    await startServer();
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+  });
+
+  it('removes only a token owned by the authenticated principal', async () => {
+    const response = await removeDevice({ token: 'native-device-token' });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deleted: 1 });
+    expect(storeMocks.deleteDeviceTokenOf).toHaveBeenCalledWith('user-a', 'native-device-token');
+  });
+
+  it('returns a safe no-op when the token is no longer owned by this principal', async () => {
+    storeMocks.deleteDeviceTokenOf.mockResolvedValue({ deleted: 0 });
+
+    const response = await removeDevice({ token: 'transferred-to-user-b' });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deleted: 0 });
+    expect(storeMocks.deleteDeviceTokenOf).toHaveBeenCalledWith('user-a', 'transferred-to-user-b');
+  });
+
+  it('rejects an empty or oversized token before touching storage', async () => {
+    for (const token of ['', 'x'.repeat(513)]) {
+      const response = await removeDevice({ token });
+      expect(response.status).toBe(400);
+    }
+    expect(storeMocks.deleteDeviceTokenOf).not.toHaveBeenCalled();
+  });
+
+  it('requires an authenticated caller', async () => {
+    actor = undefined;
+    const response = await removeDevice({ token: 'native-device-token' });
+    expect(response.status).toBe(401);
+    expect(storeMocks.deleteDeviceTokenOf).not.toHaveBeenCalled();
+  });
+});
