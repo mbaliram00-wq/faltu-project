@@ -23,7 +23,10 @@ beforeAll(() => {
 
 type Fixture = Awaited<ReturnType<typeof createFixture>>;
 
-async function createFixture(role: 'picker' | 'partner') {
+async function createFixture(
+  role: 'picker' | 'partner',
+  options: { authorizationCheckMs?: number; authorizationTimeoutMs?: number } = {},
+) {
   const [{ prisma }, redisModule, auth, authorization, gatewayModule] = await Promise.all([
     import('@faltu/db'),
     import('ioredis'),
@@ -77,8 +80,8 @@ async function createFixture(role: 'picker' | 'partner') {
     subscriber: sub,
     verifyToken: (token: string) => auth.resolveSession(sessionKv, token),
     authorizeConnection: (payload) => authorization.isConnectionAuthorized(payload, reader),
-    authorizationCheckMs: 25,
-    authorizationTimeoutMs: 1_000,
+    authorizationCheckMs: options.authorizationCheckMs ?? 25,
+    authorizationTimeoutMs: options.authorizationTimeoutMs ?? 1_000,
     heartbeatMs: 0,
   });
   await new Promise<void>((resolve, reject) => {
@@ -345,6 +348,64 @@ describe('WebSocket live entitlement revocation (real Postgres + Redis)', () => 
       await closeClient(client);
       await fixture.cleanup();
     }
+
+  it('does not fan out an authorized store event to another store', async () => {
+    const storeA = await createFixture('picker');
+    const storeB = await createFixture('picker');
+    let clientA: ReturnType<typeof openClient> | undefined;
+    let clientB: ReturnType<typeof openClient> | undefined;
+    try {
+      clientA = await connectScopedClient(storeA);
+      clientB = await connectScopedClient(storeB);
+
+      storeA.gateway.broadcast({
+        channel: 'ops:orders',
+        event: 'order.status',
+        data: { orderId: 'store-a-only', storeId: storeA.storeId },
+      });
+
+      const receivedA = JSON.parse(await clientA.next()) as {
+        event?: string;
+        data?: { orderId?: string; storeId?: string };
+      };
+      expect(receivedA).toMatchObject({
+        event: 'order.status',
+        data: { orderId: 'store-a-only', storeId: storeA.storeId },
+      });
+      await expect(clientB.nextRaw(250)).rejects.toThrow('Timed out waiting for WebSocket message');
+    } finally {
+      await closeClient(clientA);
+      await closeClient(clientB);
+      await Promise.all([storeA.cleanup(), storeB.cleanup()]);
+    }
+  });
+
+  it('measures staff revocation within the production polling and timeout budget', async () => {
+    const fixture = await createFixture('picker', {
+      authorizationCheckMs: 3_000,
+      authorizationTimeoutMs: 1_500,
+    });
+    let client: ReturnType<typeof openClient> | undefined;
+    try {
+      client = await connectScopedClient(fixture);
+      const closed = waitForClose(client.ws, 5_500);
+      const changedAt = Date.now();
+      await fixture.prisma.staff.update({
+        where: { id: fixture.staffId },
+        data: { active: false },
+      });
+      await expectRevokedAndReconnectDenied(fixture, client, closed);
+      const revocationMs = Date.now() - changedAt;
+
+      // Production checks every 3s and denies a slow authorization read at
+      // 1.5s: 4.5s nominal bound, with 500ms scheduling/transport tolerance.
+      expect(revocationMs).toBeLessThanOrEqual(5_000);
+    } finally {
+      await closeClient(client);
+      await fixture.cleanup();
+    }
+  }, 7_000);
+
   });
 });
 
