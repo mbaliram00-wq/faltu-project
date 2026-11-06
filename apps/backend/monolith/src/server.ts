@@ -1710,7 +1710,11 @@ app.use(
     },
   }),
 );
-app.use('/notifications', createNotificationRoutes());
+app.use('/notifications', createNotificationRoutes({
+  // Close a request that passed requireAuth just before a concurrent logout.
+  isSessionActive: async (user) =>
+    !user.jti || !(await isSessionRevoked(redisKv, user.jti)),
+}));
 app.use('/compliance', createComplianceRoutes());
 app.use('/payouts', adminLimiter, createPayoutSettlementRoutes({
   razorpayProvider,
@@ -2119,6 +2123,11 @@ app.post(
       }
       // Always remove the exact access credential presented to logout.
       await revokeSession(otpKv as unknown as SessionKv, presented);
+    }
+    // Second pass closes the narrow race where a registration request passed
+    // requireAuth before revocation and committed after the first deletion.
+    if (body.deviceToken !== undefined && user?.sub) {
+      await deleteDeviceTokenOf(user.sub, String(body.deviceToken).trim());
     }
     clearAuthCookies(res);
     res.json({ ok: true });
