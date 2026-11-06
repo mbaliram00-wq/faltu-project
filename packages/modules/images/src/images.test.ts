@@ -42,6 +42,9 @@ describe('public image upload validation', () => {
 
   it('rejects MIME spoofing, active formats and non-canonical base64', () => {
     expect(decodeImageUpload(jpeg.toString('base64'), 'text/html')).toBeNull();
+    expect(decodeImageUpload(jpeg.toString('base64'), '')).toBeNull();
+    expect(decodeImageUpload(jpeg.toString('base64'), 123)).toBeNull();
+    expect(decodeImageUpload(jpeg.toString('base64'), null)).toBeNull();
     expect(decodeImageUpload(Buffer.from('<svg></svg>').toString('base64'), 'image/svg+xml')).toBeNull();
     expect(decodeImageUpload('Zh==', 'image/jpeg')).toBeNull();
     expect(decodeImageUpload(Buffer.from('<!doctype html>').toString('base64'), 'image/png')).toBeNull();
