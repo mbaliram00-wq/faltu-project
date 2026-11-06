@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   state: {
@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   getDevicePushTokenAsync: vi.fn(),
   addPushTokenListener: vi.fn(),
   removePushTokenListener: vi.fn(),
+  secureStore: new Map<string, string>(),
 }));
 
 vi.mock('expo-device', () => ({
@@ -29,6 +30,12 @@ vi.mock('react-native', () => ({
   },
 }));
 
+vi.mock('expo-secure-store', () => ({
+  getItemAsync: vi.fn(async (key: string) => mocks.secureStore.get(key) ?? null),
+  setItemAsync: vi.fn(async (key: string, value: string) => { mocks.secureStore.set(key, value); }),
+  deleteItemAsync: vi.fn(async (key: string) => { mocks.secureStore.delete(key); }),
+}));
+
 vi.mock('expo-notifications', () => ({
   AndroidImportance: { HIGH: 4 },
   setNotificationHandler: mocks.setNotificationHandler,
@@ -43,6 +50,8 @@ vi.mock('expo-notifications', () => ({
 }));
 
 import {
+  flushPendingPartnerLogouts,
+  queuePendingPartnerLogout,
   refreshPushRegistration,
   registerForPush,
   subscribeToPushTokenChanges,
@@ -54,6 +63,7 @@ describe('restaurant push registration lifecycle', () => {
     mocks.state.isDevice = true;
     mocks.state.platform = 'android';
     mocks.state.tokenListener = null;
+    mocks.secureStore.clear();
     mocks.setNotificationChannelAsync.mockResolvedValue(undefined);
     mocks.getPermissionsAsync.mockResolvedValue({ status: 'granted' });
     mocks.requestPermissionsAsync.mockResolvedValue({ status: 'granted' });
@@ -176,4 +186,38 @@ describe('restaurant push registration lifecycle', () => {
     expect(onStatus).toHaveBeenCalledWith('registered');
     unsubscribe();
   });
+
+  it('stores the native token securely for later logout revocation', async () => {
+    const register = vi.fn().mockResolvedValue(undefined);
+    await registerForPush(register);
+    expect(mocks.secureStore.get('faltu_partner_push_device_token')).toBe('native-token-1');
+  });
+
+  it('queues offline logout revocation and retries it with the old session', async () => {
+    await registerForPush(vi.fn().mockResolvedValue(undefined));
+    await queuePendingPartnerLogout('old-session-token');
+
+    const firstFetch = vi.fn().mockRejectedValue(new TypeError('offline'));
+    vi.stubGlobal('fetch', firstFetch);
+    await flushPendingPartnerLogouts('https://api.faltu.example');
+    expect(mocks.secureStore.has('faltu_partner_pending_push_logouts')).toBe(true);
+
+    const retryFetch = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', retryFetch);
+    await flushPendingPartnerLogouts('https://api.faltu.example');
+
+    expect(retryFetch).toHaveBeenCalledWith(
+      'https://api.faltu.example/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer old-session-token' }),
+        body: JSON.stringify({ deviceToken: 'native-token-1' }),
+      }),
+    );
+    expect(mocks.secureStore.has('faltu_partner_pending_push_logouts')).toBe(false);
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
