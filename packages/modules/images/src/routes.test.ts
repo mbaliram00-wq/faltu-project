@@ -78,6 +78,14 @@ describe('imageRoutes public/private boundary', () => {
     });
   }
 
+  it('refuses to mount without a legacy delivery-proof privacy resolver', () => {
+    expect(() => imageRoutes({
+      service,
+      storage,
+      baseUrl: 'https://cdn.faltu.app',
+    } as Parameters<typeof imageRoutes>[0])).toThrow('imageRoutes requires isLegacyPrivateProof');
+  });
+
   it('serves a public catalog image using sniffed MIME and safe cache headers', async () => {
     const stored = await storeImage(
       { kv: service.kv, storage, baseUrl: 'https://cdn.faltu.app' },
