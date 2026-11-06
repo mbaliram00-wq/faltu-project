@@ -323,7 +323,7 @@
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 4 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 5 tests |
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 11 tests |
-| `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 2 tests |
+| `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 test |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 5 tests |
 | `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 6 tests |
 | `packages/modules/webhooks/webhooks.delivery.integration.test.ts` | webhooks | 5 tests |
