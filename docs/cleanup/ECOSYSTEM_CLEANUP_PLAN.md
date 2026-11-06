@@ -175,3 +175,18 @@ This section supersedes the 2026-11-05 Phase 6 merge/verification wording above.
 5. Refresh issue evidence and close release gates only after the exact current commit has passing execution evidence.
 
 **Status:** implementation cleanup is substantially integrated, but the cleanup programme is **not verification-complete or production-ready**. No local checkout, local test run or physical-device test was performed by this GitHub-only execution.
+
+
+## Post-merge cleanup ledger — 2026-11-06 (master re-check)
+
+**Current source baseline:** `master` at `b5a898132e1d1bf712ffc6de2be5156b396746a3`. This section supersedes the earlier #1203 / pre-merge execution snapshot above.
+
+- [PR #155](https://github.com/mbaliram00-wq/faltu-project/pull/155) merged the cleanup/status reconciliation documentation.
+- [PR #156](https://github.com/mbaliram00-wq/faltu-project/pull/156) merged payout release hardening. The payout route no longer accepts a PSP provider, the shared Razorpay payment adapter exposes no payout operation, and payout creation is ledger-only with status `PENDING`. The verified beneficiary lifecycle is not implemented; issue #31 remains open and production transfers must stay disabled.
+- [PR #158](https://github.com/mbaliram00-wq/faltu-project/pull/158) merged database-backed target-store filtering and authorization for dispatch escalation list/read and resolve/reassign operations. Issue #157 is closed. Route regression tests were added, but have not executed.
+- [PR #149](https://github.com/mbaliram00-wq/faltu-project/pull/149) and [PR #144](https://github.com/mbaliram00-wq/faltu-project/pull/144) remain closed without formal merge. Their relevant source is present in master by independent reconciliation; do not describe those PRs as merged. Issues #129 and #145 remain open pending executable verification.
+- **Master CI:** [run #1211](https://github.com/mbaliram00-wq/faltu-project/actions/runs/42186605079) at this exact head failed before runner allocation. Gate, integration, Docker and required aggregate show `runner_id: 0`, empty runner name and zero steps; Expo Android was skipped. No source command ran.
+- **Governance:** keep the repository private. Branch protection and the private-repository ruleset entitlement still require owner-side plan/settings action under issue #154; the current GitHub connection cannot confirm or configure those controls.
+- **No additional cleanup deletion approved:** no application, backend domain module or database table is approved for retirement. Cost savings remain unmeasured, and app-adoption/release evidence is still missing.
+
+**Current programme status:** source cleanup is substantially integrated, but the programme remains **not verification-complete and not production-ready**. Next priority is restoring executable CI, then running the exact-head focused tests, typechecks/builds, PostgreSQL/Redis integration suites, `pnpm verify` and relevant Android device journeys. Do not merge any further behavior change based only on source inspection.
