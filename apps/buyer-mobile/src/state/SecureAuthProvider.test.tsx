@@ -11,6 +11,12 @@ import React from 'react';
 import { render, act, cleanup } from '@testing-library/react';
 
 const store = new Map<string, string>();
+vi.mock('react-native', () => ({
+  AppState: {
+    addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+  },
+}));
+
 vi.mock('expo-secure-store', () => ({
   getItemAsync: vi.fn(async (key: string) => store.get(key) ?? null),
   setItemAsync: vi.fn(async (key: string, value: string) => { store.set(key, value); }),
@@ -200,11 +206,11 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
     await act(async () => { await ctx.clearToken(); });
 
     expect(ctx.token).toBe('');
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-jwt' },
       body: '{}',
-    });
+    }));
   });
 
   it('removes the current push-token mapping during authenticated logout', async () => {
