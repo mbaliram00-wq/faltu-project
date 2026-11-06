@@ -40,7 +40,7 @@ describe('createCheckout Razorpay wiring', () => {
       status: 'CREATED',
     });
     const createOrder = vi.fn().mockResolvedValue({ id: 'order_rzp_1', amount: 9000, currency: 'INR' });
-    const razorpay = { keyId: 'rzp_test_key', createOrder, fetchOrder: vi.fn(), fetchPayment: vi.fn(), createRefund: vi.fn(), createPayout: vi.fn(), verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn() } as any;
+    const razorpay = { keyId: 'rzp_test_key', createOrder, fetchOrder: vi.fn(), fetchPayment: vi.fn(), createRefund: vi.fn(), verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn() } as any;
 
     const result = await createCheckout(
       { orderId: 'ord-1', userId: 'user-1', provider: 'razorpay' },
@@ -76,7 +76,7 @@ describe('createCheckout Razorpay wiring', () => {
     const razorpay = {
       keyId: 'rzp_test_key',
       createOrder: vi.fn().mockRejectedValue(new Error('rzp down')),
-      fetchOrder: vi.fn(), fetchPayment: vi.fn(), createRefund: vi.fn(), createPayout: vi.fn(),
+      fetchOrder: vi.fn(), fetchPayment: vi.fn(), createRefund: vi.fn(),
       verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(),
     } as any;
     await expect(
@@ -93,7 +93,7 @@ describe('createCheckout Razorpay wiring', () => {
       status: 'CREATED',
     });
     const createOrder = vi.fn();
-    const razorpay = { keyId: 'k', createOrder, fetchOrder: vi.fn(), fetchPayment: vi.fn(), createRefund: vi.fn(), createPayout: vi.fn(), verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn() } as any;
+    const razorpay = { keyId: 'k', createOrder, fetchOrder: vi.fn(), fetchPayment: vi.fn(), createRefund: vi.fn(), verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn() } as any;
     await expect(
       createCheckout({ orderId: 'ord-1', userId: 'user-1', amountPaisa: 1, provider: 'razorpay' }, { getOrder, razorpay }),
     ).rejects.toMatchObject({ statusCode: 400 });
