@@ -201,49 +201,49 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   }
 
   authorizationTimer = setInterval(() => {
-      void (async () => {
-        if (authorizationCheckRunning) return;
-        authorizationCheckRunning = true;
-        try {
-          // One DB/Redis check per opaque session, not per browser tab/socket.
-          const sessions = new Map<string, Subscription[]>();
-          for (const connections of subs.values()) {
-            for (const conn of connections) {
-              const sessionId = conn.auth.sessionId;
-              if (!sessionId) {
-                revokeConnection(conn);
-                continue;
-              }
-              // Keep old tabs separate when claims change under a shared session family.
-              const identityKey = JSON.stringify([
-                sessionId,
-                conn.auth.sub,
-                conn.auth.role,
-                conn.auth.storeId ?? null,
-                conn.auth.jti ?? null,
-              ]);
-              const group = sessions.get(identityKey) ?? [];
-              group.push(conn);
-              sessions.set(identityKey, group);
+    void (async () => {
+      if (authorizationCheckRunning) return;
+      authorizationCheckRunning = true;
+      try {
+        // One DB/Redis check per opaque session, not per browser tab/socket.
+        const sessions = new Map<string, Subscription[]>();
+        for (const connections of subs.values()) {
+          for (const conn of connections) {
+            const sessionId = conn.auth.sessionId;
+            if (!sessionId) {
+              revokeConnection(conn);
+              continue;
             }
+            // Keep old tabs separate when claims change under a shared session family.
+            const identityKey = JSON.stringify([
+              sessionId,
+              conn.auth.sub,
+              conn.auth.role,
+              conn.auth.storeId ?? null,
+              conn.auth.jti ?? null,
+            ]);
+            const group = sessions.get(identityKey) ?? [];
+            group.push(conn);
+            sessions.set(identityKey, group);
           }
-          await Promise.all(
-            [...sessions.values()].map(async (connections) => {
-              const representative = connections[0]!;
-              try {
-                if (!(await authorize(representative.auth))) {
-                  for (const conn of connections) revokeConnection(conn);
-                }
-              } catch {
-                // Database/Redis uncertainty is not authorization. Fail closed.
+        }
+        await Promise.all(
+          [...sessions.values()].map(async (connections) => {
+            const representative = connections[0]!;
+            try {
+              if (!(await authorize(representative.auth))) {
                 for (const conn of connections) revokeConnection(conn);
               }
-            }),
-          );
-        } finally {
-          authorizationCheckRunning = false;
-        }
-      })();
+            } catch {
+              // Database/Redis uncertainty is not authorization. Fail closed.
+              for (const conn of connections) revokeConnection(conn);
+            }
+          }),
+        );
+      } finally {
+        authorizationCheckRunning = false;
+      }
+    })();
   }, authorizationCheckMs);
   authorizationTimer.unref?.();
 
