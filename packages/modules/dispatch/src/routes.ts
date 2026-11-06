@@ -1392,11 +1392,11 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         throw forbidden('Only partner/manager/admin/support may reassign escalations');
       }
       const id = req.params['id'] as string;
+      await assertEscalationStoreAccess(user, id, deps);
       const riderId = typeof req.body?.riderId === 'string' ? req.body.riderId.trim() : '';
       if (!riderId) {
         throw badRequest('riderId required');
       }
-      await assertEscalationStoreAccess(user, id, deps);
       const note =
         typeof req.body?.note === 'string' && req.body.note.trim() !== ''
           ? req.body.note.trim().slice(0, 500)
