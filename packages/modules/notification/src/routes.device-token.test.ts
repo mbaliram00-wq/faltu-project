@@ -56,8 +56,10 @@ async function removeDevice(body: unknown): Promise<globalThis.Response> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
+  // Assertions read the clone; draining the original lets sockets close.
+  const forAssertions = response.clone();
   await response.arrayBuffer();
-  return response;
+  return forAssertions;
 }
 
 describe('notification device-token removal route', () => {
