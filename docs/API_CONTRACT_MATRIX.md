@@ -366,6 +366,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `notification-get` | GET | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | JWT | `getNotification` | Owner or admin/support |
 | `notification-read` | PATCH | `/notifications/:id/read` | `packages/modules/notification/src/routes.ts` | JWT owner | `markNotificationRead` | Mark read |
 | `notification-device` | PUT | `/notifications/devices` | `packages/modules/notification/src/routes.ts` | JWT | `registerDeviceToken` | device-token registry; per-user latest wins |
+| `notification-device-del` | DELETE | `/notifications/devices` | `packages/modules/notification/src/routes.ts` | JWT | `unregisterDeviceToken` | caller-scoped token removal (logout/account switch) |
 | `notification-prefs-get` | GET | `/notifications/preferences` | `packages/modules/notification/src/routes.ts` | JWT | `getNotificationPreferences` | channel toggles + quiet hours |
 | `notification-prefs-put` | PUT | `/notifications/preferences` | `packages/modules/notification/src/routes.ts` | JWT | `updateNotificationPreferences` | update prefs; applied before fan-out |
 
