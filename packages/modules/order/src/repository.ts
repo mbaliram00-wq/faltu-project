@@ -1105,7 +1105,7 @@ export async function updateCod(
 export interface CodCollectionInput {
   orderId: string;
   amountPaisa: number;
-  method: 'CASH' | 'UPI';
+  method?: 'CASH' | 'UPI';
   idempotencyKey: string;
   actorId: string;
 }

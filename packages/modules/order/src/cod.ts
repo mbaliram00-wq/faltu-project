@@ -76,7 +76,9 @@ export async function collectCod(
   const { order } = await repo.recordCodCollection({
     orderId,
     amountPaisa,
-    method: opts.method ?? 'CASH',
+    // No default: a rider who did not report the tender must leave the ledger
+    // method unknown, not commit guessed CASH history.
+    method: opts.method,
     idempotencyKey: opts.idempotencyKey,
     actorId: opts.actorId,
   });
