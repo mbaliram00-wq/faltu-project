@@ -586,20 +586,36 @@ describe('explicit ops role authorization', () => {
 
 
 describe('live authorization checks', () => {
-  it('requires the live authorization dependency and a positive polling interval', () => {
+  it('requires live authorization and bounds the polling/timeout to the documented revocation SLA', () => {
     const bus = fakeRedisBus();
     expect(() => createWsGateway({
       redis: bus.connect(),
       subscriber: bus.connect(),
     } as never)).toThrow('createWsGateway requires authorizeConnection');
 
-    const timedBus = fakeRedisBus();
+    const zeroIntervalBus = fakeRedisBus();
     expect(() => createWsGateway({
-      redis: timedBus.connect(),
-      subscriber: timedBus.connect(),
+      redis: zeroIntervalBus.connect(),
+      subscriber: zeroIntervalBus.connect(),
       authorizeConnection: async () => true,
       authorizationCheckMs: 0,
-    })).toThrow('authorizationCheckMs must be a positive integer');
+    })).toThrow('authorizationCheckMs must be an integer from 1 to 3000');
+
+    const longIntervalBus = fakeRedisBus();
+    expect(() => createWsGateway({
+      redis: longIntervalBus.connect(),
+      subscriber: longIntervalBus.connect(),
+      authorizeConnection: async () => true,
+      authorizationCheckMs: 3001,
+    })).toThrow('authorizationCheckMs must be an integer from 1 to 3000');
+
+    const longTimeoutBus = fakeRedisBus();
+    expect(() => createWsGateway({
+      redis: longTimeoutBus.connect(),
+      subscriber: longTimeoutBus.connect(),
+      authorizeConnection: async () => true,
+      authorizationTimeoutMs: 1501,
+    })).toThrow('authorizationTimeoutMs must be an integer from 1 to 1500');
   });
 
   const liveUser = {
