@@ -9,7 +9,7 @@ These Markdown files define OpenCode V2 project agents. The filename is the agen
 ## Core engineering roles
 
 - `product-architect` (read-only principal architect): reconstructs as-is architecture from source, owns architecture decision quality, models end-to-end flows and quality attributes, compares alternatives, defines migration/rollout/rollback and converts public Swiggy patterns into Faltu-sized modular-monolith designs. No code edits or shell commands.
-- `backend-data-engineer`: general backend/domain implementation for shared platform capabilities; domain-owned paths are routed to their specialists.
+- `backend-data-engineer` (Backend & Data): implements scoped shared backend/platform APIs, persistence, integrations and approved general modules. Enforces modular-monolith boundaries, Postgres/Prisma truth, Redis semantics, transactions/idempotency, event/retry safety, API/migration discipline, observability and measured performance; order, payments, serviceability, dispatch and fulfilment paths stay with their domain specialists.
 - `mobile-ux-engineer` (Product UI/UX Designer + implementation): owns user/task research, current-state UX audit, interaction and visual design, accessibility/localization, low-end performance and implementation for one assigned mobile/web role-app surface. Shared tokens/components require approval.
 - `qa-reliability`: independent verification of lifecycle, failure, marketplace and regression behavior.
 - `security-reviewer` (read-only): authentication, authorization, tenant isolation, privacy, payments and supply chain.
