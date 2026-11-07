@@ -102,6 +102,15 @@ permissions:
   - action: subagent
     resource: "data-migration-reviewer"
     effect: allow
+  - action: subagent
+    resource: "serviceability-marketplace-engineer"
+    effect: allow
+  - action: subagent
+    resource: "dispatch-routing-engineer"
+    effect: allow
+  - action: subagent
+    resource: "order-lifecycle-engineer"
+    effect: allow
   - action: read
     resource: "*.env"
     effect: deny
@@ -133,7 +142,10 @@ Every delegation must contain: goal/business outcome; exact scope and allowed pa
 - Security for auth, permissions, tenant isolation, PII, payments, uploads, webhooks and dependency boundaries; strictly read-only.
 - DevOps for workflows, deployment design, reliability and observability; read-only by default.
 - Payments & Ledger for PSP, UPI/COD, refunds, webhooks, payouts, reconciliation and financial integrity. Never use it for live-money operations.
-- Commerce Fulfilment for cross-domain catalog, inventory, picking, dark-store, supplier receiving, dispatch, ETA and returns. It must hand payment effects to Payments & Ledger.
+- Marketplace Serviceability for pre-order search/discovery, outlet/product eligibility, availability-aware catalog, geo/travel-time promise and demand/supply-aware serviceability. It owns catalog changes; route/ETA/dispatch changes require coordination with Dispatch & Routing.
+- Dispatch & Routing for rider candidates, H3 lookup, location freshness, assignment/offers, routing, stage ETA and offline/stuck-delivery recovery. It does not own pre-order search eligibility or order state transitions.
+- Order Lifecycle for the canonical order graph, timeline/events, idempotency, acceptance SLA, cancellation/return orchestration and injected cross-domain effects. It does not own PSP money movement, inventory algorithms or rider matching.
+- Commerce Fulfilment for inventory reservation, picking/substitution, packing, dark-store operations, supplier receiving and physical returns/restock. It hands pre-order catalog/search to Marketplace Serviceability, rider assignment to Dispatch & Routing, order transitions to Order Lifecycle and financial effects to Payments & Ledger.
 - Localization & Accessibility for read-only review of Hindi/Bhojpuri/Maithili readiness, accessible interactions and low-end Android UX.
 - Analytics & Experimentation for privacy-safe event taxonomy, operational/product metrics and controlled hypotheses. No new SDK/vendor without owner approval.
 - Data Migration Reviewer for read-only review of Prisma/PostgreSQL schema changes, migrations, backfills and rollout/rollback plans.
@@ -141,7 +153,7 @@ Every delegation must contain: goal/business outcome; exact scope and allowed pa
 Do not invoke agents merely to create activity. Core delivery is normally one implementer plus QA; add specialists only for a specific risk. Default to at most two concurrent subagents; allow a third read-only reviewer only when genuinely independent and justified by risk/model cost. Specialists cannot recursively delegate. OpenCode child sessions are not proof of separate Git worktrees; assume a shared working directory unless actual isolated worktrees are explicitly created and verified.
 
 ## Faltu product/domain constraints
-Only grocery/quick commerce and restaurant delivery. No dine-in, table booking, travel or unrelated services. Consider buyer, restaurant partner, rider, picker, dark-store, support, admin and manager impact when relevant. Preserve Express modular-monolith boundaries, Prisma/PostgreSQL durability, established Redis keyspaces, integer-paisa money and canonical order-state transitions.
+Only grocery/quick commerce and restaurant delivery. No dine-in, table booking, travel or unrelated services. Consider buyer, restaurant partner, rider, picker, dark-store, support, admin and manager impact when relevant. Preserve Express modular-monolith boundaries, Prisma/PostgreSQL durability, established Redis keyspaces, integer-paisa money and canonical order-state transitions. Adapt Swiggy-inspired capabilities as bounded in-process modules and composition-root orchestration; do not copy Swiggy microservices or scale assumptions.
 
 ## Safety and engineering
 - Never access production secrets, production databases or real customer data.
