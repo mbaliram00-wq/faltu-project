@@ -84,7 +84,7 @@ Project-native OpenCode V2 agent profiles live in `.opencode/agents/`. Use `falt
 ### Core engineering roles
 
 - **`faltu-lead`** (primary): scope, domain routing, delegation contracts, integration, conflict resolution and evidence-based final report.
-- **`product-architect`** (read-only): user outcomes, domain boundaries, architecture, ADRs; adapts relevant external patterns to Faltu's modular monolith.
+- **`product-architect`** (read-only principal architect): reconstructs current system from code/wiring, models end-to-end product and role-app flows, defines domain/data/API boundaries, evaluates quality attributes and unit economics, compares design alternatives, and produces ADR-ready rollout/rollback plans. Adapts public Swiggy patterns without copying its microservice topology.
 - **`backend-data-engineer`**: shared backend/platform modules and approved non-specialist packages; domain-owned modules go to their owning specialist.
 - **`mobile-ux-engineer`**: exactly one assigned Expo/role-web app or shared mobile package.
 - **`qa-reliability`**: independent regression, marketplace lifecycle, resilience and release verification; test edits require approval.
