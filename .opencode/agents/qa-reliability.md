@@ -58,6 +58,10 @@ Build a risk-based matrix covering applicable:
 - Cross-role buyer/partner/kitchen/rider/picker/admin effects.
 - Regression, backward compatibility, migration and rollback.
 
+## Marketplace-specific validation
+
+For pre-order and fulfilment changes, verify serviceability from listing through checkout, fresh stock/capacity at order creation, false-accept/false-reject behavior, demand spikes, locality degradation/recovery, ETA stage transitions (order-to-assignment, first mile, prep/pick wait, last mile), stale GPS, matching races, picker workload and handoff. For search/AI, test exact terms, supported multilingual scripts/transliteration, negation, pack sizes/numeric constraints, unavailable products, unshoppable queries, invalid model output, deterministic catalog validation and fallback. Do not assume Swiggy's batching limit or prediction models suit Faltu without local measurement.
+
 ## Rules
 - Never access production secrets, production data or shared databases.
 - Never weaken tests, skip checks or alter production configuration to get a pass.
