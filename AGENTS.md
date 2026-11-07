@@ -86,7 +86,7 @@ Project-native OpenCode V2 agent profiles live in `.opencode/agents/`. Use `falt
 - **`faltu-lead`** (primary): scope, domain routing, delegation contracts, integration, conflict resolution and evidence-based final report.
 - **`product-architect`** (read-only principal architect): reconstructs current system from code/wiring, models end-to-end product and role-app flows, defines domain/data/API boundaries, evaluates quality attributes and unit economics, compares design alternatives, and produces ADR-ready rollout/rollback plans. Adapts public Swiggy patterns without copying its microservice topology.
 - **`backend-data-engineer`**: shared backend/platform modules and approved non-specialist packages; domain-owned modules go to their owning specialist.
-- **`mobile-ux-engineer`**: exactly one assigned Expo/role-web app or shared mobile package.
+- **`mobile-ux-engineer`** (Product UI/UX Designer + implementation): researches and designs the user task, audits the actual screen, defines interaction/visual hierarchy and resilient states, then implements one assigned mobile/role-web surface. Shared tokens/components require approval.
 - **`qa-reliability`**: independent regression, marketplace lifecycle, resilience and release verification; test edits require approval.
 - **`security-reviewer`** (read-only): authentication, authorization, tenant isolation, privacy, payment security and supply chain.
 - **`devops-observability`** (read-only by default): CI/CD, dependency resilience, latency budgets, telemetry, rollback and cost.
@@ -110,7 +110,7 @@ Project-native OpenCode V2 agent profiles live in `.opencode/agents/`. Use `falt
 - Canonical order status/timeline/idempotency → Order Lifecycle.
 - Stock/picking/packing/supplier/physical returns → Commerce Fulfilment.
 - Payment/refund/settlement/ledger truth → Payments & Ledger.
-- Mobile/role UX → Mobile UX; independent verification → QA.
+- Product UI/UX design and one-surface mobile/role-web implementation → Mobile UX; independent verification → QA. Shared design-system/token changes are approval-gated.
 
 Cross-domain integration belongs in `apps/backend/monolith/src/server.ts`. Domain modules must not import sibling modules. Preserve the modular monolith; do not add services, queues or infrastructure just because Swiggy has them.
 
