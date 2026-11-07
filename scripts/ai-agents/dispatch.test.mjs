@@ -11,16 +11,38 @@ const baseIssue = {
   labels: [{ name: 'openhands:ready' }]
 };
 
-test('accepts a trusted label event on an open issue', () => {
+const ownerLabelEvent = {
+  action: 'labeled',
+  label: { name: 'openhands:ready' },
+  issue: baseIssue,
+  sender: { login: 'mbaliram00-wq' },
+  repository: { owner: { login: 'mbaliram00-wq' } }
+};
+
+test('accepts a repository-owner label event on an open issue', () => {
   const result = validateDispatch({
     eventName: 'issues',
     repository: 'mbaliram00-wq/faltu-project',
     actor: 'mbaliram00-wq',
-    event: { action: 'labeled', label: { name: 'openhands:ready' }, issue: baseIssue }
+    event: ownerLabelEvent
   });
   assert.equal(result.ok, true);
   assert.equal(result.payload.execution_policy.allow_merge, false);
   assert.equal(result.payload.execution_policy.production_access, false);
+});
+
+test('rejects a ready-label event initiated by a non-owner', () => {
+  const result = validateDispatch({
+    eventName: 'issues',
+    repository: 'mbaliram00-wq/faltu-project',
+    actor: 'triage-user',
+    event: {
+      ...ownerLabelEvent,
+      sender: { login: 'triage-user' }
+    }
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /repository owner/);
 });
 
 test('accepts an explicit mention from a collaborator only when issue is labelled', () => {
@@ -55,8 +77,8 @@ test('rejects comments from non-collaborators', () => {
 test('rejects unlabelled issues and pull request conversations', () => {
   const unlabelled = { ...baseIssue, labels: [] };
   const issueResult = validateDispatch({
-    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'owner',
-    event: { action: 'labeled', label: { name: 'bug' }, issue: unlabelled }
+    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'mbaliram00-wq',
+    event: { ...ownerLabelEvent, issue: unlabelled }
   });
   const prResult = validateDispatch({
     eventName: 'issue_comment', repository: 'mbaliram00-wq/faltu-project', actor: 'owner',
@@ -69,21 +91,25 @@ test('rejects unlabelled issues and pull request conversations', () => {
 
 test('rejects closed issues and oversized untrusted content', () => {
   const closed = validateDispatch({
-    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'owner',
-    event: { action: 'labeled', label: { name: 'openhands:ready' }, issue: { ...baseIssue, state: 'closed' } }
+    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'mbaliram00-wq',
+    event: { ...ownerLabelEvent, issue: { ...baseIssue, state: 'closed' } }
   });
   const oversized = validateDispatch({
-    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'owner',
-    event: { action: 'labeled', label: { name: 'openhands:ready' }, issue: { ...baseIssue, body: 'x'.repeat(20_001) } }
+    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'mbaliram00-wq',
+    event: { ...ownerLabelEvent, issue: { ...baseIssue, body: 'x'.repeat(20_001) } }
   });
   assert.equal(closed.ok, false);
   assert.equal(oversized.ok, false);
 });
 
-test('requires HTTPS webhook URL and a sufficiently long bearer token', async () => {
+test('requires HTTPS, rejects URL credentials, and requires a sufficiently long bearer token', async () => {
   await assert.rejects(
     dispatch({ payload: {}, webhookUrl: 'http://example.com/hook', webhookToken: 'x'.repeat(40) }),
     /HTTPS/
+  );
+  await assert.rejects(
+    dispatch({ payload: {}, webhookUrl: 'https://user:pass@example.com/hook', webhookToken: 'x'.repeat(40) }),
+    /credentials/
   );
   await assert.rejects(
     dispatch({ payload: {}, webhookUrl: 'https://example.com/hook', webhookToken: 'short' }),
@@ -91,7 +117,7 @@ test('requires HTTPS webhook URL and a sufficiently long bearer token', async ()
   );
 });
 
-test('sends a bounded JSON payload with bearer authentication', async () => {
+test('sends a bounded JSON payload with bearer authentication and refuses redirects', async () => {
   let captured;
   const result = await dispatch({
     payload: { schema_version: 1 },
@@ -104,5 +130,6 @@ test('sends a bounded JSON payload with bearer authentication', async () => {
   });
   assert.equal(result.status, 202);
   assert.equal(captured.options.headers.authorization, `Bearer ${'t'.repeat(40)}`);
+  assert.equal(captured.options.redirect, 'error');
   assert.equal(JSON.parse(captured.options.body).schema_version, 1);
 });
