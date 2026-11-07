@@ -8,16 +8,16 @@ permissions:
     effect: deny
   - action: edit
     resource: "packages/modules/payment/**"
-    effect: allow
+    effect: ask
   - action: edit
     resource: "packages/modules/payout-settlement/**"
-    effect: allow
+    effect: ask
   - action: edit
     resource: "packages/modules/returns/**"
-    effect: allow
+    effect: ask
   - action: edit
     resource: "packages/modules/webhooks/**"
-    effect: allow
+    effect: ask
   - action: edit
     resource: "apps/backend/monolith/src/**"
     effect: ask
