@@ -1,0 +1,51 @@
+name: OpenHands issue dispatch
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+# This workflow only forwards a validated issue payload to the configured
+# OpenHands webhook. It does not check out or execute issue/PR code.
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: openhands-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: >-
+      (github.event_name == 'issues' &&
+       github.event.action == 'labeled' &&
+       github.event.label.name == 'openhands:ready') ||
+      (github.event_name == 'issue_comment' &&
+       github.event.action == 'created' &&
+       !github.event.issue.pull_request &&
+       contains(github.event.comment.body, '@openhands'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check out trusted default-branch dispatcher
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Validate and dispatch to OpenHands
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          OPENHANDS_WEBHOOK_URL: ${{ vars.OPENHANDS_WEBHOOK_URL }}
+          OPENHANDS_WEBHOOK_TOKEN: ${{ secrets.OPENHANDS_WEBHOOK_TOKEN }}
+        run: node scripts/ai-agents/dispatch.mjs

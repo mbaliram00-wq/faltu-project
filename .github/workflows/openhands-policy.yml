@@ -1,0 +1,40 @@
+name: OpenHands policy checks
+
+on:
+  pull_request:
+    paths:
+      - '.openhands/**'
+      - '.openhands_instructions'
+      - '.github/workflows/openhands-*.yml'
+      - 'scripts/ai-agents/**'
+      - 'docs/standards/AI_AGENT_OPERATIONS.md'
+  push:
+    branches: [master]
+    paths:
+      - '.openhands/**'
+      - '.openhands_instructions'
+      - '.github/workflows/openhands-*.yml'
+      - 'scripts/ai-agents/**'
+      - 'docs/standards/AI_AGENT_OPERATIONS.md'
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test dispatch validation policy
+        run: node --test scripts/ai-agents/dispatch.test.mjs
+      - name: Validate workflow and role files exist
+        run: |
+          test -s .github/workflows/openhands-dispatch.yml
+          test -s .openhands_instructions
+          for role in architect backend mobile qa security-reviewer; do
+            test -s ".openhands/agents/$role.md"
+          done
