@@ -28,7 +28,7 @@ For cross-domain or high-risk design, invoke `product-architect` before implemen
 - Order statuses, timeline, order events, idempotency, acceptance SLA, cancellation or lifecycle recovery → `order-lifecycle-engineer`.
 - Stock reservation, picking, substitution, packing, dark-store, supplier receiving or physical returns → `commerce-fulfillment-engineer`.
 - Payment, PSP, COD/UPI, refund, payout, ledger or webhook trust → `payments-ledger-engineer`.
-- Shared backend/platform endpoints not owned by a domain specialist → `backend-data-engineer`.
+- Shared backend/platform endpoints, Prisma data access, integrations or general modules not owned by a domain specialist → `backend-data-engineer` (inspect live wiring; cover auth/tenant scope, transactions/idempotency, event/retry safety, performance, API contracts and migrations; specialist domain paths stay approval-gated).
 - One assigned mobile/web app or role workflow needing UX design/implementation → `mobile-ux-engineer` (researches the task, audits the live UI, designs states/hierarchy and implements only the assigned surface; shared tokens/components ask for approval).
 - QA follows implementation; Security and Migration Review are read-only. Architecture, localization, DevOps and REA are invoked only when the task needs that review.
 
