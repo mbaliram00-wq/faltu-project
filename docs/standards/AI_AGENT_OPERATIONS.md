@@ -1,73 +1,93 @@
 **Status:** Partial
 
-# Faltu ChatGPT Engineering Team
+# Faltu OpenCode Agent Team
 
 ## Purpose
 
-Define a practical specialist operating model for ChatGPT-assisted engineering in the Faltu monorepo. GitHub is the durable record for plans, issues, branches, pull requests and CI. ChatGPT coordinates work in the active conversation, applies specialist review lenses and reports evidence. Repository files describe role profiles and quality gates; they do not instantiate persistent or autonomous ChatGPT agents.
+This document defines the project-native OpenCode agent team for the Faltu monorepo. The actual agent configurations are Markdown files under `.opencode/agents/`, loaded by OpenCode as primary/subagents. GitHub remains the durable record for issues, branches, pull requests and CI.
 
-Faltu remains a Bihar-first product for grocery/quick commerce and restaurant delivery only. Do not add dine-in, table booking, travel or unrelated services.
+Faltu is a Bihar-first grocery/quick-commerce and restaurant-delivery platform only. Do not add dine-in, table booking, travel or unrelated services.
 
-## Team structure
+## Team and authority boundaries
 
-| Specialist | Responsibility | Required outputs |
+| Agent | Mode | Authority | Primary responsibility |
+|---|---|---|---|
+| `faltu-lead` | Primary | Delegates, integrates, edits and reports | Task framing, orchestration, final diff review |
+| `product-architect` | Subagent | Read-only | Product scope, architecture, domain boundaries, ADRs |
+| `backend-data-engineer` | Subagent | Scoped implementation | Express modular monolith, Prisma/PostgreSQL, Redis, API contracts |
+| `mobile-ux-engineer` | Subagent | Scoped implementation | One assigned Expo/role-web app and UX reliability |
+| `qa-reliability` | Subagent | Verification; test edits by approval | Regression, failure paths, CI and release evidence |
+| `security-reviewer` | Subagent | Read-only | Authentication, authorization, tenant isolation, privacy, payments |
+| `devops-observability` | Subagent | Read-only by default | CI/CD, infra, telemetry, rollback, cost |
+| `rea-researcher` | Subagent | Read-only | Authorized observable product/competitor research |
+
+Only the lead coordinates. Specialist agents must not launch further agents. The lead delegates bounded tasks and integrates their results; it does not treat agent output as automatically correct.
+
+## Standard task contract
+
+Every delegation must contain:
+1. Goal and user/business outcome.
+2. Allowed scope and files/packages.
+3. Explicit non-goals and safety constraints.
+4. Acceptance criteria.
+5. Relevant edge cases and failure states.
+6. Required tests and verification commands.
+7. Expected handoff: changed files, findings, evidence, risks and unverified items.
+
+## Tool and MCP routing
+
+Use MCP tools only if the active OpenCode runtime confirms they are connected and the action is authorized.
+
+| Tool shown in the user's OpenCode setup | Appropriate role/use | Guardrail |
 |---|---|---|
-| Product & Architecture Lead | Scope, user outcomes, domain boundaries, architecture, ADRs and sequencing | Acceptance criteria, affected modules, trade-offs, risks and rollback |
-| Backend & Data Engineer | Express modular monolith, domain modules, Prisma/PostgreSQL, Redis and API contracts | Code-grounded implementation, focused backend tests and contract updates |
-| Mobile & UX Engineer | One assigned Expo role app/shared mobile package | Role-specific UX, accessibility, localization and device-aware behavior |
-| QA & Reliability Engineer | Acceptance criteria, regression testing, CI and recovery behavior | Pass/fail/not-tested matrix, exact commands/results and risks |
-| Security & Privacy Reviewer | Read-only threat modeling and diff review | Severity-ranked findings with evidence and remediation |
-| DevOps & Observability Engineer | CI/CD, infrastructure, health, telemetry, rollback and cost | Pipeline review, operational risks and safe rollout plan |
+| `codebase-memory-mcp` | Lead, Architect, Backend: repository context and symbol navigation | Verify memory results against current source |
+| `code-review-graph` | Lead, Architect, QA: dependency/call-graph impact | Treat graph as a navigation aid, not proof of behavior |
+| `rea` | REA Research: observable product flow research | Authorized public/owned access only; no bypass or proprietary copying |
+| `maestro` | Mobile and QA: configured mobile E2E | Requires actual device/emulator and test configuration |
+| `chrome-devtools` | Mobile/Web and QA: browser runtime inspection | Only for authorized local/staging surfaces |
+| `claude-mem` | Lead: retrieve prior project context when available | Memory may be stale; verify against repo |
+| `opencode_console` | Lead: inspect OpenCode session/tool state | Never infer successful execution from console presence |
 
-These are reusable working modes for ChatGPT, not independent agents, separate model instances or background workers.
+A screenshot showing a connected MCP does not prove it remains connected in a later session. Never claim a tool call happened unless its result is visible.
 
-## Coordination workflow
+## Parallelism and change ownership
 
-1. Verify GitHub repository access and inspect the current branch/issue/PR, root `AGENTS.md`, implementation status, source, manifests and tests.
-2. Translate the request into bounded outcomes, acceptance criteria, constraints, affected paths and verification commands.
-3. Assign one primary implementation responsibility and additional review lenses. Create separate issues only for genuinely independent workstreams.
-4. Use isolated task branches and focused PRs. Avoid concurrent writers for shared files, database schema, package manifests, API contracts or generated artifacts.
-5. Review the diff against the plan. QA verifies behavior and evidence; Security is read-only; DevOps reviews operational impact where relevant.
-6. Report exact actions, changed paths, links, commands, outcomes and unverified items. Never claim a command ran unless its result was observed.
-7. Leave merge, release and production deployment to the repository owner unless the owner explicitly authorizes a specific operation.
+- Parallelize read-only research/reviews and independent app/package work.
+- Serialize edits to shared files, Prisma schema/migrations, package manifests, API contracts, shared UI primitives, and order/payment state machines.
+- One implementation owner per overlapping file set.
+- QA verifies independently; Security and Product Architecture remain read-only.
+- The lead inspects every diff and resolves conflicting recommendations before completion.
 
-ChatGPT cannot instantiate persistent independent agents from Markdown files or continue working between conversations. GitHub Actions remains responsible for CI, not for launching another ChatGPT agent.
+## Faltu engineering constraints
 
-## Engineering guardrails
-
-- Code is the source of truth. Inspect implementations and tests before asserting behavior.
-- Faltu scope is grocery/quick commerce and restaurant delivery only.
-- Money is integer paisa; preserve the canonical order state machine and domain module boundaries in `AGENTS.md`.
+- Scope is grocery/quick commerce and restaurant delivery only.
+- Code and tests are the source of truth. Inspect actual scripts, dependencies, callers and conventions before editing.
+- Preserve Express modular-monolith boundaries; domain modules must not import sibling modules.
+- Prisma/PostgreSQL is durable truth; Redis is used according to existing keyspace and overlay conventions.
+- Money is integer paisa. Preserve the canonical order state machine.
 - HTTP changes update OpenAPI, API.md and API contract matrix. Environment changes update .env.example and docs/ENV.md.
-- Mobile work covers loading, empty, error, offline, retry, permission-denied and session-expired states where applicable; retain accessibility, Hindi/Bhojpuri/Maithili readiness and low-end Android performance.
-- Never access production secrets or production databases. Use guarded disposable test resources only.
-- Require explicit human approval for auth, authorization, payment, migrations, secrets, infrastructure and deployment changes.
-- Never weaken or bypass CI gates to obtain a pass.
+- New domain modules follow docs/modules/README.md.
+- Mobile changes cover loading, empty, error, offline, retry, permission-denied and expired-session states where relevant. Account for accessibility, Hindi/Bhojpuri/Maithili readiness and low-end Android performance.
+- Use only disposable test databases/services. Never access production secrets or production databases.
+- No destructive migration, auth/permission/payment change, secret/infrastructure operation, push, merge, release or deployment without explicit owner approval.
 
-## Specialist review checklist
+## Verification and evidence
 
-### Product & Architecture
-Confirm the user problem, Faltu scope, domain ownership, package boundaries, API/data contracts, alternatives, rollout and rollback.
+Use repository-supported Node and pnpm versions. The root scripts document `pnpm check:monorepo` for fast checks and `pnpm verify` for the full gate. Run focused tests plus app-specific typecheck/build/Expo checks as relevant.
 
-### Backend & Data
-Check server-side authZ and tenant boundaries, integer-paisa money, canonical order transitions, module boundaries, transactions, idempotency, concurrency and required contract/document updates.
+Report:
+- Exact command and exit code.
+- Test count and failures from actual output.
+- CI run URL/status and logs when available.
+- Whether verification was static, unit, integration, browser, emulator or real-device.
+- Explicit **not verified** labels for unavailable checks.
 
-### Mobile & UX
-Check loading, empty, error, offline, retry and permission states; navigation, session expiry, accessibility, localization and low-end Android performance. Check cross-role consistency between buyer, partner, rider and staff.
+Do not guess why CI failed when logs/steps are unavailable. Do not weaken gates to get a pass.
 
-### QA & Reliability
-Check happy path, validation, duplicates, concurrency, idempotency, recovery and rollback. Record exact commands, exit codes, CI evidence and untested device behavior.
+## Security and review standards
 
-### Security & Privacy (read-only)
-Review authentication, authorization, tenant/role isolation, IDOR, validation, secrets, PII/logging, webhooks, rate limits, SQL/Prisma safety, uploads and payment/order integrity. Rank proven findings Critical/High/Medium/Low with file/line evidence. State when no finding is proven.
+Security findings require severity, exact file/line evidence, reachable attack path, preconditions, impact and minimal remediation. Distinguish confirmed vulnerabilities from plausible risks and unknowns. Security agent does not edit code or run live exploit tests.
 
-### DevOps & Observability
-Review least-privilege workflows, action pinning, secret isolation, health checks, actionable logs/metrics/traces, alerting, rollback and cost. Do not infer CI failure causes when steps/logs are unavailable.
+## Operational limitation
 
-## Verification
-
-Use repository-supported Node/pnpm versions. The current root manifest lists `pnpm check:monorepo` as the fast documented monorepo check and `pnpm verify` as the full verification chain. Run focused package tests plus app-specific build/typecheck and Expo checks for mobile changes. Report actual commands and results. If the tool environment cannot meet repository runtime requirements, state that and leave local verification to the owner.
-
-## Current limitation
-
-The repository stores role profiles and operating rules. In this chat, ChatGPT can use available GitHub tools and apply these specialist lenses during planning/review. It cannot instantiate persistent independent agents from these files or execute local monorepo commands unless an execution environment is connected. GitHub Actions runs CI only.
+OpenCode subagents are real child sessions created by the local OpenCode runtime; their availability, model, MCP access and concurrency depend on the user's local configuration. The repository stores their configuration but does not guarantee any provider, MCP server, device or model is connected. ChatGPT in a separate conversation cannot inspect local OpenCode session state unless the user shares it or connects an execution tool.
