@@ -152,6 +152,25 @@ test('sets redirect:error for every OpenHands API request', async () => {
   assert.equal(requests.every((options) => options.redirect === 'error'), true);
 });
 
+test('does not expose OpenHands API response bodies in error logs', async () => {
+  await assert.rejects(
+    dispatch({
+      payload: validPayload,
+      apiKey: 'k'.repeat(40),
+      fetchImpl: async () => ({
+        ok: false,
+        status: 503,
+        text: async () => 'sensitive-response-body'
+      })
+    }),
+    (error) => {
+      assert.match(error.message, /HTTP 503/);
+      assert.doesNotMatch(error.message, /sensitive-response-body/);
+      return true;
+    }
+  );
+});
+
 test('fails closed when OpenHands reports a failed sandbox startup', async () => {
   const responses = [
     jsonResponse({ id: 'start-task-2', status: 'PENDING' }),
