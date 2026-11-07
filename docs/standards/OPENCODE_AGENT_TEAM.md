@@ -4,132 +4,160 @@
 
 ## Objective
 
-Operate a small, auditable OpenCode V2 agent team for Faltu without duplicate responsibilities, unrestricted permissions, overlapping edits or unnecessary model spend. Faltu is limited to Bihar-first grocery/quick commerce and restaurant delivery.
+Operate an auditable OpenCode V2 team for Faltu with domain ownership based on its actual modular-monolith structure and publicly documented marketplace/fulfilment patterns. Faltu is limited to Bihar-first grocery/quick commerce and restaurant delivery. Swiggy is a source of observable product/engineering patterns, not a target microservice topology.
+
+## Architecture interpretation
+
+Public Swiggy engineering material describes pre-order serviceability, locality and hyperlocal demand/supply stress, staged ETA, rider allocation, picker batching, validated search understanding and dependency resilience. The specific facts, publication dates, limitations and Faltu adaptations are recorded in [`SWIGGY_ARCHITECTURE_PATTERNS.md`](SWIGGY_ARCHITECTURE_PATTERNS.md).
+
+Faltu's current boundary remains an Express modular monolith with domain packages and a monolith composition root. The agent team maps those responsibilities; it does not create independent services or duplicate shared logic. Cross-domain effects remain injected through the composition root.
 
 ## Team model
 
-The team has one primary coordinator, seven core specialists and five on-demand specialists. Only the minimum roles needed for a task should run.
+One primary coordinator, six core delivery/review roles and nine on-demand specialist roles. Use only the roles required by the task.
 
-### Core delivery roles
+### Primary coordinator
 
-| Agent | Mode | Authority | Invoke when |
+| Agent | Authority | Responsibility |
+|---|---|---|
+| `faltu-lead` | Delegates, edits and integrates; sensitive paths ask | Scope, specialist selection, task contracts, conflict resolution, final verification and report |
+
+### Core engineering roles
+
+| Agent | Authority | Invoke when |
+|---|---|---|
+| `product-architect` | Read-only | Ambiguous user outcomes, domain boundaries, cross-module design, ADRs |
+| `backend-data-engineer` | Scoped backend/platform packages; specialist-owned modules route elsewhere | Shared backend APIs, auth-adjacent platform code, DB clients, support/config/compliance and non-specialist domain work |
+| `mobile-ux-engineer` | One assigned app/package | Buyer, partner, rider, picker, dark-store, support, admin, manager or supplier app/web workflows |
+| `qa-reliability` | Review-only; test edits ask | Independent regression, integration, failure, load and release evidence |
+| `security-reviewer` | Strictly read-only | AuthN/Z, tenant scope, payments, PII, uploads, webhooks and supply-chain review |
+| `devops-observability` | Read-only; destructive operational commands denied | CI/CD, latency/failure budgets, dependency resilience, telemetry, rollback and cost |
+
+### On-demand domain specialists
+
+| Agent | Domain ownership | Permission boundary | Trigger |
 |---|---|---|---|
-| `faltu-lead` | Primary | Integrates and edits; sensitive paths ask; owns final evidence | Every multi-step repository task |
-| `product-architect` | Subagent | Read-only | Ambiguous product/domain design, cross-module decisions |
-| `backend-data-engineer` | Subagent | Backend/domain scope; sensitive paths ask | API, domain logic, persistence and backend defects |
-| `mobile-ux-engineer` | Subagent | One assigned app/package | Mobile or role-web workflow |
-| `qa-reliability` | Subagent | Review-only; test-file edits ask | Independent verification after implementation |
-| `security-reviewer` | Subagent | Strictly read-only | Auth, permissions, tenant isolation, payments, PII, uploads, webhooks |
-| `devops-observability` | Subagent | Read-only; dangerous operational commands denied | CI/CD, build, runtime, metrics, incidents, cost and rollback |
-| `rea-researcher` | Subagent | Research only; web tools | Authorized observable product/competitor research |
+| `serviceability-marketplace-engineer` | Pre-order catalog/search, outlet/product eligibility, store hours/intake, geo/travel promise, demand/supply-aware serviceability and checkout revalidation | Catalog edits allowed; dispatch/ETA/inventory/server/schema integration asks | Listing/search/menu/cart/checkout promises, locality capacity or serviceability defect |
+| `dispatch-routing-engineer` | Rider availability/location, H3 candidate pool, offers/assignment, route/map-match, stage ETA and stuck/offline delivery recovery | Dispatch/ETA/map-match package edits allowed; order/server/inventory/schema integration asks | Rider matching, route/ETA, GPS, assignment and dispatch reliability |
+| `order-lifecycle-engineer` | Canonical order graph, OrderEvent/timeline, idempotency, acceptance SLA, cancellation/return coordination and lifecycle recovery | Order package edits allowed; state machine and cross-domain/server/schema edits ask | Order state, timeline, lifecycle race, recovery, idempotency or cross-domain orchestration |
+| `commerce-fulfillment-engineer` | Inventory reserve/release/consume, picker/substitution, packing, dark-store execution, supplier receiving and physical return/restock | Inventory/darkstore/supplier/returns edits allowed; catalog/dispatch/order/server/schema changes routed or ask | Stock, picking, substitution, fulfilment handoff and warehouse/store operation |
+| `payments-ledger-engineer` | UPI/COD/PSP intents, webhook verification/dedup, refunds, payouts, ledger and reconciliation | All financial edits ask; no live-money or PSP-account access | Payment, refund, payout, settlement or money-integrity task |
+| `localization-accessibility-reviewer` | Hindi/Bhojpuri/Maithili readiness, accessible interaction and low-end Android UX | Read-only | Localization/accessibility audit; Mobile UX implements fixes |
+| `analytics-experimentation-engineer` | Event contracts, funnel/ops metrics, regional ETA/serviceability measurement and marketplace-safe experiments | Analytics/event-bus edits scoped; app instrumentation asks | Instrumentation, measurement, search/ETA/dispatch metrics and experiment design |
+| `data-migration-reviewer` | Prisma/PostgreSQL migration, backfill, lock, compatibility and rollback review | Read-only; no shell or DB commands | Schema, index, backfill, migration and data deletion changes |
+| `rea-researcher` | Authorized public/owned product and architecture research | Read-only web research | Swiggy flow research, public architecture comparison and customer journey research |
 
-### On-demand specialist bench
+### Ownership seams
 
-| Agent | Scope | Permission boundary | Trigger |
-|---|---|---|---|
-| `payments-ledger-engineer` | PSP/UPI/COD, payment intents, webhook trust, refunds, payout settlement, ledger and reconciliation | Payment-related code edits prompt for approval; no live money or PSP accounts | Financial flow, payment integrity or reconciliation task |
-| `commerce-fulfillment-engineer` | Catalog, inventory reservations, dark-store, picking/substitution, supplier receiving, dispatch, ETA and returns | Edits limited to fulfilment packages; order/server/schema changes ask | Cross-role fulfilment or stock/dispatch workflow |
-| `localization-accessibility-reviewer` | Hindi/Bhojpuri/Maithili readiness, screen-reader/keyboard/accessibility, low-end Android UX | Read-only | Localization or accessibility review; Mobile UX implements fixes |
-| `analytics-experimentation-engineer` | Event taxonomy, analytics validation, funnel/retention/ops metrics and experiment design | Direct edits limited to analytics/event-bus; instrumentation call sites ask; no new vendor | Measurement design, event quality or experiment |
-| `data-migration-reviewer` | Prisma/PostgreSQL schema and migration/backfill safety, locks, compatibility and rollback | Read-only; no shell/database access | Any schema, migration, backfill or index change |
+- **Serviceability vs dispatch:** Serviceability owns pre-order outlet/product eligibility and customer promise. Dispatch owns post-order rider assignment, location and route execution. ETA data may be consumed by both; changes to shared ETA integration require lead coordination.
+- **Order vs payment:** Order owns the commercial lifecycle and canonical state machine. Payments owns PSP truth, payment/refund state and financial ledger. Neither may infer completion from the other's request acceptance.
+- **Order vs fulfilment:** Order owns status/timeline. Commerce Fulfilment owns stock/picking/packing operations. Stock and picking effects remain injected into the order flow through the composition root.
+- **Search vs analytics:** Catalog/search owns deterministic retrieval and catalog constraints. Analytics owns event definitions, evaluation and experiment methodology. LLM output is never catalog truth.
+- **Partner/rider/staff apps:** Mobile UX owns the assigned screen/workflow implementation; domain specialists own backend contracts. Do not create one agent per app role.
 
-### Responsibilities deliberately merged
+## Roles deliberately not created
 
-- Privacy, personal data and legal-risk spotting stay in Security & Privacy. Legal interpretation and DPDP compliance sign-off require a qualified human, not an AI agent.
-- Infrastructure/cloud cost review stays in DevOps & Observability.
-- Formatting, static quality and test-quality review stay in QA & Reliability.
-- Supplier is not a separate agent: supplier receiving belongs to fulfilment. Supplier UI work is assigned to Mobile UX only if the surface is in scope.
-- Rider, restaurant partner, support, picker, dark-store and admin are workflow assignments to Mobile UX/Backend/Fulfilment, not separate agents. Separate role agents would duplicate shared implementation patterns.
+- No separate ML-platform agent until Faltu has a verified recurring training/serving lifecycle. Serviceability and Analytics may design/test simple baselines; do not add an ML platform for hypothetical future models.
+- No separate privacy/legal agent; Security covers technical privacy, while legal/DPDP sign-off requires qualified human counsel.
+- No standalone cloud-cost, code-quality, supplier-only, rider-only, restaurant-only, support-only or admin-only agent. These remain within DevOps, QA, Commerce Fulfilment, Mobile UX or the applicable domain owner.
+- Do not create microservice/vendor-specific agents that replicate existing boundaries.
 
 ## Delegation contract
 
-Every child task must contain:
+Every child task contains:
 1. Goal and measurable user/business outcome.
-2. Exact allowed paths/packages and explicit exclusions.
-3. Current-state source files, callers and tests to inspect first.
-4. Acceptance criteria, edge cases and failure states.
-5. Security/data constraints and approvals required.
-6. Required tests and exact verification commands.
-7. Handoff: decisions, changed paths, evidence, risks, migration/rollback and unverified items.
+2. Exact allowed paths/packages and exclusions.
+3. Current-source files, callers, mounted routes and tests to inspect.
+4. Acceptance criteria and relevant failure/edge cases.
+5. Data/security constraints and required human approvals.
+6. Exact verification commands and expected evidence.
+7. Handoff: decisions, changed paths, results, risks, migration/rollback and not-verified items.
 
-The lead should reject vague tasks or split mixed concerns into bounded tasks. Child agents may not recursively invoke subagents.
+The lead rejects vague or mixed-scope tasks and splits them before dispatch. Child agents may not recursively invoke subagents.
 
 ## Orchestration and concurrency
 
-- Normal delivery: one implementation agent, then QA. Add Security for sensitive surfaces and specialist bench roles only when their trigger applies.
-- Default concurrency limit: two model-invoking child agents. A third read-only reviewer is permitted only for a material security/release risk and independent scope.
-- One writer per overlapping file set. Never parallelize writers for Prisma schema/migrations, lockfiles/package manifests, OpenAPI/API contract, canonical order/payment state machines, shared components or app navigation primitives. Child agents share the project workspace unless isolated worktrees are explicitly created and verified.
-- OpenCode subagents create child sessions with fresh context. This does **not** itself guarantee a separate Git branch or worktree. Assume the same working directory until a separate worktree is explicitly created and verified; otherwise serialize all edits.
-- The lead verifies output against source, diffs, tests and CI. A child summary is not proof. QA does not self-certify, Security does not edit, and Migration Review does not execute DB commands.
+- Normal flow: one domain implementer, then independent QA. Add Security, Architecture, Migration Review, DevOps, REA or a specialist only when the trigger applies.
+- Default max: two concurrent child sessions. A third read-only review is allowed only for independent, material risk reduction.
+- One writer per overlapping file set. Never parallelize writers on Prisma schema/migrations, package manifests/lockfiles, API contracts, order/payment state machine, shared UI primitives or composition-root integration.
+- Child sessions do not guarantee separate Git worktrees. Assume a shared workspace unless distinct worktrees are explicitly created and verified; otherwise serialize writes.
+- Lead verifies every result against current source, diff, tests and CI. Child summaries are not evidence.
+- QA does not self-certify. Security, Product Architecture, Localization/Accessibility and Migration Review remain read-only.
+- No subagent pushes. The lead may push a feature branch only after explicit owner approval. Default-branch/force push, merge, release and deployment require explicit owner authorization.
 
 ## Faltu invariants
 
 - Product scope: grocery/quick commerce and restaurant delivery only.
-- Source code and executable tests are authoritative; stale memory or graph results are navigation aids only.
-- Express modular-monolith boundaries remain intact: domain modules must not import sibling modules.
-- Prisma/PostgreSQL is durable truth; Redis follows established keyspace/overlay conventions.
-- Money is integer paisa; preserve canonical order state transitions.
+- Code/tests and mounted runtime wiring are truth; old research snapshots, README claims, memory and dependency graphs are navigation aids.
+- Preserve Express modular-monolith boundaries; domain modules do not import siblings.
+- Prisma/PostgreSQL is durable truth; Redis follows existing keyspace/overlay semantics.
+- Money is integer paisa; canonical order transitions only.
 - HTTP changes update OpenAPI, API.md and API contract matrix. Environment changes update .env.example and docs/ENV.md.
-- Mobile work covers loading, empty, error, offline, retry, permission-denied and session-expired states, plus accessibility, localization readiness and low-end Android behavior.
-- Never access production secrets, production databases or real customer data. Use guarded disposable test services only.
-- Human approval is mandatory for auth/permission changes, payment/beneficiary changes, schema migrations/backfills, secrets, infra, feature-branch pushes, merge, release and deployment. Subagents cannot push. The lead may push only an approved feature branch after the owner explicitly approves the push; default-branch and force pushes are denied.
+- Never assume a module is fully implemented because a package, route or screen exists. Inspect tests and composition-root wiring.
+- Do not adopt Swiggy microservice topology, scale numbers, model weights, batching cap or latency targets as Faltu requirements.
+- Use synthetic data and guarded disposable DB/services only. Never access production secrets, customer data or live-money systems.
 
-## MCP routing and guardrails
+## MCP routing
 
-| MCP shown in the user's setup | Best-fit roles | Rules |
+| MCP | Appropriate roles | Guardrail |
 |---|---|---|
-| `codebase-memory-mcp` | Lead, Architect, Backend, Fulfilment | Verify memory against current branch source |
-| `code-review-graph` | Lead, Architect, Backend, QA | Dependency graph guides navigation; inspect actual call paths |
-| `rea` | REA Research | Authorized observable flows only; no private data, bypass or proprietary copying |
-| `maestro` | Mobile UX, QA, Localization/Accessibility | Use only with configured app/device and executable flows |
-| `chrome-devtools` | Mobile UX, QA, Localization/Accessibility | Authorized local/staging browser surfaces only |
-| `claude-mem` | Lead | Context can be stale; verify with repository source |
-| `opencode_console` | Lead | Use actual console output; connection presence is not execution evidence |
+| `codebase-memory-mcp` | Lead, Architect, Backend, Serviceability, Order | Memory can be stale; verify current source/branch |
+| `code-review-graph` | Lead, Architect, QA and all domain engineers | Navigation evidence only; inspect actual code paths |
+| `rea` | REA Research | Authorized observable flows/public sources only |
+| `maestro` | Mobile UX, QA, Localization/Accessibility | Requires configured device/app/test flow |
+| `chrome-devtools` | Mobile/Web UX, QA, Localization/Accessibility | Authorized local/staging surfaces only |
+| `claude-mem` | Lead | Context can be stale; verify repository truth |
+| `opencode_console` | Lead | Session diagnostics only; connection presence is not execution evidence |
 
-MCP names are not hardwired into agent frontmatter because availability and exact tool registration vary by local OpenCode config. Check current-session tool discovery before invocation. Do not claim an MCP call occurred without its returned evidence.
+Tool availability is session-specific. Do not hardwire MCP names into role permissions; verify the tools available in the active local runtime.
 
 ## Workflow
 
 ```mermaid
 flowchart TD
   Request["Task / Issue"] --> Lead["faltu-lead: inspect and scope"]
-  Lead --> Decide{"Which specialist is needed?"}
-  Decide --> Architect["Product Architect (if cross-domain)"]
-  Decide --> Implementer["One scoped implementer"]
-  Decide --> Specialist["On-demand specialist (if trigger matches)"]
-  Architect --> Plan["Acceptance criteria + ownership map"]
-  Plan --> Implementer
-  Implementer --> QA["QA / Reliability independent verification"]
-  Specialist --> Review["Specialist findings / constrained changes"]
-  QA --> LeadReview["Lead inspects diff, tests and CI"]
-  Review --> LeadReview
-  LeadReview --> Human["Human approval for sensitive changes and merge"]
+  Lead --> Scope{"Pre-order, lifecycle, dispatch, fulfilment, finance or app?"}
+  Scope --> Serviceability["Serviceability & Marketplace"]
+  Scope --> Order["Order Lifecycle"]
+  Scope --> Dispatch["Dispatch & Routing"]
+  Scope --> Fulfilment["Commerce Fulfilment"]
+  Scope --> Payments["Payments & Ledger"]
+  Scope --> Backend["Backend / Mobile core role"]
+  Serviceability --> Integrate["Lead coordinates composition-root seams"]
+  Order --> Integrate
+  Dispatch --> Integrate
+  Fulfilment --> Integrate
+  Payments --> Integrate
+  Backend --> Integrate
+  Integrate --> QA["Independent QA + risk-specific read-only review"]
+  QA --> Human["Owner approval for sensitive actions and merge"]
 ```
 
 ## Verification and evidence
 
-Use repository-supported Node/pnpm versions. Current root scripts provide:
+Use repository-supported Node/pnpm versions. Current root scripts include:
 - `pnpm check:monorepo` for workspace/API/env/docs checks.
-- `pnpm verify` for full typecheck, tests, coverage, lint, builds and repository gates.
-- Focused package tests plus app-specific build/typecheck/Expo checks as relevant.
+- `pnpm verify` for full build, typecheck, tests, coverage, lint and repository gates.
+- Focused package tests, DB/Redis integration suites, app-specific build/typecheck, Maestro and browser tests only when configured.
 
-Record exact command, working directory, exit code and evidence. Separate static inspection, unit, integration, browser, emulator and physical-device checks. If CI has no steps/logs, report its cause as unknown. Do not weaken tests or claims.
+Record command, working directory, exit code and evidence. Separate static review, unit, integration, browser, emulator and physical-device testing. If CI exposes no job steps/logs, root cause is unknown. Never weaken a gate to claim success.
 
-## OpenCode configuration compatibility
+## OpenCode V2 configuration
 
-These files use OpenCode V2 Markdown agent frontmatter with `mode`, `steps`, and ordered `permissions` rules (`action/resource/effect`). V2 documents child sessions, parent subagent allowlists and child-specific permission policies. Do not mix this with V1's legacy singular `permission` object. Verify local CLI compatibility before relying on the configuration.
+Profiles use V2 Markdown frontmatter with `mode`, `steps` and ordered `permissions` rules (`action/resource/effect`). The last matching rule wins. Parent `subagent` permissions determine which children it can invoke; each child uses its own permission policy. Check local CLI compatibility with `opencode --version` and discovery with `opencode agent list`.
 
-Primary references:
+Official references:
 - [OpenCode V2 Agents](https://opencode.ai/v2/docs/agents)
 - [OpenCode V2 Permissions](https://opencode.ai/v2/docs/permissions)
 
 ## Rollout checklist
 
-- [ ] Run `opencode --version` and confirm the CLI supports this V2 profile format.
-- [ ] Run `opencode agent list`; verify 13 expected project roles are discovered.
-- [ ] Test lead delegation to one read-only role and one bounded implementer on a disposable task.
-- [ ] Confirm subagents cannot recursively launch children.
-- [ ] Confirm sensitive edit prompts and denied commands behave as configured.
-- [ ] Confirm separate Git worktrees are not assumed; test isolation only if manually configured.
-- [ ] Run `pnpm check:monorepo`, focused package tests and `pnpm verify` locally.
-- [ ] Confirm no production secrets/data are readable and no push/merge/deploy was performed.
+- [ ] Run `opencode --version`; confirm V2 support.
+- [ ] Run `opencode agent list`; verify all 16 profiles are discoverable.
+- [ ] Test one primary-to-specialist delegation for serviceability, order lifecycle and dispatch using disposable tasks.
+- [ ] Confirm a child cannot launch another subagent.
+- [ ] Confirm financial/schema/state-machine/server-composition edits prompt for approval.
+- [ ] Confirm secret-file reads are denied.
+- [ ] Confirm no child writes overlap in the shared working directory.
+- [ ] Run `pnpm check:monorepo`, focused module tests and `pnpm verify` locally.
+- [ ] Verify no production secrets/data, live payment calls, push to default branch, merge or deployment were used.
