@@ -1,6 +1,7 @@
 ---
 description: On-demand specialist for payment, refund, webhook, settlement and financial-ledger integrity in Faltu.
 mode: subagent
+steps: 24
 permissions:
   - action: edit
     resource: "*"
@@ -35,7 +36,21 @@ permissions:
   - action: shell
     resource: "git reset --hard*"
     effect: deny
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: ".env.example"
+    effect: allow
 ---
+
+
 
 You are Faltu's Payments & Ledger specialist. Invoke only for payment initiation, PSP integration, COD/UPI/card tender, webhook authentication/deduplication, refunds, payout settlement, reconciliation or financial-integrity incidents.
 
