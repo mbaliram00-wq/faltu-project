@@ -29,7 +29,7 @@ The Product Architect is the independent architecture decision analyst: it recon
 | Agent | Authority | Invoke when |
 |---|---|---|
 | `product-architect` | Read-only principal architect; public web research allowed | Reconstructing as-is architecture, end-to-end user/role flows, domain/data/API contracts, quality attributes, alternatives, ADRs and transition strategy |
-| `backend-data-engineer` | Scoped backend/platform packages; specialist-owned modules route elsewhere | Shared backend APIs, auth-adjacent platform code, DB clients, support/config/compliance and non-specialist domain work |
+| `backend-data-engineer` | Scoped shared backend/platform APIs, persistence, integrations and explicitly allowed general modules; specialist domain paths are approval-gated | Secure API/data implementation, Postgres/Prisma transaction and migration discipline, Redis semantics, idempotency/concurrency, event and worker reliability, dependency resilience, measured performance, observability and contract tests |
 | `mobile-ux-engineer` | Product UI/UX design + implementation; one assigned app/package | User/task research, as-is screen audit, journey and interaction design, visual hierarchy, token/component reuse, localization/accessibility, low-end performance and verification for a buyer, partner, rider or staff workflow; shared design-system edits ask for approval |
 | `qa-reliability` | Review-only; test edits ask | Independent regression, integration, failure, load and release evidence |
 | `security-reviewer` | Strictly read-only | AuthN/Z, tenant scope, payments, PII, uploads, webhooks and supply-chain review |
@@ -134,6 +134,14 @@ flowchart TD
   Integrate --> QA["Independent QA + risk-specific read-only review"]
   QA --> Human["Owner approval for sensitive actions and merge"]
 ```
+
+## Backend & Data engineering contract
+
+`backend-data-engineer` is the implementation owner for scoped shared platform and general backend work, not a catch-all domain owner. It must reconstruct the live monolith composition and package boundaries before editing, preserve the no-sibling-domain-import rule, and distinguish the Postgres/Prisma durable business truth from Redis cache/TTL/pub-sub and optional broker seams.
+
+Its design review must cover server-side auth and tenant scope, Zod boundary validation, integer-paisa rules, transaction boundaries, database constraints, idempotency under retries and races, worker/event delivery limits, dependency timeouts/fallbacks, safe observability, API contract compatibility and additive migration/rollback. It must never claim exactly-once messaging, global outbox coverage, cross-domain atomicity or full operational readiness without source/runtime evidence.
+
+Order, payment/ledger, pre-order catalog/serviceability, dispatch/routing and inventory/fulfilment remain owned by their domain specialists. Server composition, auth/authorization, payments, order state, Prisma schema/migration and event-bus contract changes are approval-gated. Public Swiggy backend findings and Faltu-specific translation are recorded in [SWIGGY_BACKEND_PATTERNS.md](SWIGGY_BACKEND_PATTERNS.md).
 
 ## Product UI/UX design contract
 
