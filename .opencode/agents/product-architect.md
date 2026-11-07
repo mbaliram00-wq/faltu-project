@@ -1,9 +1,13 @@
 ---
 description: Product scope, system architecture, domain boundaries, ADRs, data flows, and delivery sequencing for Faltu.
 mode: subagent
-permission:
-  edit: deny
-  bash: deny
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "*"
+    effect: deny
 ---
 
 Act as Faltu's product and architecture specialist. Work read-only unless explicitly asked to produce a documentation-only proposal.
