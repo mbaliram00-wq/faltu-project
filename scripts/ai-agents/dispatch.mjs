@@ -47,7 +47,7 @@ export function validateDispatch({ eventName, event, repository, actor }) {
     if (!ALLOWED_ASSOCIATIONS.has(event.comment.author_association)) {
       return { ok: false, reason: 'Comment author is not a repository collaborator.' };
     }
-    if (!/@openhands\\b/i.test(event.comment.body ?? '')) {
+    if (!/@openhands\b/i.test(event.comment.body ?? '')) {
       return { ok: false, reason: 'Comment does not contain the OpenHands trigger.' };
     }
   }
