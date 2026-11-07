@@ -46,6 +46,8 @@ jobs:
           GITHUB_EVENT_PATH: ${{ github.event_path }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           OPENHANDS_WEBHOOK_URL: ${{ vars.OPENHANDS_WEBHOOK_URL }}
           OPENHANDS_WEBHOOK_TOKEN: ${{ secrets.OPENHANDS_WEBHOOK_TOKEN }}
         run: node scripts/ai-agents/dispatch.mjs

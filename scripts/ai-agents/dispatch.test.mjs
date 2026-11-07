@@ -55,11 +55,11 @@ test('rejects comments from non-collaborators', () => {
 test('rejects unlabelled issues and pull request conversations', () => {
   const unlabelled = { ...baseIssue, labels: [] };
   const issueResult = validateDispatch({
-    eventName: 'issues', repository: 'owner/repo', actor: 'owner',
+    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'owner',
     event: { action: 'labeled', label: { name: 'bug' }, issue: unlabelled }
   });
   const prResult = validateDispatch({
-    eventName: 'issue_comment', repository: 'owner/repo', actor: 'owner',
+    eventName: 'issue_comment', repository: 'mbaliram00-wq/faltu-project', actor: 'owner',
     event: { action: 'created', issue: { ...baseIssue, pull_request: { url: 'x' } },
       comment: { body: '@openhands', author_association: 'OWNER' } }
   });
@@ -69,11 +69,11 @@ test('rejects unlabelled issues and pull request conversations', () => {
 
 test('rejects closed issues and oversized untrusted content', () => {
   const closed = validateDispatch({
-    eventName: 'issues', repository: 'owner/repo', actor: 'owner',
+    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'owner',
     event: { action: 'labeled', label: { name: 'openhands:ready' }, issue: { ...baseIssue, state: 'closed' } }
   });
   const oversized = validateDispatch({
-    eventName: 'issues', repository: 'owner/repo', actor: 'owner',
+    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'owner',
     event: { action: 'labeled', label: { name: 'openhands:ready' }, issue: { ...baseIssue, body: 'x'.repeat(20_001) } }
   });
   assert.equal(closed.ok, false);

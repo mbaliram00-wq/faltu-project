@@ -50,7 +50,7 @@ Do not configure production secrets in the OpenHands runtime. Use disposable tes
 ## Isolation and branch policy
 
 - Create a fresh workspace/container and Git worktree per issue attempt.
-- Branch pattern: `agent/openhands/issue-<number>-<attempt>`.
+- Branch pattern: `agent/openhands/issue-<number>-run-<workflow_run_id>-attempt-<workflow_run_attempt>`.
 - Never mount the same writable directory into concurrent agent sessions.
 - Never push to `master`, force-push, merge, enable auto-merge or deploy.
 - Open draft PRs only. Keep each PR focused; coordinate shared files and package manifests serially.
