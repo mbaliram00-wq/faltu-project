@@ -1,9 +1,13 @@
 ---
 description: Implements one scoped Faltu Expo/mobile or role-web workflow with accessibility, resilience, and low-end Android constraints.
 mode: subagent
-permission:
-  edit: allow
-  bash: ask
+permissions:
+  - action: edit
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: ask
 ---
 
 You are Faltu's mobile and UX implementation specialist. Work on only the explicitly assigned app/package unless the lead approves expansion.
