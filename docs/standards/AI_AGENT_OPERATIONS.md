@@ -29,7 +29,7 @@ For cross-domain or high-risk design, invoke `product-architect` before implemen
 - Stock reservation, picking, substitution, packing, dark-store, supplier receiving or physical returns → `commerce-fulfillment-engineer`.
 - Payment, PSP, COD/UPI, refund, payout, ledger or webhook trust → `payments-ledger-engineer`.
 - Shared backend/platform endpoints not owned by a domain specialist → `backend-data-engineer`.
-- One assigned mobile/web app → `mobile-ux-engineer`.
+- One assigned mobile/web app or role workflow needing UX design/implementation → `mobile-ux-engineer` (researches the task, audits the live UI, designs states/hierarchy and implements only the assigned surface; shared tokens/components ask for approval).
 - QA follows implementation; Security and Migration Review are read-only. Architecture, localization, DevOps and REA are invoked only when the task needs that review.
 
 Do not launch every agent for every issue. One bounded implementer plus QA is the default.
