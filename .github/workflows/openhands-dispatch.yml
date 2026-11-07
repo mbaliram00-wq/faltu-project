@@ -6,8 +6,8 @@ on:
   issue_comment:
     types: [created]
 
-# This workflow only forwards a validated issue payload to the configured
-# OpenHands webhook. It does not check out or execute issue/PR code.
+# This workflow validates an issue payload and starts one isolated OpenHands Cloud conversation.
+# Issue/PR code is never executed in the GitHub Actions runner.
 permissions:
   contents: read
   issues: read
