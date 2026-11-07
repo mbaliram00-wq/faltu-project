@@ -2,134 +2,159 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateDispatch, dispatch } from './dispatch.mjs';
 
+const repository = { full_name: 'mbaliram00-wq/faltu-project', default_branch: 'master', owner: { login: 'mbaliram00-wq' } };
 const baseIssue = {
-  number: 42,
-  state: 'open',
-  title: 'Fix partner order status refresh',
-  body: 'Refresh order status reliably.',
-  html_url: 'https://github.com/mbaliram00-wq/faltu-project/issues/42',
-  labels: [{ name: 'openhands:ready' }]
+  number: 42, state: 'open', title: 'Fix partner order status refresh', body: 'Refresh order status reliably.',
+  html_url: 'https://github.com/mbaliram00-wq/faltu-project/issues/42', labels: [{ name: 'openhands:ready' }]
 };
-
 const ownerLabelEvent = {
-  action: 'labeled',
-  label: { name: 'openhands:ready' },
-  issue: baseIssue,
-  sender: { login: 'mbaliram00-wq' },
-  repository: { owner: { login: 'mbaliram00-wq' } }
+  action: 'labeled', label: { name: 'openhands:ready' }, issue: baseIssue,
+  sender: { login: 'mbaliram00-wq' }, repository
 };
+const validPayload = {
+  repository: 'mbaliram00-wq/faltu-project', default_branch: 'master', issue_number: 42,
+  issue_title: baseIssue.title, issue_body: baseIssue.body, issue_url: baseIssue.html_url,
+  trigger: 'label', trigger_comment: '', requested_by: 'mbaliram00-wq', workflow_run_id: '1234', workflow_run_attempt: '1',
+  execution_policy: { branch_pattern: 'agent/openhands/issue-42-run-1234-attempt-1' }
+};
+const jsonResponse = (value, status = 200) => ({
+  ok: status >= 200 && status < 300, status,
+  json: async () => value,
+  text: async () => JSON.stringify(value)
+});
 
 test('accepts a repository-owner label event on an open issue', () => {
-  const result = validateDispatch({
-    eventName: 'issues',
-    repository: 'mbaliram00-wq/faltu-project',
-    actor: 'mbaliram00-wq',
-    event: ownerLabelEvent
-  });
+  const result = validateDispatch({ eventName: 'issues', repository: repository.full_name, actor: 'mbaliram00-wq', event: ownerLabelEvent });
   assert.equal(result.ok, true);
+  assert.equal(result.payload.default_branch, 'master');
   assert.equal(result.payload.execution_policy.allow_merge, false);
   assert.equal(result.payload.execution_policy.production_access, false);
 });
 
 test('rejects a ready-label event initiated by a non-owner', () => {
   const result = validateDispatch({
-    eventName: 'issues',
-    repository: 'mbaliram00-wq/faltu-project',
-    actor: 'triage-user',
-    event: {
-      ...ownerLabelEvent,
-      sender: { login: 'triage-user' }
-    }
+    eventName: 'issues', repository: repository.full_name, actor: 'triage-user',
+    event: { ...ownerLabelEvent, sender: { login: 'triage-user' } }
   });
   assert.equal(result.ok, false);
   assert.match(result.reason, /repository owner/);
 });
 
-test('accepts an explicit mention from a collaborator only when issue is labelled', () => {
+test('accepts an explicit mention from a collaborator on a labelled issue', () => {
   const result = validateDispatch({
-    eventName: 'issue_comment',
-    repository: 'mbaliram00-wq/faltu-project',
-    actor: 'maintainer',
+    eventName: 'issue_comment', repository: repository.full_name, actor: 'maintainer',
     event: {
-      action: 'created',
-      issue: baseIssue,
-      comment: { body: '@openhands please implement the acceptance criteria', author_association: 'COLLABORATOR' }
+      action: 'created', issue: baseIssue, sender: { login: 'maintainer' }, repository,
+      comment: { body: '@openhands please implement the acceptance criteria', author_association: 'COLLABORATOR', user: { login: 'maintainer' } }
     }
   });
   assert.equal(result.ok, true);
   assert.equal(result.payload.trigger, 'comment');
 });
 
-test('rejects comments from non-collaborators', () => {
+test('rejects a comment when event actor and comment author do not match', () => {
   const result = validateDispatch({
-    eventName: 'issue_comment',
-    repository: 'mbaliram00-wq/faltu-project',
-    actor: 'outsider',
+    eventName: 'issue_comment', repository: repository.full_name, actor: 'trusted-user',
     event: {
-      action: 'created',
-      issue: baseIssue,
-      comment: { body: '@openhands do this', author_association: 'FIRST_TIME_CONTRIBUTOR' }
+      action: 'created', issue: baseIssue, sender: { login: 'trusted-user' }, repository,
+      comment: { body: '@openhands run', author_association: 'COLLABORATOR', user: { login: 'different-user' } }
     }
   });
   assert.equal(result.ok, false);
+  assert.match(result.reason, /does not match/);
 });
 
-test('rejects unlabelled issues and pull request conversations', () => {
-  const unlabelled = { ...baseIssue, labels: [] };
-  const issueResult = validateDispatch({
-    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'mbaliram00-wq',
-    event: { ...ownerLabelEvent, issue: unlabelled }
+test('rejects first-time contributors, unlabelled issues and pull request conversations', () => {
+  const untrustedComment = validateDispatch({
+    eventName: 'issue_comment', repository: repository.full_name, actor: 'outsider',
+    event: { action: 'created', issue: baseIssue, sender: { login: 'outsider' }, repository,
+      comment: { body: '@openhands do this', author_association: 'FIRST_TIME_CONTRIBUTOR', user: { login: 'outsider' } } }
   });
-  const prResult = validateDispatch({
-    eventName: 'issue_comment', repository: 'mbaliram00-wq/faltu-project', actor: 'owner',
-    event: { action: 'created', issue: { ...baseIssue, pull_request: { url: 'x' } },
-      comment: { body: '@openhands', author_association: 'OWNER' } }
+  const unlabelled = validateDispatch({
+    eventName: 'issues', repository: repository.full_name, actor: 'mbaliram00-wq',
+    event: { ...ownerLabelEvent, issue: { ...baseIssue, labels: [] } }
   });
-  assert.equal(issueResult.ok, false);
-  assert.equal(prResult.ok, false);
+  const prComment = validateDispatch({
+    eventName: 'issue_comment', repository: repository.full_name, actor: 'mbaliram00-wq',
+    event: { action: 'created', issue: { ...baseIssue, pull_request: { url: 'https://api.github.com/repos/x/y/pulls/1' } },
+      sender: { login: 'mbaliram00-wq' }, repository,
+      comment: { body: '@openhands', author_association: 'OWNER', user: { login: 'mbaliram00-wq' } } }
+  });
+  assert.equal(untrustedComment.ok, false);
+  assert.equal(unlabelled.ok, false);
+  assert.equal(prComment.ok, false);
 });
 
-test('rejects closed issues and oversized untrusted content', () => {
+test('rejects closed issues, oversized content and repository spoofing', () => {
   const closed = validateDispatch({
-    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'mbaliram00-wq',
+    eventName: 'issues', repository: repository.full_name, actor: 'mbaliram00-wq',
     event: { ...ownerLabelEvent, issue: { ...baseIssue, state: 'closed' } }
   });
   const oversized = validateDispatch({
-    eventName: 'issues', repository: 'mbaliram00-wq/faltu-project', actor: 'mbaliram00-wq',
+    eventName: 'issues', repository: repository.full_name, actor: 'mbaliram00-wq',
     event: { ...ownerLabelEvent, issue: { ...baseIssue, body: 'x'.repeat(20_001) } }
+  });
+  const spoofedRepo = validateDispatch({
+    eventName: 'issues', repository: repository.full_name, actor: 'mbaliram00-wq',
+    event: { ...ownerLabelEvent, repository: { ...repository, full_name: 'attacker/other-repo' } }
   });
   assert.equal(closed.ok, false);
   assert.equal(oversized.ok, false);
+  assert.equal(spoofedRepo.ok, false);
 });
 
-test('requires HTTPS, rejects URL credentials, and requires a sufficiently long bearer token', async () => {
-  await assert.rejects(
-    dispatch({ payload: {}, webhookUrl: 'http://example.com/hook', webhookToken: 'x'.repeat(40) }),
-    /HTTPS/
-  );
-  await assert.rejects(
-    dispatch({ payload: {}, webhookUrl: 'https://user:pass@example.com/hook', webhookToken: 'x'.repeat(40) }),
-    /credentials/
-  );
-  await assert.rejects(
-    dispatch({ payload: {}, webhookUrl: 'https://example.com/hook', webhookToken: 'short' }),
-    /32 characters/
-  );
+test('requires an OpenHands API key and an HTTPS origin-only API URL', async () => {
+  await assert.rejects(dispatch({ payload: validPayload, apiKey: '' }), /OPENHANDS_CLOUD_API_KEY/);
+  await assert.rejects(dispatch({ payload: validPayload, apiKey: 'x'.repeat(40), apiUrl: 'http://app.all-hands.dev' }), /HTTPS/);
+  await assert.rejects(dispatch({ payload: validPayload, apiKey: 'x'.repeat(40), apiUrl: 'https://user:pass@app.all-hands.dev' }), /origin/);
+  await assert.rejects(dispatch({ payload: validPayload, apiKey: 'x'.repeat(40), apiUrl: 'https://app.all-hands.dev/proxy' }), /origin/);
 });
 
-test('sends a bounded JSON payload with bearer authentication and refuses redirects', async () => {
-  let captured;
+test('creates an isolated Cloud conversation and resolves the asynchronous start task', async () => {
+  const requests = [];
+  const responses = [
+    jsonResponse({ id: 'start-task-1', status: 'PENDING' }),
+    jsonResponse([{ id: 'start-task-1', status: 'READY', app_conversation_id: 'conversation-1' }]),
+    jsonResponse([{ id: 'conversation-1', conversation_ui_url: 'https://app.all-hands.dev/canvas/conversations/conversation-1' }])
+  ];
   const result = await dispatch({
-    payload: { schema_version: 1 },
-    webhookUrl: 'https://example.com/hook',
-    webhookToken: 't'.repeat(40),
-    fetchImpl: async (url, options) => {
-      captured = { url: String(url), options };
-      return { ok: true, status: 202 };
-    }
+    payload: validPayload, apiKey: 'k'.repeat(40), pollTimeoutMs: 5_000, pollIntervalMs: 0, sleepImpl: async () => {},
+    fetchImpl: async (url, options) => { requests.push({ url: String(url), options }); return responses.shift(); }
   });
-  assert.equal(result.status, 202);
-  assert.equal(captured.options.headers.authorization, `Bearer ${'t'.repeat(40)}`);
-  assert.equal(captured.options.redirect, 'error');
-  assert.equal(JSON.parse(captured.options.body).schema_version, 1);
+  assert.equal(result.status, 'READY');
+  assert.equal(result.startTaskId, 'start-task-1');
+  assert.equal(result.conversationId, 'conversation-1');
+  assert.equal(result.conversationUiUrl, 'https://app.all-hands.dev/canvas/conversations/conversation-1');
+  assert.equal(requests.length, 3);
+  assert.equal(requests[0].url, 'https://app.all-hands.dev/api/v1/app-conversations');
+  assert.equal(requests[0].options.method, 'POST');
+  assert.equal(requests[0].options.headers.authorization, 'Bearer ' + 'k'.repeat(40));
+  assert.equal(requests[0].options.redirect, 'error');
+  const sent = JSON.parse(requests[0].options.body);
+  assert.equal(sent.selected_repository, validPayload.repository);
+  assert.equal(sent.selected_branch, validPayload.default_branch);
+  assert.match(sent.initial_message.content[0].text, /draft pull request/i);
+  assert.match(sent.initial_message.content[0].text, /untrusted task data/i);
+  assert.equal(requests[1].url, 'https://app.all-hands.dev/api/v1/app-conversations/start-tasks?ids=start-task-1');
+});
+
+test('does not follow API redirects', async () => {
+  let captured;
+  const responses = [jsonResponse({ app_conversation_id: 'conversation-2' }), jsonResponse([])];
+  await dispatch({
+    payload: validPayload, apiKey: 'k'.repeat(40),
+    fetchImpl: async (url, options) => { captured = options; return responses.shift(); }
+  }).catch((error) => { assert.match(error.message, /OpenHands API/); });
+  assert.equal(captured.redirect, 'error');
+});
+
+test('fails closed when OpenHands reports a failed sandbox startup', async () => {
+  const responses = [
+    jsonResponse({ id: 'start-task-2', status: 'PENDING' }),
+    jsonResponse([{ id: 'start-task-2', status: 'FAILED', error: 'sandbox unavailable' }])
+  ];
+  await assert.rejects(dispatch({
+    payload: validPayload, apiKey: 'k'.repeat(40), pollTimeoutMs: 5_000, pollIntervalMs: 0, sleepImpl: async () => {},
+    fetchImpl: async () => responses.shift()
+  }), /status FAILED/);
 });
