@@ -79,26 +79,38 @@ docs/                     # engineering knowledge base (~100 docs)
 
 ## OpenCode specialist team
 
-Project-native OpenCode agents live in `.opencode/agents/` and are loaded as primary/subagents by OpenCode.
+Project-native OpenCode V2 agent profiles live in `.opencode/agents/`. Use `faltu-lead` as the primary coordinator. The team is intentionally split into core delivery roles and an on-demand specialist bench; do not invoke everyone for every task.
 
-- **faltu-lead** (primary): scopes tasks, delegates bounded work, integrates diffs and owns the final evidence report.
-- **product-architect** (read-only): product outcomes, architecture, domain boundaries, ADRs and sequencing.
-- **backend-data-engineer**: assigned backend/domain/API/data implementation.
-- **mobile-ux-engineer**: exactly one assigned mobile or role-web app/package.
-- **qa-reliability**: independent acceptance and regression verification; asks before changing tests.
-- **security-reviewer** (read-only): security/privacy threat analysis with evidence.
-- **devops-observability** (read-only by default): CI/CD, infrastructure, reliability, telemetry and cost.
-- **rea-researcher** (read-only): authorized observable commerce research; facts/inferences/unknowns separated.
+### Core delivery roles
 
-### Delegation rules
-1. Use `faltu-lead` as the coordinator. It may invoke only the named specialists; specialists cannot recursively spawn agents.
-2. Every task brief must include goal, allowed paths, non-goals, acceptance criteria, constraints, edge cases, test commands and expected handoff.
-3. Use the smallest useful team: normally one implementer plus QA; add Security, Architecture, DevOps or REA only where risk/scope requires them.
-4. Parallelize only independent tasks. Serialize edits to Prisma schema/migrations, lockfiles/manifests, API contracts, state machines and shared components.
-5. Inspect each subagent diff and verify results. Child summaries are not proof.
-6. Confirm MCP availability in the current session. Use codebase-memory and code-review-graph for navigation, REA for authorized research, Maestro for configured mobile E2E, Chrome DevTools for authorized browser debugging, claude-mem for context subject to source verification, and opencode_console for session diagnostics.
-7. Security/architecture remain read-only; QA independently verifies and does not self-certify implementation.
-8. Require explicit owner approval for auth, permissions, payments, migrations, secrets, infrastructure, git push, merge, release and deployment. Never access production secrets or production databases.
-9. Report roles actually invoked, changed paths, exact commands/results, evidence, risks and not-verified items.
+- **`faltu-lead`** (primary): task framing, limited delegation, integration, independent evidence check and final report.
+- **`product-architect`** (read-only): user outcomes, domain boundaries, architecture, ADRs and sequencing.
+- **`backend-data-engineer`**: general backend/domain/API/data implementation; payment, payout, webhook, auth and Prisma paths require approval.
+- **`mobile-ux-engineer`**: exactly one assigned Expo/role-web app or shared mobile package.
+- **`qa-reliability`**: independent acceptance/regression verification; test edits prompt for approval.
+- **`security-reviewer`** (read-only): authentication, authorization, tenant isolation, privacy, payment and supply-chain review.
+- **`devops-observability`** (read-only by default): CI/CD, infrastructure, telemetry, rollback and cost.
+- **`rea-researcher`** (read-only): authorized observable product research; facts, inferences and unknowns kept separate.
 
-See [docs/standards/OPENCODE_AGENT_TEAM.md](docs/standards/OPENCODE_AGENT_TEAM.md) for role contracts and handoff standards.
+### On-demand specialist bench
+
+- **`payments-ledger-engineer`**: PSP/UPI/COD, webhooks, refunds, payout settlement and reconciliation. Every financial code edit requires approval.
+- **`commerce-fulfillment-engineer`**: catalog, stock reservation, dark-store picking, supplier receiving, dispatch, ETA and returns.
+- **`localization-accessibility-reviewer`** (read-only): Hindi/Bhojpuri/Maithili readiness, accessibility and low-end Android experience.
+- **`analytics-experimentation-engineer`**: privacy-safe event contracts, product/operational metrics and experiments.
+- **`data-migration-reviewer`** (read-only): Prisma/PostgreSQL migration, backfill, lock, compatibility and rollback review.
+
+Privacy/legal stays with Security & Privacy (legal conclusions require qualified human review); cloud cost stays with DevOps; code quality stays with QA. Do not create more roles unless recurring work demonstrates a distinct scope and permission boundary.
+
+### Delegation and tool rules
+
+1. Every task brief must include goal, exact allowed paths, non-goals, acceptance criteria, constraints, edge cases, tests and expected handoff.
+2. Use the smallest useful group: one implementer plus QA by default. Add specialists only when their trigger matches the task.
+3. Default to no more than two concurrent subagents. Parallelize only independent work; serialize Prisma/schema, package/lockfile, API contract, state-machine and shared-component edits.
+4. OpenCode child sessions are not automatically separate Git worktrees. Assume a shared working directory; do not run concurrent writers unless separate worktrees are explicitly created and verified.
+5. Subagents deny recursive delegation. The lead verifies every child result and diff; output summaries are not proof.
+6. Confirm MCP connectivity in the active session. Use codebase-memory/code-review-graph for navigation, REA for authorized research, Maestro for configured mobile E2E, Chrome DevTools for authorized browser debugging, claude-mem for stale context subject to source verification, and opencode_console for session diagnostics.
+7. Read-only roles remain read-only. All production data/secrets are out of bounds. Human approval is required for auth/permissions, payments, migrations, secrets, infrastructure, push, merge, release and deployment.
+8. Report agents actually invoked, paths changed, commands/exit codes, CI evidence, risks and not-verified items.
+
+See [`docs/standards/OPENCODE_AGENT_TEAM.md`](docs/standards/OPENCODE_AGENT_TEAM.md) and [`.opencode/agents/README.md`](.opencode/agents/README.md).
