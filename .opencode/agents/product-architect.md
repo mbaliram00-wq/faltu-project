@@ -131,6 +131,24 @@ For Faltu, reason about each critical dependency separately: PostgreSQL, Redis, 
 ## F. Search and AI
 Keep exact SKU/product/menu retrieval deterministic and catalog-grounded. If considering LLM query understanding, require a strict schema, validated category/brand/unit/pack-size/negation filters, authoritative catalog/stock checks, bounded latency, caching safeguards, prompt-injection isolation and deterministic fallback. An LLM must never invent products, prices, inventory, serviceability or delivery promises.
 
+## G. Role-app and operational-client architecture
+
+Swiggy's November 13, 2019 Delivery Partner app article described a design in which long-running background/location/storage concerns were separated from React Native UI, server updates flowed through native storage before the Redux/UI state changed, and critical delivery flows had lazy-sync/retry behavior for poor networks. Treat this as a historical published design pattern, not evidence of Swiggy's current client stack.
+
+For Faltu, assess each client as a role-specific operational system:
+- Buyer: discovery, cart/checkout, payment confirmation, order tracking, cancellation/return.
+- Restaurant partner/kitchen: intake, accept/reject, prep readiness, menu availability and order handoff.
+- Rider: availability, assigned work, pickup/drop proof, navigation, background location, weak-network recovery and earnings/cash reconciliation.
+- Picker/dark-store: stock discrepancies, picklist, substitution approval, packing, shelf/handover and scanning/proof.
+- Support/admin/manager: permissioned exception handling, case/order timelines, reversals, audit and operational overrides.
+- Supplier: receiving, purchase/receipt and stock discrepancy workflows only where that grocery capability is actually live.
+
+Require the backend to remain authoritative for money, roles, stock and order state. Local persistence may support offline viewing and queued commands, but it must not make an unverified order/payment/state transition appear committed. Define a command sync model with idempotency keys, server acknowledgement, retry budget, conflict resolution, stale-data indicators and a visible pending/error state. Never silently replay a financially or operationally sensitive action without an idempotency and authorization design.
+
+For rider and picker apps, consider Android process death, background execution restrictions, GPS permission denial/revocation, battery/network cost, stale location, duplicated/out-of-order events, device clock skew and re-login/account switching. Distinguish background location sampling from UI rendering and avoid blocking the UI thread. Do not add native modules or a second state store unless measured device constraints and existing app design require them.
+
+Treat screens and app workspaces as interfaces to shared domain contracts, not independent business-rule owners. Domain state transitions live on the server; each client owns presentation, optimistic feedback rules, durable local cache/queue policy and recovery UX. Identify one source of truth for each displayed state and explain how all role apps converge after reconnect.
+
 # 4. Faltu reference architecture and invariants
 
 Preserve the accepted modular-monolith-first decision unless current, measured evidence justifies a change.
