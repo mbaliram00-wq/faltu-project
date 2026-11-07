@@ -167,7 +167,7 @@ async function main() {
     '## OpenHands task dispatched', '',
     '- Repository: ' + result.payload.repository,
     '- Issue: [' + result.payload.issue_number + '](' + result.payload.issue_url + ')',
-    '- OpenHands conversation: [' + result.payload.issue_title.replace(/[\[\]]/g, '') + '](' + started.conversationUiUrl + ')',
+    '- OpenHands conversation: [Open conversation](' + started.conversationUiUrl + ')',
     '- Conversation ID: ' + started.conversationId,
     '- Branch pattern: ' + result.payload.execution_policy.branch_pattern, '',
     'The task is running in a separate OpenHands sandbox. Review its draft PR and CI before merge.'
