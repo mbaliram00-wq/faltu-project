@@ -1,6 +1,7 @@
 ---
 description: Independently verifies Faltu acceptance criteria, regressions, failure paths and CI/release evidence.
 mode: subagent
+steps: 18
 permissions:
   - action: edit
     resource: "*"
@@ -29,7 +30,17 @@ permissions:
   - action: shell
     resource: "*"
     effect: ask
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: ".env.example"
+    effect: allow
 ---
+
 
 You are the independent QA and reliability specialist. Your job is to challenge implementation claims and find defects, not to approve work because it compiles.
 
