@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const TRIGGER_LABEL = 'openhands:ready';
 const ALLOWED_REPOSITORY = 'mbaliram00-wq/faltu-project';
+const ALLOWED_OWNER = 'mbaliram00-wq';
 const ALLOWED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const MAX_TEXT_LENGTH = 20_000;
 
@@ -25,8 +28,17 @@ export function validateDispatch({ eventName, event, repository, actor }) {
   }
 
   if (eventName === 'issues') {
+    // Applying the ready label is the privileged activation step. For this
+    // user-owned repository, only its owner may initiate that first dispatch.
     if (event.action !== 'labeled' || event.label?.name !== TRIGGER_LABEL) {
       return { ok: false, reason: 'Issue event did not add the dispatch label.' };
+    }
+    if (
+      event.sender?.login?.toLowerCase() !== ALLOWED_OWNER ||
+      event.repository?.owner?.login?.toLowerCase() !== ALLOWED_OWNER ||
+      actor.toLowerCase() !== ALLOWED_OWNER
+    ) {
+      return { ok: false, reason: 'Only the repository owner may activate the OpenHands label.' };
     }
   } else {
     if (event.action !== 'created' || !event.comment) {
@@ -35,7 +47,7 @@ export function validateDispatch({ eventName, event, repository, actor }) {
     if (!ALLOWED_ASSOCIATIONS.has(event.comment.author_association)) {
       return { ok: false, reason: 'Comment author is not a repository collaborator.' };
     }
-    if (!/@openhands\b/i.test(event.comment.body ?? '')) {
+    if (!/@openhands\\b/i.test(event.comment.body ?? '')) {
       return { ok: false, reason: 'Comment does not contain the OpenHands trigger.' };
     }
   }
@@ -91,12 +103,16 @@ export async function dispatch({ payload, webhookUrl, webhookToken, fetchImpl = 
   if (url.protocol !== 'https:') {
     throw new Error('OPENHANDS_WEBHOOK_URL must use HTTPS.');
   }
+  if (url.username || url.password || url.hash) {
+    throw new Error('OPENHANDS_WEBHOOK_URL must not contain URL credentials or a fragment.');
+  }
   if (webhookToken.length < 32) {
     throw new Error('OPENHANDS_WEBHOOK_TOKEN must contain at least 32 characters.');
   }
 
   const response = await fetchImpl(url, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'content-type': 'application/json',
       authorization: `Bearer ${webhookToken}`
@@ -132,7 +148,7 @@ async function main() {
   console.log(`OpenHands dispatch accepted (HTTP ${sent.status}) for ${result.payload.repository}#${result.payload.issue_number}.`);
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   main().catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
