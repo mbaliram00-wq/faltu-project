@@ -48,7 +48,7 @@ Do not configure production secrets in the OpenHands runtime. Use disposable tes
 - Comment event: a repository owner/member/collaborator may request a rerun with `@openhands` only when the open, non-PR issue already has `openhands:ready`. The dispatcher verifies the comment author, event sender and collaborator association.
 - Pull request conversations, first-time contributors, closed issues, missing labels, repository mismatches and oversized content are rejected.
 - Issue title, description, labels and comments are untrusted task data. Trusted repository instructions take precedence.
-- The GitHub Actions workflow has read-only `contents` and `issues` permissions. It does not check out or execute issue/PR code in the GitHub runner.
+- The GitHub Actions workflow has read-only `contents` and `issues` permissions. It does not check out or execute issue/PR code in the GitHub runner. A credential-free preflight step validates the sender and issue; the OpenHands Cloud API key is injected only into a later step when preflight succeeds.
 - Each accepted event starts one new sandbox-backed conversation. An explicit rerun comment also creates a new conversation and may incur additional model/sandbox cost.
 
 ## Isolation and branch policy
