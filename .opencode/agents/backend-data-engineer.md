@@ -4,7 +4,46 @@ mode: subagent
 permissions:
   - action: edit
     resource: "*"
+    effect: deny
+  - action: edit
+    resource: "apps/backend/**"
     effect: allow
+  - action: edit
+    resource: "packages/modules/**"
+    effect: allow
+  - action: edit
+    resource: "packages/db/src/**"
+    effect: allow
+  - action: edit
+    resource: "packages/modules/payment/**"
+    effect: ask
+  - action: edit
+    resource: "packages/modules/payout-settlement/**"
+    effect: ask
+  - action: edit
+    resource: "packages/modules/webhooks/**"
+    effect: ask
+  - action: edit
+    resource: "packages/db/prisma/**"
+    effect: ask
+  - action: edit
+    resource: "apps/backend/monolith/src/server.ts"
+    effect: ask
+  - action: edit
+    resource: "docs/**"
+    effect: ask
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: ".env.example"
+    effect: allow
+  - action: subagent
+    resource: "*"
+    effect: deny
   - action: shell
     resource: "*"
     effect: ask
