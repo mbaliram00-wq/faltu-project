@@ -4,7 +4,28 @@ mode: subagent
 permissions:
   - action: edit
     resource: "*"
+    effect: deny
+  - action: edit
+    resource: "**/*.test.ts"
     effect: ask
+  - action: edit
+    resource: "**/*.test.tsx"
+    effect: ask
+  - action: edit
+    resource: "**/*.spec.ts"
+    effect: ask
+  - action: edit
+    resource: "**/*.spec.tsx"
+    effect: ask
+  - action: edit
+    resource: "**/.maestro/**"
+    effect: ask
+  - action: edit
+    resource: "docs/**"
+    effect: ask
+  - action: subagent
+    resource: "*"
+    effect: deny
   - action: shell
     resource: "*"
     effect: ask
