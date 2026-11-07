@@ -40,7 +40,16 @@ permissions:
     resource: "git log*"
     effect: allow
   - action: shell
-    resource: "git push *"
+    resource: "git push origin master*"
+    effect: deny
+  - action: shell
+    resource: "git push origin main*"
+    effect: deny
+  - action: shell
+    resource: "git push --force*"
+    effect: deny
+  - action: shell
+    resource: "git push -f*"
     effect: deny
   - action: shell
     resource: "git reset --hard*"
