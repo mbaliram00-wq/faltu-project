@@ -64,7 +64,7 @@ describe('syncAmountToOrderTotal', () => {
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
-      parseWebhookEvent: vi.fn(),
+      parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
       keyId: 'rzp_test',
     };
     await expect(syncAmountToOrderTotal('ord-1', 9000, { razorpay })).rejects.toMatchObject({
@@ -90,7 +90,7 @@ describe('syncAmountToOrderTotal', () => {
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
-      parseWebhookEvent: vi.fn(),
+      parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
       keyId: 'rzp_test',
     };
     const out = await syncAmountToOrderTotal('ord-1', 4500, { razorpay });

@@ -131,6 +131,30 @@ function assertReplayMatches(
 }
 
 
+async function recoverRazorpayOrderByReceipt(
+  payment: Payment,
+  amountPaisa: number,
+  rz: NonNullable<PaymentServiceDeps['razorpay']>,
+): Promise<string | null> {
+  let orders: Awaited<ReturnType<typeof rz.fetchOrdersByReceipt>>;
+  try {
+    orders = await rz.fetchOrdersByReceipt(payment.id);
+  } catch {
+    return null;
+  }
+  const match = orders.find((o) => {
+    if (o.amount !== amountPaisa) return false;
+    if (o.currency !== 'INR') return false;
+    const notes = o.notes ?? {};
+    const pid = notes['paymentId'] ?? notes['faltuPaymentId'];
+    const oid = notes['orderId'] ?? notes['faltuOrderId'];
+    if (pid !== undefined && pid !== payment.id) return false;
+    if (oid !== undefined && oid !== payment.orderId) return false;
+    return true;
+  });
+  return match?.id ?? null;
+}
+
 async function ensureRazorpayCheckout(
   payment: Payment,
   amountPaisa: number,
@@ -140,13 +164,42 @@ async function ensureRazorpayCheckout(
   if (payment.razorpayOrderId) {
     return { orderId: payment.razorpayOrderId, keyId: rz.keyId };
   }
-  const rzOrder = await rz.createOrder(
-    amountPaisa,
-    `order_${payment.orderId.slice(0, 8)}`,
-    { paymentId: payment.id, orderId: payment.orderId },
-  );
-  const updated = await repo.updateRazorpayOrderId(payment.id, rzOrder.id);
-  return { orderId: updated?.razorpayOrderId ?? rzOrder.id, keyId: rz.keyId };
+
+  // Recovery before creation: an earlier ambiguous timeout may have created
+  // a provider order whose response never reached us.
+  const recovered = await recoverRazorpayOrderByReceipt(payment, amountPaisa, rz);
+  if (recovered) {
+    const claimed = await repo.claimRazorpayOrderId(payment.id, recovered);
+    const finalId = claimed?.razorpayOrderId ?? recovered;
+    if (finalId !== recovered && claimed?.razorpayOrderId) {
+      // Another worker claimed a different order; trust the durable row.
+      return { orderId: claimed.razorpayOrderId, keyId: rz.keyId };
+    }
+    return { orderId: finalId, keyId: rz.keyId };
+  }
+
+  // Create with a deterministic receipt (the internal payment id) so retries
+  // can recover the same provider order instead of creating a second one.
+  let rzOrder;
+  try {
+    rzOrder = await rz.createOrder(
+      amountPaisa,
+      payment.id,
+      { paymentId: payment.id, orderId: payment.orderId },
+    );
+  } catch (err) {
+    // Ambiguous failure: try to recover by receipt before propagating.
+    const retryRecovered = await recoverRazorpayOrderByReceipt(payment, amountPaisa, rz);
+    if (retryRecovered) {
+      const claimed = await repo.claimRazorpayOrderId(payment.id, retryRecovered);
+      return { orderId: claimed?.razorpayOrderId ?? retryRecovered, keyId: rz.keyId };
+    }
+    throw err;
+  }
+
+  const claimed = await repo.claimRazorpayOrderId(payment.id, rzOrder.id);
+  const finalId = claimed?.razorpayOrderId ?? rzOrder.id;
+  return { orderId: finalId, keyId: rz.keyId };
 }
 
 export async function createCheckout(
@@ -237,9 +290,6 @@ export async function createCheckout(
       }
     }
     const p2002 = (err as { code?: string })?.code === 'P2002';
-    const target = (err as { meta?: { target?: unknown } })?.meta?.target;
-    const orderIdConflict =
-      Array.isArray(target) ? target.includes('orderId') : target === 'orderId';
     if (p2002) {
       throw conflict('Payment already exists for order', {
         code: 'PAYMENT_EXISTS',
@@ -315,8 +365,16 @@ export async function confirmPayment(
 ): Promise<Payment | null> {
   const existing = await repo.findByGatewayTxId(gatewayTxId);
   if (existing) {
-    // Replay: do not re-fire onConfirmed (idempotent side effect).
-    return existing;
+    if (existing.id === id) {
+      // Replay for the same payment + transaction: idempotent, no re-fire.
+      return existing;
+    }
+    throw conflict('Gateway transaction already linked to another payment', {
+      code: 'GATEWAY_TX_CONFLICT',
+      gatewayTxId,
+      paymentId: id,
+      existingPaymentId: existing.id,
+    });
   }
 
   const confirmed = await repo.confirmById(id, gatewayTxId);
