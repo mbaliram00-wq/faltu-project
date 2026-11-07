@@ -12,6 +12,7 @@ function toPayment(row: {
   status: string;
   provider: string;
   gatewayTxId: string | null;
+  razorpayOrderId?: string | null;
   cardFingerprint?: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -25,6 +26,7 @@ function toPayment(row: {
     status: row.status as Payment['status'],
     provider: row.provider,
     gatewayTxId: row.gatewayTxId ?? undefined,
+    razorpayOrderId: row.razorpayOrderId ?? null,
     cardFingerprint: row.cardFingerprint ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -47,6 +49,21 @@ export async function findByOrderId(orderId: string): Promise<Payment | null> {
   const row = await prisma.payment.findUnique({ where: { orderId } });
   if (!row) return null;
   return toPayment(row);
+}
+
+export async function findByRazorpayOrderId(razorpayOrderId: string): Promise<Payment | null> {
+  const row = await prisma.payment.findUnique({ where: { razorpayOrderId } });
+  if (!row) return null;
+  return toPayment(row);
+}
+
+export async function updateRazorpayOrderId(id: string, razorpayOrderId: string): Promise<Payment | null> {
+  try {
+    const row = await prisma.payment.update({ where: { id }, data: { razorpayOrderId } });
+    return toPayment(row);
+  } catch {
+    return null;
+  }
 }
 
 export async function findByIdempotencyKey(idempotencyKey: string): Promise<Payment | null> {

@@ -47,7 +47,7 @@ describe('createCheckout Razorpay wiring', () => {
       { getOrder, razorpay },
     );
 
-    expect(createOrder).toHaveBeenCalledWith(9000, 'order_ord-1', { orderId: 'ord-1' });
+    expect(createOrder).toHaveBeenCalledWith(9000, 'order_ord-1', { orderId: 'ord-1', paymentId: 'pay-1' });
     expect(result.razorpay).toEqual({ orderId: 'order_rzp_1', keyId: 'rzp_test_key' });
     expect(result.replayed).toBe(false);
   });
@@ -82,7 +82,7 @@ describe('createCheckout Razorpay wiring', () => {
     await expect(
       createCheckout({ orderId: 'ord-1', userId: 'user-1', provider: 'razorpay' }, { getOrder, razorpay }),
     ).rejects.toThrow('rzp down');
-    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(prisma.payment.create).toHaveBeenCalled();
   });
 
   it('rejects amount mismatch before touching Razorpay', async () => {

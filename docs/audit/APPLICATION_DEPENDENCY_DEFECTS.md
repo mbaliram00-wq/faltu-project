@@ -35,9 +35,9 @@
 - **Evidence (FS):** others use `app.json`. Equivalent effect today (no `sdk` fields anywhere; SDK transitively set by the `expo` dependency).
 - **Impact:** none; note for tooling consistency (`expo-doctor` family runs may warn).
 
-## D6 · P3 · web PREPAID seam absence (companion to F1)
-- **Evidence (M):** no razorpay web script/dep in buyer-web; `runCheckoutCart` web path confirm-calls the mock seam.
-- **Impact:** buyer-web checkout is dev-usable but not production-usable for PREPAID. Real-PSP gating already shields the confirm route (`disableClientConfirm` merged seam). Fix belongs to a Phase 2 integration decision (Razorpay.js checkout), not a Phase 1 patch.
+## D6 · P3 · web PREPAID seam (resolved in Batch 3)
+- **Evidence (M):** buyer-web now loads `https://checkout.razorpay.com/v1/checkout.js` lazily and opens Razorpay browser checkout when `payment.razorpay` is present; it never calls `confirmPayment` on that path. Mock PSP path (no `razorpay`) still confirms in dev only.
+- **Status:** Resolved for browser seam. Sandbox/live payment evidence still pending; do not claim verified payments without keys.
 
 ## D7 · P3 · mobile React 19.3 + RN 0.88 + Expo 58 over-constraint chain
 - **Evidence (M):** root pnpm overrides pin `react`/`react-dom` 19.3.0 per Expo-app; `expo ~58.0.22` + RN `0.88.1` everywhere.
@@ -49,7 +49,7 @@
 - **Evidence (S):** Monolith creates `razorpayProvider` only when `RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET` are set (server.ts:1579). It passes `disableClientConfirm: !!razorpayProvider` to `createPaymentRoutes` (1665). The confirm route throws `forbidden` when disabled (routes.ts:724-726). In dev (no PSP) the mock confirm path is allowed and is the only way a payment gets marked paid; in prod with a PSP, client confirm returns 403 and confirmation is webhook-only.
 - **Finding:** Production cannot falsely confirm a mock payment through this code path. The risk is operational — if production is deployed without RAZORPAY keys, buyer-web PREPAID checkout is broken (no web PSP seam, D6) rather than falsely successful, because the mock confirm would still be allowed but only dev envs are expected to run keyless. Web PREPAID therefore remains a **release gate**, not a silent-success hole.
 - **Release gate (recommended):** (a) prod env must set RAZORPAY_KEY_ID/SECRET or document "mobile-first checkout only"; (b) buyer-web needs a Razorpay.js seam or an explicit "mobile app required for card/UPI" UX before PREPAID is advertised on web; (c) keep `disableClientConfirm` defaulting true whenever a provider is configured (already the case — do not flip it).
-- **No code change** in this batch; limitation recorded per Phase 1 D6.
+- **Batch 3 code change:** buyer-web now has a Razorpay browser checkout seam; PAID is shown only after server-confirmed payment status polling. Mock confirm remains dev-only and is gated by `disableClientConfirm` in production.
 
 - `buyer-app` / `delivery-app` dual consumption (web+mobile) is intentional shared-domain architecture (85%/90% enforced floors).
 - `qa/`, `apps/restaurant-mobile/android/.kotlin/` untracked artifacts: runbook + the exact target of PR #166.

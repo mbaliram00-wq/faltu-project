@@ -130,6 +130,25 @@ function assertReplayMatches(
   }
 }
 
+
+async function ensureRazorpayCheckout(
+  payment: Payment,
+  amountPaisa: number,
+  deps: PaymentServiceDeps,
+): Promise<{ orderId: string; keyId: string }> {
+  const rz = deps.razorpay!;
+  if (payment.razorpayOrderId) {
+    return { orderId: payment.razorpayOrderId, keyId: rz.keyId };
+  }
+  const rzOrder = await rz.createOrder(
+    amountPaisa,
+    `order_${payment.orderId.slice(0, 8)}`,
+    { paymentId: payment.id, orderId: payment.orderId },
+  );
+  const updated = await repo.updateRazorpayOrderId(payment.id, rzOrder.id);
+  return { orderId: updated?.razorpayOrderId ?? rzOrder.id, keyId: rz.keyId };
+}
+
 export async function createCheckout(
   input: CheckoutBody,
   deps: PaymentServiceDeps = {},
@@ -181,7 +200,11 @@ export async function createCheckout(
     const existing = await repo.findByIdempotencyKey(input.idempotencyKey);
     if (existing) {
       assertReplayMatches(existing, expected);
-      return { payment: existing, replayed: true };
+      let razorpay: { orderId: string; keyId: string } | undefined;
+      if (deps.razorpay) {
+        razorpay = await ensureRazorpayCheckout(existing, amountPaisa, deps);
+      }
+      return { payment: existing, replayed: true, razorpay };
     }
   }
 
@@ -195,35 +218,29 @@ export async function createCheckout(
     }
   }
 
+  // Establish the internal payment row BEFORE creating the provider order so the
+  // provider-order notes can carry the stable internal payment id and a retry
+  // can recover the same payment instead of creating a second one.
+  let payment;
   try {
-    // Real PSP: create the Razorpay order server-side (amount in paise, taken
-    // from the order total — never from the client). Only when a provider is
-    // configured; otherwise the mock PSP path runs (dev/test). Failures here
-    // propagate — never silently fall back to mock.
-    let razorpay: { orderId: string; keyId: string } | undefined;
-    if (deps.razorpay) {
-      const rzOrder = await deps.razorpay.createOrder(
-        amountPaisa,
-        `order_${input.orderId.slice(0, 8)}`,
-        { orderId: input.orderId },
-      );
-      razorpay = { orderId: rzOrder.id, keyId: deps.razorpay.keyId };
-    }
-    const payment = await repo.create(full);
-    if (full.cardFingerprint && deps.onCardUse) {
-      // Card velocity input (FRAUD_DETECTION.md) — best-effort, never breaks checkout.
-      await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
-    }
-    return { payment, replayed: false, razorpay };
+    payment = await repo.create(full);
   } catch (err) {
-    // Lost a concurrent same-key race (unique violation surfaced raw by the
-    // repo) — re-fetch and return the winner, exactly one payment per key.
     if (input.idempotencyKey && (err as { code?: string })?.code === 'P2002') {
       const winner = await repo.findByIdempotencyKey(input.idempotencyKey);
       if (winner) {
         assertReplayMatches(winner, expected);
-        return { payment: winner, replayed: true };
+        let razorpay: { orderId: string; keyId: string } | undefined;
+        if (deps.razorpay) {
+          razorpay = await ensureRazorpayCheckout(winner, amountPaisa, deps);
+        }
+        return { payment: winner, replayed: true, razorpay };
       }
+    }
+    const p2002 = (err as { code?: string })?.code === 'P2002';
+    const target = (err as { meta?: { target?: unknown } })?.meta?.target;
+    const orderIdConflict =
+      Array.isArray(target) ? target.includes('orderId') : target === 'orderId';
+    if (p2002) {
       throw conflict('Payment already exists for order', {
         code: 'PAYMENT_EXISTS',
         orderId: input.orderId,
@@ -231,6 +248,21 @@ export async function createCheckout(
     }
     throw err;
   }
+
+  if (full.cardFingerprint && deps.onCardUse) {
+    // Card velocity input (FRAUD_DETECTION.md) — best-effort, never breaks checkout.
+    await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
+  }
+
+  // Real PSP: create the Razorpay order server-side (amount in paise, taken
+  // from the order total — never from the client). Failures here propagate and
+  // leave the internal payment PENDING; retry recovers via ensureRazorpayCheckout.
+  let razorpay: { orderId: string; keyId: string } | undefined;
+  if (deps.razorpay) {
+    razorpay = await ensureRazorpayCheckout(payment, amountPaisa, deps);
+  }
+
+  return { payment, replayed: false, razorpay };
 }
 
 export async function getPayment(id: string): Promise<Payment | null> {
