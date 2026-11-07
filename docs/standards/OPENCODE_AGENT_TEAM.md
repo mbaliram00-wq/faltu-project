@@ -58,7 +58,7 @@ The lead should reject vague tasks or split mixed concerns into bounded tasks. C
 
 - Normal delivery: one implementation agent, then QA. Add Security for sensitive surfaces and specialist bench roles only when their trigger applies.
 - Default concurrency limit: two model-invoking child agents. A third read-only reviewer is permitted only for a material security/release risk and independent scope.
-- One writer per overlapping file set. Never parallelize writers for Prisma schema/migrations, lockfiles/package manifests, OpenAPI/API contract, canonical order/payment state machines, shared components or app navigation primitives.
+- One writer per overlapping file set. Never parallelize writers for Prisma schema/migrations, lockfiles/package manifests, OpenAPI/API contract, canonical order/payment state machines, shared components or app navigation primitives. Child agents share the project workspace unless isolated worktrees are explicitly created and verified.
 - OpenCode subagents create child sessions with fresh context. This does **not** itself guarantee a separate Git branch or worktree. Assume the same working directory until a separate worktree is explicitly created and verified; otherwise serialize all edits.
 - The lead verifies output against source, diffs, tests and CI. A child summary is not proof. QA does not self-certify, Security does not edit, and Migration Review does not execute DB commands.
 
@@ -72,7 +72,7 @@ The lead should reject vague tasks or split mixed concerns into bounded tasks. C
 - HTTP changes update OpenAPI, API.md and API contract matrix. Environment changes update .env.example and docs/ENV.md.
 - Mobile work covers loading, empty, error, offline, retry, permission-denied and session-expired states, plus accessibility, localization readiness and low-end Android behavior.
 - Never access production secrets, production databases or real customer data. Use guarded disposable test services only.
-- Human approval is mandatory for auth/permission changes, payment/beneficiary changes, schema migrations/backfills, secrets, infra, push, merge, release and deployment.
+- Human approval is mandatory for auth/permission changes, payment/beneficiary changes, schema migrations/backfills, secrets, infra, feature-branch pushes, merge, release and deployment. Subagents cannot push. The lead may push only an approved feature branch after the owner explicitly approves the push; default-branch and force pushes are denied.
 
 ## MCP routing and guardrails
 
