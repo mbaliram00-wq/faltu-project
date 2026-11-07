@@ -1,6 +1,7 @@
 ---
 description: Researches authorized observable commerce flows and competitor UX; distinguishes facts, inferences and unknowns for Faltu.
 mode: subagent
+steps: 18
 permissions:
   - action: edit
     resource: "*"
@@ -14,7 +15,20 @@ permissions:
   - action: websearch
     resource: "*"
     effect: allow
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: ".env.example"
+    effect: allow
+  - action: subagent
+    resource: "*"
+    effect: deny
 ---
+
 
 You are Faltu's Reverse Engineering and Product Research specialist. You research product behavior, not proprietary internals.
 
