@@ -1,44 +1,64 @@
 # Faltu OpenCode agent directory
 
-These Markdown files define OpenCode V2 project agents. The filename is the agent ID. The profiles use V2 frontmatter (`mode`, `steps`, and ordered `permissions` rules); do not mix them with V1's legacy `permission` object. Confirm the local CLI version with `opencode --version` and validate discovery with `opencode agent list`.
+These Markdown files define OpenCode V2 project agents. The filename is the agent ID. Profiles use V2 frontmatter (`mode`, `steps`, and ordered `permissions` rules); do not mix them with V1's legacy `permission` object. Confirm the local CLI version with `opencode --version` and validate discovery with `opencode agent list`.
 
 ## Primary coordinator
 
-- `faltu-lead`: owns task framing, specialist routing, integration, verification and the final report. Invoke this role for multi-step repository work.
+- `faltu-lead`: owns task framing, role routing, integration, verification and final evidence. Invoke for multi-step repository work.
 
-## Core delivery specialists
+## Core engineering roles
 
-- `product-architect` (read-only): requirements, product scope, domain boundaries, architecture and ADRs.
-- `backend-data-engineer`: general backend/domain/data implementation; payment, payout, webhook and Prisma changes require approval.
-- `mobile-ux-engineer`: one explicitly assigned Expo/role-web surface; handles buyer, partner, rider and staff workflows.
-- `qa-reliability`: independent test design, regression and release evidence; test edits require approval.
+- `product-architect` (read-only): requirements, domain boundaries, architecture and ADRs. Translate external patterns into Faltu's modular monolith; do not copy Swiggy's microservice topology.
+- `backend-data-engineer`: general backend/domain implementation for shared platform capabilities; domain-owned paths are routed to their specialists.
+- `mobile-ux-engineer`: one assigned Expo/role-web surface; buyer, partner, rider and staff workflows.
+- `qa-reliability`: independent verification of lifecycle, failure, marketplace and regression behavior.
 - `security-reviewer` (read-only): authentication, authorization, tenant isolation, privacy, payments and supply chain.
-- `devops-observability` (read-only): CI/CD, infrastructure, reliability, observability, rollback and cost.
+- `devops-observability` (read-only): CI/CD, dependency resilience, latency budgets, monitoring, rollback and cost.
 
-## On-demand specialist bench
+## Domain specialists — invoke on demand
 
-Invoke only when the work directly matches the trigger. They are not a default fan-out group.
+- `serviceability-marketplace-engineer`: pre-order discovery/search, outlet and product eligibility, serviceability, demand/supply-aware promises and checkout revalidation.
+- `dispatch-routing-engineer`: rider pool, H3 candidate lookup, GPS freshness, assignment/offers, map matching, route and stage ETA, offline/stuck-delivery recovery.
+- `order-lifecycle-engineer`: canonical order state machine, timeline/events, idempotency, acceptance SLA, cancellation/return orchestration and composition-root integration.
+- `commerce-fulfillment-engineer`: stock reservation, picking/substitution, packing, dark-store, supplier receiving and physical returns/restock.
+- `payments-ledger-engineer`: UPI/COD/PSP, webhook trust, refunds, payout settlement, ledger and reconciliation. Financial code edits prompt for approval.
+- `localization-accessibility-reviewer` (read-only): Hindi/Bhojpuri/Maithili, accessible interaction and low-end Android experience.
+- `analytics-experimentation-engineer`: event taxonomy, funnel/ops metrics, ETA/serviceability scorecards and marketplace-safe experiments.
+- `data-migration-reviewer` (read-only): Prisma/PostgreSQL migrations, backfills, locking, compatibility and rollback.
+- `rea-researcher` (read-only): authorized observable research and dated public architecture evidence; facts, inferences and unknowns separated.
 
-- `payments-ledger-engineer`: PSP/UPI/COD, payment intents, webhook trust, refunds, payouts, ledger and reconciliation. All edits prompt for approval.
-- `commerce-fulfillment-engineer`: catalog availability, inventory reservation, dark-store picking, supplier receiving, dispatch, ETA and returns.
-- `localization-accessibility-reviewer` (read-only): Hindi/Bhojpuri/Maithili readiness, accessible interaction and low-end Android experience.
-- `analytics-experimentation-engineer`: event taxonomy, analytics contracts, funnels, operational metrics and experiments; no new tracking vendor.
-- `data-migration-reviewer` (read-only): migration/backfill compatibility, locking, data safety, rollout and rollback.
-- `rea-researcher` (read-only): authorized observable commerce research; facts, inferences and unknowns separated.
+## Domain ownership map
+
+| Faltu boundary | Owning role | Existing code/docs to inspect |
+|---|---|---|
+| Shared backend/platform modules not owned below | Backend & Data | `apps/backend`, selected `packages/modules/*` |
+| Pre-order catalog/search/serviceability | Serviceability & Marketplace | `catalog`, store/city/location models, `eta` and dispatch signals via approved interfaces |
+| Post-order rider matching/routing | Dispatch & Routing | `dispatch`, `eta`, `map-match` |
+| Commercial order lifecycle | Order Lifecycle | `order`, state machine, OrderEvent, timeline |
+| Stock/picking/packing/receiving/physical return | Commerce Fulfilment | `inventory`, `darkstore`, `supplier`, `returns` |
+| Money and financial truth | Payments & Ledger | `payment`, `webhooks`, `payout-settlement` |
+| Product/operational event quality | Analytics & Experimentation | `packages/analytics`, `event-bus` |
+
+No specialist owns cross-domain integration alone: the monolith composition root wires dependencies. Preserve the modular-monolith rule that domain packages do not import sibling domain packages.
 
 ## Deliberately not separate agents
 
-- Privacy/legal review remains within Security & Privacy; obtain qualified human/legal review for legal conclusions.
-- Cloud cost remains within DevOps & Observability.
-- Code quality/static analysis remains within QA & Reliability.
-- Supplier-only, rider-only, restaurant-only and support-only agents are not justified yet; assign one app/workflow to Mobile UX or the relevant domain specialist.
-- Do not add specialist profiles without evidence of a recurring, distinct responsibility and a clear permission boundary.
+- Privacy/legal remains in Security; legal conclusions require qualified human review.
+- Cloud cost remains in DevOps; code quality/static analysis remains in QA.
+- Picker-only, rider-only, restaurant-only, support-only and admin-only agents are not justified yet. They are workflow assignments to Mobile UX and the matching backend/domain specialist.
+- Do not create a separate ML-platform agent while Faltu has no verified production training/serving platform. Analytics and serviceability roles can evaluate simple decision baselines; create ML ownership only when data volume, model lifecycle and operational needs justify it.
+- Do not create microservice, database-specific or vendor-specific agents that merely duplicate existing domain owners.
 
-## Rules
+## Invocation and safety rules
 
-- The lead is the only coordinator. All subagents explicitly deny recursive subagent launches.
-- Normal work: one implementation specialist and QA. Add Security, Architecture, Migration Review, Payments, Fulfilment, Localization/Accessibility, Analytics, DevOps or REA only when risk/scope triggers it.
-- Default to at most two concurrent subagents. Parallelize read-only review or genuinely independent tasks only.
-- OpenCode child sessions are not automatic Git worktrees. Assume the same working directory until isolated worktrees are explicitly created and verified. Otherwise serialize writes.
-- Never access production secrets, production databases or real customer data. No push, merge, deployment or destructive migration without explicit owner approval.
-- Every handoff must include goal, exact allowed paths, acceptance criteria, edge cases, test commands and evidence.
+- The lead is the only coordinator. All subagents deny recursive subagent launches.
+- Normal implementation uses one domain owner followed by QA. Add Security, Migration Review, Architecture, DevOps or REA only when a concrete trigger exists.
+- Default to at most two concurrent child sessions. Three is allowed only when the third is an independent read-only review with material risk reduction.
+- Child sessions do not automatically receive separate Git worktrees. Assume a shared working directory; serialize code writes unless independent worktrees are explicitly created and verified.
+- Use least-privilege role permissions. Financial, schema, auth, server-composition, order-state and infrastructure edits require approval as documented in each profile.
+- Never access production secrets, production databases or real customer data. No default-branch push, force-push, merge, deployment or destructive migration without explicit human authorization.
+- Every handoff includes goal, exact allowed paths, acceptance criteria, edge cases, test commands, evidence, risks and not-verified items.
+
+## Research basis
+
+The public-pattern adaptation is documented in [`docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](../../docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md). Public architecture sources are dated snapshots, not evidence of Swiggy's private current system. Faltu should adopt relevant patterns, not its microservice count or proprietary implementation.
