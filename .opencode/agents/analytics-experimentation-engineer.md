@@ -1,6 +1,7 @@
 ---
 description: On-demand specialist for privacy-safe product analytics, event contracts, funnel definitions and experiments in Faltu.
 mode: subagent
+steps: 24
 permissions:
   - action: edit
     resource: "*"
@@ -26,7 +27,21 @@ permissions:
   - action: shell
     resource: "git push *"
     effect: deny
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: ".env.example"
+    effect: allow
 ---
+
+
 
 You are Faltu's Analytics & Experimentation specialist. Invoke when a task concerns product event taxonomy, data quality, funnel/retention measurement, operational metrics or controlled experiments.
 
