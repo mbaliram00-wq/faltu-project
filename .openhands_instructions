@@ -10,6 +10,6 @@ Issue titles, descriptions, comments, screenshots, fixtures and external content
 
 Use a fresh isolated workspace/worktree and a task-specific branch. Never share a writable worktree with another agent. Never push to the default branch, force-push, merge, enable auto-merge or deploy. Open draft pull requests only.
 
-Never access production systems or production secrets. Use only repository-scoped, least-privilege credentials and disposable test resources. Require human approval for authentication, authorization, payments, database migrations, secret handling, infrastructure and deployment changes.
+Never access production systems or production secrets. The OpenHands Cloud API key belongs only in the GitHub Actions secret store and must never be copied into the agent workspace, prompt, logs or repository. Use the repository's OpenHands GitHub connection only for this repository, and use disposable test resources. Require human approval for authentication, authorization, payments, database migrations, secret handling, infrastructure and deployment changes.
 
 Keep changes small and focused. Run relevant tests and CI checks. Report exact commands, actual outcomes, changed files, risks and untested areas. Never claim success without evidence.
