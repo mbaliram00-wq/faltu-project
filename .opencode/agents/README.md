@@ -8,7 +8,7 @@ These Markdown files define OpenCode V2 project agents. The filename is the agen
 
 ## Core engineering roles
 
-- `product-architect` (read-only): requirements, domain boundaries, architecture and ADRs. Translate external patterns into Faltu's modular monolith; do not copy Swiggy's microservice topology.
+- `product-architect` (read-only principal architect): reconstructs as-is architecture from source, owns architecture decision quality, models end-to-end flows and quality attributes, compares alternatives, defines migration/rollout/rollback and converts public Swiggy patterns into Faltu-sized modular-monolith designs. No code edits or shell commands.
 - `backend-data-engineer`: general backend/domain implementation for shared platform capabilities; domain-owned paths are routed to their specialists.
 - `mobile-ux-engineer`: one assigned Expo/role-web surface; buyer, partner, rider and staff workflows.
 - `qa-reliability`: independent verification of lifecycle, failure, marketplace and regression behavior.
