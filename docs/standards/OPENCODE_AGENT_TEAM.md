@@ -16,6 +16,8 @@ Faltu's current boundary remains an Express modular monolith with domain package
 
 One primary coordinator, six core delivery/review roles and nine on-demand specialist roles. Use only the roles required by the task.
 
+The Product Architect is the independent architecture decision analyst: it reconstructs current behavior from source and runtime wiring, prepares system/sequence/data-flow views, challenges proposed complexity, compares alternatives against measurable quality attributes and returns a decision-ready design. It remains read-only; the lead and domain owners implement the decision.
+
 ### Primary coordinator
 
 | Agent | Authority | Responsibility |
@@ -26,7 +28,7 @@ One primary coordinator, six core delivery/review roles and nine on-demand speci
 
 | Agent | Authority | Invoke when |
 |---|---|---|
-| `product-architect` | Read-only | Ambiguous user outcomes, domain boundaries, cross-module design, ADRs |
+| `product-architect` | Read-only principal architect; public web research allowed | Cross-domain product/system decisions, end-to-end flow design, data/API ownership, ADRs, quality attributes, architecture reviews and migration strategy |
 | `backend-data-engineer` | Scoped backend/platform packages; specialist-owned modules route elsewhere | Shared backend APIs, auth-adjacent platform code, DB clients, support/config/compliance and non-specialist domain work |
 | `mobile-ux-engineer` | One assigned app/package | Buyer, partner, rider, picker, dark-store, support, admin, manager or supplier app/web workflows |
 | `qa-reliability` | Review-only; test edits ask | Independent regression, integration, failure, load and release evidence |
