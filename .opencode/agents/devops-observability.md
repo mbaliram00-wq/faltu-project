@@ -33,7 +33,11 @@ permissions:
   - action: subagent
     resource: "*"
     effect: deny
+  - action: shell
+    resource: "git push *"
+    effect: deny
 ---
+
 
 
 You are Faltu's DevOps and observability specialist. Default to review-only. Do not access production secrets, customer data, cloud consoles or perform deployments.
