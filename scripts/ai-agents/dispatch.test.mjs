@@ -36,12 +36,12 @@ test('workflow gates the Cloud API key behind preflight and pins third-party act
   const preflightSection = dispatchWorkflow.slice(preflightIndex, cloudStepIndex);
   const cloudSection = dispatchWorkflow.slice(cloudStepIndex);
   assert.doesNotMatch(preflightSection, /OPENHANDS_CLOUD_API_KEY/);
-  assert.match(cloudSection, /if: steps\\.preflight\\.outputs\\.valid == 'true'/);
-  assert.match(cloudSection, /OPENHANDS_CLOUD_API_KEY: \\$\\{\\{ secrets\\.OPENHANDS_CLOUD_API_KEY \\}\\}/);
-  assert.match(dispatchWorkflow, /actions\\/checkout@[0-9a-f]{40}/);
-  assert.match(dispatchWorkflow, /actions\\/setup-node@[0-9a-f]{40}/);
-  assert.match(policyWorkflow, /actions\\/checkout@[0-9a-f]{40}/);
-  assert.match(policyWorkflow, /actions\\/setup-node@[0-9a-f]{40}/);
+  assert.ok(cloudSection.includes("if: steps.preflight.outputs.valid == 'true'"));
+  assert.ok(cloudSection.includes('OPENHANDS_CLOUD_API_KEY: ${{ secrets.OPENHANDS_CLOUD_API_KEY }}'));
+  assert.ok(dispatchWorkflow.includes('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'));
+  assert.ok(dispatchWorkflow.includes('actions/setup-node@32f57ac043e003bc1b07edcb2b9102bbbf3e92f1'));
+  assert.ok(policyWorkflow.includes('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'));
+  assert.ok(policyWorkflow.includes('actions/setup-node@32f57ac043e003bc1b07edcb2b9102bbbf3e92f1'));
 });
 
 test('accepts a repository-owner label event on an open issue', () => {
