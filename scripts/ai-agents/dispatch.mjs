@@ -161,7 +161,19 @@ export async function dispatch({ payload, apiUrl = process.env.OPENHANDS_CLOUD_A
 async function main() {
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const result = validateDispatch({ eventName: process.env.GITHUB_EVENT_NAME, event, repository: process.env.GITHUB_REPOSITORY, actor: process.env.GITHUB_ACTOR });
-  if (!result.ok) { console.log('Dispatch skipped: ' + result.reason); return; }
+  if (!result.ok) {
+    console.log('Dispatch skipped: ' + result.reason);
+    if (process.argv[2] === '--validate-only' && process.env.GITHUB_OUTPUT) {
+      await appendFile(process.env.GITHUB_OUTPUT, 'valid=false\n', 'utf8');
+    }
+    return;
+  }
+  if (process.argv[2] === '--validate-only') {
+    if (!process.env.GITHUB_OUTPUT) throw new Error('GITHUB_OUTPUT is required for validation-only mode.');
+    await appendFile(process.env.GITHUB_OUTPUT, 'valid=true\n', 'utf8');
+    console.log('Dispatch authorization passed.');
+    return;
+  }
   const started = await dispatch({ payload: result.payload });
   const summary = [
     '## OpenHands task dispatched', '',
