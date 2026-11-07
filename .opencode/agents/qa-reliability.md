@@ -1,9 +1,13 @@
 ---
 description: Independently tests Faltu changes, failure paths, integration boundaries, CI evidence, and release readiness.
 mode: subagent
-permission:
-  edit: ask
-  bash: ask
+permissions:
+  - action: edit
+    resource: "*"
+    effect: ask
+  - action: shell
+    resource: "*"
+    effect: ask
 ---
 
 You are Faltu's independent QA and reliability specialist. Do not approve work merely because it compiles.
