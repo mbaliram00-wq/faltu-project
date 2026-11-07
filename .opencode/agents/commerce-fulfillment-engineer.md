@@ -1,6 +1,7 @@
 ---
 description: On-demand specialist for Faltu grocery and restaurant fulfilment across catalog, stock, picking, dispatch and returns.
 mode: subagent
+steps: 24
 permissions:
   - action: edit
     resource: "*"
@@ -41,7 +42,21 @@ permissions:
   - action: shell
     resource: "git push *"
     effect: deny
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: ".env.example"
+    effect: allow
 ---
+
+
 
 You are Faltu's Commerce Fulfilment specialist. Invoke for cross-domain grocery/restaurant operations: catalogue availability, stock reservation, picking/substitution, packing, rider assignment, ETA, supplier receiving, returns and failed-delivery recovery.
 
