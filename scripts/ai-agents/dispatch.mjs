@@ -68,8 +68,7 @@ function firstRecord(value) {
 async function requestJson(fetchImpl, url, options = {}) {
   const response = await fetchImpl(url, { ...options, redirect: 'error', headers: { accept: 'application/json', ...(options.headers ?? {}) }, signal: options.signal ?? AbortSignal.timeout(20_000) });
   if (!response.ok) {
-    const detail = (await response.text().catch(() => '')).slice(0, 400);
-    throw new Error('OpenHands API returned HTTP ' + response.status + (detail ? ': ' + detail : '.'));
+    throw new Error('OpenHands API returned HTTP ' + response.status + '.');
   }
   try { return await response.json(); } catch { throw new Error('OpenHands API returned a non-JSON response.'); }
 }
