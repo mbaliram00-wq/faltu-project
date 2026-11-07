@@ -6,8 +6,8 @@ on:
   issue_comment:
     types: [created]
 
-# This workflow validates an issue payload and starts one isolated OpenHands Cloud conversation.
-# Issue/PR code is never executed in the GitHub Actions runner.
+# Validate the GitHub event before the API-key-bearing step. Issue/PR code is
+# never checked out or executed in the GitHub Actions runner.
 permissions:
   contents: read
   issues: read
@@ -28,6 +28,13 @@ jobs:
        contains(github.event.comment.body, '@openhands'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      GITHUB_EVENT_NAME: ${{ github.event_name }}
+      GITHUB_EVENT_PATH: ${{ github.event_path }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_ACTOR: ${{ github.actor }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+      GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
     steps:
       - name: Check out trusted default-branch dispatcher
         uses: actions/checkout@v4
@@ -40,14 +47,13 @@ jobs:
         with:
           node-version: 24
 
-      - name: Validate and dispatch to OpenHands
+      - name: Validate dispatch authorization (no OpenHands credential)
+        id: preflight
+        run: node scripts/ai-agents/dispatch.mjs --validate-only
+
+      - name: Start isolated OpenHands Cloud conversation
+        if: steps.preflight.outputs.valid == 'true'
         env:
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_EVENT_PATH: ${{ github.event_path }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
-          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           OPENHANDS_CLOUD_API_URL: ${{ vars.OPENHANDS_CLOUD_API_URL }}
           OPENHANDS_CLOUD_API_KEY: ${{ secrets.OPENHANDS_CLOUD_API_KEY }}
         run: node scripts/ai-agents/dispatch.mjs
