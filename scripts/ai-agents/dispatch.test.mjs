@@ -138,14 +138,18 @@ test('creates an isolated Cloud conversation and resolves the asynchronous start
   assert.equal(requests[1].url, 'https://app.all-hands.dev/api/v1/app-conversations/start-tasks?ids=start-task-1');
 });
 
-test('does not follow API redirects', async () => {
-  let captured;
-  const responses = [jsonResponse({ app_conversation_id: 'conversation-2' }), jsonResponse([])];
+test('sets redirect:error for every OpenHands API request', async () => {
+  const requests = [];
+  const responses = [
+    jsonResponse({ app_conversation_id: 'conversation-2' }),
+    jsonResponse([{ id: 'conversation-2', conversation_ui_url: 'https://app.all-hands.dev/canvas/conversations/conversation-2' }])
+  ];
   await dispatch({
     payload: validPayload, apiKey: 'k'.repeat(40),
-    fetchImpl: async (url, options) => { captured = options; return responses.shift(); }
-  }).catch((error) => { assert.match(error.message, /OpenHands API/); });
-  assert.equal(captured.redirect, 'error');
+    fetchImpl: async (url, options) => { requests.push(options); return responses.shift(); }
+  });
+  assert.equal(requests.length, 2);
+  assert.equal(requests.every((options) => options.redirect === 'error'), true);
 });
 
 test('fails closed when OpenHands reports a failed sandbox startup', async () => {
