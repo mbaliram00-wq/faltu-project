@@ -4,7 +4,40 @@ mode: subagent
 permissions:
   - action: edit
     resource: "*"
+    effect: deny
+  - action: edit
+    resource: "apps/*-mobile/**"
     effect: allow
+  - action: edit
+    resource: "apps/*-web/**"
+    effect: allow
+  - action: edit
+    resource: "apps/buyer-app/**"
+    effect: allow
+  - action: edit
+    resource: "apps/delivery-app/**"
+    effect: allow
+  - action: edit
+    resource: "packages/web-tokens/**"
+    effect: ask
+  - action: edit
+    resource: "packages/api-client/**"
+    effect: ask
+  - action: edit
+    resource: "docs/**"
+    effect: ask
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: ".env.example"
+    effect: allow
+  - action: subagent
+    resource: "*"
+    effect: deny
   - action: shell
     resource: "*"
     effect: ask
