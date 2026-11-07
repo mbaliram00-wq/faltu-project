@@ -35,7 +35,7 @@ Use exactly one implementation role per issue attempt. Perform a QA self-review 
 Configure these settings:
 
 - Connect the GitHub account/app to OpenHands Cloud and grant it access only to `mbaliram00-wq/faltu-project`. Grant the minimum repository permissions needed to read source, create a branch/commit and open a draft pull request.
-- Create an OpenHands Cloud API key for this integration. Add it as the repository Actions secret `OPENHANDS_CLOUD_API_KEY`. Do not paste it into an issue, commit it, or print it in logs.
+- Create an OpenHands Cloud API key for this integration. Treat it as a broad OpenHands account credential unless your deployment documents narrower scopes; use a dedicated low-privilege OpenHands account where practical. Add it only as the repository Actions secret `OPENHANDS_CLOUD_API_KEY`. The dispatcher uses it to start a conversation and never includes it in the agent prompt or workspace. Do not paste it into an issue, commit it, or print it in logs.
 - Optional repository variable `OPENHANDS_CLOUD_API_URL`: set only when using a compatible OpenHands Cloud V1 app-server base URL. If omitted, the dispatcher uses `https://app.all-hands.dev`. The value must be an HTTPS origin without path, credentials, query or fragment.
 - Configure the model/provider profile in OpenHands Cloud. Do not put provider keys or Faltu production credentials in the issue payload or repository.
 - Keep OpenHands' connected GitHub permissions limited to this repository. Do not grant repository administration, Actions/workflow administration or production infrastructure access.
