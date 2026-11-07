@@ -79,38 +79,50 @@ docs/                     # engineering knowledge base (~100 docs)
 
 ## OpenCode specialist team
 
-Project-native OpenCode V2 agent profiles live in `.opencode/agents/`. Use `faltu-lead` as the primary coordinator. The team is intentionally split into core delivery roles and an on-demand specialist bench; do not invoke everyone for every task.
+Project-native OpenCode V2 agent profiles live in `.opencode/agents/`. Use `faltu-lead` as the primary coordinator. The team mirrors Faltu's domain boundaries and is informed by publicly documented Swiggy marketplace patterns; it does **not** copy Swiggy's private architecture or microservice topology.
 
-### Core delivery roles
+### Core engineering roles
 
-- **`faltu-lead`** (primary): task framing, limited delegation, integration, independent evidence check and final report.
-- **`product-architect`** (read-only): user outcomes, domain boundaries, architecture, ADRs and sequencing.
-- **`backend-data-engineer`**: general backend/domain/API/data implementation; payment, payout, webhook, auth and Prisma paths require approval.
+- **`faltu-lead`** (primary): scope, domain routing, delegation contracts, integration, conflict resolution and evidence-based final report.
+- **`product-architect`** (read-only): user outcomes, domain boundaries, architecture, ADRs; adapts relevant external patterns to Faltu's modular monolith.
+- **`backend-data-engineer`**: shared backend/platform modules and approved non-specialist packages; domain-owned modules go to their owning specialist.
 - **`mobile-ux-engineer`**: exactly one assigned Expo/role-web app or shared mobile package.
-- **`qa-reliability`**: independent acceptance/regression verification; test edits prompt for approval.
-- **`security-reviewer`** (read-only): authentication, authorization, tenant isolation, privacy, payment and supply-chain review.
-- **`devops-observability`** (read-only by default): CI/CD, infrastructure, telemetry, rollback and cost.
-- **`rea-researcher`** (read-only): authorized observable product research; facts, inferences and unknowns kept separate.
+- **`qa-reliability`**: independent regression, marketplace lifecycle, resilience and release verification; test edits require approval.
+- **`security-reviewer`** (read-only): authentication, authorization, tenant isolation, privacy, payment security and supply chain.
+- **`devops-observability`** (read-only by default): CI/CD, dependency resilience, latency budgets, telemetry, rollback and cost.
 
-### On-demand specialist bench
+### Domain specialists — on demand
 
-- **`payments-ledger-engineer`**: PSP/UPI/COD, webhooks, refunds, payout settlement and reconciliation. Every financial code edit requires approval.
-- **`commerce-fulfillment-engineer`**: catalog, stock reservation, dark-store picking, supplier receiving, dispatch, ETA and returns.
-- **`localization-accessibility-reviewer`** (read-only): Hindi/Bhojpuri/Maithili readiness, accessibility and low-end Android experience.
-- **`analytics-experimentation-engineer`**: privacy-safe event contracts, product/operational metrics and experiments.
-- **`data-migration-reviewer`** (read-only): Prisma/PostgreSQL migration, backfill, lock, compatibility and rollback review.
+- **`serviceability-marketplace-engineer`**: pre-order search/discovery, store/product eligibility, geo/travel promise, demand/supply-aware serviceability and checkout revalidation.
+- **`dispatch-routing-engineer`**: rider availability/location, H3 candidate pool, assignment/offers, map matching, stage ETA and stuck/offline delivery recovery.
+- **`order-lifecycle-engineer`**: canonical order state machine, OrderEvent/timeline, idempotency, acceptance SLA, cancellation/return coordination and lifecycle recovery.
+- **`commerce-fulfillment-engineer`**: stock reservation/consume/release, picker/substitution, packing, dark-store, supplier receiving and physical returns/restock.
+- **`payments-ledger-engineer`**: UPI/COD/PSP intents, webhook trust, refunds, payouts, ledger and reconciliation. Financial edits require approval.
+- **`localization-accessibility-reviewer`** (read-only): Hindi/Bhojpuri/Maithili readiness, accessible interaction and low-end Android UX.
+- **`analytics-experimentation-engineer`**: event contracts, product/ops metrics, locality ETA/serviceability scorecards and marketplace-safe experiments.
+- **`data-migration-reviewer`** (read-only): Prisma/PostgreSQL migrations, backfills, locks, compatibility and rollback.
+- **`rea-researcher`** (read-only): authorized observable research and dated public architecture evidence; facts, inferences and unknowns separate.
 
-Privacy/legal stays with Security & Privacy (legal conclusions require qualified human review); cloud cost stays with DevOps; code quality stays with QA. Do not create more roles unless recurring work demonstrates a distinct scope and permission boundary.
+### Domain ownership
+
+- Pre-order catalog/search/serviceability → Serviceability & Marketplace.
+- Post-order rider assignment/routing/location → Dispatch & Routing.
+- Canonical order status/timeline/idempotency → Order Lifecycle.
+- Stock/picking/packing/supplier/physical returns → Commerce Fulfilment.
+- Payment/refund/settlement/ledger truth → Payments & Ledger.
+- Mobile/role UX → Mobile UX; independent verification → QA.
+
+Cross-domain integration belongs in `apps/backend/monolith/src/server.ts`. Domain modules must not import sibling modules. Preserve the modular monolith; do not add services, queues or infrastructure just because Swiggy has them.
 
 ### Delegation and tool rules
 
-1. Every task brief must include goal, exact allowed paths, non-goals, acceptance criteria, constraints, edge cases, tests and expected handoff.
-2. Use the smallest useful group: one implementer plus QA by default. Add specialists only when their trigger matches the task.
-3. Default to no more than two concurrent subagents. Parallelize only independent work; serialize Prisma/schema, package/lockfile, API contract, state-machine and shared-component edits.
+1. Every task brief must include goal, exact allowed paths, non-goals, acceptance criteria, constraints, edge cases, test commands and expected handoff.
+2. Use the smallest useful group: one implementation owner plus QA by default; add specialist reviewers only when their trigger matches.
+3. Default to no more than two concurrent subagents. Parallelize only independent work; serialize Prisma/schema, package/lockfile, API contract, state-machine and composition-root edits.
 4. OpenCode child sessions are not automatically separate Git worktrees. Assume a shared working directory; do not run concurrent writers unless separate worktrees are explicitly created and verified.
-5. Subagents deny recursive delegation. The lead verifies every child result and diff; output summaries are not proof.
+5. Subagents deny recursive delegation. The lead verifies every child diff and result; output summaries are not proof.
 6. Confirm MCP connectivity in the active session. Use codebase-memory/code-review-graph for navigation, REA for authorized research, Maestro for configured mobile E2E, Chrome DevTools for authorized browser debugging, claude-mem for stale context subject to source verification, and opencode_console for session diagnostics.
-7. Read-only roles remain read-only. All production data/secrets are out of bounds. Human approval is required for auth/permissions, payments, migrations, secrets, infrastructure, push, merge, release and deployment.
-8. Report agents actually invoked, paths changed, commands/exit codes, CI evidence, risks and not-verified items.
+7. Read-only roles remain read-only. Production data/secrets are out of bounds. Human approval is required for auth/permissions, payments, migrations, secrets, infrastructure, pushes, merge, release and deployment.
+8. Report agents actually invoked, paths changed, exact commands/exit codes, CI evidence, risks and not-verified items.
 
-See [`docs/standards/OPENCODE_AGENT_TEAM.md`](docs/standards/OPENCODE_AGENT_TEAM.md) and [`.opencode/agents/README.md`](.opencode/agents/README.md).
+See [`docs/standards/OPENCODE_AGENT_TEAM.md`](docs/standards/OPENCODE_AGENT_TEAM.md), [`docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md) and [`.opencode/agents/README.md`](.opencode/agents/README.md).
