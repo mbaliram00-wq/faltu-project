@@ -27,7 +27,7 @@ jobs:
        !github.event.issue.pull_request &&
        contains(github.event.comment.body, '@openhands'))
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     steps:
       - name: Check out trusted default-branch dispatcher
         uses: actions/checkout@v4
@@ -48,6 +48,6 @@ jobs:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-          OPENHANDS_WEBHOOK_URL: ${{ vars.OPENHANDS_WEBHOOK_URL }}
-          OPENHANDS_WEBHOOK_TOKEN: ${{ secrets.OPENHANDS_WEBHOOK_TOKEN }}
+          OPENHANDS_CLOUD_API_URL: ${{ vars.OPENHANDS_CLOUD_API_URL }}
+          OPENHANDS_CLOUD_API_KEY: ${{ secrets.OPENHANDS_CLOUD_API_KEY }}
         run: node scripts/ai-agents/dispatch.mjs
