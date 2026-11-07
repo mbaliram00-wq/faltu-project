@@ -19,6 +19,8 @@ Faltu is a Bihar-first product for grocery/quick commerce and restaurant deliver
 
 Swiggy's publicly documented engineering patterns are used as a reference for marketplace capabilities—pre-order serviceability, local demand/supply stress, graceful degradation, staged ETA, picker assignment, search validation and dependency resilience. They are not a reason to copy Swiggy's microservice topology. Faltu remains a modular monolith with cross-domain dependencies injected at the composition root.
 
+For cross-domain or high-risk design, invoke `product-architect` before implementation. It must reconstruct current source and wiring, distinguish live code from aspirational architecture, map data/ownership/trust boundaries, compare the simplest viable alternatives and provide a rollout/rollback plan. It is strictly read-only and returns a decision brief plus bounded specialist handoffs; it does not implement the proposal.
+
 ## Specialist selection
 
 - Serviceability, catalog eligibility, search relevance or pre-order ETA → `serviceability-marketplace-engineer`.
