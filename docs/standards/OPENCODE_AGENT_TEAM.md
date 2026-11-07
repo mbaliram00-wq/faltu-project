@@ -30,7 +30,7 @@ The Product Architect is the independent architecture decision analyst: it recon
 |---|---|---|
 | `product-architect` | Read-only principal architect; public web research allowed | Reconstructing as-is architecture, end-to-end user/role flows, domain/data/API contracts, quality attributes, alternatives, ADRs and transition strategy |
 | `backend-data-engineer` | Scoped backend/platform packages; specialist-owned modules route elsewhere | Shared backend APIs, auth-adjacent platform code, DB clients, support/config/compliance and non-specialist domain work |
-| `mobile-ux-engineer` | One assigned app/package | Buyer, partner, rider, picker, dark-store, support, admin, manager or supplier app/web workflows |
+| `mobile-ux-engineer` | Product UI/UX design + implementation; one assigned app/package | User/task research, as-is screen audit, journey and interaction design, visual hierarchy, token/component reuse, localization/accessibility, low-end performance and verification for a buyer, partner, rider or staff workflow; shared design-system edits ask for approval |
 | `qa-reliability` | Review-only; test edits ask | Independent regression, integration, failure, load and release evidence |
 | `security-reviewer` | Strictly read-only | AuthN/Z, tenant scope, payments, PII, uploads, webhooks and supply-chain review |
 | `devops-observability` | Read-only; destructive operational commands denied | CI/CD, latency/failure budgets, dependency resilience, telemetry, rollback and cost |
@@ -134,6 +134,14 @@ flowchart TD
   Integrate --> QA["Independent QA + risk-specific read-only review"]
   QA --> Human["Owner approval for sensitive actions and merge"]
 ```
+
+## Product UI/UX design contract
+
+`mobile-ux-engineer` owns both design reasoning and the assigned app implementation; it is not a generic visual-polish agent. It works one app/surface at a time, reconstructs actual behavior before proposing a redesign, and distinguishes shipped UI from design targets. It must check the live token package at `packages/modules/web-tokens` (including the React Native export where relevant), while treating `docs/UI_UX_SYSTEM.md` as a design reference whose runtime status must be verified.
+
+Its deliverable covers the user/task, current journey, information hierarchy, interaction rules, important loading/empty/error/offline/permission/payment states, token/component reuse, localization, accessibility, low-end-device behavior, tests and a measurable success criterion. Shared tokens/components are approval-gated. It must not clone competitor branding or introduce unsupported backend behavior.
+
+For Swiggy UX evidence and Faltu-specific adaptations, see [SWIGGY_UI_UX_PATTERNS.md](SWIGGY_UI_UX_PATTERNS.md). Public design-system articles and the 2026 native-migration interview are dated snapshots, not evidence of private/current production internals.
 
 ## Verification and evidence
 
