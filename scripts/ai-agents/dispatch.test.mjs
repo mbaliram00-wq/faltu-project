@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { validateDispatch, dispatch } from './dispatch.mjs';
 
 const repository = { full_name: 'mbaliram00-wq/faltu-project', default_branch: 'master', owner: { login: 'mbaliram00-wq' } };
@@ -21,6 +22,26 @@ const jsonResponse = (value, status = 200) => ({
   ok: status >= 200 && status < 300, status,
   json: async () => value,
   text: async () => JSON.stringify(value)
+});
+
+test('workflow gates the Cloud API key behind preflight and pins third-party actions', async () => {
+  const dispatchWorkflow = await readFile(new URL('../../.github/workflows/openhands-dispatch.yml', import.meta.url), 'utf8');
+  const policyWorkflow = await readFile(new URL('../../.github/workflows/openhands-policy.yml', import.meta.url), 'utf8');
+
+  const preflightIndex = dispatchWorkflow.indexOf('Validate dispatch authorization (no OpenHands credential)');
+  const cloudStepIndex = dispatchWorkflow.indexOf('Start isolated OpenHands Cloud conversation');
+  assert.ok(preflightIndex >= 0);
+  assert.ok(cloudStepIndex > preflightIndex);
+
+  const preflightSection = dispatchWorkflow.slice(preflightIndex, cloudStepIndex);
+  const cloudSection = dispatchWorkflow.slice(cloudStepIndex);
+  assert.doesNotMatch(preflightSection, /OPENHANDS_CLOUD_API_KEY/);
+  assert.match(cloudSection, /if: steps\\.preflight\\.outputs\\.valid == 'true'/);
+  assert.match(cloudSection, /OPENHANDS_CLOUD_API_KEY: \\$\\{\\{ secrets\\.OPENHANDS_CLOUD_API_KEY \\}\\}/);
+  assert.match(dispatchWorkflow, /actions\\/checkout@[0-9a-f]{40}/);
+  assert.match(dispatchWorkflow, /actions\\/setup-node@[0-9a-f]{40}/);
+  assert.match(policyWorkflow, /actions\\/checkout@[0-9a-f]{40}/);
+  assert.match(policyWorkflow, /actions\\/setup-node@[0-9a-f]{40}/);
 });
 
 test('accepts a repository-owner label event on an open issue', () => {
