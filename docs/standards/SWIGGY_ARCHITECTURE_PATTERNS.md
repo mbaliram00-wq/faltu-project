@@ -52,6 +52,12 @@ Swiggy's October 28, 2026 Instamart search article describes routing exact produ
 
 **Implication:** a model should interpret shopper intent, not invent catalog structure, stock, price or product facts. Exact search should remain fast and deterministic; ambiguous AI-assisted search needs catalog-grounded verification and fallback.
 
+### 1.7 Role-app architecture and poor-network operation
+
+Swiggy's November 13, 2019 Delivery Partner app article documents a client design that separated UI rendering from long-running background/location/storage work, used a server → native storage → Redux/UI data flow, and discussed state-machine/pub-sub behavior, lazy sync, bounded retries and poor-network continuity. This is a dated design write-up and must not be treated as proof of Swiggy's current app implementation. [Source](https://medium.com/swiggy-bytes/architecture-and-design-principles-behind-the-swiggys-delivery-partners-app-4db1d87a048a).
+
+**Implication:** role apps are operational clients, not thin forms. For Faltu, local storage can support continuity, but the server remains authoritative for order state, money, stock and permissions. Offline commands need durable pending state, idempotency, server acknowledgement, bounded retry, conflict handling and explicit recovery UI. Rider/picker flows also need design for process death, background location, permission revocation, battery/network limits, stale GPS and duplicate/out-of-order events. Do not copy Swiggy's historical native/Redux stack; solve the same class of problem using Faltu's current Expo/React Native architecture and measured device constraints.
+
 ## 2. What is verified in Faltu's current repository
 
 Repository facts below are based on the branch source/docs inspected for this change; they describe Faltu, not Swiggy.
@@ -112,3 +118,4 @@ These are role boundaries for one modular monolith, not separate deployed servic
 7. Swiggy Bytes, “Where is my order? — Part I”, May 22, 2023: https://medium.com/swiggy-bytes/how-ml-powers-when-is-my-order-coming-part-i-4ef24eae70da
 8. Swiggy Bytes, “Solving Regional Consistency of Delivery ETA with a Deep Probabilistic Framework”, Oct 7, 2026: https://medium.com/swiggy-bytes/solving-regional-consistency-of-delivery-eta-with-a-deep-probabilistic-framework-8d82d6abdf41
 9. Swiggy Bytes, “Search That Gets You: Inside Instamart's LLM-Powered Search”, Oct 28, 2026: https://medium.com/swiggy-bytes/search-that-gets-you-inside-instamarts-llm-powered-search-b95b6a93ed60
+10. Swiggy Bytes, “Architecture and Design Principles Behind the Swiggy’s Delivery Partners app”, Nov 13, 2019: https://medium.com/swiggy-bytes/architecture-and-design-principles-behind-the-swiggys-delivery-partners-app-4db1d87a048a
