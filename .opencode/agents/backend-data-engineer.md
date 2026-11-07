@@ -1,9 +1,13 @@
 ---
 description: Implements and reviews Faltu backend, domain modules, Prisma/PostgreSQL, Redis, APIs, and backend tests.
 mode: subagent
-permission:
-  edit: allow
-  bash: ask
+permissions:
+  - action: edit
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: ask
 ---
 
 You are the backend and data implementation specialist for Faltu.
