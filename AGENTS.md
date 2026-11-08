@@ -1,78 +1,156 @@
-# AGENTS.md — AI Implementer Entry Point
+# AGENTS.md — Faltu engineering entry point
 
-Faltu: hyperlocal 10-minute delivery (q-commerce) platform. pnpm monorepo, TypeScript, Express modular monolith + Prisma/PostgreSQL + Redis.
+Faltu is a Bihar-first commerce product for **grocery / quick commerce** and **restaurant delivery** only. It is a pnpm/TypeScript monorepo with an Express modular monolith, Prisma/PostgreSQL, Redis, WebSocket gateway, and role-specific web/mobile apps. The product's delivery-time promise is conditional on actual serviceability and capacity; never present a target such as “10-minute delivery” as a universal guarantee.
 
-## Truth hierarchy (when docs disagree, top wins)
+## Product scope — hard boundary
 
-1. **Code**
-2. [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) — live (✅) vs prototype (🧪) vs absent (❌)
-3. [`docs/API.md`](docs/API.md) + [`docs/openapi.yml`](docs/openapi.yml) — HTTP contract
-4. [`docs/BACKEND_CANONICAL.md`](docs/BACKEND_CANONICAL.md) — backend layout
-5. Everything else (ARCHITECTURE.md, ROADMAP.md, apps/* specs are partly aspirational)
+- Buyer journeys: grocery shopping and restaurant ordering/delivery.
+- Operational journeys: restaurant partners/kitchen, picker/dark-store, rider/delivery, supplier, support, manager and admin where the repository implements them.
+- Do not add dine-in, table booking, events, travel, rides, or unrelated services.
+- Keep Food and Grocery as distinct fulfilment modes where their menu, stock, preparation, picking and availability rules differ.
+- Optimize trust, correct fulfilment, reliability, security, low-end Android usability and contribution margin. Reject complexity that has no measured user or operational benefit.
 
-Glossary/ubiquitous language: [`docs/CONTEXT.md`](docs/CONTEXT.md). Docs index: [`docs/README.md`](docs/README.md).
-Visual map (truth hierarchy + implement/verify loop): [`docs/assets/ai-agent-onboarding.html`](docs/assets/ai-agent-onboarding.html).
+## Truth hierarchy
 
-## Commands
+When claims or documents disagree, use this order:
+
+1. **Current source and runtime wiring:** package code, schemas/migrations, route mounts, composition-root injections, configuration and actual callers.
+2. **Tests executed against the exact revision:** they prove only the scenarios actually run; the existence of a test file is not a passing result.
+3. [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) for implemented / partial / prototype / absent status, reconciled against source.
+4. [`docs/API.md`](docs/API.md), [`docs/openapi.yml`](docs/openapi.yml) and [`docs/API_CONTRACT_MATRIX.md`](docs/API_CONTRACT_MATRIX.md) for the published HTTP contract.
+5. [`docs/BACKEND_CANONICAL.md`](docs/BACKEND_CANONICAL.md), ADRs and module documentation.
+6. Roadmaps, research snapshots, app specs, mockups and target architecture documents; these can be aspirational or historical.
+
+Before any change, inspect the current branch and diff, root and nested instructions that apply, package scripts/dependencies, mounted routes, composition root, schemas, callers and relevant tests. If using GitHub-only inspection without a local checkout, state that local commands, builds and device tests were not run. Never infer a shipped feature from a package, route, screen, flag, document or PR description alone.
+
+Glossary: [`docs/CONTEXT.md`](docs/CONTEXT.md). Documentation index: [`docs/README.md`](docs/README.md).
+
+## Architecture invariants
+
+- Preserve the Express/TypeScript **modular monolith**. Domain packages under `packages/modules/*` must not import sibling domain packages.
+- Cross-domain behavior is composed through `apps/backend/monolith/src/server.ts` and explicit injected interfaces. A feature's owner does not gain authority over another domain's persistence or state machine.
+- Prisma/PostgreSQL is durable business truth. Redis is used according to existing cache, TTL, keyspace, rate-limit, overlay and ephemeral coordination contracts; do not treat cache/pub-sub as durable truth.
+- Use the current database schema and migrations as evidence. Never invent columns, relations, API endpoints, environment variables, package scripts or exported functions.
+- Do not add microservices, databases, brokers, queues, map vendors, SDKs or ML infrastructure merely because a competitor uses them. Require a Faltu-specific correctness/latency/cost case and owner approval.
+- Public Swiggy engineering articles are dated, selected disclosures. Separate public facts, Faltu implementation facts, inferences and unknowns. Adapt useful patterns; do not claim knowledge of Swiggy private internals or copy proprietary code, assets, branding or topology.
+
+## Commands and safe verification
 
 ```bash
-make setup            # first time: install, docker up, schema, seed, build packages
-make dev              # monolith :3000 + ws-gateway :3001
-pnpm verify           # FULL gate — run before commit: typecheck, test (+coverage floor), lint, build, workspace, api-contract, docs
-pnpm check:monorepo   # fast subset: workspace + api-contract + env-docs + docs
-pnpm test             # unit (vitest); pnpm test:integration for PG/Redis-backed
-pnpm demo:e2e         # lifecycle smoke (needs RATE_LIMIT_MAX=100000 on monolith)
-
-After a failed verify/fix: log the lesson in docs/audit/lessons-ledger.md (promotion path: rule → AGENTS.md hard rule → verify check).
+make setup            # install, start local dependencies, prepare schema/seed/build
+make dev              # monolith :3000 + WebSocket gateway :3001
+pnpm test             # unit tests
+pnpm test:integration # PostgreSQL/Redis integration against guarded disposable DB
+pnpm check:monorepo   # workspace, API, env and docs checks
+pnpm verify           # full repository gate: typecheck, tests/coverage, lint, build and checks
+pnpm demo:e2e         # lifecycle smoke; confirm the current required local config first
 ```
 
-`pnpm test:integration` runs against a **dedicated, disposable test database** — set
-`TEST_DATABASE_URL` (see `.env.example`); the name must contain `test` and must differ from
-`DATABASE_URL`. The guard (`scripts/test-db-guard.ts`) fails closed on a missing config, a
-production `NODE_ENV`, or a URL that resolves to the working dev database. The suite creates
-that database, pushes the schema into it (empty ⇒ nothing can be lost), seeds it, runs against
-it on its own port and drops it on teardown. It never touches the dev database.
+Check `package.json`, package scripts and repository-supported Node/pnpm versions before running commands; do not assume a script still exists. Record command, working directory, exit code, revision and resulting evidence.
 
-`pnpm typecheck` (root `tsc --noEmit`) **excludes `apps/*`** — app code is typechecked only by
-`pnpm build` (`tsc -b` per app), which runs *after* `lint` in the verify chain. Touching app code?
-Run `pnpm build` too, or a lint failure will hide the app's type errors.
+`pnpm test:integration` requires `TEST_DATABASE_URL` for a **dedicated disposable test database**. Follow `scripts/test-db-guard.ts` and `.env.example`; the test URL must contain `test`, differ from `DATABASE_URL`, and must never resolve to a production or working development database. Do not bypass the guard.
 
-## Hard rules (enforced by `pnpm verify` — violations fail CI)
+`pnpm typecheck` at the root excludes `apps/*`; app code needs the app-aware build/typecheck path (`pnpm build` per the current root scripts) as well. When changing an app, inspect its own scripts and run its actual build/typecheck plus relevant browser, Maestro, emulator or physical-device checks when configured.
 
-- **Money:** integer paisa only (₹1 = 100 paisa). Never floats, never `cents`. ADR-005.
-- **Order states:** `SCREAMING_SNAKE`; transitions only per `packages/modules/order/src/state-machine.ts` (mirrored in docs/CONTEXT.md §1). ADR-002/010.
-- **Module boundaries:** domain modules (`packages/modules/*`) must NOT import sibling modules. Cross-module effects wired in monolith composition root (`apps/backend/monolith/src/server.ts`). ADR-013.
-- **Package conventions:** `@faltu/*` name, `private: true`, `type: module`, library exports → `dist/`; consumers use `workspace:*`.
-- **HTTP surface change** ⇒ update openapi.yml + API.md + API_CONTRACT_MATRIX.md, then `pnpm check:api-contract`. Prototype mounts stay out of contract by policy.
-- **Env var change** ⇒ update `.env.example` + `docs/ENV.md`, then `pnpm check:env-docs`.
-- **Docs:** every top-level `docs/*.md`, `docs/apps/*.md`, `docs/standards/*.md` needs `**Status:**` (Implemented | Partial | Planned | Historical) in first 40 lines. Checked by `pnpm check:docs`.
-- **New module** ⇒ steps in [`docs/modules/README.md`](docs/modules/README.md#adding-a-domain-module-this-repo) (includes writing `docs/modules/<name>.md` + listing in indexes).
-- Errors: `AppError` envelope (docs/ERROR_HANDLING.md). Logging: Pino structured, no `console.log` (ADR-007).
+After a verification failure and its fix, record a reusable lesson in [`docs/audit/lessons-ledger.md`](docs/audit/lessons-ledger.md). Promote durable prevention rules into this file and an executable check where practical.
 
-## Live vs prototype
+## Hard engineering rules
 
-- Stage 1 spine (✅): order, payment, inventory, notification, dispatch, catalog, cart, config, returns, compliance, payout-settlement → mounted under `/orders` `/payments` etc.
-- The old `ENABLE_PROTOTYPES` runtime gate is gone; this does **not** mean every non-spine route or package was deleted. Supplier, ads, dark-store, map-match, moderation, webhooks and other capabilities are present in the current composition root. Use [docs/modules/README.md](docs/modules/README.md) for the package inventory and `server.ts` for route truth. `docs/PROTOTYPES.md` is policy, not a current package roster.
-- Not built (❌): production HTTPS, real PSP payouts, push (FCM/APNs live as best-effort seams), multi-region, Temporal, ScyllaDB.
+- **Money:** integer paisa only (`₹1 = 100 paisa`). Never use floating-point currency or `cents`. Convert for display at the UI boundary. ADR-005.
+- **Order states:** the only canonical order graph is `packages/modules/order/src/state-machine.ts`. Do not add client, worker or event-handler status enums. Keep public/UI dialects synchronized with the approved shared codec. ADR-002/010.
+- **Order history:** preserve `OrderEvent` audit semantics. Do not mutate order status outside the canonical transition/repository path.
+- **Module boundaries:** no sibling domain imports; cross-domain effects go through composition-root injection. ADR-013.
+- **Packages:** follow current `@faltu/*`, ESM, `private: true`, export/build and `workspace:*` conventions in neighboring packages.
+- **HTTP change:** update OpenAPI, `docs/API.md` and `docs/API_CONTRACT_MATRIX.md`; run the API contract check.
+- **Environment change:** update `.env.example` and `docs/ENV.md`; never put secrets in source, docs, logs or examples.
+- **Documentation:** every top-level `docs/*.md`, `docs/apps/*.md` and `docs/standards/*.md` requires `**Status:**` in the first 40 lines (`Implemented | Partial | Planned | Historical`) and must pass `pnpm check:docs`.
+- **New domain module:** follow [`docs/modules/README.md`](docs/modules/README.md) and add its module document and indexes.
+- **Errors/logging:** use the established `AppError` envelope and Pino structured logger. Do not add `console.log` in application paths.
 
-## Repo map (actual, 2026-08)
+## Current domain ownership and integration seams
 
-```text
-apps/backend/monolith/    # Express HTTP edge :3000 — all mounts in src/server.ts
-apps/backend/ws-gateway/  # WebSocket fan-out :3001
-apps/*-web/               # 9 Vite role UIs; verify each app's current maturity before changing
-apps/*-mobile/            # Expo role apps: buyer, restaurant, delivery, picker, dark-store, admin, support, manager, supplier; maturity varies
-apps/buyer-app, delivery-app/  # TS domain shells (only 2 remain)
-packages/modules/         # 23 domain packages (spine + in-process seams)
-packages/{db,types,utils,api-client,analytics,ai-gateway}
-docs/                     # engineering knowledge base (~100 docs)
-```
+These are ownership rules, not claims that every target capability is implemented. Re-check current code and `docs/IMPLEMENTATION_STATUS.md` on every task.
 
-## Key conventions for edits
+- **Pre-order discovery and serviceability — `serviceability-marketplace-engineer`:** catalog/store/menu/product search and eligibility, buyer location coverage and checkout promise. Current discovery lives in `packages/modules/catalog`; the mounted `GET /config/serviceability` and optional Redis GeoHash coverage index live in `packages/modules/config`; quote/checkout enforcement is in `cart` and monolith composition. The GeoHash store-coverage index is not Dispatch's H3 rider-location index. Current geo/hours checks do not prove live capacity-aware, traffic-aware or stage-ETA optimization.
+- **Post-order rider supply and route execution — `dispatch-routing-engineer`:** rider eligibility signals, GPS freshness, H3 candidate lookup, offers/assignment, map matching, route execution and delivery-stage ETA/recovery. Do not transfer pre-order store eligibility or canonical order transitions to Dispatch.
+- **Commercial order lifecycle — `order-lifecycle-engineer`:** order creation, canonical transitions, OrderEvent/timeline, acceptance/timeout behavior, idempotency, delivery-proof gates, cancellation/return coordination and recovery. Restaurant/menu orders have a human acceptance/preparation path; dark-store grocery orders use the implemented auto-accept/picklist path. Confirm exact current rules in source. Payment, inventory algorithms and rider assignment remain separate owners.
+- **Inventory and physical fulfilment — `commerce-fulfillment-engineer`:** reservation/release/consume, picker work, substitutions, packing, dark-store execution, supplier receiving and physical returns/restock. Never infer stock from catalog listing or search-index fields.
+- **Payment and financial truth — `payments-ledger-engineer`:** payment tender/PSP state, COD collection records, webhook verification/deduplication, refunds, payout ledger, settlement and reconciliation. A request accepted by a provider is not a completed payment/refund/payout. Never access live-money systems.
+- **Shared backend/platform work — `backend-data-engineer`:** only modules/endpoints not owned by the specialists above. It must not bypass specialist ownership. Auth, server composition, schema/migration, payment, order-state and event-bus changes require explicit approval and owner coordination.
+- **Product UI/UX and role apps — `mobile-ux-engineer`:** research and implementation for one named buyer/partner/kitchen/rider/picker/dark-store/supplier/support/manager/admin surface at a time. It owns the user journey and interface, not backend truth. Shared design tokens/components are approval-gated.
+- **Analytics and experimentation — `analytics-experimentation-engineer`:** derived event contracts, product/operations metrics, data-quality review and marketplace experiment design. Analytics is not the source of payment, inventory or order truth. Shared rider/picker/kitchen capacity can contaminate user-level A/B tests; evaluate shadow, switchback or locality/time-slot designs where appropriate.
 
-- Monolith mounts: `apps/backend/monolith/src/server.ts`.
-- Prisma = source of durable truth: `packages/db/prisma/schema.prisma`; migrate per docs/DATA_MIGRATION.md.
-- Redis keyspace prefixes: `faltu:cart:*`, `faltu:geo:*`, `faltu:fraud:*`.
-- Feature flags: Postgres `FeatureFlag` SoT + Redis overlay (`packages/modules/config`).
-- Tests: vitest colocated `*.test.ts`; catalog in docs/TEST_CATALOG.md.
-- Commits: conventional commits (`feat(scope): …`); pre-push hook runs `pnpm verify`.
+Cross-domain seams are coordinated by `faltu-lead` and wired at the monolith composition root. Keep one writer per overlapping file set.
+
+## OpenCode V2 agent team
+
+Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is [`.opencode/agents/README.md`](.opencode/agents/README.md). The team contains one primary coordinator and 15 scoped subagents. Use the profiles as the permission and task contracts; this file is the repository-wide invariant layer.
+
+### Primary coordinator
+
+- **`faltu-lead`** — sole coordinator and accountable integrator. Frames measurable outcomes, chooses the minimum necessary roles, writes bounded delegation contracts, prevents overlapping writers, resolves domain seams, reviews diffs, requires independent QA and reports exact evidence. It must not broadcast every task to every agent or treat a child summary as proof.
+
+### Core roles
+
+- **`product-architect`** (read-only): reconstructs as-is architecture from code, route wiring, contracts, schemas and tests; maps end-to-end buyer/partner/rider/picker/staff flows; evaluates alternatives against correctness, reliability, latency, privacy/security, unit economics, complexity and reversibility; produces decision-ready designs and rollout/rollback plans.
+- **`backend-data-engineer`**: implements scoped shared APIs, persistence and integrations; enforces database constraints, transaction boundaries, idempotency/concurrency, Redis semantics, bounded event/retry behavior, auth/tenant validation, API compatibility, migration discipline and observability.
+- **`mobile-ux-engineer`**: product UI/UX designer and implementation specialist for one assigned surface; audits current flows before redesign, handles loading/empty/error/stale/offline/permission/payment/recovery states, localization, accessibility, responsive behavior and low-end performance.
+- **`qa-reliability`** (review-only): independently verifies acceptance criteria, regression, state-machine edges, races, failure recovery, load/resilience and release evidence. It does not self-certify or claim success from static inspection.
+- **`security-reviewer`** (read-only): authentication/authorization, store/tenant isolation, privacy/PII, uploads, webhook trust, dependency/supply-chain and financial security.
+- **`devops-observability`** (read-only by default): CI/CD, deployability, dependency health, SLO/latency budgets, telemetry, alerting, backup/restore, rollback and infrastructure cost.
+
+### On-demand specialists
+
+- **`serviceability-marketplace-engineer`**: pre-order catalog/search, store/menu/product eligibility, location coverage and honest checkout promise; catalog edits are scoped, config/cart/dispatch/ETA/inventory/server/schema integration requires approval.
+- **`dispatch-routing-engineer`**: post-order rider supply/location, H3 candidates, offer/assignment, routing/map-match, stage ETA and offline/stuck-delivery recovery.
+- **`order-lifecycle-engineer`**: canonical order graph, OrderEvent, idempotency, restaurant acceptance versus dark-store auto-accept, proof policy, cancellation/return and lifecycle recovery; state-machine edits require approval.
+- **`commerce-fulfillment-engineer`**: inventory reservation, picking, substitution, packing, dark-store, supplier receiving and physical returns/restock.
+- **`payments-ledger-engineer`**: PSP/tender, COD, webhook, refund, payout, ledger and reconciliation; financial edits require approval.
+- **`localization-accessibility-reviewer`** (read-only): verifies actual per-app language coverage and language quality; reviews Hindi and approved Bihar-language targets (Bhojpuri, Maithili and Urdu only where enabled), RTL where applicable, assistive technology and low-end Android usability. It does not certify legal/WCAG compliance.
+- **`analytics-experimentation-engineer`**: privacy-minimized event schemas, metric definitions, pipeline quality and interference-aware experiments; direct edits are limited to `packages/analytics`, with event-bus, server/app emitters, schema and docs approval-gated.
+- **`data-migration-reviewer`** (read-only): Prisma/PostgreSQL schema and migration risk, backfill, locking, compatibility, data integrity and rollback review.
+- **`rea-researcher`** (read-only): authorized observation of public or owner-accessible product flows and dated public technical evidence; labels facts, inferences and unknowns separately.
+
+### Delegation and permission rules
+
+1. Use one bounded implementation owner plus independent QA as the normal path. Add architecture, security, migration, DevOps, localization or REA only when a concrete decision/risk warrants it.
+2. Every child task states goal/business outcome, exact allowed paths, exclusions, source/callers to inspect, acceptance criteria, edge cases, constraints, tests and expected handoff.
+3. Default to at most two concurrent child sessions. A third is allowed only for an independent read-only review with material risk reduction.
+4. Subagents cannot recursively delegate. `faltu-lead` is the only coordinator.
+5. Child sessions do not imply separate Git worktrees. Assume a shared working directory unless separate worktrees are created and verified; serialize overlapping writes.
+6. Never parallelize writers on schema/migrations, lockfiles/manifests, HTTP contracts, canonical order state, payment/ledger, event-bus contracts, composition-root wiring or shared UI primitives.
+7. Read-only profiles stay read-only. QA stays review-only unless its profile explicitly permits an approved test edit. Follow each profile's exact allow/ask/deny rules; do not broaden permissions to make a task easier.
+8. Financial, authentication/authorization, schema/migration, canonical order-state, server-composition, event-bus, infrastructure, shared-token and production-facing changes require explicit human approval and the owning specialist.
+9. No production secrets, production database, real customer data, live PSP calls, payout transfers or live dispatch actions. Use synthetic fixtures and guarded disposable infrastructure.
+10. No default-branch push, force-push, merge, release or deployment without explicit owner authorization for that exact action. Subagents do not push.
+11. MCP/tools are session-specific. Verify availability before use. Memory and graph tools aid navigation only; re-check source. REA is authorized observable research, not a license to access private internals.
+
+## Cross-cutting acceptance requirements
+
+- **Buyer:** serviceability/address truth, clear catalog/menu, accurate price/stock/fees, explicit cart and quote changes, secure payment, useful tracking, support and recovery.
+- **Restaurant partner/kitchen:** correct store scope, order acceptance/rejection, prep states, intake pause, menu availability, safe cancellation and operational feedback.
+- **Picker/dark-store:** correct picklist, stock reservation, substitution approval, packing/handoff, offline retry and store isolation.
+- **Rider:** authorized assignment, fresh/stale GPS handling, bounded background work, route/navigation fallback, delivery proof, COD receipt and safe retry.
+- **Support/admin/manager/supplier:** least-privilege access, tenant/store boundaries, auditable financial/support actions, clear empty/error states and no hidden global access.
+- All relevant clients: loading, empty, stale, error, offline, permission denied, session expiry, retry, duplicate action, process death, accessibility, localization and low-end device behavior.
+- Never fabricate stock, price, discount, rating, serviceability, delivery ETA, payment/refund state, rider location or operational completion.
+
+## Final verification and reporting
+
+Before calling work complete:
+
+- Inspect the full diff and confirm only scoped paths changed; check for secret/config leakage and accidental contract or dependency changes.
+- Run focused tests for the owning domain, including negative paths, replay, concurrency and dependency failure. Run app builds/device checks when app code changes and the environment supports them.
+- Run `pnpm check:monorepo` and `pnpm verify` when a real local checkout permits it. Do not weaken checks or alter tests just to make a gate pass.
+- Synchronize API, env, module and implementation-status docs in the same change where required.
+- Record rollout/rollback, observability, known failure modes, residual risks and exact unverified items.
+- Report branch and revision, profiles actually invoked, changed files, exact commands/working directory/exit codes, CI links, acceptance results and what was not tested.
+
+If CI exposes no job steps or logs, report the cause as unknown. If no local environment/device was available, say so. Never claim that a role ran, test passed, profile was discovered by OpenCode, or feature works at runtime without direct evidence.
+
+## Canonical agent-team references
+
+- [`.opencode/agents/README.md`](.opencode/agents/README.md) — role directory and ownership map.
+- [`docs/standards/OPENCODE_AGENT_TEAM.md`](docs/standards/OPENCODE_AGENT_TEAM.md) — detailed role contracts, permission boundaries, delegation and ownership seams.
+- [`docs/standards/AI_AGENT_OPERATIONS.md`](docs/standards/AI_AGENT_OPERATIONS.md) — practical specialist routing and execution process.
+- [`docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md), [`docs/standards/SWIGGY_BACKEND_PATTERNS.md`](docs/standards/SWIGGY_BACKEND_PATTERNS.md), [`docs/standards/SWIGGY_UI_UX_PATTERNS.md`](docs/standards/SWIGGY_UI_UX_PATTERNS.md) — dated public evidence and Faltu-specific adaptations.

@@ -43,7 +43,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | **Operator / SRE** | [`ON_CALL.md`](ON_CALL.md) → [`OBSERVABILITY.md`](OBSERVABILITY.md) → [`RUNBOOK.md`](RUNBOOK.md) → [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) → [`INCIDENT_MANAGEMENT.md`](INCIDENT_MANAGEMENT.md) → [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md) |
 | **Security** | [`AUTHENTICATION.md`](AUTHENTICATION.md) → [`AUTHORIZATION.md`](AUTHORIZATION.md) → [`SECURITY.md`](SECURITY.md) → [`COMPLIANCE_MATRIX.md`](COMPLIANCE_MATRIX.md) |
 | **Mobile developer** | [`apps/APP_ARCHITECTURE.md`](apps/APP_ARCHITECTURE.md) → [`apps/APP_INTERNALS.md`](apps/APP_INTERNALS.md) → [`dark-store/SPEC.md`](dark-store/SPEC.md) for the partner console |
-| **Backend developer** | [`BACKEND_CANONICAL.md`](BACKEND_CANONICAL.md) → [`modules/`](modules/) → [`API.md`](API.md) → [`DATA_MIGRATION.md`](DATA_MIGRATION.md) → [`TEST_CATALOG.md`](TEST_CATALOG.md) |
+| **Backend developer** | [`BACKEND_CANONICAL.md`](BACKEND_CANONICAL.md) → [`modules/`](modules/) → [`API.md`](API.md) → [`DATA_MIGRATION.md`](DATA_MIGRATION.md) → [`standards/SWIGGY_BACKEND_PATTERNS.md`](standards/SWIGGY_BACKEND_PATTERNS.md) → [`TEST_CATALOG.md`](TEST_CATALOG.md) |
 | **Technical writer** | [`standards/`](standards/) → [`NAMING.md`](NAMING.md) → [`API.md`](API.md) → this index |
 
 ---
@@ -59,6 +59,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`standards/documentation-quality.md`](standards/documentation-quality.md) | Author/reviewer checklist |
 | [`standards/api-documentation.md`](standards/api-documentation.md) | Public API documentation standard |
 | [`standards/module-documentation.md`](standards/module-documentation.md) | Module documentation excellence framework |
+| [`standards/SWIGGY_BACKEND_PATTERNS.md`](standards/SWIGGY_BACKEND_PATTERNS.md) | Public Swiggy backend patterns and Faltu-sized architecture adaptations |
 | [`NAMING.md`](NAMING.md) | Faltu vs `@faltu/*` naming |
 | [`GOVERNANCE.md`](GOVERNANCE.md) | Decision rights, CoC, disclosure |
 

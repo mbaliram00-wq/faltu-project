@@ -9,6 +9,7 @@
 | [documentation-quality.md](./documentation-quality.md) | Short author/reviewer checklist |
 | [api-documentation.md](./api-documentation.md) | Public HTTP API documentation excellence (OpenAPI + API.md) |
 | [module-documentation.md](./module-documentation.md) | **Module documentation excellence** — domain/shared package references under `docs/modules/` |
+| [SWIGGY_BACKEND_PATTERNS.md](./SWIGGY_BACKEND_PATTERNS.md) | Public Swiggy backend patterns, source caveats and Faltu modular-monolith adaptations |
 | [liquid-glass.md](./liquid-glass.md) | **Liquid Glass standard** — functional-layer glass rules, platform policy, budgets, a11y |
 | [documentation-audit-report.md](./documentation-audit-report.md) | Historical audit report — superseded by `docs/audit/` gap analyses |
 
