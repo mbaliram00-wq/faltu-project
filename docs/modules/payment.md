@@ -114,6 +114,68 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for the shared-secret/HMAC
 | `ProcessedWebhook` | unique gatewayTxId ledger for confirm idempotency |
 | `Refund` | refund ledger (R4): paymentId, orderId, amountPaisa, status, pspRefundId?, reason?, actorId?, supportCaseId?, supportCaseAuditRecordedAt?, unique idempotencyKey |
 
+## Payment/provider correlation
+
+- Internal `Payment.id` is generated first; the Razorpay provider order is created
+  afterwards with notes `{ paymentId, orderId }`.
+- `Payment.razorpayOrderId` durably stores the Razorpay order id (additive,
+  nullable, unique).
+- `Payment.gatewayTxId` stores the Razorpay payment transaction id after capture.
+- Webhook resolution uses the internal `paymentId` from provider notes; invalid
+  or unknown correlation is rejected.
+
+## Idempotency and recovery
+
+- `Idempotency-Key` replay returns the same internal payment.
+- Replay returns the stored Razorpay checkout handle when present.
+- If provider-order creation was interrupted, retry calls `ensureRazorpayCheckout`
+  to create/persist it without a second internal payment.
+- Different request body with the same key returns `IDEMPOTENCY_KEY_CONFLICT`.
+- Concurrent retries are serialized by the unique idempotency key; the loser
+  re-fetches the winner.
+
+## Web payment capability (buyer-web)
+
+Supported:
+- `COD` (Cash on Delivery) — always available; order confirms server-side at creation.
+- `PREPAID` — available only through the Razorpay browser checkout seam when the
+  monolith has `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET`. The backend creates the
+  provider order (`POST /payments/checkout` returns `razorpay`); the browser
+  receives only `orderId` + `keyId`; the Razorpay callback never marks the
+  order paid. Confirmation is established server-side via the HMAC-verified
+  webhook (`POST /payments/webhook`) or polled payment status.
+
+Unsupported on web (fail closed):
+- Distinct UPI / Wallet / Card rails — buyer-web has no separate PSP rail; these
+  are not offered as distinct methods. `resolveCheckoutTender` throws for any
+  value other than `cod`/`prepaid`.
+
+Required environment variables:
+- `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (provider).
+- `RAZORPAY_WEBHOOK_SECRET` (or `PAYMENT_WEBHOOK_SECRET` fallback) for HMAC.
+- `PAYMENT_WEBHOOK_SECRET` for mock/shared-secret path.
+
+Production prerequisites:
+- `NODE_ENV=production` requires a configured PSP (`assertLivePspInProduction`);
+  mock confirmation is disabled (`disableClientConfirm = !!razorpayProvider`).
+- Browser must be able to load `https://checkout.razorpay.com/v1/checkout.js`.
+
+Known limitations:
+- Webhook delivery may be delayed; UI shows "Payment submitted · awaiting
+  confirmation" instead of PAID until authoritative evidence exists.
+- No sandbox/live payment evidence is claimed; verify with sandbox keys only.
+- Buyer-mobile retains its native Razorpay seam and is unaffected.
+
+## Webhook lifecycle
+
+- Only HMAC-verified Razorpay events (or shared secret in dev) are accepted.
+- `payment.captured` confirms the payment and advances the order.
+- `payment.failed` marks the payment FAILED and releases inventory via the
+  existing order cancellation flow.
+- Duplicate events are idempotent.
+- Delayed webhooks leave the payment PENDING until verified; buyer-web polls
+  with a bounded timeout and never infers PAID from the browser callback.
+
 ## Cross-module behavior
 
 ```mermaid

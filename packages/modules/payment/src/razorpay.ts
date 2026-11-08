@@ -118,6 +118,14 @@ export function createRazorpayProvider(config: RazorpayConfig) {
       return fetchRazorpay<RazorpayOrder>(config, `/orders/${orderId}`);
     },
 
+    async fetchOrdersByReceipt(receipt: string): Promise<RazorpayOrder[]> {
+      const res = await fetchRazorpay<{ entity?: string; count?: number; items?: RazorpayOrder[] }>(
+        config,
+        `/orders?receipt=${encodeURIComponent(receipt)}`,
+      );
+      return Array.isArray(res.items) ? res.items : [];
+    },
+
     async fetchPayment(paymentId: string): Promise<RazorpayPayment> {
       return fetchRazorpay<RazorpayPayment>(config, `/payments/${paymentId}`);
     },

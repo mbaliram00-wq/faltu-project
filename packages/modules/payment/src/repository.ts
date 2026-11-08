@@ -12,6 +12,7 @@ function toPayment(row: {
   status: string;
   provider: string;
   gatewayTxId: string | null;
+  razorpayOrderId?: string | null;
   cardFingerprint?: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -25,6 +26,7 @@ function toPayment(row: {
     status: row.status as Payment['status'],
     provider: row.provider,
     gatewayTxId: row.gatewayTxId ?? undefined,
+    razorpayOrderId: row.razorpayOrderId ?? null,
     cardFingerprint: row.cardFingerprint ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -47,6 +49,37 @@ export async function findByOrderId(orderId: string): Promise<Payment | null> {
   const row = await prisma.payment.findUnique({ where: { orderId } });
   if (!row) return null;
   return toPayment(row);
+}
+
+export async function findByRazorpayOrderId(razorpayOrderId: string): Promise<Payment | null> {
+  const row = await prisma.payment.findUnique({ where: { razorpayOrderId } });
+  if (!row) return null;
+  return toPayment(row);
+}
+
+export async function claimRazorpayOrderId(id: string, razorpayOrderId: string): Promise<Payment | null> {
+  // Never let a provider order be claimed by two different internal payments.
+  const owner = await prisma.payment.findUnique({ where: { razorpayOrderId } });
+  if (owner && owner.id !== id) {
+    throw conflict('Razorpay order already linked to another payment', {
+      code: 'RAZORPAY_ORDER_CONFLICT',
+      razorpayOrderId,
+      paymentId: owner.id,
+    });
+  }
+  // Conditional persistence: only claim when no provider order is stored yet.
+  // This closes the race between two workers recovering/creating for the same row.
+  await prisma.payment.updateMany({
+    where: { id, razorpayOrderId: null },
+    data: { razorpayOrderId },
+  });
+  const row = await prisma.payment.findUnique({ where: { id } });
+  if (!row) return null;
+  return toPayment(row);
+}
+
+export async function updateRazorpayOrderId(id: string, razorpayOrderId: string): Promise<Payment | null> {
+  return claimRazorpayOrderId(id, razorpayOrderId);
 }
 
 export async function findByIdempotencyKey(idempotencyKey: string): Promise<Payment | null> {

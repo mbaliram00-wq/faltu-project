@@ -444,6 +444,11 @@ model Payment {
   provider            String   @default("razorpay")
   gatewayTxId         String?  @unique
   /**
+   * Razorpay provider order id created for this payment (checkout handle). Null for
+   * mock/non-Razorpay payments or before provider-order creation completes.
+   */
+  razorpayOrderId     String?  @unique
+  /**
    * Mock-PSP/PSP card fingerprint (FRAUD_DETECTION.md card velocity); null for non-card.
    */
   cardFingerprint     String?
