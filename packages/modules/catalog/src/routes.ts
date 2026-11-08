@@ -21,7 +21,9 @@ async function lockStoreSupportCase(
   tx: Prisma.TransactionClient,
   caseId: string,
 ): Promise<void> {
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(19007, hashtext(${caseId}))`;
+  // The bare lock returns void, which Prisma's raw result parser cannot
+  // deserialize; wrapping it yields a scalar instead.
+  await tx.$queryRaw`SELECT 1 AS "locked" FROM (SELECT pg_advisory_xact_lock(19007, hashtext(${caseId}))) t`;
 }
 
 async function assertNoUnresolvedSupportRefund(

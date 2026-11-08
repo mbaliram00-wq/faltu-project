@@ -162,6 +162,12 @@ describe('supplier route authorization', () => {
       where: { storeId: 'store-a' },
       orderBy: { createdAt: 'desc' },
       take: 100,
+      include: {
+        receipts: {
+          orderBy: { receivedAt: 'asc' },
+          select: { id: true, quantity: true, status: true, coldChain: true },
+        },
+      },
     });
   });
 
@@ -179,6 +185,12 @@ describe('supplier route authorization', () => {
       where: {},
       orderBy: { createdAt: 'desc' },
       take: 100,
+      include: {
+        receipts: {
+          orderBy: { receivedAt: 'asc' },
+          select: { id: true, quantity: true, status: true, coldChain: true },
+        },
+      },
     });
   });
 
