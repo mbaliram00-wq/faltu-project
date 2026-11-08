@@ -22,7 +22,7 @@ The Product Architect is the independent architecture decision analyst: it recon
 
 | Agent | Authority | Responsibility |
 |---|---|---|
-| `faltu-lead` | Delegates, edits and integrates; sensitive paths ask | Scope, specialist selection, task contracts, conflict resolution, final verification and report |
+| `faltu-lead` | Sole coordinator; sensitive paths remain approval-gated | Frames one measurable outcome, assigns minimum roles and non-overlapping writers, resolves seams, reviews every diff, requires independent QA and reports evidence. No blanket fan-out or recursive delegation. |
 
 ### Core engineering roles
 
@@ -39,23 +39,39 @@ The Product Architect is the independent architecture decision analyst: it recon
 
 | Agent | Domain ownership | Permission boundary | Trigger |
 |---|---|---|---|
-| `serviceability-marketplace-engineer` | Pre-order catalog/search, outlet/product eligibility, store hours/intake, geo/travel promise, demand/supply-aware serviceability and checkout revalidation | Catalog edits allowed; dispatch/ETA/inventory/server/schema integration asks | Listing/search/menu/cart/checkout promises, locality capacity or serviceability defect |
+| `serviceability-marketplace-engineer` | Pre-order discovery, store/product/menu eligibility, customer-location coverage and honest delivery promise | Catalog edits allowed; config serviceability, cart/checkout, dispatch, ETA, inventory, server and schema integration ask | Address coverage, listing/search/menu eligibility, stale promise, false serviceability or checkout-revalidation defect |
 | `dispatch-routing-engineer` | Rider availability/location, H3 candidate pool, offers/assignment, route/map-match, stage ETA and stuck/offline delivery recovery | Dispatch/ETA/map-match package edits allowed; order/server/inventory/schema integration asks | Rider matching, route/ETA, GPS, assignment and dispatch reliability |
-| `order-lifecycle-engineer` | Canonical order graph, OrderEvent/timeline, idempotency, acceptance SLA, cancellation/return coordination and lifecycle recovery | Order package edits allowed; state machine and cross-domain/server/schema edits ask | Order state, timeline, lifecycle race, recovery, idempotency or cross-domain orchestration |
+| `order-lifecycle-engineer` | Canonical commercial order graph, OrderEvent history, idempotency, acceptance rules, proof gates and lifecycle recovery | Order package edits allowed; state-machine, server-composition, event-bus, schema and cross-domain edits ask | Order creation/status/timeline, restaurant acceptance versus dark-store auto-accept, proof, cancellation/return race or recovery |
 | `commerce-fulfillment-engineer` | Inventory reserve/release/consume, picker/substitution, packing, dark-store execution, supplier receiving and physical return/restock | Inventory/darkstore/supplier/returns edits allowed; catalog/dispatch/order/server/schema changes routed or ask | Stock, picking, substitution, fulfilment handoff and warehouse/store operation |
 | `payments-ledger-engineer` | UPI/COD/PSP intents, webhook verification/dedup, refunds, payouts, ledger and reconciliation | All financial edits ask; no live-money or PSP-account access | Payment, refund, payout, settlement or money-integrity task |
-| `localization-accessibility-reviewer` | Hindi/Bhojpuri/Maithili readiness, accessible interaction and low-end Android UX | Read-only | Localization/accessibility audit; Mobile UX implements fixes |
-| `analytics-experimentation-engineer` | Event contracts, funnel/ops metrics, regional ETA/serviceability measurement and marketplace-safe experiments | Analytics/event-bus edits scoped; app instrumentation asks | Instrumentation, measurement, search/ETA/dispatch metrics and experiment design |
+| `localization-accessibility-reviewer` | Actual per-app English/Hindi and approved Bihar-language coverage (Bhojpuri, Maithili, Urdu), accessible workflows and low-end-device usability | Read-only | Locale rollout, voice/input comprehension, RTL where Urdu is enabled, TalkBack/VoiceOver/keyboard or critical-task accessibility audit |
+| `analytics-experimentation-engineer` | Privacy-minimized event contracts, metric definitions, data-quality validation and marketplace-safe experiments | `packages/analytics` scoped; event-bus, monolith/app emitters, schema and docs ask | Funnel/ops instrumentation, serviceability/ETA/dispatch scorecards, experiment design or data-quality defect |
 | `data-migration-reviewer` | Prisma/PostgreSQL migration, backfill, lock, compatibility and rollback review | Read-only; no shell or DB commands | Schema, index, backfill, migration and data deletion changes |
 | `rea-researcher` | Authorized public/owned product and architecture research | Read-only web research | Swiggy flow research, public architecture comparison and customer journey research |
 
 ### Ownership seams
 
-- **Serviceability vs dispatch:** Serviceability owns pre-order outlet/product eligibility and customer promise. Dispatch owns post-order rider assignment, location and route execution. ETA data may be consumed by both; changes to shared ETA integration require lead coordination.
+- **Serviceability vs dispatch:** Serviceability owns pre-order outlet/product eligibility; dispatch owns post-order rider assignment, rider location and route execution. The current Faltu serviceability HTTP surface is mounted from `config` (`GET /config/serviceability`) and the GeoHash coverage index is not the dispatch H3 rider index. `catalog` owns product/store discovery; `cart` and the composition root enforce quote/checkout revalidation. Shared ETA changes require lead coordination.
 - **Order vs payment:** Order owns the commercial lifecycle and canonical state machine. Payments owns PSP truth, payment/refund state and financial ledger. Neither may infer completion from the other's request acceptance.
 - **Order vs fulfilment:** Order owns status/timeline. Commerce Fulfilment owns stock/picking/packing operations. Stock and picking effects remain injected into the order flow through the composition root.
 - **Search vs analytics:** Catalog/search owns deterministic retrieval and catalog constraints. Analytics owns event definitions, evaluation and experiment methodology. LLM output is never catalog truth.
 - **Partner/rider/staff apps:** Mobile UX owns the assigned screen/workflow implementation; domain specialists own backend contracts. Do not create one agent per app role.
+
+### Current serviceability truth and target boundary
+
+The mounted Faltu check is not a fully proven dynamic marketplace optimizer. Inspect `packages/modules/config` and the actual composition root: current evidence describes coordinate/radius checks, city/store hours and an optional Redis GeoHash prefilter with exact-distance verification/fallback. `packages/modules/catalog` owns store/product/menu listing and PostgreSQL search with optional Typesense. `packages/modules/cart` and server composition are the quote/checkout enforcement seam. Current code does not by itself prove live rider/picker capacity, traffic-aware road routing or stage-aware ETA. Treat those as proposals until source and tests establish the connections. Dispatch H3 is a separate rider-location index.
+
+### Order lifecycle truth and two fulfilment paths
+
+The order agent must read `packages/modules/order/src/state-machine.ts` as the only status graph and preserve `OrderEvent` audit history. Restaurant/menu stores have human acceptance and a Faltu-owned acceptance timeout; dark stores use the current auto-accept path and create a picklist. MAC is a pending decision/metadata path, not a new order status. Delivery completion is subject to server-side proof policy. Refund, stock release/restock, payment settlement and rider assignment are separate facts owned by their specialists. Cross-domain effects remain injected at the composition root; do not invent sibling imports, exactly-once events, a Temporal worker or cross-domain atomicity.
+
+### Analytics and experiment integrity
+
+The analytics SDK/ingest/optional bus path is derived observation, not financial or order source of truth. Verify actual emitters, consumers, retention and app adoption. Preserve server-side PII scrubbing and bounded, non-blocking transport; measure de-duplication at its real boundary. Shared rider, picker and kitchen capacity can contaminate buyer-level control groups, so ETA, dispatch, batching and serviceability experiments need shadow, switchback or locality/time-slot cluster designs where justified. Do not experiment on payment, price, privacy, fraud or safety controls without explicit approval.
+
+### Localization and accessibility evidence
+
+The current localization strategy records English as the engineering MVP baseline and regional rollout as product work; Hindi, Bhojpuri, Maithili and Urdu coverage must be verified per app rather than assumed. Urdu, when enabled, needs RTL and bidirectional-input checks. Web review uses the repository WCAG 2.2 AA target; native review checks platform accessibility APIs such as TalkBack and VoiceOver. These are testing targets, not legal-conformance certification. The reviewer stays read-only and hands accepted fixes to the UI owner.
 
 ## Roles deliberately not created
 
