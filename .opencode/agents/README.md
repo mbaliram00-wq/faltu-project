@@ -4,7 +4,7 @@ These Markdown files define OpenCode V2 project agents. The filename is the agen
 
 ## Primary coordinator
 
-- `faltu-lead`: owns task framing, role routing, integration, verification and final evidence. Invoke for multi-step repository work.
+- `faltu-lead`: sole coordinator; scopes one measurable outcome, selects the minimum necessary specialists, assigns non-overlapping writers, resolves ownership seams, reviews diffs, requires independent QA and reports only verified evidence. No blanket fan-out.
 
 ## Core engineering roles
 
@@ -17,13 +17,13 @@ These Markdown files define OpenCode V2 project agents. The filename is the agen
 
 ## Domain specialists — invoke on demand
 
-- `serviceability-marketplace-engineer`: pre-order discovery/search, outlet and product eligibility, serviceability, demand/supply-aware promises and checkout revalidation.
+- `serviceability-marketplace-engineer`: pre-order store/product/menu eligibility and delivery promise. Catalog/search is its direct edit surface; the mounted serviceability check is in config, checkout enforcement is in cart/composition wiring, and dispatch/ETA/inventory integration requires approval. It must separate current geo/hour checks from target dynamic-capacity designs.
 - `dispatch-routing-engineer`: rider pool, H3 candidate lookup, GPS freshness, assignment/offers, map matching, route and stage ETA, offline/stuck-delivery recovery.
-- `order-lifecycle-engineer`: canonical order state machine, timeline/events, idempotency, acceptance SLA, cancellation/return orchestration and composition-root integration.
+- `order-lifecycle-engineer`: canonical commercial order graph, append-only OrderEvent history, idempotency, acceptance/timeout rules, proof gates and cancel/return recovery. Restaurant human acceptance and dark-store auto-accept/picking remain distinct; money, stock algorithms and rider matching stay with their owners.
 - `commerce-fulfillment-engineer`: stock reservation, picking/substitution, packing, dark-store, supplier receiving and physical returns/restock.
 - `payments-ledger-engineer`: UPI/COD/PSP, webhook trust, refunds, payout settlement, ledger and reconciliation. Financial code edits prompt for approval.
-- `localization-accessibility-reviewer` (read-only): Hindi/Bhojpuri/Maithili, accessible interaction and low-end Android experience.
-- `analytics-experimentation-engineer`: event taxonomy, funnel/ops metrics, ETA/serviceability scorecards and marketplace-safe experiments.
+- `localization-accessibility-reviewer` (read-only): audits actual per-app language coverage (English/Hindi plus approved Bihar-language targets such as Bhojpuri, Maithili and Urdu), screen-reader/keyboard access, localization quality and low-end Android behavior. It does not certify compliance or implement fixes.
+- `analytics-experimentation-engineer`: decision-led, privacy-minimized event contracts, product/operations metric definitions, data-quality checks and marketplace experiments that account for shared rider/picker capacity and cohort interference.
 - `data-migration-reviewer` (read-only): Prisma/PostgreSQL migrations, backfills, locking, compatibility and rollback.
 - `rea-researcher` (read-only): authorized observable research and dated public architecture evidence; facts, inferences and unknowns separated.
 
@@ -32,7 +32,7 @@ These Markdown files define OpenCode V2 project agents. The filename is the agen
 | Faltu boundary | Owning role | Existing code/docs to inspect |
 |---|---|---|
 | Shared backend/platform modules not owned below | Backend & Data | `apps/backend`, selected `packages/modules/*` |
-| Pre-order catalog/search/serviceability | Serviceability & Marketplace | `catalog`, store/city/location models, `eta` and dispatch signals via approved interfaces |
+| Pre-order catalog/search/serviceability | Serviceability & Marketplace | `catalog` for discovery; `config` for the mounted GeoHash/haversine + hours check; `cart`/composition root for quote/checkout revalidation; ETA/dispatch/inventory only through approved interfaces |
 | Post-order rider matching/routing | Dispatch & Routing | `dispatch`, `eta`, `map-match` |
 | Commercial order lifecycle | Order Lifecycle | `order`, state machine, OrderEvent, timeline |
 | Stock/picking/packing/receiving/physical return | Commerce Fulfilment | `inventory`, `darkstore`, `supplier`, `returns` |
