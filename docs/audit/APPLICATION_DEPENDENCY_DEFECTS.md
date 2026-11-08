@@ -6,14 +6,12 @@
 
 ---
 
-## D1 · P2 · support-mobile missing shared workspace deps
-- **File:** `apps/support-mobile/package.json`
-- **Evidence (M):** `dependencies` omit `@faltu/utils`, `@faltu/web-tokens`, `@react-native-async-storage/async-storage`, `react-native-safe-area-context` — all present in the other 8 Expo apps (Phase 0 sweep).
-- **Root cause:** created later/standalone; pnpm `autoInstallPeers:true` + hoisting masked it in local installs.
-- **Impact:** install-graph drift risk in CI (frozen lockfile) and in the committed Android project; transitive breakage when siblings update.
-- **Branch check (G):** `chore/ponytail-app-portfolio-phase-1` does not touch `apps/support-mobile` (diff empty). No PR.
-- **Fix:** declare the four deps explicitly (no version drift beyond sibling ranges). Test: `pnpm --filter @faltu/support-mobile test` + `pnpm install --frozen-lockfile` (lockfile regen in same commit).
-- **Acceptance:** manifest parity with siblings; verify unaffected.
+## D1 · CLOSED (not a defect) — support-mobile "missing shared workspace deps" (Batch 2, 2026-11-07)
+
+- **Correction:** Batch 2 verification showed `apps/support-mobile` does **not** import `@faltu/utils`, `@faltu/web-tokens`, `@react-native-async-storage/async-storage`, or `react-native-safe-area-context` (recursive grep across `apps/support-mobile` returned zero hits for all four). `SafeAreaView` comes from `react-native` core (`App.tsx`). The manifest already declares every direct import. The original P2 claim was an inference from sibling-manifest parity, not from imports — code wins (truth hierarchy, AGENTS.md).
+- **Manifest (unchanged):** `@expo/metro-runtime`, `@expo/vector-icons`, `@faltu/api-client`, `expo`, `expo-font`, `expo-status-bar`, `expo-system-ui`, `react`, `react-native`.
+- **Evidence:** `docs/audit/SUPPORT_MOBILE_DEPENDENCY_AUDIT_2026-11-07.md` (build/test/Metro/monorepo verify all green).
+- **No manifest or lockfile modification required.**
 
 ## D2 · P2 (does not block) · 8 web consoles are vanilla-TS by design — document, don't "fix"
 - **Files:** `apps/{admin,dark-store,manager,picker,restaurant,rider,supplier,support}-web/package.json`
@@ -51,6 +49,8 @@
 - **Release gate (recommended):** (a) prod env must set RAZORPAY_KEY_ID/SECRET or document "mobile-first checkout only"; (b) buyer-web needs a Razorpay.js seam or an explicit "mobile app required for card/UPI" UX before PREPAID is advertised on web; (c) keep `disableClientConfirm` defaulting true whenever a provider is configured (already the case — do not flip it).
 - **Batch 3 code change:** buyer-web now has a Razorpay browser checkout seam; PAID is shown only after server-confirmed payment status polling. Mock confirm remains dev-only and is gated by `disableClientConfirm` in production.
 
+## Explicitly not defects
 - `buyer-app` / `delivery-app` dual consumption (web+mobile) is intentional shared-domain architecture (85%/90% enforced floors).
 - `qa/`, `apps/restaurant-mobile/android/.kotlin/` untracked artifacts: runbook + the exact target of PR #166.
 - `pnpm-workspace.yaml` triple-glob (apps/*, apps/backend/*, packages/**/*) correctly includes all 20 apps + monolith + ws-gateway (verified by `check:workspace` PASS count in PR #165 evidence).
+- D1 (support-mobile "missing deps") — verified not a defect; see `SUPPORT_MOBILE_DEPENDENCY_AUDIT_2026-11-07.md`.
