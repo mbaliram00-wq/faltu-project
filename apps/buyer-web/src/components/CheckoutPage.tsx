@@ -75,9 +75,7 @@ function PaymentStep() {
   const setMethod = useStore((s) => s.setCheckoutPaymentMethod);
   const options = [
     { value: 'cod', label: 'Cash on delivery' },
-    { value: 'upi', label: 'UPI' },
-    { value: 'wallet', label: 'Wallet' },
-    { value: 'card', label: 'Card' },
+    { value: 'prepaid', label: 'Pay online (prepaid)' },
   ];
   return (
     <fieldset className="checkout-section">
