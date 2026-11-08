@@ -130,6 +130,78 @@ function assertReplayMatches(
   }
 }
 
+
+async function recoverRazorpayOrderByReceipt(
+  payment: Payment,
+  amountPaisa: number,
+  rz: NonNullable<PaymentServiceDeps['razorpay']>,
+): Promise<string | null> {
+  let orders: Awaited<ReturnType<typeof rz.fetchOrdersByReceipt>>;
+  try {
+    orders = await rz.fetchOrdersByReceipt(payment.id);
+  } catch {
+    return null;
+  }
+  const match = orders.find((o) => {
+    if (o.amount !== amountPaisa) return false;
+    if (o.currency !== 'INR') return false;
+    const notes = o.notes ?? {};
+    const pid = notes['paymentId'] ?? notes['faltuPaymentId'];
+    const oid = notes['orderId'] ?? notes['faltuOrderId'];
+    if (pid !== undefined && pid !== payment.id) return false;
+    if (oid !== undefined && oid !== payment.orderId) return false;
+    return true;
+  });
+  return match?.id ?? null;
+}
+
+async function ensureRazorpayCheckout(
+  payment: Payment,
+  amountPaisa: number,
+  deps: PaymentServiceDeps,
+): Promise<{ orderId: string; keyId: string }> {
+  const rz = deps.razorpay!;
+  if (payment.razorpayOrderId) {
+    return { orderId: payment.razorpayOrderId, keyId: rz.keyId };
+  }
+
+  // Recovery before creation: an earlier ambiguous timeout may have created
+  // a provider order whose response never reached us.
+  const recovered = await recoverRazorpayOrderByReceipt(payment, amountPaisa, rz);
+  if (recovered) {
+    const claimed = await repo.claimRazorpayOrderId(payment.id, recovered);
+    const finalId = claimed?.razorpayOrderId ?? recovered;
+    if (finalId !== recovered && claimed?.razorpayOrderId) {
+      // Another worker claimed a different order; trust the durable row.
+      return { orderId: claimed.razorpayOrderId, keyId: rz.keyId };
+    }
+    return { orderId: finalId, keyId: rz.keyId };
+  }
+
+  // Create with a deterministic receipt (the internal payment id) so retries
+  // can recover the same provider order instead of creating a second one.
+  let rzOrder;
+  try {
+    rzOrder = await rz.createOrder(
+      amountPaisa,
+      payment.id,
+      { paymentId: payment.id, orderId: payment.orderId },
+    );
+  } catch (err) {
+    // Ambiguous failure: try to recover by receipt before propagating.
+    const retryRecovered = await recoverRazorpayOrderByReceipt(payment, amountPaisa, rz);
+    if (retryRecovered) {
+      const claimed = await repo.claimRazorpayOrderId(payment.id, retryRecovered);
+      return { orderId: claimed?.razorpayOrderId ?? retryRecovered, keyId: rz.keyId };
+    }
+    throw err;
+  }
+
+  const claimed = await repo.claimRazorpayOrderId(payment.id, rzOrder.id);
+  const finalId = claimed?.razorpayOrderId ?? rzOrder.id;
+  return { orderId: finalId, keyId: rz.keyId };
+}
+
 export async function createCheckout(
   input: CheckoutBody,
   deps: PaymentServiceDeps = {},
@@ -181,7 +253,11 @@ export async function createCheckout(
     const existing = await repo.findByIdempotencyKey(input.idempotencyKey);
     if (existing) {
       assertReplayMatches(existing, expected);
-      return { payment: existing, replayed: true };
+      let razorpay: { orderId: string; keyId: string } | undefined;
+      if (deps.razorpay) {
+        razorpay = await ensureRazorpayCheckout(existing, amountPaisa, deps);
+      }
+      return { payment: existing, replayed: true, razorpay };
     }
   }
 
@@ -195,35 +271,26 @@ export async function createCheckout(
     }
   }
 
+  // Establish the internal payment row BEFORE creating the provider order so the
+  // provider-order notes can carry the stable internal payment id and a retry
+  // can recover the same payment instead of creating a second one.
+  let payment;
   try {
-    // Real PSP: create the Razorpay order server-side (amount in paise, taken
-    // from the order total — never from the client). Only when a provider is
-    // configured; otherwise the mock PSP path runs (dev/test). Failures here
-    // propagate — never silently fall back to mock.
-    let razorpay: { orderId: string; keyId: string } | undefined;
-    if (deps.razorpay) {
-      const rzOrder = await deps.razorpay.createOrder(
-        amountPaisa,
-        `order_${input.orderId.slice(0, 8)}`,
-        { orderId: input.orderId },
-      );
-      razorpay = { orderId: rzOrder.id, keyId: deps.razorpay.keyId };
-    }
-    const payment = await repo.create(full);
-    if (full.cardFingerprint && deps.onCardUse) {
-      // Card velocity input (FRAUD_DETECTION.md) — best-effort, never breaks checkout.
-      await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
-    }
-    return { payment, replayed: false, razorpay };
+    payment = await repo.create(full);
   } catch (err) {
-    // Lost a concurrent same-key race (unique violation surfaced raw by the
-    // repo) — re-fetch and return the winner, exactly one payment per key.
     if (input.idempotencyKey && (err as { code?: string })?.code === 'P2002') {
       const winner = await repo.findByIdempotencyKey(input.idempotencyKey);
       if (winner) {
         assertReplayMatches(winner, expected);
-        return { payment: winner, replayed: true };
+        let razorpay: { orderId: string; keyId: string } | undefined;
+        if (deps.razorpay) {
+          razorpay = await ensureRazorpayCheckout(winner, amountPaisa, deps);
+        }
+        return { payment: winner, replayed: true, razorpay };
       }
+    }
+    const p2002 = (err as { code?: string })?.code === 'P2002';
+    if (p2002) {
       throw conflict('Payment already exists for order', {
         code: 'PAYMENT_EXISTS',
         orderId: input.orderId,
@@ -231,6 +298,21 @@ export async function createCheckout(
     }
     throw err;
   }
+
+  if (full.cardFingerprint && deps.onCardUse) {
+    // Card velocity input (FRAUD_DETECTION.md) — best-effort, never breaks checkout.
+    await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
+  }
+
+  // Real PSP: create the Razorpay order server-side (amount in paise, taken
+  // from the order total — never from the client). Failures here propagate and
+  // leave the internal payment PENDING; retry recovers via ensureRazorpayCheckout.
+  let razorpay: { orderId: string; keyId: string } | undefined;
+  if (deps.razorpay) {
+    razorpay = await ensureRazorpayCheckout(payment, amountPaisa, deps);
+  }
+
+  return { payment, replayed: false, razorpay };
 }
 
 export async function getPayment(id: string): Promise<Payment | null> {
@@ -283,8 +365,16 @@ export async function confirmPayment(
 ): Promise<Payment | null> {
   const existing = await repo.findByGatewayTxId(gatewayTxId);
   if (existing) {
-    // Replay: do not re-fire onConfirmed (idempotent side effect).
-    return existing;
+    if (existing.id === id) {
+      // Replay for the same payment + transaction: idempotent, no re-fire.
+      return existing;
+    }
+    throw conflict('Gateway transaction already linked to another payment', {
+      code: 'GATEWAY_TX_CONFLICT',
+      gatewayTxId,
+      paymentId: id,
+      existingPaymentId: existing.id,
+    });
   }
 
   const confirmed = await repo.confirmById(id, gatewayTxId);

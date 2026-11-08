@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '@faltu/utils/validate';
 import { requireAuth } from '@faltu/utils/auth';
-import { asyncHandler, badRequest, forbidden, notFound, unauthorized } from '@faltu/utils/error';
+import { asyncHandler, badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import * as service from './service.js';
+import * as repo from './repository.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import { normalizeRefundWebhookBody, normalizeWebhookBody } from './webhook-payload.js';
 import type { PaymentServiceDeps } from './service.js';
@@ -130,16 +131,68 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     const normalized = normalizeWebhookBody(req.body);
     if (!normalized) {
       throw badRequest(
-        'Webhook body must be { paymentId, gatewayTxId } or Razorpay-like payload with notes.paymentId',
+        'Webhook body must be { paymentId, gatewayTxId } or a Razorpay payment event with order_id',
       );
     }
+
+    // Resolve the internal payment by durable provider-order correlation.
+    // Provider notes payment id is optional diagnostic metadata only.
+    let paymentId = normalized.paymentId;
+    if (!paymentId) {
+      if (!normalized.razorpayOrderId) {
+        throw badRequest('Webhook must include paymentId or a Razorpay order_id');
+      }
+      const correlated = await repo.findByRazorpayOrderId(normalized.razorpayOrderId);
+      if (!correlated) throw notFound('Payment');
+      paymentId = correlated.id;
+    }
+
+    const payment = await repo.findById(paymentId);
+    if (!payment) throw notFound('Payment');
+
+    // Provider-order correlation and ownership checks.
+    if (normalized.razorpayOrderId && payment.razorpayOrderId !== normalized.razorpayOrderId) {
+      throw conflict('Razorpay order does not match internal payment', {
+        code: 'RAZORPAY_ORDER_MISMATCH',
+        paymentId,
+      });
+    }
+    if (normalized.razorpayOrderId && payment.provider !== 'razorpay') {
+      throw forbidden('Payment provider does not support Razorpay correlation');
+    }
+    if (normalized.amountPaisa !== undefined && normalized.amountPaisa !== payment.amountPaisa) {
+      throw badRequest('Webhook amount does not match internal payment', {
+        code: 'AMOUNT_MISMATCH',
+        expected: payment.amountPaisa,
+        received: normalized.amountPaisa,
+      });
+    }
+    if (normalized.currency && normalized.currency !== 'INR') {
+      throw badRequest('Webhook currency does not match internal payment', {
+        code: 'CURRENCY_MISMATCH',
+        received: normalized.currency,
+      });
+    }
+    if (normalized.providerStatus) {
+      const event = normalized.event;
+      if (event === 'payment.captured' && normalized.providerStatus !== 'captured') {
+        throw badRequest('Payment entity status does not match captured event');
+      }
+      if (event === 'payment.failed' && normalized.providerStatus !== 'failed') {
+        throw badRequest('Payment entity status does not match failed event');
+      }
+    }
+    if (normalized.event === 'payment.captured' && normalized.captured === false) {
+      throw badRequest('Payment entity is not captured');
+    }
+
     // Stage 1 flat bodies omit event and keep their historical confirm behavior.
     const normalizedEvent = typeof normalized.event === 'string' ? normalized.event : '';
     const isFailure = normalizedEvent === 'payment.failed';
-    const payment = isFailure
-      ? await service.markFailedFromWebhook(normalized.paymentId, normalized.gatewayTxId, authInput, deps)
-      : await service.confirmFromWebhook(normalized.paymentId, normalized.gatewayTxId, authInput, deps);
-    res.json(payment);
+    const confirmed = isFailure
+      ? await service.markFailedFromWebhook(paymentId, normalized.gatewayTxId, authInput, deps)
+      : await service.confirmFromWebhook(paymentId, normalized.gatewayTxId, authInput, deps);
+    res.json(confirmed);
   }));
 
   paymentRoutes.get('/', requireAuth, asyncHandler(async (req, res) => {

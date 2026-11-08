@@ -767,7 +767,7 @@ describe('markRefunded', () => {
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
-      parseWebhookEvent: vi.fn(),
+      parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
       keyId: 'rzp_test',
     };
     const onRefunded = vi.fn().mockResolvedValue(undefined);
@@ -799,7 +799,7 @@ describe('markRefunded', () => {
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
-      parseWebhookEvent: vi.fn(),
+      parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
       keyId: 'rzp_test',
     };
     await expect(markRefunded('pay-1', 'support-1', { razorpay })).rejects.toMatchObject({
@@ -828,7 +828,7 @@ describe('markRefunded', () => {
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
-      parseWebhookEvent: vi.fn(),
+      parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
       keyId: 'rzp_test',
     };
     await expect(markRefunded('pay-1', 'support-1', { razorpay })).rejects.toMatchObject({
@@ -859,7 +859,7 @@ describe('markRefunded', () => {
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
-      parseWebhookEvent: vi.fn(),
+      parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
       keyId: 'rzp_test',
     };
     await expect(markRefunded('pay-1', 'support-1', { razorpay })).rejects.toMatchObject({
@@ -893,7 +893,7 @@ describe('markRefunded', () => {
       fetchOrder: vi.fn(),
       fetchPayment: vi.fn(),
       verifyWebhookSignature: vi.fn(),
-      parseWebhookEvent: vi.fn(),
+      parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
       keyId: 'rzp_test',
     };
     // crash between PSP refund and ledger write (updateRefunded chokes on null)
@@ -967,7 +967,7 @@ describe('refund ledger (Stage 1 R4)', () => {
         .mockResolvedValueOnce({ id: 'rfnd_1', status: 'processed' }),
       createOrder: vi.fn(),
       fetchOrder: vi.fn(), fetchPayment: vi.fn(),
-      verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(),
+      verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
       keyId: 'rzp_test',
     };
     await expect(markRefunded('pay-1', 'admin-1', { razorpay })).rejects.toMatchObject({
@@ -995,7 +995,7 @@ describe('refund ledger (Stage 1 R4)', () => {
       createRefund: vi.fn().mockResolvedValue({ id: 'rfnd_9', status: 'failed' }),
       createOrder: vi.fn(),
       fetchOrder: vi.fn(), fetchPayment: vi.fn(),
-      verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(),
+      verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
       keyId: 'rzp_test',
     };
     await expect(markRefunded('pay-1', 'admin-1', { razorpay })).rejects.toMatchObject({
