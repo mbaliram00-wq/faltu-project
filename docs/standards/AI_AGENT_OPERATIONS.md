@@ -23,16 +23,23 @@ For cross-domain or high-risk design, invoke `product-architect` before implemen
 
 ## Specialist selection
 
-- Serviceability, catalog eligibility, search relevance or pre-order ETA → `serviceability-marketplace-engineer`.
+- Pre-order store/product/menu eligibility, catalog/search relevance and customer-location coverage → `serviceability-marketplace-engineer`. The live serviceability route is in `config`; catalog owns product/search discovery and cart/composition enforces checkout. Dynamic capacity/traffic/road-time promises are not live merely because target docs mention them.
 - Rider supply, candidate matching, GPS, offers, assignments, route/ETA and offline delivery → `dispatch-routing-engineer`.
-- Order statuses, timeline, order events, idempotency, acceptance SLA, cancellation or lifecycle recovery → `order-lifecycle-engineer`.
+- Order creation/status/timeline, canonical transitions, OrderEvent, idempotency, menu-store acceptance timeout, dark-store auto-accept, delivery proof, cancellation and return recovery → `order-lifecycle-engineer`. Payment truth, stock operations and rider assignment remain separate owners.
 - Stock reservation, picking, substitution, packing, dark-store, supplier receiving or physical returns → `commerce-fulfillment-engineer`.
 - Payment, PSP, COD/UPI, refund, payout, ledger or webhook trust → `payments-ledger-engineer`.
 - Shared backend/platform endpoints, Prisma data access, integrations or general modules not owned by a domain specialist → `backend-data-engineer` (inspect live wiring; cover auth/tenant scope, transactions/idempotency, event/retry safety, performance, API contracts and migrations; specialist domain paths stay approval-gated).
 - One assigned mobile/web app or role workflow needing UX design/implementation → `mobile-ux-engineer` (researches the task, audits the live UI, designs states/hierarchy and implements only the assigned surface; shared tokens/components ask for approval).
-- QA follows implementation; Security and Migration Review are read-only. Architecture, localization, DevOps and REA are invoked only when the task needs that review.
+- Event taxonomy, metric definitions, funnel/data-quality work or experiment design → `analytics-experimentation-engineer`; keep analytics derived from business truth and account for shared-capacity experiment interference.
 
 Do not launch every agent for every issue. One bounded implementer plus QA is the default.
+
+## Current-state guardrails for the refined roles
+
+- **Serviceability:** inspect `packages/modules/config/src/service.ts` and routes, `packages/modules/catalog`, cart quote/checkout and `apps/backend/monolith/src/server.ts`. Current geo/hours checks and an optional GeoHash index must not be described as dynamic traffic/rider-capacity optimization. GeoHash store coverage and H3 rider lookup are different indexes.
+- **Order:** inspect the canonical state machine, repository transaction, proof policy and role access code. Restaurant human acceptance and dark-store auto-accept/picking are separate paths. Cancellation, refund, stock release/restock and payout settlement are not interchangeable states.
+- **Analytics:** verify the client SDK, `POST /analytics/events`, scrubber, event-bus producer/consumer, live emitters and actual app adoption. Analytics must be non-blocking and must never replace Postgres/Prisma business truth.
+- **Localization/accessibility:** current project docs designate English as the engineering MVP baseline. Review only real locale catalogs and wired journeys; assess Hindi and approved Bihar-language targets independently. Urdu, if enabled, also needs RTL/bidirectional checks. Static review cannot certify legal or WCAG conformance, nor physical-device behavior.
 
 ## Execution rules
 
