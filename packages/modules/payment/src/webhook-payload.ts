@@ -4,8 +4,19 @@
  */
 
 export interface NormalizedWebhook {
-  paymentId: string;
+  /** Optional diagnostic internal payment id from provider notes. */
+  paymentId?: string;
   gatewayTxId: string;
+  /** Razorpay provider order id used as the durable correlation key. */
+  razorpayOrderId?: string;
+  /** Provider-reported amount in paise, when present. */
+  amountPaisa?: number;
+  /** Provider-reported currency, when present. */
+  currency?: string;
+  /** Provider-reported payment status, when present. */
+  providerStatus?: string;
+  /** Provider-reported captured flag, when present. */
+  captured?: boolean;
   /** Razorpay-style event name (payment.captured / payment.failed / …). */
   event?: string;
 }
@@ -24,9 +35,13 @@ export function normalizeWebhookBody(body: unknown): NormalizedWebhook | null {
   if (!body || typeof body !== 'object') return null;
   const b = body as Record<string, unknown>;
 
-  if (typeof b['paymentId'] === 'string' && typeof b['gatewayTxId'] === 'string') {
-    if (!isUuid(b['paymentId']) || !b['gatewayTxId']) return null;
-    return { paymentId: b['paymentId'], gatewayTxId: b['gatewayTxId'], event: b['event'] as string | undefined };
+  if (typeof b['gatewayTxId'] === 'string' && b['gatewayTxId']) {
+    const paymentId = typeof b['paymentId'] === 'string' && isUuid(b['paymentId']) ? b['paymentId'] : undefined;
+    const razorpayOrderId = typeof b['razorpayOrderId'] === 'string' && b['razorpayOrderId'] ? b['razorpayOrderId'] : undefined;
+    // Legacy flat bodies must carry a valid internal payment id unless a
+    // provider order id is supplied for correlation.
+    if (!paymentId && !razorpayOrderId) return null;
+    return { paymentId, gatewayTxId: b['gatewayTxId'], razorpayOrderId, event: typeof b['event'] === 'string' ? b['event'] : undefined };
   }
 
   // Razorpay payment.captured-style (minimal)
@@ -36,12 +51,28 @@ export function normalizeWebhookBody(body: unknown): NormalizedWebhook | null {
   if (entity && typeof entity['id'] === 'string') {
     const gatewayTxId = entity['id'];
     const notes = entity['notes'] as Record<string, unknown> | undefined;
-    const paymentId =
+    const rawPaymentId =
       (typeof notes?.['paymentId'] === 'string' && notes['paymentId']) ||
-      (typeof notes?.['faltuPaymentId'] === 'string' && notes['faltuPaymentId']) ||
-      (typeof entity['notes.paymentId'] === 'string' && entity['notes.paymentId']);
-    if (typeof paymentId === 'string' && isUuid(paymentId) && gatewayTxId) {
-      return { paymentId, gatewayTxId, event: b['event'] as string | undefined };
+      (typeof notes?.['faltuPaymentId'] === 'string' && notes['faltuPaymentId']);
+    const paymentId = typeof rawPaymentId === 'string' && isUuid(rawPaymentId) ? rawPaymentId : undefined;
+    const razorpayOrderId = typeof entity['order_id'] === 'string' && entity['order_id'] ? entity['order_id'] : undefined;
+    const amountPaisa = typeof entity['amount'] === 'number' && Number.isSafeInteger(entity['amount']) ? (entity['amount'] as number) : undefined;
+    const currency = typeof entity['currency'] === 'string' ? entity['currency'] : undefined;
+    const providerStatus = typeof entity['status'] === 'string' ? entity['status'] : undefined;
+    const captured = typeof entity['captured'] === 'boolean' ? entity['captured'] : undefined;
+    // Provider order id is the durable correlation key; payment id notes are
+    // optional diagnostic metadata.
+    if (gatewayTxId && (paymentId || razorpayOrderId)) {
+      return {
+        paymentId,
+        gatewayTxId,
+        razorpayOrderId,
+        amountPaisa,
+        currency,
+        providerStatus,
+        captured,
+        event: typeof b['event'] === 'string' ? b['event'] : undefined,
+      };
     }
   }
 

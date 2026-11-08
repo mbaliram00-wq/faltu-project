@@ -1277,7 +1277,10 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     if (req.body.status === 'DELIVERED') {
       throw conflict('Delivery completion requires verified proof', { code: 'PROOF_REQUIRED' });
     }
-    if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
+    // ETERNAL_SPLIT must be resolved before role gating — a restaurant partner
+    // keeps PICKING→PACKED prep verbs, a dark-store partner may not run floors.
+    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
+    if (!canRequestTransition(user, existing.status, req.body.status, existing, menuStore)) {
       // An edge the state machine does not allow is an operational signal
       // (client or integration bug) — the role check above reports 403 either
       // way, so the two cases are distinguished here.
@@ -1286,8 +1289,6 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       throw forbidden('Transition not allowed for this role');
     }
-    // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.
-    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
     if (pickFloorBlocked(user.role, menuStore)) throw forbidden('Menu store has no pick floor');
     if (kitchenFloorBlocked(user.role, menuStore, req.body.status)) throw forbidden('Dark store has no kitchen accept');
     if (req.body.status === 'RE_ATTEMPT') {
@@ -1533,7 +1534,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
       }
       const body = codCollectSchema.parse(req.body);
-      res.json(await collectCod(id, body.amountPaisa, { idempotencyKey, actorId: user.sub }));
+      res.json(await collectCod(id, body.amountPaisa, {
+        idempotencyKey,
+        actorId: user.sub,
+        method: body.method,
+      }));
     }),
   );
 

@@ -8,6 +8,29 @@ vi.mock('./service.js', () => ({
   reconcileRefundFromWebhook: vi.fn(),
 }));
 
+vi.mock('./repository.js', () => ({
+  findById: vi.fn().mockResolvedValue({
+    id: '11111111-1111-4111-8111-111111111111',
+    orderId: '22222222-2222-4222-8222-222222222222',
+    userId: 'buyer-1',
+    amountPaisa: 9000,
+    status: 'PENDING',
+    provider: 'razorpay',
+    razorpayOrderId: 'order_rzp_1',
+    gatewayTxId: null,
+  }),
+  findByRazorpayOrderId: vi.fn().mockResolvedValue({
+    id: '11111111-1111-4111-8111-111111111111',
+    orderId: '22222222-2222-4222-8222-222222222222',
+    userId: 'buyer-1',
+    amountPaisa: 9000,
+    status: 'PENDING',
+    provider: 'razorpay',
+    razorpayOrderId: 'order_rzp_1',
+    gatewayTxId: null,
+  }),
+}));
+
 import { confirmFromWebhook, markFailedFromWebhook, reconcileRefundFromWebhook } from './service.js';
 import { createPaymentRoutes } from './routes.js';
 

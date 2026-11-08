@@ -203,3 +203,25 @@ Current master baseline: `113c4cc7e90b7dba6e96075973580a024983f667`. Refer to [I
 - Rider eligibility, identity-evidence retention and the rider rate card remain policy gates. Do not infer approvals or invent compensation.
 
 No implementation change should be merged or declared verified until a functioning runner executes the exact-head checks and required isolated database/device evidence is recorded.
+
+
+## Post-merge verification update — 2026-11-06
+
+Current master baseline: `b099ba9f9619b07954f7323439939218b55e24d6`. PRs [#161](https://github.com/mbaliram00-wq/faltu-project/pull/161), [#162](https://github.com/mbaliram00-wq/faltu-project/pull/162) and [#163](https://github.com/mbaliram00-wq/faltu-project/pull/163) are merged; there are no open PRs at this check.
+
+- #162 adds two real Postgres/Redis WebSocket integration cases: cross-store order-event isolation and a production-config revocation-latency assertion. The integration suite now catalogs 11 tests.
+- #163 extracts the persisted target-order store authorization helper and adds a one-case PostgreSQL integration proof; route-level tests remain separate.
+- #161 reconciles the status ledger; the current test catalog was regenerated on master after the additions.
+- Master CI [run #1222](https://github.com/mbaliram00-wq/faltu-project/actions/runs/42224824839) failed before runner allocation. The required gate, integration, Docker and aggregate jobs report runner ID 0 and zero steps; Expo Android was skipped. No test, docs check, migration, build or device journey executed.
+- Owner action remains required for Actions runner policy/entitlement/billing diagnosis (#54). `master` is still unprotected; retain #154. Keep #53 and #129 open until the merged security integration tests and full verification actually run and pass.
+
+See [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md#post-merge-verification-update--2026-11-06) for the exact job evidence and execution order. This is a documentation-only reconciliation; no new cleanup deletion or application behavior is approved.
+
+
+## Master reconciliation update — 2026-11-06 (local run)
+
+Divergence between local and origin master (merge-base `59fee7de`, 37 differing files) reconciled on branch `chore/reconcile-master-20261107`: origin `b099ba9f…` + 6 cherry-picked local fix commits, applied without conflicts, full local gates rerun on the result (evidence in IMPLEMENTATION_STATUS "Master reconciliation update — 2026-11-06"). Local-only landlocked fixes now ride the same tree as #160–#163; backup at `backup/pre-reconcile-20261107`.
+
+PR #164 (docs-only reconciliation to `b099ba9f`) is folded into this branch and is superseded by the reconcile PR.
+
+No cleanup deletion approved; no behavior change beyond the 6 cherry-picked fixes. Local runtime evidence is recorded only — GitHub CI evidence remains pending (#54, #154).

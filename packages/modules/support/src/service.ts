@@ -54,7 +54,10 @@ const TERMINAL: SupportCaseStatus = 'CLOSED';
  * The namespace separates case locks from any other advisory-lock users.
  */
 async function lockSupportCase(tx: Prisma.TransactionClient, caseId: string): Promise<void> {
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(19007, hashtext(${caseId}))`;
+  // The bare lock returns void, which Prisma's raw result parser cannot
+  // deserialize ("column of type 'void'"). Wrapping it yields a scalar the
+  // engine can decode; the lock still opens inside this same transaction.
+  await tx.$queryRaw`SELECT 1 AS "locked" FROM (SELECT pg_advisory_xact_lock(19007, hashtext(${caseId}))) t`;
 }
 
 /**

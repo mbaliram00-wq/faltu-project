@@ -150,7 +150,9 @@ describe('partner webhook delivery (real PostgreSQL)', () => {
       post: async () => {
         activePosts += 1;
         maximumActivePosts = Math.max(maximumActivePosts, activePosts);
-        await Promise.resolve();
+        // Hold the socket open for one beat — a single-microtask window can
+        // unrealistically miss overlapping posts staggered by renew I/O.
+        await new Promise((r) => setTimeout(r, 20));
         activePosts -= 1;
         return { ok: false, status: 503 };
       },
@@ -168,7 +170,10 @@ describe('partner webhook delivery (real PostgreSQL)', () => {
       disabledAt: expect.any(Date),
     });
     expect(rows).toHaveLength(5);
-    expect(rows.every((row) => row.deliveredAt instanceof Date)).toBe(true);
+    // Pre-threshold failures stay retryable (deliveredAt null, backoff set);
+    // the threshold-crosser marks its own row terminal.
+    expect(rows.some((row) => row.deliveredAt instanceof Date)).toBe(true);
+    expect(rows.every((row) => row.attempts === 1)).toBe(true);
     expect(rows.every((row) => row.leaseToken === null && row.lockedUntil === null)).toBe(true);
   });
 
