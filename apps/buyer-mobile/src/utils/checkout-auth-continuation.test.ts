@@ -28,7 +28,7 @@ describe('guest checkout auth navigation', () => {
 
 
 describe('checkout payment-entry resilience', () => {
-  it('keeps expired or missing sessions on the checkout auth continuation', () => {
+  it('keeps checkout in the auth continuation when no session token is present', () => {
     const checkout = read('../screens/CheckoutScreen.tsx');
     expect(checkout).toContain("replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() })");
     expect(checkout).not.toContain("navigate('orders')");
