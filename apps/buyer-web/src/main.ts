@@ -283,6 +283,7 @@ const PULL_THRESHOLD = 80;
 // Multi-step checkout flow
 let checkoutStep: 'address' | 'offer' | 'payment' | 'confirm' | null = null;
 let checkoutAddress: any = null;
+let selectedCheckoutAddressId = '';
 let checkoutPromo: any = null;
 let checkoutPaymentMethod: string = 'cod';
 
@@ -5384,6 +5385,7 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
       const addr = addressBook.find((a) => a.id === id);
       if (addr) {
         checkoutAddress = addr;
+        selectedCheckoutAddressId = addr.id;
         // Sync the selected address into the pin state — the pin vars are the
         // single source sent at checkout (cart + buy-now); without this the
         // order carries the old pin's coordinates while the UI shows the card.
@@ -5569,6 +5571,7 @@ function syncReactState(): void {
     fmtPaisa,
     cartTotals,
     addressBook,
+    selectedCheckoutAddressId,
     checkoutPaymentMethod,
     productQuery,
     productCategory,
@@ -5733,6 +5736,7 @@ function getReactHandlers(): Partial<AppState> {
       const addr = addressBook.find((a: { id: string }) => a.id === id);
       if (addr) {
         checkoutAddress = addr;
+        selectedCheckoutAddressId = addr.id;
         // Same pin sync as the DOM handler — React-shell path must match.
         if (Number.isFinite(Number(addr.lat)) && Number.isFinite(Number(addr.lng))) {
           pinLat = String(addr.lat);
