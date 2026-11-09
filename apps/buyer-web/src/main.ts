@@ -994,16 +994,35 @@ async function loadProducts() {
   // Cross-store search: on /search the query spans the mode's whole store
   // pool (GET /catalog/search/global) — no selectedStoreId needed.
   if (typeof window !== 'undefined' && window.location.pathname === '/search') {
-    // Idle /search (no query, no category): clear instead of dumping the pool.
+    // Each filter/query request invalidates the previous result set and owns
+    // the loading/error state until it settles. This prevents stale products
+    // and stale finally blocks from winning a fast query change.
+    const reqId = ++productsRequestId;
+    products = [];
+    categories = [];
+    searchStores = [];
+    searchBackend = '';
     if (!productQuery && !productCategory) {
-      products = [];
-      categories = [];
-      searchStores = [];
+      productsLoading = false;
+      listLoading = false;
+      setSharedState({
+        products: [],
+        categories: [],
+        searchStores: [],
+        searchLoading: false,
+        searchError: null,
+      });
       return;
     }
-    const reqId = ++productsRequestId;
     productsLoading = true;
     listLoading = true;
+    setSharedState({
+      products: [],
+      categories: [],
+      searchStores: [],
+      searchLoading: true,
+      searchError: null,
+    });
     const intent = parseSearchIntent(productQuery);
     const q = (intent.text || productQuery).trim();
     const budget = intent.budgetPaisa ?? null;
@@ -1017,13 +1036,21 @@ async function loadProducts() {
         ...(budget != null ? { maxPricePaisa: budget } : {}),
       });
       if (reqId !== productsRequestId) return; // stale — newer request in flight
-      products = result.products;
+      products = result.products ?? [];
       categories = result.categories ?? [];
       searchStores = result.stores ?? [];
       searchBackend = result.backend ?? '';
+    } catch (e) {
+      if (reqId === productsRequestId) {
+        setSharedState({ searchError: friendlyError(e) });
+      }
     } finally {
-      productsLoading = false;
-      listLoading = false;
+      if (reqId === productsRequestId) {
+        productsLoading = false;
+        listLoading = false;
+        setSharedState({ searchLoading: false });
+        render();
+      }
     }
     return;
   }
@@ -5783,14 +5810,10 @@ function getReactHandlers(): Partial<AppState> {
       await checkoutCartAndPay();
     },
     searchProducts: async (q: string) => {
+      // Keep the raw query here: loadProducts parses budgets/meal intent and
+      // sends those constraints to the catalog search endpoint.
       productQuery = q;
-      setSharedState({ searchLoading: true });
-      try {
-        await loadProducts();
-      } finally {
-        setSharedState({ searchLoading: false });
-        render();
-      }
+      await loadProducts();
     },
   });
 }
