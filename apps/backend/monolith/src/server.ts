@@ -1635,10 +1635,8 @@ app.use(
                 const payload = await resolveSession(otpKv as unknown as SessionKv, token);
                 return payload?.cnf?.jkt ?? null;
               },
-              seenJti: async (jti) => (await redis.get(`faltu:dpop:jti:${jti}`)) !== null,
-              rememberJti: async (jti) => {
-                await redis.set(`faltu:dpop:jti:${jti}`, '1', 'EX', 60, 'NX');
-              },
+              rememberJti: async (jti, ttlSec) =>
+                (await redis.set(`faltu:dpop:jti:${jti}`, '1', 'EX', ttlSec, 'NX')) === 'OK',
             })(req, res, next);
           } else {
             next();
