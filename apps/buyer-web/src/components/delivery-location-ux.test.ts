@@ -15,7 +15,7 @@ describe('buyer-web delivery location UX', () => {
     expect(source).not.toMatch(/checkout-address-text.*a\.lat\.toFixed/);
   });
 
-  it('validates coordinate ranges and label before a save can complete', () => {
+  it('requires a valid browser location, label and delivery line before saving', () => {
     const source = readFileSync(join(here, 'AddressBookPage.tsx'), 'utf8');
     expect(source).toContain('parsed >= min && parsed <= max');
     expect(source).toContain('navigator.geolocation.getCurrentPosition');
@@ -23,8 +23,8 @@ describe('buyer-web delivery location UX', () => {
     expect(source).toContain('POSITION_UNAVAILABLE');
     expect(source).toContain('Use current location');
     expect(source).toContain('disabled={!canSave}');
-    expect(source).toContain("if (!label.trim())");
-    expect(source).toContain('disabled={!canSave}');
+    expect(source).toContain("if (!label.trim() || !line1.trim())");
+    expect(source).toContain('line1.trim().length > 0');
     expect(source).toContain('role="alert"');
   });
 
