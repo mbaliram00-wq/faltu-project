@@ -232,12 +232,22 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         invalidateResults();
         return;
       }
-      // Invalidate in-flight responses NOW, before the debounce fires: a reply
-      // from the previous query must not paint while the user is still typing.
+      // Invalidate old requests and old results as soon as the query changes.
+      // Keeping the previous query's products visible during debounce/fetch can
+      // lead buyers to add the wrong item under the newly typed query.
       reqIdRef.current += 1;
+      setProducts([]);
+      setCategories([]);
+      setStores([]);
+      setCorrected(null);
+      setStatus('');
+      setLoading(true);
+      setRefreshing(false);
+      setLoadingMore(false);
+      loadMoreRef.current = false;
+      resetPagination();
       debounceRef.current = setTimeout(() => {
         debounceRef.current = null; // fired — loadMore may resume once loading settles
-        resetPagination();
         void runSearch(text, category, filters, false);
       }, SEARCH_DEBOUNCE_MS);
     },
