@@ -285,6 +285,7 @@ let checkoutStep: 'address' | 'offer' | 'payment' | 'confirm' | null = null;
 let checkoutAddress: any = null;
 let selectedCheckoutAddressId = '';
 let addressSelectionRequestId = 0;
+let addressSelectionBusy = false;
 let checkoutPromo: any = null;
 let checkoutPaymentMethod: string = 'cod';
 
@@ -5841,10 +5842,12 @@ function getReactHandlers(): Partial<AppState> {
     applySession,
     logout,
     selectCheckoutAddress: async (id: string) => {
+      if (addressSelectionBusy) return;
       const addr = addressBook.find((a: { id: string }) => a.id === id);
       if (!isValidSavedDeliveryPin(addr)) return;
 
       const requestId = ++addressSelectionRequestId;
+      addressSelectionBusy = true;
       // Clear the old selected pin immediately. Checkout stays disabled until
       // the server confirms that the newly chosen saved pin became primary.
       clearSelectedDeliveryAddress();
@@ -5857,11 +5860,13 @@ function getReactHandlers(): Partial<AppState> {
           throw new Error('The selected delivery address is no longer available.');
         }
         setStatus('Delivery address selected');
-        render();
       } catch (e) {
-        if (requestId !== addressSelectionRequestId) return;
-        setStatus(friendlyError(e), 'error');
-        render();
+        if (requestId === addressSelectionRequestId) setStatus(friendlyError(e), 'error');
+      } finally {
+        if (requestId === addressSelectionRequestId) {
+          addressSelectionBusy = false;
+          render();
+        }
       }
     },
     nextCheckoutStep: () => {
