@@ -1489,7 +1489,18 @@ const detailedEtaProvider = createDetailedEtaProvider({
 
 /** Throttle for the customer tracking relay (per rider). */
 const RIDER_RELAY_MIN_INTERVAL_MS = 5_000;
+const RIDER_RELAY_MAX_AGE_MS = 120_000;
 const riderRelayAt = new Map<string, number>();
+// Rider IDs are unbounded over a long-running process. Prune throttle entries
+// for riders that have stopped sending locations instead of retaining them
+// until the monolith restarts.
+const riderRelayPruneTimer = setInterval(() => {
+  const staleBefore = Date.now() - RIDER_RELAY_MAX_AGE_MS;
+  for (const [riderId, lastAt] of riderRelayAt) {
+    if (lastAt < staleBefore) riderRelayAt.delete(riderId);
+  }
+}, 60_000);
+riderRelayPruneTimer.unref();
 
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
@@ -1785,6 +1796,7 @@ const otpKv = {
   del: (k: string) => redis.del(k),
   incr: (k: string) => redis.incr(k),
   expire: (k: string, ttlSec: number) => redis.expire(k, ttlSec),
+  ttl: (k: string) => redis.ttl(k),
   eval: (script: string, numKeys: number, ...args: (string | number)[]) =>
     redis.eval(script, numKeys, ...args) as Promise<unknown>,
 };
@@ -3409,6 +3421,7 @@ const server = app.listen(env.PORT, () => {
 
 function shutdown(signal: string) {
   logger.info({ signal }, 'Shutdown signal received');
+  clearInterval(riderRelayPruneTimer);
   if (surgePrecomputeTimer) clearInterval(surgePrecomputeTimer);
 
   if (webhookWorkerTimer) clearInterval(webhookWorkerTimer);
