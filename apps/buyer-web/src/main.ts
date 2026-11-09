@@ -948,6 +948,10 @@ async function loadDeliveryPin() {
     pinLat = String(p.lat);
     pinLng = String(p.lng);
     pinLabel = p.label ? String(p.label) : '';
+    // Keep the React checkout selection indicator aligned with the pin used by checkout.
+    const matchingAddress = addressBook.find((a) => Number(a.lat) === Number(p.lat) && Number(a.lng) === Number(p.lng));
+    checkoutAddress = matchingAddress ?? null;
+    selectedCheckoutAddressId = matchingAddress?.id ?? '';
     if (p.citySlug) selectedCitySlug = p.citySlug;
   } catch {
     // GET /cart/pin 404s by design when no pin is saved — keep demo defaults, surface nothing.
