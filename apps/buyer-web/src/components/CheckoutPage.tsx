@@ -33,10 +33,15 @@ function formatCoordinates(lat: number, lng: number): string {
   return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 }
 
-function isValidDeliveryAddress(address: { id: string; lat: number; lng: number } | null | undefined): boolean {
-  if (!address?.id?.trim()) return false;
-  return Number.isFinite(address.lat) && address.lat >= -90 && address.lat <= 90
-    && Number.isFinite(address.lng) && address.lng >= -180 && address.lng <= 180;
+function isValidDeliveryAddress(address: { id?: string; lat?: number | null; lng?: number | null } | null | undefined): boolean {
+  if (!address?.id?.trim() || address.lat == null || address.lng == null) return false;
+  const latText = String(address.lat).trim();
+  const lngText = String(address.lng).trim();
+  if (!latText || !lngText) return false;
+  const lat = Number(latText);
+  const lng = Number(lngText);
+  return Number.isFinite(lat) && lat >= -90 && lat <= 90
+    && Number.isFinite(lng) && lng >= -180 && lng <= 180;
 }
 
 function AddressStep() {
