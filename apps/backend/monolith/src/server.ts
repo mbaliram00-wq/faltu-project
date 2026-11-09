@@ -1141,7 +1141,10 @@ async function reserveStoreLines(
 ): Promise<boolean> {
   const promoted = await promoteLines(storeId, lines, holderKey, operationKey);
   if (promoted) return true;
-  return reserveLines(storeId, lines, operationKey);
+  // reserveLines signature is (storeId, lines, holderKey?, operationKey?).
+  // The previous call passed operationKey as holderKey, silently omitting the
+  // durable StockOperation journal and allowing retry double-reserves.
+  return reserveLines(storeId, lines, undefined, operationKey);
 }
 
 /**
