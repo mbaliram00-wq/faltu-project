@@ -22,6 +22,8 @@ import { apiBaseUrl } from '../config/apiBaseUrl';
 import { toPhoneE164 } from '@faltu/utils/phone';
 import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { useLocale } from '../i18n/LocaleProvider';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { checkoutResumeParams } from '../utils/authContinuation';
 
 type Phase = 'phone' | 'otp';
 
@@ -29,6 +31,18 @@ export function AuthScreen() {
   const { colors } = useTheme();
   const { t } = useLocale();
   const { setToken } = useSecureAuth();
+  const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const resumeCheckout = useMemo(() => checkoutResumeParams(route.params), [route.params]);
+
+  const completeSignIn = useCallback(async (accessToken: string, refreshToken?: string) => {
+    await setToken(accessToken, refreshToken);
+    if (resumeCheckout) {
+      // This screen is inside CartStack only for the checkout continuation.
+      // Replace it so Back returns to the cart, not the sign-in form.
+      navigation.replace('checkout', resumeCheckout);
+    }
+  }, [navigation, resumeCheckout, setToken]);
   const [phase, setPhase] = useState<Phase>('phone');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
@@ -79,13 +93,13 @@ export function AuthScreen() {
     setError('');
     try {
       const session = await verifyLoginOtp(apiBaseUrl(), phone, otp);
-      await setToken(session.token, session.refreshToken);
+      await completeSignIn(session.token, session.refreshToken);
     } catch (e) {
       setError(e instanceof LoginOtpError ? e.message : t('auth.verifyFailed'));
     } finally {
       setLoading(false);
     }
-  }, [phone, otp, otpLength, setToken, t]);
+  }, [phone, otp, otpLength, completeSignIn, t]);
 
   const devLoginEnabled = __DEV__ && process.env.EXPO_PUBLIC_DEV_LOGIN === '1';
   const [devLoading, setDevLoading] = useState(false);
@@ -100,13 +114,13 @@ export function AuthScreen() {
       });
       if (!res.ok) throw new Error(`Dev login failed (${res.status})`);
       const { token, refreshToken } = await res.json();
-      await setToken(token, refreshToken);
+      await completeSignIn(token, refreshToken);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Dev login failed');
     } finally {
       setDevLoading(false);
     }
-  }, [setToken]);
+  }, [completeSignIn]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const phoneDigits = phone.replace(/\D/g, '');
@@ -129,7 +143,7 @@ export function AuthScreen() {
           <Text style={styles.title}>{t('auth.title')}</Text>
           <Text style={styles.subtitle}>
             {phase === 'phone'
-              ? t('auth.subtitle')
+              ? (resumeCheckout ? t('auth.checkoutSubtitle') : t('auth.subtitle'))
               : `${t('auth.otpSent')} ${toPhoneE164(phone) ?? phone}`}
           </Text>
         </View>
