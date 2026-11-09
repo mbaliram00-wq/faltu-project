@@ -2,6 +2,13 @@
 
 **Status:** Execution plan opened; implementation is not yet complete. This document is the phase gate for the Faltu rider app, not a claim that all eight phases have shipped.
 
+## Execution update — 2026-11-10
+
+- Added live-server integration journeys J10 (restaurant food) and J11 (grocery/dark store) for the rider failure path: pickup → transit → customer unavailable → re-attempt → second failed attempt → return to store.
+- Both journeys assert the authoritative order status, two persisted `CUSTOMER_UNAVAILABLE` reason notes, absence of a `DELIVERED` event, and denial of a rider retry after `RETURNED`.
+- These tests are authored on a follow-up branch. They have **not** executed: the repository's Actions runner allocation issue (#54) still fails before steps are assigned. No passing verification is claimed.
+
+
 **Scope:** Food delivery and grocery/quick commerce only. Primary app: `apps/delivery-mobile`; shared rider domain: `apps/delivery-app`; backend modules: `packages/modules/order` and `packages/modules/dispatch`; partner handover surface: `apps/restaurant-mobile` and the dark-store/picker workflow.
 
 ## Evidence rules
