@@ -63,7 +63,7 @@ const CHECKOUT_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
  * the money must go back, not sit on a dead order.
  */
 const PAYABLE_ORDER_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
-const LATE_CAPTURE_CLOSED_ORDER_STATUSES = new Set(['CANCELLED', 'REJECTED', 'REFUNDED', 'RETURNED']);
+const LATE_CAPTURE_CLOSED_ORDER_STATUSES = new Set(['CANCELLED']);
 
 /** Actor recorded for a system-initiated refund (late payment reconciliation). */
 const LATE_PAYMENT_ACTOR = 'system:late-payment';
@@ -510,13 +510,13 @@ export async function confirmFromWebhook(
     // but failed before the PSP response was durably handled, retry the same
     // refund key. Ordinary cancelled orders without this explicit marker do
     // not get auto-refunded here (the configured cancellation policy owns that).
-    const order = await deps.getOrder?.(payment.orderId);
-    if (order?.status === 'CANCELLED') {
-      const pending = await repo.findRefundByIdempotencyKey(`refund_${paymentId}`);
-      if (
-        pending?.status === 'PENDING' &&
-        pending.reason === 'Late capture after payment.failed'
-      ) {
+    const pending = await repo.findRefundByIdempotencyKey(`refund_${paymentId}`);
+    if (
+      pending?.status === 'PENDING' &&
+      pending.reason === 'Late capture after payment.failed'
+    ) {
+      const order = await deps.getOrder?.(payment.orderId);
+      if (order?.status === 'CANCELLED') {
         return markRefunded(
           paymentId,
           LATE_PAYMENT_ACTOR,
