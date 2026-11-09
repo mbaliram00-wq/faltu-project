@@ -67,6 +67,7 @@ describe('rider i18n', () => {
     expect(t('hi', 'common.back')).toBe('वापस');
     expect(t('hi', 'common.retryHint')).toContain('फिर से');
     expect(t('hi', 'profile.loading')).toContain('लोड');
+    expect(t('hi', 'profile.loadFailed')).toContain('लोड');
     expect(t('hi', 'earnings.gross')).toContain('कमाई');
     expect(t('hi', 'earnings.lastSettled')).toContain('भुगतान');
     expect(t('hi', 'cod.collectDueHint')).toContain('नकदी');
