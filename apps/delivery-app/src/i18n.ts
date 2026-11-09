@@ -48,6 +48,8 @@ const EN: Dict = {
   'common.pendingSyncHint': "Actions replay automatically when you're back online.",
   'common.cancel': 'Cancel',
   'common.close': 'Close',
+  'common.back': 'Back',
+  'common.retryHint': 'Retries the last safe action.',
 
   'home.availability': 'AVAILABILITY',
   'home.activeDelivery': 'ACTIVE DELIVERY',
@@ -270,6 +272,7 @@ const EN: Dict = {
   'profile.retry': 'Retry',
   'profile.offlineHint': 'Showing last known account details.',
   'profile.loadFailed': 'Could not load profile.',
+  'profile.loading': 'Loading profile',
   'profile.notAvailable': 'Not available',
 
   'auth.hideToken': 'Hide token sign-in',
@@ -435,6 +438,8 @@ const HI: Dict = {
   'common.pendingSyncHint': 'ऑनलाइन आते ही कार्य अपने आप भेजे जाएँगे।',
   'common.cancel': 'रद्द करें',
   'common.close': 'बंद करें',
+  'common.back': 'वापस',
+  'common.retryHint': 'आख़िरी सुरक्षित कार्रवाई फिर से करने की कोशिश करता है।',
 
   'home.availability': 'उपलब्धता',
   'home.activeDelivery': 'सक्रिय डिलीवरी',
@@ -654,6 +659,7 @@ const HI: Dict = {
   'profile.retry': 'फिर कोशिश करें',
   'profile.offlineHint': 'आखिरी जानी गई खाता जानकारी दिखाई दे रही है।',
   'profile.loadFailed': 'प्रोफ़ाइल लोड नहीं हो सकी।',
+  'profile.loading': 'प्रोफ़ाइल लोड हो रही है',
   'profile.notAvailable': 'उपलब्ध नहीं',
 
   'auth.hideToken': 'टोकन साइन इन छिपाएँ',
