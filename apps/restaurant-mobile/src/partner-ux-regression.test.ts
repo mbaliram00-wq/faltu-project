@@ -5,10 +5,15 @@ const mobile = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
 const web = readFileSync(new URL('../../restaurant-web/src/main.ts', import.meta.url), 'utf8');
 
 describe('restaurant partner menu failure states', () => {
-  it('does not clear the mobile catalog when a product read fails', () => {
-    expect(mobile).toContain('Menu unavailable: ${friendlyError(e)}');
+  it('preserves the mobile catalog and reports a failed product read', () => {
+    const productReadStart = mobile.indexOf('const result = await api.listStoreProducts(sid, { includeUnlisted: true });');
+    const productReadEnd = mobile.indexOf('const result = await api.listStoreRatings(sid, 10);', productReadStart);
+    expect(productReadStart).toBeGreaterThanOrEqual(0);
+    expect(productReadEnd).toBeGreaterThan(productReadStart);
+    const productReadBlock = mobile.slice(productReadStart, productReadEnd);
+    expect(productReadBlock).toContain('Menu unavailable: ${friendlyError(e)}');
+    expect(productReadBlock).not.toContain('setProducts([])');
     expect(mobile).toContain('Menu could not be loaded');
-    expect(mobile).not.toContain('setProducts([]);\n          }\n          try {\n            const result = await api.listStoreRatings');
   });
 
   it('keeps the last confirmed web catalog when a menu reload fails', () => {
@@ -27,5 +32,6 @@ describe('restaurant partner menu failure states', () => {
   it('does not present settlement summaries as itemised financial statements', () => {
     expect(web).toContain('itemised fee/tax adjustments are not available in this view');
     expect(web).toContain('this is not confirmation that no payout is due');
+    expect(web).toContain(".join('\\n')");
   });
 });
