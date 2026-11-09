@@ -22,3 +22,12 @@ describe('order tracking refresh reliability', () => {
     expect(dispatchRead).toBeGreaterThan(earlyReturn);
   });
 });
+
+
+describe('order tracking stale-state messaging', () => {
+  it('tells buyers when a loaded timeline cannot be refreshed and offers retry', () => {
+    expect(source).toContain('testID="tracking-stale-error"');
+    expect(source).toContain('Live updates are unavailable. Showing the last known order status.');
+    expect(source).toContain('accessibilityLabel="Retry order status updates"');
+  });
+});
