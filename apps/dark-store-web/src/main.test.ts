@@ -15,3 +15,14 @@ describe('dark-store-web boot', () => {
     expect(html.length).toBeGreaterThan(100);
   });
 });
+
+
+describe('dark-store floor workflow ownership', () => {
+  it('renders the manager order console without direct picker or packer controls', async () => {
+    const html = document.querySelector('#app')?.innerHTML ?? '';
+    expect(html).not.toContain('data-pick=');
+    expect(html).not.toContain('data-pack=');
+    expect(html).not.toContain('Start picking');
+    expect(html).not.toContain('Mark packed');
+  });
+});
