@@ -25,3 +25,23 @@ describe('guest checkout auth navigation', () => {
     expect(auth).toContain('if (resumeCheckout)');
   });
 });
+
+
+describe('checkout payment-entry resilience', () => {
+  it('keeps expired or missing sessions on the checkout auth continuation', () => {
+    const checkout = read('../screens/CheckoutScreen.tsx');
+    expect(checkout).toContain("replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() })");
+    expect(checkout).not.toContain("navigate('orders')");
+  });
+
+  it('locks checkout before biometric authentication and exposes the busy state', () => {
+    const checkout = read('../screens/CheckoutScreen.tsx');
+    const payStart = checkout.indexOf('const pay = useCallback(async () => {');
+    const payEnd = checkout.indexOf('}, [token, serviceable, doCheckout', payStart);
+    const payBody = checkout.slice(payStart, payEnd);
+    expect(payBody.indexOf('inFlight.current = true;')).toBeGreaterThan(-1);
+    expect(payBody.indexOf('inFlight.current = true;')).toBeLessThan(payBody.indexOf('await requireBiometric('));
+    expect(checkout).toContain('const submitting = placing || payStarting;');
+    expect(checkout).toContain("payStarting ? 'Authenticating…'");
+  });
+});
