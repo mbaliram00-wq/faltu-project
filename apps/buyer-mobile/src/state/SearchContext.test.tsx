@@ -320,3 +320,71 @@ describe('SearchContext stale handling', () => {
     expect(ctx.products).toEqual([]);
   });
 });
+
+describe('SearchContext query replacement', () => {
+  it('hides prior-query results immediately and ignores an older in-flight response', async () => {
+    const pending = new Map<string, (value: any) => void>();
+    mocks.searchGlobal.mockReset().mockImplementation(({ q }: { q: string }) => {
+      if (q === 'milk') {
+        return Promise.resolve({
+          products: [{ id: 'milk', name: 'Milk' }],
+          categories: [{ value: 'Dairy', count: 1 }],
+          stores: [{ id: 'store-milk' }],
+          total: 1,
+        });
+      }
+      return new Promise((resolve) => pending.set(q, resolve));
+    });
+
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+
+    await act(async () => {
+      ctx.setQuery('milk');
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['milk']));
+    expect(ctx.stores.map((s) => s.id)).toEqual(['store-milk']);
+
+    act(() => ctx.setQuery('bread'));
+    expect(ctx.products).toEqual([]);
+    expect(ctx.categories).toEqual([]);
+    expect(ctx.stores).toEqual([]);
+    expect(ctx.loading).toBe(true);
+
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    expect(pending.has('bread')).toBe(true);
+
+    act(() => ctx.setQuery('rice'));
+    expect(ctx.products).toEqual([]);
+    expect(ctx.loading).toBe(true);
+
+    await act(async () => {
+      pending.get('bread')?.({
+        products: [{ id: 'bread', name: 'Bread' }],
+        categories: [],
+        stores: [],
+        total: 1,
+      });
+      await Promise.resolve();
+    });
+    expect(ctx.products).toEqual([]);
+
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    expect(pending.has('rice')).toBe(true);
+    await act(async () => {
+      pending.get('rice')?.({
+        products: [{ id: 'rice', name: 'Rice' }],
+        categories: [],
+        stores: [],
+        total: 1,
+      });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['rice']));
+    expect(ctx.loading).toBe(false);
+  });
+});
