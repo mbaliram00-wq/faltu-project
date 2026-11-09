@@ -452,11 +452,11 @@ export async function confirmFromWebhook(
         orderId: payment.orderId,
       });
     }
-    if (PAYABLE_ORDER_STATUSES.has(order.status)) {
+    if (PAYABLE_ORDER_STATUSES.has(order.status) || order.status === 'CANCELLED') {
       // The original payment.failed side effect may have failed after the
-      // Payment row committed. Retry cancellation/stock release before money
-      // leaves; cancellation itself skips its ordinary refund because the
-      // Payment is still FAILED.
+      // Payment row committed, or the order CAS may already be CANCELLED while
+      // its stock hook failed. Retry cancellation/stock recovery before money
+      // leaves; cancellation itself skips its ordinary refund while FAILED.
       if (!deps.onFailed) {
         throw conflict('Late capture requires order cancellation recovery', {
           code: 'LATE_CAPTURE_ORDER_RECOVERY_UNAVAILABLE',
@@ -536,7 +536,11 @@ export async function markFailedFromWebhook(
     // while the order remains payable; cancelOrder is not re-fired on a
     // terminal order.
     const order = await deps.getOrder?.(payment.orderId);
-    if (order && PAYABLE_ORDER_STATUSES.has(order.status) && deps.onFailed) {
+    if (
+      order &&
+      (PAYABLE_ORDER_STATUSES.has(order.status) || order.status === 'CANCELLED') &&
+      deps.onFailed
+    ) {
       await deps.onFailed(payment.orderId, 'webhook');
     }
     return payment;
