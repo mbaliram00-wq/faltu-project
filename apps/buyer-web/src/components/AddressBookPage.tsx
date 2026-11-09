@@ -5,7 +5,14 @@ import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { Skeleton } from './ui/Skeleton';
 import { PageContainer } from './ui/PageContainer';
-import { composePinLabel } from '../../../buyer-mobile/src/utils/addressDisplay';
+function composePinLabel(label: string, line1: string): string {
+  const savedLabel = label.trim();
+  const addressLine = line1.trim();
+  const value = savedLabel && addressLine && savedLabel !== addressLine
+    ? `${savedLabel} — ${addressLine}`
+    : savedLabel || addressLine;
+  return value.slice(0, 80);
+}
 
 function parseCoordinate(value: string, min: number, max: number): number | null {
   const parsed = Number(value.trim());
@@ -18,8 +25,9 @@ export function AddressBookPage() {
   const saveAddress = useStore((s) => s.saveAddress);
   const removeAddress = useStore((s) => s.removeAddress);
   const [adding, setAdding] = useState(false);
-  const [lat, setLat] = useState('');
-  const [lng, setLng] = useState('');
+  const [lat, setLat] = useState<number | null>(null);
+  const [lng, setLng] = useState<number | null>(null);
+  const [locating, setLocating] = useState(false);
   const [label, setLabel] = useState('Home');
   const [line1, setLine1] = useState('');
   const [error, setError] = useState('');
@@ -29,14 +37,47 @@ export function AddressBookPage() {
     return <PageContainer narrow><Skeleton /><Skeleton /></PageContainer>;
   }
 
-  const parsedLat = parseCoordinate(lat, -90, 90);
-  const parsedLng = parseCoordinate(lng, -180, 180);
-  const canSave = parsedLat !== null && parsedLng !== null && label.trim().length > 0 && line1.trim().length > 0 && !saving;
+  const parsedLat = lat !== null && Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : null;
+  const parsedLng = lng !== null && Number.isFinite(lng) && lng >= -180 && lng <= 180 ? lng : null;
+  const canSave = parsedLat !== null && parsedLng !== null && label.trim().length > 0 && line1.trim().length > 0 && !saving && !locating;
+
+  function captureCurrentLocation() {
+    if (!navigator.geolocation) {
+      setError('Location is not available in this browser. Allow location access or open Faltu on your phone.');
+      return;
+    }
+    setLocating(true);
+    setError('');
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const nextLat = position.coords.latitude;
+        const nextLng = position.coords.longitude;
+        if (!Number.isFinite(nextLat) || nextLat < -90 || nextLat > 90 || !Number.isFinite(nextLng) || nextLng < -180 || nextLng > 180) {
+          setError('Your device returned an invalid location. Try again.');
+          setLocating(false);
+          return;
+        }
+        setLat(nextLat);
+        setLng(nextLng);
+        setLocating(false);
+      },
+      (cause) => {
+        const message = cause.code === cause.PERMISSION_DENIED
+          ? 'Location permission was denied. Enable it in your browser settings and try again.'
+          : cause.code === cause.POSITION_UNAVAILABLE
+            ? 'Your current location could not be determined. Move to an area with a better GPS signal and retry.'
+            : 'Location request timed out. Please try again.';
+        setError(message);
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
+    );
+  }
 
   async function submitAddress(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (parsedLat === null || parsedLng === null) {
-      setError('Enter a valid latitude (-90 to 90) and longitude (-180 to 180).');
+      setError('Choose your delivery pin using the current-location button.');
       return;
     }
     if (!label.trim() || !line1.trim()) {
@@ -53,8 +94,8 @@ export function AddressBookPage() {
       const savedLabel = composePinLabel(label, line1);
       await saveAddress({ lat: parsedLat, lng: parsedLng, label: savedLabel });
       setAdding(false);
-      setLat('');
-      setLng('');
+      setLat(null);
+      setLng(null);
       setLabel('Home');
       setLine1('');
     } catch {
@@ -83,8 +124,11 @@ export function AddressBookPage() {
           <label htmlFor="address-label">Label</label>
           <input id="address-label" value={label} onChange={(e) => { setLabel(e.target.value); setError(''); }} autoComplete="off" placeholder="Home, Work, Hostel…" required maxLength={40} />
           <label htmlFor="address-line1">Address line</label>
-          <input id="address-line1" value={line1} onChange={(e) => { setLine1(e.target.value); setError(''); }} autoComplete="street-address" placeholder="Flat, house, street or nearby landmark" required maxLength={60} aria-describedby="address-coordinate-help" />
-          <p id="address-coordinate-help" className="muted">Your address line is saved with the location label. Confirm your delivery pin before saving.</p>
+          <input id="address-line1" value={line1} onChange={(e) => { setLine1(e.target.value); setError(''); }} autoComplete="street-address" placeholder="Flat, house, street or nearby landmark" required maxLength={60} aria-describedby="address-location-help" />
+          <button type="button" className="secondary address-location-button" onClick={captureCurrentLocation} disabled={locating || saving}>
+            {locating ? 'Getting current location…' : lat !== null && lng !== null ? 'Refresh delivery pin' : 'Use current location'}
+          </button>
+          <p id="address-location-help" className="muted">{lat !== null && lng !== null ? `Pin selected · ${lat.toFixed(4)}, ${lng.toFixed(4)}` : 'Use your device location to set the delivery pin. Your browser may ask for permission.'}</p>
           {error && <p className="address-form-error" role="alert">{error}</p>}
           <Button variant="primary" type="submit" disabled={!canSave}>{saving ? 'Saving…' : 'Save location'}</Button>
         </form>
