@@ -4765,12 +4765,22 @@ bindEvent(document.querySelector('#checkSvc'), 'click', () => {
       .then(async (r) => {
         serviceability = r;
         if (r.serviceable) {
-          // Stage 28 lite: auto-save pin after successful check
+          // Stage 28 lite: auto-save pin after successful check. A manually
+          // entered pin is not a saved address-book selection by itself.
           try {
             await client().setDeliveryPin({ lat, lng, citySlug: selectedCitySlug });
+            const matchingAddress = addressBook.find((address) =>
+              isValidSavedDeliveryPin(address)
+              && Number(address.lat) === lat
+              && Number(address.lng) === lng,
+            );
+            if (matchingAddress) applySelectedDeliveryAddress(matchingAddress);
+            else clearSelectedDeliveryAddress();
           } catch {
-            /* non-fatal */
+            clearSelectedDeliveryAddress();
           }
+        } else {
+          clearSelectedDeliveryAddress();
         }
         setStatus(
           r.serviceable
@@ -4794,7 +4804,13 @@ bindEvent(document.querySelector('#savePin'), 'click', () => {
         ...(pinLabel ? { label: pinLabel } : { label: null }),
       })
       .then((p) => {
-        pinLabel = p.label ? String(p.label) : '';
+        const matchingAddress = addressBook.find((address) =>
+          isValidSavedDeliveryPin(address)
+          && Number(address.lat) === Number(p.lat)
+          && Number(address.lng) === Number(p.lng),
+        );
+        if (matchingAddress) applySelectedDeliveryAddress(matchingAddress);
+        else clearSelectedDeliveryAddress();
         setStatus(
           `Pin saved · ${p.lat}, ${p.lng}${p.citySlug ? ` · ${p.citySlug}` : ''}${
             p.label ? ` · “${p.label}”` : ''
@@ -5059,9 +5075,13 @@ bindEvent(document.querySelector('#saveToBook'), 'click', () => {
       void client()
         .useDeliveryPin(id)
         .then((r) => {
-          pinLat = String(r.pin.lat);
-          pinLng = String(r.pin.lng);
-          pinLabel = r.pin.label ? String(r.pin.label) : '';
+          const matchingAddress = addressBook.find((address) =>
+            isValidSavedDeliveryPin(address)
+            && Number(address.lat) === Number(r.pin.lat)
+            && Number(address.lng) === Number(r.pin.lng),
+          );
+          if (matchingAddress) applySelectedDeliveryAddress(matchingAddress);
+          else clearSelectedDeliveryAddress();
           setStatus(
             `Using ${r.pin.label || `${r.pin.lat},${r.pin.lng}`} as primary pin`,
           );
@@ -5077,6 +5097,7 @@ bindEvent(document.querySelector('#saveToBook'), 'click', () => {
         .removeDeliveryPin(id)
         .then((book) => {
           addressBook = book.items ?? [];
+          if (selectedCheckoutAddressId === id) clearSelectedDeliveryAddress();
           setStatus(`Address removed · ${addressBook.length} left`);
           render();
         })
@@ -5474,19 +5495,7 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['checkoutAddr'];
       const addr = addressBook.find((a) => a.id === id);
-      if (addr) {
-        checkoutAddress = addr;
-        selectedCheckoutAddressId = addr.id;
-        // Sync the selected address into the pin state — the pin vars are the
-        // single source sent at checkout (cart + buy-now); without this the
-        // order carries the old pin's coordinates while the UI shows the card.
-        if (Number.isFinite(Number(addr.lat)) && Number.isFinite(Number(addr.lng))) {
-          pinLat = String(addr.lat);
-          pinLng = String(addr.lng);
-          pinLabel = String(addr.label ?? 'Saved address');
-        }
-        render();
-      }
+      if (applySelectedDeliveryAddress(addr)) render();
     });
   });
 
