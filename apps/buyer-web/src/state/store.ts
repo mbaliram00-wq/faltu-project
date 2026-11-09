@@ -73,6 +73,7 @@ export interface AppState {
   addressBook: AddressEntry[];
   /** ID of the delivery pin currently synchronized into checkout's quote/order payload. */
   selectedCheckoutAddressId: string;
+  addressSelectionBusy?: boolean;
   checkoutPaymentMethod: string;
   paymentStatus: PaymentUiStatus;
   orderTimeline: unknown;
