@@ -260,6 +260,61 @@ async function proveDelivery(
   expect(proof.body.orderStatus).toBe('DELIVERED');
 }
 
+/**
+ * Real rider failure/recovery path shared by food and grocery journeys.
+ * The rider must explicitly record the failure reason, may retry once, and
+ * can return the order to the store. A returned order is terminal for riders.
+ */
+async function failRetryAndReturn(
+  orderId: string,
+  riderToken: Token,
+  buyerToken: Token,
+): Promise<void> {
+  const steps: { status: string; reason?: string }[] = [
+    { status: 'PICKED_UP' },
+    { status: 'IN_TRANSIT' },
+    { status: 'FAILED_DELIVERY', reason: 'CUSTOMER_UNAVAILABLE' },
+    { status: 'RE_ATTEMPT' },
+    { status: 'IN_TRANSIT' },
+    { status: 'FAILED_DELIVERY', reason: 'CUSTOMER_UNAVAILABLE' },
+    { status: 'RETURNED' },
+  ];
+
+  for (const step of steps) {
+    const result = await call('PATCH', `/orders/${orderId}/status`, {
+      token: riderToken,
+      body: { status: step.status, ...(step.reason ? { reason: step.reason } : {}) },
+    });
+    expect(result.status, `${step.status} → ${JSON.stringify(result.body)}`).toBe(200);
+    expect(result.body.status).toBe(step.status);
+  }
+
+  const returned = await call('GET', `/orders/${orderId}`, { token: buyerToken });
+  expect(returned.status).toBe(200);
+  expect(returned.body.status).toBe('RETURNED');
+
+  const events = await call('GET', `/orders/${orderId}/events`, { token: buyerToken });
+  expect(events.status).toBe(200);
+  const eventRows = events.body as { toStatus: string; note?: string }[];
+  const failures = eventRows.filter((event) => event.toStatus === 'FAILED_DELIVERY');
+  expect(failures).toHaveLength(2);
+  expect(failures.map((event) => event.note)).toEqual([
+    'CUSTOMER_UNAVAILABLE',
+    'CUSTOMER_UNAVAILABLE',
+  ]);
+  expect(eventRows.map((event) => event.toStatus)).toContain('RETURNED');
+  expect(eventRows.map((event) => event.toStatus)).not.toContain('DELIVERED');
+
+  // No rider action may reopen a returned order.
+  const lateRetry = await call('PATCH', `/orders/${orderId}/status`, {
+    token: riderToken,
+    body: { status: 'RE_ATTEMPT' },
+  });
+  expect(lateRetry.status).toBe(403);
+  const stillReturned = await call('GET', `/orders/${orderId}`, { token: buyerToken });
+  expect(stillReturned.body.status).toBe('RETURNED');
+}
+
 async function createRefundCase(
   buyerToken: Token,
   supportToken: Token,
@@ -885,6 +940,41 @@ describe('E2E journeys (optional, live server)', () => {
     await proveDelivery(order.id, deliveryToken, buyer);
     const delivered = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(delivered.body.status).toBe('DELIVERED');
+  });
+
+  it('J10 — food rider records delivery failures, retries once, then returns the order', async (ctx) => {
+    if (!live || !buyer || !partner || !rider) {
+      ctx.skip();
+      return;
+    }
+    const { order } = await createPaidOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
+
+    for (const status of ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED']) {
+      const prepared = await call('PATCH', `/orders/${order.id}/status`, {
+        token: partner,
+        body: { status },
+      });
+      expect(prepared.status, `${status} → ${JSON.stringify(prepared.body)}`).toBe(200);
+    }
+
+    const assignedRiderId = await getAssignedRider(order.id, rider);
+    const deliveryToken =
+      assignedRiderId === SEED.riderId ? rider : await mint(assignedRiderId, 'rider');
+    expect(deliveryToken, 'no token for the assigned food rider').toBeTruthy();
+
+    const assigned = await call('GET', `/orders/${order.id}`, { token: buyer });
+    expect(assigned.body.status).toBe('ASSIGNED');
+    await failRetryAndReturn(order.id, deliveryToken!, buyer);
+  });
+
+  it('J11 — grocery rider records delivery failures, retries once, then returns the order', async (ctx) => {
+    if (!live || !buyer || !picker || !rider) {
+      ctx.skip();
+      return;
+    }
+    const { order } = await createPaidOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
+    await failRetryAndReturn(order.id, deliveryToken, buyer);
   });
 
 });
