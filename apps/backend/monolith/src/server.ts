@@ -74,6 +74,7 @@ import {
   getOrder,
   listOrders,
   transitionOrder,
+  reconcileCommittedStockEffects,
   requestReturn,
   completeReturn,
   rejectOrder,
@@ -1676,7 +1677,16 @@ app.use(
       // PAYMENT_ARCHITECTURE.md 3DS table: payment.failed → cancel order,
       // release inventory. Payment already FAILED — orderStock.onOrderCancelled
       // skips the refund (payment not CONFIRMED).
-      await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
+      try {
+        await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
+      } catch (error) {
+        // Order status commits before its stock hook. A failed first attempt
+        // may therefore leave CANCELLED with HARD stock still held. Only
+        // swallow that case, then replay the original journalled stock intent.
+        const current = await getOrder(orderId);
+        if (current?.status !== 'CANCELLED') throw error;
+      }
+      await reconcileCommittedStockEffects(orderId, orderStock);
     },
     supportRefunds: supportRefundGate,
   }),
