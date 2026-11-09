@@ -284,6 +284,7 @@ const PULL_THRESHOLD = 80;
 let checkoutStep: 'address' | 'offer' | 'payment' | 'confirm' | null = null;
 let checkoutAddress: any = null;
 let selectedCheckoutAddressId = '';
+let addressSelectionRequestId = 0;
 let checkoutPromo: any = null;
 let checkoutPaymentMethod: string = 'cod';
 
