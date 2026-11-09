@@ -33,16 +33,23 @@ function formatCoordinates(lat: number, lng: number): string {
   return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 }
 
+function isValidDeliveryAddress(address: { id: string; lat: number; lng: number } | null | undefined): boolean {
+  if (!address?.id?.trim()) return false;
+  return Number.isFinite(address.lat) && address.lat >= -90 && address.lat <= 90
+    && Number.isFinite(address.lng) && address.lng >= -180 && address.lng <= 180;
+}
+
 function AddressStep() {
   const addressBook = useStore((s) => s.addressBook ?? []);
   const selectAddr = useStore((s) => s.selectCheckoutAddress);
   const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
+  const validAddresses = addressBook.filter(isValidDeliveryAddress);
   return (
     <div className="checkout-section">
       <h3 className="checkout-section-title">Delivery address</h3>
-      {addressBook.length ? (
+      {validAddresses.length ? (
         <div className="checkout-address-list" role="group" aria-label="Choose delivery address">
-          {addressBook.map((a) => {
+          {validAddresses.map((a) => {
             const selected = selectedAddressId === a.id;
             return (
               <button
@@ -179,6 +186,11 @@ export function CheckoutPage() {
   const start = useStore((s) => s.startCheckout);
   const placeOrder = useStore((s) => s.placeOrder);
   const paymentStatus = useStore((s) => s.paymentStatus ?? 'idle');
+  const addressBook = useStore((s) => s.addressBook ?? []);
+  const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
+
+  const selectedAddress = addressBook.find((address) => address.id === selectedAddressId);
+  const canContinueFromAddress = isValidDeliveryAddress(selectedAddress);
 
   const items = cart?.items ?? [];
   const current: Step = step ?? 'address';
@@ -208,7 +220,16 @@ export function CheckoutPage() {
           </div>
           <StepIndicator current={current} />
           <div className="checkout-body">
-            {current === 'address' && <AddressStep />}
+            {current === 'address' && (
+              <>
+                <AddressStep />
+                {!canContinueFromAddress && (
+                  <p className="checkout-address-error" role="status">
+                    Choose a saved delivery address to continue.
+                  </p>
+                )}
+              </>
+            )}
             {current === 'offer' && <OfferStep />}
             {current === 'payment' && <PaymentStep />}
             {current === 'confirm' && <ConfirmStep />}
@@ -229,7 +250,7 @@ export function CheckoutPage() {
               ? <Button variant="primary" disabled={paymentStatus === 'processing'} onClick={() => void placeOrder?.()}>
                   {paymentStatus === 'processing' ? 'Processing…' : 'Place order'}
                 </Button>
-              : <Button variant="primary" onClick={() => goNext?.()}>Continue</Button>}
+              : <Button variant="primary" disabled={current === 'address' && !canContinueFromAddress} onClick={() => goNext?.()}>Continue</Button>}
           </div>
         </div>
         <SummaryRail />
