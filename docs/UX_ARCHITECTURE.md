@@ -1,8 +1,10 @@
 # UX Architecture — Swiggy-Inspired Experience
 
-**Status:** Planned
-**Last Updated:** 2026-08-25
-**Scope:** buyer-web + buyer-app consumer surfaces
+**Status:** Historical proposal — use as a conceptual IA reference only
+**Last Updated:** 2026-11-09 (supersession notice)
+**Scope:** Historical buyer-web + buyer-app proposal
+
+> This document is not the live design-token or implementation contract. Its sample orange/green palette and CSS values predate the current Faltu semantic token system and must not be copied into implementation. For current brand, colors, spacing, accessibility and motion rules use [`docs/UI_UX_SYSTEM.md`](./UI_UX_SYSTEM.md), [`packages/web-tokens`](../packages/web-tokens), and the buyer mobile theme. For shipped screen behavior, use [`docs/buyer-app-visual-review.md`](./buyer-app-visual-review.md) and the source under `apps/buyer-mobile` / `apps/buyer-web`.
 
 ---
 
