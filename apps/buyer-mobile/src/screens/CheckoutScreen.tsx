@@ -77,7 +77,7 @@ export function CheckoutScreen() {
         menuKeyRef.current = null;
       });
   }, [cart, products, api]);
-  const { token } = useSecureAuth();
+  const { token, loading: authLoading } = useSecureAuth();
   const { citySlug, lat: locLat, lng: locLng } = useLocation();
 
   const [promoCode, setPromoCode] = useState(String(route.params?.promoCode ?? ''));
@@ -120,6 +120,14 @@ export function CheckoutScreen() {
     [cart, products, menuProducts],
   );
   const subtotalPaisa = lines.reduce((s: number, i: any) => s + i.unitPricePaisa * (i.quantity ?? 0), 0);
+
+  // A cleared/absent session must not leave Checkout behind a disabled quote CTA.
+  // Wait for SecureStore hydration, then replace this route with the same
+  // allow-listed auth continuation used by CartScreen.
+  useEffect(() => {
+    if (authLoading || token || lines.length === 0) return;
+    (navigation as any).replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() });
+  }, [authLoading, token, lines.length, navigation, promoCode]);
   const pin =
     addresses.find(
       (a) =>
