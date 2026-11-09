@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -108,23 +108,28 @@ export function OrderTrackingScreen() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const loadInFlight = useRef(false);
 
   const load = useCallback(async () => {
-    if (!orderId) return;
-  let t: OrderTimeline | null = null;
-  let newStatusFromTrack = 'CREATED';
+    if (!orderId || loadInFlight.current) return;
+    loadInFlight.current = true;
     try {
-      t = await api.track(orderId);
-      newStatusFromTrack = String(t?.status ?? 'CREATED');
-      setTl(t);
-      setError('');
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-    try {
-      setOrder(await api.getOrderById(orderId));
-    } catch { /* detail is progressive enhancement */ }
-    const newStatus = newStatusFromTrack;
+      // The timeline is the authority for terminal state. If it is unavailable,
+      // keep the last known snapshot and do not infer CREATED or resurrect a
+      // stale dispatch assignment from a failed polling request.
+      let t: OrderTimeline;
+      try {
+        t = await api.track(orderId);
+        setTl(t);
+        setError('');
+      } catch (e) {
+        setError(errorMessage(e));
+        return;
+      }
+      try {
+        setOrder(await api.getOrderById(orderId));
+      } catch { /* detail is progressive enhancement */ }
+      const newStatus = String(t?.status ?? 'CREATED');
     // Terminal orders (DELIVERED/CANCELLED/REFUNDED/...) must never show a
     // live rider card: the assignment row persists in the DB, so a naive
     // `assigned = true` would keep "Rider assigned — locating..." (and the map)
@@ -148,13 +153,16 @@ export function OrderTrackingScreen() {
         setRiderLoc(null);
       }
     }
-    try {
-      const c = await api.raw.getOrderCod(orderId);
-      setCod(c && c.outstandingPaisa ? c : null);
-    } catch { setCod(null); }
-    try {
-      setProof(await api.raw.getDeliveryProof(orderId));
-    } catch { setProof(null); }
+      try {
+        const c = await api.raw.getOrderCod(orderId);
+        setCod(c && c.outstandingPaisa ? c : null);
+      } catch { setCod(null); }
+      try {
+        setProof(await api.raw.getDeliveryProof(orderId));
+      } catch { setProof(null); }
+    } finally {
+      loadInFlight.current = false;
+    }
   }, [api, orderId]);
 
   useEffect(() => {
