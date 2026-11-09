@@ -13,7 +13,7 @@ import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
-import { whenStocked } from './fulfilment.js';
+import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
 import {
@@ -1139,12 +1139,7 @@ async function reserveStoreLines(
   holderKey?: string,
   operationKey?: string,
 ): Promise<boolean> {
-  const promoted = await promoteLines(storeId, lines, holderKey, operationKey);
-  if (promoted) return true;
-  // reserveLines signature is (storeId, lines, holderKey?, operationKey?).
-  // The previous call passed operationKey as holderKey, silently omitting the
-  // durable StockOperation journal and allowing retry double-reserves.
-  return reserveLines(storeId, lines, undefined, operationKey);
+  return reserveWithFallback(promoteLines, reserveLines, storeId, lines, holderKey, operationKey);
 }
 
 /**
