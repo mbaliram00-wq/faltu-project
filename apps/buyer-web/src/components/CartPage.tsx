@@ -149,8 +149,9 @@ export function CartPage() {
                     }}
                     min={0}
                     max={99}
+                    disabled={stockTrimBusy}
                   />
-                  <Button variant="subtle" onClick={() => {
+                  <Button variant="subtle" disabled={stockTrimBusy} onClick={() => {
                     const qty = item.quantity;
                     void removeItem?.(item.productId);
                     toast(`Removed ${displayName}`, 'info', {
@@ -165,7 +166,7 @@ export function CartPage() {
         </ul>
 
         <div className="row u-row-between u-m0" style={{ marginTop: '.5rem' }}>
-          <Button variant="ghost" onClick={() => void clearCartFn?.()}>Clear</Button>
+          <Button variant="ghost" disabled={stockTrimBusy} onClick={() => void clearCartFn?.()}>Clear</Button>
           {hasStockIssue && <Button variant="ghost" disabled={stockTrimBusy} onClick={() => void runStockTrim()}>
             {stockTrimBusy ? 'Updating stock…' : 'Trim stock'}
           </Button>}
