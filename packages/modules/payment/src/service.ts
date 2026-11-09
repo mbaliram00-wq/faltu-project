@@ -438,7 +438,14 @@ export async function confirmFromWebhook(
         paymentId,
       });
     }
-    const order = await deps.getOrder?.(payment.orderId);
+    const getOrder = deps.getOrder;
+    if (!getOrder) {
+      throw conflict('Late capture cannot be reconciled without the order state', {
+        code: 'LATE_CAPTURE_ORDER_UNAVAILABLE',
+        orderId: payment.orderId,
+      });
+    }
+    const order = await getOrder(payment.orderId);
     if (!order) {
       throw conflict('Late capture cannot be reconciled without the order state', {
         code: 'LATE_CAPTURE_ORDER_UNAVAILABLE',
@@ -457,7 +464,7 @@ export async function confirmFromWebhook(
         });
       }
       await deps.onFailed(payment.orderId, 'webhook:late-capture');
-      const recoveredOrder = await deps.getOrder(payment.orderId);
+      const recoveredOrder = await getOrder(payment.orderId);
       if (!recoveredOrder || !LATE_CAPTURE_CLOSED_ORDER_STATUSES.has(recoveredOrder.status)) {
         throw conflict('Late-capture order cancellation has not reached a safe terminal state', {
           code: 'LATE_CAPTURE_ORDER_NOT_CLOSED',
