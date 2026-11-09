@@ -63,8 +63,13 @@ describe('buyer-web checkout address gate', () => {
     expect(action).toContain('await client().useDeliveryPin(id);');
     expect(action).toContain('if (requestId !== addressSelectionRequestId) return;');
     expect(action).toContain('clearSelectedDeliveryAddress();');
+    expect(action).toContain('if (addressSelectionBusy) return;');
+    expect(action).toContain('addressSelectionBusy = true;');
+    expect(action).toContain('addressSelectionBusy = false;');
     expect(action.indexOf('await client().useDeliveryPin(id);')).toBeLessThan(action.indexOf('applySelectedDeliveryAddress(current)'));
     expect(addressBook).toContain('Use for delivery');
+    expect(addressBook).toContain('disabled={addressSelectionBusy}');
+    expect(readSource('CheckoutPage.tsx')).toContain('disabled={addressSelectionBusy}');
     expect(addressBook).toContain('void selectAddress?.(addr.id)');
   });
 
