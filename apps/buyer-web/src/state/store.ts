@@ -69,6 +69,8 @@ export interface AppState {
   deliveryNoteCode: string;
   homeFeed: unknown;
   addressBook: AddressEntry[];
+  /** ID of the delivery pin currently synchronized into checkout's quote/order payload. */
+  selectedCheckoutAddressId: string;
   checkoutPaymentMethod: string;
   paymentStatus: PaymentUiStatus;
   orderTimeline: unknown;
@@ -157,6 +159,7 @@ let state: Partial<AppState> = {
   cartTotals: fallbackCartTotals,
   searchLoading: false,
   addressBook: [],
+  selectedCheckoutAddressId: '',
   checkoutPaymentMethod: 'cod',
   paymentStatus: 'idle',
   orderTimeline: null,
