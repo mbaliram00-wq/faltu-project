@@ -447,7 +447,6 @@ export async function applyRefundSlice(input: {
   orderId: string;
   amountPaisa: number;
   expectedPaymentAmountPaisa: number;
-  expectedPaymentStatus: 'CONFIRMED' | 'FAILED';
   expectedPreviousRefundedPaisa: number | null;
   expectedNextRefundedPaisa: number;
   status: 'CONFIRMED' | 'REFUNDED';
@@ -518,7 +517,7 @@ export async function applyRefundSlice(input: {
       where: {
         id: input.paymentId,
         orderId: input.orderId,
-        status: input.expectedPaymentStatus,
+        status: 'CONFIRMED',
         amountPaisa: input.expectedPaymentAmountPaisa,
         refundedAmountPaisa: input.expectedPreviousRefundedPaisa,
       },
