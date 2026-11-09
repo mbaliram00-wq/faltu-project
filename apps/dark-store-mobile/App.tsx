@@ -1553,7 +1553,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     {it.substituteOfProductId ? ' · substitute' : ''} · stock {inv?.available ?? 0}
                   </Text>
                 </View>
-                {false && st === 'PICKING' && !it.substituteOfProductId ? (
+                {opsMutations && me?.role === 'partner' && st === 'PICKING' && !it.substituteOfProductId ? (
                   <Btn
                     title={t(locale, 'replace')}
                     variant="ghost"
