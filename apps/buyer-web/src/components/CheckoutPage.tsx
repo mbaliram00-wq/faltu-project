@@ -82,12 +82,13 @@ function OfferStep() {
         <input
           type="text"
           placeholder="Promo code"
-          defaultValue={promoCode}
+          value={promoCode}
           aria-label="Promo code"
-          onBlur={(e) => setPromo?.(e.target.value)}
+          onChange={(e) => setPromo?.(e.target.value)}
+          autoComplete="off"
           style={{ flex: 1, padding: '.5rem', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)' }}
         />
-        <Button variant="secondary" onClick={() => { /* validated when order is placed */ }}>Apply at pay</Button>
+        <span className="muted">Checked at checkout</span>
       </div>
       <p className="muted">Your promo is validated before the order is placed. Your cart stays unchanged if it is not eligible.</p>
     </div>
