@@ -5679,6 +5679,7 @@ function syncReactState(): void {
     cartTotals,
     addressBook,
     selectedCheckoutAddressId,
+    addressSelectionBusy,
     checkoutPaymentMethod,
     productQuery,
     productCategory,
