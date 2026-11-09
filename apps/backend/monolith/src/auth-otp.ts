@@ -93,9 +93,14 @@ export async function checkOtp(
   return result === OTP_CONSUMED;
 }
 
-export async function bumpPhoneLimit(kv: { incr: (k: string) => Promise<number>; expire: (k: string, ttlSec: number) => Promise<unknown> }, key: string, max: number, ttlSec: number): Promise<boolean> {
+export async function bumpPhoneLimit(kv: { incr: (k: string) => Promise<number>; expire: (k: string, ttlSec: number) => Promise<unknown>; ttl?: (k: string) => Promise<number> }, key: string, max: number, ttlSec: number): Promise<boolean> {
   const n = await kv.incr(key);
-  await kv.expire(key, ttlSec);
+  // Start the fixed window only once. Refreshing EXPIRE on every request lets
+  // a sustained sender keep the global bucket exhausted indefinitely.
+  if (n === 1) await kv.expire(key, ttlSec);
+  // Legacy keys may predate the fixed-window implementation. Repair only a
+  // missing TTL; never extend an active window on subsequent increments.
+  else if (kv.ttl && (await kv.ttl(key)) < 0) await kv.expire(key, ttlSec);
   return n <= max;
 }
 
