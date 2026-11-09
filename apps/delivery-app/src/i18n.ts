@@ -121,6 +121,11 @@ const EN: Dict = {
   'earnings.recent': 'RECENT DELIVERIES',
   'earnings.payout': 'PAYOUT',
   'earnings.payoutHint': 'Payouts are settled weekly and released by operations.',
+  'earnings.gross': 'This week (gross)',
+  'earnings.net': 'This week (net)',
+  'earnings.deliveries': 'Deliveries',
+  'earnings.pending': 'Pending payout',
+  'earnings.lastSettled': 'Last settled',
 
   'profile.account': 'ACCOUNT',
   'profile.language': 'Language',
@@ -511,6 +516,11 @@ const HI: Dict = {
   'earnings.recent': 'हाल की डिलीवरी',
   'earnings.payout': 'भुगतान',
   'earnings.payoutHint': 'भुगतान हर हफ़्ते ऑपरेशंस द्वारा जारी किया जाता है।',
+  'earnings.gross': 'इस हफ़्ते की कुल कमाई',
+  'earnings.net': 'इस हफ़्ते की शुद्ध कमाई',
+  'earnings.deliveries': 'डिलीवरी',
+  'earnings.pending': 'बाकी भुगतान',
+  'earnings.lastSettled': 'आख़िरी भुगतान',
 
   'profile.account': 'खाता',
   'profile.language': 'भाषा',
