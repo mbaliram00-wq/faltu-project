@@ -125,9 +125,29 @@ export async function prepareLateCaptureRefund(input: {
         paymentRow = await tx.payment.findUnique({ where: { id: input.paymentId } });
       }
     }
-    if (!paymentRow || (paymentRow.status !== 'CONFIRMED' && paymentRow.status !== 'REFUNDED')) {
+    if (!paymentRow) throw notFound('Payment');
+    if (paymentRow.status === 'REFUNDED') {
+      const committedRefund = await tx.refund.findUnique({
+        where: { idempotencyKey: `refund_${paymentRow.id}` },
+      });
+      if (!committedRefund) {
+        throw conflict('Late-capture payment is already refunded but its ledger row is missing', {
+          code: 'LATE_CAPTURE_REFUND_LEDGER_MISSING',
+          paymentId: input.paymentId,
+        });
+      }
+      return { payment: toPayment(paymentRow), refund: toRefund(committedRefund) };
+    }
+    if (paymentRow.status !== 'CONFIRMED') {
       throw conflict('Late capture payment could not be claimed for refund', {
         code: 'LATE_CAPTURE_PAYMENT_CLAIM_FAILED',
+        paymentId: input.paymentId,
+      });
+    }
+    const refundableAmount = paymentRow.amountPaisa - (paymentRow.refundedAmountPaisa ?? 0);
+    if (refundableAmount <= 0) {
+      throw conflict('Late capture has no refundable balance', {
+        code: 'LATE_CAPTURE_NO_REFUND_BALANCE',
         paymentId: input.paymentId,
       });
     }
@@ -136,7 +156,7 @@ export async function prepareLateCaptureRefund(input: {
         idempotencyKey: `refund_${paymentRow.id}`,
         paymentId: paymentRow.id,
         orderId: paymentRow.orderId,
-        amountPaisa: paymentRow.amountPaisa - (paymentRow.refundedAmountPaisa ?? 0),
+        amountPaisa: refundableAmount,
         status: 'PENDING',
         reason: input.reason,
         actorId: input.actorId,
