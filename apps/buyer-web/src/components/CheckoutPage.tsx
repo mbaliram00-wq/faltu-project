@@ -55,8 +55,8 @@ function AddressStep() {
                 <span className="checkout-address-icon" aria-hidden="true">⌖</span>
                 <span className="checkout-address-info">
                   <span className="checkout-address-label">{a.label?.trim() || 'Saved delivery pin'}</span>
-                  <span className="checkout-address-text">{a.citySlug ? a.citySlug.replace(/-/g, ' ') : 'Saved location'}</span>
-                  <span className="checkout-address-coordinates">{formatCoordinates(a.lat, a.lng)}</span>
+                  <span className="checkout-address-text">{a.label?.includes(' — ') ? a.label.split(' — ').slice(1).join(' — ') : a.citySlug ? a.citySlug.replace(/-/g, ' ') : 'Delivery location saved'}</span>
+                  <span className="checkout-address-coordinates">{formatCoordinates(a.lat, a.lng)} · map pin</span>
                 </span>
                 <span className="checkout-address-check" aria-hidden="true">{selected ? '✓' : ''}</span>
               </button>
