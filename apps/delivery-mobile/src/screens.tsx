@@ -1399,7 +1399,7 @@ export function EarningsScreen({ data }: { data: RiderData }) {
       {hasEarnings(data.payout) ? (
         <Card>
           {rows.map((r) => (
-            <KeyValue key={r.label} label={i18n(EARNING_LABEL_KEYS[r.label] ?? 'earnings.pending')} value={r.value} />
+            <KeyValue key={r.label} label={i18n(EARNING_LABEL_KEYS[r.label] ?? 'profile.notAvailable')} value={r.value} />
           ))}
         </Card>
       ) : trust.kind !== 'PENDING_SETTLEMENT' ? (
