@@ -1002,7 +1002,7 @@ async function loadProducts() {
     categories = [];
     searchStores = [];
     searchBackend = '';
-    if (!productQuery && !productCategory) {
+    if (!productQuery.trim() && !productCategory) {
       productsLoading = false;
       listLoading = false;
       setSharedState({
