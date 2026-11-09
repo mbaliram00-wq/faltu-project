@@ -29,7 +29,7 @@ export function AddressBookPage() {
 
   function captureCurrentLocation() {
     if (!navigator.geolocation) {
-      setError('Location is not available in this browser. Allow location access or open Faltu on your phone.');
+      setError('Location is not available in this browser. Open Faltu on your phone or use a supported browser.');
       return;
     }
     setLocating(true);
