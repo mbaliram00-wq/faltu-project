@@ -15,6 +15,7 @@ describe('buyer-web search request state', () => {
     expect(source).toContain('categories = [];');
     expect(source).toContain('searchStores = [];');
     expect(source).toContain('searchLoading: true');
+    expect(source).toContain('if (!productQuery.trim() && !productCategory)');
   });
 
   it('allows only the latest search request to clear loading state', () => {
