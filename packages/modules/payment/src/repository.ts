@@ -88,6 +88,70 @@ export async function findByIdempotencyKey(idempotencyKey: string): Promise<Paym
   return toPayment(row);
 }
 
+/**
+ * A payment.failed callback can precede payment.captured for the same Razorpay
+ * entity. Before refunding that late capture, atomically restore the captured
+ * payment state and persist the refund intent. If the process exits after this
+ * commit, a duplicate capture callback can find the PENDING refund claim and
+ * resume the same idempotent provider refund.
+ */
+export async function prepareLateCaptureRefund(input: {
+  paymentId: string;
+  gatewayTxId: string;
+  actorId: string;
+  reason: string;
+}): Promise<{ payment: Payment; refund: Refund }> {
+  return prisma.$transaction(async (tx) => {
+    let paymentRow = await tx.payment.findUnique({ where: { id: input.paymentId } });
+    if (!paymentRow) throw notFound('Payment');
+    if (paymentRow.gatewayTxId !== input.gatewayTxId) {
+      throw conflict('Captured transaction does not match the stored payment entity', {
+        code: 'LATE_CAPTURE_TX_MISMATCH',
+        paymentId: input.paymentId,
+      });
+    }
+    if (paymentRow.status === 'FAILED') {
+      const changed = await tx.payment.updateMany({
+        where: {
+          id: input.paymentId,
+          status: 'FAILED',
+          gatewayTxId: input.gatewayTxId,
+        },
+        data: { status: 'CONFIRMED' },
+      });
+      if (changed.count !== 1) {
+        paymentRow = await tx.payment.findUnique({ where: { id: input.paymentId } });
+      } else {
+        paymentRow = await tx.payment.findUnique({ where: { id: input.paymentId } });
+      }
+    }
+    if (!paymentRow || (paymentRow.status !== 'CONFIRMED' && paymentRow.status !== 'REFUNDED')) {
+      throw conflict('Late capture payment could not be claimed for refund', {
+        code: 'LATE_CAPTURE_PAYMENT_CLAIM_FAILED',
+        paymentId: input.paymentId,
+      });
+    }
+    const refund = await upsertRefundRow(
+      {
+        idempotencyKey: `refund_${paymentRow.id}`,
+        paymentId: paymentRow.id,
+        orderId: paymentRow.orderId,
+        amountPaisa: paymentRow.amountPaisa - (paymentRow.refundedAmountPaisa ?? 0),
+        status: 'PENDING',
+        reason: input.reason,
+        actorId: input.actorId,
+      },
+      tx,
+    );
+    return { payment: toPayment(paymentRow), refund };
+  });
+}
+
+export async function findRefundByIdempotencyKey(idempotencyKey: string): Promise<Refund | null> {
+  const row = await prisma.refund.findUnique({ where: { idempotencyKey } });
+  return row ? toRefund(row) : null;
+}
+
 export async function listPayments(
   filter: {
     status?: string;
