@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+const source = readFileSync(new URL('./HomeScreen.tsx', import.meta.url), 'utf8');
+
+describe('buyer home information hierarchy', () => {
+  it('presents delivery context, service choice, then search', () => {
+    const location = source.indexOf('<LocationBar />');
+    const deliveryContext = source.indexOf('testID="home-delivery-context"');
+    const inlineSwitcher = source.indexOf('<ServiceSwitcher available=');
+    const search = source.indexOf('testID="home-search-entry"');
+
+    expect(location).toBeGreaterThan(-1);
+    expect(deliveryContext).toBeGreaterThan(location);
+    expect(inlineSwitcher).toBeGreaterThan(deliveryContext);
+    expect(search).toBeGreaterThan(inlineSwitcher);
+  });
+
+  it('keeps exactly one inline switcher and one compact floating switcher', () => {
+    const matches = source.match(/<ServiceSwitcher\b/g) ?? [];
+    expect(matches).toHaveLength(2);
+    expect(source).toContain('compact bare');
+  });
+
+  it('keeps the active service context ahead of service-specific suggestions', () => {
+    const switcher = source.indexOf('<ServiceSwitcher available=');
+    const promo = source.indexOf('{promoChips.length > 0');
+    const contextual = source.indexOf('showContextualChips(serviceMode)');
+    const recent = source.indexOf('searchChips.length > 0');
+
+    expect(promo).toBeGreaterThan(switcher);
+    expect(contextual).toBeGreaterThan(switcher);
+    expect(recent).toBeGreaterThan(switcher);
+  });
+});
