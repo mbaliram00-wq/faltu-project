@@ -138,6 +138,18 @@ export function AuthScreen() {
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {resumeCheckout ? (
+          <TouchableOpacity
+            style={styles.backToCart}
+            onPress={() => navigation.goBack()}
+            accessibilityRole="button"
+            accessibilityLabel={t('auth.backToCart')}
+            testID="auth-back-to-cart"
+          >
+            <Feather name="arrow-left" size={16} color={colors.accent} />
+            <Text style={[type.label, { color: colors.accent }]}>{t('auth.backToCart')}</Text>
+          </TouchableOpacity>
+        ) : null}
         <View style={styles.header}>
           <Feather name="lock" size={32} color={colors.accent} />
           <Text style={styles.title}>{t('auth.title')}</Text>
@@ -272,6 +284,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     container: { flex: 1, backgroundColor: colors.bg },
     root: { flex: 1 },
     content: { padding: 24, paddingTop: 64, flexGrow: 1 },
+    backToCart: { minHeight: 48, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, marginBottom: 12 },
     header: { alignItems: 'center', marginBottom: 32 },
     title: { ...type.title, color: colors.text, textAlign: 'center', marginTop: 12, marginBottom: 4 },
     subtitle: { ...type.body, color: colors.textMuted, textAlign: 'center' },
