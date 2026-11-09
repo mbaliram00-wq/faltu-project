@@ -94,7 +94,7 @@ export interface AppState {
   clearCart?: () => Promise<void>;
   trimCartStock?: () => Promise<void>;
   startCheckout?: () => void;
-  selectCheckoutAddress?: (id: string) => void;
+  selectCheckoutAddress?: (id: string) => Promise<void>;
   nextCheckoutStep?: () => void;
   prevCheckoutStep?: () => void;
   setCheckoutPaymentMethod?: (method: string) => void;
