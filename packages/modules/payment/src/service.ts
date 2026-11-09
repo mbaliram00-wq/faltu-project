@@ -481,21 +481,51 @@ export async function confirmFromWebhook(
         status: order.status,
       });
     }
+    // Commit capture truth and the pending refund intent together. Payment is
+    // now CONFIRMED so the standard refund.processed webhook can atomically
+    // finalize the ledger; a duplicate capture event can resume the PENDING row.
+    await repo.prepareLateCaptureRefund({
+      paymentId,
+      gatewayTxId,
+      actorId: LATE_PAYMENT_ACTOR,
+      reason: 'Late capture after payment.failed',
+    });
     return markRefunded(
       paymentId,
       LATE_PAYMENT_ACTOR,
       deps,
       undefined,
       'Late capture after payment.failed',
-      undefined,
-      { allowFailedCapture: true },
     );
   }
 
   if (payment.status === 'CONFIRMED') {
-    // A confirmed payment is an ordinary replay. Failed→captured recovery keeps
-    // the Payment FAILED until its refund is reconciled, so it cannot be
-    // confused with this branch on webhook retry.
+    if (payment.gatewayTxId !== gatewayTxId) {
+      throw conflict('Captured transaction does not match the confirmed payment', {
+        code: 'LATE_CAPTURE_TX_MISMATCH',
+        paymentId,
+      });
+    }
+    // If the previous late-capture request committed its capture/refund claim
+    // but failed before the PSP response was durably handled, retry the same
+    // refund key. Ordinary cancelled orders without this explicit marker do
+    // not get auto-refunded here (the configured cancellation policy owns that).
+    const order = await deps.getOrder?.(payment.orderId);
+    if (order?.status === 'CANCELLED') {
+      const pending = await repo.findRefundByIdempotencyKey(`refund_${paymentId}`);
+      if (
+        pending?.status === 'PENDING' &&
+        pending.reason === 'Late capture after payment.failed'
+      ) {
+        return markRefunded(
+          paymentId,
+          LATE_PAYMENT_ACTOR,
+          deps,
+          undefined,
+          'Late capture after payment.failed',
+        );
+      }
+    }
     return payment;
   }
   const confirmed = await confirmPayment(paymentId, gatewayTxId, 'webhook', deps);
@@ -817,7 +847,6 @@ export async function markRefunded(
   refundAmountPaisa?: number,
   reason?: string,
   supportCaseId?: string,
-  opts: { allowFailedCapture?: boolean } = {},
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
@@ -862,10 +891,7 @@ export async function markRefunded(
     if (deps.onRefunded) await deps.onRefunded(payment.orderId, actorId);
     return payment;
   }
-  const failedCapture = opts.allowFailedCapture === true &&
-    payment.status === 'FAILED' &&
-    Boolean(payment.gatewayTxId);
-  if (payment.status !== 'CONFIRMED' && !failedCapture) {
+  if (payment.status !== 'CONFIRMED') {
     throw conflict(`Cannot refund payment in status ${payment.status}`, {
       code: 'PAYMENT_NOT_REFUNDABLE',
       status: payment.status,
@@ -1008,7 +1034,6 @@ export async function markRefunded(
     orderId: payment.orderId,
     amountPaisa: amount,
     expectedPaymentAmountPaisa: payment.amountPaisa,
-    expectedPaymentStatus: failedCapture ? 'FAILED' : 'CONFIRMED',
     expectedPreviousRefundedPaisa: payment.refundedAmountPaisa,
     expectedNextRefundedPaisa: newRefunded,
     status: newStatus,
