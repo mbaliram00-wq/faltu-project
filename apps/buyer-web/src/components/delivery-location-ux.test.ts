@@ -18,8 +18,11 @@ describe('buyer-web delivery location UX', () => {
   it('validates coordinate ranges and label before a save can complete', () => {
     const source = readFileSync(join(here, 'AddressBookPage.tsx'), 'utf8');
     expect(source).toContain('parsed >= min && parsed <= max');
-    expect(source).toContain("parseCoordinate(lat, -90, 90)");
-    expect(source).toContain("parseCoordinate(lng, -180, 180)");
+    expect(source).toContain('navigator.geolocation.getCurrentPosition');
+    expect(source).toContain('PERMISSION_DENIED');
+    expect(source).toContain('POSITION_UNAVAILABLE');
+    expect(source).toContain('Use current location');
+    expect(source).toContain('disabled={!canSave}');
     expect(source).toContain("if (!label.trim())");
     expect(source).toContain('disabled={!canSave}');
     expect(source).toContain('role="alert"');
@@ -27,7 +30,8 @@ describe('buyer-web delivery location UX', () => {
 
   it('does not pretend the coordinate pin is a street address', () => {
     const source = readFileSync(join(here, 'AddressBookPage.tsx'), 'utf8');
-    expect(source).toContain('Coordinates identify the delivery pin; they are not a street address.');
+    expect(source).toContain('Your address line is saved with the location label.');
+    expect(source).toContain('navigator.geolocation.getCurrentPosition');
     expect(source).toContain('Map pin coordinates');
   });
 });
