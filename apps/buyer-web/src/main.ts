@@ -5589,6 +5589,7 @@ function getReactHandlers(): Partial<AppState> {
     startCheckout: () => {
       if (!cart?.items?.length) return;
       checkoutStep = 'address';
+      selectedCheckoutAddressId = checkoutAddress?.id ?? '';
       navigate('/checkout');
       syncReactState();
     },
