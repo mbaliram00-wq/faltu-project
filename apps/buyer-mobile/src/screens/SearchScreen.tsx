@@ -623,7 +623,9 @@ export function SearchScreen() {
               />
             </View>
           ))}
-          <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Dishes' : 'Products'}</Text>
+          {products.length > 0 ? (
+            <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Dishes' : 'Products'}</Text>
+          ) : null}
         </View>
       ) : null}
     </>
@@ -658,7 +660,7 @@ export function SearchScreen() {
               ) : null}
               <EmptyStateView kind="search" onCTA={() => { setCategory(''); clearQuery(); }} />
             </View>
-          ) : buyAgain.length > 0 ? null : (
+          ) : shownStores.length > 0 || buyAgain.length > 0 ? null : (
             <View style={styles.empty}>
               <Feather name="search" size={32} color={colors.textMuted} />
               <Text style={[type.caption, { color: colors.textMuted, marginBottom: 8 }]}>
