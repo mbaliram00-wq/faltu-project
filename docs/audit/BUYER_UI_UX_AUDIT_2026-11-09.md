@@ -1,0 +1,78 @@
+# Buyer UI/UX Audit & Refinement — 2026-11-09
+
+**Status:** Source audit completed; implementation is in draft PR [#178](https://github.com/mbaliram00-wq/faltu-project/pull/178).  
+**Verification level:** Repository/source inspection and regression-test authoring only. No browser, emulator or physical-device execution was performed in this session.
+
+## Scope and ground truth
+
+The customer-facing implementations are:
+
+- **Native:** `apps/buyer-mobile` (Expo / React Native).
+- **Web:** `apps/buyer-web` (React + Vite, with a vanilla state bridge).
+- **Domain logic:** `apps/buyer-app` is a headless TypeScript package, not the rendered buyer interface.
+
+Code, manifests, route registrations and tests are the source of truth. Older UX plans are useful historical context only; they are not a live feature inventory.
+
+## Product and design decisions
+
+Keep Food and Grocery as two clear service contexts with shared account, cart/order infrastructure and design language. The service context must be visible before service-specific search or suggestions.
+
+- **Food:** visual restaurant discovery, cuisine/menu browsing, clear open/closed state, honest ETA and delivery cost.
+- **Grocery:** repeat purchasing, category browsing, aligned product grids, quick-add and clear stock/pack/price details.
+- **Both:** location and serviceability truth, accessible controls, responsive states, reliable cart/checkout and useful order tracking.
+
+Continue using the semantic tokens and accessibility rules in `docs/UI_UX_SYSTEM.md`. Do not introduce a second palette or copy the legacy orange sample values from the historical `docs/UX_ARCHITECTURE.md`.
+
+## Findings and refinements
+
+| Priority | Surface | Evidence / issue | Refinement | Status |
+|---|---|---|---|---|
+| P1 | Buyer mobile Home | `HomeScreen.tsx` rendered search, offer chips and contextual suggestions before the Food/Grocery switcher, although service mode determines all downstream content. | Move the inline switcher to immediately after the delivery context and before search; keep the compact floating twin for scrolled states. | Implemented in PR #178; layout-order regression test added. |
+| P1 | Buyer mobile guest checkout | `CartScreen.goCheckout` sent unauthenticated buyers to the Orders tab. `RootNavigator` mounts `AuthScreen` there but did not remember the checkout destination, so sign-in did not resume the cart flow. | Add a CartStack-scoped auth route, allow-list checkout as the only continuation, preserve the optional promo code, replace auth with Checkout after successful OTP, and expose Back to cart. | Implemented in PR #178; helper and navigation-wiring tests added. |
+| P1 | Buyer web delivery location | The old address form asked customers to type coordinates and used misleading demo defaults; checkout displayed GPS values as if they were an address. | Acquire the pin using browser geolocation, ask for a label and address/landmark line, save them through the existing pin-label contract, validate and explain permission failures, and show selected address identity in checkout. | Implemented in PR #178; browser geolocation still needs runtime verification. |
+| P2 | UX documentation | `BUYER_MOBILE_UX_REFINEMENT.md` still described a 6-screen Expo 52 snapshot and listed core screens now registered in navigation as missing. `UX_ARCHITECTURE.md` included palette examples that are not the current token contract. | Mark both documents historical and point contributors to current source, the visual review and `UI_UX_SYSTEM.md`. | Implemented in PR #178. |
+
+## Patterns to keep
+
+These are working foundations, not candidates for a redesign without new evidence:
+
+- `LocationBar` keeps delivery promise and serviceability adjacent to the destination; service-check failures are not misreported as out-of-range.
+- `ServiceContext` is the single source of truth for Food/Grocery mode and service-specific tint/copy.
+- Grocery Home prioritizes usable shelves and repeat-buy content; its hero is not allowed to bury the first useful product rows.
+- Search already has debounced cross-store lookup, recent-search clearing, voice states, filters and explicit loading/empty/offline surfaces.
+- Product detail has a defined CTA state machine; unavailable, unknown-price and out-of-stock states must not be made orderable by visual polish.
+- Cart keeps stock blockers, server-priced totals, price-change feedback, cross-store conflict handling and a real free-delivery threshold.
+- Mobile checkout requires serviceable delivery location and a valid server quote, keeps payment/amount trust checks and exposes notes, cutlery and rider tip controls.
+- Tracking uses the server timeline/ETA, distinguishes waiting for store acceptance, and changes stale countdowns to a late state instead of inventing a new ETA.
+- Keep minimum touch targets, meaningful accessible labels, reduced-motion support, skeleton/empty/error states and safe-area-aware sticky controls.
+
+## Do not add without evidence
+
+- Bestseller, popularity, "highly reordered", scarcity, delivery promises or recommendation reasons when the backing data is absent.
+- Fake nutrition, allergen, stock, discount, ETA or substitution states.
+- More promotional rails before proving that they improve discovery or conversion.
+- AI surfaces that add latency/cost without measurable retrieval or conversion gains.
+- Unrelated services outside Food Delivery and Grocery / Quick Commerce.
+
+## Verification required before merge
+
+Run from the repository root after the CI runner issue is resolved:
+
+```bash
+pnpm --filter @faltu/buyer-mobile test
+pnpm --filter @faltu/buyer-mobile test:tsx
+pnpm --filter @faltu/buyer-mobile build
+pnpm --filter @faltu/buyer-web test
+pnpm --filter @faltu/buyer-web build
+```
+
+Manual QA must cover:
+
+1. Guest buyer: add item → cart → checkout → OTP sign-in → return to the same checkout with the same cart and promo; Back from auth returns to cart.
+2. Signed-in buyer: normal checkout, COD/online path, quote expiry, stock conflict, retry and order success.
+3. Location: GPS permission granted/denied, timeout, unavailable, no serviceable area, saved address selection and address removal.
+4. Home/search: switch Food/Grocery before searching; service-specific placeholder, suggestions, category rails and cart context remain correct.
+5. Devices: low-end Android and narrow 360dp viewport, large font scale, TalkBack, slow/offline network and app background/foreground.
+6. Web: HTTPS geolocation permissions, keyboard-only navigation, 360px/768px/1280px layouts and browser back/refresh behavior.
+
+CI run #1382 failed at `gate (24)`, `integration` and `docker` with empty step lists; the connector could not retrieve job logs. This is not evidence that the buyer changes passed or failed their tests. Keep PR #178 in draft until the runner failure is understood and the buyer builds/tests plus manual checks pass.
