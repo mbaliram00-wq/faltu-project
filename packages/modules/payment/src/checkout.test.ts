@@ -680,15 +680,21 @@ describe('markFailedFromWebhook (PAYMENT_ARCHITECTURE.md 3DS table)', () => {
     expect(onFailed).not.toHaveBeenCalled();
   });
 
-  it('rejects a late failure webhook on a CONFIRMED payment (never cancel a paid order)', async () => {
+  it('acknowledges a late failure webhook for the same CONFIRMED PSP entity without cancelling it', async () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue({
       id: 'pay-1', orderId: 'ord-1', userId: 'user-1', amountPaisa: 100,
       status: 'CONFIRMED', provider: 'razorpay', gatewayTxId: 'gw-1',
       createdAt: new Date(), updatedAt: new Date(),
     } as never);
-    await expect(
-      markFailedFromWebhook('pay-1', 'gw-1', { sharedSecret: 'secret-ok' }, { webhookSecret: 'secret-ok' }),
-    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'PAYMENT_NOT_FAILABLE' } });
+    const onFailed = vi.fn();
+    const payment = await markFailedFromWebhook(
+      'pay-1',
+      'gw-1',
+      { sharedSecret: 'secret-ok' },
+      { webhookSecret: 'secret-ok', onFailed },
+    );
+    expect(payment.status).toBe('CONFIRMED');
+    expect(onFailed).not.toHaveBeenCalled();
   });
 
   it('rejects bad secret', async () => {
