@@ -305,6 +305,14 @@ async function failRetryAndReturn(
   expect(eventRows.map((event) => event.toStatus)).toContain('RETURNED');
   expect(eventRows.map((event) => event.toStatus)).not.toContain('DELIVERED');
 
+  // A lost response after RETURNED is safe to replay and cannot release stock twice.
+  const returnReplay = await call('PATCH', `/orders/${orderId}/status`, {
+    token: riderToken,
+    body: { status: 'RETURNED' },
+  });
+  expect(returnReplay.status).toBe(200);
+  expect(returnReplay.body.status).toBe('RETURNED');
+
   // No rider action may reopen a returned order.
   const lateRetry = await call('PATCH', `/orders/${orderId}/status`, {
     token: riderToken,
