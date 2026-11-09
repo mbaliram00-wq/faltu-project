@@ -172,7 +172,7 @@ export function AuthGate({ data }: { data: RiderData }) {
       setAuthStage('otp');
       setResendIn(policy.resendAfter);
       setAuthNotice(i18n('auth.otpSent', { phone: normalized }));
-    } catch (e) {
+    } catch {
       setAuthNotice(i18n('auth.sendFailed'));
     } finally {
       setAuthBusy(false);
@@ -194,7 +194,7 @@ export function AuthGate({ data }: { data: RiderData }) {
       setAuthStage('phone');
       setAuthOtp('');
       setAuthNotice('');
-    } catch (e) {
+    } catch {
       setAuthNotice(i18n('auth.failed'));
     } finally {
       setAuthBusy(false);
