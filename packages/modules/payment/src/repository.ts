@@ -1,6 +1,6 @@
 import { prisma } from '@faltu/db';
 import type { Prisma } from '@faltu/db';
-import { conflict } from '@faltu/utils/error';
+import { conflict, notFound } from '@faltu/utils/error';
 import type { CreateCheckoutInput, Payment, Refund } from './types.js';
 
 function toPayment(row: {
