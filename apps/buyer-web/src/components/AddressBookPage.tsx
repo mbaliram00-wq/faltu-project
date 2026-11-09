@@ -105,7 +105,7 @@ export function AddressBookPage() {
                 <div className="address-book-card__details">
                   <div className="address-book-card__title">{addr.label?.trim() || 'Saved delivery pin'}</div>
                   <div className="muted">{addr.citySlug ? addr.citySlug.replace(/-/g, ' ') : 'Saved location'}</div>
-                  <div className="address-book-card__coordinates}>>
+                  <div className="address-book-card__coordinates">
                     {Number(addr.lat).toFixed(4)}, {Number(addr.lng).toFixed(4)}
                   </div>
                   <div className="address-book-card__hint">Map pin coordinates</div>
