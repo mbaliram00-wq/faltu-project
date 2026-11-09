@@ -1375,3 +1375,31 @@ export async function reclaimStaleOrderCreationIdempotency(
   });
   return (res.count ?? 0) > 0;
 }
+
+
+/**
+ * Stock-affecting transitions are committed before their inventory side effect.
+ * Return the small subset needed to retry those idempotent side effects after a
+ * process crash or a transient inventory failure.
+ */
+export async function findStockAffectingOrderEvents(
+  orderId: string,
+): Promise<{ fromStatus: string; toStatus: string }[]> {
+  return prisma.orderEvent.findMany({
+    where: {
+      orderId,
+      toStatus: { in: ['CANCELLED', 'DELIVERED', 'RETURNED'] },
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { fromStatus: true, toStatus: true },
+  });
+}
+
+/** The selected line IDs are persisted before return inspection completes. */
+export async function findReturnRequestOrderItemIds(orderId: string): Promise<string[]> {
+  const row = await prisma.returnRequest.findUnique({
+    where: { orderId },
+    select: { orderItemIds: true },
+  });
+  return Array.isArray(row?.orderItemIds) ? row.orderItemIds : [];
+}
