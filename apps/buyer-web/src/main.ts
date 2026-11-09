@@ -840,8 +840,17 @@ async function loadAddressBook() {
     const book = await client().listDeliveryPins();
     if (reqId !== addrRequestId) return; // stale — newer request in flight
     addressBook = book.items ?? [];
+    if (checkoutAddress && !addressBook.some((a) => a.id === checkoutAddress.id)) {
+      checkoutAddress = null;
+      selectedCheckoutAddressId = '';
+    }
+    if (checkoutAddress && addressBook.some((a) => a.id === checkoutAddress.id)) {
+      selectedCheckoutAddressId = checkoutAddress.id;
+    }
   } catch {
     addressBook = [];
+    checkoutAddress = null;
+    selectedCheckoutAddressId = '';
   }
 }
 
