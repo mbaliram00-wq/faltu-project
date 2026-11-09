@@ -61,7 +61,7 @@ function AddressStep() {
                 key={a.id}
                 type="button"
                 className={`checkout-address-card ${selected ? 'checkout-address-card--selected' : ''}`}
-                onClick={() => selectAddr?.(a.id)}
+                onClick={() => void selectAddr?.(a.id)}
                 aria-pressed={selected}
               >
                 <span className="checkout-address-icon" aria-hidden="true">⌖</span>
