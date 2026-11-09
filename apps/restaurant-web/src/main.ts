@@ -531,6 +531,20 @@ function menuRows(): StoreProduct[] {
 /** Refetch dishes (and the open editor's add-ons) after a menu write. */
 async function reloadMenu(): Promise<void> {
   const sid = String(me?.storeId ?? '');
+  // A failed read is not an empty menu: preserve the last confirmed snapshot.
+  try {
+    menuProducts = (await client().listStoreProducts(sid, { includeUnlisted: true })) as StoreProduct[];
+    menuLoadError = '';
+    if (menuEditId && !menuProducts.some((p) => String(p.id) === menuEditId)) closeMenuEditor();
+  } catch (e) {
+    menuLoadError = friendlyError(e);
+    throw e;
+  }
+  if (menuEditId) {
+    try { menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId)); } catch { /* retain the last confirmed add-ons */ }
+  }
+}
+  const sid = String(me?.storeId ?? '');
   menuProducts = (await client()
     .listStoreProducts(sid, { includeUnlisted: true })
     .catch(() => [])) as StoreProduct[];
@@ -558,14 +572,19 @@ async function addVariant(pid: string): Promise<void> {
   loading = true;
   render();
   const sid = String(me?.storeId ?? '');
-  await client().createProductVariant(sid, pid, { name, pricePaisa: paisa, variantLabel: label || undefined });
-  menuDrafts.delete(`${pid}:v-name`);
-  menuDrafts.delete(`${pid}:v-label`);
-  menuDrafts.delete(`${pid}:v-price`);
-  await reloadMenu();
-  loading = false;
-  render();
-  setStatus(`Variant added · ${name}`);
+  try {
+    await client().createProductVariant(sid, pid, { name, pricePaisa: paisa, variantLabel: label || undefined });
+    await reloadMenu();
+    menuDrafts.delete(`${pid}:v-name`);
+    menuDrafts.delete(`${pid}:v-label`);
+    menuDrafts.delete(`${pid}:v-price`);
+    setStatus(`Variant added · ${name}`);
+  } catch (e) {
+    setStatus(`Variant was not confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** Flip a category's listed state (visible on the buyer menu). */
@@ -574,11 +593,16 @@ async function toggleCategoryListed(cat: string): Promise<void> {
   if (!cfg) return;
   loading = true;
   render();
-  await client().patchStoreCategoryListed(String(me?.storeId ?? ''), String(cfg.id));
-  categoryConfigs = await client().getStoreCategories(String(me?.storeId ?? ''));
-  loading = false;
-  render();
-  setStatus(`Category ${cfg.listed ? 'hidden' : 'listed'} · ${cat}`);
+  try {
+    await client().patchStoreCategoryListed(String(me?.storeId ?? ''), String(cfg.id));
+    categoryConfigs = await client().getStoreCategories(String(me?.storeId ?? ''));
+    setStatus(`Category ${cfg.listed ? 'hidden' : 'listed'} · ${cat}`);
+  } catch (e) {
+    setStatus(`Category change was not confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** UPSERT the category's day-window timings from the two time inputs. */
@@ -589,16 +613,20 @@ async function saveCategoryTimings(cat: string): Promise<void> {
   const timings = from || to ? { from: from || null, to: to || null } : null;
   loading = true;
   render();
-  categoryConfigs = [
-    await client().putStoreCategoryConfig(String(me?.storeId ?? ''), cat, {
+  try {
+    const saved = await client().putStoreCategoryConfig(String(me?.storeId ?? ''), cat, {
       listed: cfg?.listed ?? true,
       sortOrder: cfg?.sortOrder ?? 0,
       timings,
-    }),
-  ].concat(categoryConfigs.filter((c) => String(c.name) !== cat));
-  loading = false;
-  render();
-  setStatus(`Timings saved · ${cat}`);
+    });
+    categoryConfigs = [saved, ...categoryConfigs.filter((c) => String(c.name) !== cat)];
+    setStatus(`Timings saved · ${cat}`);
+  } catch (e) {
+    setStatus(`Timing change was not confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** PATCH a dish from its editor drafts: photo, nutrition, GST, spice, meat, serving. */
@@ -639,11 +667,16 @@ async function saveDish(pid: string): Promise<void> {
   if (Object.keys(input).length === 0) return setStatus('No change to save');
   loading = true;
   render();
-  await client().patchProduct(pid, input);
-  await reloadMenu();
-  loading = false;
-  render();
-  setStatus(`Saved · ${String(p.name)}`);
+  try {
+    await client().patchProduct(pid, input);
+    await reloadMenu();
+    setStatus(`Saved · ${String(p.name)}`);
+  } catch (e) {
+    setStatus(`Menu update was not confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** Create an add-on from the editor's name + price inputs (money in paisa). */
