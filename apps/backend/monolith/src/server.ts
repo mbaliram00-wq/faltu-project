@@ -3303,41 +3303,102 @@ function startOrderEventsBusPublisher() {
   }, ORDER_EVENTS_BUS_INTERVAL_MS);
 }
 
+const RENEW_JOB_LEASE_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+return 0
+`;
+const RELEASE_JOB_LEASE_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+`;
+
+/**
+ * Renewable owner-token lease for singleton background jobs. A fixed EX lock
+ * could lapse while a slow database sweep was still running, allowing a
+ * second monolith instance to overlap it. Renew at one third of the TTL and
+ * release only when this worker still owns the key.
+ */
+async function runWithRedisJobLease(
+  key: string,
+  ttlSeconds: number,
+  failureMessage: string,
+  work: () => Promise<void>,
+): Promise<void> {
+  const ownerToken = randomUUID();
+  let acquired: string | null;
+  try {
+    acquired = await redis.set(key, ownerToken, 'EX', ttlSeconds, 'NX');
+  } catch (err) {
+    logger.warn({ err }, failureMessage);
+    return;
+  }
+  if (acquired !== 'OK') return;
+
+  const heartbeat = setInterval(() => {
+    void redis.eval(
+      RENEW_JOB_LEASE_SCRIPT,
+      1,
+      key,
+      ownerToken,
+      String(ttlSeconds),
+    ).then((result) => {
+      if (Number(result) !== 1) {
+        clearInterval(heartbeat);
+        logger.error({ key }, 'Background job lease ownership lost');
+      }
+    }).catch((err: unknown) => {
+      // Do not assume the lease is lost on one transient Redis error; the
+      // next heartbeat retries, while the existing TTL remains authoritative.
+      logger.warn({ err, key }, 'Background job lease renewal failed');
+    });
+  }, Math.max(1_000, Math.floor((ttlSeconds * 1_000) / 3)));
+  heartbeat.unref();
+
+  try {
+    await work();
+  } catch (err) {
+    logger.warn({ err }, failureMessage);
+  } finally {
+    clearInterval(heartbeat);
+    try {
+      await redis.eval(RELEASE_JOB_LEASE_SCRIPT, 1, key, ownerToken);
+    } catch (err) {
+      logger.warn({ err, key }, 'Background job lease release failed');
+    }
+  }
+}
+
 function startAcceptanceSweep() {
   if (acceptSweepTimer) return;
-  acceptSweepTimer = setInterval(async () => {
-    try {
-      const acquired = await redis.set('faltu:jobs:accept-sweep-lock', randomUUID(), 'EX', 30, 'NX');
-      if (acquired !== 'OK') return;
-    } catch {
-      return;
-    }
-    try {
-      const expired = await expireUnacceptedOrders(orderStock);
-      if (expired > 0) {
-        logger.warn({ expired }, 'Cancelled orders the store never accepted');
-      }
-    } catch (err) {
-      logger.warn({ err }, 'Acceptance SLA sweep failed');
-    }
+  acceptSweepTimer = setInterval(() => {
+    void runWithRedisJobLease(
+      'faltu:jobs:accept-sweep-lock',
+      30,
+      'Acceptance SLA sweep failed',
+      async () => {
+        const expired = await expireUnacceptedOrders(orderStock);
+        if (expired > 0) logger.warn({ expired }, 'Cancelled orders the store never accepted');
+      },
+    );
   }, ACCEPT_SWEEP_INTERVAL_MS);
 }
 
 function startSoftHoldSweep() {
   if (softHoldSweepTimer) return;
-  softHoldSweepTimer = setInterval(async () => {
-    try {
-      const acquired = await redis.set('faltu:jobs:soft-hold-sweep-lock', randomUUID(), 'EX', 30, 'NX');
-      if (acquired !== 'OK') return;
-    } catch {
-      return;
-    }
-    try {
-      const expired = await expireSoftReservations();
-      if (expired > 0) logger.debug({ expired }, 'Expired soft holds');
-    } catch (err) {
-      logger.warn({ err }, 'Soft-hold sweep failed');
-    }
+  softHoldSweepTimer = setInterval(() => {
+    void runWithRedisJobLease(
+      'faltu:jobs:soft-hold-sweep-lock',
+      30,
+      'Soft-hold sweep failed',
+      async () => {
+        const expired = await expireSoftReservations();
+        if (expired > 0) logger.debug({ expired }, 'Expired soft holds');
+      },
+    );
   }, SOFT_HOLD_SWEEP_INTERVAL_MS);
 }
 
@@ -3359,37 +3420,31 @@ let offlineRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 function startDispatchWatchdog() {
   if (dispatchWatchdogTimer) return;
-  dispatchWatchdogTimer = setInterval(async () => {
-    try {
-      const acquired = await redis.set('faltu:jobs:dispatch-watchdog-lock', randomUUID(), 'EX', 30, 'NX');
-      if (acquired !== 'OK') return;
-    } catch {
-      return;
-    }
-    try {
-      const reoffered = await reofferStuckOrders(dispatchDeps);
-      if (reoffered > 0) logger.warn({ reoffered }, 'Re-offered stuck dispatch orders');
-    } catch (err) {
-      logger.warn({ err }, 'Dispatch watchdog sweep failed');
-    }
+  dispatchWatchdogTimer = setInterval(() => {
+    void runWithRedisJobLease(
+      'faltu:jobs:dispatch-watchdog-lock',
+      30,
+      'Dispatch watchdog sweep failed',
+      async () => {
+        const reoffered = await reofferStuckOrders(dispatchDeps);
+        if (reoffered > 0) logger.warn({ reoffered }, 'Re-offered stuck dispatch orders');
+      },
+    );
   }, DISPATCH_WATCHDOG_INTERVAL_MS);
 }
 
 function startOfflineRiderSweep() {
   if (offlineRiderSweepTimer) return;
-  offlineRiderSweepTimer = setInterval(async () => {
-    try {
-      const acquired = await redis.set('faltu:jobs:offline-rider-sweep-lock', randomUUID(), 'EX', 60, 'NX');
-      if (acquired !== 'OK') return;
-    } catch {
-      return;
-    }
-    try {
-      const escalated = await sweepOfflineDeliveries(dispatchDeps);
-      if (escalated > 0) logger.warn({ escalated }, 'Deliveries escalated: assigned rider offline');
-    } catch (err) {
-      logger.warn({ err }, 'Offline-rider sweep failed');
-    }
+  offlineRiderSweepTimer = setInterval(() => {
+    void runWithRedisJobLease(
+      'faltu:jobs:offline-rider-sweep-lock',
+      60,
+      'Offline-rider sweep failed',
+      async () => {
+        const escalated = await sweepOfflineDeliveries(dispatchDeps);
+        if (escalated > 0) logger.warn({ escalated }, 'Deliveries escalated: assigned rider offline');
+      },
+    );
   }, OFFLINE_RIDER_SWEEP_INTERVAL_MS);
 }
 
