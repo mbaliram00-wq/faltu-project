@@ -15,3 +15,16 @@ describe('dark-store-web boot', () => {
     expect(html.length).toBeGreaterThan(100);
   });
 });
+
+
+describe('dark-store floor workflow ownership', () => {
+  it('keeps floor transitions out of the manager order-console source', async () => {
+    const source = await import('node:fs/promises').then((fs) => fs.readFile(new URL('./main.ts', import.meta.url), 'utf8'));
+    expect(source).not.toContain('data-pick=');
+    expect(source).not.toContain('data-pack=');
+    expect(source).not.toContain('Start picking');
+    expect(source).not.toContain('Mark packed');
+    expect(source).toContain('Waiting for picker');
+    expect(source).toContain('Packing in progress');
+  });
+});
