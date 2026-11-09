@@ -87,15 +87,15 @@ function short(id: string): string {
   return id.slice(0, 8);
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-
-/** `2026-09-24T04:41:12Z` → `24 Sep 04:41`; raw string if unparsable. */
+/** `2026-09-24T04:41:12Z` → `24/09 04:41`; numeric format avoids English month names in Hindi mode. */
 function compactDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace('T', ' ');
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
   const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${hh}:${mm}`;
+  const minute = String(d.getMinutes()).padStart(2, '0');
+  return `${day}/${month} ${hh}:${minute}`;
 }
 
 function offerFactors(o: DispatchOffer): { etaStore?: number; etaBuyer?: number; surge?: number } {
@@ -474,7 +474,7 @@ export function HomeScreen({
           <>
             <Big size="hero">{orderStatusLabel(String(active.status), i18n)}</Big>
             <Body muted>
-              Order {short(String(active.id))} · {formatPaisa(Number(active.totalPaisa ?? 0))}
+              {i18n('common.orderLabel', { id: short(String(active.id)) })} · {formatPaisa(Number(active.totalPaisa ?? 0))}
             </Body>
             {typeof active.etaMinutes === 'number' ? <Body strong>{i18n('deliver.eta', { minutes: active.etaMinutes })}</Body> : null}
             {/* One button, honest label: this opens the delivery, it does not
