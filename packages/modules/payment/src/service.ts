@@ -499,9 +499,9 @@ export async function confirmFromWebhook(
 /**
  * Webhook path for failure events (Razorpay `payment.failed`): PENDING →
  * FAILED atomically; fires onFailed once so the order is cancelled and
- * inventory released (PAYMENT_ARCHITECTURE.md 3DS / SCA table). Late/duplicate
- * failure webhooks on CONFIRMED payments are rejected (never cancel a paid
- * order from a stale event).
+ * inventory released (PAYMENT_ARCHITECTURE.md 3DS / SCA table). A late failure
+ * event for the same already-confirmed PSP entity is acknowledged as stale;
+ * it must never cancel a paid order.
  */
 export async function markFailedFromWebhook(
   paymentId: string,
