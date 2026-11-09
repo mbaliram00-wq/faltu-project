@@ -48,6 +48,7 @@ function AddressStep() {
   const addressBook = useStore((s) => s.addressBook ?? []);
   const selectAddr = useStore((s) => s.selectCheckoutAddress);
   const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
+  const addressSelectionBusy = useStore((s) => s.addressSelectionBusy ?? false);
   const validAddresses = addressBook.filter(isValidDeliveryAddress);
   return (
     <div className="checkout-section">
