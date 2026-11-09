@@ -63,6 +63,7 @@ const CHECKOUT_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
  * the money must go back, not sit on a dead order.
  */
 const PAYABLE_ORDER_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
+const LATE_CAPTURE_CLOSED_ORDER_STATUSES = new Set(['CANCELLED', 'REJECTED', 'REFUNDED', 'RETURNED']);
 
 /** Actor recorded for a system-initiated refund (late payment reconciliation). */
 const LATE_PAYMENT_ACTOR = 'system:late-payment';
@@ -424,8 +425,70 @@ export async function confirmFromWebhook(
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
+  if (payment.status === 'REFUNDED') return payment;
+
+  if (payment.status === 'FAILED') {
+    // Razorpay can report payment.failed before payment.captured for the same
+    // payment entity. The failure path may already have cancelled the order
+    // and released its HARD stock. Never treat that later capture as a replay:
+    // refund the captured money against the exact failed transaction id.
+    if (!payment.gatewayTxId || payment.gatewayTxId !== gatewayTxId) {
+      throw conflict('Captured transaction does not match the failed payment entity', {
+        code: 'LATE_CAPTURE_TX_MISMATCH',
+        paymentId,
+      });
+    }
+    const order = await deps.getOrder?.(payment.orderId);
+    if (!order) {
+      throw conflict('Late capture cannot be reconciled without the order state', {
+        code: 'LATE_CAPTURE_ORDER_UNAVAILABLE',
+        orderId: payment.orderId,
+      });
+    }
+    if (PAYABLE_ORDER_STATUSES.has(order.status)) {
+      // The original payment.failed side effect may have failed after the
+      // Payment row committed. Retry cancellation/stock release before money
+      // leaves; cancellation itself skips its ordinary refund because the
+      // Payment is still FAILED.
+      if (!deps.onFailed) {
+        throw conflict('Late capture requires order cancellation recovery', {
+          code: 'LATE_CAPTURE_ORDER_RECOVERY_UNAVAILABLE',
+          orderId: payment.orderId,
+        });
+      }
+      await deps.onFailed(payment.orderId, 'webhook:late-capture');
+      const recoveredOrder = await deps.getOrder(payment.orderId);
+      if (!recoveredOrder || !LATE_CAPTURE_CLOSED_ORDER_STATUSES.has(recoveredOrder.status)) {
+        throw conflict('Late-capture order cancellation has not reached a safe terminal state', {
+          code: 'LATE_CAPTURE_ORDER_NOT_CLOSED',
+          orderId: payment.orderId,
+          status: recoveredOrder?.status ?? 'MISSING',
+        });
+      }
+    } else if (!LATE_CAPTURE_CLOSED_ORDER_STATUSES.has(order.status)) {
+      // A failed-payment order that progressed into fulfilment needs manual
+      // reconciliation; refunding it blindly could give away delivered goods.
+      throw conflict('Late capture conflicts with an order already in fulfilment', {
+        code: 'LATE_CAPTURE_ORDER_IN_FULFILMENT',
+        orderId: payment.orderId,
+        status: order.status,
+      });
+    }
+    return markRefunded(
+      paymentId,
+      LATE_PAYMENT_ACTOR,
+      deps,
+      undefined,
+      'Late capture after payment.failed',
+      undefined,
+      { allowFailedCapture: true },
+    );
+  }
+
   if (payment.status === 'CONFIRMED') {
-    // Replay: side effect already fired on first confirm.
+    // A confirmed payment is an ordinary replay. Failed→captured recovery keeps
+    // the Payment FAILED until its refund is reconciled, so it cannot be
+    // confused with this branch on webhook retry.
     return payment;
   }
   const confirmed = await confirmPayment(paymentId, gatewayTxId, 'webhook', deps);
@@ -454,7 +517,30 @@ export async function markFailedFromWebhook(
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
-  if (payment.status === 'FAILED') return payment; // idempotent (no re-fire)
+  if (payment.status === 'FAILED') {
+    if (payment.gatewayTxId !== gatewayTxId) {
+      throw conflict('Failed webhook transaction does not match the stored payment entity', {
+        code: 'FAILED_WEBHOOK_TX_MISMATCH',
+        paymentId,
+      });
+    }
+    // A previous attempt may have committed Payment=FAILED but failed while
+    // cancelling the order or releasing stock. Retry that side effect only
+    // while the order remains payable; cancelOrder is not re-fired on a
+    // terminal order.
+    const order = await deps.getOrder?.(payment.orderId);
+    if (order && PAYABLE_ORDER_STATUSES.has(order.status) && deps.onFailed) {
+      await deps.onFailed(payment.orderId, 'webhook');
+    }
+    return payment;
+  }
+  if (payment.status === 'CONFIRMED') {
+    if (payment.gatewayTxId === gatewayTxId) return payment; // stale failure event after capture
+    throw conflict('Failure webhook transaction does not match the confirmed payment', {
+      code: 'FAILED_WEBHOOK_TX_MISMATCH',
+      paymentId,
+    });
+  }
   if (payment.status !== 'PENDING') {
     throw conflict(`Cannot fail payment in status ${payment.status}`, {
       code: 'PAYMENT_NOT_FAILABLE',
@@ -720,6 +806,7 @@ export async function markRefunded(
   refundAmountPaisa?: number,
   reason?: string,
   supportCaseId?: string,
+  opts: { allowFailedCapture?: boolean } = {},
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
@@ -764,7 +851,10 @@ export async function markRefunded(
     if (deps.onRefunded) await deps.onRefunded(payment.orderId, actorId);
     return payment;
   }
-  if (payment.status !== 'CONFIRMED') {
+  const failedCapture = opts.allowFailedCapture === true &&
+    payment.status === 'FAILED' &&
+    Boolean(payment.gatewayTxId);
+  if (payment.status !== 'CONFIRMED' && !failedCapture) {
     throw conflict(`Cannot refund payment in status ${payment.status}`, {
       code: 'PAYMENT_NOT_REFUNDABLE',
       status: payment.status,
@@ -907,6 +997,7 @@ export async function markRefunded(
     orderId: payment.orderId,
     amountPaisa: amount,
     expectedPaymentAmountPaisa: payment.amountPaisa,
+    expectedPaymentStatus: failedCapture ? 'FAILED' : 'CONFIRMED',
     expectedPreviousRefundedPaisa: payment.refundedAmountPaisa,
     expectedNextRefundedPaisa: newRefunded,
     status: newStatus,
