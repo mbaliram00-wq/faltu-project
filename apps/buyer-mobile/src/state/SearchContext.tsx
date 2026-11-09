@@ -111,6 +111,23 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     resetPagination();
   }, [resetPagination]);
 
+  // A replacement query, category, filter or service mode must not leave
+  // results from the prior search actionable while the new request is pending.
+  const prepareReplacementSearch = useCallback(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = null;
+    reqIdRef.current += 1;
+    setProducts([]);
+    setCategories([]);
+    setStores([]);
+    setCorrected(null);
+    setStatus('');
+    setLoading(true);
+    setRefreshing(false);
+    setLoadingMore(false);
+    resetPagination();
+  }, [resetPagination]);
+
   // PG-03: stale-response guard — concurrent calls resolved via reqId.
   // One search spans the mode's whole store pool (no per-store resolution).
   const runSearch = useCallback(
@@ -187,13 +204,15 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   // PG-14: cancel pending debounce when category changes
   const setCategory = useCallback(
     (c: string) => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = null;
       setCategoryState(c);
-      resetPagination();
-      if (query.trim()) void runSearch(query, c, filters, false);
+      if (query.trim()) {
+        prepareReplacementSearch();
+        void runSearch(query, c, filters, false);
+      } else {
+        resetPagination();
+      }
     },
-    [query, filters, runSearch, resetPagination],
+    [query, filters, runSearch, resetPagination, prepareReplacementSearch],
   );
 
   // Filters are applied immediately (sheet Apply closes on confirm) so counts
@@ -201,12 +220,14 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const setFilters = useCallback(
     (f: Filters) => {
       setFiltersState(f);
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-      resetPagination();
-      if (query.trim()) void runSearch(query, category, f, false);
+      if (query.trim()) {
+        prepareReplacementSearch();
+        void runSearch(query, category, f, false);
+      } else {
+        resetPagination();
+      }
     },
-    [query, category, runSearch, resetPagination],
+    [query, category, runSearch, resetPagination, prepareReplacementSearch],
   );
 
   const refresh = useCallback(() => {
@@ -232,27 +253,15 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         invalidateResults();
         return;
       }
-      // Invalidate old requests and old results as soon as the query changes.
-      // Keeping the previous query's products visible during debounce/fetch can
-      // lead buyers to add the wrong item under the newly typed query.
-      reqIdRef.current += 1;
-      setProducts([]);
-      setCategories([]);
-      setStores([]);
-      setCorrected(null);
-      setStatus('');
-      setLoading(true);
-      setRefreshing(false);
-      setLoadingMore(false);
-      // Let an already-running append release its own in-flight guard in finally.
-      // Clearing the ref here could allow a second append before that request settles.
-      resetPagination();
+      // Invalidate old requests and results immediately, before the debounce.
+      // Keep an active page-append lock until that request settles in finally.
+      prepareReplacementSearch();
       debounceRef.current = setTimeout(() => {
         debounceRef.current = null; // fired — loadMore may resume once loading settles
         void runSearch(text, category, filters, false);
       }, SEARCH_DEBOUNCE_MS);
     },
-    [category, filters, invalidateResults, resetPagination, runSearch],
+    [category, filters, invalidateResults, prepareReplacementSearch, runSearch],
   );
 
   // PG-11: loadMore in-flight guard
@@ -314,11 +323,11 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     // A mode flip changes the store pool (food = cuisine stores, grocery =
     // the rest) — re-run the open query against the new pool.
     if (!query.trim()) return;
-    resetPagination();
+    prepareReplacementSearch();
     void runSearch(query, category, filters, false);
     // ponytail: re-run catalog when Food/Grocery flips; recents stay
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+  }, [mode, prepareReplacementSearch]);
 
   return (
     <SearchCtx.Provider
