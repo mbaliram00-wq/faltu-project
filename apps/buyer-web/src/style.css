@@ -5113,6 +5113,12 @@ body:has(.floating-cart-bar) footer { padding-bottom: 7rem !important; }
   color: var(--color-text-muted);
   font-size: .8125rem;
 }
+.checkout-address-error {
+  margin: .65rem 0 0;
+  color: var(--color-status-error);
+  font-size: .875rem;
+  font-weight: 600;
+}
 .checkout-manage-addresses {
   display: inline-flex;
   min-height: 44px;
