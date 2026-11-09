@@ -80,6 +80,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`modules/db.md`](modules/db.md) | `@faltu/db` Prisma |
 | [`modules/types.md`](modules/types.md) | `@faltu/types` OrderStatus + paisa |
 | [`modules/config.md`](modules/config.md) | `@faltu/modules/config` → `/config` flags, cities, serviceability |
+| [`modules/eta.md`](modules/eta.md) | `@faltu/modules/eta` — Valhalla/straight-line travel-time provider |
 
 ### Architecture & Design
 
