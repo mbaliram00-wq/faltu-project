@@ -54,6 +54,20 @@ describe('buyer-web checkout address gate', () => {
     expect(page).toContain('Choose a saved delivery address to continue.');
   });
 
+  it('activates a saved pin through the server before marking it selected', () => {
+    const main = readSource('../main.ts');
+    const action = main.slice(main.indexOf('selectCheckoutAddress: async'), main.indexOf('nextCheckoutStep: () =>'));
+    const addressBook = readSource('AddressBookPage.tsx');
+
+    expect(main).toContain('let addressSelectionRequestId = 0;');
+    expect(action).toContain('await client().useDeliveryPin(id);');
+    expect(action).toContain('if (requestId !== addressSelectionRequestId) return;');
+    expect(action).toContain('clearSelectedDeliveryAddress();');
+    expect(action.indexOf('await client().useDeliveryPin(id);')).toBeLessThan(action.indexOf('applySelectedDeliveryAddress(current)'));
+    expect(addressBook).toContain('Use for delivery');
+    expect(addressBook).toContain('void selectAddress?.(addr.id)');
+  });
+
   it('clears the demo fallback when the API has no saved primary pin', () => {
     const main = readSource('../main.ts');
     const start = main.indexOf('async function loadDeliveryPin()');
