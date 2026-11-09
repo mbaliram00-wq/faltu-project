@@ -60,6 +60,8 @@ export interface AppState {
   serviceMode: ServiceMode;
   bootLoading: boolean;
   searchLoading: boolean;
+  /** Last search request failure; kept separate from a successful zero-result query. */
+  searchError: string | null;
   statusMsg: string;
   token: string | null;
   checkoutStep: CheckoutStep | null;
@@ -158,6 +160,7 @@ let state: Partial<AppState> = {
   fmtPaisa: fallbackFmtPaisa,
   cartTotals: fallbackCartTotals,
   searchLoading: false,
+  searchError: null,
   addressBook: [],
   selectedCheckoutAddressId: '',
   checkoutPaymentMethod: 'cod',
