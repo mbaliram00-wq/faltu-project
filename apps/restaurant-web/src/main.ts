@@ -541,15 +541,11 @@ async function reloadMenu(): Promise<void> {
     throw e;
   }
   if (menuEditId) {
-    try { menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId)); } catch { /* retain the last confirmed add-ons */ }
-  }
-}
-  const sid = String(me?.storeId ?? '');
-  menuProducts = (await client()
-    .listStoreProducts(sid, { includeUnlisted: true })
-    .catch(() => [])) as StoreProduct[];
-  if (menuEditId) {
-    try { menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId)); } catch { /* keep cached */ }
+    try {
+      menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId));
+    } catch {
+      // Keep the last confirmed add-ons if only this secondary read fails.
+    }
   }
 }
 
@@ -1537,16 +1533,17 @@ const SPARK_SUGGESTIONS = [
 /** Swiggy's Finance destination: the store's weekly settlement statements. */
 function renderFinance(): string {
   const body = settlements.length
-    ? `<table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
+    ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view.</p>
+      <table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
       ${settlements.map((w) => `<tr>
         <td>${escapeHtml(w.week)}</td>
         <td>${paisa(w.grossPaisa)}</td>
         <td>${paisa(w.deductionsPaisa)}</td>
         <td><strong>${paisa(w.netPaisa)}</strong></td>
         <td><span class="badge">${escapeHtml(w.status)}</span></td>
-      </tr>`).join('\n')}
+      </tr>`).join('\\n')}
     </tbody></table>`
-    : `<p class="muted">No settlements yet — statements appear after the first payout week.</p>`;
+    : `<p class="muted">No settlement records loaded. Refresh after checking your connection; this is not confirmation that no payout is due.</p>`;
   return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${body}</section>`;
 }
 
