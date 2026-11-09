@@ -61,7 +61,7 @@ export interface AppState {
   bootLoading: boolean;
   searchLoading: boolean;
   /** Last search request failure; kept separate from a successful zero-result query. */
-  searchError: string | null;
+  searchError?: string | null;
   statusMsg: string;
   token: string | null;
   checkoutStep: CheckoutStep | null;
