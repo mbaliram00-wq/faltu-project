@@ -18,7 +18,16 @@ import {
   isRetryable,
   hasEarnings,
   isLocationUsable,
-  locationLabel,
+  localizedActionLabel,
+  localizedCodStatus,
+  localizedFailedReason,
+  localizedLocationLabel,
+  localizedOfferCountdown,
+  localizedOfferState,
+  localizedOperationalLabel,
+  localizedOrderStatusText,
+  localizedSyncLabel,
+  localizedTimelineLabel,
   locationRecoveryAction,
   locationState,
   mapsUrl,
@@ -28,7 +37,6 @@ import {
   offerSecondsRemaining,
   offerState,
   offerUrgency,
-  operationalLabel,
   operationalRecovery,
   parseRupeesToPaisa,
   riderDisplayName,
@@ -36,7 +44,6 @@ import {
   secondaryActions,
   shareTripText,
   sosUrl,
-  syncLabel,
   timelineSteps,
   toSettlementSummary,
   type DeliveryPhase,
@@ -122,57 +129,15 @@ function phaseLabel(phase: DeliveryPhase, t: (key: string) => string): string {
   }
 }
 
-type RiderTranslator = RiderData['t'];
-
-const ORDER_STATUS_KEYS: Record<string, string> = {
-  ASSIGNED: 'orderStatus.assigned',
-  PICKED_UP: 'orderStatus.pickedUp',
-  IN_TRANSIT: 'orderStatus.inTransit',
-  DELIVERED: 'orderStatus.delivered',
-  FAILED_DELIVERY: 'orderStatus.failed',
-  RETURNED: 'orderStatus.returned',
-};
-const OFFER_STATE_KEYS: Record<string, string> = {
-  NEW: 'offerState.new',
-  ACCEPTING: 'offerState.accepting',
-  ACCEPTED: 'offerState.accepted',
-  REJECTED: 'offerState.rejected',
-  EXPIRED: 'offerState.expired',
-  REASSIGNED: 'offerState.reassigned',
-  CANCELLED: 'offerState.cancelled',
-};
-const TIMELINE_KEYS: Record<string, string> = {
-  ASSIGNED: 'timeline.assigned',
-  GOING_TO_PICKUP: 'timeline.goingToPickup',
-  ARRIVED_PICKUP: 'timeline.arrivedPickup',
-  PICKED_UP: 'timeline.pickedUp',
-  IN_TRANSIT: 'timeline.inTransit',
-  ARRIVED_CUSTOMER: 'timeline.arrivedCustomer',
-  DELIVERED: 'timeline.delivered',
-};
-const FAILED_REASON_KEYS: Record<string, string> = {
-  CUSTOMER_UNAVAILABLE: 'failedReason.customerUnavailable',
-  WRONG_ADDRESS: 'failedReason.wrongAddress',
-  CUSTOMER_REFUSED: 'failedReason.customerRefused',
-  PAYMENT_ISSUE: 'failedReason.paymentIssue',
-  OPERATIONAL_ISSUE: 'failedReason.operationalIssue',
+const EARNING_LABEL_KEYS: Record<string, string> = {
+  'This week (gross)': 'earnings.gross',
+  'This week (net)': 'earnings.net',
+  Deliveries: 'earnings.deliveries',
+  'Pending payout': 'earnings.pending',
+  'Last settled': 'earnings.lastSettled',
 };
 
-function orderStatusLabel(status: string, t: RiderTranslator): string {
-  return t(ORDER_STATUS_KEYS[status] ?? 'orderStatus.unknown');
-}
 
-function offerStateLabel(state: string, t: RiderTranslator): string {
-  return t(OFFER_STATE_KEYS[state] ?? 'offerState.cancelled');
-}
-
-function timelineStepLabel(id: string, t: RiderTranslator): string {
-  return t(TIMELINE_KEYS[id] ?? 'timeline.assigned');
-}
-
-function failedReasonText(code: string, t: RiderTranslator): string {
-  return t(FAILED_REASON_KEYS[code] ?? 'failedReason.other');
-}
 
 /* ── Auth ─────────────────────────────────────────────────────────────── */
 
@@ -427,13 +392,13 @@ export function HomeScreen({
           tone={online ? 'success' : 'info'}
         />
         <StatusChip
-          label={locationLabel(loc)}
+          label={localizedLocationLabel(loc, i18n)}
           tone={isLocationUsable(loc) ? 'success' : 'warning'}
         />
         {/* Operational state beyond online/offline: blocked, reconnecting, etc. */}
         {ops !== 'ONLINE' && ops !== 'OFFLINE' ? (
           <StatusChip
-            label={operationalLabel(ops)}
+            label={localizedOperationalLabel(ops, i18n)}
             tone={ops === 'FAILED' || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'error' : 'warning'}
           />
         ) : null}
@@ -472,7 +437,7 @@ export function HomeScreen({
         </SectionTitle>
         {active ? (
           <>
-            <Big size="hero">{orderStatusLabel(String(active.status), i18n)}</Big>
+            <Big size="hero">{localizedOrderStatusText(String(active.status), i18n)}</Big>
             <Body muted>
               {i18n('common.orderLabel', { id: short(String(active.id)) })} · {formatPaisa(Number(active.totalPaisa ?? 0))}
             </Body>
@@ -489,7 +454,7 @@ export function HomeScreen({
             />
             {action && action.id !== 'NONE' ? (
               <Body muted>
-                {i18n('home.nextAction', { action: action.label })}
+                {i18n('home.nextAction', { action: localizedActionLabel(action.id, i18n) })}
               </Body>
             ) : null}
           </>
@@ -556,13 +521,13 @@ export function HomeScreen({
         <SectionTitle>{i18n('home.availability')}</SectionTitle>
         <KeyValue
           label={i18n('home.dispatch')}
-          value={operationalLabel(ops)}
+          value={localizedOperationalLabel(ops, i18n)}
           tone={online ? 'success' : ops === 'FAILED' || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'danger' : 'muted'}
         />
-        <KeyValue label={i18n('home.sync')} value={syncLabel(data.availability.status)} />
+        <KeyValue label={i18n('home.sync')} value={localizedSyncLabel(data.availability.status, i18n)} />
         <KeyValue
           label={i18n('home.location')}
-          value={locationLabel(loc)}
+          value={localizedLocationLabel(loc, i18n)}
           tone={isLocationUsable(loc) ? 'success' : 'warning'}
         />
         {operationalRecovery(ops) === 'ENABLE_LOCATION' || locationRecoveryAction(loc) ? (
@@ -662,7 +627,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
           );
           const f = offerFactors(o);
           const urgent = offerUrgency(seconds);
-          const countdownLabel = seconds > 0 ? i18n('offers.secondsLeft', { seconds }) : i18n('offers.expired');
+          const countdownLabel = localizedOfferCountdown(seconds, i18n);
           // Countdown as a bar: the rider should feel the clock, not read it.
           const created = Date.parse(String(o.createdAt ?? ''));
           const expires = Date.parse(String(o.expiresAt ?? ''));
@@ -680,7 +645,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
                   tone={seconds === 0 ? 'error' : urgent === 'red' ? 'error' : urgent === 'amber' ? 'warning' : 'info'}
                 />
                 <StatusChip
-                  label={offerStateLabel(state, i18n)}
+                  label={localizedOfferState(state, i18n)}
                   tone={state === 'ACCEPTED' ? 'success' : state === 'NEW' ? 'info' : 'warning'}
                 />
               </Row>
@@ -1025,7 +990,7 @@ export function ActiveDeliveryScreen({
           />
         ) : (
           <ActionButton
-            label={primary.label}
+            label={localizedActionLabel(primary.id, i18n)}
             testID="primary-action"
             size="lg"
             icon={toStore ? 'navigation' : 'check-circle'}
@@ -1039,7 +1004,7 @@ export function ActiveDeliveryScreen({
     >
       <Row>
         <StatusChip label={phaseLabel(phase, i18n)} tone={phase === 'EXCEPTION' ? 'error' : 'info'} />
-        <StatusChip label={orderStatusLabel(status, i18n)} tone="info" />
+        <StatusChip label={localizedOrderStatusText(status, i18n)} tone="info" />
       </Row>
       {status === 'ASSIGNED' ? (
         <Card>
@@ -1079,11 +1044,11 @@ export function ActiveDeliveryScreen({
           carries the secondary moves that must never be the reflex tap. */}
       <Card tone="info" glass>
         <SectionTitle>{i18n('deliver.nextAction')}</SectionTitle>
-        <Body strong>{primary.label}</Body>
+        <Body strong>{localizedActionLabel(primary.id, i18n)}</Body>
         {others.length > 0 ? (
           <Row>
             {others.map((a) => (
-              <ActionButton key={a.id} label={a.label} tone="neutral" onPress={() => run(a)} />
+              <ActionButton key={a.id} label={localizedActionLabel(a.id, i18n)} tone="neutral" onPress={() => run(a)} />
             ))}
           </Row>
         ) : null}
@@ -1179,7 +1144,7 @@ export function ActiveDeliveryScreen({
         <SectionTitle>{i18n('deliver.progress')}</SectionTitle>
         <View style={{ marginTop: t.space['2xs'] }}>
           {steps.map((s, idx) => {
-            const stepLabel = timelineStepLabel(s.id, i18n);
+            const stepLabel = localizedTimelineLabel(s.id, i18n);
             const done = s.state === 'done';
             const current = s.state === 'current';
             const last = idx === steps.length - 1;
@@ -1242,7 +1207,7 @@ export function ActiveDeliveryScreen({
           <SectionTitle
             right={
               <StatusChip
-                label={data.cod.status}
+                label={localizedCodStatus(data.cod.status, i18n)}
                 tone={data.cod.status === 'PAID' ? 'success' : 'warning'}
               />
             }
@@ -1351,12 +1316,12 @@ export function ActiveDeliveryScreen({
           {FAILED_DELIVERY_REASONS.map((r) => (
             <ListRow
               key={r.code}
-              title={failedReasonText(r.code, i18n)}
+              title={localizedFailedReason(r.code, i18n)}
               onPress={() => {
                 setShowReasons(false);
                 void data.reportIssue(String(order.id), r.code);
               }}
-              accessibilityLabel={failedReasonText(r.code, i18n)}
+              accessibilityLabel={localizedFailedReason(r.code, i18n)}
             />
           ))}
           <ActionButton label={i18n('common.cancel')} tone="neutral" onPress={() => setShowReasons(false)} />
@@ -1434,7 +1399,7 @@ export function EarningsScreen({ data }: { data: RiderData }) {
       {hasEarnings(data.payout) ? (
         <Card>
           {rows.map((r) => (
-            <KeyValue key={r.label} label={r.label} value={r.value} />
+            <KeyValue key={r.label} label={i18n(EARNING_LABEL_KEYS[r.label] ?? 'earnings.pending')} value={r.value} />
           ))}
         </Card>
       ) : trust.kind !== 'PENDING_SETTLEMENT' ? (
@@ -1463,7 +1428,7 @@ export function EarningsScreen({ data }: { data: RiderData }) {
                 }
                 tone={h.status === 'DELIVERED' ? 'success' : h.status === 'RETURNED' ? 'warning' : 'danger'}
                 title={i18n('earnings.orderLabel', { id: short(h.orderId) })}
-                subtitle={`${orderStatusLabel(h.status, i18n)} · ${compactDate(h.deliveredAt ?? h.updatedAt)}`}
+                subtitle={`${localizedOrderStatusText(h.status, i18n)} · ${compactDate(h.deliveredAt ?? h.updatedAt)}`}
                 right={typeof h.totalPaisa === 'number' && h.totalPaisa > 0 ? i18n('earnings.orderValue', { amount: formatPaisa(h.totalPaisa) }) : undefined}
               />
             </Fragment>
@@ -1809,7 +1774,7 @@ export function ProfileScreen({
               icon={summary.needsAttention ? 'alert-triangle' : 'check-circle'}
               title={summary.label}
               titleLines={2}
-              subtitle={summary.needsAttention ? i18n('profile.manageAvailabilityHint') : locationLabel(loc)}
+              subtitle={summary.needsAttention ? i18n('profile.manageAvailabilityHint') : localizedLocationLabel(loc, i18n)}
               tone={summary.needsAttention ? 'warning' : 'success'}
               right={i18n('profile.manageAvailability')}
               onPress={() => onNavigate?.('home')}
