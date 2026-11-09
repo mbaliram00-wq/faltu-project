@@ -208,7 +208,7 @@ export function AuthGate({ data }: { data: RiderData }) {
       setResendIn(policy.resendAfter);
       setAuthNotice(i18n('auth.otpSent', { phone: normalized }));
     } catch (e) {
-      setAuthNotice(e instanceof Error ? e.message : i18n('auth.sendFailed'));
+      setAuthNotice(i18n('auth.sendFailed'));
     } finally {
       setAuthBusy(false);
     }
@@ -230,7 +230,7 @@ export function AuthGate({ data }: { data: RiderData }) {
       setAuthOtp('');
       setAuthNotice('');
     } catch (e) {
-      setAuthNotice(e instanceof Error ? e.message : i18n('auth.failed'));
+      setAuthNotice(i18n('auth.failed'));
     } finally {
       setAuthBusy(false);
     }
@@ -265,6 +265,8 @@ export function AuthGate({ data }: { data: RiderData }) {
           title={data.status.copy.title}
           safe={data.status.copy.safe}
           next={data.status.copy.next}
+          retryLabel={i18n('common.retry')}
+          retryAccessibilityHint={i18n('common.retryHint')}
           onRetry={isRetryable(data.status.code) ? () => void data.refresh() : undefined}
         />
       ) : null}
@@ -450,6 +452,7 @@ export function HomeScreen({
           safe={data.status.copy.safe}
           next={data.status.copy.next}
           retryLabel={i18n('common.retry')}
+          retryAccessibilityHint={i18n('common.retryHint')}
           onRetry={
             data.status.code === 'GPS_TIMEOUT' || data.status.code === 'LOCATION_UNAVAILABLE'
               ? // GPS retry re-attempts the fix, not a data reload.
@@ -473,7 +476,7 @@ export function HomeScreen({
             <Body muted>
               Order {short(String(active.id))} · {formatPaisa(Number(active.totalPaisa ?? 0))}
             </Body>
-            {typeof active.etaMinutes === 'number' ? <Body strong>ETA {active.etaMinutes} min</Body> : null}
+            {typeof active.etaMinutes === 'number' ? <Body strong>{i18n('deliver.eta', { minutes: active.etaMinutes })}</Body> : null}
             {/* One button, honest label: this opens the delivery, it does not
                 perform the step (that lives on the delivery screen footer). */}
             <ActionButton
@@ -486,7 +489,7 @@ export function HomeScreen({
             />
             {action && action.id !== 'NONE' ? (
               <Body muted>
-                Next: {action.label}
+                {i18n('home.nextAction', { action: action.label })}
               </Body>
             ) : null}
           </>
@@ -701,18 +704,18 @@ export function OffersScreen({ data }: { data: RiderData }) {
                   {(o.order?.itemCount ?? 0) > 0
                     ? `${i18n((o.order?.itemCount ?? 0) === 1 ? 'offers.item' : 'offers.items', { count: o.order?.itemCount ?? 0 })} · `
                     : ''}
-                  Order {short(o.orderId)}
+                  {i18n('common.orderLabel', { id: short(o.orderId) })}
                 </Body>
               </View>
               {hasMetrics ? (
                 <Row>
                   {f.etaStore !== undefined ? (
-                    <StatTile label={i18n('offers.toStore')} value={`${Math.round(f.etaStore)} min`} icon="shopping-bag" />
+                    <StatTile label={i18n('offers.toStore')} value={i18n('common.minutes', { count: Math.round(f.etaStore) })} icon="shopping-bag" />
                   ) : null}
                   {f.etaBuyer !== undefined ? (
                     <StatTile
                       label={i18n('offers.toCustomer')}
-                      value={`${Math.round(f.etaBuyer)} min`}
+                      value={i18n('common.minutes', { count: Math.round(f.etaBuyer) })}
                       icon="map-pin"
                     />
                   ) : null}
@@ -838,7 +841,7 @@ function DeliveryProofSheet({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: t.colors.bg, padding: t.space.md, gap: t.space.sm }}>
-        <ScreenHeader title={i18n('verify.heading')} onBack={onClose} />
+        <ScreenHeader title={i18n('verify.heading')} onBack={onClose} backLabel={i18n('common.back')} />
         <Body muted>{i18n('verify.hint')}</Body>
 
         {data.status.copy ? (
@@ -940,7 +943,7 @@ export function ActiveDeliveryScreen({
       <Screen
         refreshing={data.refreshing}
         onRefresh={() => void data.refresh()}
-        header={<ScreenHeader title={i18n('deliver.title')} onBack={onBack} />}
+        header={<ScreenHeader title={i18n('deliver.title')} onBack={onBack} backLabel={i18n('common.back')} />}
       >
         <EmptyState
           icon="navigation"
@@ -1009,7 +1012,7 @@ export function ActiveDeliveryScreen({
     <Screen
       refreshing={data.refreshing}
       onRefresh={() => void data.refresh()}
-      header={<ScreenHeader title={i18n('deliver.title')} onBack={onBack} subtitle={`Order ${short(String(order.id))}`} />}
+      header={<ScreenHeader title={i18n('deliver.title')} onBack={onBack} backLabel={i18n('common.back')} subtitle={i18n('common.orderLabel', { id: short(String(order.id)) })} />}
       footer={
         proofDue ? (
           <ActionButton
@@ -1066,6 +1069,8 @@ export function ActiveDeliveryScreen({
           title={data.status.copy.title}
           safe={data.status.copy.safe}
           next={data.status.copy.next}
+          retryLabel={i18n('common.retry')}
+          retryAccessibilityHint={i18n('common.retryHint')}
           onRetry={isRetryable(data.status.code) ? () => void data.refresh() : undefined}
         />
       ) : null}
@@ -1113,7 +1118,7 @@ export function ActiveDeliveryScreen({
           </View>
           <View style={{ flex: 1, gap: 1 }}>
             <Big>{toStore ? (store?.name ?? i18n('deliver.store')) : i18n('deliver.customer')}</Big>
-            <Body muted>Order {short(String(order.id))} · {formatPaisa(Number(order.totalPaisa ?? 0))}</Body>
+            <Body muted>{i18n('common.orderLabel', { id: short(String(order.id)) })} · {formatPaisa(Number(order.totalPaisa ?? 0))}</Body>
           </View>
         </View>
         {!toStore && hasAddress ? <Body>{String(address)}</Body> : null}
@@ -1494,6 +1499,7 @@ export function InboxScreen({
         <ScreenHeader
           title={data.t('inbox.heading')}
           onBack={onBack}
+          backLabel={data.t('common.back')}
           right={
             hasUnread ? (
               <TouchableOpacity
@@ -1648,7 +1654,7 @@ export function ProfileScreen({
       }
     >
       {loading ? (
-        <ProfileSkeleton />
+        <ProfileSkeleton loadingLabel={i18n('profile.loading')} />
       ) : (
         <>
           {data.profileError ? (
@@ -1658,6 +1664,7 @@ export function ProfileScreen({
               next={i18n('profile.offlineHint')}
               onRetry={() => void data.refreshProfile()}
               retryLabel={i18n('profile.retry')}
+              retryAccessibilityHint={i18n('common.retryHint')}
             />
           ) : null}
           {/* Identity header: who I am + one meaningful availability state. */}
@@ -1860,6 +1867,7 @@ export function ProfileScreen({
           <ScreenHeader
             title={i18n('profile.editProfile')}
             onBack={() => setEditOpen(false)}
+            backLabel={i18n('common.back')}
           />
           <LabeledInput
             id="edit-name"
@@ -1936,7 +1944,7 @@ export function SupportScreen({ data, onBack }: { data: RiderData; onBack: () =>
 
   return (
     <Screen
-      header={<ScreenHeader title={i18n('support.heading')} onBack={onBack} />}
+      header={<ScreenHeader title={i18n('support.heading')} onBack={onBack} backLabel={i18n('common.back')} />}
     >
       <Card>
         <Body strong>{i18n('support.title')}</Body>
