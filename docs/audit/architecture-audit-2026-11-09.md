@@ -165,7 +165,7 @@ A clean result from this endpoint does not prove that every stock mutation assoc
 - Keep reconciliation read-only until its coverage and repair semantics are verified.
 
 **Owner:** Commerce Fulfillment + Data Migration Reviewer; QA verifies.  
-**Disposition:** P1 correctness/observability gap; narrow before expanding operational reliance on the endpoint.
+**Disposition:** P1 correctness/observability gap; narrow before expanding operational reliance on the endpoint. Implementation tracked in [issue #172](https://github.com/mbaliram00-wq/faltu-project/issues/172); read-only investigation procedure is proposed in [PR #175](https://github.com/mbaliram00-wq/faltu-project/pull/175).
 
 ### F-05 — P1 — Serviceability is not a live delivery-capacity promise
 
@@ -190,7 +190,7 @@ A store can be geographically eligible and open while its real fulfilment or rid
 - Do not introduce ML or another maps vendor until a measurable baseline demonstrates value.
 
 **Owner:** Serviceability & Marketplace + Dispatch & Routing + Analytics.  
-**Disposition:** product/architecture gate before advertising a guaranteed 10-minute promise.
+**Disposition:** product/architecture gate before advertising a guaranteed 10-minute promise. Measurement work is tracked in [issue #173](https://github.com/mbaliram00-wq/faltu-project/issues/173) and documented in [PR #175](https://github.com/mbaliram00-wq/faltu-project/pull/175).
 
 ### F-06 — P1 — Live payouts must remain disabled until beneficiary ownership is verifiable
 
@@ -245,7 +245,7 @@ The composition root is an integration hotspot. Unrelated edits can collide ther
 Do not split deployments. Incrementally extract cohesive route registration and worker-startup functions into monolith-owned composition files when those areas are next changed. Keep a single visible composition root, injected dependencies, startup/shutdown ownership and one writer per overlapping file set. Add no abstraction layer without reducing real coupling.
 
 **Owner:** Product Architect + Backend & Data.  
-**Disposition:** P2 maintainability; incremental refactor, not a release blocker.
+**Disposition:** P2 maintainability; incremental refactor, not a release blocker. Track only when a concrete change makes it worthwhile: [issue #174](https://github.com/mbaliram00-wq/faltu-project/issues/174).
 
 ## 5. What is working architecturally and should be preserved
 
