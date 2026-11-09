@@ -9,7 +9,7 @@ type Step = 'address' | 'offer' | 'payment' | 'confirm';
 
 const STEPS: { id: Step; label: string }[] = [
   { id: 'address', label: 'Address' },
-  { id: 'offer', label: 'Payment location' },
+  { id: 'offer', label: 'Offer' },
   { id: 'payment', label: 'Payment' },
   { id: 'confirm', label: 'Confirm' },
 ];
