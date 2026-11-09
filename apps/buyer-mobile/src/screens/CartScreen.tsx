@@ -210,8 +210,9 @@ export function CartScreen() {
   const goCheckout = useCallback(() => {
     if (navGuardRef.current) return;
     if (!token) {
-      toast('info', 'Sign in to pay. Your cart is saved.');
-      (navigation as any).navigate('orders');
+      // Keep auth inside CartStack so OTP success can return to this checkout
+      // instead of dropping the buyer on the Orders tab.
+      (navigation as any).navigate('auth', { returnTo: 'checkout', promoCode });
       return;
     }
     navGuardRef.current = true;
