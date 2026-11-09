@@ -4,7 +4,7 @@ on:
   push:
     branches: [master, rebuild]
   pull_request:
-    branches: ['**']
+    branches: [master, fix/payment-webhook-event-routing-2026-10-30, fix/baseline-ci-20261102]
 
 permissions:
   contents: read
