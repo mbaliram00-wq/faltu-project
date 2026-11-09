@@ -244,7 +244,8 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
       setLoading(true);
       setRefreshing(false);
       setLoadingMore(false);
-      loadMoreRef.current = false;
+      // Let an already-running append release its own in-flight guard in finally.
+      // Clearing the ref here could allow a second append before that request settles.
       resetPagination();
       debounceRef.current = setTimeout(() => {
         debounceRef.current = null; // fired — loadMore may resume once loading settles
