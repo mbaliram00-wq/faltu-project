@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { showsOpsMutations, surfaceFor, tabsFor } from './role-surface';
+import { floorActionsFor, showsOpsMutations, surfaceFor, tabsFor } from './role-surface';
 
 describe('tabsFor', () => {
   it('hides earnings on the floor', () => {
@@ -19,5 +19,14 @@ describe('tabsFor', () => {
     expect(showsOpsMutations('ops')).toBe(true);
     expect(showsOpsMutations('floor-pick')).toBe(false);
     expect(showsOpsMutations('floor-pack')).toBe(false);
+  });
+});
+
+describe('floor action ownership', () => {
+  it('keeps picking actions with picker and packing actions with packer', () => {
+    expect(floorActionsFor('partner')).toBe('none');
+    expect(floorActionsFor('manager')).toBe('none');
+    expect(floorActionsFor('picker')).toBe('picker');
+    expect(floorActionsFor('packer')).toBe('packer');
   });
 });
