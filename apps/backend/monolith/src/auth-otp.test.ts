@@ -35,7 +35,7 @@ function memKv() {
     del: vi.fn(async (k: string) => { m.delete(k); }),
     incr: vi.fn(async (k: string) => { const n = (parseInt(m.get(k) ?? '0', 10) || 0) + 1; m.set(k, String(n)); return n; }),
     expire: vi.fn(async () => {}),
-    ttl: vi.fn(async (k: string) => m.has(k) ? 3600 : -2),
+    ttl: vi.fn(async (k: string): Promise<number> => m.has(k) ? 3600 : -2),
     // Not the real Lua engine — mirrors OTP_CONSUME_SCRIPT and
     // REFRESH_CONSUME_SCRIPT's contracts so result handling is covered;
     // atomicity itself is proven by *.integration.test.ts against real Redis.
