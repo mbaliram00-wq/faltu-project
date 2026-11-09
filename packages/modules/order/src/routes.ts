@@ -1262,7 +1262,13 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     // Idempotent replay (timeout → retry): the transition already happened.
     // Return the committed row and never re-run stock hooks or event stamps.
     if (existing.status === req.body.status) {
-      res.json(existing);
+      // Status is already durable, but an earlier request may have failed
+      // after its CAS while releasing/consuming/restocking inventory. Replay
+      // only the deterministic stock effects; the inventory journal makes
+      // successful prior work a no-op.
+      await service.reconcileCommittedStockEffects(id, deps);
+      const reconciled = await service.getOrder(id);
+      res.json(reconciled ?? existing);
       return;
     }
     // REFUNDED is a financial result, not an operator-editable order status.

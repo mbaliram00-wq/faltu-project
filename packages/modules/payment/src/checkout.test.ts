@@ -531,6 +531,165 @@ describe('confirmFromWebhook', () => {
     expect(payment.status).toBe('CONFIRMED');
     expect(onConfirmed).toHaveBeenCalledWith('ord-1', 'webhook');
   });
+
+  it('refunds a captured Razorpay payment that first arrived as FAILED for a cancelled order', async () => {
+    const failed = {
+      id: 'pay-1',
+      orderId: 'ord-1',
+      userId: 'user-1',
+      amountPaisa: 100,
+      refundedAmountPaisa: null,
+      status: 'FAILED',
+      provider: 'razorpay',
+      gatewayTxId: 'gw-1',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const refunded = { ...failed, status: 'REFUNDED', refundedAmountPaisa: 100 };
+    vi.mocked(prisma.payment.findUnique)
+      .mockResolvedValueOnce(failed as never) // webhook routing read
+      .mockResolvedValueOnce({ ...failed, status: 'CONFIRMED' } as never) // markRefunded read after atomic capture claim
+      .mockResolvedValueOnce(refunded as never); // refreshed Payment after commit
+    vi.mocked(prisma.payment.updateMany).mockResolvedValue({ count: 1 } as never);
+    const createRefund = vi.fn().mockResolvedValue({ id: 'rfnd_late_1', status: 'processed' });
+    const onFailed = vi.fn().mockResolvedValue(undefined);
+    const onRefunded = vi.fn().mockResolvedValue(undefined);
+    const razorpay = {
+      createRefund,
+      createOrder: vi.fn(),
+      fetchOrder: vi.fn(),
+      fetchPayment: vi.fn(),
+      verifyWebhookSignature: vi.fn(),
+      parseWebhookEvent: vi.fn(),
+      fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
+      keyId: 'rzp_test',
+    };
+    const payment = await confirmFromWebhook(
+      'pay-1',
+      'gw-1',
+      { sharedSecret: 'secret-ok' },
+      {
+        webhookSecret: 'secret-ok',
+        razorpay,
+        getOrder: async () => ({
+          id: 'ord-1',
+          buyerId: 'user-1',
+          totalPaisa: 100,
+          status: 'CANCELLED',
+        }),
+        onFailed,
+        onRefunded,
+      },
+    );
+    expect(createRefund).toHaveBeenCalledWith(
+      'gw-1',
+      100,
+      expect.objectContaining({ orderId: 'ord-1' }),
+      'refund_pay-1',
+    );
+    expect(onFailed).toHaveBeenCalledWith('ord-1', 'webhook:late-capture');
+    expect(onRefunded).toHaveBeenCalledWith('ord-1', 'system:late-payment');
+    expect(payment.status).toBe('REFUNDED');
+    expect(refundDbMocks.refundUpsert).toHaveBeenCalled();
+  });
+
+  it('resumes a pending late-capture refund after the Payment row is already CONFIRMED', async () => {
+    const confirmed = {
+      id: 'pay-1',
+      orderId: 'ord-1',
+      userId: 'user-1',
+      amountPaisa: 100,
+      refundedAmountPaisa: null,
+      status: 'CONFIRMED',
+      provider: 'razorpay',
+      gatewayTxId: 'gw-1',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const refunded = { ...confirmed, status: 'REFUNDED', refundedAmountPaisa: 100 };
+    refundDbMocks.refundLedger.set('refund_pay-1', {
+      id: 'refund-ledger-1',
+      idempotencyKey: 'refund_pay-1',
+      paymentId: 'pay-1',
+      orderId: 'ord-1',
+      amountPaisa: 100,
+      status: 'PENDING',
+      reason: 'Late capture after payment.failed',
+      actorId: 'system:late-payment',
+      pspRefundId: null,
+    });
+    vi.mocked(prisma.payment.findUnique)
+      .mockResolvedValueOnce(confirmed as never) // webhook routing read
+      .mockResolvedValueOnce(confirmed as never) // markRefunded read
+      .mockResolvedValueOnce(refunded as never); // refreshed Payment after commit
+    vi.mocked(prisma.payment.updateMany).mockResolvedValue({ count: 1 } as never);
+    const createRefund = vi.fn().mockResolvedValue({ id: 'rfnd_late_1', status: 'processed' });
+    const razorpay = {
+      createRefund,
+      createOrder: vi.fn(),
+      fetchOrder: vi.fn(),
+      fetchPayment: vi.fn(),
+      verifyWebhookSignature: vi.fn(),
+      parseWebhookEvent: vi.fn(),
+      fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
+      keyId: 'rzp_test',
+    };
+
+    const payment = await confirmFromWebhook(
+      'pay-1',
+      'gw-1',
+      { sharedSecret: 'secret-ok' },
+      {
+        webhookSecret: 'secret-ok',
+        razorpay,
+        getOrder: async () => ({
+          id: 'ord-1',
+          buyerId: 'user-1',
+          totalPaisa: 100,
+          status: 'CANCELLED',
+        }),
+      },
+    );
+
+    expect(createRefund).toHaveBeenCalledWith(
+      'gw-1',
+      100,
+      expect.objectContaining({ orderId: 'ord-1' }),
+      'refund_pay-1',
+    );
+    expect(payment.status).toBe('REFUNDED');
+  });
+
+  it('retries failed-order cancellation when a duplicate payment.failed webhook follows a prior side-effect failure', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      id: 'pay-1',
+      orderId: 'ord-1',
+      userId: 'user-1',
+      amountPaisa: 100,
+      status: 'FAILED',
+      provider: 'razorpay',
+      gatewayTxId: 'gw-1',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const onFailed = vi.fn().mockResolvedValue(undefined);
+    await markFailedFromWebhook(
+      'pay-1',
+      'gw-1',
+      { sharedSecret: 'secret-ok' },
+      {
+        webhookSecret: 'secret-ok',
+        getOrder: async () => ({
+          id: 'ord-1',
+          buyerId: 'user-1',
+          totalPaisa: 100,
+          status: 'PENDING_PAYMENT',
+        }),
+        onFailed,
+      },
+    );
+    expect(onFailed).toHaveBeenCalledWith('ord-1', 'webhook');
+  });
 });
 
 describe('markFailedFromWebhook (PAYMENT_ARCHITECTURE.md 3DS table)', () => {
@@ -588,15 +747,53 @@ describe('markFailedFromWebhook (PAYMENT_ARCHITECTURE.md 3DS table)', () => {
     expect(onFailed).not.toHaveBeenCalled();
   });
 
-  it('rejects a late failure webhook on a CONFIRMED payment (never cancel a paid order)', async () => {
+  it('retries the cancellation stock-recovery hook when the FAILED order is already CANCELLED', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      id: 'pay-1',
+      orderId: 'ord-1',
+      userId: 'user-1',
+      amountPaisa: 100,
+      status: 'FAILED',
+      provider: 'razorpay',
+      gatewayTxId: 'gw-1',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const onFailed = vi.fn().mockResolvedValue(undefined);
+    const payment = await markFailedFromWebhook(
+      'pay-1',
+      'gw-1',
+      { sharedSecret: 'secret-ok' },
+      {
+        webhookSecret: 'secret-ok',
+        getOrder: async () => ({
+          id: 'ord-1',
+          buyerId: 'user-1',
+          totalPaisa: 100,
+          status: 'CANCELLED',
+        }),
+        onFailed,
+      },
+    );
+    expect(payment.status).toBe('FAILED');
+    expect(onFailed).toHaveBeenCalledWith('ord-1', 'webhook');
+  });
+
+  it('acknowledges a late failure webhook for the same CONFIRMED PSP entity without cancelling it', async () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue({
       id: 'pay-1', orderId: 'ord-1', userId: 'user-1', amountPaisa: 100,
       status: 'CONFIRMED', provider: 'razorpay', gatewayTxId: 'gw-1',
       createdAt: new Date(), updatedAt: new Date(),
     } as never);
-    await expect(
-      markFailedFromWebhook('pay-1', 'gw-1', { sharedSecret: 'secret-ok' }, { webhookSecret: 'secret-ok' }),
-    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'PAYMENT_NOT_FAILABLE' } });
+    const onFailed = vi.fn();
+    const payment = await markFailedFromWebhook(
+      'pay-1',
+      'gw-1',
+      { sharedSecret: 'secret-ok' },
+      { webhookSecret: 'secret-ok', onFailed },
+    );
+    expect(payment.status).toBe('CONFIRMED');
+    expect(onFailed).not.toHaveBeenCalled();
   });
 
   it('rejects bad secret', async () => {

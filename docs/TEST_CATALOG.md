@@ -40,7 +40,7 @@
 | `apps/backend/monolith/src/auth-revoke.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/failure-counters.test.ts` | monolith | 5 tests |
-| `apps/backend/monolith/src/fulfilment.test.ts` | monolith | 4 tests |
+| `apps/backend/monolith/src/fulfilment.test.ts` | monolith | 6 tests |
 | `apps/backend/monolith/src/metrics-auth.test.ts` | monolith | 7 tests |
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 12 tests |
@@ -259,7 +259,7 @@
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
-| `packages/modules/order/src/order.test.ts` | order | 155 tests |
+| `packages/modules/order/src/order.test.ts` | order | 158 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
@@ -269,7 +269,7 @@
 | `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 27 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/amount-sync.test.ts` | payment | 6 tests |
-| `packages/modules/payment/src/checkout.test.ts` | payment | 41 tests |
+| `packages/modules/payment/src/checkout.test.ts` | payment | 45 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/payment.test.ts` | payment | 13 tests |
 | `packages/modules/payment/src/psp-env.test.ts` | payment | 3 tests |

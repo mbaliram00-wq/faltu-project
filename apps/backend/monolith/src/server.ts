@@ -13,7 +13,7 @@ import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
-import { whenStocked } from './fulfilment.js';
+import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
 import {
@@ -74,6 +74,7 @@ import {
   getOrder,
   listOrders,
   transitionOrder,
+  reconcileCommittedStockEffects,
   requestReturn,
   completeReturn,
   rejectOrder,
@@ -1139,9 +1140,7 @@ async function reserveStoreLines(
   holderKey?: string,
   operationKey?: string,
 ): Promise<boolean> {
-  const promoted = await promoteLines(storeId, lines, holderKey, operationKey);
-  if (promoted) return true;
-  return reserveLines(storeId, lines, operationKey);
+  return reserveWithFallback(promoteLines, reserveLines, storeId, lines, holderKey, operationKey);
 }
 
 /**
@@ -1490,7 +1489,18 @@ const detailedEtaProvider = createDetailedEtaProvider({
 
 /** Throttle for the customer tracking relay (per rider). */
 const RIDER_RELAY_MIN_INTERVAL_MS = 5_000;
+const RIDER_RELAY_MAX_AGE_MS = 120_000;
 const riderRelayAt = new Map<string, number>();
+// Rider IDs are unbounded over a long-running process. Prune throttle entries
+// for riders that have stopped sending locations instead of retaining them
+// until the monolith restarts.
+const riderRelayPruneTimer = setInterval(() => {
+  const staleBefore = Date.now() - RIDER_RELAY_MAX_AGE_MS;
+  for (const [riderId, lastAt] of riderRelayAt) {
+    if (lastAt < staleBefore) riderRelayAt.delete(riderId);
+  }
+}, 60_000);
+riderRelayPruneTimer.unref();
 
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
@@ -1676,7 +1686,16 @@ app.use(
       // PAYMENT_ARCHITECTURE.md 3DS table: payment.failed → cancel order,
       // release inventory. Payment already FAILED — orderStock.onOrderCancelled
       // skips the refund (payment not CONFIRMED).
-      await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
+      try {
+        await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
+      } catch (error) {
+        // Order status commits before its stock hook. A failed first attempt
+        // may therefore leave CANCELLED with HARD stock still held. Only
+        // swallow that case, then replay the original journalled stock intent.
+        const current = await getOrder(orderId);
+        if (current?.status !== 'CANCELLED') throw error;
+      }
+      await reconcileCommittedStockEffects(orderId, orderStock);
     },
     supportRefunds: supportRefundGate,
   }),
@@ -1775,6 +1794,7 @@ const otpKv = {
   del: (k: string) => redis.del(k),
   incr: (k: string) => redis.incr(k),
   expire: (k: string, ttlSec: number) => redis.expire(k, ttlSec),
+  ttl: (k: string) => redis.ttl(k),
   eval: (script: string, numKeys: number, ...args: (string | number)[]) =>
     redis.eval(script, numKeys, ...args) as Promise<unknown>,
 };
@@ -3281,41 +3301,102 @@ function startOrderEventsBusPublisher() {
   }, ORDER_EVENTS_BUS_INTERVAL_MS);
 }
 
+const RENEW_JOB_LEASE_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+return 0
+`;
+const RELEASE_JOB_LEASE_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+`;
+
+/**
+ * Renewable owner-token lease for singleton background jobs. A fixed EX lock
+ * could lapse while a slow database sweep was still running, allowing a
+ * second monolith instance to overlap it. Renew at one third of the TTL and
+ * release only when this worker still owns the key.
+ */
+async function runWithRedisJobLease(
+  key: string,
+  ttlSeconds: number,
+  failureMessage: string,
+  work: () => Promise<void>,
+): Promise<void> {
+  const ownerToken = randomUUID();
+  let acquired: string | null;
+  try {
+    acquired = await redis.set(key, ownerToken, 'EX', ttlSeconds, 'NX');
+  } catch (err) {
+    logger.warn({ err }, failureMessage);
+    return;
+  }
+  if (acquired !== 'OK') return;
+
+  const heartbeat = setInterval(() => {
+    void redis.eval(
+      RENEW_JOB_LEASE_SCRIPT,
+      1,
+      key,
+      ownerToken,
+      String(ttlSeconds),
+    ).then((result) => {
+      if (Number(result) !== 1) {
+        clearInterval(heartbeat);
+        logger.error({ key }, 'Background job lease ownership lost');
+      }
+    }).catch((err: unknown) => {
+      // Do not assume the lease is lost on one transient Redis error; the
+      // next heartbeat retries, while the existing TTL remains authoritative.
+      logger.warn({ err, key }, 'Background job lease renewal failed');
+    });
+  }, Math.max(1_000, Math.floor((ttlSeconds * 1_000) / 3)));
+  heartbeat.unref();
+
+  try {
+    await work();
+  } catch (err) {
+    logger.warn({ err }, failureMessage);
+  } finally {
+    clearInterval(heartbeat);
+    try {
+      await redis.eval(RELEASE_JOB_LEASE_SCRIPT, 1, key, ownerToken);
+    } catch (err) {
+      logger.warn({ err, key }, 'Background job lease release failed');
+    }
+  }
+}
+
 function startAcceptanceSweep() {
   if (acceptSweepTimer) return;
-  acceptSweepTimer = setInterval(async () => {
-    try {
-      const acquired = await redis.set('faltu:jobs:accept-sweep-lock', randomUUID(), 'EX', 30, 'NX');
-      if (acquired !== 'OK') return;
-    } catch {
-      return;
-    }
-    try {
-      const expired = await expireUnacceptedOrders(orderStock);
-      if (expired > 0) {
-        logger.warn({ expired }, 'Cancelled orders the store never accepted');
-      }
-    } catch (err) {
-      logger.warn({ err }, 'Acceptance SLA sweep failed');
-    }
+  acceptSweepTimer = setInterval(() => {
+    void runWithRedisJobLease(
+      'faltu:jobs:accept-sweep-lock',
+      30,
+      'Acceptance SLA sweep failed',
+      async () => {
+        const expired = await expireUnacceptedOrders(orderStock);
+        if (expired > 0) logger.warn({ expired }, 'Cancelled orders the store never accepted');
+      },
+    );
   }, ACCEPT_SWEEP_INTERVAL_MS);
 }
 
 function startSoftHoldSweep() {
   if (softHoldSweepTimer) return;
-  softHoldSweepTimer = setInterval(async () => {
-    try {
-      const acquired = await redis.set('faltu:jobs:soft-hold-sweep-lock', randomUUID(), 'EX', 30, 'NX');
-      if (acquired !== 'OK') return;
-    } catch {
-      return;
-    }
-    try {
-      const expired = await expireSoftReservations();
-      if (expired > 0) logger.debug({ expired }, 'Expired soft holds');
-    } catch (err) {
-      logger.warn({ err }, 'Soft-hold sweep failed');
-    }
+  softHoldSweepTimer = setInterval(() => {
+    void runWithRedisJobLease(
+      'faltu:jobs:soft-hold-sweep-lock',
+      30,
+      'Soft-hold sweep failed',
+      async () => {
+        const expired = await expireSoftReservations();
+        if (expired > 0) logger.debug({ expired }, 'Expired soft holds');
+      },
+    );
   }, SOFT_HOLD_SWEEP_INTERVAL_MS);
 }
 
@@ -3337,37 +3418,31 @@ let offlineRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 function startDispatchWatchdog() {
   if (dispatchWatchdogTimer) return;
-  dispatchWatchdogTimer = setInterval(async () => {
-    try {
-      const acquired = await redis.set('faltu:jobs:dispatch-watchdog-lock', randomUUID(), 'EX', 30, 'NX');
-      if (acquired !== 'OK') return;
-    } catch {
-      return;
-    }
-    try {
-      const reoffered = await reofferStuckOrders(dispatchDeps);
-      if (reoffered > 0) logger.warn({ reoffered }, 'Re-offered stuck dispatch orders');
-    } catch (err) {
-      logger.warn({ err }, 'Dispatch watchdog sweep failed');
-    }
+  dispatchWatchdogTimer = setInterval(() => {
+    void runWithRedisJobLease(
+      'faltu:jobs:dispatch-watchdog-lock',
+      30,
+      'Dispatch watchdog sweep failed',
+      async () => {
+        const reoffered = await reofferStuckOrders(dispatchDeps);
+        if (reoffered > 0) logger.warn({ reoffered }, 'Re-offered stuck dispatch orders');
+      },
+    );
   }, DISPATCH_WATCHDOG_INTERVAL_MS);
 }
 
 function startOfflineRiderSweep() {
   if (offlineRiderSweepTimer) return;
-  offlineRiderSweepTimer = setInterval(async () => {
-    try {
-      const acquired = await redis.set('faltu:jobs:offline-rider-sweep-lock', randomUUID(), 'EX', 60, 'NX');
-      if (acquired !== 'OK') return;
-    } catch {
-      return;
-    }
-    try {
-      const escalated = await sweepOfflineDeliveries(dispatchDeps);
-      if (escalated > 0) logger.warn({ escalated }, 'Deliveries escalated: assigned rider offline');
-    } catch (err) {
-      logger.warn({ err }, 'Offline-rider sweep failed');
-    }
+  offlineRiderSweepTimer = setInterval(() => {
+    void runWithRedisJobLease(
+      'faltu:jobs:offline-rider-sweep-lock',
+      60,
+      'Offline-rider sweep failed',
+      async () => {
+        const escalated = await sweepOfflineDeliveries(dispatchDeps);
+        if (escalated > 0) logger.warn({ escalated }, 'Deliveries escalated: assigned rider offline');
+      },
+    );
   }, OFFLINE_RIDER_SWEEP_INTERVAL_MS);
 }
 
@@ -3399,6 +3474,7 @@ const server = app.listen(env.PORT, () => {
 
 function shutdown(signal: string) {
   logger.info({ signal }, 'Shutdown signal received');
+  clearInterval(riderRelayPruneTimer);
   if (surgePrecomputeTimer) clearInterval(surgePrecomputeTimer);
 
   if (webhookWorkerTimer) clearInterval(webhookWorkerTimer);

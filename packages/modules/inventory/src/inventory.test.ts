@@ -393,6 +393,10 @@ describe('countLines (service)', () => {
       create: { storeId, productId, quantity: 7, status: 'AVAILABLE', holderKey: '' },
       update: { quantity: 7 },
     });
+    expect(prisma.$transaction).toHaveBeenCalledWith(
+      expect.any(Function),
+      { isolationLevel: 'Serializable' },
+    );
   });
 
   it('subtracts SOFT/HARD so a shelf count cannot oversell reservations', async () => {
