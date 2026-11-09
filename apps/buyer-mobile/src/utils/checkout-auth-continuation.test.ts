@@ -31,6 +31,7 @@ describe('checkout payment-entry resilience', () => {
   it('keeps checkout in the auth continuation when no session token is present', () => {
     const checkout = read('../screens/CheckoutScreen.tsx');
     expect(checkout).toContain("replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() })");
+    expect(checkout).toContain('if (authLoading || token || lines.length === 0) return;');
     expect(checkout).not.toContain("navigate('orders')");
   });
 
