@@ -1045,10 +1045,10 @@ export function useRiderData(): RiderData {
       setProfilePhone(me.phone ?? null);
       setProfileEmail(me.email ?? null);
       setProfileError(null);
-    } catch (e) {
-      setProfileError(errorMessage(e));
+    } catch {
+      setProfileError(translate(locale, 'profile.loadFailed'));
     }
-  }, [client]);
+  }, [client, locale]);
 
   const myOrderIds = useMemo(() => new Set(myJobs.map((j) => String(j.id))), [myJobs]);
   const myOrders = useMemo(
