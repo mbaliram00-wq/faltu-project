@@ -1034,11 +1034,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const aging = urgency.kind === 'aging';
     // State-aware CTA — never show Accept for every order.
     const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
-      st === 'PAYMENT_CONFIRMED' && opsMutations
+      st === 'PAYMENT_CONFIRMED' && opsMutations && (me?.role === 'partner' || me?.role === 'admin')
         ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
         : st === 'PACKED' && opsMutations
-                ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
-                : null;
+          ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
+          : null;
     return (
       <Press
         onPress={() => void openTimeline(o)}
@@ -1470,12 +1470,12 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Text style={{ color: colors.text, flex: 1, textAlign: 'right' }}>{String(o.deliveryNote)}</Text>
             </View>
           ) : null}
-          {opsMutations && st === 'PAYMENT_CONFIRMED' ? (
+          {opsMutations && (me?.role === 'partner' || me?.role === 'admin') && st === 'PAYMENT_CONFIRMED' ? (
             <View style={{ marginTop: space.sm }}>
               <Btn title={t(locale, 'acceptOrder')} disabled={degraded} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
             </View>
           ) : null}
-          {['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
+          {opsMutations && ['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
             <View style={{ marginTop: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.surfaceLow }}>
               <Text style={{ color: colors.text, fontWeight: '600', fontSize: 13 }}>
                 {st === 'STORE_ACCEPTED' ? 'Waiting for picker' : st === 'PICKING' ? 'Picking in progress' : 'Packing in progress'}
