@@ -1168,7 +1168,12 @@ async function placeAndPay(productId: string) {
     if (!pinLoaded && !selectedDeliveryAddress()) await loadDeliveryPin();
     const deliveryAddress = selectedDeliveryAddress();
     if (!deliveryAddress) {
-      setStatus('Choose a saved delivery address before placing this order.', 'error');
+      toastWithAction(
+        'Select a saved delivery address before placing this order.',
+        'Manage addresses',
+        () => navigate('/addresses'),
+        'info',
+      );
       return;
     }
     const lat = Number(deliveryAddress.lat);
@@ -5834,9 +5839,29 @@ function getReactHandlers(): Partial<AppState> {
     devLogin,
     applySession,
     logout,
-    selectCheckoutAddress: (id: string) => {
+    selectCheckoutAddress: async (id: string) => {
       const addr = addressBook.find((a: { id: string }) => a.id === id);
-      if (applySelectedDeliveryAddress(addr)) render();
+      if (!isValidSavedDeliveryPin(addr)) return;
+
+      const requestId = ++addressSelectionRequestId;
+      // Clear the old selected pin immediately. Checkout stays disabled until
+      // the server confirms that the newly chosen saved pin became primary.
+      clearSelectedDeliveryAddress();
+      render();
+      try {
+        await client().useDeliveryPin(id);
+        if (requestId !== addressSelectionRequestId) return;
+        const current = addressBook.find((a: { id: string }) => a.id === id);
+        if (!applySelectedDeliveryAddress(current)) {
+          throw new Error('The selected delivery address is no longer available.');
+        }
+        setStatus('Delivery address selected');
+        render();
+      } catch (e) {
+        if (requestId !== addressSelectionRequestId) return;
+        setStatus(friendlyError(e), 'error');
+        render();
+      }
     },
     nextCheckoutStep: () => {
       if (checkoutStep === 'address') {
