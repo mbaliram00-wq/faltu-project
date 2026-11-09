@@ -12,6 +12,7 @@ export function AddressBookPage() {
   const removeAddress = useStore((s) => s.removeAddress);
   const selectAddress = useStore((s) => s.selectCheckoutAddress);
   const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
+  const addressSelectionBusy = useStore((s) => s.addressSelectionBusy ?? false);
   const [adding, setAdding] = useState(false);
   const [lat, setLat] = useState<number | null>(null);
   const [lng, setLng] = useState<number | null>(null);
@@ -139,12 +140,12 @@ export function AddressBookPage() {
                 <div className="address-book-card__actions">
                   <Button
                     variant={selectedAddressId === addr.id ? 'subtle' : 'secondary'}
-                    disabled={selectedAddressId === addr.id}
+                    disabled={addressSelectionBusy || selectedAddressId === addr.id}
                     onClick={() => void selectAddress?.(addr.id)}
                   >
-                    {selectedAddressId === addr.id ? 'Selected' : 'Use for delivery'}
+                    {addressSelectionBusy ? 'Selecting…' : selectedAddressId === addr.id ? 'Selected' : 'Use for delivery'}
                   </Button>
-                  <Button variant="subtle" onClick={() => void removeAddress?.(addr.id)} aria-label={`Remove ${addr.label || 'saved location'}`}>Remove</Button>
+                  <Button variant="subtle" onClick={() => void removeAddress?.(addr.id)} disabled={addressSelectionBusy} aria-label={`Remove ${addr.label || 'saved location'}`}>Remove</Button>
                 </div>
               </div>
             </Card>
