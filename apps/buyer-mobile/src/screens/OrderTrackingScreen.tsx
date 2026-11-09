@@ -292,6 +292,20 @@ export function OrderTrackingScreen() {
       ) : null}
 
       {error && !tl ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : null}
+      {error && tl ? (
+        <View style={styles.refreshWarning} testID="tracking-stale-error" accessibilityRole="alert">
+          <Feather name="alert-circle" size={16} color={colors.statusWarning} />
+          <Text style={styles.refreshWarningText}>Live updates are unavailable. Showing the last known order status.</Text>
+          <TouchableOpacity
+            style={styles.refreshWarningAction}
+            onPress={() => void load()}
+            accessibilityRole="button"
+            accessibilityLabel="Retry order status updates"
+          >
+            <Text style={[type.label, { color: colors.accent }]}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {tl ? (
         <>
@@ -485,6 +499,19 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       width: '100%',
     },
     hero: { borderRadius: 16, padding: 16, gap: 8, marginBottom: 12 },
+    refreshWarning: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: 12,
+      marginBottom: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.statusWarning,
+      backgroundColor: colors.statusWarningSurface,
+    },
+    refreshWarningText: { flex: 1, fontSize: 12, color: colors.text },
+    refreshWarningAction: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
     heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     headline: { fontSize: 22, fontWeight: '800', color: colors.text, letterSpacing: -0.3 },
     etaRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
