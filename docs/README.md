@@ -80,6 +80,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`modules/db.md`](modules/db.md) | `@faltu/db` Prisma |
 | [`modules/types.md`](modules/types.md) | `@faltu/types` OrderStatus + paisa |
 | [`modules/config.md`](modules/config.md) | `@faltu/modules/config` → `/config` flags, cities, serviceability |
+| [`modules/eta.md`](modules/eta.md) | `@faltu/modules/eta` — Valhalla/straight-line travel-time provider |
 
 ### Architecture & Design
 
@@ -277,6 +278,9 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 
 | Document | Purpose |
 | --- | --- |
+| [`audit/architecture-audit-2026-11-09.md`](audit/architecture-audit-2026-11-09.md) | Current-head architecture audit, release gates and prioritized phases |
+| [`audit/inventory-reconciliation-operator-runbook-2026-11-09.md`](audit/inventory-reconciliation-operator-runbook-2026-11-09.md) | Safe read-only inventory discrepancy investigation and escalation |
+| [`audit/serviceability-eta-measurement-plan-2026-11-09.md`](audit/serviceability-eta-measurement-plan-2026-11-09.md) | Current ETA baseline, stage metrics and measurement-first rollout |
 | [`audit/documentation-gap-analysis-2026-07-25.md`](audit/documentation-gap-analysis-2026-07-25.md) | **Full documentation gap analysis** — missing docs, duplicates, roadmap, priority matrix |
 | [`audit/AUDIT_REPORT.md`](audit/AUDIT_REPORT.md) | Security audit findings and remediation status |
 | [`audit/engineering-review-v2.md`](audit/engineering-review-v2.md) | Engineering review v2 — architecture and implementation |
