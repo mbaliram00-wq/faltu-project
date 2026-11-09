@@ -9,7 +9,7 @@ const readSource = (relativePath: string) =>
 
 describe('buyer-web search request state', () => {
   it('clears old cross-store results when a new query starts', () => {
-    const source = readSource('main.ts');
+    const source = readSource('../main.ts');
     expect(source).toContain('const reqId = ++productsRequestId;');
     expect(source).toContain('products = [];');
     expect(source).toContain('categories = [];');
@@ -19,14 +19,14 @@ describe('buyer-web search request state', () => {
   });
 
   it('allows only the latest search request to clear loading state', () => {
-    const source = readSource('main.ts');
+    const source = readSource('../main.ts');
     expect(source).toMatch(
       /finally\s*\{\s*if\s*\(reqId === productsRequestId\)\s*\{\s*productsLoading = false;\s*listLoading = false;\s*setSharedState\(\{ searchLoading: false \}\);/s,
     );
   });
 
   it('keeps a failed search distinct from a successful empty result', () => {
-    const main = readSource('main.ts');
+    const main = readSource('../main.ts');
     const page = readSource('SearchPage.tsx');
     expect(main).toContain('setSharedState({ searchError: friendlyError(e) });');
     expect(page).toContain('const searchError = useStore((s) => s.searchError ?? null);');
@@ -36,7 +36,7 @@ describe('buyer-web search request state', () => {
   });
 
   it('passes the original search text so budget intent reaches the catalog query', () => {
-    const main = readSource('main.ts');
+    const main = readSource('../main.ts');
     const page = readSource('SearchPage.tsx');
     expect(page).toContain('void searchProducts?.(query);');
     expect(main).toContain('const intent = parseSearchIntent(productQuery);');
