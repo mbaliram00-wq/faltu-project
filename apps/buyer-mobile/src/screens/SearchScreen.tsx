@@ -104,7 +104,6 @@ export function SearchScreen() {
   const { cartItems, setQty, adjustQty, removeFromCart, cartCount } = useCart();
   // Store fallback is unused — global results always pass their own storeId.
   const { handleAddToCart, dialog } = useCartConflict('');
-  const [localStatus, setLocalStatus] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const { config, mode } = useService();
   const { products: catalogProducts } = useCatalog();
@@ -225,7 +224,7 @@ export function SearchScreen() {
     [mode, query, recentOrders, catalogProducts],
   );
 
-  const statusText = localStatus || status;
+  const statusText = status;
   const showError = Boolean(statusText) && products.length === 0 && !loading;
   const noResults = Boolean(
     (query.trim().length >= 2 || category) &&
