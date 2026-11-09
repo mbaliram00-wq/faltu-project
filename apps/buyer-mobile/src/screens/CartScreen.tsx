@@ -210,9 +210,13 @@ export function CartScreen() {
   const goCheckout = useCallback(() => {
     if (navGuardRef.current) return;
     if (!token) {
+      navGuardRef.current = true;
       // Keep auth inside CartStack so OTP success can return to this checkout
       // instead of dropping the buyer on the Orders tab.
       (navigation as any).navigate('auth', { returnTo: 'checkout', promoCode });
+      setTimeout(() => {
+        navGuardRef.current = false;
+      }, 600);
       return;
     }
     navGuardRef.current = true;
