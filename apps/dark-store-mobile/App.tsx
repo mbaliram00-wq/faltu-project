@@ -1036,13 +1036,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
       st === 'PAYMENT_CONFIRMED' && opsMutations
         ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
-        : st === 'STORE_ACCEPTED'
-          ? { title: t(locale, 'startPick'), onPress: () => void advance(String(o.id), 'PICKING'), loadingKey: `advance:${o.id}:PICKING` }
-          : st === 'PICKING'
-            ? { title: 'Mark packing', onPress: () => void advance(String(o.id), 'PACKING'), loadingKey: `advance:${o.id}:PACKING` }
-            : st === 'PACKING'
-              ? { title: t(locale, 'markPacked'), onPress: () => void advance(String(o.id), 'PACKED'), loadingKey: `advance:${o.id}:PACKED` }
-              : st === 'PACKED' && opsMutations
+        : st === 'PACKED' && opsMutations
                 ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
                 : null;
     return (
@@ -1481,39 +1475,17 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Btn title={t(locale, 'acceptOrder')} disabled={degraded} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
             </View>
           ) : null}
-          {st === 'STORE_ACCEPTED' ? (
-            <View style={{ marginTop: space.sm }}>
-              <Btn
-                title={t(locale, 'startPick')}
-                disabled={degraded}
-                loading={busy === `advance:${o.id}:PICKING`}
-                onPress={() =>
-                  Alert.alert(t(locale, 'startPick'), t(locale, 'confirmPick'), [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: t(locale, 'startPick'), onPress: () => void advance(String(o.id), 'PICKING') },
-                  ])
-                }
-              />
+          {['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
+            <View style={{ marginTop: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.surfaceLow }}>
+              <Text style={{ color: colors.text, fontWeight: '600', fontSize: 13 }}>
+                {st === 'STORE_ACCEPTED' ? 'Waiting for picker' : st === 'PICKING' ? 'Picking in progress' : 'Packing in progress'}
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 3, lineHeight: 18 }}>
+                Floor work is completed in the dedicated Picker/Packer app. This console is read-only for picking and packing.
+              </Text>
             </View>
           ) : null}
-          {st === 'PICKING' ? (
-            <View style={{ marginTop: space.sm, gap: space.xs }}>
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(locale, 'noBarcode')}</Text>
-              <Btn
-                title={t(locale, 'markPacked')}
-                disabled={degraded}
-                loading={busy === `advance:${o.id}:PACKED`}
-                onPress={() => {
-                  const short = (o.items ?? []).some((it) => (invFor(String(it.productId))?.available ?? 0) < it.quantity);
-                  Alert.alert(t(locale, 'markPacked'), short ? t(locale, 'confirmPackShort') : t(locale, 'confirmPack'), [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: t(locale, 'markPacked'), onPress: () => void advance(String(o.id), 'PACKED') },
-                  ]);
-                }}
-              />
-            </View>
-          ) : null}
-          {st === 'PACKED' ? (
+          {st === 'PACKED' && opsMutations ? (
             <View style={{ marginTop: space.sm }}>
               <Btn
                 title={t(locale, 'openDispatch')}
@@ -1581,7 +1553,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     {it.substituteOfProductId ? ' · substitute' : ''} · stock {inv?.available ?? 0}
                   </Text>
                 </View>
-                {st === 'PICKING' && !it.substituteOfProductId ? (
+                {false && st === 'PICKING' && !it.substituteOfProductId ? (
                   <Btn
                     title={t(locale, 'replace')}
                     variant="ghost"
@@ -1594,28 +1566,21 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               {picklist?.items ? (() => {
                 const pi = picklist.items.find((x: any) => x.productId === it.productId);
                 if (!pi) return null;
+                const progress = pi.quantity > 0 ? Math.min(100, Math.max(0, Number(pi.pickedQty) / Number(pi.quantity) * 100)) : 0;
                 return (
-                  <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>Picked {pi.pickedQty}/{pi.quantity}</Text>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      <Btn
-                        title="-"
-                        variant="ghost"
-                        compact
-                        onPress={() => void api.setPickItemPickedQty(String(o.id), String(it.productId), Math.max(0, pi.pickedQty - 1)).then(() => api.getOrderPicklist(String(o.id)).then(setPicklist))}
-                        accessibilityLabel={`Unmark 1 ${it.name ?? ''}`}
-                      />
-                      <Btn
-                        title="+"
-                        variant="soft"
-                        compact
-                        onPress={() => void api.setPickItemPickedQty(String(o.id), String(it.productId), Math.min(pi.quantity, pi.pickedQty + 1)).then(() => api.getOrderPicklist(String(o.id)).then(setPicklist))}
-                        accessibilityLabel={`Mark 1 ${it.name ?? ''}`}
-                      />
+                  <View style={{ marginTop: 6 }} accessibilityLabel={`Picker progress ${pi.pickedQty} of ${pi.quantity} units`}>
+                    <View style={styles.rowBetween}>
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>Picker progress</Text>
+                      <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{pi.pickedQty}/{pi.quantity}</Text>
+                    </View>
+                    <View style={{ height: 6, marginTop: 5, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.border }}>
+                      <View style={{ height: 6, width: `${progress}%`, backgroundColor: colors.accent, borderRadius: 4 }} />
                     </View>
                   </View>
                 );
-              })() : null}
+              })() : st === 'PICKING' ? (
+                <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 6 }}>Picker progress is unavailable. Refresh to retry.</Text>
+              ) : null}
               {replacingId === String(it.productId) ? (
                 <View style={{ marginTop: space.xs, gap: 6 }}>
                   {candidates.length === 0 ? (
@@ -2669,8 +2634,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const FAQ: { q: string; a: string }[] = [
     { q: 'How do I accept an order?', a: 'Open the Orders tab. New paid orders appear at the top — tap Accept to start working on them.' },
-    { q: 'How do I pick and pack?', a: 'Open an accepted order, tap Start picking, collect the items, then tap Mark packed when done.' },
-    { q: 'How do I hand off to a rider?', a: 'Pack the order first, then open More → Dispatch to offer it to a rider or use auto-assign.' },
+    { q: 'How do I pick and pack?', a: 'The dedicated Picker app starts the pick and records each item. A packer completes the pack step. This console shows progress but does not edit floor work.' },
+    { q: 'How do I hand off to a rider?', a: 'After the picker/packer marks the order packed, open More → Dispatch to offer it to a rider or use auto-assign.' },
     { q: 'How do I update stock?', a: 'Open the Inventory tab. Use +10 or +50 to restock, or turn on Count mode to correct a count.' },
     { q: 'How do settlements work?', a: 'Open More → Earnings. Each weekly cycle appears as a statement you can review.' },
   ];
