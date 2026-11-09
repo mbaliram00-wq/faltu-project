@@ -62,6 +62,7 @@ function AddressStep() {
                 type="button"
                 className={`checkout-address-card ${selected ? 'checkout-address-card--selected' : ''}`}
                 onClick={() => void selectAddr?.(a.id)}
+                disabled={addressSelectionBusy}
                 aria-pressed={selected}
               >
                 <span className="checkout-address-icon" aria-hidden="true">⌖</span>
