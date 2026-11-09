@@ -18,11 +18,13 @@ describe('dark-store-web boot', () => {
 
 
 describe('dark-store floor workflow ownership', () => {
-  it('renders the manager order console without direct picker or packer controls', async () => {
-    const html = document.querySelector('#app')?.innerHTML ?? '';
-    expect(html).not.toContain('data-pick=');
-    expect(html).not.toContain('data-pack=');
-    expect(html).not.toContain('Start picking');
-    expect(html).not.toContain('Mark packed');
+  it('keeps floor transitions out of the manager order-console source', async () => {
+    const source = await import('node:fs/promises').then((fs) => fs.readFile(new URL('./main.ts', import.meta.url), 'utf8'));
+    expect(source).not.toContain('data-pick=');
+    expect(source).not.toContain('data-pack=');
+    expect(source).not.toContain('Start picking');
+    expect(source).not.toContain('Mark packed');
+    expect(source).toContain('Waiting for picker');
+    expect(source).toContain('Packing in progress');
   });
 });
