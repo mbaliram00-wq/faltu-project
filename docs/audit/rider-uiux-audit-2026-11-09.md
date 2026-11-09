@@ -61,7 +61,8 @@ This branch does not turn on `pickup_handover_verification` or `photo_delivery_p
 - GitHub repository access and the exact source files were inspected before editing.
 - Branch comparison was clean at the time of audit: based on `master`, with no commits behind it.
 - Focused regression tests were added/extended, and the existing shared rider-label test suite was reused.
-- **Local pnpm/Vitest/TypeScript/Expo/ADB execution was not available through this GitHub connector.** Do not treat source edits or test files as proof that the checks passed. Use the pull request's GitHub Actions results for automated verification, then complete the Android/TalkBack/field checks above before rollout.
+- **Automated verification is blocked before execution.** PR #179's exact-head CI run [#1384](https://github.com/mbaliram00-wq/faltu-project/actions/runs/42618600617) finished with the gate, Docker, integration and required aggregate jobs failed; the Expo Android job was skipped. The gate job's step endpoint returned an empty array and job-log retrieval returned `BlobNotFound`, so no project command output is available. This matches the recurring no-runner/no-steps pattern tracked in [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54). Treat the CI state as **unverified infrastructure failure**, not as a passing gate or a source-level test failure. The GitHub connector cannot inspect Actions billing/policy or hosted-runner settings.
+- **Local pnpm/Vitest/TypeScript/Expo/ADB execution was not available through this GitHub connector.** Do not treat source edits or test files as proof that the checks passed. Re-run the full gate after the runner-allocation issue is resolved, then complete the Android/TalkBack/field checks above before rollout.
 
 ## Tracking
 
