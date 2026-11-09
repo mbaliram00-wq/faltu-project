@@ -5057,6 +5057,12 @@ body:has(.floating-cart-bar) footer { padding-bottom: 7rem !important; }
   min-width: 0;
   gap: .15rem;
 }
+.address-book-card__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
 .address-book-card__title,
 .checkout-address-label {
   color: var(--color-text);
