@@ -68,6 +68,11 @@ describe('rider i18n', () => {
     expect(t('hi', 'verify.completeHint')).toContain('ग्राहक');
     expect(t('hi', 'home.locationHint')).toContain('अनुमति');
     expect(t('hi', 'profile.bhojpuriHint')).toContain('उपलब्ध नहीं');
+    expect(t('hi', 'verify.photoUpload')).toBe('फ़ोटो अपलोड करें');
+    expect(t('hi', 'offerState.new')).toBe('नया');
+    expect(t('hi', 'orderStatus.inTransit')).toBe('रास्ते में');
+    expect(t('hi', 'timeline.arrivedCustomer')).toBe('ग्राहक के पास पहुँच गए');
+    expect(t('hi', 'failedReason.customerUnavailable')).toBe('ग्राहक उपलब्ध नहीं');
   });
 });
 
