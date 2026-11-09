@@ -130,29 +130,29 @@ export function OrderTrackingScreen() {
         setOrder(await api.getOrderById(orderId));
       } catch { /* detail is progressive enhancement */ }
       const newStatus = String(t?.status ?? 'CREATED');
-    // Terminal orders (DELIVERED/CANCELLED/REFUNDED/...) must never show a
-    // live rider card: the assignment row persists in the DB, so a naive
-    // `assigned = true` would keep "Rider assigned — locating..." (and the map)
-    // on a completed order. Drop every piece of live-rider state here and stop
-    // fetching the assignment — a delayed/reconnect event re-running load()
-    // lands here again and stays clear. The poller also stops at terminal.
-    if (TERMINAL.has(newStatus)) {
-      setAssigned(false);
-      setRiderLoc(null);
-    } else {
-      try {
-        const a = await api.getDispatchAssignment(orderId);
-        setAssigned(Boolean(a?.riderId));
-        if (a?.riderId) {
-          setRiderLoc(await api.getDispatchLocation(a.riderId));
-        } else {
-          setRiderLoc(null);
-        }
-      } catch {
+      // Terminal orders (DELIVERED/CANCELLED/REFUNDED/...) must never show a
+      // live rider card: the assignment row persists in the DB, so a naive
+      // `assigned = true` would keep "Rider assigned — locating..." (and the map)
+      // on a completed order. Drop every piece of live-rider state here and stop
+      // fetching the assignment — a delayed/reconnect event re-running load()
+      // lands here again and stays clear. The poller also stops at terminal.
+      if (TERMINAL.has(newStatus)) {
         setAssigned(false);
         setRiderLoc(null);
+      } else {
+        try {
+          const a = await api.getDispatchAssignment(orderId);
+          setAssigned(Boolean(a?.riderId));
+          if (a?.riderId) {
+            setRiderLoc(await api.getDispatchLocation(a.riderId));
+          } else {
+            setRiderLoc(null);
+          }
+        } catch {
+          setAssigned(false);
+          setRiderLoc(null);
+        }
       }
-    }
       try {
         const c = await api.raw.getOrderCod(orderId);
         setCod(c && c.outstandingPaisa ? c : null);
