@@ -8,7 +8,7 @@ const readSource = (name: string) => readFileSync(join(here, name), 'utf8');
 
 describe('buyer-web checkout address gate', () => {
   it('does not initialize a demo or city-anchor delivery coordinate', () => {
-    const main = readSource('main.ts');
+    const main = readSource('../main.ts');
     expect(main).toContain("let pinLat = '';");
     expect(main).toContain("let pinLng = '';");
     expect(main).not.toContain("let pinLat = '28.46'");
@@ -16,7 +16,7 @@ describe('buyer-web checkout address gate', () => {
   });
 
   it('requires a selected, valid address before leaving the address step', () => {
-    const main = readSource('main.ts');
+    const main = readSource('../main.ts');
     const start = main.indexOf('nextCheckoutStep: () => {');
     const end = main.indexOf('\n    prevCheckoutStep:', start);
     const action = main.slice(start, end);
@@ -28,7 +28,7 @@ describe('buyer-web checkout address gate', () => {
   });
 
   it('requires the same saved address before quote or order submission', () => {
-    const main = readSource('main.ts');
+    const main = readSource('../main.ts');
     const submit = main.slice(main.indexOf('async function checkoutCartAndPay()'), main.indexOf('function planTotalPaisa'));
     expect(submit).toContain('const deliveryAddress = selectedDeliveryAddress();');
     expect(submit).toContain('if (!deliveryAddress)');
@@ -38,7 +38,7 @@ describe('buyer-web checkout address gate', () => {
   });
 
   it('gates buy-now orders and derives coordinates from the selected saved pin', () => {
-    const main = readSource('main.ts');
+    const main = readSource('../main.ts');
     const buyNow = main.slice(main.indexOf('async function placeAndPay'), main.indexOf('/** Available add-ons'));
     expect(buyNow).toContain('const deliveryAddress = selectedDeliveryAddress();');
     expect(buyNow).toContain('if (!deliveryAddress)');
@@ -55,7 +55,7 @@ describe('buyer-web checkout address gate', () => {
   });
 
   it('clears the demo fallback when the API has no saved primary pin', () => {
-    const main = readSource('main.ts');
+    const main = readSource('../main.ts');
     const start = main.indexOf('async function loadDeliveryPin()');
     const end = main.indexOf('\nasync function loadStores()', start);
     const loader = main.slice(start, end);
