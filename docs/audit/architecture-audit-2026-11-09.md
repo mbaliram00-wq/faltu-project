@@ -171,21 +171,22 @@ A clean result from this endpoint does not prove that every stock mutation assoc
 
 **Evidence — verified fact**
 
-- `packages/modules/config/src/service.ts` implements `checkServiceability` using coordinates, haversine distance, configured radius, store `isOpen` and `intakeMode`; the result carries a configured city `slaMinutes`.
-- The check does not query live rider capacity, traffic conditions, picker/kitchen queue depth or a probabilistic stage ETA.
-- Checkout has separate eligibility and stock hooks in the cart/composition path; those checks should remain distinct from the post-order dispatch ETA.
-- Root `AGENTS.md` explicitly says current geo/hours checks do not prove live capacity-aware, traffic-aware or stage-ETA optimization.
+- `packages/modules/config/src/service.ts` implements pre-order `checkServiceability` using store/city coordinates, haversine distance, configured radius, operating hours or store `isOpen` + `intakeMode`; the result carries a configured city `slaMinutes`.
+- A separate customer ETA exists: `GET /orders/:id/eta` uses a rider fix only in ASSIGNED/PICKED_UP/IN_TRANSIT and only when the fix is at most 10 minutes old. It uses `createDetailedEtaProvider`: Valhalla road duration when configured and successful, otherwise a labelled straight-line estimate; when no fresh fix/drop-off/provider is available it returns a status-derived SLA window.
+- The order timeline is backed by `OrderEvent` transition timestamps, so several fulfilment stage durations can already be derived. There is no explicit rider-arrived-at-store event, so rider approach and pickup wait cannot currently be separated from ASSIGNED to PICKED_UP.
+- Neither the pre-order decision nor current live ETA establishes live kitchen/picker capacity prediction, traffic-aware routing, calibrated probabilistic stage ETA or a universal 10-minute promise.
 
 **Risk — inference**
 
-A store can be geographically eligible and open while its real fulfillment or rider capacity is constrained. Treating the static SLA or 10-minute product target as a guaranteed ETA risks late orders, poor customer trust and avoidable operational load.
+A store can be geographically eligible and open while its real fulfilment or rider capacity is constrained. A fresh rider-position estimate is useful after assignment, but the straight-line fallback is not a road ETA and the SLA fallback is not a live forecast. Treating either the configured SLA or 10-minute product target as a guaranteed ETA risks late orders, poor customer trust and avoidable operational load.
 
 **Required action**
 
 - Treat 10 minutes as a measured target, not a universal promise.
 - Keep pre-order serviceability (store eligibility) separate from post-order Dispatch (rider supply/route/ETA).
 - Display an honest serviceability estimate with a clear fallback when live signals are unavailable.
-- Before dynamic capacity logic, instrument timestamps and queue/capacity signals for kitchen/picker readiness, rider assignment, pickup wait and last-mile travel. Add deterministic capacity rules only from observed Bihar launch data.
+- Derive initial stage baselines from OrderEvent: PAYMENT_CONFIRMED→STORE_ACCEPTED, STORE_ACCEPTED→PACKED, PACKED→ASSIGNED, ASSIGNED→PICKED_UP, PICKED_UP→DELIVERED, with separate restaurant/grocery and retry cohorts. Add an explicit, privacy-minimized rider-arrival signal before claiming first-mile and pickup-wait are independently measured.
+- Measure ETA error by basis/mode, fix freshness, city and vertical. Add deterministic capacity rules only from observed Bihar launch data.
 - Do not introduce ML or another maps vendor until a measurable baseline demonstrates value.
 
 **Owner:** Serviceability & Marketplace + Dispatch & Routing + Analytics.  
