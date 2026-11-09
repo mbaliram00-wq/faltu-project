@@ -15,6 +15,7 @@ import { AddressPickerScreen } from '../screens/AddressPickerScreen';
 import { OrderDetailScreen } from '../screens/OrderDetailScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { CartScreen } from '../screens/CartScreen';
+import { AuthScreen } from '../screens/AuthScreen';
 import { CheckoutScreen } from '../screens/CheckoutScreen';
 import { OrderSuccessScreen } from '../screens/OrderSuccessScreen';
 import { OrderTrackingScreen } from '../screens/OrderTrackingScreen';
@@ -57,6 +58,7 @@ export function CartStack() {
   return (
     <Stack.Navigator screenOptions={opts}>
       <Stack.Screen name="cartMain" component={CartScreen} />
+      <Stack.Screen name="auth" component={AuthScreen} />
       <Stack.Screen name="checkout" component={CheckoutScreen} />
       <Stack.Screen name="productDetail" component={ProductDetailScreen} />
       <Stack.Screen name="addressPicker" component={AddressPickerScreen} />
