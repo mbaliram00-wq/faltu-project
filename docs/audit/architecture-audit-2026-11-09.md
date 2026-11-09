@@ -96,6 +96,7 @@ A direct push or merge that bypasses review can alter the default branch without
 - Latest master workflow run: [42532866309](https://github.com/mbaliram00-wq/faltu-project/actions/runs/42532866309), head `4ce30684a2e97e25e3126f94eba7933768157b97`.
 - Jobs API reports `gate (24)`, `integration`, `docker` and `Required CI result` as failed within seconds, each with `runner_id=0`, an empty runner name and `steps=[]`.
 - Expo SDK58 Android was skipped.
+- Current `.github/workflows/ci.yml` defines `integration` and `docker` as jobs independent of `gate`; the `required` aggregate waits for gate, integration, Docker and the conditionally applicable Expo matrix. This is the intended diagnostic decoupling, but has not been proven by successful runner execution (related #122).
 - Existing issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) documents the recurring pre-runner failure.
 
 **Interpretation**
@@ -104,7 +105,7 @@ This run does **not** show that TypeScript, tests or Docker failed. They did not
 
 **Required action**
 
-1. Inspect repository Actions settings and account/organization hosted-runner eligibility, billing/spending limits, policy and concurrency.
+1. Inspect repository Actions settings and account/organization hosted-runner eligibility, billing/spending limits, policy and concurrency. Note: the workflow already declares Integration and Docker independently of Gate; retain the aggregate required result.
 2. Run a minimal diagnostic workflow and confirm runner assignment plus step logs.
 3. Re-run the complete gate on the exact current SHA.
 4. Execute the guarded PostgreSQL/Redis integration suite against a dedicated disposable test database.
@@ -124,7 +125,7 @@ Do not disable checks, weaken frozen-lockfile installs or mark zero-step jobs gr
 - `packages/modules/order/src/service.ts` calls that transition first, then invokes injected stock hooks for `CANCELLED` release, `RETURNED` release/restock and `DELIVERED` consumption.
 - Inventory operations in `packages/modules/inventory/src/service.ts` are independently journaled in `StockOperation` in the same transaction as the stock movement, with request-hash replay protection.
 - The status route has same-status replay behavior; it returns the committed order and deliberately does not rerun the stock hook.
-- `reconcileStore` is read-only. It reports inconsistent balances and missing order-hook journal evidence; it does not mutate stock.
+- `reconcileStore` is read-only. In the current source it reports negative aggregate slot quantities and missing expected journal rows for selected terminal grocery-order hooks; it does not mutate stock. It is not a reservation-versus-order ledger reconciliation.
 - The existing dark-store audit explicitly records this as a deliberate recovery boundary: after an order-state commit followed by a missed inventory effect, reconciliation surfaces the stuck operation and automatic correction is intentionally withheld.
 
 **Risk — inference**
@@ -144,11 +145,13 @@ The design protects against silent duplicate stock movements, but it permits a d
 
 ### F-04 — P1 — Reconciliation cardinality needs an explicit contract for repeated substitutions
 
-**Evidence — documented status / current-source check**
+**Evidence — verified current-source fact**
 
-- Prior repository audits note that order-hook reconciliation originally assumed one operation per order/status while substitution can create additional stock operations.
-- Current `reconcileStore` inspects terminal order states (`CANCELLED`, `DELIVERED`, `RETURNED`) and their deterministic hook keys. It does not establish a complete inventory-operation lifecycle for every add-item/substitution path.
-- The current source should therefore not be interpreted as a general ledger reconciliation of every stock mutation.
+- `packages/modules/inventory/src/service.ts::reconcileStore` scans only grocery/dark-store orders in `CANCELLED`, `DELIVERED` and `RETURNED` states, then checks for the expected deterministic terminal-hook key (with either the release or restock key accepted for `RETURNED`).
+- Its slot scan aggregates AVAILABLE, SOFT, HARD and CONSUMED quantities and flags only negative aggregates. It does not compare HARD/SOFT totals with open order-item demand or physically counted stock.
+- It does not scan add-item or substitution operation keys, and after finding a matching key it does not verify the journal row's kind, status, request hash or expected quantity.
+- The `createdAt` attached to a `stuckOperations` result is generated at report time, not read from a missing operation row or the originating order event.
+- The check is skipped for menu/restaurant stores. It is a narrow missing-terminal-hook detector, not a complete inventory ledger reconciliation.
 
 **Risk — inference**
 
@@ -156,9 +159,9 @@ A clean result from this endpoint does not prove that every stock mutation assoc
 
 **Required action**
 
-- State the exact coverage of the reconciliation endpoint in its API/UI label and runbook.
-- Define operation identity for repeated substitutions and add-item operations using their durable operation keys, not a one-operation-per-order assumption.
-- Add regression cases for zero, one and multiple substitutions/additions, plus deliberately missing journal rows.
+- State the endpoint's exact limited coverage in its API/UI label and operator procedure.
+- Define how repeated substitutions and add-item operations are represented in any future reconciliation; enumerate their durable operation keys rather than inferring one operation per order/status.
+- Add regression cases for open-order reservation variance, zero/one/multiple substitutions/additions, wrong journal kind/hash, report timestamp semantics and deliberately missing terminal-hook journal rows.
 - Keep reconciliation read-only until its coverage and repair semantics are verified.
 
 **Owner:** Commerce Fulfillment + Data Migration Reviewer; QA verifies.  
