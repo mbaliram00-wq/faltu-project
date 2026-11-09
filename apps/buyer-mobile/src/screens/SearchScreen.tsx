@@ -648,16 +648,16 @@ export function SearchScreen() {
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ paddingVertical: 8 }} color={colors.accent} /> : null}
         ListEmptyComponent={
           showError ? (
+            <EmptyStateView kind="offline" onCTA={() => { void refresh(); }} />
+          ) : loading ? null : noResults ? (
             <View>
               {aiSummary ? (
                 <Text testID="search-ai-summary" style={[type.caption, styles.status, { color: colors.textSecondary, textAlign: 'center' }]}>
                   {aiSummary}
                 </Text>
               ) : null}
-              <EmptyStateView kind="offline" onCTA={() => { void refresh(); }} />
+              <EmptyStateView kind="search" onCTA={() => { setCategory(''); clearQuery(); }} />
             </View>
-          ) : query.trim().length >= 2 && !loading ? (
-            <EmptyStateView kind="search" onCTA={() => { setCategory(''); clearQuery(); }} />
           ) : buyAgain.length > 0 ? null : (
             <View style={styles.empty}>
               <Feather name="search" size={32} color={colors.textMuted} />
