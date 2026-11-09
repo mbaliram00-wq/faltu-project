@@ -5,20 +5,6 @@ import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { Skeleton } from './ui/Skeleton';
 import { PageContainer } from './ui/PageContainer';
-function composePinLabel(label: string, line1: string): string {
-  const savedLabel = label.trim();
-  const addressLine = line1.trim();
-  const value = savedLabel && addressLine && savedLabel !== addressLine
-    ? `${savedLabel} — ${addressLine}`
-    : savedLabel || addressLine;
-  return value.slice(0, 80);
-}
-
-function parseCoordinate(value: string, min: number, max: number): number | null {
-  const parsed = Number(value.trim());
-  return value.trim() !== '' && Number.isFinite(parsed) && parsed >= min && parsed <= max ? parsed : null;
-}
-
 export function AddressBookPage() {
   const addressBook = useStore((s) => s.addressBook ?? []);
   const bootLoading = useStore((s) => s.bootLoading ?? false);
