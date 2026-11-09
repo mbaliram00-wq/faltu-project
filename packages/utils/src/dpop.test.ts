@@ -124,7 +124,7 @@ describe('requireDpop middleware', () => {
     const mw = requireDpop({
       proofKeyToJkt: () => Promise.resolve(jkt),
       seenJti: async (jti: string) => seen.includes(jti),
-      rememberJti: async (jti: string) => void seen.push(jti),
+      rememberJti: async (jti: string) => { seen.push(jti); return true; },
       htu: () => 'http://localhost:3000/payments/checkout',
     });
     const req = {
@@ -137,6 +137,29 @@ describe('requireDpop middleware', () => {
     await mw(req as Request, {} as Response, next);
     expect(next).toHaveBeenCalledWith();
     expect(seen).toHaveLength(1);
+  });
+
+  it('rejects a concurrent duplicate proof using atomic rememberJti', async () => {
+    const { privateKey, publicKey } = await keyPair();
+    const token = 'access-token-atomic';
+    const ath = await sha256B64url(token);
+    const proof = await createDpopProof({ privateKey, publicKey, htm: 'POST', htu: 'http://localhost:3000/orders', ath, jti: 'atomic-jti' });
+    const jkt = await jwkThumbprint(await exportJWK(publicKey));
+    const seen = new Set<string>();
+    const rememberJti = async (jti: string, ttl: number) => {
+      expect(ttl).toBeGreaterThan(0);
+      if (seen.has(jti)) return false;
+      seen.add(jti);
+      return true;
+    };
+    const mw = requireDpop({ proofKeyToJkt: async () => jkt, rememberJti, htu: () => 'http://localhost:3000/orders' });
+    const req = { method: 'POST', url: '/orders', headers: { authorization: `DPoP ${token}`, dpop: proof }, originalUrl: 'http://localhost:3000/orders' } as unknown as Request;
+    const first = vi.fn();
+    await mw(req, {} as Response, first);
+    expect(first).toHaveBeenCalledWith();
+    const second = vi.fn();
+    await mw(req, {} as Response, second);
+    expect(second).toHaveBeenCalledWith(expect.objectContaining({ code: 'DPOP_REPLAY' }));
   });
 
   it('rejects when authorization header is missing or not DPoP scheme', async () => {
