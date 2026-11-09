@@ -1541,7 +1541,7 @@ function renderFinance(): string {
         <td>${paisa(w.deductionsPaisa)}</td>
         <td><strong>${paisa(w.netPaisa)}</strong></td>
         <td><span class="badge">${escapeHtml(w.status)}</span></td>
-      </tr>`).join('\\n')}
+      </tr>`).join('\n')}
     </tbody></table>`
     : `<p class="muted">No settlement records loaded. Refresh after checking your connection; this is not confirmation that no payout is due.</p>`;
   return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${body}</section>`;
