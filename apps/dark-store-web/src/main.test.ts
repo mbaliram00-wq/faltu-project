@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 
 beforeAll(() => {
   document.body.innerHTML = '<div id="app"></div>';
@@ -19,7 +21,14 @@ describe('dark-store-web boot', () => {
 
 describe('dark-store floor workflow ownership', () => {
   it('keeps floor transitions out of the manager order-console source', async () => {
-    const source = await import('node:fs/promises').then((fs) => fs.readFile(new URL('./main.ts', import.meta.url), 'utf8'));
+    // import.meta.url is not file-scheme under jsdom; cwd varies (app dir or
+    // repo root) depending on the runner, so try both roots.
+    const candidates = [join(process.cwd(), 'src/main.ts'), join(process.cwd(), 'apps/dark-store-web/src/main.ts')];
+    let source: string | null = null;
+    for (const path of candidates) {
+      try { source = await readFile(path, 'utf8'); break; } catch { /* next candidate */ }
+    }
+    expect(source, 'main.ts not found from cwd').toBeTruthy();
     expect(source).not.toContain('data-pick=');
     expect(source).not.toContain('data-pack=');
     expect(source).not.toContain('Start picking');
