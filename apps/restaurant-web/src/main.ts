@@ -214,6 +214,12 @@ async function sessionExpired(): Promise<void> {
     }
   }
   invalidateOrdersRefresh();
+  menuRequestId += 1;
+  menuProducts = [];
+  menuProductsScopeKey = '';
+  menuLoadError = '';
+  menuAddons.clear();
+  closeMenuEditor();
   token = '';
   refreshToken = '';
   tokenDraft = '';
@@ -2049,6 +2055,12 @@ function render() {
     invalidateOrdersRefresh();
     render();
     void endPartnerSession(API_BASE, token, refreshToken).then(() => {
+      menuRequestId += 1;
+      menuProducts = [];
+      menuProductsScopeKey = '';
+      menuLoadError = '';
+      menuAddons.clear();
+      closeMenuEditor();
       token = '';
       refreshToken = '';
       tokenDraft = '';
