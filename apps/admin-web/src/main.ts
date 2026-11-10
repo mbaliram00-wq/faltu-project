@@ -27,6 +27,7 @@ import { escapeHtml, short, bindEvent, connStatus } from '@faltu/utils/ui';
 import { LoginOtpError, clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { createOpsSection } from './sections/ops-section.js';
 import { actionImpact, shortTarget, type AdminActionKind } from './lib/action-safety.js';
+import { createCookieSessionFetch } from './lib/cookie-session-fetch.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -200,11 +201,7 @@ function client() {
     // onUnauthorized hook intentionally ignores cookie-only requests, so
     // observe 401 at fetchImpl instead.
     getToken: () => null,
-    fetchImpl: async (input, init) => {
-      const response = await fetch(input, init);
-      if (response.status === 401 && token) handleSessionExpired();
-      return response;
-    },
+    fetchImpl: createCookieSessionFetch(fetch, () => Boolean(token), handleSessionExpired),
   });
 }
 
