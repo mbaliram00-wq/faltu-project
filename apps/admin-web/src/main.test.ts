@@ -11,7 +11,9 @@ describe('admin-web boot', () => {
     await import('./main');
     await new Promise((r) => setTimeout(r, 50));
     const html = document.querySelector('#app')?.innerHTML ?? '';
-    expect(html).toContain('Faltu Admin Ops');
+    expect(html).toContain('Faltu Admin');
+    expect(html).toContain('Global operations control plane');
+    expect(html).toContain('Admin sign-in');
     expect(html.length).toBeGreaterThan(100);
   });
 });
