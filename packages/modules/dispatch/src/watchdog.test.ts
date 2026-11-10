@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@faltu/db', () => {
   const order = { findUnique: vi.fn(), findMany: vi.fn() };
-  const dispatchAssignment = { upsert: vi.fn(), create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() };
+  const dispatchAssignment = { upsert: vi.fn(), create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), groupBy: vi.fn(async () => []) as never };
   const dispatchOffer = {
     findUnique: vi.fn(),
     findMany: vi.fn(),
