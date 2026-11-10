@@ -215,6 +215,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [catalogCategory, setCatalogCategory] = useState('');
   const [catalogProducts, setCatalogProducts] = useState<StoreProduct[]>([]);
   const [catalogSelected, setCatalogSelected] = useState<StoreProduct | null>(null);
+  const productSearchRequestId = useRef(0);
+  const catalogSearchRequestId = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
   const [scanBarcode, setScanBarcode] = useState('');
   const [scanResult, setScanResult] = useState('');
@@ -240,6 +242,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [timeline, setTimeline] = useState<OrderTimeline | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [picklist, setPicklist] = useState<any>(null);
+  const [picklistLoading, setPicklistLoading] = useState(false);
+  const [picklistError, setPicklistError] = useState('');
+  const [picklistRetry, setPicklistRetry] = useState(0);
+  const picklistRequestId = useRef(0);
   const [busy, setBusy] = useState('');
   const [degraded, setDegraded] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState<{ push: boolean; sms: boolean; email: boolean } | null>(null);
@@ -482,36 +488,84 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   );
 
   useEffect(() => {
-    if (!storeId) return;
+    const requestId = ++productSearchRequestId.current;
+    if (!storeId) {
+      setProducts([]);
+      return () => {
+        if (productSearchRequestId.current === requestId) productSearchRequestId.current += 1;
+      };
+    }
     const q = productQuery.trim();
     const handle = setTimeout(() => {
-      void api
-        .listStoreProducts(storeId, { q: q || undefined, limit: PRODUCT_PAGE })
-        .then(setProducts)
-        .catch((e) => say(friendlyError(e), 'error'));
+      void api.listStoreProducts(storeId, { q: q || undefined, limit: PRODUCT_PAGE })
+        .then((result) => {
+          if (productSearchRequestId.current === requestId) setProducts(result);
+        })
+        .catch((e) => {
+          if (productSearchRequestId.current === requestId) say(friendlyError(e), 'error');
+        });
     }, q ? 300 : 0);
-    return () => clearTimeout(handle);
+    return () => {
+      clearTimeout(handle);
+      if (productSearchRequestId.current === requestId) productSearchRequestId.current += 1;
+    };
   }, [api, storeId, productQuery, say]);
 
   useEffect(() => {
-    if (!storeId) return;
+    const requestId = ++catalogSearchRequestId.current;
+    if (!storeId) {
+      setCatalogProducts([]);
+      return () => {
+        if (catalogSearchRequestId.current === requestId) catalogSearchRequestId.current += 1;
+      };
+    }
     const q = catalogQuery.trim();
     const handle = setTimeout(() => {
-      void api
-        .listStoreProducts(storeId, { q: q || undefined, limit: PRODUCT_PAGE })
-        .then(setCatalogProducts)
-        .catch((e) => say(friendlyError(e), 'error'));
+      void api.listStoreProducts(storeId, { q: q || undefined, limit: PRODUCT_PAGE })
+        .then((result) => {
+          if (catalogSearchRequestId.current === requestId) setCatalogProducts(result);
+        })
+        .catch((e) => {
+          if (catalogSearchRequestId.current === requestId) say(friendlyError(e), 'error');
+        });
     }, q ? 300 : 0);
-    return () => clearTimeout(handle);
+    return () => {
+      clearTimeout(handle);
+      if (catalogSearchRequestId.current === requestId) catalogSearchRequestId.current += 1;
+    };
   }, [api, storeId, catalogQuery, say]);
 
   useEffect(() => {
-    if (!selected) return;
-    void api
-      .getOrderPicklist(String(selected.id))
-      .then(setPicklist)
-      .catch(() => setPicklist(null));
-  }, [selected, api]);
+    const orderId = selected ? String(selected.id) : '';
+    const requestId = ++picklistRequestId.current;
+    if (!orderId) {
+      setPicklist(null);
+      setPicklistError('');
+      setPicklistLoading(false);
+      return () => {
+        if (picklistRequestId.current === requestId) picklistRequestId.current += 1;
+      };
+    }
+    setPicklist(null);
+    setPicklistError('');
+    setPicklistLoading(true);
+    void api.getOrderPicklist(orderId)
+      .then((result) => {
+        if (picklistRequestId.current === requestId) setPicklist(result);
+      })
+      .catch((e) => {
+        if (picklistRequestId.current === requestId) {
+          setPicklistError(friendlyError(e));
+          setPicklist(null);
+        }
+      })
+      .finally(() => {
+        if (picklistRequestId.current === requestId) setPicklistLoading(false);
+      });
+    return () => {
+      if (picklistRequestId.current === requestId) picklistRequestId.current += 1;
+    };
+  }, [selected?.id, api, picklistRetry]);
 
   useEffect(() => {
     if (!booting && token) void load();
@@ -1034,7 +1088,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const aging = urgency.kind === 'aging';
     // State-aware CTA — never show Accept for every order.
     const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
-      st === 'PAYMENT_CONFIRMED' && opsMutations && (me?.role === 'partner' || me?.role === 'admin')
+      st === 'PAYMENT_CONFIRMED' && opsMutations && (me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin')
         ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
         : st === 'PACKED' && opsMutations
                 ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
@@ -1431,11 +1485,25 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           <Text style={{ color: colors.accent, fontWeight: '600' }}>← Back to orders</Text>
         </Press>
         {st === 'PICKING' ? (
-          <Text style={{ color: colors.text, fontSize: 22, fontWeight: '800', marginBottom: space.sm }}>
-            Picked {picklist?.items?.length
-              ? `${picklist.items.reduce((n: number, x: { pickedQty?: number }) => n + Number(x.pickedQty ?? 0), 0)}/${picklist.items.reduce((n: number, x: { quantity?: number }) => n + Number(x.quantity ?? 0), 0)}`
-              : '…'}
-          </Text>
+          <View style={{ marginBottom: space.sm, gap: 4 }}>
+            {picklistLoading ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <ActivityIndicator size="small" color={colors.accent} />
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Loading picker progress…</Text>
+              </View>
+            ) : picklistError ? (
+              <View style={{ gap: 4 }}>
+                <Text style={{ color: colors.statusError, fontSize: 12 }}>Picker progress unavailable: {picklistError}</Text>
+                <Btn title="Retry progress" variant="ghost" compact onPress={() => setPicklistRetry((value) => value + 1)} />
+              </View>
+            ) : picklist?.items?.length ? (
+              <Text style={{ color: colors.text, fontSize: 16, fontWeight: '800' }}>
+                Picker progress {picklist.items.reduce((n: number, x: { pickedQty?: number }) => n + Number(x.pickedQty ?? 0), 0)}/{picklist.items.reduce((n: number, x: { quantity?: number }) => n + Number(x.quantity ?? 0), 0)} units
+              </Text>
+            ) : (
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>Picker progress is not available yet.</Text>
+            )}
+          </View>
         ) : null}
         <Card>
           <View style={styles.rowBetween}>
