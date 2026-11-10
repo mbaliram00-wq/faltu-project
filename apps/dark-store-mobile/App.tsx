@@ -1083,11 +1083,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const aging = urgency.kind === 'aging';
     // State-aware CTA — never show Accept for every order.
     const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
-      st === 'PAYMENT_CONFIRMED' && opsMutations
+      st === 'PAYMENT_CONFIRMED' && opsMutations && (me?.role === 'partner' || me?.role === 'admin')
         ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
         : st === 'PACKED' && opsMutations
-          ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
-          : null;
+                ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
+                : null;
     const floorStageLabel = st === 'STORE_ACCEPTED'
       ? 'Waiting for picker'
       : st === 'PICKING'
@@ -1543,12 +1543,12 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Text style={{ color: colors.text, flex: 1, textAlign: 'right' }}>{String(o.deliveryNote)}</Text>
             </View>
           ) : null}
-          {opsMutations && st === 'PAYMENT_CONFIRMED' ? (
+          {opsMutations && (me?.role === 'partner' || me?.role === 'admin') && st === 'PAYMENT_CONFIRMED' ? (
             <View style={{ marginTop: space.sm }}>
               <Btn title={t(locale, 'acceptOrder')} disabled={degraded} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
             </View>
           ) : null}
-          {['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
+          {opsMutations && ['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
             <View style={{ marginTop: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.surfaceLow }}>
               <Text style={{ color: colors.text, fontWeight: '600', fontSize: 13 }}>
                 {st === 'STORE_ACCEPTED' ? 'Waiting for picker' : st === 'PICKING' ? 'Picking in progress' : 'Packing in progress'}
@@ -1558,7 +1558,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               </Text>
             </View>
           ) : null}
-          {st === 'PACKED' ? (
+          {st === 'PACKED' && opsMutations ? (
             <View style={{ marginTop: space.sm }}>
               <Btn
                 title={t(locale, 'openDispatch')}
@@ -1653,7 +1653,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     </View>
                   </View>
                 );
-              })() : null}
+              })() : st === 'PICKING' ? (
+                <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 6 }}>Picker progress is unavailable. Refresh to retry.</Text>
+              ) : null}
               {replacingId === String(it.productId) ? (
                 <View style={{ marginTop: space.xs, gap: 6 }}>
                   {candidates.length === 0 ? (
@@ -2707,8 +2709,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const FAQ: { q: string; a: string }[] = [
     { q: 'How do I accept an order?', a: 'Open the Orders tab. New paid orders appear at the top — tap Accept. Managers and partners can accept store orders; the server remains authoritative.' },
-    { q: 'How do I pick and pack?', a: 'Picking and packing are completed in the dedicated Picker/Packer app. This console only shows floor progress and does not change pick quantities or floor status.' },
-    { q: 'How do I hand off to a rider?', a: 'After the dedicated Picker/Packer app marks the order packed, open More → Dispatch to offer it to a rider or use auto-assign.' },
+    { q: 'How do I pick and pack?', a: 'The dedicated Picker app starts the pick and records each item. A packer completes the pack step. This console shows progress but does not edit floor work.' },
+    { q: 'How do I hand off to a rider?', a: 'After the picker/packer marks the order packed, open More → Dispatch to offer it to a rider or use auto-assign.' },
     { q: 'How do I update stock?', a: 'Open the Inventory tab. Use +10 or +50 to restock, or turn on Count mode to correct a count.' },
     { q: 'How do settlements work?', a: 'Open More → Earnings. Each weekly cycle appears as a statement you can review.' },
   ];
