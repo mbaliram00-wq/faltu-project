@@ -351,23 +351,41 @@ export function useAdmin(): { state: AdminState; actions: AdminActions } {
   }, []);
 
   const disconnect = useCallback(() => {
+    // Clear the session first, then erase every operator-visible snapshot so
+    // shared/shift devices never retain another administrator's work queues.
     void saveSetting(KEYS.token, null);
     setToken('');
     setMe(null);
+    setMetrics(null);
+    setBreaches([]);
     setOrders([]);
     setPayments([]);
     setNotifications([]);
     setDispatchQueue([]);
     setRiderLoads([]);
     setReturns([]);
-    setMetrics(null);
-    setBreaches([]);
+    setFlags([]);
+    setPromos([]);
+    setCities([]);
+    setStores([]);
+    setInventory([]);
+    setInventoryStoreId('');
+    setLoading(NO_LOADING);
+    setErrors(NO_ERRORS);
+    setRefreshing(false);
+    setConfirmation(null);
+    setConfirmBusy(false);
+    setConfirmOutcome(null);
+    setLastMutationAt(null);
     setLastLoadedAt(null);
-    setNothingLoaded(true);
     setLastAttemptFailed(false);
+    setNothingLoaded(true);
+    setSocketOpen(false);
+    setTouchedOrders(new Set());
     firstLoadDone.current = false;
     knownBreachIds.current = new Set();
-    setTouchedOrders(new Set());
+    if (wsDebounce.current) clearTimeout(wsDebounce.current);
+    wsDebounce.current = null;
   }, []);
 
   // Restore the shift's token before showing anything.
