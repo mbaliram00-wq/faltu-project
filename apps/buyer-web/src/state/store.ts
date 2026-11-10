@@ -71,6 +71,11 @@ export interface AppState {
   deliveryNoteCode: string;
   homeFeed: unknown;
   addressBook: AddressEntry[];
+  /** Last address-book read failure; null means the list is server-confirmed. */
+  addressBookError?: string | null;
+  addressBookLoading?: boolean;
+  /** Retry the authoritative delivery-pin read without discarding last confirmed data. */
+  refreshAddressBook?: () => Promise<void>;
   /** ID of the delivery pin currently synchronized into checkout's quote/order payload. */
   selectedCheckoutAddressId: string;
   addressSelectionBusy?: boolean;
@@ -163,6 +168,8 @@ let state: Partial<AppState> = {
   searchLoading: false,
   searchError: null,
   addressBook: [],
+  addressBookError: null,
+  addressBookLoading: false,
   selectedCheckoutAddressId: '',
   checkoutPaymentMethod: 'cod',
   paymentStatus: 'idle',
