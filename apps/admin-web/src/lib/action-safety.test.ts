@@ -13,6 +13,11 @@ const KINDS: AdminActionKind[] = [
   'FLAG_ENABLE',
   'CITY_CONFIG',
   'PROMO_DISABLE',
+  'PROMO_ENABLE',
+  'AUTO_ASSIGN',
+  'ASSIGN_RIDER',
+  'RESTOCK_INVENTORY',
+  'FLAG_UNKILL',
 ];
 
 describe('actionImpact', () => {
@@ -46,6 +51,11 @@ describe('actionImpact', () => {
   it('leaves recoverable actions as primary', () => {
     expect(actionImpact('FLAG_ENABLE', 'x').tone).toBe('primary');
     expect(actionImpact('PROMO_DISABLE', 'x').tone).toBe('primary');
+    expect(actionImpact('PROMO_ENABLE', 'x').tone).toBe('primary');
+    expect(actionImpact('AUTO_ASSIGN', 'x').tone).toBe('primary');
+    expect(actionImpact('ASSIGN_RIDER', 'x').tone).toBe('primary');
+    expect(actionImpact('RESTOCK_INVENTORY', 'x').tone).toBe('primary');
+    expect(actionImpact('FLAG_UNKILL', 'x').tone).toBe('danger');
   });
 
   it('warns that force-deliver skips real fulfilment', () => {
