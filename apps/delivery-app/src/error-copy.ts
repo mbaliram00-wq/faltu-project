@@ -193,18 +193,19 @@ const RETRYABLE = new Set([
   'PICKUP_NEEDS_NETWORK',
 ]);
 
-export function errorCopy(code: string | undefined, message?: string, locale: 'en' | 'hi' = 'en'): ErrorCopy {
+export function errorCopy(code: string | undefined, _message?: string, locale: ErrorCopyLocale = 'en'): ErrorCopy {
   const key = (code ?? '').toUpperCase();
   const pickupCopy = PICKUP_HANDOVER_COPY[key];
   if (pickupCopy) return pickupCopy[locale];
-  const found = COPY[key];
-  if (found) return found;
-  if (message) return { ...GENERIC, title: message };
-  return GENERIC;
+  if (locale === 'hi') return HI_COPY[key] ?? GENERIC_HI;
+  return COPY[key] ?? GENERIC;
 }
 
 
 const HI_COPY: Record<string, ErrorCopy> = {
+  COD_ATTEMPT_STORAGE_UNAVAILABLE: { title: 'COD रिकवरी डेटा उपलब्ध नहीं है', safe: 'नकदी वसूली का कोई नया अनुरोध नहीं भेजा गया।', next: 'COD दर्ज करने से पहले सुरक्षित डिवाइस स्टोरेज ठीक करें।' },
+  COD_ATTEMPT_STORAGE_CORRUPT: { title: 'COD रिकवरी डेटा की जाँच ज़रूरी है', safe: 'पहली नकदी वसूली की स्थिति अभी स्पष्ट नहीं है।', next: 'ऑपरेशंस से मिलान कराए बिना दोबारा नकदी दर्ज न करें।' },
+  COD_RECEIPT_MISMATCH: { title: 'COD रसीद का मिलान नहीं हुआ', safe: 'पहली वसूली का परिणाम अभी स्पष्ट नहीं है। नया अनुरोध नहीं भेजा गया।', next: 'दोबारा नकदी न लें। सेव किए गए प्रयास का मिलान ऑपरेशंस से कराएँ।' },
   OFFER_EXPIRED: { title: 'ऑफ़र की समय-सीमा समाप्त हो गई', safe: 'इससे आपको कोई नुकसान नहीं हुआ।', next: 'अगले ऑफ़र का इंतज़ार करें।' },
   OFFER_NOT_OPEN: { title: 'यह ऑफ़र पहले ही लिया जा चुका है', safe: 'आपकी डिलीवरी कतार में कोई बदलाव नहीं हुआ।', next: 'ऑफ़र सूची में वापस जाएँ।' },
   OFFER_TAKEN: { title: 'दूसरे राइडर ने यह ऑर्डर ले लिया', safe: 'आपको कोई नुकसान नहीं हुआ — आपने इसे अस्वीकार नहीं किया है।', next: 'अगले ऑफ़र का इंतज़ार करें।' },
@@ -231,8 +232,7 @@ const GENERIC_HI: ErrorCopy = {
 
 /** Resolve safe, reviewed rider-facing error copy for the selected UI language. */
 export function localizedErrorCopy(code: string | undefined, locale: ErrorCopyLocale = 'en'): ErrorCopy {
-  if (locale === 'hi') return HI_COPY[(code ?? '').toUpperCase()] ?? GENERIC_HI;
-  return errorCopy(code);
+  return errorCopy(code, undefined, locale);
 }
 
 export function isRetryable(code: string | undefined): boolean {

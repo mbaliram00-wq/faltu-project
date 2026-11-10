@@ -17,10 +17,10 @@ const STEPS: { id: Step; label: string }[] = [
 function StepIndicator({ current }: { current: Step }) {
   const idx = STEPS.findIndex((s) => s.id === current);
   return (
-    <ol className="checkout-steps">
+    <ol className="checkout-steps" aria-label="Checkout progress">
       {STEPS.map((s, i) => (
-        <li key={s.id} className={`checkout-step ${i <= idx ? 'checkout-step--active' : ''} ${i < idx ? 'checkout-step--done' : ''}`}>
-          <span className="checkout-step-icon">{i < idx ? '✓' : i + 1}</span>
+        <li key={s.id} className={`checkout-step ${i <= idx ? 'checkout-step--active' : ''} ${i < idx ? 'checkout-step--done' : ''}`} aria-current={i === idx ? 'step' : undefined}>
+          <span className="checkout-step-icon" aria-hidden="true">{i < idx ? '✓' : i + 1}</span>
           <span className="checkout-step-label">{s.label}</span>
         </li>
       ))}
@@ -28,22 +28,60 @@ function StepIndicator({ current }: { current: Step }) {
   );
 }
 
+function formatCoordinates(lat: number, lng: number): string {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return 'Location details unavailable';
+  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+}
+
+function isValidDeliveryAddress(address: { id?: string; lat?: number | null; lng?: number | null } | null | undefined): boolean {
+  if (!address?.id?.trim() || address.lat == null || address.lng == null) return false;
+  const latText = String(address.lat).trim();
+  const lngText = String(address.lng).trim();
+  if (!latText || !lngText) return false;
+  const lat = Number(latText);
+  const lng = Number(lngText);
+  return Number.isFinite(lat) && lat >= -90 && lat <= 90
+    && Number.isFinite(lng) && lng >= -180 && lng <= 180;
+}
+
 function AddressStep() {
   const addressBook = useStore((s) => s.addressBook ?? []);
   const selectAddr = useStore((s) => s.selectCheckoutAddress);
+  const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
+  const addressSelectionBusy = useStore((s) => s.addressSelectionBusy ?? false);
+  const validAddresses = addressBook.filter(isValidDeliveryAddress);
   return (
     <div className="checkout-section">
       <h3 className="checkout-section-title">Delivery address</h3>
-      {addressBook.length ? addressBook.map((a) => (
-        <button key={a.id} type="button" className="checkout-address-card" onClick={() => selectAddr?.(a.id)}>
-          <div className="checkout-address-info">
-            <div className="checkout-address-label">{a.label ?? 'Saved address'}</div>
-            <div className="checkout-address-text">{a.lat.toFixed(3)}, {a.lng.toFixed(3)}{a.citySlug ? ` · ${a.citySlug}` : ''}</div>
-          </div>
-        </button>
-      )) : (
-        <EmptyState title="No saved address" subtitle="Add one to continue" action={<Link to="/addresses">Address book</Link>} />
+      {validAddresses.length ? (
+        <div className="checkout-address-list" role="group" aria-label="Choose delivery address">
+          {validAddresses.map((a) => {
+            const selected = selectedAddressId === a.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                className={`checkout-address-card ${selected ? 'checkout-address-card--selected' : ''}`}
+                onClick={() => void selectAddr?.(a.id)}
+                disabled={addressSelectionBusy}
+                aria-pressed={selected}
+              >
+                <span className="checkout-address-icon" aria-hidden="true">⌖</span>
+                <span className="checkout-address-info">
+                  <span className="checkout-address-label">{a.label?.trim() || 'Saved delivery pin'}</span>
+                  <span className="checkout-address-text">{a.label?.includes(' — ') ? a.label.split(' — ').slice(1).join(' — ') : a.citySlug ? a.citySlug.replace(/-/g, ' ') : 'Delivery location saved'}</span>
+                  <span className="checkout-address-coordinates">{formatCoordinates(a.lat, a.lng)} · map pin</span>
+                </span>
+                <span className="checkout-address-check" aria-hidden="true">{selected ? '✓' : ''}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <EmptyState title="No saved address" subtitle="Add a delivery location to continue" action={<Link to="/addresses">Add delivery location</Link>} />
       )}
+      <p className="checkout-address-note">The label identifies your saved pin. Confirm that the map pin is placed at your exact drop-off location.</p>
+      <Link to="/addresses" className="checkout-manage-addresses">Manage saved locations</Link>
     </div>
   );
 }
@@ -58,14 +96,15 @@ function OfferStep() {
         <input
           type="text"
           placeholder="Promo code"
-          defaultValue={promoCode}
+          value={promoCode}
           aria-label="Promo code"
-          onBlur={(e) => setPromo?.(e.target.value)}
+          onChange={(e) => setPromo?.(e.target.value)}
+          autoComplete="off"
           style={{ flex: 1, padding: '.5rem', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)' }}
         />
-        <Button variant="secondary" onClick={() => { /* applied at pay */ }}>Apply at pay</Button>
+        <span className="muted">Checked at checkout</span>
       </div>
-      <p className="muted">Promo is validated when you place the order. Cart stays as-is if it fails.</p>
+      <p className="muted">Your promo is validated before the order is placed. Your cart stays unchanged if it is not eligible.</p>
     </div>
   );
 }
@@ -75,7 +114,7 @@ function PaymentStep() {
   const setMethod = useStore((s) => s.setCheckoutPaymentMethod);
   const options = [
     { value: 'cod', label: 'Cash on delivery' },
-    { value: 'prepaid', label: 'Pay online (prepaid)' },
+    { value: 'prepaid', label: 'Pay online' },
   ];
   return (
     <fieldset className="checkout-section">
@@ -88,6 +127,7 @@ function PaymentStep() {
           </label>
         ))}
       </div>
+      {method === 'prepaid' && <p className="muted" role="note">Online payment availability depends on the payment options enabled for your account and region.</p>}
     </fieldset>
   );
 }
@@ -110,12 +150,18 @@ function ConfirmStep() {
             <span>×{item.quantity}</span>
             <span>{fmtPaisa(item.quantity * p.pricePaisa)}</span>
           </div>
-        ) : null;
+        ) : (
+          <div key={item.productId} className="checkout-summary-item">
+            <span>Item unavailable in the current catalog</span>
+            <span>×{item.quantity}</span>
+            <span>—</span>
+          </div>
+        );
       })}
       {t && (
         <div className="checkout-summary-breakdown">
           <div className="checkout-summary-row"><span>Delivery</span><span>{fmtPaisa(t.feePaisa)}</span></div>
-          {t.savingsPaisa > 0 && <div className="checkout-summary-row" style={{ color: 'var(--color-status-success)' }}><span>You save</span><span>-{fmtPaisa(t.savingsPaisa)}</span></div>}
+          {t.savingsPaisa > 0 && <div className="checkout-summary-row"><span>You save</span><span>-{fmtPaisa(t.savingsPaisa)}</span></div>}
           <div className="checkout-summary-total"><span>To pay</span><span>{fmtPaisa(t.totalPaisa)}</span></div>
         </div>
       )}
@@ -147,6 +193,11 @@ export function CheckoutPage() {
   const start = useStore((s) => s.startCheckout);
   const placeOrder = useStore((s) => s.placeOrder);
   const paymentStatus = useStore((s) => s.paymentStatus ?? 'idle');
+  const addressBook = useStore((s) => s.addressBook ?? []);
+  const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
+
+  const selectedAddress = addressBook.find((address) => address.id === selectedAddressId);
+  const canContinueFromAddress = isValidDeliveryAddress(selectedAddress);
 
   const items = cart?.items ?? [];
   const current: Step = step ?? 'address';
@@ -176,11 +227,20 @@ export function CheckoutPage() {
           </div>
           <StepIndicator current={current} />
           <div className="checkout-body">
-            {current === 'address' && <AddressStep />}
+            {current === 'address' && (
+              <>
+                <AddressStep />
+                {!canContinueFromAddress && (
+                  <p className="checkout-address-error" role="status">
+                    Choose a saved delivery address to continue.
+                  </p>
+                )}
+              </>
+            )}
             {current === 'offer' && <OfferStep />}
             {current === 'payment' && <PaymentStep />}
             {current === 'confirm' && <ConfirmStep />}
-            {paymentStatus === 'processing' && <p role="status">Processing payment…</p>}
+            {paymentStatus === 'processing' && <p role="status" aria-live="polite">Processing payment…</p>}
             {paymentStatus === 'failed' && (
               <div className="card" role="alert">
                 <p>Payment failed. Your cart is safe.</p>
@@ -191,13 +251,13 @@ export function CheckoutPage() {
           <div className="checkout-footer">
             <div className="checkout-total">
               <span>Total</span>
-              <span className="checkout-total-amount">{t ? fmtPaisa(t.totalPaisa) : ''}</span>
+              <span className="checkout-total-amount">{t ? fmtPaisa(t.totalPaisa) : '—'}</span>
             </div>
             {isConfirm
               ? <Button variant="primary" disabled={paymentStatus === 'processing'} onClick={() => void placeOrder?.()}>
                   {paymentStatus === 'processing' ? 'Processing…' : 'Place order'}
                 </Button>
-              : <Button variant="primary" onClick={() => goNext?.()}>Continue</Button>}
+              : <Button variant="primary" disabled={current === 'address' && !canContinueFromAddress} onClick={() => goNext?.()}>Continue</Button>}
           </div>
         </div>
         <SummaryRail />

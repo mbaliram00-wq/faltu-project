@@ -76,6 +76,19 @@ export type { SyncState, SyncStatus, AvailabilityState } from './sync-state.js';
 export { timelineSteps, activeStepIndex, DELIVERY_STEP_IDS } from './delivery-timeline.js';
 export type { DeliveryStepId, StepState, TimelineStep } from './delivery-timeline.js';
 export { formatPaisa, earningsRows, hasEarnings } from './earnings.js';
+export {
+  localizedActionLabel,
+  localizedCodStatus,
+  localizedFailedReason,
+  localizedLocationLabel,
+  localizedOfferCountdown,
+  localizedOfferState,
+  localizedOperationalLabel,
+  localizedOrderStatusText,
+  localizedSyncLabel,
+  localizedTimelineLabel,
+} from './rider-labels.js';
+export type { RiderTranslate } from './rider-labels.js';
 export type { PayoutSummary, EarningRow } from './earnings.js';
 export { errorCopy, isRetryable } from './error-copy.js';
 export { normalizePickupHandoverCode } from './pickup-handover.js';

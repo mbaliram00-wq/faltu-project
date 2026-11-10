@@ -6,6 +6,7 @@ interface StepperProps {
   min?: number;
   max?: number;
   className?: string;
+  disabled?: boolean;
 }
 
 interface StepperBtnProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -16,12 +17,12 @@ function StepperBtn({ children, ...props }: StepperBtnProps) {
   return <button type="button" {...props}>{children}</button>;
 }
 
-export function Stepper({ value, onChange, min = 1, max = 99, className }: StepperProps) {
+export function Stepper({ value, onChange, min = 1, max = 99, className, disabled = false }: StepperProps) {
   return (
     <div className={`stepper ${className ?? ''}`.trim()}>
       <StepperBtn
         onClick={() => onChange?.(Math.max(min, value - 1))}
-        disabled={value <= min}
+        disabled={disabled || value <= min}
         aria-label="Decrease"
       >
         −
@@ -29,7 +30,7 @@ export function Stepper({ value, onChange, min = 1, max = 99, className }: Stepp
       <span className="stepper-qty">{value}</span>
       <StepperBtn
         onClick={() => onChange?.(Math.min(max, value + 1))}
-        disabled={value >= max}
+        disabled={disabled || value >= max}
         aria-label="Increase"
       >
         +

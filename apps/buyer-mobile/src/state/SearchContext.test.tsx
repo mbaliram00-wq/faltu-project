@@ -193,12 +193,18 @@ describe('SearchContext mode pool flip', () => {
     mocks.mode = 'grocery';
   });
 
-  it('re-runs the open query with the new mode when Food/Grocery flips', async () => {
-    mocks.searchGlobal.mockReset().mockResolvedValue({
-      products: [],
-      categories: [],
-      stores: [],
-      total: 0,
+  it('clears grocery results and shows only the replacement Food search', async () => {
+    let resolveFood: ((value: any) => void) | null = null;
+    mocks.searchGlobal.mockReset().mockImplementation((args: { mode: string }) => {
+      if (args.mode === 'food') {
+        return new Promise((resolve) => { resolveFood = resolve; });
+      }
+      return Promise.resolve({
+        products: [{ id: 'grocery-milk', name: 'Milk' }],
+        categories: [],
+        stores: [],
+        total: 1,
+      });
     });
     mocks.mode = 'grocery';
     const { rerender } = render(
@@ -210,7 +216,7 @@ describe('SearchContext mode pool flip', () => {
       ctx.setQuery('milk');
       await new Promise((r) => setTimeout(r, 400));
     });
-    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['grocery-milk']));
 
     mocks.mode = 'food';
     rerender(
@@ -218,11 +224,25 @@ describe('SearchContext mode pool flip', () => {
         <Probe />
       </SearchProvider>,
     );
+    expect(ctx.products).toEqual([]);
+    expect(ctx.stores).toEqual([]);
+    expect(ctx.loading).toBe(true);
     await waitFor(() =>
       expect(mocks.searchGlobal).toHaveBeenLastCalledWith(
         expect.objectContaining({ q: 'milk', mode: 'food' }),
       ),
     );
+
+    await act(async () => {
+      resolveFood?.({
+        products: [{ id: 'food-milk', name: 'Milk dish' }],
+        categories: [],
+        stores: [],
+        total: 1,
+      });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['food-milk']));
   });
 });
 
@@ -318,5 +338,121 @@ describe('SearchContext stale handling', () => {
     });
     expect(ctx.query).toBe('');
     expect(ctx.products).toEqual([]);
+  });
+});
+
+describe('SearchContext query replacement', () => {
+  it('hides prior-query results immediately and ignores an older in-flight response', async () => {
+    const pending = new Map<string, (value: any) => void>();
+    mocks.searchGlobal.mockReset().mockImplementation(({ q }: { q: string }) => {
+      if (q === 'milk') {
+        return Promise.resolve({
+          products: [{ id: 'milk', name: 'Milk' }],
+          categories: [{ value: 'Dairy', count: 1 }],
+          stores: [{ id: 'store-milk' }],
+          total: 1,
+        });
+      }
+      return new Promise((resolve) => pending.set(q, resolve));
+    });
+
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+
+    await act(async () => {
+      ctx.setQuery('milk');
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['milk']));
+    expect(ctx.stores.map((s) => s.id)).toEqual(['store-milk']);
+
+    act(() => ctx.setQuery('bread'));
+    expect(ctx.products).toEqual([]);
+    expect(ctx.categories).toEqual([]);
+    expect(ctx.stores).toEqual([]);
+    expect(ctx.loading).toBe(true);
+
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    expect(pending.has('bread')).toBe(true);
+
+    act(() => ctx.setQuery('rice'));
+    expect(ctx.products).toEqual([]);
+    expect(ctx.loading).toBe(true);
+
+    await act(async () => {
+      pending.get('bread')?.({
+        products: [{ id: 'bread', name: 'Bread' }],
+        categories: [],
+        stores: [],
+        total: 1,
+      });
+      await Promise.resolve();
+    });
+    expect(ctx.products).toEqual([]);
+
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    expect(pending.has('rice')).toBe(true);
+    await act(async () => {
+      pending.get('rice')?.({
+        products: [{ id: 'rice', name: 'Rice' }],
+        categories: [],
+        stores: [],
+        total: 1,
+      });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['rice']));
+    expect(ctx.loading).toBe(false);
+  });
+});
+
+describe('SearchContext filter replacement', () => {
+  it('removes unfiltered products while the filtered search is pending', async () => {
+    let resolveFiltered: ((value: any) => void) | null = null;
+    mocks.searchGlobal.mockReset().mockImplementation((args: { inStock?: boolean }) => {
+      if (args.inStock) {
+        return new Promise((resolve) => { resolveFiltered = resolve; });
+      }
+      return Promise.resolve({
+        products: [{ id: 'milk', name: 'Milk' }],
+        categories: [],
+        stores: [],
+        total: 1,
+      });
+    });
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+
+    await act(async () => {
+      ctx.setQuery('milk');
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['milk']));
+
+    act(() => ctx.setFilters({ ...DEFAULT_FILTERS, inStockOnly: true }));
+    expect(ctx.products).toEqual([]);
+    expect(ctx.loading).toBe(true);
+    await waitFor(() =>
+      expect(mocks.searchGlobal).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: 'milk', inStock: true }),
+      ),
+    );
+
+    await act(async () => {
+      resolveFiltered?.({
+        products: [{ id: 'milk-in-stock', name: 'Milk' }],
+        categories: [],
+        stores: [],
+        total: 1,
+      });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['milk-in-stock']));
   });
 });

@@ -28,6 +28,13 @@ function makeFetchStub(failQuote = false) {
     requests.push({ url, method, body: parsed });
 
     if (url.includes('/health')) return jsonResponse({ ok: true });
+    // A saved primary pin is required before checkout can quote; the app boot
+    // loads it, so every flow test starts from the same valid-address state.
+    const savedAddress = { id: 'addr-1', lat: 25.61, lng: 85.14, citySlug: 'patna', label: 'Home — Buddha Marg' };
+    if (url.includes('/cart/pins/') && method === 'POST') return jsonResponse({ pin: savedAddress });
+    if (url.includes('/cart/pins')) return jsonResponse({ items: [savedAddress] });
+    if (url.includes('/cart/pin')) return jsonResponse({ lat: savedAddress.lat, lng: savedAddress.lng, citySlug: savedAddress.citySlug });
+    if (/(^|\/)stores(\?|$)/.test(url)) return jsonResponse([]);
     if (url.includes('/auth/session') || url.includes('/auth/refresh') || url.includes('/auth/logout')) return jsonResponse({});
     if (url.includes('/notifications') && !url.includes('unread-count') && method === 'GET') return jsonResponse([]);
     if (url.includes('/notifications/unread-count')) return jsonResponse({ unread: 0 });
@@ -58,6 +65,11 @@ beforeAll(async () => {
   sessionStorage.setItem('faltu:cart', JSON.stringify({ storeId: 's1', items: [{ productId: 'p1', quantity: 1 }] }));
   globalThis.fetch = makeFetchStub() as any;
   await import('./main');
+  // Establish a session + saved delivery address once; checkout's address gate
+  // requires a selected saved pin before it will quote, so every tender
+  // interaction test boots from the same authenticated state.
+  const storeMod = await import('./state/store');
+  await storeMod.getState().devLogin?.();
   await new Promise((r) => setTimeout(r, 120));
 });
 

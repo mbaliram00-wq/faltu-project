@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -108,53 +108,61 @@ export function OrderTrackingScreen() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const loadInFlight = useRef(false);
 
   const load = useCallback(async () => {
-    if (!orderId) return;
-  let t: OrderTimeline | null = null;
-  let newStatusFromTrack = 'CREATED';
+    if (!orderId || loadInFlight.current) return;
+    loadInFlight.current = true;
     try {
-      t = await api.track(orderId);
-      newStatusFromTrack = String(t?.status ?? 'CREATED');
-      setTl(t);
-      setError('');
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-    try {
-      setOrder(await api.getOrderById(orderId));
-    } catch { /* detail is progressive enhancement */ }
-    const newStatus = newStatusFromTrack;
-    // Terminal orders (DELIVERED/CANCELLED/REFUNDED/...) must never show a
-    // live rider card: the assignment row persists in the DB, so a naive
-    // `assigned = true` would keep "Rider assigned — locating..." (and the map)
-    // on a completed order. Drop every piece of live-rider state here and stop
-    // fetching the assignment — a delayed/reconnect event re-running load()
-    // lands here again and stays clear. The poller also stops at terminal.
-    if (TERMINAL.has(newStatus)) {
-      setAssigned(false);
-      setRiderLoc(null);
-    } else {
+      // The timeline is the authority for terminal state. If it is unavailable,
+      // keep the last known snapshot and do not infer CREATED or resurrect a
+      // stale dispatch assignment from a failed polling request.
+      let t: OrderTimeline;
       try {
-        const a = await api.getDispatchAssignment(orderId);
-        setAssigned(Boolean(a?.riderId));
-        if (a?.riderId) {
-          setRiderLoc(await api.getDispatchLocation(a.riderId));
-        } else {
-          setRiderLoc(null);
-        }
-      } catch {
+        t = await api.track(orderId);
+        setTl(t);
+        setError('');
+      } catch (e) {
+        setError(errorMessage(e));
+        return;
+      }
+      try {
+        setOrder(await api.getOrderById(orderId));
+      } catch { /* detail is progressive enhancement */ }
+      const newStatus = String(t?.status ?? 'CREATED');
+      // Terminal orders (DELIVERED/CANCELLED/REFUNDED/...) must never show a
+      // live rider card: the assignment row persists in the DB, so a naive
+      // `assigned = true` would keep "Rider assigned — locating..." (and the map)
+      // on a completed order. Drop every piece of live-rider state here and stop
+      // fetching the assignment — a delayed/reconnect event re-running load()
+      // lands here again and stays clear. The poller also stops at terminal.
+      if (TERMINAL.has(newStatus)) {
         setAssigned(false);
         setRiderLoc(null);
+      } else {
+        try {
+          const a = await api.getDispatchAssignment(orderId);
+          setAssigned(Boolean(a?.riderId));
+          if (a?.riderId) {
+            setRiderLoc(await api.getDispatchLocation(a.riderId));
+          } else {
+            setRiderLoc(null);
+          }
+        } catch {
+          setAssigned(false);
+          setRiderLoc(null);
+        }
       }
+      try {
+        const c = await api.raw.getOrderCod(orderId);
+        setCod(c && c.outstandingPaisa ? c : null);
+      } catch { setCod(null); }
+      try {
+        setProof(await api.raw.getDeliveryProof(orderId));
+      } catch { setProof(null); }
+    } finally {
+      loadInFlight.current = false;
     }
-    try {
-      const c = await api.raw.getOrderCod(orderId);
-      setCod(c && c.outstandingPaisa ? c : null);
-    } catch { setCod(null); }
-    try {
-      setProof(await api.raw.getDeliveryProof(orderId));
-    } catch { setProof(null); }
   }, [api, orderId]);
 
   useEffect(() => {
@@ -284,6 +292,20 @@ export function OrderTrackingScreen() {
       ) : null}
 
       {error && !tl ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : null}
+      {error && tl ? (
+        <View style={styles.refreshWarning} testID="tracking-stale-error" accessibilityRole="alert">
+          <Feather name="alert-circle" size={16} color={colors.statusWarning} />
+          <Text style={styles.refreshWarningText}>Live updates are unavailable. Showing the last known order status.</Text>
+          <TouchableOpacity
+            style={styles.refreshWarningAction}
+            onPress={() => void load()}
+            accessibilityRole="button"
+            accessibilityLabel="Retry order status updates"
+          >
+            <Text style={[type.label, { color: colors.accent }]}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {tl ? (
         <>
@@ -477,6 +499,19 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       width: '100%',
     },
     hero: { borderRadius: 16, padding: 16, gap: 8, marginBottom: 12 },
+    refreshWarning: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: 12,
+      marginBottom: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.statusWarning,
+      backgroundColor: colors.statusWarningSurface,
+    },
+    refreshWarningText: { flex: 1, fontSize: 12, color: colors.text },
+    refreshWarningAction: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
     heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     headline: { fontSize: 22, fontWeight: '800', color: colors.text, letterSpacing: -0.3 },
     etaRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },

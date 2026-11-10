@@ -336,8 +336,7 @@ export function useRiderData(): RiderData {
   /** Every failure goes through here so the banner keeps its retry code. */
   const fail = useCallback((e: unknown) => {
     const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : errorCode(e);
-    const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : errorMessage(e);
-    setStatus({ copy: errorCopy(code, message, failLocaleRef.current), code });
+    setStatus({ copy: errorCopy(code, undefined, failLocaleRef.current), code });
   }, []);
 
   const reload = useCallback(async () => {
@@ -545,7 +544,7 @@ export function useRiderData(): RiderData {
           // pops a dialog mid-toggle (the rider would lose context).
           if (ready.permission !== 'granted' || !ready.gpsEnabled) {
             const code = ready.permission !== 'granted' ? 'LOCATION_PERMISSION' : 'GPS_DISABLED';
-            setStatus({ code, copy: errorCopy(code) });
+            setStatus({ code, copy: errorCopy(code, undefined, failLocaleRef.current) });
             return;
           }
           // Acquire a fresh fix while the machine is watching it.
@@ -574,7 +573,7 @@ export function useRiderData(): RiderData {
               dispatchOperational({ type: 'READINESS', permission: 'denied', gpsEnabled: true });
             }
             const code = errorCode(e) ?? 'NETWORK';
-            setStatus({ code, copy: errorCopy(code, msg) });
+            setStatus({ code, copy: errorCopy(code, undefined, failLocaleRef.current) });
             return;
           } finally {
             setPinging(false);
@@ -588,7 +587,7 @@ export function useRiderData(): RiderData {
           setAvailabilityState(confirmAvailability(rec.online));
           setStatus({ copy: null });
         } catch (e) {
-          const copy = errorCopy(errorCode(e), errorMessage(e));
+          const copy = errorCopy(errorCode(e), undefined, failLocaleRef.current);
           const last = confirmedOnlineRef.current ?? false;
           dispatchOperational({ type: 'SERVER_FAIL', online: true, message: copy.title });
           setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
@@ -610,7 +609,7 @@ export function useRiderData(): RiderData {
         setAvailabilityState(confirmAvailability(rec.online));
         setStatus({ copy: null });
       } catch (e) {
-        const copy = errorCopy(errorCode(e), errorMessage(e));
+        const copy = errorCopy(errorCode(e), undefined, failLocaleRef.current);
         const last = confirmedOnlineRef.current ?? true;
         dispatchOperational({ type: 'SERVER_FAIL', online: false, message: copy.title });
         setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
@@ -635,7 +634,7 @@ export function useRiderData(): RiderData {
         if (code && OFFER_GONE_CODES.has(code)) {
           // Another rider won / expired — drop it locally, no scary banner.
           setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
-          setStatus({ copy: errorCopy(code) });
+          setStatus({ copy: errorCopy(code, undefined, failLocaleRef.current) });
         } else {
           fail(e);
         }
@@ -658,7 +657,7 @@ export function useRiderData(): RiderData {
         const code = errorCode(e);
         if (code && OFFER_GONE_CODES.has(code)) {
           setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
-          setStatus({ copy: errorCopy(code) });
+          setStatus({ copy: errorCopy(code, undefined, failLocaleRef.current) });
         } else {
           fail(e);
         }
@@ -1046,10 +1045,10 @@ export function useRiderData(): RiderData {
       setProfilePhone(me.phone ?? null);
       setProfileEmail(me.email ?? null);
       setProfileError(null);
-    } catch (e) {
-      setProfileError(errorMessage(e));
+    } catch {
+      setProfileError(translate(locale, 'profile.loadFailed'));
     }
-  }, [client]);
+  }, [client, locale]);
 
   const myOrderIds = useMemo(() => new Set(myJobs.map((j) => String(j.id))), [myJobs]);
   const myOrders = useMemo(
@@ -1251,7 +1250,7 @@ export function useRiderData(): RiderData {
         setStatus({ copy: null });
         return true;
       }
-      setStatus({ code: 'LOCATION_PERMISSION', copy: errorCopy('LOCATION_PERMISSION') });
+      setStatus({ code: 'LOCATION_PERMISSION', copy: errorCopy('LOCATION_PERMISSION', undefined, failLocaleRef.current) });
       return false;
     } catch (e) {
       fail(e);

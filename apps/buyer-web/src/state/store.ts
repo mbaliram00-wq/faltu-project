@@ -60,6 +60,8 @@ export interface AppState {
   serviceMode: ServiceMode;
   bootLoading: boolean;
   searchLoading: boolean;
+  /** Last search request failure; kept separate from a successful zero-result query. */
+  searchError?: string | null;
   statusMsg: string;
   token: string | null;
   checkoutStep: CheckoutStep | null;
@@ -69,6 +71,9 @@ export interface AppState {
   deliveryNoteCode: string;
   homeFeed: unknown;
   addressBook: AddressEntry[];
+  /** ID of the delivery pin currently synchronized into checkout's quote/order payload. */
+  selectedCheckoutAddressId: string;
+  addressSelectionBusy?: boolean;
   checkoutPaymentMethod: string;
   paymentStatus: PaymentUiStatus;
   orderTimeline: unknown;
@@ -90,7 +95,7 @@ export interface AppState {
   clearCart?: () => Promise<void>;
   trimCartStock?: () => Promise<void>;
   startCheckout?: () => void;
-  selectCheckoutAddress?: (id: string) => void;
+  selectCheckoutAddress?: (id: string) => Promise<void>;
   nextCheckoutStep?: () => void;
   prevCheckoutStep?: () => void;
   setCheckoutPaymentMethod?: (method: string) => void;
@@ -156,7 +161,9 @@ let state: Partial<AppState> = {
   fmtPaisa: fallbackFmtPaisa,
   cartTotals: fallbackCartTotals,
   searchLoading: false,
+  searchError: null,
   addressBook: [],
+  selectedCheckoutAddressId: '',
   checkoutPaymentMethod: 'cod',
   paymentStatus: 'idle',
   orderTimeline: null,
