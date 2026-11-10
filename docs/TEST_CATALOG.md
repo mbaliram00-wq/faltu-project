@@ -111,6 +111,7 @@
 | `apps/buyer-web/src/checkout-payment-interaction.test.ts` | buyer-web | 7 tests |
 | `apps/buyer-web/src/checkout-razorpay-web.test.ts` | buyer-web | 8 tests |
 | `apps/buyer-web/src/checkout-tender.test.ts` | buyer-web | 5 tests |
+| `apps/buyer-web/src/components/address-book-load-state.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/cart-stock-trim.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/checkout-address-gate.test.ts` | buyer-web | 7 tests |
 | `apps/buyer-web/src/components/delivery-location-ux.test.ts` | buyer-web | 5 tests |
@@ -121,6 +122,7 @@
 | `apps/buyer-web/src/lib/media.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/lib/orderHelp.test.ts` | buyer-web | 4 tests |
 | `apps/buyer-web/src/lib/preview-payable.test.ts` | buyer-web | 1 tests |
+| `apps/buyer-web/src/lib/product-badges.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/lib/responsive.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/lib/retry.test.ts` | buyer-web | 5 tests |
 | `apps/buyer-web/src/lib/search.test.ts` | buyer-web | 4 tests |
@@ -129,8 +131,8 @@
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
 | `apps/dark-store-mobile/src/copy.test.ts` | dark-store-mobile | 2 tests |
 | `apps/dark-store-mobile/src/pickup-handover.test.ts` | dark-store-mobile | 8 tests |
-| `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 2 tests |
-| `apps/dark-store-web/src/main.test.ts` | dark-store-web | 1 tests |
+| `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 3 tests |
+| `apps/dark-store-web/src/main.test.ts` | dark-store-web | 2 tests |
 | `apps/delivery-app/src/availability-machine.test.ts` | delivery-app | 28 tests |
 | `apps/delivery-app/src/chrome.test.ts` | delivery-app | 5 tests |
 | `apps/delivery-app/src/cod-collect.test.ts` | delivery-app | 12 tests |
@@ -177,6 +179,7 @@
 | `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/partner-scope.test.ts` | restaurant-mobile | 8 tests |
+| `apps/restaurant-mobile/src/partner-ux-regression.test.ts` | restaurant-mobile | 4 tests |
 | `apps/restaurant-mobile/src/pdf-share.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/sync-state.test.ts` | restaurant-mobile | 10 tests |
@@ -327,7 +330,7 @@
 | `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
-| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 9 tests |
+| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 25 tests |

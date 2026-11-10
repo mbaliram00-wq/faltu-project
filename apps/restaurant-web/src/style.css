@@ -445,3 +445,44 @@ html.partner-console.dark button.auth-cta:disabled:not(.ghost):not(.danger):not(
 .partner-sync-warning #retry-orders {
   flex-shrink: 0;
 }
+
+
+/* Partner console: keyboard focus and narrow-screen action layout. */
+html.partner-console :where(button, a, input, select, textarea, summary):focus-visible {
+  outline: 3px solid var(--color-accent, #b54320);
+  outline-offset: 2px;
+}
+html.partner-console .side-nav a:focus-visible {
+  background: var(--color-bg-raised);
+  text-decoration: underline;
+}
+@media (max-width: 36rem) {
+  html.partner-console .partner-outlet-warning,
+  html.partner-console .partner-sync-warning {
+    align-items: stretch;
+  }
+  html.partner-console .partner-outlet-warning button,
+  html.partner-console .partner-sync-warning button {
+    width: 100%;
+    min-height: 44px;
+  }
+  html.partner-console .side-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html.partner-console .side-nav a {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.partner-console *,
+  html.partner-console *::before,
+  html.partner-console *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

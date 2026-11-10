@@ -46,6 +46,7 @@ import {
 import { prefersReducedMotion, escapeHtml, short, paisa, bindEvent } from '@faltu/utils/ui';
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { correctTypo, fuzzyMatch } from './lib/search';
+import { productBadges } from './lib/product-badges';
 import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
 import { trapFocus } from './lib/focus';
@@ -69,15 +70,6 @@ function vegBadge(p: { veg?: boolean | string | null; name: string }): string {
   if (productVeg(p)) return `<span class="veg-badge" title="Vegetarian" aria-label="Vegetarian" role="img">${icon('leaf', 'icon-sm')}</span>`;
   if (p.veg === false || p.veg === 'false') return `<span class="veg-badge" title="Non-vegetarian" aria-label="Non-vegetarian" role="img">${icon('coffee', 'icon-sm')}</span>`;
   return '';
-}
-function productBadges(p: { id?: string | number | null; rating?: number | null; ordersCount?: number }): string {
-  const isBestseller = Number(p.rating) >= 4.5;
-  const isPopular = Number(p.ordersCount) >= 10;
-  let h = '';
-  if (isBestseller) h += ' <span class="badge-bestseller" title="Top rated" aria-label="Bestseller"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Bestseller</span>';
-  if (isPopular) h += ' <span class="badge-popular" title="Frequently ordered" aria-label="Popular"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg> Popular</span>';
-  if (sponsored.has(String(p.id))) h += ' <span class="badge-sponsored" title="Sponsored placement" aria-label="Sponsored">Sponsored</span>';
-  return h;
 }
 function productFooter(p: { category?: string | null; rating?: number | null; weight?: string; brand?: string }): string {
   let h = '';
@@ -228,6 +220,8 @@ let addressBook: {
   citySlug: string | null;
   label: string | null;
 }[] = [];
+let addressBookError: string | null = null;
+let addressBookLoading = false;
 let cart: Cart | null = null;
 /** Latest server quote is usable only for the exact local cart/options snapshot. */
 let activeCheckoutQuote: { quote: CheckoutQuote; requestKey: string } | null = null;
@@ -875,10 +869,14 @@ async function loadNotifications() {
 
 async function loadAddressBook() {
   const reqId = ++addrRequestId;
+  addressBookLoading = true;
+  addressBookError = null;
+  syncReactState();
   try {
     const book = await client().listDeliveryPins();
     if (reqId !== addrRequestId) return; // stale — newer request in flight
     addressBook = book.items ?? [];
+    addressBookError = null;
     const selected = selectedCheckoutAddressId
       ? addressBook.find((a) => a.id === selectedCheckoutAddressId)
       : null;
@@ -888,8 +886,16 @@ async function loadAddressBook() {
       clearSelectedDeliveryAddress();
     }
   } catch {
-    addressBook = [];
-    clearSelectedDeliveryAddress();
+    if (reqId === addrRequestId) {
+      // Preserve the last confirmed address list and primary selection. A
+      // transport failure is not proof that the buyer has no saved locations.
+      addressBookError = 'Could not load saved delivery locations. Check your connection and retry.';
+    }
+  } finally {
+    if (reqId === addrRequestId) {
+      addressBookLoading = false;
+      syncReactState();
+    }
   }
 }
 
@@ -1163,6 +1169,10 @@ productsLoading = false;
 
 async function placeAndPay(productId: string) {
   if (!selectedStoreId) return;
+  if (addressBookError || addressBookLoading) {
+    setStatus('Could not verify saved delivery locations. Retry loading your addresses before placing this order.', 'error');
+    return;
+  }
   setStatus('Creating order…');
   try {
     const api = client();
@@ -1446,6 +1456,10 @@ async function checkoutCartAndPay() {
   let checkoutOptions: ReturnType<typeof checkoutQuoteOptions>;
   try {
     const api = client();
+    if (addressBookError || addressBookLoading) {
+      setStatus('Could not verify saved delivery locations. Retry loading your addresses before paying.', 'error');
+      return;
+    }
     // Load the saved primary pin when available, then require its address-book entry.
     if (!pinLoaded && !selectedDeliveryAddress()) await loadDeliveryPin();
     const deliveryAddress = selectedDeliveryAddress();
@@ -2170,7 +2184,7 @@ function patchProductList() {
           <li class="product-row${ratingClass}">
             ${p.imageUrl ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="80" height="80" />` : ''}
             <button type="button" class="product-info" data-detail="${p.id}" style="cursor:pointer;background:none;border:none;padding:0;text-align:left;width:100%">
-              <div class="product-name">${escapeHtml(p.name)} ${vegBadge(p)}${productBadges(p)}</div>
+              <div class="product-name">${escapeHtml(p.name)} ${vegBadge(p)}${productBadges(p, sponsored)}</div>
               <div class="product-meta">
                 ${originalPrice ? `<span class="product-price-original" aria-label="Original price ${fmtPaisa(originalPrice)}">${fmtPaisa(originalPrice)}</span>` : ''}
                 <span class="product-price">${fmtPaisa(p.pricePaisa)}</span>${savings && savings > 0 ? `<span class="product-savings-badge" aria-label="You save ${fmtPaisa(savings)}">${fmtPaisa(savings)} off</span>` : ''}
@@ -5678,6 +5692,8 @@ function syncReactState(): void {
     fmtPaisa,
     cartTotals,
     addressBook,
+    addressBookError,
+    addressBookLoading,
     selectedCheckoutAddressId,
     addressSelectionBusy,
     checkoutPaymentMethod,
@@ -5693,6 +5709,10 @@ function syncReactState(): void {
 
 function getReactHandlers(): Partial<AppState> {
   return (reactHandlers ??= {
+    refreshAddressBook: async () => {
+      await loadAddressBook();
+      render();
+    },
     addToCart: (productId: string, storeId?: string) => addToCart(productId, storeId),
     startCheckout: () => {
       if (!cart?.items?.length) return;
@@ -5789,11 +5809,13 @@ function getReactHandlers(): Partial<AppState> {
         ...(addr.label ? { label: addr.label } : {}),
       });
       addressBook = book.items ?? [];
+      addressBookError = null;
       render();
     },
     removeAddress: async (id) => {
       const book = await client().removeDeliveryPin(id);
       addressBook = book.items ?? [];
+      addressBookError = null;
       if (selectedCheckoutAddressId === id) clearSelectedDeliveryAddress();
       render();
     },
@@ -5860,6 +5882,7 @@ function getReactHandlers(): Partial<AppState> {
         if (!applySelectedDeliveryAddress(current)) {
           throw new Error('The selected delivery address is no longer available.');
         }
+        addressBookError = null;
         setStatus('Delivery address selected');
       } catch (e) {
         if (requestId === addressSelectionRequestId) setStatus(friendlyError(e), 'error');
@@ -5872,6 +5895,11 @@ function getReactHandlers(): Partial<AppState> {
     },
     nextCheckoutStep: () => {
       if (checkoutStep === 'address') {
+        if (addressBookError || addressBookLoading) {
+          setStatus('Verify your saved delivery locations before continuing. Retry loading your addresses.', 'error');
+          render();
+          return;
+        }
         const address = selectedDeliveryAddress();
         if (!address) {
           setStatus('Choose a saved delivery address before continuing.', 'error');
