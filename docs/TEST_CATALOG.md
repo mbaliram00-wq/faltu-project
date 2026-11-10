@@ -111,6 +111,7 @@
 | `apps/buyer-web/src/checkout-payment-interaction.test.ts` | buyer-web | 7 tests |
 | `apps/buyer-web/src/checkout-razorpay-web.test.ts` | buyer-web | 8 tests |
 | `apps/buyer-web/src/checkout-tender.test.ts` | buyer-web | 5 tests |
+| `apps/buyer-web/src/components/address-book-load-state.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/cart-stock-trim.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/checkout-address-gate.test.ts` | buyer-web | 7 tests |
 | `apps/buyer-web/src/components/delivery-location-ux.test.ts` | buyer-web | 5 tests |
@@ -121,6 +122,7 @@
 | `apps/buyer-web/src/lib/media.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/lib/orderHelp.test.ts` | buyer-web | 4 tests |
 | `apps/buyer-web/src/lib/preview-payable.test.ts` | buyer-web | 1 tests |
+| `apps/buyer-web/src/lib/product-badges.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/lib/responsive.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/lib/retry.test.ts` | buyer-web | 5 tests |
 | `apps/buyer-web/src/lib/search.test.ts` | buyer-web | 4 tests |

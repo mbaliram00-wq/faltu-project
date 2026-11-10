@@ -68,9 +68,11 @@ describe('buyer-web checkout address gate', () => {
     expect(action).toContain('addressSelectionBusy = false;');
     expect(action.indexOf('await client().useDeliveryPin(id);')).toBeLessThan(action.indexOf('applySelectedDeliveryAddress(current)'));
     expect(addressBook).toContain('Use for delivery');
-    expect(addressBook).toContain('disabled={addressSelectionBusy}');
-    expect(readSource('CheckoutPage.tsx')).toContain('disabled={addressSelectionBusy}');
+    // Selection stays busy-gated; a token that is already selected also stays disabled.
+    expect(addressBook).toContain('disabled={addressSelectionBusy || selectedAddressId === addr.id}');
     expect(addressBook).toContain('void selectAddress?.(addr.id)');
+    const checkout = readSource('CheckoutPage.tsx');
+    expect(checkout).toContain('disabled={addressSelectionBusy || addressBookLoading}');
   });
 
   it('clears the demo fallback when the API has no saved primary pin', () => {
