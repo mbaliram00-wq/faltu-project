@@ -111,3 +111,37 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   .card > .row > * { min-width: 0; }
   button { min-height: 44px; }
 }
+
+.admin-nav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  gap: .35rem;
+  padding: .5rem;
+  overflow-x: auto;
+  border: 1px solid var(--color-border, #303746);
+  border-radius: .75rem;
+  background: color-mix(in srgb, var(--color-surface, #171d29) 92%, transparent);
+  backdrop-filter: blur(12px);
+  scrollbar-width: thin;
+}
+.admin-nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  white-space: nowrap;
+  padding: .45rem .8rem;
+  border-radius: .5rem;
+  color: inherit;
+  text-decoration: none;
+  font-size: .85rem;
+  font-weight: 650;
+}
+.admin-nav a:hover, .admin-nav a:focus-visible {
+  background: var(--color-surface-raised, #293244);
+  text-decoration: underline;
+}
+#panel-overview, #panel-orders, #panel-dispatch, #panel-config,
+#panel-finance, #panel-returns, #panel-system { scroll-margin-top: 5.5rem; }
