@@ -449,7 +449,6 @@ function render() {
             <button type="button" id="auth-back" class="ghost">Change number</button>
           </div>
         `}
-        ${me ? `<p class="muted">Signed in as <span class="badge">${escapeHtml(me.role)}</span> ${escapeHtml(me.sub)}</p><button type="button" id="signout" class="ghost">Sign out</button>` : ''}
         ${me ? '<div class="admin-session-actions"><span class="muted">Signed in as <strong>' + escapeHtml(me.role) + '</strong></span><button type="button" id="signout" class="ghost">Sign out</button><button type="button" id="reload" class="ghost">Refresh data</button></div>' : ''}
         <details class="dev-auth">
           <summary>Developer access (local development only)</summary>
