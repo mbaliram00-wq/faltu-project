@@ -123,7 +123,10 @@ let audioCtx: AudioContext | null = null;
 
 // Zomato dish detail (Phase 3): photos, nutrition, GST, spice, add-ons.
 let menuProducts: StoreProduct[] = [];
-/** '' = denied/empty handled distinctly; populated by friendlyError on 403. */
+/** User + role + outlet that own the cached catalog. */
+let menuProductsScopeKey = '';
+let menuRequestId = 0;
+/** A failed read is separate from a confirmed empty menu. */
 let menuLoadError = '';
 let menuSearch = '';
 /** Category configs (listed/timings) for the timings editor — empty on 403. */
@@ -211,6 +214,12 @@ async function sessionExpired(): Promise<void> {
     }
   }
   invalidateOrdersRefresh();
+  menuRequestId += 1;
+  menuProducts = [];
+  menuProductsScopeKey = '';
+  menuLoadError = '';
+  menuAddons.clear();
+  closeMenuEditor();
   token = '';
   refreshToken = '';
   tokenDraft = '';
@@ -492,12 +501,44 @@ async function refresh() {
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
   try { storeReport = await api.getStoreReport(sid, reportDays); } catch { storeReport = null; }
   try { storeMetrics = await api.getStoreMetrics(sid, reportDays); } catch { storeMetrics = null; }
-  // Menu read: partner/manager/admin only — a kitchen 403 is a denial, not an empty list.
-  menuLoadError = '';
-  menuProducts = (await api.listStoreProducts(sid, { includeUnlisted: true }).catch((e) => {
-    menuLoadError = friendlyError(e);
-    return [];
-  })) as StoreProduct[];
+  // Menu cache ownership is user + role + outlet. Never display a previous
+  // outlet's dishes while a new outlet loads or after access is revoked.
+  const menuScopeKey = `${String(me?.sub ?? '')}|${String(me?.role ?? '')}|${sid}`;
+  if (menuProductsScopeKey !== menuScopeKey) {
+    menuRequestId += 1;
+    menuProducts = [];
+    menuProductsScopeKey = menuScopeKey;
+    menuLoadError = '';
+    menuAddons.clear();
+    closeMenuEditor();
+  }
+  if (!['partner', 'manager', 'admin'].includes(String(me?.role ?? ''))) {
+    menuRequestId += 1;
+    menuProducts = [];
+    menuLoadError = 'Menu management is not available for this role.';
+    menuAddons.clear();
+    closeMenuEditor();
+  } else if (!sid) {
+    menuRequestId += 1;
+    menuProducts = [];
+    menuLoadError = 'Select an outlet to load its menu.';
+  } else {
+    const requestId = ++menuRequestId;
+    try {
+      const nextMenu = await api.listStoreProducts(sid, { includeUnlisted: true });
+      if (requestId !== menuRequestId || menuProductsScopeKey !== menuScopeKey) return;
+      menuProducts = nextMenu;
+      menuLoadError = '';
+    } catch (e) {
+      if (requestId !== menuRequestId || menuProductsScopeKey !== menuScopeKey) return;
+      menuLoadError = friendlyError(e);
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        menuProducts = [];
+        menuAddons.clear();
+        closeMenuEditor();
+      }
+    }
+  }
   if (!menuProducts.some((p) => String(p.id) === menuEditId)) closeMenuEditor();
   // P2 feedback: any console role may try; a 403 renders a friendly line, not an empty card.
   feedbackLoadError = '';
@@ -531,20 +572,51 @@ function menuRows(): StoreProduct[] {
 /** Refetch dishes (and the open editor's add-ons) after a menu write. */
 async function reloadMenu(): Promise<void> {
   const sid = String(me?.storeId ?? '');
-  // A failed read is not an empty menu: preserve the last confirmed snapshot.
+  const role = String(me?.role ?? '');
+  if (!['partner', 'manager', 'admin'].includes(role)) {
+    menuProducts = [];
+    menuLoadError = 'Menu management is not available for this role.';
+    menuAddons.clear();
+    closeMenuEditor();
+    throw new Error(menuLoadError);
+  }
+  const scopeKey = `${String(me?.sub ?? '')}|${role}|${sid}`;
+  if (menuProductsScopeKey !== scopeKey) {
+    menuRequestId += 1;
+    menuProducts = [];
+    menuProductsScopeKey = scopeKey;
+    menuAddons.clear();
+    closeMenuEditor();
+  }
+  const requestId = ++menuRequestId;
   try {
-    menuProducts = (await client().listStoreProducts(sid, { includeUnlisted: true })) as StoreProduct[];
+    const nextMenu = await client().listStoreProducts(sid, { includeUnlisted: true });
+    if (requestId !== menuRequestId || scopeKey !== menuProductsScopeKey) {
+      throw new Error('Outlet changed while the menu was refreshing. Retry for the current outlet.');
+    }
+    menuProducts = nextMenu;
     menuLoadError = '';
+    // A failed read is not an empty menu: preserve the last confirmed snapshot.
     if (menuEditId && !menuProducts.some((p) => String(p.id) === menuEditId)) closeMenuEditor();
   } catch (e) {
-    menuLoadError = friendlyError(e);
+    if (requestId === menuRequestId && scopeKey === menuProductsScopeKey) {
+      menuLoadError = friendlyError(e);
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        menuProducts = [];
+        menuAddons.clear();
+        closeMenuEditor();
+      }
+    }
     throw e;
   }
   if (menuEditId) {
     try {
-      menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId));
+      const addons = await client().listProductAddons(sid, menuEditId);
+      if (requestId === menuRequestId && scopeKey === menuProductsScopeKey && menuEditId) {
+        menuAddons.set(menuEditId, addons);
+      }
     } catch {
-      // Keep the last confirmed add-ons if only this secondary read fails.
+      // Keep the last confirmed add-ons if this secondary read fails.
     }
   }
 }
@@ -685,31 +757,61 @@ async function addAddon(pid: string): Promise<void> {
   const paisa = Math.round(rupees * 100);
   loading = true;
   render();
-  await client().createProductAddon(String(me?.storeId ?? ''), pid, { name, pricePaisa: paisa });
-  menuDrafts.delete(`${pid}:addon-name`);
-  menuDrafts.delete(`${pid}:addon-price`);
-  await reloadMenu();
-  loading = false;
-  render();
-  setStatus(`Add-on added · ${name}`);
+  let created = false;
+  try {
+    await client().createProductAddon(String(me?.storeId ?? ''), pid, { name, pricePaisa: paisa });
+    created = true;
+    menuDrafts.delete(`${pid}:addon-name`);
+    menuDrafts.delete(`${pid}:addon-price`);
+    await reloadMenu();
+    setStatus(`Add-on added · ${name}`);
+  } catch (e) {
+    setStatus(
+      created
+        ? `Add-on saved, but the menu could not be refreshed: ${friendlyError(e)}`
+        : `Add-on was not saved: ${friendlyError(e)}`,
+    );
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** Zomato dish detail — photo, nutrition, GST, spice, add-ons. */
+function menuReadOnlyRows(rows: StoreProduct[]): string {
+  if (rows.length === 0) {
+    return '<p class="muted">No confirmed menu snapshot is available. This is not a confirmed empty menu.</p>';
+  }
+  return `<ul class="menu-last-confirmed" aria-label="Last confirmed menu">${rows.map((p) => {
+    const price = Number(p.pricePaisa);
+    const amount = Number.isFinite(price) ? paisa(price) : 'Price unavailable';
+    return `<li><strong>${escapeHtml(String(p.name ?? 'Unnamed item'))}</strong> · ${escapeHtml(amount)} · ${p.listed === false ? 'Not listed' : 'Listed'}</li>`;
+  }).join('')}</ul>`;
+}
+
 function renderMenu() {
   if (!me || !CONSOLE_ROLES.has(String(me.role))) return '';
   const rows = menuRows();
-  const header = `
-    <section class="card" id="menu-section">
-      <h2>Menu <span class="badge">${menuProducts.length}</span></h2>
-      ${
-        menuLoadError && menuProducts.length === 0
-          ? `<p class="muted">${escapeHtml(menuLoadError)} — menu editing stays hidden.</p></section>`
-          : rows.length === 0
-            ? '<p class="muted">No dishes on the menu yet.</p></section>'
-            : `<div class="row"><input aria-label="Search menu" placeholder="Search dishes…" id="menu-search" value="${escapeHtml(menuSearch)}"></div>${categoryTimingsEditor()}${menuRowsHtml(rows)}</section>`
-      }
-  `;
-  return header;
+  const staleBanner = menuLoadError
+    ? `<div class="partner-menu-sync-warning" role="alert">
+        <div>
+          <strong>Menu not refreshed</strong>
+          <p>${escapeHtml(menuLoadError)}</p>
+          <p>${menuProducts.length ? 'Showing the last confirmed menu as read-only. Editing is disabled until the latest menu is loaded.' : 'No confirmed menu data is available. Do not treat this as an empty menu.'}</p>
+        </div>
+        <button type="button" id="retry-menu" class="ghost"${loading ? ' disabled' : ''}>${loading ? 'Retrying…' : 'Retry menu sync'}</button>
+      </div>`
+    : '';
+  const body = menuLoadError
+    ? menuReadOnlyRows(rows)
+    : rows.length === 0
+      ? '<p class="muted">No dishes on the menu yet.</p>'
+      : `<div class="row"><input aria-label="Search menu" placeholder="Search dishes…" id="menu-search" value="${escapeHtml(menuSearch)}"></div>${categoryTimingsEditor()}${menuRowsHtml(rows)}`;
+  return `<section class="card" id="menu-section">
+    <h2>Menu <span class="badge">${menuProducts.length}</span></h2>
+    ${staleBanner}
+    ${body}
+  </section>`;
 }
 
 /** Zomato category timings: per-category listed toggle + day window (from/to), PUT-upserted. */
@@ -1956,6 +2058,12 @@ function render() {
     invalidateOrdersRefresh();
     render();
     void endPartnerSession(API_BASE, token, refreshToken).then(() => {
+      menuRequestId += 1;
+      menuProducts = [];
+      menuProductsScopeKey = '';
+      menuLoadError = '';
+      menuAddons.clear();
+      closeMenuEditor();
       token = '';
       refreshToken = '';
       tokenDraft = '';
@@ -2219,6 +2327,17 @@ function render() {
   bindEvent(document.querySelector('#menu-search'), 'input', () => {
     menuSearch = (document.querySelector('#menu-search') as HTMLInputElement).value;
     render();
+  });
+  bindEvent(document.querySelector('#retry-menu'), 'click', () => {
+    loading = true;
+    render();
+    void reloadMenu()
+      .then(() => setStatus('Menu refreshed'))
+      .catch((e) => setStatus(`Menu refresh failed: ${friendlyError(e)}`))
+      .finally(() => {
+        loading = false;
+        render();
+      });
   });
   document.querySelectorAll('[data-menu-edit]').forEach((btn) => {
     bindEvent(btn, 'click', () => {

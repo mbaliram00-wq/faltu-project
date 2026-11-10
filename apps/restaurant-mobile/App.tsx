@@ -367,6 +367,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [store, setStore] = useState<Store | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<StoreProduct[]>([]);
+  const productsScopeRef = useRef('');
   const [settlements, setSettlements] = useState<PayoutSettlement[]>([]);
   const [settlementsLoadState, setSettlementsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [exportingStatements, setExportingStatements] = useState(false);
@@ -496,6 +497,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setStore(null);
     setOrders([]);
     setProducts([]);
+    productsScopeRef.current = '';
     setSettlements([]);
     setSettlementsLoadState('idle');
     setExportingStatements(false);
@@ -783,6 +785,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (!isCurrentSession()) return;
         setMe(u);
         const sid = (u.storeId as string | undefined) || '';
+        const productsScope = `${String(u.sub ?? '')}|${String(u.role ?? '')}|${sid}`;
+        if (productsScopeRef.current !== productsScope) {
+          // Never display a prior account/outlet catalog while a new scope loads.
+          productsScopeRef.current = productsScope;
+          setProducts([]);
+        }
         setStoreId(sid);
 
         // Statements are self-scoped by JWT subject; they do not require a storeId claim.
@@ -808,6 +816,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setSettlementsLoadState('idle');
         }
 
+        let menuReadFailed = false;
         if (sid) {
           try {
             const s = await api.getStore(sid);
@@ -878,7 +887,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setProducts(result);
           } catch (e) {
             if (!isCurrentSession()) return;
-            // Keep the last confirmed catalog. A 403/network error is not an empty menu.
+            // Preserve the last confirmed catalog for this authenticated account/outlet.
+            menuReadFailed = true;
             setSyncIssue((current) => current || `Menu unavailable: ${friendlyError(e)}`);
           }
           try {
@@ -989,7 +999,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
 
         if (!isCurrentSession()) return;
-        setSyncIssue('');
+        // Do not clear a menu-read warning merely because unrelated reads worked.
+        if (!menuReadFailed) setSyncIssue('');
         setLastLoadedAt(Date.now());
       } catch (e) {
         if (!isCurrentSession()) return;
