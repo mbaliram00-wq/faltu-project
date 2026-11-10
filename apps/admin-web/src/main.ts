@@ -143,10 +143,29 @@ function confirmModal(kind: AdminActionKind, target: string): Promise<boolean> {
   });
 }
 
+function handleSessionExpired(): void {
+  token = '';
+  me = null;
+  orders = [];
+  payments = [];
+  notifications = [];
+  dispatchQueue = [];
+  riderLoads = [];
+  loadedAt = 0;
+  authPhase = 'phone';
+  authCode = '';
+  authError = 'Your admin session expired. Sign in again.';
+  setStatus('Session expired');
+}
+
 function client() {
   return createApiClient({
     baseUrl: API_BASE,
+    // Browser admin sessions are HttpOnly-cookie based. Do not attach a
+    // bearer token from JS; the API client sends credentials and the server
+    // enforces CSRF on cookie-authenticated mutations.
     getToken: () => null,
+    onUnauthorized: handleSessionExpired,
   });
 }
 
@@ -204,6 +223,8 @@ async function verifyAdminOtp() {
   try {
     const session = await verifyLoginOtp(API_BASE, authPhone, authCode, { role: 'admin' });
     if (session.role !== 'admin') throw new LoginOtpError(403, 'ROLE_MISMATCH', 'This phone is not an admin account');
+    // The browser session is established by the HttpOnly cookie.
+    // The returned access token is used only for the WebSocket handshake.
     token = session.token;
     authCode = '';
     authPhase = 'phone';
@@ -228,10 +249,25 @@ async function adminLogout() {
   } catch { /* still clear local */ }
   token = '';
   me = null;
+  orders = [];
+  lookupOrder = null;
+  payments = [];
+  notifications = [];
+  dispatchQueue = [];
+  riderLoads = [];
+  featureFlags = [];
+  returnRequests = [];
+  returnsById.clear();
+  loadedAt = 0;
+  if (resendTimer) window.clearInterval(resendTimer);
+  resendTimer = null;
+  resendIn = 0;
   setStatus('Signed out');
+  render();
 }
 
 async function refresh() {
+  if (!token) return;
   const api = client();
   me = await api.me();
   orders = await api.listOrders({
@@ -379,9 +415,19 @@ async function pollServiceHealth(): Promise<void> {
 function render() {
   root!.innerHTML = `
     <main class="wrap">
-      <h1>Faltu Admin Ops</h1>
-      <p class="muted">Privileged access. No public registration.</p>
-      <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
+      <header class="admin-header">
+        <div class="admin-brand">
+          <div>
+            <h1>Faltu Admin</h1>
+            <p class="muted">Global operations control plane</p>
+          </div>
+          ${me ? '<span class="scope-label">GLOBAL SCOPE</span>' : ''}
+        </div>
+        <div class="admin-session">
+          <p class="muted">Privileged access · provisioned accounts only</p>
+          <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
+        </div>
+      </header>
 
       <section class="card">
         <h2 style="margin:0 0 .4rem;font-size:1rem">Admin sign-in</h2>
@@ -404,14 +450,15 @@ function render() {
           </div>
         `}
         ${me ? `<p class="muted">Signed in as <span class="badge">${escapeHtml(me.role)}</span> ${escapeHtml(me.sub)}</p><button type="button" id="signout" class="ghost">Sign out</button>` : ''}
-        <details>
-          <summary>Paste a token (dev)</summary>
-          <label for="token">Admin JWT</label>
-          <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
+        ${me ? '<div class="admin-session-actions"><span class="muted">Signed in as <strong>' + escapeHtml(me.role) + '</strong></span><button type="button" id="signout" class="ghost">Sign out</button><button type="button" id="reload" class="ghost">Refresh data</button></div>' : ''}
+        <details class="dev-auth">
+          <summary>Developer access (local development only)</summary>
+          <label for="token">Short-lived admin JWT</label>
+          <textarea id="token" rows="2" autocomplete="off" spellcheck="false">${escapeHtml(token)}</textarea>
           <div class="row">
-            <button type="button" id="save">Save & load</button>
-            <button type="button" id="reload" class="ghost">Reload</button>
+            <button type="button" id="save">Connect with token</button>
           </div>
+          <p class="muted">Never paste production credentials into shared devices or save them in browser storage.</p>
         </details>
       </section>
 
@@ -1386,5 +1433,8 @@ setInterval(() => {
 }, 10_000);
 // Freshness ticker — text-only, no full re-render.
 setInterval(updateConnStatus, 5_000);
-window.addEventListener('online', updateConnStatus);
+window.addEventListener('online', () => {
+  updateConnStatus();
+  if (token) void refresh().catch((e) => setStatus(String(e)));
+});
 window.addEventListener('offline', updateConnStatus);
