@@ -995,9 +995,10 @@ function renderOrders(): string {
               <td class="nowrap">${escapeHtml(paisa(o.totalPaisa ?? 0))}</td>
               <td class="muted nowrap">${escapeHtml(relativeTime(o.createdAt) || '—')}</td>
               <td class="row">
-                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
-                ${o.status === 'STORE_ACCEPTED' ? `<button type="button" data-pick="${o.id}" aria-label="Start picking ${short(oid)}"${lock()}>Start picking</button>` : ''}
-                ${o.status === 'PICKING' ? `<button type="button" data-pack="${o.id}" aria-label="Mark packed ${short(oid)}"${lock()}>Mark packed</button>` : ''}
+                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
+                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'STORE_ACCEPTED' ? '<span class="badge status-info">Waiting for picker</span>' : ''}
+                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PICKING' ? '<span class="badge status-info">Picking in progress</span>' : ''}
+                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PACKING' ? '<span class="badge status-info">Packing in progress</span>' : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && CANCELLABLE.includes(String(o.status)) ? `<button type="button" class="danger" data-decline="${o.id}" aria-label="Decline order ${short(oid)}"${lock()}>Decline</button>` : ''}
                 ${o.status === 'RETURN_REQUESTED' ? `${evidenceThumb(returnsById.get(oid))}<button type="button" data-complete-return="${o.id}" aria-label="Complete return for order ${short(oid)}"${lock()}>Complete return</button>` : ''}
                 <button type="button" class="ghost" data-timeline="${o.id}" aria-expanded="${open}"${open ? ` aria-controls="tl-${short(oid)}"` : ''} aria-label="Timeline — order ${short(oid)}"${lock()}>Timeline</button>
