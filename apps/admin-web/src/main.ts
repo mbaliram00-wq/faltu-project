@@ -1123,11 +1123,14 @@ bindEvent(document.querySelector('#lookupBtn'), 'click', () => {
     });
   });
 bindEvent(document.querySelector('#auto-assign'), 'click', () => {
-    void client()
-      .autoAssignDispatch()
-      .then((r) => refresh().then(() => r))
-      .then((r) => setStatus(`Auto-assigned ${r.count} order(s)`))
-      .catch((e) => setStatus(String(e)));
+    void (async () => {
+      const packed = dispatchQueue.filter((q) => String(q.status) === 'PACKED').length;
+      if (!(await confirmModal('AUTO_ASSIGN', `${packed} packed orders`))) return;
+      await client().autoAssignDispatch()
+        .then((r) => refresh().then(() => r))
+        .then((r) => setStatus(`Auto-assigned ${r.count} order(s)`))
+        .catch((e) => setStatus(String(e)));
+    })();
   });
 
   document.querySelectorAll('[data-rx]').forEach((btn) => {
@@ -1209,25 +1212,29 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
   });
   document.querySelectorAll('[data-flag-unkill]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const key = (btn as HTMLElement).dataset['flagUnkill']!;
-      void client()
-        .updateFlag(key, { killSwitch: false, enabled: true })
-        .then(() => refresh())
-        .then(() => setStatus(`Flag ${key} kill switch off`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const key = (btn as HTMLElement).dataset['flagUnkill']!;
+        if (!(await confirmModal('FLAG_UNKILL', key))) return;
+        await client()
+          .updateFlag(key, { killSwitch: false, enabled: true })
+          .then(() => refresh())
+          .then(() => setStatus(`Flag ${key} kill switch off`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
   document.querySelectorAll('[data-dispatch]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['dispatch']!;
-      void client()
-        .assignDispatch(id)
-        .then((a) => refresh().then(() => a))
-        .then((a) =>
-          setStatus(`Dispatched ${short(id)} · rider ${short(String(a.riderId ?? '—'))}`),
-        )
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        if (!(await confirmModal('ASSIGN_RIDER', id))) return;
+        await client()
+          .assignDispatch(id)
+          .then((a) => refresh().then(() => a))
+          .then((a) => setStatus(`Dispatched ${short(id)} · rider ${short(String(a.riderId ?? '—'))}`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
@@ -1242,11 +1249,14 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
     bindEvent(btn, 'click', () => {
       const productId = (btn as HTMLElement).dataset['restock']!;
       const storeId = (btn as HTMLElement).dataset['store']!;
-      void client()
-        .restockInventory(storeId, productId, 10)
-        .then(() => refresh())
-        .then(() => setStatus(`Restocked ${short(productId)} +10`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        if (!(await confirmModal('RESTOCK_INVENTORY', `${short(storeId)} · ${short(productId)} +10 units`))) return;
+        await client()
+          .restockInventory(storeId, productId, 10)
+          .then(() => refresh())
+          .then(() => setStatus(`Restocked ${short(productId)} +10`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
@@ -1254,22 +1264,28 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
     bindEvent(btn, 'click', () => {
       const productId = (btn as HTMLElement).dataset['restock50']!;
       const storeId = (btn as HTMLElement).dataset['store']!;
-      void client()
-        .restockInventory(storeId, productId, 50)
-        .then(() => refresh())
-        .then(() => setStatus(`Restocked ${short(productId)} +50`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        if (!(await confirmModal('RESTOCK_INVENTORY', `${short(storeId)} · ${short(productId)} +50 units`))) return;
+        await client()
+          .restockInventory(storeId, productId, 50)
+          .then(() => refresh())
+          .then(() => setStatus(`Restocked ${short(productId)} +50`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
   document.querySelectorAll('[data-promo-on]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const code = (btn as HTMLElement).dataset['promoOn']!;
-      void client()
-        .updatePromo(code, { enabled: true })
-        .then(() => refresh())
-        .then(() => setStatus(`Promo ${code} → on`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        if (!(await confirmModal('PROMO_ENABLE', code))) return;
+        await client()
+          .updatePromo(code, { enabled: true })
+          .then(() => refresh())
+          .then(() => setStatus(`Promo ${code} → on`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
