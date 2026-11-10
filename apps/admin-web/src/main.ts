@@ -460,6 +460,15 @@ function render() {
         </div>
       </header>
 
+      ${me ? `<nav class="admin-nav" aria-label="Admin sections">
+        <a href="#panel-overview">Overview</a>
+        <a href="#panel-orders">Orders</a>
+        <a href="#panel-dispatch">Dispatch</a>
+        <a href="#panel-config">Configuration</a>
+        <a href="#panel-finance">Payments</a>
+        <a href="#panel-returns">Returns</a>
+        <a href="#panel-system">System</a>
+      </nav>` : ''}
       <section class="card">
         <h2 style="margin:0 0 .4rem;font-size:1rem">Admin sign-in</h2>
         <p class="muted">We text a code to a provisioned admin number. A customer phone cannot become an admin here.</p>
@@ -512,7 +521,7 @@ function render() {
         </div>
       </section>
 
-      ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId)))}
+      ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId))).replace('<section class="card">', '<section class="card" id="panel-overview">')}
 
       ${
         lookupOrder
@@ -537,7 +546,7 @@ function render() {
       }
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${orders.length})</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-orders">Orders (${orders.length})</h2>
         <table>
           <thead>
             <tr><th>Id</th><th>Status</th><th>Total</th><th>Actions</th></tr>
@@ -589,7 +598,7 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Rider loads (${riderLoads.length})</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-dispatch">Rider loads (${riderLoads.length})</h2>
         <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/loads</code> · load + km when GPS known</p>
         <table>
           <thead><tr><th>Rider</th><th>Active</th><th>km</th><th>Vehicle</th></tr></thead>
@@ -614,7 +623,7 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">City config (hot-update · Redis overlay)</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-config">City config (hot-update · Redis overlay)</h2>
         <p class="muted" style="margin:0 0 .5rem">PATCH /config/cities/:slug — effective immediately, no restart. Anchors/timezone stay code-bound.</p>
         <table>
           <thead>
@@ -646,7 +655,7 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">DR controller</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-system">DR controller</h2>
         <p class="muted" style="margin:0 0 .5rem">
           Active-passive failover · quorum of 3 probes · fencing before promotion
         </p>
@@ -768,7 +777,7 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Payments (${payments.length})</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-finance">Payments (${payments.length})</h2>
         <table>
           <thead>
             <tr><th>Id</th><th>Order</th><th>Status</th><th>Amount</th><th></th></tr>
@@ -957,7 +966,7 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Returns (${returnRequests.length})</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-returns">Returns (${returnRequests.length})</h2>
         <p class="muted" style="margin:0 0 .5rem">Return requests — inspect and resolve</p>
         <table>
           <thead>
