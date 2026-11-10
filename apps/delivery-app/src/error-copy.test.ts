@@ -1,31 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { errorCopy, isRetryable, localizedErrorCopy } from './error-copy.js';
 
-describe('errorCopy — pickup handover', () => {
-  it('tells the rider to ask store staff for a missing code', () => {
-    expect(errorCopy('PICKUP_HANDOVER_REQUIRED')).toMatchObject({
-      title: 'Pickup code required',
-      next: 'Ask store staff to generate a code, enter all six characters, and retry.',
-    });
-  });
-
-  it('distinguishes invalid, expired and already-used codes', () => {
-    expect(errorCopy('PICKUP_HANDOVER_INVALID').title).toBe('Pickup code does not match');
-    expect(errorCopy('PICKUP_HANDOVER_EXPIRED').title).toBe('Pickup code expired');
-    expect(errorCopy('PICKUP_HANDOVER_USED').title).toBe('Pickup code already used');
-  });
-
-  it('provides Hindi copy for pickup code failures and network blocking', () => {
-    expect(errorCopy('PICKUP_HANDOVER_REQUIRED', undefined, 'hi').title).toBe('पिकअप कोड ज़रूरी है');
-    expect(errorCopy('PICKUP_NEEDS_NETWORK', undefined, 'hi').title).toBe('पिकअप की स्थिति की पुष्टि नहीं हुई');
-    expect(errorCopy('PICKUP_NEEDS_NETWORK').safe).toContain('server may have processed');
-  });
-
-  it('offers refresh-only retry for ambiguous network results, not invalid codes', () => {
-    expect(isRetryable('PICKUP_HANDOVER_INVALID')).toBe(false);
-    expect(isRetryable('PICKUP_NEEDS_NETWORK')).toBe(true);
-  });
-});
 
 describe('errorCopy — pickup handover', () => {
   it('tells the rider to ask store staff for a missing code', () => {
@@ -84,6 +59,28 @@ describe('errorCopy — GPS states', () => {
   });
 });
 
+
+describe('errorCopy — locale selection and safe fallback', () => {
+  it('uses the selected Hindi locale for common dispatch, GPS and COD errors', () => {
+    expect(errorCopy('OFFER_TAKEN', undefined, 'hi').title).toBe('दूसरे राइडर ने यह ऑर्डर ले लिया');
+    expect(errorCopy('GPS_TIMEOUT', undefined, 'hi').next).toContain('खुली जगह');
+    expect(errorCopy('COD_RECEIPT_MISMATCH', undefined, 'hi').title).toBe('COD रसीद का मिलान नहीं हुआ');
+    expect(errorCopy('COD_ATTEMPT_STORAGE_UNAVAILABLE', undefined, 'hi').title).toBe('COD रिकवरी डेटा उपलब्ध नहीं है');
+  });
+
+  it('does not expose raw server messages for unknown error codes', () => {
+    expect(errorCopy('UNRECOGNIZED_PRIVATE_ERROR', 'internal token=secret')).toEqual({
+      title: 'Something went wrong',
+      safe: 'Nothing was lost.',
+      next: 'Retry, or contact support.',
+    });
+    expect(errorCopy('UNRECOGNIZED_PRIVATE_ERROR', 'internal token=secret', 'hi')).toEqual({
+      title: 'कुछ गड़बड़ हो गई',
+      safe: 'आपकी जानकारी सुरक्षित है।',
+      next: 'फिर कोशिश करें या सहायता टीम से संपर्क करें।',
+    });
+  });
+});
 
 describe('localizedErrorCopy', () => {
   it('returns Hindi copy for known delivery and GPS errors', () => {
