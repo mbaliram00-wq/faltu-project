@@ -36,6 +36,9 @@ describe('dark-store web partial refresh reliability', () => {
     expect(source).toContain('if (sid !== refreshedStoreId)');
     expect(source).toContain('refreshedStoreId = sid');
     expect(source).toContain('refreshedStoreId = null');
+    expect(source).toContain('orders = []');
+    expect(source).toContain('timelineById.clear()');
+    expect(source).toContain('lastSyncAt = null');
   });
 
   it('does not report healthy stock when the summary has never loaded', () => {
@@ -44,3 +47,4 @@ describe('dark-store web partial refresh reliability', () => {
     expect(source).not.toContain('stockSummary?.outCount ?? 0');
   });
 });
+
