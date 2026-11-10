@@ -808,6 +808,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setSettlementsLoadState('idle');
         }
 
+        let menuReadFailed = false;
         if (sid) {
           try {
             const s = await api.getStore(sid);
@@ -876,9 +877,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             const result = await api.listStoreProducts(sid, { includeUnlisted: true });
             if (!isCurrentSession()) return;
             setProducts(result);
-          } catch {
+          } catch (e) {
             if (!isCurrentSession()) return;
-            setProducts([]);
+            // Preserve the last confirmed catalog for this authenticated session.
+            // A failed read is not evidence that the outlet has an empty menu.
+            menuReadFailed = true;
+            setSyncIssue(`Menu unavailable: ${friendlyError(e)}`);
           }
           try {
             const result = await api.listStoreRatings(sid, 10);
@@ -988,7 +992,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
 
         if (!isCurrentSession()) return;
-        setSyncIssue('');
+        // Do not clear a menu-read warning merely because unrelated reads worked.
+        if (!menuReadFailed) setSyncIssue('');
         setLastLoadedAt(Date.now());
       } catch (e) {
         if (!isCurrentSession()) return;
