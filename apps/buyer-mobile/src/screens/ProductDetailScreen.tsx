@@ -71,6 +71,7 @@ export function ProductDetailScreen() {
   const [related, setRelated] = useState<StoreProduct[]>([]);
   const [imageFailed, setImageFailed] = useState(false);
   const openedRef = useRef<string | null>(null);
+  const productRequestId = useRef(0);
 
   // Cross-store adds must go through the conflict dialog — direct addToCart
   // silently wipes the other store's cart server-side. storeId comes from the
@@ -80,10 +81,17 @@ export function ProductDetailScreen() {
 
   /** Authoritative fetch: mount, foreground, variant change (via productId). */
   const refresh = useCallback(async () => {
-    if (!productId) return;
+    // Foreground refreshes and variant changes can overlap. Only the newest
+    // request may publish product/price/stock state or clear the busy flag.
+    const requestId = ++productRequestId.current;
+    if (!productId) {
+      setFetching(false);
+      return;
+    }
     setFetching(true);
     try {
       const p = await getApiClient().getProduct(productId);
+      if (requestId !== productRequestId.current) return;
       setProduct(p);
       setFetchFailed(false);
       if (openedRef.current !== productId) {
@@ -97,12 +105,18 @@ export function ProductDetailScreen() {
         });
       }
     } catch (e) {
+      if (requestId !== productRequestId.current) return;
       setFetchFailed(true);
       logError('pdp.fetch_fail', e, { productId });
     } finally {
-      setFetching(false);
+      if (requestId === productRequestId.current) setFetching(false);
     }
   }, [productId]);
+
+  // Ignore any request still resolving after this screen leaves the stack.
+  useEffect(() => () => {
+    productRequestId.current += 1;
+  }, []);
 
   // Seed from params/catalog for instant paint, then revalidate.
   useEffect(() => {

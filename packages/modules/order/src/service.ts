@@ -2005,6 +2005,103 @@ function lineItems(order: Order) {
   return order.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
 }
 
+/**
+ * Replays inventory effects for status transitions already committed to
+ * OrderEvent. Each effect uses the same deterministic StockOperation key as
+ * the original transition, so committed operations are no-ops while missing
+ * operations are safely applied. The order journal remains authoritative.
+ */
+export async function reconcileCommittedStockEffects(
+  orderId: string,
+  deps: OrderServiceDeps = {},
+): Promise<Order | null> {
+  const order = await repo.findOrderById(orderId);
+  if (!order || order.items.length === 0) return order;
+
+  const events = await repo.findStockAffectingOrderEvents(orderId);
+  for (const event of events) {
+    if (event.toStatus === 'CANCELLED' && deps.releaseLines) {
+      const ok = await deps.releaseLines(
+        order.storeId,
+        lineItems(order),
+        undefined,
+        `${orderId}:CANCELLED`,
+      );
+      if (!ok) {
+        throw conflict('Committed cancellation still has unreleased stock', {
+          code: 'STOCK_RELEASE_RECOVERY_FAILED',
+          orderId,
+          storeId: order.storeId,
+        });
+      }
+      continue;
+    }
+
+    if (event.toStatus === 'DELIVERED' && deps.consumeLines) {
+      const ok = await deps.consumeLines(
+        order.storeId,
+        lineItems(order),
+        undefined,
+        `${orderId}:DELIVERED`,
+      );
+      if (!ok) {
+        throw conflict('Committed delivery still has unconsumed stock', {
+          code: 'STOCK_CONSUME_RECOVERY_FAILED',
+          orderId,
+          storeId: order.storeId,
+        });
+      }
+      continue;
+    }
+
+    if (event.toStatus !== 'RETURNED') continue;
+    if (event.fromStatus === 'RETURN_REQUESTED' && deps.restockLines) {
+      // ReturnRequest stores the buyer/inspector-selected OrderItem IDs. Using
+      // that persisted selection is essential: a partial return must never be
+      // recovered as a full restock after a process crash.
+      const returnedIds = await repo.findReturnRequestOrderItemIds(orderId);
+      const selected = returnedIds.length > 0
+        ? order.items.filter((item) => returnedIds.includes(item.id))
+        : order.items;
+      if (selected.length === 0) continue;
+      const ok = await deps.restockLines(
+        order.storeId,
+        selected.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+        undefined,
+        `${orderId}:RETURNED:restock`,
+      );
+      if (!ok) {
+        throw conflict('Committed customer return still has un-restocked stock', {
+          code: 'STOCK_RESTOCK_RECOVERY_FAILED',
+          orderId,
+          storeId: order.storeId,
+        });
+      }
+      continue;
+    }
+
+    if (
+      (event.fromStatus === 'FAILED_DELIVERY' || event.fromStatus === 'RE_ATTEMPT') &&
+      deps.releaseLines
+    ) {
+      const ok = await deps.releaseLines(
+        order.storeId,
+        lineItems(order),
+        undefined,
+        `${orderId}:RETURNED`,
+      );
+      if (!ok) {
+        throw conflict('Committed RTO return still has unreleased stock', {
+          code: 'STOCK_RELEASE_RECOVERY_FAILED',
+          orderId,
+          storeId: order.storeId,
+        });
+      }
+    }
+  }
+  return order;
+}
+
 export async function transitionOrder(
   id: string,
   status: string,

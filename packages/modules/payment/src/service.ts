@@ -63,6 +63,7 @@ const CHECKOUT_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
  * the money must go back, not sit on a dead order.
  */
 const PAYABLE_ORDER_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
+const LATE_CAPTURE_CLOSED_ORDER_STATUSES = new Set(['CANCELLED']);
 
 /** Actor recorded for a system-initiated refund (late payment reconciliation). */
 const LATE_PAYMENT_ACTOR = 'system:late-payment';
@@ -424,8 +425,107 @@ export async function confirmFromWebhook(
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
+  if (payment.status === 'REFUNDED') return payment;
+
+  if (payment.status === 'FAILED') {
+    // Razorpay can report payment.failed before payment.captured for the same
+    // payment entity. The failure path may already have cancelled the order
+    // and released its HARD stock. Never treat that later capture as a replay:
+    // refund the captured money against the exact failed transaction id.
+    if (!payment.gatewayTxId || payment.gatewayTxId !== gatewayTxId) {
+      throw conflict('Captured transaction does not match the failed payment entity', {
+        code: 'LATE_CAPTURE_TX_MISMATCH',
+        paymentId,
+      });
+    }
+    const getOrder = deps.getOrder;
+    if (!getOrder) {
+      throw conflict('Late capture cannot be reconciled without the order state', {
+        code: 'LATE_CAPTURE_ORDER_UNAVAILABLE',
+        orderId: payment.orderId,
+      });
+    }
+    const order = await getOrder(payment.orderId);
+    if (!order) {
+      throw conflict('Late capture cannot be reconciled without the order state', {
+        code: 'LATE_CAPTURE_ORDER_UNAVAILABLE',
+        orderId: payment.orderId,
+      });
+    }
+    if (PAYABLE_ORDER_STATUSES.has(order.status) || order.status === 'CANCELLED') {
+      // The original payment.failed side effect may have failed after the
+      // Payment row committed, or the order CAS may already be CANCELLED while
+      // its stock hook failed. Retry cancellation/stock recovery before money
+      // leaves; cancellation itself skips its ordinary refund while FAILED.
+      if (!deps.onFailed) {
+        throw conflict('Late capture requires order cancellation recovery', {
+          code: 'LATE_CAPTURE_ORDER_RECOVERY_UNAVAILABLE',
+          orderId: payment.orderId,
+        });
+      }
+      await deps.onFailed(payment.orderId, 'webhook:late-capture');
+      const recoveredOrder = await getOrder(payment.orderId);
+      if (!recoveredOrder || !LATE_CAPTURE_CLOSED_ORDER_STATUSES.has(recoveredOrder.status)) {
+        throw conflict('Late-capture order cancellation has not reached a safe terminal state', {
+          code: 'LATE_CAPTURE_ORDER_NOT_CLOSED',
+          orderId: payment.orderId,
+          status: recoveredOrder?.status ?? 'MISSING',
+        });
+      }
+    } else if (!LATE_CAPTURE_CLOSED_ORDER_STATUSES.has(order.status)) {
+      // A failed-payment order that progressed into fulfilment needs manual
+      // reconciliation; refunding it blindly could give away delivered goods.
+      throw conflict('Late capture conflicts with an order already in fulfilment', {
+        code: 'LATE_CAPTURE_ORDER_IN_FULFILMENT',
+        orderId: payment.orderId,
+        status: order.status,
+      });
+    }
+    // Commit capture truth and the pending refund intent together. Payment is
+    // now CONFIRMED so the standard refund.processed webhook can atomically
+    // finalize the ledger; a duplicate capture event can resume the PENDING row.
+    await repo.prepareLateCaptureRefund({
+      paymentId,
+      gatewayTxId,
+      actorId: LATE_PAYMENT_ACTOR,
+      reason: 'Late capture after payment.failed',
+    });
+    return markRefunded(
+      paymentId,
+      LATE_PAYMENT_ACTOR,
+      deps,
+      undefined,
+      'Late capture after payment.failed',
+    );
+  }
+
   if (payment.status === 'CONFIRMED') {
-    // Replay: side effect already fired on first confirm.
+    if (payment.gatewayTxId !== gatewayTxId) {
+      throw conflict('Captured transaction does not match the confirmed payment', {
+        code: 'LATE_CAPTURE_TX_MISMATCH',
+        paymentId,
+      });
+    }
+    // If the previous late-capture request committed its capture/refund claim
+    // but failed before the PSP response was durably handled, retry the same
+    // refund key. Ordinary cancelled orders without this explicit marker do
+    // not get auto-refunded here (the configured cancellation policy owns that).
+    const pending = await repo.findRefundByIdempotencyKey(`refund_${paymentId}`);
+    if (
+      pending?.status === 'PENDING' &&
+      pending.reason === 'Late capture after payment.failed'
+    ) {
+      const order = await deps.getOrder?.(payment.orderId);
+      if (order?.status === 'CANCELLED') {
+        return markRefunded(
+          paymentId,
+          LATE_PAYMENT_ACTOR,
+          deps,
+          undefined,
+          'Late capture after payment.failed',
+        );
+      }
+    }
     return payment;
   }
   const confirmed = await confirmPayment(paymentId, gatewayTxId, 'webhook', deps);
@@ -436,9 +536,9 @@ export async function confirmFromWebhook(
 /**
  * Webhook path for failure events (Razorpay `payment.failed`): PENDING →
  * FAILED atomically; fires onFailed once so the order is cancelled and
- * inventory released (PAYMENT_ARCHITECTURE.md 3DS / SCA table). Late/duplicate
- * failure webhooks on CONFIRMED payments are rejected (never cancel a paid
- * order from a stale event).
+ * inventory released (PAYMENT_ARCHITECTURE.md 3DS / SCA table). A late failure
+ * event for the same already-confirmed PSP entity is acknowledged as stale;
+ * it must never cancel a paid order.
  */
 export async function markFailedFromWebhook(
   paymentId: string,
@@ -454,7 +554,34 @@ export async function markFailedFromWebhook(
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
-  if (payment.status === 'FAILED') return payment; // idempotent (no re-fire)
+  if (payment.status === 'FAILED') {
+    if (payment.gatewayTxId !== gatewayTxId) {
+      throw conflict('Failed webhook transaction does not match the stored payment entity', {
+        code: 'FAILED_WEBHOOK_TX_MISMATCH',
+        paymentId,
+      });
+    }
+    // A previous attempt may have committed Payment=FAILED but failed while
+    // cancelling the order or releasing stock. Retry that side effect only
+    // while the order remains payable; cancelOrder is not re-fired on a
+    // terminal order.
+    const order = await deps.getOrder?.(payment.orderId);
+    if (
+      order &&
+      (PAYABLE_ORDER_STATUSES.has(order.status) || order.status === 'CANCELLED') &&
+      deps.onFailed
+    ) {
+      await deps.onFailed(payment.orderId, 'webhook');
+    }
+    return payment;
+  }
+  if (payment.status === 'CONFIRMED') {
+    if (payment.gatewayTxId === gatewayTxId) return payment; // stale failure event after capture
+    throw conflict('Failure webhook transaction does not match the confirmed payment', {
+      code: 'FAILED_WEBHOOK_TX_MISMATCH',
+      paymentId,
+    });
+  }
   if (payment.status !== 'PENDING') {
     throw conflict(`Cannot fail payment in status ${payment.status}`, {
       code: 'PAYMENT_NOT_FAILABLE',
