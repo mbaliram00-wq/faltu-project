@@ -43,3 +43,7 @@ declare module 'expo' {
 }
 
 declare const process: { env?: Record<string, string | undefined> };
+
+declare module 'node:fs';
+declare module 'node:url';
+declare module 'node:path';

@@ -25,10 +25,12 @@
 | `apps/admin-mobile/src/lib/format.test.ts` | admin-mobile | 7 tests |
 | `apps/admin-mobile/src/lib/freshness.test.ts` | admin-mobile | 10 tests |
 | `apps/admin-mobile/src/lib/health.test.ts` | admin-mobile | 27 tests |
+| `apps/admin-mobile/src/lib/orders-deep-link.test.ts` | admin-mobile | 4 tests |
 | `apps/admin-mobile/src/lib/refund-status.test.ts` | admin-mobile | 16 tests |
 | `apps/admin-mobile/src/lib/timeline.test.ts` | admin-mobile | 9 tests |
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
 | `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 6 tests |
+| `apps/admin-web/src/lib/cookie-session-fetch.test.ts` | admin-web | 3 tests |
 | `apps/admin-web/src/main.test.ts` | admin-web | 1 tests |
 | `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 16 tests |
 | `apps/backend/monolith/src/account-delete.test.ts` | monolith | 2 tests |
