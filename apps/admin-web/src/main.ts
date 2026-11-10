@@ -153,18 +153,41 @@ function confirmModal(kind: AdminActionKind, target: string): Promise<boolean> {
   });
 }
 
-function handleSessionExpired(): void {
-  token = '';
+function clearAdminView(): void {
   me = null;
   orders = [];
+  lookupOrder = null;
+  returnsById.clear();
   payments = [];
   notifications = [];
   dispatchQueue = [];
   riderLoads = [];
+  featureFlags = [];
+  drStateVal = null;
+  drStreakVal = null;
+  drReasonVal = null;
+  prescriptions = [];
+  welfare = null;
+  cities = [];
+  stores = [];
+  inventoryByStore.clear();
+  inventoryStoreId = '';
+  promos = [];
+  returnRequests = [];
   loadedAt = 0;
+}
+
+function handleSessionExpired(): void {
+  if (!token) return;
+  token = '';
+  clearAdminView();
   authPhase = 'phone';
   authCode = '';
+  authBusy = false;
   authError = 'Your admin session expired. Sign in again.';
+  if (resendTimer) window.clearInterval(resendTimer);
+  resendTimer = null;
+  resendIn = 0;
   setStatus('Session expired');
 }
 
@@ -173,9 +196,15 @@ function client() {
     baseUrl: API_BASE,
     // Browser admin sessions are HttpOnly-cookie based. Do not attach a
     // bearer token from JS; the API client sends credentials and the server
-    // enforces CSRF on cookie-authenticated mutations.
+    // enforces CSRF on cookie-authenticated mutations. The API client's
+    // onUnauthorized hook intentionally ignores cookie-only requests, so
+    // observe 401 at fetchImpl instead.
     getToken: () => null,
-    onUnauthorized: handleSessionExpired,
+    fetchImpl: async (input, init) => {
+      const response = await fetch(input, init);
+      if (response.status === 401 && token) handleSessionExpired();
+      return response;
+    },
   });
 }
 
@@ -236,6 +265,7 @@ async function verifyAdminOtp() {
     // The browser session is established by the HttpOnly cookie.
     // The returned access token is used only for the WebSocket handshake.
     token = session.token;
+    authError = '';
     authCode = '';
     authPhase = 'phone';
     authBusy = false;
@@ -256,19 +286,13 @@ async function adminLogout() {
       headers: { 'Content-Type': 'application/json', ...readCsrfHeader() },
       body: '{}',
     });
-  } catch { /* still clear local */ }
+  } catch { /* still clear local session and operator data */ }
   token = '';
-  me = null;
-  orders = [];
-  lookupOrder = null;
-  payments = [];
-  notifications = [];
-  dispatchQueue = [];
-  riderLoads = [];
-  featureFlags = [];
-  returnRequests = [];
-  returnsById.clear();
-  loadedAt = 0;
+  clearAdminView();
+  authPhase = 'phone';
+  authCode = '';
+  authError = '';
+  authBusy = false;
   if (resendTimer) window.clearInterval(resendTimer);
   resendTimer = null;
   resendIn = 0;
@@ -501,6 +525,7 @@ function render() {
         </details>
       </section>
 
+      ${me ? `
       <section class="card">
         <div class="row" style="align-items:end">
           <div style="flex:1">
@@ -1015,7 +1040,8 @@ function render() {
         <div id="svcResult" style="margin-top:.5rem"></div>
       </section>
 
-      <p class="status" role="status">${escapeHtml(statusMsg)}</p>
+      ` : ''}
+      <p class="status" role="status" aria-live="polite">${escapeHtml(statusMsg)}</p>
     </main>
   `;
   if (modalHtml) root!.insertAdjacentHTML('beforeend', modalHtml);
@@ -1445,6 +1471,7 @@ document.documentElement.classList.toggle(
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 void restoreBrowserSession(API_BASE).then((restored) => {
   token = restored ?? '';
+  authError = '';
   render();
   if (token) void refresh().catch((e) => setStatus(String(e)));
 connectOpsSocket({
