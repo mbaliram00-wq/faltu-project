@@ -2184,7 +2184,7 @@ function patchProductList() {
           <li class="product-row${ratingClass}">
             ${p.imageUrl ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="80" height="80" />` : ''}
             <button type="button" class="product-info" data-detail="${p.id}" style="cursor:pointer;background:none;border:none;padding:0;text-align:left;width:100%">
-              <div class="product-name">${escapeHtml(p.name)} ${vegBadge(p)}${productBadges(p)}</div>
+              <div class="product-name">${escapeHtml(p.name)} ${vegBadge(p)}${productBadges(p, sponsored)}</div>
               <div class="product-meta">
                 ${originalPrice ? `<span class="product-price-original" aria-label="Original price ${fmtPaisa(originalPrice)}">${fmtPaisa(originalPrice)}</span>` : ''}
                 <span class="product-price">${fmtPaisa(p.pricePaisa)}</span>${savings && savings > 0 ? `<span class="product-savings-badge" aria-label="You save ${fmtPaisa(savings)}">${fmtPaisa(savings)} off</span>` : ''}
