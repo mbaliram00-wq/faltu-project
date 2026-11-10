@@ -54,6 +54,35 @@ export function OrdersScreen({
     () => (selectedId ? state.orders.find((o) => String(o.id) === selectedId) ?? null : null),
     [selectedId, state.orders],
   );
+  const [lookupOrder, setLookupOrder] = useState<Order | null>(null);
+  const [lookupLoading, setLookupLoading] = useState(false);
+
+  // Incident links can reference orders outside the first-page queue. Resolve
+  // them by id rather than silently dropping the operator back to the list.
+  useEffect(() => {
+    let active = true;
+    if (!initialOrderId) {
+      setLookupOrder(null);
+      setLookupLoading(false);
+      return () => { active = false; };
+    }
+    const inQueue = state.orders.find((o) => String(o.id) === initialOrderId);
+    if (inQueue) {
+      setLookupOrder(null);
+      setLookupLoading(false);
+      return () => { active = false; };
+    }
+    setLookupLoading(true);
+    setLookupOrder(null);
+    void actions.openOrder(initialOrderId).then((order) => {
+      if (active) setLookupOrder(order);
+    }).finally(() => {
+      if (active) setLookupLoading(false);
+    });
+    return () => { active = false; };
+  }, [initialOrderId, state.orders, actions.openOrder]);
+
+  const selectedOrder = selected ?? lookupOrder;
 
   const options = useMemo(() => {
     const counts = new Map<string, number>();
@@ -97,10 +126,10 @@ export function OrdersScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mutationAt]);
 
-  if (selected) {
+  if (selectedOrder) {
     return (
       <OrderDetail
-        order={selected}
+        order={selectedOrder}
         events={events}
         eventsError={eventsError}
         state={state}
@@ -113,6 +142,22 @@ export function OrdersScreen({
   }
 
   const firstLoad = state.connected && state.lastLoadedAt == null && state.freshness !== 'OFFLINE';
+  if (initialOrderId && lookupLoading) {
+    return <View style={styles.wrap}><SkeletonList theme={theme} count={2} /></View>;
+  }
+  if (initialOrderId && !lookupLoading && !lookupOrder && !selected) {
+    return (
+      <ErrorState
+        title="Order not found in current queue"
+        body={`Order ${shortId(initialOrderId)} could not be loaded from the API.`}
+        recovery="Refresh the order queue or verify the incident reference before taking action."
+        theme={theme}
+        onRetry={() => {
+          void actions.openOrder(initialOrderId).then(setLookupOrder).catch(() => setLookupOrder(null));
+        }}
+      />
+    );
+  }
   if (firstLoad) {
     return (
       <View style={styles.wrap}>
