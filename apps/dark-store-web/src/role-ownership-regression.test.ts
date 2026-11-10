@@ -19,3 +19,28 @@ describe('dark-store web role boundary', () => {
     expect(source).toContain('awaiting store acceptance');
   });
 });
+
+
+describe('dark-store web partial refresh reliability', () => {
+  it('preserves last confirmed optional data on failure and reports partial refresh', () => {
+    expect(source).toContain("catch { refreshIssues.push('Store list'); }");
+    expect(source).toContain("catch { refreshIssues.push('Today orders'); }");
+    expect(source).toContain("catch { refreshIssues.push('Dispatch queue'); }");
+    expect(source).toContain("catch { refreshIssues.push('Notifications'); }");
+    expect(source).not.toContain('catch { myStores = []; }');
+    expect(source).not.toContain('catch { todayOrders = []; }');
+    expect(source).toContain('Last confirmed values are retained');
+  });
+
+  it('does not reuse a previous store snapshot after a store switch', () => {
+    expect(source).toContain('if (sid !== refreshedStoreId)');
+    expect(source).toContain('refreshedStoreId = sid');
+    expect(source).toContain('refreshedStoreId = null');
+  });
+
+  it('does not report healthy stock when the summary has never loaded', () => {
+    expect(source).toContain("label: 'stock status unavailable'");
+    expect(source).toContain('stock.unavailable');
+    expect(source).not.toContain('stockSummary?.outCount ?? 0');
+  });
+});
