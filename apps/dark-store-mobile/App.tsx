@@ -489,6 +489,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   useEffect(() => {
     const requestId = ++productSearchRequestId.current;
+    // Do not show results for the previous query/store under the new search input.
+    setProducts([]);
     if (!storeId) {
       setProducts([]);
       return () => {
@@ -514,6 +516,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   useEffect(() => {
     const requestId = ++catalogSearchRequestId.current;
+    // Do not keep the previous catalog query visible while the new one loads.
+    setCatalogProducts([]);
     if (!storeId) {
       setCatalogProducts([]);
       return () => {
