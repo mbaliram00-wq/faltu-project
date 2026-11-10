@@ -21,6 +21,9 @@ export function AddressBookPage() {
   const selectAddress = useStore((s) => s.selectCheckoutAddress);
   const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
   const addressSelectionBusy = useStore((s) => s.addressSelectionBusy ?? false);
+  const addressBookError = useStore((s) => s.addressBookError ?? null);
+  const addressBookLoading = useStore((s) => s.addressBookLoading ?? false);
+  const refreshAddressBook = useStore((s) => s.refreshAddressBook);
   const [adding, setAdding] = useState(false);
   const [lat, setLat] = useState<number | null>(null);
   const [lng, setLng] = useState<number | null>(null);
@@ -30,7 +33,7 @@ export function AddressBookPage() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  if (bootLoading) {
+  if (bootLoading || (addressBookLoading && addressBook.length === 0)) {
     return <PageContainer narrow><Skeleton /><Skeleton /></PageContainer>;
   }
 
@@ -109,7 +112,7 @@ export function AddressBookPage() {
           <h1>Saved delivery locations</h1>
           <p className="muted">Save a map pin for faster, more accurate checkout.</p>
         </div>
-        <Button variant="primary" onClick={() => { setAdding((v) => !v); setError(''); }}>
+        <Button variant="primary" disabled={Boolean(addressBookError) || addressBookLoading} onClick={() => { setAdding((v) => !v); setError(''); }}>
           {adding ? 'Cancel' : '+ Add location'}
         </Button>
       </div>
@@ -132,10 +135,25 @@ export function AddressBookPage() {
       )}
 
       {addressBook.length === 0 && !adding ? (
-        <EmptyState title="No saved locations yet" subtitle="Add a delivery pin so checkout can confirm where your order should go." action={<Button variant="primary" onClick={() => setAdding(true)}>+ Add location</Button>} />
+        addressBookError ? (
+          <EmptyState
+            title="Saved locations unavailable"
+            subtitle={addressBookError}
+            action={<Button variant="secondary" disabled={addressBookLoading} onClick={() => void refreshAddressBook?.()}>{addressBookLoading ? 'Retrying…' : 'Retry'}</Button>}
+          />
+        ) : (
+          <EmptyState title="No saved locations yet" subtitle="Add a delivery pin so checkout can confirm where your order should go." action={<Button variant="primary" onClick={() => setAdding(true)}>+ Add location</Button>} />
+        )
       ) : (
-        <div className="address-book-list" aria-label="Saved delivery locations">
-          {addressBook.map((addr) => (
+        <>
+          {addressBookError ? (
+            <div role="alert" className="address-book-load-warning">
+              <p>Could not refresh saved locations. Showing the last confirmed list.</p>
+              <Button variant="secondary" disabled={addressBookLoading} onClick={() => void refreshAddressBook?.()}>{addressBookLoading ? 'Retrying…' : 'Retry'}</Button>
+            </div>
+          ) : null}
+          <div className="address-book-list" aria-label="Saved delivery locations">
+            {addressBook.map((addr) => (
             <Card key={addr.id}>
               <div className="address-book-card">
                 <div className="address-book-card__icon" aria-hidden="true">⌖</div>
@@ -157,8 +175,9 @@ export function AddressBookPage() {
                 </div>
               </div>
             </Card>
-          ))}
-        </div>
+            ))}
+          </div>
+        </>
       )}
     </PageContainer>
   );

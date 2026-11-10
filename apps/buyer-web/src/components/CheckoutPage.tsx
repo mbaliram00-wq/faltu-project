@@ -49,10 +49,19 @@ function AddressStep() {
   const selectAddr = useStore((s) => s.selectCheckoutAddress);
   const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
   const addressSelectionBusy = useStore((s) => s.addressSelectionBusy ?? false);
+  const addressBookError = useStore((s) => s.addressBookError ?? null);
+  const addressBookLoading = useStore((s) => s.addressBookLoading ?? false);
+  const refreshAddressBook = useStore((s) => s.refreshAddressBook);
   const validAddresses = addressBook.filter(isValidDeliveryAddress);
   return (
     <div className="checkout-section">
       <h3 className="checkout-section-title">Delivery address</h3>
+      {addressBookError ? (
+        <div role="alert" className="checkout-address-load-error">
+          <p>{validAddresses.length ? 'Could not verify the latest saved-location list. Refresh before continuing.' : addressBookError}</p>
+          <Button variant="secondary" disabled={addressBookLoading} onClick={() => void refreshAddressBook?.()}>{addressBookLoading ? 'Retrying…' : 'Retry'}</Button>
+        </div>
+      ) : null}
       {validAddresses.length ? (
         <div className="checkout-address-list" role="group" aria-label="Choose delivery address">
           {validAddresses.map((a) => {
@@ -63,7 +72,7 @@ function AddressStep() {
                 type="button"
                 className={`checkout-address-card ${selected ? 'checkout-address-card--selected' : ''}`}
                 onClick={() => void selectAddr?.(a.id)}
-                disabled={addressSelectionBusy}
+                disabled={addressSelectionBusy || addressBookLoading}
                 aria-pressed={selected}
               >
                 <span className="checkout-address-icon" aria-hidden="true">⌖</span>
@@ -77,7 +86,7 @@ function AddressStep() {
             );
           })}
         </div>
-      ) : (
+      ) : addressBookError ? null : (
         <EmptyState title="No saved address" subtitle="Add a delivery location to continue" action={<Link to="/addresses">Add delivery location</Link>} />
       )}
       <p className="checkout-address-note">The label identifies your saved pin. Confirm that the map pin is placed at your exact drop-off location.</p>
@@ -195,9 +204,11 @@ export function CheckoutPage() {
   const paymentStatus = useStore((s) => s.paymentStatus ?? 'idle');
   const addressBook = useStore((s) => s.addressBook ?? []);
   const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
+  const addressBookError = useStore((s) => s.addressBookError ?? null);
+  const addressBookLoading = useStore((s) => s.addressBookLoading ?? false);
 
   const selectedAddress = addressBook.find((address) => address.id === selectedAddressId);
-  const canContinueFromAddress = isValidDeliveryAddress(selectedAddress);
+  const canContinueFromAddress = !addressBookError && !addressBookLoading && isValidDeliveryAddress(selectedAddress);
 
   const items = cart?.items ?? [];
   const current: Step = step ?? 'address';
