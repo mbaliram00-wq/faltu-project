@@ -215,6 +215,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [catalogCategory, setCatalogCategory] = useState('');
   const [catalogProducts, setCatalogProducts] = useState<StoreProduct[]>([]);
   const [catalogSelected, setCatalogSelected] = useState<StoreProduct | null>(null);
+  const productSearchRequestId = useRef(0);
+  const catalogSearchRequestId = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
   const [scanBarcode, setScanBarcode] = useState('');
   const [scanResult, setScanResult] = useState('');
@@ -240,6 +242,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [timeline, setTimeline] = useState<OrderTimeline | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [picklist, setPicklist] = useState<any>(null);
+  const [picklistLoading, setPicklistLoading] = useState(false);
+  const [picklistError, setPicklistError] = useState('');
+  const [picklistRetry, setPicklistRetry] = useState(0);
+  const picklistRequestId = useRef(0);
   const [busy, setBusy] = useState('');
   const [degraded, setDegraded] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState<{ push: boolean; sms: boolean; email: boolean } | null>(null);
@@ -482,36 +488,87 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   );
 
   useEffect(() => {
-    if (!storeId) return;
+    const requestId = ++productSearchRequestId.current;
+    if (!storeId) {
+      setProducts([]);
+      return () => {
+        if (productSearchRequestId.current === requestId) productSearchRequestId.current += 1;
+      };
+    }
     const q = productQuery.trim();
     const handle = setTimeout(() => {
       void api
         .listStoreProducts(storeId, { q: q || undefined, limit: PRODUCT_PAGE })
-        .then(setProducts)
-        .catch((e) => say(friendlyError(e), 'error'));
+        .then((result) => {
+          if (productSearchRequestId.current === requestId) setProducts(result);
+        })
+        .catch((e) => {
+          if (productSearchRequestId.current === requestId) say(friendlyError(e), 'error');
+        });
     }, q ? 300 : 0);
-    return () => clearTimeout(handle);
+    return () => {
+      clearTimeout(handle);
+      if (productSearchRequestId.current === requestId) productSearchRequestId.current += 1;
+    };
   }, [api, storeId, productQuery, say]);
 
   useEffect(() => {
-    if (!storeId) return;
+    const requestId = ++catalogSearchRequestId.current;
+    if (!storeId) {
+      setCatalogProducts([]);
+      return () => {
+        if (catalogSearchRequestId.current === requestId) catalogSearchRequestId.current += 1;
+      };
+    }
     const q = catalogQuery.trim();
     const handle = setTimeout(() => {
       void api
         .listStoreProducts(storeId, { q: q || undefined, limit: PRODUCT_PAGE })
-        .then(setCatalogProducts)
-        .catch((e) => say(friendlyError(e), 'error'));
+        .then((result) => {
+          if (catalogSearchRequestId.current === requestId) setCatalogProducts(result);
+        })
+        .catch((e) => {
+          if (catalogSearchRequestId.current === requestId) say(friendlyError(e), 'error');
+        });
     }, q ? 300 : 0);
-    return () => clearTimeout(handle);
+    return () => {
+      clearTimeout(handle);
+      if (catalogSearchRequestId.current === requestId) catalogSearchRequestId.current += 1;
+    };
   }, [api, storeId, catalogQuery, say]);
 
   useEffect(() => {
-    if (!selected) return;
+    const orderId = selected ? String(selected.id) : '';
+    const requestId = ++picklistRequestId.current;
+    if (!orderId) {
+      setPicklist(null);
+      setPicklistError('');
+      setPicklistLoading(false);
+      return () => {
+        if (picklistRequestId.current === requestId) picklistRequestId.current += 1;
+      };
+    }
+    setPicklist(null);
+    setPicklistError('');
+    setPicklistLoading(true);
     void api
-      .getOrderPicklist(String(selected.id))
-      .then(setPicklist)
-      .catch(() => setPicklist(null));
-  }, [selected, api]);
+      .getOrderPicklist(orderId)
+      .then((result) => {
+        if (picklistRequestId.current === requestId) setPicklist(result);
+      })
+      .catch((e) => {
+        if (picklistRequestId.current === requestId) {
+          setPicklistError(friendlyError(e));
+          setPicklist(null);
+        }
+      })
+      .finally(() => {
+        if (picklistRequestId.current === requestId) setPicklistLoading(false);
+      });
+    return () => {
+      if (picklistRequestId.current === requestId) picklistRequestId.current += 1;
+    };
+  }, [selected?.id, api, picklistRetry]);
 
   useEffect(() => {
     if (!booting && token) void load();
@@ -668,14 +725,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         [id]: { code: String(result.handoverCode).toUpperCase(), expiresAt: result.expiresAt },
       }));
       return `Pickup code issued for ${short(id)} — show it only to the assigned rider`;
-    });
-
-  const advance = (id: string, to: 'PICKING' | 'PACKING' | 'PACKED') =>
-    run(`advance:${id}:${to}`, async () => {
-      const updated = await api.transitionOrderStatus(id, to);
-      setSelected(updated);
-      await load({ quiet: true });
-      return to === 'PICKING' ? t(locale, 'startPick') : to === 'PACKING' ? 'Packing' : t(locale, 'markPacked');
     });
 
   const loadSubs = (orderId: string, productId: string) =>
@@ -1039,6 +1088,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         : st === 'PACKED' && opsMutations
                 ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
                 : null;
+    const floorStageLabel = st === 'STORE_ACCEPTED'
+      ? 'Waiting for picker'
+      : st === 'PICKING'
+        ? 'Picking in progress'
+        : st === 'PACKING'
+          ? 'Packing in progress'
+          : '';
     return (
       <Press
         onPress={() => void openTimeline(o)}
@@ -1071,6 +1127,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             {relativeTime(o.createdAt, now) || '—'}
           </Text>
         </View>
+        {floorStageLabel && !inDetail ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>{floorStageLabel} · Floor work is handled in Picker/Packer</Text>
+        ) : null}
         {cta && !inDetail ? (
           <View style={{ marginTop: 4 }}>
             <Btn
@@ -1431,11 +1490,25 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           <Text style={{ color: colors.accent, fontWeight: '600' }}>← Back to orders</Text>
         </Press>
         {st === 'PICKING' ? (
-          <Text style={{ color: colors.text, fontSize: 22, fontWeight: '800', marginBottom: space.sm }}>
-            Picked {picklist?.items?.length
-              ? `${picklist.items.reduce((n: number, x: { pickedQty?: number }) => n + Number(x.pickedQty ?? 0), 0)}/${picklist.items.reduce((n: number, x: { quantity?: number }) => n + Number(x.quantity ?? 0), 0)}`
-              : '…'}
-          </Text>
+          <View style={{ marginBottom: space.sm, gap: 4 }}>
+            {picklistLoading ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <ActivityIndicator size="small" color={colors.accent} />
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Loading picker progress…</Text>
+              </View>
+            ) : picklistError ? (
+              <View style={{ gap: 4 }}>
+                <Text style={{ color: colors.statusError, fontSize: 12 }}>Picker progress unavailable: {picklistError}</Text>
+                <Btn title="Retry progress" variant="ghost" compact onPress={() => setPicklistRetry((value) => value + 1)} />
+              </View>
+            ) : picklist?.items?.length ? (
+              <Text style={{ color: colors.text, fontSize: 16, fontWeight: '800' }}>
+                Picker progress {picklist.items.reduce((n: number, x: { pickedQty?: number }) => n + Number(x.pickedQty ?? 0), 0)}/{picklist.items.reduce((n: number, x: { quantity?: number }) => n + Number(x.quantity ?? 0), 0)} units
+              </Text>
+            ) : (
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>Picker progress is not available yet.</Text>
+            )}
+          </View>
         ) : null}
         <Card>
           <View style={styles.rowBetween}>
@@ -1481,7 +1554,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 {st === 'STORE_ACCEPTED' ? 'Waiting for picker' : st === 'PICKING' ? 'Picking in progress' : 'Packing in progress'}
               </Text>
               <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 3, lineHeight: 18 }}>
-                Floor work is completed in the dedicated Picker/Packer app. This console is read-only for picking and packing.
+                Floor work is completed in the dedicated Picker/Packer app. This console shows progress but does not edit picking or packing.
               </Text>
             </View>
           ) : null}
@@ -1566,7 +1639,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               {picklist?.items ? (() => {
                 const pi = picklist.items.find((x: any) => x.productId === it.productId);
                 if (!pi) return null;
-                const progress = pi.quantity > 0 ? Math.min(100, Math.max(0, Number(pi.pickedQty) / Number(pi.quantity) * 100)) : 0;
+                const progress = Number(pi.quantity) > 0
+                  ? Math.min(100, Math.max(0, Number(pi.pickedQty ?? 0) / Number(pi.quantity) * 100))
+                  : 0;
                 return (
                   <View style={{ marginTop: 6 }} accessibilityLabel={`Picker progress ${pi.pickedQty} of ${pi.quantity} units`}>
                     <View style={styles.rowBetween}>
@@ -2633,7 +2708,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   };
 
   const FAQ: { q: string; a: string }[] = [
-    { q: 'How do I accept an order?', a: 'Open the Orders tab. New paid orders appear at the top — tap Accept to start working on them.' },
+    { q: 'How do I accept an order?', a: 'Open the Orders tab. New paid orders appear at the top — tap Accept. Managers and partners can accept store orders; the server remains authoritative.' },
     { q: 'How do I pick and pack?', a: 'The dedicated Picker app starts the pick and records each item. A packer completes the pack step. This console shows progress but does not edit floor work.' },
     { q: 'How do I hand off to a rider?', a: 'After the picker/packer marks the order packed, open More → Dispatch to offer it to a rider or use auto-assign.' },
     { q: 'How do I update stock?', a: 'Open the Inventory tab. Use +10 or +50 to restock, or turn on Count mode to correct a count.' },
