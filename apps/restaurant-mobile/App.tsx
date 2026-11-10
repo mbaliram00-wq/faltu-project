@@ -778,6 +778,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       }
       loadInFlight.current = true;
       if (!opts.quiet) setLoading(true);
+      let menuReadFailed = false;
       try {
         const u = await api.me();
         if (!isCurrentSession()) return;
@@ -876,9 +877,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             const result = await api.listStoreProducts(sid, { includeUnlisted: true });
             if (!isCurrentSession()) return;
             setProducts(result);
-          } catch {
+          } catch (e) {
             if (!isCurrentSession()) return;
-            setProducts([]);
+            // A menu endpoint failure is not an empty menu. Keep this
+            // session's last confirmed catalog and retain a visible sync issue.
+            menuReadFailed = true;
+            setSyncIssue((current) => current || `Menu unavailable: ${friendlyError(e)}`);
           }
           try {
             const result = await api.listStoreRatings(sid, 10);
@@ -988,7 +992,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
 
         if (!isCurrentSession()) return;
-        setSyncIssue('');
+        // Other dashboard reads may have succeeded while the menu read failed.
+        // Do not erase the menu warning just because the overall refresh finished.
+        if (!menuReadFailed) setSyncIssue('');
         setLastLoadedAt(Date.now());
       } catch (e) {
         if (!isCurrentSession()) return;
