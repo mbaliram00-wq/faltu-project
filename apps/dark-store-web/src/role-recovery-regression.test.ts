@@ -3,8 +3,14 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
 
 describe('dark-store web partial refresh and role accuracy', () => {
-  it('shows partner, manager and admin the store acceptance action', () => {
-    expect(source).toContain("me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin'");
+  it('shows partner, manager and admin the store acceptance action in both dashboard and order detail', () => {
+    const gates = source.split("me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin'").length - 1;
+    expect(gates).toBeGreaterThanOrEqual(2);
+  });
+  it('blocks operational mutations while a partial refresh leaves section data stale', () => {
+    expect(source).toContain("return loading || loadFailed || refreshIssues.length > 0 ? ' disabled' : '';");
+    expect(source).toContain("summary.unaccepted === 0 || loading || loadFailed || refreshIssues.length > 0");
+    expect(source).toContain("summary.readyToDispatch === 0 || loading || loadFailed || refreshIssues.length > 0");
   });
   it('keeps last-confirmed data when optional reads fail', () => {
     expect(source).toContain("catch { refreshIssues.push('Dispatch queue'); }");
