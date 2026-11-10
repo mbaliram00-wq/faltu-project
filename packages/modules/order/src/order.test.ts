@@ -19,7 +19,8 @@ vi.mock('@faltu/db', () => {
   const store = { findUnique: vi.fn().mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' }) };
   const picklist = { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() };
   const deliveryProof = { findUnique: vi.fn() };
-  const tx = { order, orderEvent, orderItem, deliveryProof };
+  const returnRequest = { findUnique: vi.fn() };
+  const tx = { order, orderEvent, orderItem, deliveryProof, returnRequest };
   return {
     prisma: {
       product,
@@ -30,6 +31,7 @@ vi.mock('@faltu/db', () => {
       picklist,
       addon,
       deliveryProof,
+      returnRequest,
       $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     },
   };
@@ -40,6 +42,7 @@ import {
   createOrder,
   quoteOrderPricing,
   transitionOrder,
+  reconcileCommittedStockEffects,
   advanceToPaymentConfirmed,
   applyDeliveryFee,
   normalizeTipPaisa,
@@ -810,6 +813,69 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     const order = await transitionOrder(orderId, 'CANCELLED', buyerId, { releaseLines });
     expect(order?.status).toBe('CANCELLED');
     expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], undefined, expect.stringContaining(':CANCELLED'));
+  });
+
+  it('replays a missed CANCELLED stock release after the status was committed', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('CANCELLED') as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([
+      { fromStatus: 'CREATED', toStatus: 'CANCELLED' },
+    ] as never);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+
+    const order = await reconcileCommittedStockEffects(orderId, { releaseLines });
+
+    expect(order?.status).toBe('CANCELLED');
+    expect(releaseLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId, quantity: 1 }],
+      undefined,
+      `${orderId}:CANCELLED`,
+    );
+  });
+
+  it('replays only the persisted returned lines after a partial customer return', async () => {
+    const secondProductId = crypto.randomUUID();
+    const returnedRow = {
+      ...orderRow('RETURNED'),
+      items: [
+        { id: 'item-returned', productId, quantity: 1, unitPricePaisa: 100 },
+        { id: 'item-kept', productId: secondProductId, quantity: 1, unitPricePaisa: 100 },
+      ],
+    };
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(returnedRow as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([
+      { fromStatus: 'RETURN_REQUESTED', toStatus: 'RETURNED' },
+    ] as never);
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({
+      orderItemIds: ['item-returned'],
+    } as never);
+    const restockLines = vi.fn().mockResolvedValue(true);
+
+    await reconcileCommittedStockEffects(orderId, { restockLines });
+
+    expect(restockLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId, quantity: 1 }],
+      undefined,
+      `${orderId}:RETURNED:restock`,
+    );
+  });
+
+  it('replays DELIVERED stock consumption with the original operation key', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('DELIVERED') as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([
+      { fromStatus: 'IN_TRANSIT', toStatus: 'DELIVERED' },
+    ] as never);
+    const consumeLines = vi.fn().mockResolvedValue(true);
+
+    await reconcileCommittedStockEffects(orderId, { consumeLines });
+
+    expect(consumeLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId, quantity: 1 }],
+      undefined,
+      `${orderId}:DELIVERED`,
+    );
   });
 
   it('refuses DELIVERED from IN_TRANSIT without verified proof', async () => {

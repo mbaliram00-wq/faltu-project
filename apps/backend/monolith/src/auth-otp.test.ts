@@ -35,6 +35,7 @@ function memKv() {
     del: vi.fn(async (k: string) => { m.delete(k); }),
     incr: vi.fn(async (k: string) => { const n = (parseInt(m.get(k) ?? '0', 10) || 0) + 1; m.set(k, String(n)); return n; }),
     expire: vi.fn(async () => {}),
+    ttl: vi.fn(async (k: string): Promise<number> => m.has(k) ? 3600 : -2),
     // Not the real Lua engine — mirrors OTP_CONSUME_SCRIPT and
     // REFRESH_CONSUME_SCRIPT's contracts so result handling is covered;
     // atomicity itself is proven by *.integration.test.ts against real Redis.
@@ -135,6 +136,22 @@ describe('hashOtp (HMAC)', () => {
 });
 
 describe('bumpPhoneLimit', () => {
+  it('sets a fixed-window expiry once, without extending it on every request', async () => {
+    const kv = memKv();
+    expect(await bumpPhoneLimit(kv, 'global', 2, 3600)).toBe(true);
+    expect(await bumpPhoneLimit(kv, 'global', 2, 3600)).toBe(true);
+    expect(kv.expire).toHaveBeenCalledTimes(1);
+    expect(kv.expire).toHaveBeenCalledWith('global', 3600);
+  });
+
+  it('repairs a counter that exists without a TTL', async () => {
+    const kv = memKv();
+    kv.m.set('legacy', '3');
+    kv.ttl.mockResolvedValueOnce(-1);
+    expect(await bumpPhoneLimit(kv, 'legacy', 5, 3600)).toBe(true);
+    expect(kv.expire).toHaveBeenCalledWith('legacy', 3600);
+  });
+
   it('allows up to max then rejects', async () => {
     const kv = memKv();
     for (let i = 0; i < 5; i++) {

@@ -1290,19 +1290,30 @@ async function gatherFactorInputs(
       if (loc) locById.set(id, loc);
     }
   }
-  // One history query → last-assignment idle time + store familiarity.
-  const history = await prisma.dispatchAssignment.findMany({
-    where: { riderId: { in: pool } },
-    select: { riderId: true, createdAt: true, order: { select: { storeId: true } } },
-  });
+  // Aggregate rider history in PostgreSQL. Loading every DispatchAssignment
+  // row for a veteran rider made every offer slower as the table grew. The
+  // matching factors need only last assignment time and per-store counts.
+  const [lastAssignments, storeFamiliarity] = await Promise.all([
+    prisma.dispatchAssignment.groupBy({
+      by: ['riderId'],
+      where: { riderId: { in: pool } },
+      _max: { createdAt: true },
+    }),
+    prisma.dispatchAssignment.groupBy({
+      by: ['riderId'],
+      where: { riderId: { in: pool }, order: { storeId } },
+      _count: { _all: true },
+    }),
+  ]);
   const lastAt = new Map<string, number>();
   const familiarity = new Map<string, number>();
-  for (const h of history) {
-    if (!h.riderId) continue;
-    lastAt.set(h.riderId, Math.max(lastAt.get(h.riderId) ?? 0, h.createdAt.getTime()));
-    if (h.order?.storeId === storeId) {
-      familiarity.set(h.riderId, (familiarity.get(h.riderId) ?? 0) + 1);
+  for (const row of lastAssignments) {
+    if (row.riderId && row._max.createdAt) {
+      lastAt.set(row.riderId, row._max.createdAt.getTime());
     }
+  }
+  for (const row of storeFamiliarity) {
+    if (row.riderId) familiarity.set(row.riderId, row._count._all);
   }
   const idleMin = pool.map((id) =>
     lastAt.has(id) ? (Date.now() - lastAt.get(id)!) / 60_000 : null,

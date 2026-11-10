@@ -33,3 +33,23 @@ export function whenStocked(isMenu: IsMenuStore, fn: StockLinesFn): StockLinesFn
         ? fn(storeId, lines, holderKey)
         : fn(storeId, lines));
 }
+
+
+/**
+ * Mode Q checkout reservation: promote the buyer's SOFT hold when it exists,
+ * otherwise reserve fresh AVAILABLE stock. The two inventory operations have
+ * different request hashes, so they must use distinct durable operation keys.
+ */
+export async function reserveWithFallback(
+  promote: StockLinesFn,
+  reserve: StockLinesFn,
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+  holderKey?: string,
+  operationKey?: string,
+): Promise<boolean> {
+  const promoteKey = operationKey ? `${operationKey}:promote` : undefined;
+  const reserveKey = operationKey ? `${operationKey}:reserve` : undefined;
+  if (await promote(storeId, lines, holderKey, promoteKey)) return true;
+  return reserve(storeId, lines, undefined, reserveKey);
+}

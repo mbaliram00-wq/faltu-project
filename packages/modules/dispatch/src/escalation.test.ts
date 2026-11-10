@@ -8,6 +8,7 @@ vi.mock('@faltu/db', () => {
   const dispatchOffer = { findMany: vi.fn(), updateMany: vi.fn(), createManyAndReturn: vi.fn() };
   const dispatchAssignment = {
     findMany: vi.fn(),
+    groupBy: vi.fn(async () => []) as never,
     findUnique: vi.fn().mockResolvedValue({ id: 'asg-1', orderId: 'order-1', riderId: 'r-old', status: 'ASSIGNED' }),
     upsert: vi.fn().mockResolvedValue({
       id: 'asg-1',

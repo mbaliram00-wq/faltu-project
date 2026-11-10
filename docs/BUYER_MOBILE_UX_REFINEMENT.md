@@ -1,7 +1,11 @@
 # BUYER MOBILE APP — UI/UX REFINEMENT, COMPLETION & PRODUCTION-QUALITY PLAN
 
-**Last Updated:** 2026-09-08
-**Status:** Partial — 6 screens, 16 components, core flows functional but incomplete.
+**Last Updated:** 2026-11-09 (historical baseline notice)
+**Status:** Historical snapshot — superseded by the current implementation and the screen-by-screen review linked below.
+
+> **Do not execute the old gap lists as current tasks.** This document captures a 2026-09-08 baseline (Expo 52 / React Native 0.76-era inventory). Several sections below — especially “Screens (6)”, “Missing Screens”, component defects and package/runtime versions — are now historical and demonstrably stale. Current navigation registers restaurant detail, store detail, category grid, product detail, address picker, order detail, notifications, checkout, tracking and other buyer flows. Verify current files before proposing work.
+>
+> Current evidence: [`docs/buyer-app-visual-review.md`](./buyer-app-visual-review.md), [`apps/buyer-mobile/src/nav/stacks.tsx`](../apps/buyer-mobile/src/nav/stacks.tsx), [`apps/buyer-mobile/package.json`](../apps/buyer-mobile/package.json), and [`docs/UI_UX_SYSTEM.md`](./UI_UX_SYSTEM.md). The live source and tests take precedence over this historical plan.
 
 > This document is the master prompt for taking the existing buyer-mobile from
 > FUNCTIONAL → POLISHED → PRODUCTION-READY. It is grounded in what actually exists.
