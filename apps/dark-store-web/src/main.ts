@@ -247,6 +247,14 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   const sid = storeId();
   // Never preserve a previous store's snapshot after the active store changes.
   if (sid !== refreshedStoreId) {
+    // Order and event caches belong to the previous JWT store scope too.
+    orders = [];
+    todayOrders = [];
+    returnsById = new Map();
+    expandedOrder = null;
+    timelineById.clear();
+    picklistById.clear();
+    lastSyncAt = null;
     products = [];
     inventory = [];
     stockProducts = [];
@@ -279,6 +287,9 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   }
   if (!sid) {
     // No store claim on the JWT → refuse store-scoped reads rather than guess.
+    orders = [];
+    todayOrders = [];
+    returnsById = new Map();
     products = [];
     inventory = [];
     store = null;
