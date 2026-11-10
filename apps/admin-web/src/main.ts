@@ -70,6 +70,8 @@ let svcLat = '';
 let svcLng = '';
 /** Timestamp of the last successful authoritative refresh (control-plane freshness). */
 let loadedAt = 0;
+let loading = false;
+let loadError = '';
 /** Data older than this is flagged stale in the header. */
 const STALE_MS = 90_000;
 
@@ -115,6 +117,14 @@ let confirmResolve: ((value: boolean) => void) | null = null;
  * control plane — no one-tap destructive actions (prompt §2 / §31).
  */
 function confirmModal(kind: AdminActionKind, target: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    setStatus('Offline — privileged actions are blocked until the connection returns.');
+    return Promise.resolve(false);
+  }
+  if (!loadedAt || Date.now() - loadedAt > STALE_MS) {
+    setStatus('Admin data is stale. Refresh and verify the current state before retrying this action.');
+    return Promise.resolve(false);
+  }
   const impact = actionImpact(kind, shortTarget(target));
   return new Promise((resolve) => {
     confirmResolve = resolve;
@@ -143,10 +153,29 @@ function confirmModal(kind: AdminActionKind, target: string): Promise<boolean> {
   });
 }
 
+function handleSessionExpired(): void {
+  token = '';
+  me = null;
+  orders = [];
+  payments = [];
+  notifications = [];
+  dispatchQueue = [];
+  riderLoads = [];
+  loadedAt = 0;
+  authPhase = 'phone';
+  authCode = '';
+  authError = 'Your admin session expired. Sign in again.';
+  setStatus('Session expired');
+}
+
 function client() {
   return createApiClient({
     baseUrl: API_BASE,
+    // Browser admin sessions are HttpOnly-cookie based. Do not attach a
+    // bearer token from JS; the API client sends credentials and the server
+    // enforces CSRF on cookie-authenticated mutations.
     getToken: () => null,
+    onUnauthorized: handleSessionExpired,
   });
 }
 
@@ -204,6 +233,8 @@ async function verifyAdminOtp() {
   try {
     const session = await verifyLoginOtp(API_BASE, authPhone, authCode, { role: 'admin' });
     if (session.role !== 'admin') throw new LoginOtpError(403, 'ROLE_MISMATCH', 'This phone is not an admin account');
+    // The browser session is established by the HttpOnly cookie.
+    // The returned access token is used only for the WebSocket handshake.
     token = session.token;
     authCode = '';
     authPhase = 'phone';
@@ -228,12 +259,36 @@ async function adminLogout() {
   } catch { /* still clear local */ }
   token = '';
   me = null;
+  orders = [];
+  lookupOrder = null;
+  payments = [];
+  notifications = [];
+  dispatchQueue = [];
+  riderLoads = [];
+  featureFlags = [];
+  returnRequests = [];
+  returnsById.clear();
+  loadedAt = 0;
+  if (resendTimer) window.clearInterval(resendTimer);
+  resendTimer = null;
+  resendIn = 0;
   setStatus('Signed out');
+  render();
 }
 
 async function refresh() {
+  if (!token) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    loadError = 'Offline — showing the last loaded snapshot. Reconnect before making admin changes.';
+    render();
+    throw new Error(loadError);
+  }
+  loading = true;
+  loadError = '';
+  updateConnStatus();
   const api = client();
-  me = await api.me();
+  try {
+    me = await api.me();
   orders = await api.listOrders({
     ...(statusFilter ? { status: statusFilter } : {}),
     ...(buyerFilter ? { buyerId: buyerFilter } : {}),
@@ -311,7 +366,14 @@ async function refresh() {
     if (inventoryStoreId) inventoryByStore.delete(inventoryStoreId);
   }
   loadedAt = Date.now();
-  render();
+  } catch (e) {
+    loadError = e instanceof Error ? e.message : 'Could not refresh admin data';
+    throw e;
+  } finally {
+    loading = false;
+    render();
+    updateConnStatus();
+  }
 }
 
 /**
@@ -379,10 +441,34 @@ async function pollServiceHealth(): Promise<void> {
 function render() {
   root!.innerHTML = `
     <main class="wrap">
-      <h1>Faltu Admin Ops</h1>
-      <p class="muted">Privileged access. No public registration.</p>
-      <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
+      ${token ? `<section class="card admin-load-state" aria-live="polite" aria-busy="${loading}">
+        ${loading ? '<span class="admin-spinner" aria-hidden="true"></span><span>Refreshing live operations data…</span>' : ''}
+        ${loadError ? `<div class="admin-load-error" role="alert"><strong>Refresh failed.</strong> ${escapeHtml(loadError)} <button type="button" id="retry-refresh" class="ghost">Retry</button></div>` : ''}
+        ${!loading && !loadError && loadedAt ? `<span class="muted">Snapshot refreshed ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago</span>` : ''}
+      </section>` : ''}
+      <header class="admin-header">
+        <div class="admin-brand">
+          <div>
+            <h1>Faltu Admin</h1>
+            <p class="muted">Global operations control plane</p>
+          </div>
+          ${me ? '<span class="scope-label">GLOBAL SCOPE</span>' : ''}
+        </div>
+        <div class="admin-session">
+          <p class="muted">Privileged access · provisioned accounts only</p>
+          <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
+        </div>
+      </header>
 
+      ${me ? `<nav class="admin-nav" aria-label="Admin sections">
+        <a href="#panel-overview">Overview</a>
+        <a href="#panel-orders">Orders</a>
+        <a href="#panel-dispatch">Dispatch</a>
+        <a href="#panel-config">Configuration</a>
+        <a href="#panel-finance">Payments</a>
+        <a href="#panel-returns">Returns</a>
+        <a href="#panel-system">System</a>
+      </nav>` : ''}
       <section class="card">
         <h2 style="margin:0 0 .4rem;font-size:1rem">Admin sign-in</h2>
         <p class="muted">We text a code to a provisioned admin number. A customer phone cannot become an admin here.</p>
@@ -403,15 +489,15 @@ function render() {
             <button type="button" id="auth-back" class="ghost">Change number</button>
           </div>
         `}
-        ${me ? `<p class="muted">Signed in as <span class="badge">${escapeHtml(me.role)}</span> ${escapeHtml(me.sub)}</p><button type="button" id="signout" class="ghost">Sign out</button>` : ''}
-        <details>
-          <summary>Paste a token (dev)</summary>
-          <label for="token">Admin JWT</label>
-          <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
+        ${me ? '<div class="admin-session-actions"><span class="muted">Signed in as <strong>' + escapeHtml(me.role) + '</strong></span><button type="button" id="signout" class="ghost">Sign out</button><button type="button" id="reload" class="ghost">Refresh data</button></div>' : ''}
+        <details class="dev-auth">
+          <summary>Developer access (local development only)</summary>
+          <label for="token">Short-lived admin JWT</label>
+          <textarea id="token" rows="2" autocomplete="off" spellcheck="false">${escapeHtml(token)}</textarea>
           <div class="row">
-            <button type="button" id="save">Save & load</button>
-            <button type="button" id="reload" class="ghost">Reload</button>
+            <button type="button" id="save">Connect with token</button>
           </div>
+          <p class="muted">Never paste production credentials into shared devices or save them in browser storage.</p>
         </details>
       </section>
 
@@ -435,7 +521,7 @@ function render() {
         </div>
       </section>
 
-      ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId)))}
+      ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId))).replace('<section class="card">', '<section class="card" id="panel-overview">')}
 
       ${
         lookupOrder
@@ -460,7 +546,7 @@ function render() {
       }
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${orders.length})</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-orders">Orders (${orders.length})</h2>
         <table>
           <thead>
             <tr><th>Id</th><th>Status</th><th>Total</th><th>Actions</th></tr>
@@ -512,7 +598,7 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Rider loads (${riderLoads.length})</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-dispatch">Rider loads (${riderLoads.length})</h2>
         <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/loads</code> · load + km when GPS known</p>
         <table>
           <thead><tr><th>Rider</th><th>Active</th><th>km</th><th>Vehicle</th></tr></thead>
@@ -537,7 +623,7 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">City config (hot-update · Redis overlay)</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-config">City config (hot-update · Redis overlay)</h2>
         <p class="muted" style="margin:0 0 .5rem">PATCH /config/cities/:slug — effective immediately, no restart. Anchors/timezone stay code-bound.</p>
         <table>
           <thead>
@@ -569,7 +655,7 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">DR controller</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-system">DR controller</h2>
         <p class="muted" style="margin:0 0 .5rem">
           Active-passive failover · quorum of 3 probes · fencing before promotion
         </p>
@@ -691,7 +777,7 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Payments (${payments.length})</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-finance">Payments (${payments.length})</h2>
         <table>
           <thead>
             <tr><th>Id</th><th>Order</th><th>Status</th><th>Amount</th><th></th></tr>
@@ -880,7 +966,7 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Returns (${returnRequests.length})</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-returns">Returns (${returnRequests.length})</h2>
         <p class="muted" style="margin:0 0 .5rem">Return requests — inspect and resolve</p>
         <table>
           <thead>
@@ -945,6 +1031,9 @@ function render() {
   bindEvent(document.querySelector('#auth-resend'), 'click', () => { if (resendIn <= 0) void sendAdminOtp(); });
   bindEvent(document.querySelector('#auth-back'), 'click', () => { authPhase = 'phone'; authCode = ''; authError = ''; render(); });
   bindEvent(document.querySelector('#signout'), 'click', () => { void adminLogout(); });
+  bindEvent(document.querySelector('#retry-refresh'), 'click', () => {
+    void refresh().catch((e) => setStatus(e instanceof Error ? e.message : String(e)));
+  });
 bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     setStatus('Loading…');
@@ -1077,11 +1166,14 @@ bindEvent(document.querySelector('#lookupBtn'), 'click', () => {
     });
   });
 bindEvent(document.querySelector('#auto-assign'), 'click', () => {
-    void client()
-      .autoAssignDispatch()
-      .then((r) => refresh().then(() => r))
-      .then((r) => setStatus(`Auto-assigned ${r.count} order(s)`))
-      .catch((e) => setStatus(String(e)));
+    void (async () => {
+      const packed = dispatchQueue.filter((q) => String(q.status) === 'PACKED').length;
+      if (!(await confirmModal('AUTO_ASSIGN', `${packed} packed orders`))) return;
+      await client().autoAssignDispatch()
+        .then((r) => refresh().then(() => r))
+        .then((r) => setStatus(`Auto-assigned ${r.count} order(s)`))
+        .catch((e) => setStatus(String(e)));
+    })();
   });
 
   document.querySelectorAll('[data-rx]').forEach((btn) => {
@@ -1163,25 +1255,29 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
   });
   document.querySelectorAll('[data-flag-unkill]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const key = (btn as HTMLElement).dataset['flagUnkill']!;
-      void client()
-        .updateFlag(key, { killSwitch: false, enabled: true })
-        .then(() => refresh())
-        .then(() => setStatus(`Flag ${key} kill switch off`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const key = (btn as HTMLElement).dataset['flagUnkill']!;
+        if (!(await confirmModal('FLAG_UNKILL', key))) return;
+        await client()
+          .updateFlag(key, { killSwitch: false, enabled: true })
+          .then(() => refresh())
+          .then(() => setStatus(`Flag ${key} kill switch off`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
   document.querySelectorAll('[data-dispatch]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['dispatch']!;
-      void client()
-        .assignDispatch(id)
-        .then((a) => refresh().then(() => a))
-        .then((a) =>
-          setStatus(`Dispatched ${short(id)} · rider ${short(String(a.riderId ?? '—'))}`),
-        )
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        if (!(await confirmModal('ASSIGN_RIDER', id))) return;
+        await client()
+          .assignDispatch(id)
+          .then((a) => refresh().then(() => a))
+          .then((a) => setStatus(`Dispatched ${short(id)} · rider ${short(String(a.riderId ?? '—'))}`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
@@ -1196,11 +1292,14 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
     bindEvent(btn, 'click', () => {
       const productId = (btn as HTMLElement).dataset['restock']!;
       const storeId = (btn as HTMLElement).dataset['store']!;
-      void client()
-        .restockInventory(storeId, productId, 10)
-        .then(() => refresh())
-        .then(() => setStatus(`Restocked ${short(productId)} +10`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        if (!(await confirmModal('RESTOCK_INVENTORY', `${short(storeId)} · ${short(productId)} +10 units`))) return;
+        await client()
+          .restockInventory(storeId, productId, 10)
+          .then(() => refresh())
+          .then(() => setStatus(`Restocked ${short(productId)} +10`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
@@ -1208,22 +1307,28 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
     bindEvent(btn, 'click', () => {
       const productId = (btn as HTMLElement).dataset['restock50']!;
       const storeId = (btn as HTMLElement).dataset['store']!;
-      void client()
-        .restockInventory(storeId, productId, 50)
-        .then(() => refresh())
-        .then(() => setStatus(`Restocked ${short(productId)} +50`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        if (!(await confirmModal('RESTOCK_INVENTORY', `${short(storeId)} · ${short(productId)} +50 units`))) return;
+        await client()
+          .restockInventory(storeId, productId, 50)
+          .then(() => refresh())
+          .then(() => setStatus(`Restocked ${short(productId)} +50`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
   document.querySelectorAll('[data-promo-on]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const code = (btn as HTMLElement).dataset['promoOn']!;
-      void client()
-        .updatePromo(code, { enabled: true })
-        .then(() => refresh())
-        .then(() => setStatus(`Promo ${code} → on`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        if (!(await confirmModal('PROMO_ENABLE', code))) return;
+        await client()
+          .updatePromo(code, { enabled: true })
+          .then(() => refresh())
+          .then(() => setStatus(`Promo ${code} → on`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
@@ -1280,7 +1385,10 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
     svcLng = (document.querySelector('#svcLng') as HTMLInputElement | null)?.value.trim() ?? '';
     const lat = parseFloat(svcLat);
     const lng = parseFloat(svcLng);
-    if (isNaN(lat) || isNaN(lng)) { setStatus('Enter valid lat/lng'); return; }
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      setStatus('Enter valid coordinates (latitude −90 to 90, longitude −180 to 180)');
+      return;
+    }
     void client()
       .checkServiceability({ lat, lng })
       .then((r) => {
@@ -1288,9 +1396,11 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
         if (!el) return;
         if (!r.serviceable) {
           el.innerHTML = '<p class="muted">Not serviceable at this location</p>';
-        } else {
-          const b = r.best!;
+        } else if (r.best) {
+          const b = r.best;
           el.innerHTML = `<p><span class="badge">serviceable</span> ${escapeHtml(b.cityName)} · ${b.distanceKm.toFixed(1)}km away · ETA ${b.etaMinutes ?? '—'}m · store <code>${short(String(b.storeId ?? '—'))}</code></p>`;
+        } else {
+          el.innerHTML = '<p class="muted">Coverage matched, but no best store was returned. Verify the serviceability configuration.</p>';
         }
         setStatus(`Serviceability: ${r.serviceable ? 'yes' : 'no'} (${r.hits.length} city hit(s))`);
       })
@@ -1386,5 +1496,8 @@ setInterval(() => {
 }, 10_000);
 // Freshness ticker — text-only, no full re-render.
 setInterval(updateConnStatus, 5_000);
-window.addEventListener('online', updateConnStatus);
+window.addEventListener('online', () => {
+  updateConnStatus();
+  if (token) void refresh().catch((e) => setStatus(String(e)));
+});
 window.addEventListener('offline', updateConnStatus);
