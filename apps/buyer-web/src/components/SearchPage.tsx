@@ -20,6 +20,7 @@ export function SearchPage() {
   const mode = useStore((s) => s.serviceMode ?? 'grocery');
   const searchProducts = useStore((s) => s.searchProducts);
   const searchLoading = useStore((s) => s.searchLoading ?? false);
+  const searchError = useStore((s) => s.searchError ?? null);
   const categories = useStore((s) => s.categories ?? []);
   const storeCat = useStore((s) => s.productCategory ?? '');
   const storeSort = useStore((s) => s.productSort ?? 'name');
@@ -42,9 +43,9 @@ export function SearchPage() {
   // The query itself is the single fetch driver — run() and NavBar only
   // touch the URL, so each search fires exactly once.
   useEffect(() => {
-    const parsed = query.trim() ? parseSearchIntent(query) : null;
-    const q = parsed?.text || query;
-    void searchProducts?.(q);
+    // Send the original query to main.ts so budget/meal intent is parsed once
+    // and its constraints are included in the server request.
+    void searchProducts?.(query);
   }, [query, searchProducts]);
 
   // URL is the source of truth; the effect above fetches. Calling
@@ -60,7 +61,7 @@ export function SearchPage() {
   const typo = query.trim() ? correctTypo(query) : null;
   const qMatch = (intent?.text || query).trim().toLowerCase();
   const shownStores = qMatch.length >= 2 ? searchStores : [];
-  const empty = !searchLoading && (query || cat) && products.length === 0 && shownStores.length === 0;
+  const empty = !searchLoading && !searchError && (query || cat) && products.length === 0 && shownStores.length === 0;
 
   return (
     <PageContainer>
@@ -84,6 +85,17 @@ export function SearchPage() {
               <div className="skeleton-row" style={{ height: 80 }} />
               <div className="skeleton-row" style={{ height: 80 }} />
             </div>
+          )}
+          {searchError && !searchLoading && (
+            <EmptyState
+              title="Couldn't load search results"
+              subtitle="Check your connection and try again."
+              action={
+                <button type="button" className="filter-chip" onClick={() => void searchProducts?.(query)}>
+                  Retry
+                </button>
+              }
+            />
           )}
           {shownStores.length > 0 && (
             <section aria-label={isRestaurants ? 'Restaurants' : 'Stores'} style={{ marginTop: '1rem' }}>

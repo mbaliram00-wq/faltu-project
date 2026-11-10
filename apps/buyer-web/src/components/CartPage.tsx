@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../state/store';
 import { Stepper } from './ui/Stepper';
@@ -20,6 +21,8 @@ export function CartPage() {
   const clearCartFn = useStore((s) => s.clearCart);
   const trimStockFn = useStore((s) => s.trimCartStock);
   const startCheckout = useStore((s) => s.startCheckout);
+  const [stockTrimBusy, setStockTrimBusy] = useState(false);
+  const checkoutActionInFlight = useRef(false);
 
   const totals = cartTotals?.();
   const items = cart?.items ?? [];
@@ -50,7 +53,44 @@ export function CartPage() {
     );
   }
 
-  const hasStockIssue = cartStock && !cartStock.ok;
+  const hasStockIssue = cartStock != null && !cartStock.ok;
+
+  // The CTA promises to trim unavailable quantities before opening checkout.
+  // The server response is authoritative and updates both cart and stock state.
+  const runStockTrim = async (): Promise<boolean> => {
+    if (checkoutActionInFlight.current) return false;
+    if (!trimStockFn) {
+      toast("Couldn't update item availability. Refresh the cart and try again.", 'error');
+      return false;
+    }
+    checkoutActionInFlight.current = true;
+    setStockTrimBusy(true);
+    try {
+      await trimStockFn();
+      return true;
+    } catch {
+      toast("Couldn't update item availability. Refresh the cart and try again.", 'error');
+      return false;
+    } finally {
+      checkoutActionInFlight.current = false;
+      setStockTrimBusy(false);
+    }
+  };
+
+  const handleProceedToCheckout = async () => {
+    if (checkoutActionInFlight.current) return;
+    if (hasStockIssue) {
+      const trimmed = await runStockTrim();
+      if (!trimmed) return;
+    }
+    if (checkoutActionInFlight.current) return;
+    checkoutActionInFlight.current = true;
+    try {
+      startCheckout?.();
+    } finally {
+      checkoutActionInFlight.current = false;
+    }
+  };
 
   return (
     <PageContainer narrow>
@@ -109,8 +149,9 @@ export function CartPage() {
                     }}
                     min={0}
                     max={99}
+                    disabled={stockTrimBusy}
                   />
-                  <Button variant="subtle" onClick={() => {
+                  <Button variant="subtle" disabled={stockTrimBusy} onClick={() => {
                     const qty = item.quantity;
                     void removeItem?.(item.productId);
                     toast(`Removed ${displayName}`, 'info', {
@@ -125,10 +166,12 @@ export function CartPage() {
         </ul>
 
         <div className="row u-row-between u-m0" style={{ marginTop: '.5rem' }}>
-          <Button variant="ghost" onClick={() => void clearCartFn?.()}>Clear</Button>
-          {hasStockIssue && <Button variant="ghost" onClick={() => void trimStockFn?.()}>Trim stock</Button>}
-          <Button variant="primary" onClick={() => startCheckout?.()}>
-            {hasStockIssue ? 'Trim & checkout' : `Pay ${totals ? fmtPaisa(totals.totalPaisa) : ''} →`}
+          <Button variant="ghost" disabled={stockTrimBusy} onClick={() => void clearCartFn?.()}>Clear</Button>
+          {hasStockIssue && <Button variant="ghost" disabled={stockTrimBusy} onClick={() => void runStockTrim()}>
+            {stockTrimBusy ? 'Updating stock…' : 'Trim stock'}
+          </Button>}
+          <Button variant="primary" disabled={stockTrimBusy} onClick={() => void handleProceedToCheckout()}>
+            {stockTrimBusy ? 'Updating stock…' : hasStockIssue ? 'Trim & checkout' : `Pay ${totals ? fmtPaisa(totals.totalPaisa) : ''} →`}
           </Button>
         </div>
       </section>
