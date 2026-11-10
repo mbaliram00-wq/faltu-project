@@ -510,7 +510,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       clearTimeout(handle);
       if (productSearchRequestId.current === requestId) productSearchRequestId.current += 1;
     };
-  }, [api, storeId, productQuery, say]);
+  }, [api, storeId, productQuery, say, token]);
 
   useEffect(() => {
     const requestId = ++catalogSearchRequestId.current;
@@ -535,7 +535,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       clearTimeout(handle);
       if (catalogSearchRequestId.current === requestId) catalogSearchRequestId.current += 1;
     };
-  }, [api, storeId, catalogQuery, say]);
+  }, [api, storeId, catalogQuery, say, token]);
 
   useEffect(() => {
     const orderId = selected ? String(selected.id) : '';
