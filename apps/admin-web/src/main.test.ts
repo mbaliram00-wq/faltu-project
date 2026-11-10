@@ -14,6 +14,9 @@ describe('admin-web boot', () => {
     expect(html).toContain('Faltu Admin');
     expect(html).toContain('Global operations control plane');
     expect(html).toContain('Admin sign-in');
+    // Global operations data must stay hidden until an admin session is valid.
+    expect(html).not.toContain('panel-overview');
+    expect(html).not.toContain('Dispatch queue');
     expect(html.length).toBeGreaterThan(100);
   });
 });
