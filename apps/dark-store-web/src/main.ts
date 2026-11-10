@@ -169,8 +169,19 @@ function evidenceThumb(r: ReturnRequest | undefined): string {
   ).join('');
 }
 
+function refreshActionsBlocked(): boolean {
+  const informationalReads = new Set(['Notifications', 'Supplier statements']);
+  return refreshIssues.some((issue) => {
+    if (informationalReads.has(issue)) return false;
+    // Store-list access is optional for a single-store manager JWT, but it is
+    // required to trust a multi-outlet partner's selected order scope.
+    if (issue === 'Store list' && me?.role !== 'partner') return false;
+    return true;
+  });
+}
+
 function lock(): string {
-  return loading || loadFailed || refreshIssues.length > 0 ? ' disabled' : '';
+  return loading || loadFailed || refreshActionsBlocked() ? ' disabled' : '';
 }
 
 async function loadStock(reset: boolean): Promise<void> {
@@ -455,9 +466,9 @@ function renderDashboard(): string {
         <div class="kpi"><span class="kpi-value">${cancelledToday}</span><span class="kpi-label">Cancelled</span></div>
       </div>
       <div class="row" style="gap:.4rem;flex-wrap:wrap">
-        <button type="button" id="dash-accept" class="ghost"${summary.unaccepted === 0 || loading || loadFailed || refreshIssues.length > 0 ? ' disabled' : ''}>Review ${summary.unaccepted} to accept</button>
-        <button type="button" id="dash-accept-all"${summary.unaccepted === 0 || loading || loadFailed || refreshIssues.length > 0 ? ' disabled' : ''} aria-label="Accept all ${summary.unaccepted} orders waiting for acceptance">Accept all ${summary.unaccepted}</button>
-        <button type="button" id="auto-assign" class="ghost"${summary.readyToDispatch === 0 || loading || loadFailed || refreshIssues.length > 0 ? ' disabled' : ''}>Auto-assign ${summary.readyToDispatch}</button>
+        <button type="button" id="dash-accept" class="ghost"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Review ${summary.unaccepted} to accept</button>
+        <button type="button" id="dash-accept-all"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''} aria-label="Accept all ${summary.unaccepted} orders waiting for acceptance">Accept all ${summary.unaccepted}</button>
+        <button type="button" id="auto-assign" class="ghost"${summary.readyToDispatch === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Auto-assign ${summary.readyToDispatch}</button>
         <span class="badge ${stock.tone}">${stock.label}</span>
         <span class="badge">${queue} in dispatch queue</span>
         <span class="badge">${freeRiders}/${riderLoads.length} riders idle</span>

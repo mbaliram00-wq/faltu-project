@@ -8,9 +8,11 @@ describe('dark-store web partial refresh and role accuracy', () => {
     expect(gates).toBeGreaterThanOrEqual(2);
   });
   it('blocks operational mutations while a partial refresh leaves section data stale', () => {
-    expect(source).toContain("return loading || loadFailed || refreshIssues.length > 0 ? ' disabled' : '';");
-    expect(source).toContain("summary.unaccepted === 0 || loading || loadFailed || refreshIssues.length > 0");
-    expect(source).toContain("summary.readyToDispatch === 0 || loading || loadFailed || refreshIssues.length > 0");
+    expect(source).toContain('function refreshActionsBlocked(): boolean');
+    expect(source).toContain("return loading || loadFailed || refreshActionsBlocked() ? ' disabled' : '';");
+    expect(source).toContain("if (issue === 'Store list' && me?.role !== 'partner') return false;");
+    expect(source).toContain("summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked()");
+    expect(source).toContain("summary.readyToDispatch === 0 || loading || loadFailed || refreshActionsBlocked()");
   });
   it('keeps last-confirmed data when optional reads fail', () => {
     expect(source).toContain("catch { refreshIssues.push('Dispatch queue'); }");
