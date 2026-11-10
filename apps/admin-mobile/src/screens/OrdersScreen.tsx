@@ -5,7 +5,7 @@
  * CURRENT STATE with the authoritative EVENT TIMELINE. Every privileged action
  * routes through the confirmation sheet — this screen never mutates directly.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
@@ -49,6 +49,7 @@ export function OrdersScreen({
   const [selectedId, setSelectedId] = useState<string | null>(initialOrderId ?? null);
   const [events, setEvents] = useState<OrderEvent[] | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
+  const eventsRequestId = useRef(0);
 
   const selected = useMemo(
     () => (selectedId ? state.orders.find((o) => String(o.id) === selectedId) ?? null : null),
@@ -110,28 +111,44 @@ export function OrdersScreen({
     [state.orders, statusFilter],
   );
 
-  const loadEvents = async (orderId: string) => {
+  const loadEvents = useCallback(async (orderId: string) => {
+    const requestId = ++eventsRequestId.current;
     setEvents(null);
     setEventsError(null);
     try {
-      setEvents(await actions.loadOrderEvents(orderId));
+      const nextEvents = await actions.loadOrderEvents(orderId);
+      if (requestId === eventsRequestId.current) setEvents(nextEvents);
     } catch (e) {
-      setEventsError(e instanceof Error ? e.message : String(e));
+      if (requestId === eventsRequestId.current) {
+        setEventsError(e instanceof Error ? e.message : String(e));
+      }
     }
-  };
+  }, [actions.loadOrderEvents]);
 
-  const openDetail = async (order: Order) => {
+  const activeOrderId = selectedOrder ? String(selectedOrder.id) : null;
+  useEffect(() => {
+    if (!activeOrderId) {
+      eventsRequestId.current += 1;
+      setEvents(null);
+      setEventsError(null);
+      return;
+    }
+    void loadEvents(activeOrderId);
+    return () => {
+      // Ignore a slow history response after changing orders or leaving detail.
+      eventsRequestId.current += 1;
+    };
+  }, [activeOrderId, loadEvents]);
+
+  const openDetail = (order: Order) => {
     setSelectedId(String(order.id));
-    await loadEvents(String(order.id));
   };
 
-  // After any settled mutation, re-read this order's history so the audit trail
-  // shows what the console just did.
+  // After any settled mutation, re-read the currently visible order history.
   const mutationAt = state.lastMutationAt;
   useEffect(() => {
-    if (mutationAt && selectedId) void loadEvents(selectedId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mutationAt]);
+    if (mutationAt && activeOrderId) void loadEvents(activeOrderId);
+  }, [mutationAt, activeOrderId, loadEvents]);
 
   if (selectedOrder) {
     return (
