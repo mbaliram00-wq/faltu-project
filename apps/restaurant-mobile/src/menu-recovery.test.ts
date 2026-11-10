@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+const mobile = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+
+describe('restaurant mobile menu recovery', () => {
+  it('preserves the current account/outlet menu when its refresh fails', () => {
+    expect(mobile).toContain('const productsScopeRef = useRef');
+    expect(mobile).toContain('productsScopeRef.current !== productsScope');
+    expect(mobile).toContain('let menuReadFailed = false;');
+    expect(mobile).toContain('menuReadFailed = true;');
+    expect(mobile).toContain('Menu unavailable: ${friendlyError(e)}');
+    expect(mobile).not.toContain('setProducts([]);\n          }\n          try {\n            const result = await api.listStoreRatings');
+  });
+
+  it('does not clear the menu sync warning when unrelated refreshes succeed', () => {
+    expect(mobile).toContain("if (!menuReadFailed) setSyncIssue('');");
+    expect(mobile).toContain('setLastLoadedAt(Date.now());');
+  });
+
+  it('clears cached products when the authenticated account changes', () => {
+    const start = mobile.indexOf('const clearAccountSessionData = useCallback(() => {');
+    const end = mobile.indexOf('\n  }, []);', start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    expect(mobile.slice(start, end)).toContain('setProducts([]);');
+    expect(mobile.slice(start, end)).toContain("productsScopeRef.current = '';");
+  });
+});
