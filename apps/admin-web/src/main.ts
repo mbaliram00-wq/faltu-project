@@ -70,6 +70,8 @@ let svcLat = '';
 let svcLng = '';
 /** Timestamp of the last successful authoritative refresh (control-plane freshness). */
 let loadedAt = 0;
+let loading = false;
+let loadError = '';
 /** Data older than this is flagged stale in the header. */
 const STALE_MS = 90_000;
 
@@ -268,8 +270,17 @@ async function adminLogout() {
 
 async function refresh() {
   if (!token) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    loadError = 'Offline — showing the last loaded snapshot. Reconnect before making admin changes.';
+    render();
+    throw new Error(loadError);
+  }
+  loading = true;
+  loadError = '';
+  updateConnStatus();
   const api = client();
-  me = await api.me();
+  try {
+    me = await api.me();
   orders = await api.listOrders({
     ...(statusFilter ? { status: statusFilter } : {}),
     ...(buyerFilter ? { buyerId: buyerFilter } : {}),
@@ -347,7 +358,14 @@ async function refresh() {
     if (inventoryStoreId) inventoryByStore.delete(inventoryStoreId);
   }
   loadedAt = Date.now();
-  render();
+  } catch (e) {
+    loadError = e instanceof Error ? e.message : 'Could not refresh admin data';
+    throw e;
+  } finally {
+    loading = false;
+    render();
+    updateConnStatus();
+  }
 }
 
 /**
@@ -415,6 +433,11 @@ async function pollServiceHealth(): Promise<void> {
 function render() {
   root!.innerHTML = `
     <main class="wrap">
+      ${token ? `<section class="card admin-load-state" aria-live="polite" aria-busy="${loading}">
+        ${loading ? '<span class="admin-spinner" aria-hidden="true"></span><span>Refreshing live operations data…</span>' : ''}
+        ${loadError ? `<div class="admin-load-error" role="alert"><strong>Refresh failed.</strong> ${escapeHtml(loadError)} <button type="button" id="retry-refresh" class="ghost">Retry</button></div>` : ''}
+        ${!loading && !loadError && loadedAt ? `<span class="muted">Snapshot refreshed ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago</span>` : ''}
+      </section>` : ''}
       <header class="admin-header">
         <div class="admin-brand">
           <div>
@@ -991,6 +1014,9 @@ function render() {
   bindEvent(document.querySelector('#auth-resend'), 'click', () => { if (resendIn <= 0) void sendAdminOtp(); });
   bindEvent(document.querySelector('#auth-back'), 'click', () => { authPhase = 'phone'; authCode = ''; authError = ''; render(); });
   bindEvent(document.querySelector('#signout'), 'click', () => { void adminLogout(); });
+  bindEvent(document.querySelector('#retry-refresh'), 'click', () => {
+    void refresh().catch((e) => setStatus(e instanceof Error ? e.message : String(e)));
+  });
 bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     setStatus('Loading…');
