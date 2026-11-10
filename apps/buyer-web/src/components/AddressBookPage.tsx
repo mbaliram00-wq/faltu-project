@@ -5,6 +5,14 @@ import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { Skeleton } from './ui/Skeleton';
 import { PageContainer } from './ui/PageContainer';
+
+/** One saved pin has one string label; coordinates are never an address. */
+export function composePinLabel(label: string, line1: string): string {
+  const l = label.trim();
+  const line = line1.trim();
+  const value = l && line && l !== line ? `${l} — ${line}` : l || line;
+  return value.slice(0, 80); // matches buyer-mobile composePinLabel contract
+}
 export function AddressBookPage() {
   const addressBook = useStore((s) => s.addressBook ?? []);
   const bootLoading = useStore((s) => s.bootLoading ?? false);
@@ -135,7 +143,7 @@ export function AddressBookPage() {
                   <div className="address-book-card__title">{addr.label?.trim() || 'Saved delivery pin'}</div>
                   <div className="muted">{addr.citySlug ? addr.citySlug.replace(/-/g, ' ') : 'Saved location'}</div>
                   <div className="address-book-card__detail">{addr.label?.includes(' — ') ? addr.label.split(' — ').slice(1).join(' — ') : 'Delivery location saved'}</div>
-                  <div className="address-book-card__hint">{Number(addr.lat).toFixed(4)}, {Number(addr.lng).toFixed(4)} · map pin</div>
+                  <div className="address-book-card__hint" title="Map pin coordinates">{Number(addr.lat).toFixed(4)}, {Number(addr.lng).toFixed(4)} · map pin</div>
                 </div>
                 <div className="address-book-card__actions">
                   <Button
