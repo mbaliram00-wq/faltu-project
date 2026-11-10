@@ -133,6 +133,7 @@
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
 | `apps/dark-store-mobile/src/copy.test.ts` | dark-store-mobile | 2 tests |
 | `apps/dark-store-mobile/src/pickup-handover.test.ts` | dark-store-mobile | 8 tests |
+| `apps/dark-store-mobile/src/role-ownership-regression.test.ts` | dark-store-mobile | 4 tests |
 | `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 3 tests |
 | `apps/dark-store-web/src/main.test.ts` | dark-store-web | 2 tests |
 | `apps/delivery-app/src/availability-machine.test.ts` | delivery-app | 28 tests |
