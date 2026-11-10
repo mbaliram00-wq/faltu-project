@@ -135,7 +135,7 @@
 | `apps/delivery-app/src/chrome.test.ts` | delivery-app | 5 tests |
 | `apps/delivery-app/src/cod-collect.test.ts` | delivery-app | 12 tests |
 | `apps/delivery-app/src/earnings-trust.test.ts` | delivery-app | 17 tests |
-| `apps/delivery-app/src/error-copy.test.ts` | delivery-app | 17 tests |
+| `apps/delivery-app/src/error-copy.test.ts` | delivery-app | 15 tests |
 | `apps/delivery-app/src/geofence.test.ts` | delivery-app | 6 tests |
 | `apps/delivery-app/src/i18n.test.ts` | delivery-app | 9 tests |
 | `apps/delivery-app/src/location-cadence.test.ts` | delivery-app | 8 tests |
