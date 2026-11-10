@@ -845,7 +845,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
         // Partner order reads are always explicitly limited to currently verified owned outlets.
         // An empty outlet list is not permission to fall back to listOrders(undefined).
-        const scope = scopedOutletIds(outlets, outletSelectionRef.current);
+        const selectedScope = scopedOutletIds(outlets, outletSelectionRef.current);
+        // A persisted selection may reference deleted/transferred outlets; recover to verified owned outlets.
+        const scope = selectedScope.length > 0 ? selectedScope : outlets.map((outlet) => outlet.id);
         const boardScope = u.role === 'partner' ? scope : undefined;
         if (u.role === 'partner' && scope.length === 0) {
           setOrders([]);

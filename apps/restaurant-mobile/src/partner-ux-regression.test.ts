@@ -45,6 +45,8 @@ describe('restaurant partner outlet-scope safety', () => {
     expect(orderRead).toBeGreaterThan(hidden);
     expect(source.slice(hidden, orderRead)).toContain('return;');
     expect(source).toContain("const boardScope = u.role === 'partner' ? scope : undefined;");
+    expect(source).toContain('const selectedScope = scopedOutletIds(outlets, outletSelectionRef.current);');
+    expect(source).toContain('const scope = selectedScope.length > 0 ? selectedScope : outlets.map((outlet) => outlet.id);');
     expect(source).toContain("if (u.role === 'partner' && scope.length === 0)");
   });
 });
