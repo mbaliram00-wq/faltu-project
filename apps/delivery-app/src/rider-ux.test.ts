@@ -266,8 +266,9 @@ describe('error-copy', () => {
     expect(c.next.length).toBeGreaterThan(0);
   });
 
-  it('falls back to the message then generic', () => {
-    expect(errorCopy('NOPE', 'Server exploded').title).toBe('Server exploded');
+  it('never echoes an unknown message; falls back to generic copy', () => {
+    // Raw server messages are no longer surfaced to riders (safe-copy rule).
+    expect(errorCopy('NOPE', 'Server exploded').title).toBe('Something went wrong');
     expect(errorCopy('NOPE').title).toBe('Something went wrong');
     expect(errorCopy(undefined).title).toBe('Something went wrong');
   });

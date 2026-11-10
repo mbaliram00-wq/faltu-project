@@ -370,11 +370,13 @@ export function ScreenHeader({
   subtitle,
   right,
   onBack,
+  backLabel = 'Back',
 }: {
   title: string;
   subtitle?: string;
   right?: ReactNode;
   onBack?: () => void;
+  backLabel?: string;
 }) {
   const t = useAppTheme();
   return (
@@ -390,7 +392,7 @@ export function ScreenHeader({
             paddingVertical: t.space.xs,
           }}
         >
-          {onBack ? <IconButton icon="arrow-left" label="Back" onPress={onBack} /> : null}
+          {onBack ? <IconButton icon="arrow-left" label={backLabel} onPress={onBack} /> : null}
           <View style={{ flex: 1, gap: 2, paddingLeft: onBack ? 0 : t.space.xs }}>
             <Text style={{ color: t.colors.textStrong, fontSize: TYPE.title, fontWeight: '800' }} numberOfLines={1}>
               {title}
@@ -1062,6 +1064,7 @@ export function ErrorBanner({
   next,
   onRetry,
   retryLabel = 'Retry',
+  retryAccessibilityHint = 'Retries the last safe action',
 }: {
   title: string;
   safe: string;
@@ -1069,6 +1072,7 @@ export function ErrorBanner({
   /** Present only when retrying the same request can actually help. */
   onRetry?: () => void;
   retryLabel?: string;
+  retryAccessibilityHint?: string;
 }) {
   const t = useAppTheme();
   // accessibilityLiveRegion is Android-only; iOS needs an explicit announce.
@@ -1093,7 +1097,7 @@ export function ErrorBanner({
           label={retryLabel}
           tone="neutral"
           onPress={onRetry}
-          accessibilityHint="Retries the last request"
+          accessibilityHint={retryAccessibilityHint}
         />
       ) : null}
     </View>
@@ -1249,10 +1253,10 @@ export function Skeleton({ width = '100%', height = 16 }: { width?: number | str
 }
 
 /** Screen loading skeleton for Profile: header + section blocks. */
-export function ProfileSkeleton() {
+export function ProfileSkeleton({ loadingLabel = 'Loading profile' }: { loadingLabel?: string }) {
   const t = useAppTheme();
   return (
-    <View style={{ gap: t.space.md }} accessibilityRole="progressbar" accessibilityLabel="Loading profile">
+    <View style={{ gap: t.space.md }} accessibilityRole="progressbar" accessibilityLabel={loadingLabel}>
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <Skeleton width={52} height={52} />

@@ -1,131 +1,143 @@
 # Inventory Module
 
-**Last Updated:** 2026-07-25
-**Status: Partial** — GET level live; `reserve`/`reserveLines` exported; wired into order create via monolith
-**Package:** `@faltu/modules/inventory` · **Path:** `packages/modules/inventory`
-**Mount:** `/inventory` on `@faltu/monolith`
-**HTTP SSOT:** [../API.md](../API.md) · **Future design:** [../INVENTORY_SYSTEM.md](../INVENTORY_SYSTEM.md) (mostly Planned)
+**Last Updated:** 2026-11-09  
+**Status: Partial** — PostgreSQL-backed inventory operations, route-level authorization/idempotency, and read-only reconciliation are present. Exact-head runtime verification remains pending.  
+**Package:** `@faltu/modules/inventory` · **Path:** `packages/modules/inventory`  
+**Mount:** `/inventory` on `@faltu/monolith`  
+**HTTP contract:** [API.md](../API.md) · [API contract matrix](../API_CONTRACT_MATRIX.md)  
+**Related operational procedure:** [Inventory reconciliation operator runbook](../audit/inventory-reconciliation-operator-runbook-2026-11-09.md)
 
 ---
 
-## Fit in Stage 1
+## Purpose and ownership
 
-Answers **how much stock is available vs reserved** for a store+product pair using `StockSlot` rows. Dark-store FEFO / Redis DECR paths in INVENTORY_SYSTEM are **not** this package’s Stage 1 implementation. Mount:
+Inventory owns durable store stock balances and stock movement operations for grocery / quick-commerce stores. The PostgreSQL `StockSlot` table is the source of truth. The module does not own commercial order status; Order owns its canonical state machine and injects inventory effects through the monolith composition root.
 
-```ts
-app.use('/inventory', inventoryRoutes);
-```
+Restaurant/menu stores (`Store.cuisine` is set) do not use grocery stock slots in the order-hook reconciliation path. Do not infer food-menu availability from `StockSlot`.
 
-## Responsibilities
+## Current implementation
 
-| Does | Does not |
-| --- | --- |
-| GET aggregated available/reserved | HTTP reserve/release |
-| Pure aggregation helpers (testable) | Soft-TTL workers |
-| `reserve` / `reserveLines` / `release` / `releaseLines` | Soft-TTL workers; CONSUMED status path |
+| Capability | Source of truth / implementation |
+|---|---|
+| Available / soft / hard / consumed balances | Prisma `StockSlot` |
+| Reserve, release, consume and restock | Conditional quantity updates in Prisma transactions |
+| Physical stock count and adjustment audit | `countLines` + `InventoryAdjustment` |
+| Retry protection | Optional HTTP `Idempotency-Key` / `X-Idempotency-Key` plus durable `StockOperation` journal when a key is supplied |
+| Order-hook replay identity | Stable operation keys supplied by Order through monolith injection |
+| Store reconciliation | Read-only `reconcileStore`; it never changes stock |
 
-## Code map
+The `StockOperation.operationKey` field is unique. For a keyed operation, the stock mutation and journal row are written in the same PostgreSQL transaction. Reusing a committed key with a different request hash is rejected. Redis is a fast HTTP replay layer; it is not the durable stock journal.
 
-```text
-packages/modules/inventory/src/
-  routes.ts       GET /:storeId/:productId
-  service.ts      getLevel, reserve
-  aggregate.ts    sumAvailable, sumReserved, toInventoryLevel (pure)
-  validators.ts   UUID path params
-  types.ts        InventoryLevel, StockSlot
-  index.ts        routes + aggregate exports
-```
+Without an operation key, the service retains legacy behavior and does not create a durable journal row for that operation. Do not treat an unkeyed mutation as durably replay-safe.
 
-## Public exports
+## Stock model
 
-```typescript
-export { inventoryRoutes } from './routes.js';
-export type { InventoryLevel, StockSlot } from './types.js';
-export { getLevelParamsSchema } from './validators.js';
-export { sumAvailable, sumReserved, toInventoryLevel } from './aggregate.js';
-export type { StockGroupRow } from './aggregate.js';
-export { getLevel, reserve, reserveLines, release, releaseLines, consume, consumeLines } from './service.js';
-```
+`StockSlot` is unique by `storeId + productId + status + holderKey`.
+
+| Status | Meaning |
+|---|---|
+| `AVAILABLE` | Units that can be sold / reserved |
+| `SOFT` | Temporary per-holder cart hold; carries `reservedUntil` |
+| `HARD` | Order reservation |
+| `CONSUMED` | Units consumed by completed grocery fulfilment |
+
+The current soft-hold duration is `SOFT_HOLD_MS = 60_000`. The monolith starts a bounded expiry sweep. The `version` field on `StockSlot` is not a substitute for the conditional quantity predicates used by the current mutation transactions.
+
+Money is not stored here. Any item prices remain integer paisa in the relevant commerce/order records.
 
 ## HTTP surface
 
-| Method | Path | Auth | Response |
-| --- | --- | --- | --- |
-| `GET` | `/inventory/:storeId` | Any JWT | `InventoryLevel[]` |
-| `GET` | `/inventory/:storeId/:productId` | Any JWT | `{ productId, storeId, available, reserved, consumed }` |
-| `POST` | `/inventory/:storeId/:productId/restock` | admin / partner(store) | Body `{ quantity }`; returns level |
+All routes are mounted below `/inventory`. Every route requires authentication. Store access is checked against the authenticated actor:
 
-Empty slots → **zeros**, not 404. No store-scoped partner ACL.
+- `admin`: allowed by the inventory store guard.
+- `partner`: ownership is checked against `Store.partnerId = user.sub`; the JWT `storeId` claim is not the ownership source.
+- `manager` / `supplier`: an active `Staff` row must match `storeId`, `userId`, role and a non-deleted user.
+- Other roles: denied by `canManageStore`.
 
-## Domain rules
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/inventory/:storeId` | Store levels; optional `limit` and `productIds` filters |
+| GET | `/inventory/:storeId/:productId` | One product's aggregate level |
+| GET | `/inventory/:storeId/summary` | Store summary; optional bounded `lowThreshold` |
+| GET | `/inventory/:storeId/adjustments` | Stock count adjustment audit rows |
+| GET | `/inventory/:storeId/reconcile` | Read-only discrepancy and selected order-hook journal check |
+| POST | `/inventory/:storeId/:productId/restock` | Add physically received units |
+| POST | `/inventory/:storeId/count` | Record physical count for lines |
+| POST | `/inventory/:storeId/reserve` | Move AVAILABLE to HARD |
+| POST | `/inventory/:storeId/release` | Move HARD to AVAILABLE |
+| POST | `/inventory/:storeId/consume` | Move HARD to CONSUMED |
+| POST | `/inventory/:storeId/promote` | Promote the authenticated holder's SOFT holds to HARD |
+| POST | `/inventory/:storeId/soft-reserve` | Create / increase a per-holder SOFT hold |
+| POST | `/inventory/:storeId/release-soft` | Release the authenticated holder's SOFT hold |
 
-1. **available** = sum of quantities with status `AVAILABLE`.
-2. **reserved** = sum of `SOFT` + `HARD`.
-3. **reserve / reserveLines** (exported):
-   - `reserveLines(storeId, lines)` merges productIds, single transaction all-or-nothing
-   - reject non-positive qty → `false`
-   - per product: AVAILABLE decrement + HARD upsert (`unique storeId+productId+status`)
-   - `reserve(productId, storeId, qty)` → thin wrapper
-4. **releaseLines:** HARD → AVAILABLE; wired on order CANCELLED and RETURNED.
-5. **consumeLines:** HARD → CONSUMED; wired on order DELIVERED.
-6. Optimistic `version` column exists on StockSlot but is **not** used in reserve/release/consume updates.
+Mutation routes accept the optional `Idempotency-Key` header (legacy alias `X-Idempotency-Key`); accepted keys are 8–128 characters from `[A-Za-z0-9._:-]`. With Redis wired, the HTTP response replay is cached for 24 hours. The durable journal key is also passed to the service. A request-body mismatch under the same key is a conflict, not a new movement.
 
-## Data (Prisma)
+See the OpenAPI spec and contract matrix for exact request schemas and response bodies. This module document is not a substitute for those contracts.
 
-`StockSlot`: unique `(storeId, productId, status)`; statuses include AVAILABLE, SOFT, HARD, etc.
-Demo seed: store + product + quantities in `packages/db/prisma/seed-ids.ts` / seed (available 42, reserved 3 pattern in API docs).
+## Order integration and stable hook keys
 
-## Cross-module behavior
+Order remains the owner of order state and history. In the current service:
 
-| Module | Link |
-| --- | --- |
-| Order | Monolith: reserve create; release cancel; consume DELIVERED; payment advances status. |
-| Payment | None. |
+| Order transition | Inventory effect | Operation key |
+|---|---|---|
+| `CANCELLED` | Release HARD to AVAILABLE | `{orderId}:CANCELLED` |
+| `DELIVERED` | Consume HARD to CONSUMED | `{orderId}:DELIVERED` |
+| `RETURNED` after `FAILED_DELIVERY` / `RE_ATTEMPT` | Release HARD to AVAILABLE | `{orderId}:RETURNED` |
+| `RETURNED` after `RETURN_REQUESTED` | Restock returned lines to AVAILABLE | `{orderId}:RETURNED:restock` |
 
-Stage 1 composition: monolith injects `reserveLines` into order create. Order package has **no** dependency on inventory (workspace rule).
+The order status and its `OrderEvent` are persisted through the Order repository's versioned transaction. The inventory hook is invoked afterwards through an injected function. These are not one cross-domain database transaction. If the order commit succeeds and the later stock operation fails, inspect the order, slot balances and exact journal key before taking action. A same-status PATCH replay intentionally does not rerun the hook.
 
-## AuthN / AuthZ
+Other inventory movements, including add-item and substitution flows, have their own operation identities. The current reconciliation endpoint does not enumerate all such operations.
 
-- `requireAuth` on GET.
-- **Any** authenticated principal can read any store/product pair (Stage 1 trusted-internal assumption).
+## Reconciliation: exact scope and limitations
 
-## Errors
+`GET /inventory/:storeId/reconcile` calls `reconcileStore`. It is read-only and returns:
 
-| HTTP | When |
-| --- | --- |
-| 401 | No JWT |
-| 400 | Non-UUID path params |
+- `storeId` and `checkedAt`;
+- `discrepancies` for negative aggregate quantities in the AVAILABLE, SOFT, HARD or CONSUMED slot buckets;
+- `stuckOperations` for missing expected journal rows on selected terminal grocery orders.
 
-Reserve failures return `false` only (no route).
+The terminal order-hook scan applies only when the store is treated as a grocery/dark-store store (no cuisine). It scans orders in `CANCELLED`, `DELIVERED` and `RETURNED` states. For `RETURNED`, it accepts either the RTO release key or post-delivery restock key.
 
-## Tests
+**This is not a complete inventory ledger reconciliation.** The current implementation does not:
 
-`inventory.test.ts` — aggregate math, validators, reserve behavior.
+- compare HARD/SOFT reservation totals with open order-item demand;
+- audit every add-item or substitution operation;
+- verify the journal row's `kind`, `status`, `requestHash` or quantities after finding its key;
+- prove a physical stock count;
+- repair stock balances or replay a missing operation.
 
-## How to change this module
+An empty report therefore does not prove that every stock balance is correct or that every order's inventory effects are complete. Never auto-adjust or replay stock solely because this endpoint returned a discrepancy.
 
-1. Keep aggregation pure in `aggregate.ts` for unit tests without DB.
-2. Export `reserve` from `index.ts` only when other packages should call it deliberately.
-3. HTTP mutations → OpenAPI + API.md + authZ design (partner store scope).
+## Tests and verification
 
-## Known limitations
+Current test files include:
 
-- Read-only HTTP.
-- No order integration.
-- No partner/store authorization.
-- Race: reserve does not check `version`.
-- INVENTORY_SYSTEM Redis path not implemented here.
+- `packages/modules/inventory/src/inventory.test.ts`
+- `packages/modules/inventory/src/inventory.integration.test.ts`
+- `packages/modules/inventory/src/inventory-stress.integration.test.ts`
+- `packages/modules/inventory/src/inventory-http.integration.test.ts`
+- `packages/modules/inventory/src/routes-idempotent.test.ts`
 
-## Planned (not live)
+The existence of these tests is not a current-head pass. The latest GitHub Actions retry at the audited head failed before runner allocation and executed zero steps. Run the guarded integration suite against a dedicated disposable PostgreSQL/Redis test environment after CI runner allocation is restored.
 
-Soft reservation TTL, FEFO picking, Redis hot path, HTTP reserve with idempotency — document in INVENTORY_SYSTEM until coded.
+## Change rules
+
+1. Keep Inventory and Order as separate domain owners. Cross-domain calls are wired in `apps/backend/monolith/src/server.ts`.
+2. Keep each stock mutation and its supplied `StockOperation` journal row in the same Prisma transaction.
+3. Keep operation keys stable and request hashes checked on replay.
+4. Do not use a status replay to imply an inventory hook was re-executed.
+5. Keep reconciliation read-only until a separately reviewed, audited repair workflow exists.
+6. For any HTTP route change, update OpenAPI, `docs/API.md` and `docs/API_CONTRACT_MATRIX.md`, then run `pnpm check:api-contract`.
+7. For schema or migration changes, involve the data-migration reviewer and test only against a guarded disposable database.
 
 ## References
 
-- [API.md](../API.md) · [INVENTORY_SYSTEM.md](../INVENTORY_SYSTEM.md) · [db.md](./db.md) · seed IDs in ONBOARDING/API
-
-## Changelog
-
-| Date | Notes |
-| --- | --- |
-| 2026-07-25 | Module doc; refined for Faltu Stage 1 GET-only reality |
+- [Inventory service](../../packages/modules/inventory/src/service.ts)
+- [Inventory routes and authorization](../../packages/modules/inventory/src/routes.ts)
+- [Order transition service](../../packages/modules/order/src/service.ts)
+- [Order repository and OrderEvent transaction](../../packages/modules/order/src/repository.ts)
+- [Order state machine](../../packages/modules/order/src/state-machine.ts)
+- [Prisma schema](../../packages/db/prisma/schema.prisma)
+- [Inventory audit / recovery procedure](../audit/inventory-reconciliation-operator-runbook-2026-11-09.md)
+- [API contract](../API.md) · [API contract matrix](../API_CONTRACT_MATRIX.md)

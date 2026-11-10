@@ -64,10 +64,21 @@ describe('rider i18n', () => {
   });
 
   it('translates the sensitive rider recovery and accessibility copy', () => {
+    expect(t('hi', 'common.back')).toBe('वापस');
+    expect(t('hi', 'common.retryHint')).toContain('फिर से');
+    expect(t('hi', 'profile.loading')).toContain('लोड');
+    expect(t('hi', 'profile.loadFailed')).toContain('लोड');
+    expect(t('hi', 'earnings.gross')).toContain('कमाई');
+    expect(t('hi', 'earnings.lastSettled')).toContain('भुगतान');
     expect(t('hi', 'cod.collectDueHint')).toContain('नकदी');
     expect(t('hi', 'verify.completeHint')).toContain('ग्राहक');
     expect(t('hi', 'home.locationHint')).toContain('अनुमति');
     expect(t('hi', 'profile.bhojpuriHint')).toContain('उपलब्ध नहीं');
+    expect(t('hi', 'verify.photoUpload')).toBe('फ़ोटो अपलोड करें');
+    expect(t('hi', 'offerState.new')).toBe('नया');
+    expect(t('hi', 'orderStatus.inTransit')).toBe('रास्ते में');
+    expect(t('hi', 'timeline.arrivedCustomer')).toBe('ग्राहक के पास पहुँच गए');
+    expect(t('hi', 'failedReason.customerUnavailable')).toBe('ग्राहक उपलब्ध नहीं');
   });
 });
 

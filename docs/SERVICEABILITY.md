@@ -1,6 +1,6 @@
 # Serviceability Service
 
-**Last Updated:** 2026-08-05
+**Last Updated:** 2026-11-09
 **Status: Partial** — runtime: `GET /config/serviceability` (config module) + GeoHash coverage index (Redis, reload endpoint) + **per-store coordinates/radius live** (`PATCH /config/stores/:storeId/geo` — overrides the city anchor for distance checks and index tiles). CDC/Redpanda pipeline remains target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)
@@ -16,6 +16,14 @@
 | Client / UI | `checkServiceability` · buyer-web pin check |
 | Checkout gate (Stage 8) | `POST /cart/quote` and `POST /cart/checkout` enforce hours and optional pin range (`serviceability_enforcement` flag); checkout requires a valid quoteId |
 | GeoHash index | Redis HASH buckets `faltu:geo:store:{cell}` (res 7, fallback 6), coverage = city anchor + `radiusKm`, overridden per-store via `PATCH /config/stores/:storeId/geo`; `POST /config/serviceability/reload` (admin) rebuilds; index miss fails open to haversine scan |
+
+### Post-order ETA is a separate contract
+
+Pre-order `GET /config/serviceability` returns the configured city SLA when a store is eligible; it is not the live customer tracking ETA.
+
+After an order is created, `GET /orders/:id/eta` uses the rider's last location only for ASSIGNED / PICKED_UP / IN_TRANSIT orders and only while the fix is no more than 10 minutes old. The monolith's detailed ETA provider reports `road` when Valhalla returns a route duration and `straight-line` when Valhalla is unavailable or unconfigured. Missing/stale fixes or missing drop-off coordinates fall back to a status-derived SLA estimate.
+
+This ETA is not a calibrated probability window and does not include live traffic or kitchen/picker capacity prediction. Do not use the pre-order city SLA or a 10-minute product target as a universal delivery guarantee. See [the ETA measurement plan](audit/serviceability-eta-measurement-plan-2026-11-09.md).
 
 **Not yet:** CDC/Redpanda pipeline.
 

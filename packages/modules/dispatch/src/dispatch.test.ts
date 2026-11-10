@@ -10,6 +10,7 @@ vi.mock('@faltu/db', () => {
     findFirst: vi.fn(),
     upsert: vi.fn(),
     findMany: vi.fn(),
+    groupBy: vi.fn(),
   };
   return { prisma: { order, store, staff, dispatchAssignment } };
 });

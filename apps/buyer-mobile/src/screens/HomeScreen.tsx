@@ -444,6 +444,9 @@ export function HomeScreen() {
           </Text>
         ) : null}
 
+        {/* Service is the primary browsing context: choose Food/Grocery before search and its suggestions. */}
+        <ServiceSwitcher available={switcherAvailable} loading={locLoading} />
+
         <View style={[styles.searchRow, { borderColor: colors.border, backgroundColor: colors.surfaceLow }]}>
           <TouchableOpacity
             style={styles.searchRowMain}
@@ -508,8 +511,6 @@ export function HomeScreen() {
             ))}
           </View>
         ) : null}
-        <ServiceSwitcher available={switcherAvailable} loading={locLoading} />
-
         {liveOrder ? (
           <TouchableOpacity
             testID="home-live-order"

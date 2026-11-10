@@ -290,51 +290,96 @@ export async function countLines(
   }
 
   const hash = sha256(JSON.stringify({ storeId, lines }));
-
   const replayed = await replayIfCommitted(operationKey, hash);
   if (replayed !== null) return replayed;
 
-  try {
-    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const { productId, countedQty } of lines) {
-        const prev = await tx.stockSlot.findUnique({
-          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
-          select: { quantity: true },
-        });
-        const heldRows = (await tx.stockSlot.findMany({
-          where: { storeId, productId, status: { in: ['SOFT', 'HARD'] } },
-          select: { quantity: true },
-        })) ?? [];
-        const held = heldRows.reduce((n, r) => n + r.quantity, 0);
-        const available = Math.max(0, countedQty - held);
-        await tx.stockSlot.upsert({
-          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
-          create: { storeId, productId, quantity: available, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
-          update: { quantity: available },
-        });
-        await tx.inventoryAdjustment.create({
-          data: { storeId, productId, fromQty: prev?.quantity ?? 0, toQty: available, delta: available - (prev?.quantity ?? 0) },
-        });
+  // A shelf count is an absolute write, while reservations are concurrent
+  // relative writes. Run the read-held + write-AVAILABLE calculation under
+  // PostgreSQL SERIALIZABLE isolation so overlapping reservations/counts
+  // cannot commit from stale snapshots. Retry serialization conflicts only;
+  // other failures still fall through to the durable operation replay check.
+  const maxSerializationRetries = 2;
+  for (let attempt = 0; attempt <= maxSerializationRetries; attempt += 1) {
+    try {
+      await prisma.$transaction(
+        async (tx: Prisma.TransactionClient) => {
+          for (const { productId, countedQty } of lines) {
+            const prev = await tx.stockSlot.findUnique({
+              where: {
+                storeId_productId_status_holderKey: {
+                  storeId,
+                  productId,
+                  status: 'AVAILABLE',
+                  holderKey: SHARED_HOLDER,
+                },
+              },
+              select: { quantity: true },
+            });
+            const heldRows = (await tx.stockSlot.findMany({
+              where: { storeId, productId, status: { in: ['SOFT', 'HARD'] } },
+              select: { quantity: true },
+            })) ?? [];
+            const held = heldRows.reduce((n, r) => n + r.quantity, 0);
+            const available = Math.max(0, countedQty - held);
+            await tx.stockSlot.upsert({
+              where: {
+                storeId_productId_status_holderKey: {
+                  storeId,
+                  productId,
+                  status: 'AVAILABLE',
+                  holderKey: SHARED_HOLDER,
+                },
+              },
+              create: { storeId, productId, quantity: available, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
+              update: { quantity: available },
+            });
+            await tx.inventoryAdjustment.create({
+              data: {
+                storeId,
+                productId,
+                fromQty: prev?.quantity ?? 0,
+                toQty: available,
+                delta: available - (prev?.quantity ?? 0),
+              },
+            });
+          }
+          await recordOperation(tx, operationKey, storeId, 'count', hash);
+        },
+        { isolationLevel: 'Serializable' },
+      );
+      return true;
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (code === 'P2034' && attempt < maxSerializationRetries) {
+        continue;
       }
-      await recordOperation(tx, operationKey, storeId, 'count', hash);
-    });
-    return true;
-  } catch {
-    // Any failure inside the transaction (domain error or unique violation)
-    // may be the result of a concurrent commit that landed first. Re-check
-    // the durable journal before reporting failure: a committed row with a
-    // matching hash is a successful replay, not a failure.
-    if (operationKey) {
-      const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
-      if (row?.status === 'committed' && row.requestHash !== hash) {
-        throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
+
+      // A concurrent same-key worker may have committed the operation before
+      // this transaction observed its unique constraint/connection outcome.
+      if (operationKey) {
+        const row =
+          (await (prisma as unknown as {
+            stockOperation?: {
+              findUnique: (a: unknown) => Promise<{
+                status: string;
+                requestHash: string;
+                response: unknown;
+              } | null>;
+            };
+          }).stockOperation?.findUnique?.({ where: { operationKey } })) ?? null;
+        if (row?.status === 'committed' && row.requestHash !== hash) {
+          throw conflict('Idempotency-Key reused with a different request body', {
+            code: 'IDEMPOTENCY_KEY_CONFLICT',
+          });
+        }
+        if (row?.status === 'committed') {
+          return (row.response as { ok?: boolean } | null)?.ok ?? true;
+        }
       }
-      if (row?.status === 'committed') {
-        return (row.response as { ok?: boolean } | null)?.ok ?? true;
-      }
+      return false;
     }
-    return false;
   }
+  return false;
 }
 
 export async function consume(productId: string, storeId: string, quantity: number, operationKey?: string): Promise<boolean> {

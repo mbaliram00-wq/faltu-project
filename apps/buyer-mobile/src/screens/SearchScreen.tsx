@@ -104,7 +104,6 @@ export function SearchScreen() {
   const { cartItems, setQty, adjustQty, removeFromCart, cartCount } = useCart();
   // Store fallback is unused — global results always pass their own storeId.
   const { handleAddToCart, dialog } = useCartConflict('');
-  const [localStatus, setLocalStatus] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const { config, mode } = useService();
   const { products: catalogProducts } = useCatalog();
@@ -225,16 +224,23 @@ export function SearchScreen() {
     [mode, query, recentOrders, catalogProducts],
   );
 
-  const statusText = localStatus || status;
-  const showError = statusText && products.length === 0 && !loading;
+  const statusText = status;
+  const showError = Boolean(statusText) && products.length === 0 && !loading;
+  const noResults = Boolean(
+    (query.trim().length >= 2 || category) &&
+      !loading &&
+      !showError &&
+      products.length === 0 &&
+      shownStores.length === 0,
+  );
   const [aiSummary, setAiSummary] = useState('');
   const { suggest } = ai;
 
-  // Smart-search seam: only when local+server search came up empty —
-  // fire-and-forget; failure invisible (fail-silent, spec ladder A.1).
+  // Ask for a lightweight query suggestion only after a successful empty search.
+  // Do not make another network/AI request when the catalog itself is offline.
   useEffect(() => {
     const q = query.trim();
-    if (!showError || !q) {
+    if (!noResults || !q) {
       setAiSummary('');
       return;
     }
@@ -247,7 +253,7 @@ export function SearchScreen() {
     return () => {
       cancelled = true;
     };
-  }, [showError, query, suggest]);
+  }, [noResults, query, suggest]);
 
   const header = (
     <>
@@ -616,7 +622,9 @@ export function SearchScreen() {
               />
             </View>
           ))}
-          <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Dishes' : 'Products'}</Text>
+          {products.length > 0 ? (
+            <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Dishes' : 'Products'}</Text>
+          ) : null}
         </View>
       ) : null}
     </>
@@ -641,17 +649,17 @@ export function SearchScreen() {
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ paddingVertical: 8 }} color={colors.accent} /> : null}
         ListEmptyComponent={
           showError ? (
+            <EmptyStateView kind="offline" onCTA={() => { void refresh(); }} />
+          ) : loading ? null : noResults ? (
             <View>
               {aiSummary ? (
                 <Text testID="search-ai-summary" style={[type.caption, styles.status, { color: colors.textSecondary, textAlign: 'center' }]}>
                   {aiSummary}
                 </Text>
               ) : null}
-              <EmptyStateView kind="offline" onCTA={() => { void refresh(); }} />
+              <EmptyStateView kind="search" onCTA={() => { setCategory(''); clearQuery(); }} />
             </View>
-          ) : query.trim().length >= 2 && !loading ? (
-            <EmptyStateView kind="search" onCTA={() => { setCategory(''); clearQuery(); }} />
-          ) : buyAgain.length > 0 ? null : (
+          ) : shownStores.length > 0 || buyAgain.length > 0 ? null : (
             <View style={styles.empty}>
               <Feather name="search" size={32} color={colors.textMuted} />
               <Text style={[type.caption, { color: colors.textMuted, marginBottom: 8 }]}>
