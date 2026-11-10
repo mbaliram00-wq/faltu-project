@@ -388,7 +388,7 @@ function renderDashboard(): string {
             ${attentionRows.map((o) => `
               <li class="row" style="justify-content:space-between;gap:.5rem;align-items:center">
                 <span><strong>${escapeHtml(orderGlance(o.items, (id) => products.find((p) => p.id === id)?.name ?? undefined) || short(String(o.id)))}</strong> <code title="${o.id}">${short(String(o.id))}</code> <span class="badge ${statusTone(String(o.status)) ? `status-${statusTone(String(o.status))}` : ''}">${escapeHtml(statusLabel(String(o.status)))}</span> <span class="muted">${escapeHtml(paisa(o.totalPaisa ?? 0))}</span></span>
-                ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">awaiting manager accept</span>' : ''}
+                ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">awaiting authorized store acceptance</span>' : ''}
 
               </li>`).join('')}
           </ul>`}
@@ -995,7 +995,7 @@ function renderOrders(): string {
               <td class="nowrap">${escapeHtml(paisa(o.totalPaisa ?? 0))}</td>
               <td class="muted nowrap">${escapeHtml(relativeTime(o.createdAt) || '—')}</td>
               <td class="row">
-                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
+                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'STORE_ACCEPTED' ? '<span class="badge status-info">Waiting for picker</span>' : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PICKING' ? '<span class="badge status-info">Picking in progress</span>' : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PACKING' ? '<span class="badge status-info">Packing in progress</span>' : ''}
