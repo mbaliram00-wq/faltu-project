@@ -711,11 +711,16 @@ async function saveDish(pid: string): Promise<void> {
   if (Object.keys(input).length === 0) return setStatus('No change to save');
   loading = true;
   render();
-  await client().patchProduct(pid, input);
-  await reloadMenu();
-  loading = false;
-  render();
-  setStatus(`Saved · ${String(p.name)}`);
+  try {
+    await client().patchProduct(pid, input);
+    await reloadMenu();
+    setStatus(`Saved · ${String(p.name)}`);
+  } catch (e) {
+    setStatus(`Menu update could not be confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** Create an add-on from the editor's name + price inputs (money in paisa). */
@@ -728,31 +733,61 @@ async function addAddon(pid: string): Promise<void> {
   const paisa = Math.round(rupees * 100);
   loading = true;
   render();
-  await client().createProductAddon(String(me?.storeId ?? ''), pid, { name, pricePaisa: paisa });
-  menuDrafts.delete(`${pid}:addon-name`);
-  menuDrafts.delete(`${pid}:addon-price`);
-  await reloadMenu();
-  loading = false;
-  render();
-  setStatus(`Add-on added · ${name}`);
+  let created = false;
+  try {
+    await client().createProductAddon(String(me?.storeId ?? ''), pid, { name, pricePaisa: paisa });
+    created = true;
+    menuDrafts.delete(`${pid}:addon-name`);
+    menuDrafts.delete(`${pid}:addon-price`);
+    await reloadMenu();
+    setStatus(`Add-on added · ${name}`);
+  } catch (e) {
+    setStatus(
+      created
+        ? `Add-on saved, but the menu could not be refreshed: ${friendlyError(e)}`
+        : `Add-on was not saved: ${friendlyError(e)}`,
+    );
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** Zomato dish detail — photo, nutrition, GST, spice, add-ons. */
+function menuReadOnlyRows(rows: StoreProduct[]): string {
+  if (rows.length === 0) {
+    return '<p class="muted">No confirmed menu snapshot is available. This is not a confirmed empty menu.</p>';
+  }
+  return `<ul class="menu-last-confirmed" aria-label="Last confirmed menu">${rows.map((p) => {
+    const price = Number(p.pricePaisa);
+    const amount = Number.isFinite(price) ? paisa(price) : 'Price unavailable';
+    return `<li><strong>${escapeHtml(String(p.name ?? 'Unnamed item'))}</strong> · ${escapeHtml(amount)} · ${p.listed === false ? 'Not listed' : 'Listed'}</li>`;
+  }).join('')}</ul>`;
+}
+
 function renderMenu() {
   if (!me || !CONSOLE_ROLES.has(String(me.role))) return '';
   const rows = menuRows();
-  const header = `
-    <section class="card" id="menu-section">
-      <h2>Menu <span class="badge">${menuProducts.length}</span></h2>
-      ${
-        menuLoadError && menuProducts.length === 0
-          ? `<p class="muted">${escapeHtml(menuLoadError)} — menu editing stays hidden.</p></section>`
-          : rows.length === 0
-            ? '<p class="muted">No dishes on the menu yet.</p></section>'
-            : `<div class="row"><input aria-label="Search menu" placeholder="Search dishes…" id="menu-search" value="${escapeHtml(menuSearch)}"></div>${categoryTimingsEditor()}${menuRowsHtml(rows)}</section>`
-      }
-  `;
-  return header;
+  const staleBanner = menuLoadError
+    ? `<div class="partner-menu-sync-warning" role="alert">
+        <div>
+          <strong>Menu not refreshed</strong>
+          <p>${escapeHtml(menuLoadError)}</p>
+          <p>${menuProducts.length ? 'Showing the last confirmed menu as read-only. Editing is disabled until the latest menu is loaded.' : 'No confirmed menu data is available. Do not treat this as an empty menu.'}</p>
+        </div>
+        <button type="button" id="retry-menu" class="ghost"${loading ? ' disabled' : ''}>${loading ? 'Retrying…' : 'Retry menu sync'}</button>
+      </div>`
+    : '';
+  const body = menuLoadError
+    ? menuReadOnlyRows(rows)
+    : rows.length === 0
+      ? '<p class="muted">No dishes on the menu yet.</p>'
+      : `<div class="row"><input aria-label="Search menu" placeholder="Search dishes…" id="menu-search" value="${escapeHtml(menuSearch)}"></div>${categoryTimingsEditor()}${menuRowsHtml(rows)}`;
+  return `<section class="card" id="menu-section">
+    <h2>Menu <span class="badge">${menuProducts.length}</span></h2>
+    ${staleBanner}
+    ${body}
+  </section>`;
 }
 
 /** Zomato category timings: per-category listed toggle + day window (from/to), PUT-upserted. */
@@ -2261,6 +2296,17 @@ function render() {
   bindEvent(document.querySelector('#menu-search'), 'input', () => {
     menuSearch = (document.querySelector('#menu-search') as HTMLInputElement).value;
     render();
+  });
+  bindEvent(document.querySelector('#retry-menu'), 'click', () => {
+    loading = true;
+    render();
+    void reloadMenu()
+      .then(() => setStatus('Menu refreshed'))
+      .catch((e) => setStatus(`Menu refresh failed: ${friendlyError(e)}`))
+      .finally(() => {
+        loading = false;
+        render();
+      });
   });
   document.querySelectorAll('[data-menu-edit]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
