@@ -35,3 +35,15 @@ describe('restaurant partner menu failure states', () => {
     expect(web).toContain(".join('\\n')");
   });
 });
+
+describe('restaurant partner outlet-scope safety', () => {
+  it('never falls back to an unscoped partner order query when outlet access cannot be verified', () => {
+    const failure = mobile.indexOf('Outlet access could not be verified');
+    const orderRead = mobile.indexOf('const all = await api.listOrders', failure);
+    expect(failure).toBeGreaterThan(-1);
+    expect(orderRead).toBeGreaterThan(failure);
+    expect(mobile.slice(failure, orderRead)).toContain('return;');
+    expect(mobile).toContain("const boardScope = u.role === 'partner' ? scope : undefined;");
+    expect(mobile).toContain("if (u.role === 'partner' && scope.length === 0)");
+  });
+});

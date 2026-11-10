@@ -827,15 +827,32 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           const response = await api.listMyStores();
           if (!isCurrentSession()) return;
           outlets = response.stores ?? [];
+          setMyStores(outlets);
         } catch {
           if (!isCurrentSession()) return;
+          if (u.role === 'partner') {
+            // Fail closed: without a verified outlet list, never fall back to an unscoped partner order query.
+            setOrders([]);
+            setBusiness(null);
+            setRealCounts(null);
+            setSyncIssue('Outlet access could not be verified. Orders are hidden until outlet access can be refreshed.');
+            return;
+          }
           outlets = [];
+          setMyStores(outlets);
         }
-        setMyStores(outlets);
 
-        // The partner can narrow the board to selected owned outlets. Store staff see only their store.
+        // The partner's query is always explicitly limited to verified owned outlets.
+        // An empty list is not permission to issue an unscoped listOrders request.
         const scope = scopedOutletIds(outlets, outletSelectionRef.current);
-        const boardScope = u.role === 'partner' && scope.length > 0 ? scope : undefined;
+        const boardScope = u.role === 'partner' ? scope : undefined;
+        if (u.role === 'partner' && scope.length === 0) {
+          setOrders([]);
+          setBusiness(null);
+          setRealCounts(null);
+          setSyncIssue('No outlets are currently available to this partner account. Verify outlet access before loading orders.');
+          return;
+        }
         const all = await api.listOrders(boardScope ? { storeIds: boardScope } : undefined);
         if (!isCurrentSession()) return;
 
