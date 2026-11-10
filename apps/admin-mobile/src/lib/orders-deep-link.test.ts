@@ -8,7 +8,7 @@ const source = readFileSync(join(here, '../screens/OrdersScreen.tsx'), 'utf8');
 
 describe('admin order incident deep links', () => {
   it('uses the fetched order for timeline retry instead of the queue-only selection', () => {
-    expect(source).toContain('onReloadEvents={() => void loadEvents(String(order.id))}');
+    expect(source).toContain('onReloadEvents={() => void loadEvents(String(selectedOrder.id))}');
     expect(source).not.toContain('onReloadEvents={() => void loadEvents(String(selected.id))}');
   });
 
@@ -32,7 +32,7 @@ describe('admin order incident deep links', () => {
     expect(source).toContain('const requestId = ++eventsRequestId.current');
     expect(source).toContain('if (requestId === eventsRequestId.current) setEvents(nextEvents)');
     expect(source).toContain('eventsRequestId.current += 1');
-    expect(source).toContain('onReloadEvents={() => void loadEvents(String(order.id))}');
+    expect(source).toContain('onReloadEvents={() => void loadEvents(String(selectedOrder.id))}');
   });
 
 });

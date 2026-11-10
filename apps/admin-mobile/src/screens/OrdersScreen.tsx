@@ -165,7 +165,7 @@ export function OrdersScreen({
           setLookupLoading(false);
           setDismissedInitialOrderId(initialOrderId ?? null);
         }}
-        onReloadEvents={() => void loadEvents(String(order.id))}
+        onReloadEvents={() => void loadEvents(String(selectedOrder.id))}
       />
     );
   }
