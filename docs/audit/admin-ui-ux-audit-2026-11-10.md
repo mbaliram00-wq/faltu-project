@@ -8,12 +8,12 @@ Reviewed `apps/admin-web`, `apps/admin-mobile`, the shared `docs/UI_UX_SYSTEM.md
 
 | Priority | Finding | Change |
 |---|---|---|
-| P1 | Browser session expiry could leave the operator with a stale privileged shell. | Added an API-client unauthorized handler that clears the web admin's operator-visible snapshot and asks for sign-in again. The browser remains cookie/CSRF authenticated; the short-lived token is used for the WebSocket handshake. |
+| P1 | Browser session expiry could leave the operator with a stale privileged shell. | Added a fetch-boundary 401 observer for the cookie-authenticated browser session. It clears the full operator-visible snapshot and returns to sign-in without changing HttpOnly-cookie/CSRF authentication. Added regression tests for authenticated 401, anonymous 401 and success. |
 | P1 | Sign-out left order, payment, dispatch and inventory data in the mobile admin process. | Disconnect now clears all privileged data, errors, loading/confirmation state and queued WebSocket refresh work. |
 | P1 | A dashboard incident could point to an order outside the first 100 rows; Orders silently fell back to the queue. | Resolve incident-linked order IDs directly, show loading, and provide a retryable not-found state. |
 | P1 | Dispatch, auto-assignment and restock actions could execute without a second operator confirmation. | Added explicit impact confirmations and tests for their descriptors. |
 | P1 | Promo enable and kill-switch restoration were one-tap platform-wide writes. | Added explicit confirmation prompts and tests. |
-| P1 | Privileged writes could be confirmed against an offline or stale web snapshot. | Confirmation now requires online state and a successful snapshot newer than the configured freshness threshold. |
+| P1 | Privileged writes could be confirmed against an offline or stale web snapshot. | Confirmation now requires online state and a successful snapshot newer than the configured freshness threshold. The operations workspace stays hidden while signed out; logout and session expiry clear cached operational data. |
 | P2 | Web refresh failure/loading was not visible as a clear operator state. | Added inline loading, error and retry states. |
 | P2 | The web admin had no practical way to jump between its long operational sections. | Added sticky section navigation and anchors for overview, orders, dispatch, configuration, payments, returns and system controls. |
 | P2 | The web admin shell had minimal responsive and keyboard-focus styling. | Added small-screen table overflow, spacing, focus-visible, larger mobile controls and reduced-motion handling. |
@@ -26,9 +26,9 @@ Reviewed `apps/admin-web`, `apps/admin-mobile`, the shared `docs/UI_UX_SYSTEM.md
 
 ## Verification status
 
-- GitHub source inspection: verified current `master` base and the seven intended source/test files.
-- Static source-contract checks: verified the new confirmation gates, freshness check, navigation anchors, responsive CSS, incident order lookup and sign-out purging are present.
-- Unit tests, TypeScript builds, lint, Android/iOS runtime, keyboard/screen-reader checks and browser visual regression have **not** been executed in this environment. Draft PR CI must run before merge.
+- GitHub source inspection: verified the PR branch is based on current `master` (0 commits behind at creation) and contains 10 admin source/test/documentation files.
+- Static source-contract checks: verified the confirmation gates, freshness check, navigation anchors, responsive CSS, incident order lookup, session-expiry observer and sign-out purging. The cookie-session fetch helper has targeted regression tests, and the boot test asserts that signed-out operators cannot see the global operations workspace.
+- Local unit tests, TypeScript builds, lint, Android/iOS runtime, keyboard/screen-reader checks and browser visual regression have **not** been executed in this environment. PR #185 CI was attempted twice; `docker`, `integration` and `gate (24)` all failed within seconds with no job steps, logs or artifacts exposed by the connected GitHub interface. Treat CI as an unresolved infrastructure/runner failure, not as a passing verification.
 - The latest observed `master` CI run before this branch was created (run 42732015403, 2026-11-10) had failures in `docker`, `integration` and `gate (24)`. The run had no downloadable job log artifact through the connector. Do not attribute those failures to these changes.
 
 ## Remaining P1/P2 work
