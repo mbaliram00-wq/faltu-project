@@ -215,6 +215,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [catalogCategory, setCatalogCategory] = useState('');
   const [catalogProducts, setCatalogProducts] = useState<StoreProduct[]>([]);
   const [catalogSelected, setCatalogSelected] = useState<StoreProduct | null>(null);
+  const productSearchRequestId = useRef(0);
+  const catalogSearchRequestId = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
   const [scanBarcode, setScanBarcode] = useState('');
   const [scanResult, setScanResult] = useState('');
@@ -240,6 +242,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [timeline, setTimeline] = useState<OrderTimeline | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [picklist, setPicklist] = useState<any>(null);
+  const [picklistLoading, setPicklistLoading] = useState(false);
+  const [picklistError, setPicklistError] = useState('');
+  const [picklistRetry, setPicklistRetry] = useState(0);
+  const picklistRequestId = useRef(0);
   const [busy, setBusy] = useState('');
   const [degraded, setDegraded] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState<{ push: boolean; sms: boolean; email: boolean } | null>(null);
@@ -482,36 +488,87 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   );
 
   useEffect(() => {
-    if (!storeId) return;
+    const requestId = ++productSearchRequestId.current;
+    if (!storeId) {
+      setProducts([]);
+      return () => {
+        if (productSearchRequestId.current === requestId) productSearchRequestId.current += 1;
+      };
+    }
     const q = productQuery.trim();
     const handle = setTimeout(() => {
       void api
         .listStoreProducts(storeId, { q: q || undefined, limit: PRODUCT_PAGE })
-        .then(setProducts)
-        .catch((e) => say(friendlyError(e), 'error'));
+        .then((result) => {
+          if (productSearchRequestId.current === requestId) setProducts(result);
+        })
+        .catch((e) => {
+          if (productSearchRequestId.current === requestId) say(friendlyError(e), 'error');
+        });
     }, q ? 300 : 0);
-    return () => clearTimeout(handle);
+    return () => {
+      clearTimeout(handle);
+      if (productSearchRequestId.current === requestId) productSearchRequestId.current += 1;
+    };
   }, [api, storeId, productQuery, say]);
 
   useEffect(() => {
-    if (!storeId) return;
+    const requestId = ++catalogSearchRequestId.current;
+    if (!storeId) {
+      setCatalogProducts([]);
+      return () => {
+        if (catalogSearchRequestId.current === requestId) catalogSearchRequestId.current += 1;
+      };
+    }
     const q = catalogQuery.trim();
     const handle = setTimeout(() => {
       void api
         .listStoreProducts(storeId, { q: q || undefined, limit: PRODUCT_PAGE })
-        .then(setCatalogProducts)
-        .catch((e) => say(friendlyError(e), 'error'));
+        .then((result) => {
+          if (catalogSearchRequestId.current === requestId) setCatalogProducts(result);
+        })
+        .catch((e) => {
+          if (catalogSearchRequestId.current === requestId) say(friendlyError(e), 'error');
+        });
     }, q ? 300 : 0);
-    return () => clearTimeout(handle);
+    return () => {
+      clearTimeout(handle);
+      if (catalogSearchRequestId.current === requestId) catalogSearchRequestId.current += 1;
+    };
   }, [api, storeId, catalogQuery, say]);
 
   useEffect(() => {
-    if (!selected) return;
+    const orderId = selected ? String(selected.id) : '';
+    const requestId = ++picklistRequestId.current;
+    if (!orderId) {
+      setPicklist(null);
+      setPicklistError('');
+      setPicklistLoading(false);
+      return () => {
+        if (picklistRequestId.current === requestId) picklistRequestId.current += 1;
+      };
+    }
+    setPicklist(null);
+    setPicklistError('');
+    setPicklistLoading(true);
     void api
-      .getOrderPicklist(String(selected.id))
-      .then(setPicklist)
-      .catch(() => setPicklist(null));
-  }, [selected, api]);
+      .getOrderPicklist(orderId)
+      .then((result) => {
+        if (picklistRequestId.current === requestId) setPicklist(result);
+      })
+      .catch((e) => {
+        if (picklistRequestId.current === requestId) {
+          setPicklistError(friendlyError(e));
+          setPicklist(null);
+        }
+      })
+      .finally(() => {
+        if (picklistRequestId.current === requestId) setPicklistLoading(false);
+      });
+    return () => {
+      if (picklistRequestId.current === requestId) picklistRequestId.current += 1;
+    };
+  }, [selected?.id, api, picklistRetry]);
 
   useEffect(() => {
     if (!booting && token) void load();
@@ -668,14 +725,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         [id]: { code: String(result.handoverCode).toUpperCase(), expiresAt: result.expiresAt },
       }));
       return `Pickup code issued for ${short(id)} — show it only to the assigned rider`;
-    });
-
-  const advance = (id: string, to: 'PICKING' | 'PACKING' | 'PACKED') =>
-    run(`advance:${id}:${to}`, async () => {
-      const updated = await api.transitionOrderStatus(id, to);
-      setSelected(updated);
-      await load({ quiet: true });
-      return to === 'PICKING' ? t(locale, 'startPick') : to === 'PACKING' ? 'Packing' : t(locale, 'markPacked');
     });
 
   const loadSubs = (orderId: string, productId: string) =>
@@ -1034,17 +1083,18 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const aging = urgency.kind === 'aging';
     // State-aware CTA — never show Accept for every order.
     const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
-      st === 'PAYMENT_CONFIRMED' && opsMutations
+      st === 'PAYMENT_CONFIRMED' && opsMutations && (me?.role === 'partner' || me?.role === 'admin')
         ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
-        : st === 'STORE_ACCEPTED'
-          ? { title: t(locale, 'startPick'), onPress: () => void advance(String(o.id), 'PICKING'), loadingKey: `advance:${o.id}:PICKING` }
-          : st === 'PICKING'
-            ? { title: 'Mark packing', onPress: () => void advance(String(o.id), 'PACKING'), loadingKey: `advance:${o.id}:PACKING` }
-            : st === 'PACKING'
-              ? { title: t(locale, 'markPacked'), onPress: () => void advance(String(o.id), 'PACKED'), loadingKey: `advance:${o.id}:PACKED` }
-              : st === 'PACKED' && opsMutations
+        : st === 'PACKED' && opsMutations
                 ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
                 : null;
+    const floorStageLabel = st === 'STORE_ACCEPTED'
+      ? 'Waiting for picker'
+      : st === 'PICKING'
+        ? 'Picking in progress'
+        : st === 'PACKING'
+          ? 'Packing in progress'
+          : '';
     return (
       <Press
         onPress={() => void openTimeline(o)}
@@ -1077,6 +1127,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             {relativeTime(o.createdAt, now) || '—'}
           </Text>
         </View>
+        {floorStageLabel && !inDetail ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>{floorStageLabel} · Floor work is handled in Picker/Packer</Text>
+        ) : null}
         {cta && !inDetail ? (
           <View style={{ marginTop: 4 }}>
             <Btn
@@ -1437,11 +1490,25 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           <Text style={{ color: colors.accent, fontWeight: '600' }}>← Back to orders</Text>
         </Press>
         {st === 'PICKING' ? (
-          <Text style={{ color: colors.text, fontSize: 22, fontWeight: '800', marginBottom: space.sm }}>
-            Picked {picklist?.items?.length
-              ? `${picklist.items.reduce((n: number, x: { pickedQty?: number }) => n + Number(x.pickedQty ?? 0), 0)}/${picklist.items.reduce((n: number, x: { quantity?: number }) => n + Number(x.quantity ?? 0), 0)}`
-              : '…'}
-          </Text>
+          <View style={{ marginBottom: space.sm, gap: 4 }}>
+            {picklistLoading ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <ActivityIndicator size="small" color={colors.accent} />
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Loading picker progress…</Text>
+              </View>
+            ) : picklistError ? (
+              <View style={{ gap: 4 }}>
+                <Text style={{ color: colors.statusError, fontSize: 12 }}>Picker progress unavailable: {picklistError}</Text>
+                <Btn title="Retry progress" variant="ghost" compact onPress={() => setPicklistRetry((value) => value + 1)} />
+              </View>
+            ) : picklist?.items?.length ? (
+              <Text style={{ color: colors.text, fontSize: 16, fontWeight: '800' }}>
+                Picker progress {picklist.items.reduce((n: number, x: { pickedQty?: number }) => n + Number(x.pickedQty ?? 0), 0)}/{picklist.items.reduce((n: number, x: { quantity?: number }) => n + Number(x.quantity ?? 0), 0)} units
+              </Text>
+            ) : (
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>Picker progress is not available yet.</Text>
+            )}
+          </View>
         ) : null}
         <Card>
           <View style={styles.rowBetween}>
@@ -1476,44 +1543,22 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Text style={{ color: colors.text, flex: 1, textAlign: 'right' }}>{String(o.deliveryNote)}</Text>
             </View>
           ) : null}
-          {opsMutations && st === 'PAYMENT_CONFIRMED' ? (
+          {opsMutations && (me?.role === 'partner' || me?.role === 'admin') && st === 'PAYMENT_CONFIRMED' ? (
             <View style={{ marginTop: space.sm }}>
               <Btn title={t(locale, 'acceptOrder')} disabled={degraded} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
             </View>
           ) : null}
-          {st === 'STORE_ACCEPTED' ? (
-            <View style={{ marginTop: space.sm }}>
-              <Btn
-                title={t(locale, 'startPick')}
-                disabled={degraded}
-                loading={busy === `advance:${o.id}:PICKING`}
-                onPress={() =>
-                  Alert.alert(t(locale, 'startPick'), t(locale, 'confirmPick'), [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: t(locale, 'startPick'), onPress: () => void advance(String(o.id), 'PICKING') },
-                  ])
-                }
-              />
+          {opsMutations && ['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
+            <View style={{ marginTop: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.surfaceLow }}>
+              <Text style={{ color: colors.text, fontWeight: '600', fontSize: 13 }}>
+                {st === 'STORE_ACCEPTED' ? 'Waiting for picker' : st === 'PICKING' ? 'Picking in progress' : 'Packing in progress'}
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 3, lineHeight: 18 }}>
+                Floor work is completed in the dedicated Picker/Packer app. This console shows progress but does not edit picking or packing.
+              </Text>
             </View>
           ) : null}
-          {st === 'PICKING' ? (
-            <View style={{ marginTop: space.sm, gap: space.xs }}>
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(locale, 'noBarcode')}</Text>
-              <Btn
-                title={t(locale, 'markPacked')}
-                disabled={degraded}
-                loading={busy === `advance:${o.id}:PACKED`}
-                onPress={() => {
-                  const short = (o.items ?? []).some((it) => (invFor(String(it.productId))?.available ?? 0) < it.quantity);
-                  Alert.alert(t(locale, 'markPacked'), short ? t(locale, 'confirmPackShort') : t(locale, 'confirmPack'), [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: t(locale, 'markPacked'), onPress: () => void advance(String(o.id), 'PACKED') },
-                  ]);
-                }}
-              />
-            </View>
-          ) : null}
-          {st === 'PACKED' ? (
+          {st === 'PACKED' && opsMutations ? (
             <View style={{ marginTop: space.sm }}>
               <Btn
                 title={t(locale, 'openDispatch')}
@@ -1594,28 +1639,23 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               {picklist?.items ? (() => {
                 const pi = picklist.items.find((x: any) => x.productId === it.productId);
                 if (!pi) return null;
+                const progress = Number(pi.quantity) > 0
+                  ? Math.min(100, Math.max(0, Number(pi.pickedQty ?? 0) / Number(pi.quantity) * 100))
+                  : 0;
                 return (
-                  <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>Picked {pi.pickedQty}/{pi.quantity}</Text>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      <Btn
-                        title="-"
-                        variant="ghost"
-                        compact
-                        onPress={() => void api.setPickItemPickedQty(String(o.id), String(it.productId), Math.max(0, pi.pickedQty - 1)).then(() => api.getOrderPicklist(String(o.id)).then(setPicklist))}
-                        accessibilityLabel={`Unmark 1 ${it.name ?? ''}`}
-                      />
-                      <Btn
-                        title="+"
-                        variant="soft"
-                        compact
-                        onPress={() => void api.setPickItemPickedQty(String(o.id), String(it.productId), Math.min(pi.quantity, pi.pickedQty + 1)).then(() => api.getOrderPicklist(String(o.id)).then(setPicklist))}
-                        accessibilityLabel={`Mark 1 ${it.name ?? ''}`}
-                      />
+                  <View style={{ marginTop: 6 }} accessibilityLabel={`Picker progress ${pi.pickedQty} of ${pi.quantity} units`}>
+                    <View style={styles.rowBetween}>
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>Picker progress</Text>
+                      <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{pi.pickedQty}/{pi.quantity}</Text>
+                    </View>
+                    <View style={{ height: 6, marginTop: 5, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.border }}>
+                      <View style={{ height: 6, width: `${progress}%`, backgroundColor: colors.accent, borderRadius: 4 }} />
                     </View>
                   </View>
                 );
-              })() : null}
+              })() : st === 'PICKING' ? (
+                <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 6 }}>Picker progress is unavailable. Refresh to retry.</Text>
+              ) : null}
               {replacingId === String(it.productId) ? (
                 <View style={{ marginTop: space.xs, gap: 6 }}>
                   {candidates.length === 0 ? (
@@ -2668,9 +2708,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   };
 
   const FAQ: { q: string; a: string }[] = [
-    { q: 'How do I accept an order?', a: 'Open the Orders tab. New paid orders appear at the top — tap Accept to start working on them.' },
-    { q: 'How do I pick and pack?', a: 'Open an accepted order, tap Start picking, collect the items, then tap Mark packed when done.' },
-    { q: 'How do I hand off to a rider?', a: 'Pack the order first, then open More → Dispatch to offer it to a rider or use auto-assign.' },
+    { q: 'How do I accept an order?', a: 'Open the Orders tab. New paid orders appear at the top — tap Accept. Managers and partners can accept store orders; the server remains authoritative.' },
+    { q: 'How do I pick and pack?', a: 'The dedicated Picker app starts the pick and records each item. A packer completes the pack step. This console shows progress but does not edit floor work.' },
+    { q: 'How do I hand off to a rider?', a: 'After the picker/packer marks the order packed, open More → Dispatch to offer it to a rider or use auto-assign.' },
     { q: 'How do I update stock?', a: 'Open the Inventory tab. Use +10 or +50 to restock, or turn on Count mode to correct a count.' },
     { q: 'How do settlements work?', a: 'Open More → Earnings. Each weekly cycle appears as a statement you can review.' },
   ];

@@ -596,6 +596,7 @@ async function reloadMenu(): Promise<void> {
     }
     menuProducts = nextMenu;
     menuLoadError = '';
+    if (menuEditId && !menuProducts.some((p) => String(p.id) === menuEditId)) closeMenuEditor();
   } catch (e) {
     if (requestId === menuRequestId && scopeKey === menuProductsScopeKey) {
       menuLoadError = friendlyError(e);
@@ -605,6 +606,8 @@ async function reloadMenu(): Promise<void> {
         closeMenuEditor();
       }
     }
+    throw e;
+  }
     throw e;
   }
   if (menuEditId) {
@@ -640,13 +643,13 @@ async function addVariant(pid: string): Promise<void> {
   const sid = String(me?.storeId ?? '');
   try {
     await client().createProductVariant(sid, pid, { name, pricePaisa: paisa, variantLabel: label || undefined });
+    await reloadMenu();
     menuDrafts.delete(`${pid}:v-name`);
     menuDrafts.delete(`${pid}:v-label`);
     menuDrafts.delete(`${pid}:v-price`);
-    await reloadMenu();
     setStatus(`Variant added · ${name}`);
   } catch (e) {
-    setStatus(`Variant change could not be confirmed: ${friendlyError(e)}`);
+    setStatus(`Variant was not confirmed: ${friendlyError(e)}`);
   } finally {
     loading = false;
     render();
@@ -664,7 +667,7 @@ async function toggleCategoryListed(cat: string): Promise<void> {
     categoryConfigs = await client().getStoreCategories(String(me?.storeId ?? ''));
     setStatus(`Category ${cfg.listed ? 'hidden' : 'listed'} · ${cat}`);
   } catch (e) {
-    setStatus(`Category change could not be confirmed: ${friendlyError(e)}`);
+    setStatus(`Category change was not confirmed: ${friendlyError(e)}`);
   } finally {
     loading = false;
     render();
@@ -688,7 +691,7 @@ async function saveCategoryTimings(cat: string): Promise<void> {
     categoryConfigs = [saved, ...categoryConfigs.filter((c) => String(c.name) !== cat)];
     setStatus(`Timings saved · ${cat}`);
   } catch (e) {
-    setStatus(`Timing change could not be confirmed: ${friendlyError(e)}`);
+    setStatus(`Timing change was not confirmed: ${friendlyError(e)}`);
   } finally {
     loading = false;
     render();
@@ -738,7 +741,7 @@ async function saveDish(pid: string): Promise<void> {
     await reloadMenu();
     setStatus(`Saved · ${String(p.name)}`);
   } catch (e) {
-    setStatus(`Menu update could not be confirmed: ${friendlyError(e)}`);
+    setStatus(`Menu update was not confirmed: ${friendlyError(e)}`);
   } finally {
     loading = false;
     render();
@@ -1633,7 +1636,8 @@ const SPARK_SUGGESTIONS = [
 /** Swiggy's Finance destination: the store's weekly settlement statements. */
 function renderFinance(): string {
   const body = settlements.length
-    ? `<table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
+    ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view.</p>
+      <table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
       ${settlements.map((w) => `<tr>
         <td>${escapeHtml(w.week)}</td>
         <td>${paisa(w.grossPaisa)}</td>
@@ -1642,7 +1646,7 @@ function renderFinance(): string {
         <td><span class="badge">${escapeHtml(w.status)}</span></td>
       </tr>`).join('\n')}
     </tbody></table>`
-    : `<p class="muted">No settlements yet — statements appear after the first payout week.</p>`;
+    : `<p class="muted">No settlement records loaded. Refresh after checking your connection; this is not confirmation that no payout is due.</p>`;
   return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${body}</section>`;
 }
 

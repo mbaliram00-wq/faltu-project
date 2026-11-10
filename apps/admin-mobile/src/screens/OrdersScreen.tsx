@@ -5,7 +5,7 @@
  * CURRENT STATE with the authoritative EVENT TIMELINE. Every privileged action
  * routes through the confirmation sheet — this screen never mutates directly.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
@@ -49,11 +49,48 @@ export function OrdersScreen({
   const [selectedId, setSelectedId] = useState<string | null>(initialOrderId ?? null);
   const [events, setEvents] = useState<OrderEvent[] | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
+  const eventsRequestId = useRef(0);
 
   const selected = useMemo(
     () => (selectedId ? state.orders.find((o) => String(o.id) === selectedId) ?? null : null),
     [selectedId, state.orders],
   );
+  const [lookupOrder, setLookupOrder] = useState<Order | null>(null);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupRetryCount, setLookupRetryCount] = useState(0);
+  const [dismissedInitialOrderId, setDismissedInitialOrderId] = useState<string | null>(null);
+  const activeInitialOrderId = initialOrderId && dismissedInitialOrderId !== initialOrderId
+    ? initialOrderId
+    : null;
+
+  // Incident links can reference orders outside the first-page queue. Resolve
+  // them by id rather than silently dropping the operator back to the list.
+  // A dismissed deep link must not reopen after Back, and stale fetches must
+  // not resurrect a detail screen after the operator has returned to the queue.
+  useEffect(() => {
+    let active = true;
+    if (!activeInitialOrderId) {
+      setLookupOrder(null);
+      setLookupLoading(false);
+      return () => { active = false; };
+    }
+    const inQueue = state.orders.find((o) => String(o.id) === activeInitialOrderId);
+    if (inQueue) {
+      setLookupOrder(null);
+      setLookupLoading(false);
+      return () => { active = false; };
+    }
+    setLookupLoading(true);
+    setLookupOrder(null);
+    void actions.openOrder(activeInitialOrderId).then((order) => {
+      if (active) setLookupOrder(order);
+    }).finally(() => {
+      if (active) setLookupLoading(false);
+    });
+    return () => { active = false; };
+  }, [activeInitialOrderId, state.orders, actions.openOrder, lookupRetryCount]);
+
+  const selectedOrder = selected ?? lookupOrder;
 
   const options = useMemo(() => {
     const counts = new Map<string, number>();
@@ -74,45 +111,82 @@ export function OrdersScreen({
     [state.orders, statusFilter],
   );
 
-  const loadEvents = async (orderId: string) => {
+  const loadEvents = useCallback(async (orderId: string) => {
+    const requestId = ++eventsRequestId.current;
     setEvents(null);
     setEventsError(null);
     try {
-      setEvents(await actions.loadOrderEvents(orderId));
+      const nextEvents = await actions.loadOrderEvents(orderId);
+      if (requestId === eventsRequestId.current) setEvents(nextEvents);
     } catch (e) {
-      setEventsError(e instanceof Error ? e.message : String(e));
+      if (requestId === eventsRequestId.current) {
+        setEventsError(e instanceof Error ? e.message : String(e));
+      }
     }
-  };
+  }, [actions.loadOrderEvents]);
 
-  const openDetail = async (order: Order) => {
+  const activeOrderId = selectedOrder ? String(selectedOrder.id) : null;
+  useEffect(() => {
+    if (!activeOrderId) {
+      eventsRequestId.current += 1;
+      setEvents(null);
+      setEventsError(null);
+      return;
+    }
+    void loadEvents(activeOrderId);
+    return () => {
+      // Ignore a slow history response after changing orders or leaving detail.
+      eventsRequestId.current += 1;
+    };
+  }, [activeOrderId, loadEvents]);
+
+  const openDetail = (order: Order) => {
     setSelectedId(String(order.id));
-    await loadEvents(String(order.id));
   };
 
-  // After any settled mutation, re-read this order's history so the audit trail
-  // shows what the console just did.
+  // After any settled mutation, re-read the currently visible order history.
   const mutationAt = state.lastMutationAt;
   useEffect(() => {
-    if (mutationAt && selectedId) void loadEvents(selectedId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mutationAt]);
+    if (mutationAt && activeOrderId) void loadEvents(activeOrderId);
+  }, [mutationAt, activeOrderId, loadEvents]);
 
-  if (selected) {
+  if (selectedOrder) {
     return (
       <OrderDetail
-        order={selected}
+        order={selectedOrder}
         events={events}
         eventsError={eventsError}
         state={state}
         actions={actions}
         theme={theme}
-        onBack={() => setSelectedId(null)}
-        onReloadEvents={() => void loadEvents(String(selected.id))}
+        onBack={() => {
+          setSelectedId(null);
+          setLookupOrder(null);
+          setLookupLoading(false);
+          setDismissedInitialOrderId(initialOrderId ?? null);
+        }}
+        onReloadEvents={() => void loadEvents(String(selectedOrder.id))}
       />
     );
   }
 
   const firstLoad = state.connected && state.lastLoadedAt == null && state.freshness !== 'OFFLINE';
+  if (activeInitialOrderId && lookupLoading) {
+    return <View style={styles.wrap}><SkeletonList theme={theme} count={2} /></View>;
+  }
+  if (activeInitialOrderId && !lookupLoading && !lookupOrder && !selected) {
+    return (
+      <ErrorState
+        title="Order not found in current queue"
+        body={`Order ${shortId(activeInitialOrderId)} could not be loaded from the API.`}
+        recovery="Refresh the order queue or verify the incident reference before taking action."
+        theme={theme}
+        onRetry={() => {
+          setLookupRetryCount((count) => count + 1);
+        }}
+      />
+    );
+  }
   if (firstLoad) {
     return (
       <View style={styles.wrap}>

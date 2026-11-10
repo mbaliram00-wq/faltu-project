@@ -25,10 +25,12 @@
 | `apps/admin-mobile/src/lib/format.test.ts` | admin-mobile | 7 tests |
 | `apps/admin-mobile/src/lib/freshness.test.ts` | admin-mobile | 10 tests |
 | `apps/admin-mobile/src/lib/health.test.ts` | admin-mobile | 27 tests |
+| `apps/admin-mobile/src/lib/orders-deep-link.test.ts` | admin-mobile | 4 tests |
 | `apps/admin-mobile/src/lib/refund-status.test.ts` | admin-mobile | 16 tests |
 | `apps/admin-mobile/src/lib/timeline.test.ts` | admin-mobile | 9 tests |
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
 | `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 6 tests |
+| `apps/admin-web/src/lib/cookie-session-fetch.test.ts` | admin-web | 3 tests |
 | `apps/admin-web/src/main.test.ts` | admin-web | 1 tests |
 | `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 16 tests |
 | `apps/backend/monolith/src/account-delete.test.ts` | monolith | 2 tests |
@@ -131,8 +133,9 @@
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
 | `apps/dark-store-mobile/src/copy.test.ts` | dark-store-mobile | 2 tests |
 | `apps/dark-store-mobile/src/pickup-handover.test.ts` | dark-store-mobile | 8 tests |
-| `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 2 tests |
-| `apps/dark-store-web/src/main.test.ts` | dark-store-web | 1 tests |
+| `apps/dark-store-mobile/src/role-ownership-regression.test.ts` | dark-store-mobile | 4 tests |
+| `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 3 tests |
+| `apps/dark-store-web/src/main.test.ts` | dark-store-web | 2 tests |
 | `apps/delivery-app/src/availability-machine.test.ts` | delivery-app | 28 tests |
 | `apps/delivery-app/src/chrome.test.ts` | delivery-app | 5 tests |
 | `apps/delivery-app/src/cod-collect.test.ts` | delivery-app | 12 tests |
@@ -179,6 +182,7 @@
 | `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/partner-scope.test.ts` | restaurant-mobile | 8 tests |
+| `apps/restaurant-mobile/src/partner-ux-regression.test.ts` | restaurant-mobile | 4 tests |
 | `apps/restaurant-mobile/src/pdf-share.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/sync-state.test.ts` | restaurant-mobile | 10 tests |
@@ -329,7 +333,7 @@
 | `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
-| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 9 tests |
+| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 25 tests |
