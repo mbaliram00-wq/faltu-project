@@ -123,7 +123,9 @@ let audioCtx: AudioContext | null = null;
 
 // Zomato dish detail (Phase 3): photos, nutrition, GST, spice, add-ons.
 let menuProducts: StoreProduct[] = [];
-/** '' = denied/empty handled distinctly; populated by friendlyError on 403. */
+/** Store + user + role that owns the cached catalog; prevents cross-outlet reuse. */
+let menuProductsScopeKey = '';
+/** A failed read is distinct from a confirmed empty menu. */
 let menuLoadError = '';
 let menuSearch = '';
 /** Category configs (listed/timings) for the timings editor — empty on 403. */
@@ -361,6 +363,11 @@ async function refresh() {
     ordersSyncError = '';
     notifications = [];
     store = null;
+    menuProducts = [];
+    menuProductsScopeKey = '';
+    menuLoadError = '';
+    menuAddons.clear();
+    closeMenuEditor();
     render();
     return;
   }
@@ -492,12 +499,42 @@ async function refresh() {
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
   try { storeReport = await api.getStoreReport(sid, reportDays); } catch { storeReport = null; }
   try { storeMetrics = await api.getStoreMetrics(sid, reportDays); } catch { storeMetrics = null; }
-  // Menu read: partner/manager/admin only — a kitchen 403 is a denial, not an empty list.
-  menuLoadError = '';
-  menuProducts = (await api.listStoreProducts(sid, { includeUnlisted: true }).catch((e) => {
-    menuLoadError = friendlyError(e);
-    return [];
-  })) as StoreProduct[];
+  // Menu cache ownership includes user, role and store. Clear it before a
+  // scope change so a failed read for outlet B can never show outlet A's menu.
+  const menuScopeKey = `${String(me?.sub ?? '')}|${String(me?.role ?? '')}|${sid}`;
+  if (menuProductsScopeKey !== menuScopeKey) {
+    menuProducts = [];
+    menuProductsScopeKey = menuScopeKey;
+    menuLoadError = '';
+    menuAddons.clear();
+    closeMenuEditor();
+  }
+  // Kitchen roles do not own menu management. A 403 is access denial, not empty.
+  if (!['partner', 'manager', 'admin'].includes(String(me?.role ?? ''))) {
+    menuProducts = [];
+    menuLoadError = 'Menu management is not available for this role.';
+    menuAddons.clear();
+    closeMenuEditor();
+  } else if (!sid) {
+    menuProducts = [];
+    menuLoadError = 'Select an outlet to load its menu.';
+  } else {
+    try {
+      const nextMenu = await api.listStoreProducts(sid, { includeUnlisted: true });
+      if (refreshSequence !== ordersRefreshSequence) return;
+      menuProducts = nextMenu;
+      menuLoadError = '';
+    } catch (e) {
+      if (refreshSequence !== ordersRefreshSequence) return;
+      menuLoadError = friendlyError(e);
+      // Revoked access must not leave previously visible menu data on screen.
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        menuProducts = [];
+        menuAddons.clear();
+        closeMenuEditor();
+      }
+    }
+  }
   if (!menuProducts.some((p) => String(p.id) === menuEditId)) closeMenuEditor();
   // P2 feedback: any console role may try; a 403 renders a friendly line, not an empty card.
   feedbackLoadError = '';
@@ -531,11 +568,32 @@ function menuRows(): StoreProduct[] {
 /** Refetch dishes (and the open editor's add-ons) after a menu write. */
 async function reloadMenu(): Promise<void> {
   const sid = String(me?.storeId ?? '');
-  menuProducts = (await client()
-    .listStoreProducts(sid, { includeUnlisted: true })
-    .catch(() => [])) as StoreProduct[];
+  const scopeKey = `${String(me?.sub ?? '')}|${String(me?.role ?? '')}|${sid}`;
+  if (menuProductsScopeKey !== scopeKey) {
+    menuProducts = [];
+    menuProductsScopeKey = scopeKey;
+    menuAddons.clear();
+    closeMenuEditor();
+  }
+  try {
+    const nextMenu = await client().listStoreProducts(sid, { includeUnlisted: true });
+    menuProducts = nextMenu;
+    menuLoadError = '';
+  } catch (e) {
+    menuLoadError = friendlyError(e);
+    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+      menuProducts = [];
+      menuAddons.clear();
+      closeMenuEditor();
+    }
+    throw e;
+  }
   if (menuEditId) {
-    try { menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId)); } catch { /* keep cached */ }
+    try {
+      menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId));
+    } catch {
+      // Keep the last confirmed add-ons if this secondary read fails.
+    }
   }
 }
 
@@ -558,14 +616,19 @@ async function addVariant(pid: string): Promise<void> {
   loading = true;
   render();
   const sid = String(me?.storeId ?? '');
-  await client().createProductVariant(sid, pid, { name, pricePaisa: paisa, variantLabel: label || undefined });
-  menuDrafts.delete(`${pid}:v-name`);
-  menuDrafts.delete(`${pid}:v-label`);
-  menuDrafts.delete(`${pid}:v-price`);
-  await reloadMenu();
-  loading = false;
-  render();
-  setStatus(`Variant added · ${name}`);
+  try {
+    await client().createProductVariant(sid, pid, { name, pricePaisa: paisa, variantLabel: label || undefined });
+    menuDrafts.delete(`${pid}:v-name`);
+    menuDrafts.delete(`${pid}:v-label`);
+    menuDrafts.delete(`${pid}:v-price`);
+    await reloadMenu();
+    setStatus(`Variant added · ${name}`);
+  } catch (e) {
+    setStatus(`Variant change could not be confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** Flip a category's listed state (visible on the buyer menu). */
@@ -574,11 +637,16 @@ async function toggleCategoryListed(cat: string): Promise<void> {
   if (!cfg) return;
   loading = true;
   render();
-  await client().patchStoreCategoryListed(String(me?.storeId ?? ''), String(cfg.id));
-  categoryConfigs = await client().getStoreCategories(String(me?.storeId ?? ''));
-  loading = false;
-  render();
-  setStatus(`Category ${cfg.listed ? 'hidden' : 'listed'} · ${cat}`);
+  try {
+    await client().patchStoreCategoryListed(String(me?.storeId ?? ''), String(cfg.id));
+    categoryConfigs = await client().getStoreCategories(String(me?.storeId ?? ''));
+    setStatus(`Category ${cfg.listed ? 'hidden' : 'listed'} · ${cat}`);
+  } catch (e) {
+    setStatus(`Category change could not be confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** UPSERT the category's day-window timings from the two time inputs. */
@@ -589,16 +657,20 @@ async function saveCategoryTimings(cat: string): Promise<void> {
   const timings = from || to ? { from: from || null, to: to || null } : null;
   loading = true;
   render();
-  categoryConfigs = [
-    await client().putStoreCategoryConfig(String(me?.storeId ?? ''), cat, {
+  try {
+    const saved = await client().putStoreCategoryConfig(String(me?.storeId ?? ''), cat, {
       listed: cfg?.listed ?? true,
       sortOrder: cfg?.sortOrder ?? 0,
       timings,
-    }),
-  ].concat(categoryConfigs.filter((c) => String(c.name) !== cat));
-  loading = false;
-  render();
-  setStatus(`Timings saved · ${cat}`);
+    });
+    categoryConfigs = [saved, ...categoryConfigs.filter((c) => String(c.name) !== cat)];
+    setStatus(`Timings saved · ${cat}`);
+  } catch (e) {
+    setStatus(`Timing change could not be confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** PATCH a dish from its editor drafts: photo, nutrition, GST, spice, meat, serving. */
