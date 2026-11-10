@@ -178,6 +178,7 @@
 | `apps/restaurant-mobile/src/finance-statement.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/i18n.test.ts` | restaurant-mobile | 17 tests |
 | `apps/restaurant-mobile/src/labels.test.ts` | restaurant-mobile | 45 tests |
+| `apps/restaurant-mobile/src/menu-recovery.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-mobile/src/order-ops.test.ts` | restaurant-mobile | 18 tests |
 | `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
@@ -190,6 +191,7 @@
 | `apps/restaurant-web/src/alerts.test.ts` | restaurant-web | 10 tests |
 | `apps/restaurant-web/src/labels.test.ts` | restaurant-web | 18 tests |
 | `apps/restaurant-web/src/login.test.ts` | restaurant-web | 9 tests |
+| `apps/restaurant-web/src/menu-recovery.test.ts` | restaurant-web | 4 tests |
 | `apps/restaurant-web/src/order-errors.test.ts` | restaurant-web | 5 tests |
 | `apps/restaurant-web/src/order-sync.test.ts` | restaurant-web | 2 tests |
 | `apps/restaurant-web/src/outlets.test.ts` | restaurant-web | 3 tests |

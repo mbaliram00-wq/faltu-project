@@ -596,6 +596,7 @@ async function reloadMenu(): Promise<void> {
     }
     menuProducts = nextMenu;
     menuLoadError = '';
+    // A failed read is not an empty menu: preserve the last confirmed snapshot.
     if (menuEditId && !menuProducts.some((p) => String(p.id) === menuEditId)) closeMenuEditor();
   } catch (e) {
     if (requestId === menuRequestId && scopeKey === menuProductsScopeKey) {
@@ -606,8 +607,6 @@ async function reloadMenu(): Promise<void> {
         closeMenuEditor();
       }
     }
-    throw e;
-  }
     throw e;
   }
   if (menuEditId) {
