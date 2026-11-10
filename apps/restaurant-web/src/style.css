@@ -445,3 +445,19 @@ html.partner-console.dark button.auth-cta:disabled:not(.ghost):not(.danger):not(
 .partner-sync-warning #retry-orders {
   flex-shrink: 0;
 }
+
+/* Menu read recovery: show last confirmed data without exposing stale edits. */
+.partner-menu-sync-warning {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  flex-wrap: wrap; margin: .75rem 0; padding: .75rem 1rem;
+  border: 1px solid var(--color-status-warning); border-left-width: 4px;
+  border-radius: .5rem; background: var(--color-status-warning-surface);
+  color: var(--color-status-warning);
+}
+.partner-menu-sync-warning p { margin: .25rem 0; overflow-wrap: anywhere; }
+.partner-menu-sync-warning #retry-menu { min-height: 44px; flex-shrink: 0; }
+.menu-last-confirmed { display: grid; gap: .5rem; margin: .75rem 0; padding-left: 1.25rem; }
+@media (max-width: 36rem) {
+  .partner-menu-sync-warning { align-items: stretch; }
+  .partner-menu-sync-warning #retry-menu { width: 100%; }
+}
