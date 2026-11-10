@@ -26,4 +26,13 @@ describe('admin order incident deep links', () => {
     expect(source).toContain('actions.openOrder, lookupRetryCount');
     expect(source).toContain('setLookupRetryCount((count) => count + 1)');
   });
+  it('loads the fetched order timeline and ignores stale responses from previous selections', () => {
+    expect(source).toContain('const activeOrderId = selectedOrder ? String(selectedOrder.id) : null;');
+    expect(source).toContain('void loadEvents(activeOrderId)');
+    expect(source).toContain('const requestId = ++eventsRequestId.current');
+    expect(source).toContain('if (requestId === eventsRequestId.current) setEvents(nextEvents)');
+    expect(source).toContain('eventsRequestId.current += 1');
+    expect(source).toContain('onReloadEvents={() => void loadEvents(String(order.id))}');
+  });
+
 });
