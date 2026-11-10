@@ -117,6 +117,14 @@ let confirmResolve: ((value: boolean) => void) | null = null;
  * control plane — no one-tap destructive actions (prompt §2 / §31).
  */
 function confirmModal(kind: AdminActionKind, target: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    setStatus('Offline — privileged actions are blocked until the connection returns.');
+    return Promise.resolve(false);
+  }
+  if (!loadedAt || Date.now() - loadedAt > STALE_MS) {
+    setStatus('Admin data is stale. Refresh and verify the current state before retrying this action.');
+    return Promise.resolve(false);
+  }
   const impact = actionImpact(kind, shortTarget(target));
   return new Promise((resolve) => {
     confirmResolve = resolve;
@@ -1368,7 +1376,10 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
     svcLng = (document.querySelector('#svcLng') as HTMLInputElement | null)?.value.trim() ?? '';
     const lat = parseFloat(svcLat);
     const lng = parseFloat(svcLng);
-    if (isNaN(lat) || isNaN(lng)) { setStatus('Enter valid lat/lng'); return; }
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      setStatus('Enter valid coordinates (latitude −90 to 90, longitude −180 to 180)');
+      return;
+    }
     void client()
       .checkServiceability({ lat, lng })
       .then((r) => {
@@ -1376,9 +1387,11 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
         if (!el) return;
         if (!r.serviceable) {
           el.innerHTML = '<p class="muted">Not serviceable at this location</p>';
-        } else {
-          const b = r.best!;
+        } else if (r.best) {
+          const b = r.best;
           el.innerHTML = `<p><span class="badge">serviceable</span> ${escapeHtml(b.cityName)} · ${b.distanceKm.toFixed(1)}km away · ETA ${b.etaMinutes ?? '—'}m · store <code>${short(String(b.storeId ?? '—'))}</code></p>`;
+        } else {
+          el.innerHTML = '<p class="muted">Coverage matched, but no best store was returned. Verify the serviceability configuration.</p>';
         }
         setStatus(`Serviceability: ${r.serviceable ? 'yes' : 'no'} (${r.hits.length} city hit(s))`);
       })
