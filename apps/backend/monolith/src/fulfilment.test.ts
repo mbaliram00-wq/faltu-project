@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { whenStocked, type IsMenuStore, type StockLinesFn } from './fulfilment.js';
+import { reserveWithFallback, whenStocked, type IsMenuStore, type StockLinesFn } from './fulfilment.js';
 
 const LINES = [{ productId: 'p1', quantity: 2 }];
 
@@ -37,5 +37,32 @@ describe('whenStocked (fulfilment fork)', () => {
     const reserve = whenStocked(menu(['resto']), inner);
 
     await expect(reserve('grocery', LINES)).resolves.toBe(false);
+  });
+});
+
+
+describe('reserveWithFallback (durable operation identity)', () => {
+  it('uses distinct stable journal keys for promotion and fallback reservation', async () => {
+    const promote = vi.fn<StockLinesFn>().mockResolvedValue(false);
+    const reserve = vi.fn<StockLinesFn>().mockResolvedValue(true);
+
+    await expect(
+      reserveWithFallback(promote, reserve, 'grocery', LINES, 'buyer-1', 'order-1:reserve'),
+    ).resolves.toBe(true);
+
+    expect(promote).toHaveBeenCalledWith('grocery', LINES, 'buyer-1', 'order-1:reserve:promote');
+    expect(reserve).toHaveBeenCalledWith('grocery', LINES, undefined, 'order-1:reserve:reserve');
+  });
+
+  it('does not run fallback reservation when a SOFT hold is promoted', async () => {
+    const promote = vi.fn<StockLinesFn>().mockResolvedValue(true);
+    const reserve = vi.fn<StockLinesFn>().mockResolvedValue(true);
+
+    await expect(
+      reserveWithFallback(promote, reserve, 'grocery', LINES, 'buyer-1', 'order-1:reserve'),
+    ).resolves.toBe(true);
+
+    expect(promote).toHaveBeenCalledOnce();
+    expect(reserve).not.toHaveBeenCalled();
   });
 });

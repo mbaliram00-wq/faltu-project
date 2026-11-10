@@ -77,7 +77,7 @@ export function CheckoutScreen() {
         menuKeyRef.current = null;
       });
   }, [cart, products, api]);
-  const { token } = useSecureAuth();
+  const { token, loading: authLoading } = useSecureAuth();
   const { citySlug, lat: locLat, lng: locLng } = useLocation();
 
   const [promoCode, setPromoCode] = useState(String(route.params?.promoCode ?? ''));
@@ -102,6 +102,7 @@ export function CheckoutScreen() {
   const [quoteError, setQuoteError] = useState('');
   const quoteRequestId = useRef(0);
   const inFlight = useRef(false);
+  const [payStarting, setPayStarting] = useState(false);
 
   const lines = useMemo(
     () =>
@@ -119,6 +120,14 @@ export function CheckoutScreen() {
     [cart, products, menuProducts],
   );
   const subtotalPaisa = lines.reduce((s: number, i: any) => s + i.unitPricePaisa * (i.quantity ?? 0), 0);
+
+  // A cleared/absent session must not leave Checkout behind a disabled quote CTA.
+  // Wait for SecureStore hydration, then replace this route with the same
+  // allow-listed auth continuation used by CartScreen.
+  useEffect(() => {
+    if (authLoading || token || lines.length === 0) return;
+    (navigation as any).replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() });
+  }, [authLoading, token, lines.length, navigation, promoCode]);
   const pin =
     addresses.find(
       (a) =>
@@ -130,6 +139,7 @@ export function CheckoutScreen() {
         Math.abs(Number(a.lng) - locLng) < 1e-4,
     ) ?? addresses[0];
   const placing = checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING';
+  const submitting = placing || payStarting;
 
   const quoteOptions = useMemo(() => ({
     ...(citySlug?.trim() ? { citySlug: citySlug.trim() } : {}),
@@ -252,27 +262,35 @@ export function CheckoutScreen() {
   }, []);
 
   const pay = useCallback(async () => {
+    // Lock before biometric auth so rapid taps cannot open concurrent prompts
+    // and race two checkout requests.
     if (inFlight.current) return;
-    if (!token) {
-      toast('info', 'Sign in to pay. Your cart is saved.');
-      (navigation as any).navigate('orders');
-      return;
-    }
-    // No delivery pin → refuse before biometric/network. The server's
-    // require_pin flag is off by default, so it would otherwise place the
-    // order against the city anchor with no delivery location.
-    if (!pin) {
-      setError(NO_PIN_MESSAGE);
-      return;
-    }
-    if (serviceable === false) {
-      toast('error', 'Not serviceable at this pin');
-      return;
-    }
-    const authed = await requireBiometric('Authenticate to checkout');
-    if (!authed) { toast('info', 'Checkout cancelled'); return; }
     inFlight.current = true;
+    setPayStarting(true);
+    setError('');
     try {
+      if (!token) {
+        // Checkout lives in CartStack: replace this route so successful OTP
+        // returns to one checkout screen, with Cart as the Back destination.
+        (navigation as any).replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() });
+        return;
+      }
+      // No delivery pin → refuse before biometric/network. The server's
+      // require_pin flag is off by default, so it would otherwise place the
+      // order against the city anchor with no delivery location.
+      if (!pin) {
+        setError(NO_PIN_MESSAGE);
+        return;
+      }
+      if (serviceable === false) {
+        toast('error', 'Not serviceable at this pin');
+        return;
+      }
+      const authed = await requireBiometric('Authenticate to checkout');
+      if (!authed) {
+        toast('info', 'Checkout cancelled');
+        return;
+      }
       if (!checkoutQuote || Date.parse(checkoutQuote.expiresAt) <= Date.now()) {
         const refreshed = await refreshQuote();
         toast('info', refreshed ? 'Updated total loaded. Review it before paying.' : 'Unable to refresh the total. Try again.');
@@ -305,8 +323,9 @@ export function CheckoutScreen() {
       setError(errorMessage(e));
     } finally {
       inFlight.current = false;
+      setPayStarting(false);
     }
-  }, [token, serviceable, doCheckout, cart, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote]);
+  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
@@ -323,7 +342,7 @@ export function CheckoutScreen() {
   const toPayPaisa = checkoutQuote?.pricing.totalPaisa ?? 0;
   const needMore = Math.max(minOrderGap, checkoutQuote ? 0 : promo.missingPaisa);
   const blocked = checkoutBlocked({
-    placing,
+    placing: submitting,
     lineCount: lines.length,
     needMorePaisa: needMore,
     serviceable,
@@ -593,10 +612,10 @@ export function CheckoutScreen() {
           disabled={blocked}
           onPress={() => void pay()}
           accessibilityRole="button"
-          accessibilityState={{ disabled: blocked, busy: placing }}
+          accessibilityState={{ disabled: blocked, busy: submitting }}
           accessibilityLabel={checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Checkout total not ready'}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{placing ? 'Placing…' : quoteLoading ? 'Calculating…' : checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Refresh total'}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{placing ? 'Placing…' : payStarting ? 'Authenticating…' : quoteLoading ? 'Calculating…' : checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Refresh total'}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>

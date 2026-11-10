@@ -63,7 +63,9 @@ export async function verifyDpopProof(opts: {
   clockToleranceSec?: number;
   /** challenge nonce validator (monolith wires Redis) */
   nonceValidator?: (nonce: string | undefined) => Promise<boolean>;
-  /** replay guard: return true when jti already seen */
+  /** Atomically reserve the proof jti for the full accepted proof lifetime. */
+  rememberJti?: (jti: string, ttlSec: number) => Promise<boolean | void>;
+  /** Replay guard retained for pure callers/tests; middleware uses rememberJti atomically. */
   seenJti?: (jti: string) => Promise<boolean>;
 }): Promise<{ jkt: string; payload: DpopPayload }> {
   const header = decodeProtectedHeader(opts.proof);
@@ -122,8 +124,8 @@ export interface RequireDpopOpts {
   proofKeyToJkt: (token: string) => Promise<string | null>;
   /** Replay guard: true when jti already seen. */
   seenJti?: (jti: string) => Promise<boolean>;
-  /** Remember a used jti (Redis SET NX + TTL; no-op when omitted). */
-  rememberJti?: (jti: string) => Promise<void>;
+  /** Atomically SET-NX a used jti. Return false when another request already claimed it. */
+  rememberJti?: (jti: string, ttlSec: number) => Promise<boolean | void>;
   /** Challenge nonce validator (server nonces for high-security endpoints). */
   nonceValidator?: (nonce: string | undefined) => Promise<boolean>;
   clockToleranceSec?: number;
@@ -149,21 +151,24 @@ export function requireDpop(opts: RequireDpopOpts) {
         throw new AppError(401, 'DPOP_PROOF_MISSING', 'DPoP proof header required');
       }
       const htu = opts.htu ? opts.htu(req) : `${req.protocol}://${req.get('host') ?? ''}${req.originalUrl ?? req.url}`;
-      const proofJkt = (await verifyDpopProof({
+      const verified = await verifyDpopProof({
         proof,
         expectedHtm: req.method,
         expectedHtu: htu,
         nonceValidator: opts.nonceValidator,
-        seenJti: opts.seenJti,
+        // Do not perform a non-atomic read-before-write in middleware. The SET-NX below is the replay authority.
         clockToleranceSec: opts.clockToleranceSec,
-      })).jkt;
-      if (opts.rememberJti) {
-        const jti = decodeJwtPayload(proof).jti;
-        await opts.rememberJti(jti);
-      }
+      });
       const tokenJkt = await opts.proofKeyToJkt(token);
-      if (!tokenJkt || tokenJkt !== proofJkt) {
+      if (!tokenJkt || tokenJkt !== verified.jkt) {
         throw new AppError(401, 'DPOP_JKT_MISMATCH', 'proof key not bound to access token');
+      }
+      if (opts.rememberJti) {
+        const seconds = (opts.clockToleranceSec ?? DEFAULT_CLOCK_TOLERANCE_SEC) * 2;
+        const claimed = await opts.rememberJti(verified.payload.jti, Math.max(1, Math.ceil(seconds)));
+        if (claimed === false) throw new DpopError('REPLAY', 'jti already used');
+      } else if (opts.seenJti) {
+        if (await opts.seenJti(verified.payload.jti)) throw new DpopError('REPLAY', 'jti already used');
       }
       next();
     } catch (e) {

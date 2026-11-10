@@ -46,6 +46,7 @@ import {
 import { prefersReducedMotion, escapeHtml, short, paisa, bindEvent } from '@faltu/utils/ui';
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { correctTypo, fuzzyMatch } from './lib/search';
+import { productBadges } from './lib/product-badges';
 import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
 import { trapFocus } from './lib/focus';
@@ -69,15 +70,6 @@ function vegBadge(p: { veg?: boolean | string | null; name: string }): string {
   if (productVeg(p)) return `<span class="veg-badge" title="Vegetarian" aria-label="Vegetarian" role="img">${icon('leaf', 'icon-sm')}</span>`;
   if (p.veg === false || p.veg === 'false') return `<span class="veg-badge" title="Non-vegetarian" aria-label="Non-vegetarian" role="img">${icon('coffee', 'icon-sm')}</span>`;
   return '';
-}
-function productBadges(p: { id?: string | number | null; rating?: number | null; ordersCount?: number }): string {
-  const isBestseller = Number(p.rating) >= 4.5;
-  const isPopular = Number(p.ordersCount) >= 10;
-  let h = '';
-  if (isBestseller) h += ' <span class="badge-bestseller" title="Top rated" aria-label="Bestseller"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Bestseller</span>';
-  if (isPopular) h += ' <span class="badge-popular" title="Frequently ordered" aria-label="Popular"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg> Popular</span>';
-  if (sponsored.has(String(p.id))) h += ' <span class="badge-sponsored" title="Sponsored placement" aria-label="Sponsored">Sponsored</span>';
-  return h;
 }
 function productFooter(p: { category?: string | null; rating?: number | null; weight?: string; brand?: string }): string {
   let h = '';
@@ -228,6 +220,8 @@ let addressBook: {
   citySlug: string | null;
   label: string | null;
 }[] = [];
+let addressBookError: string | null = null;
+let addressBookLoading = false;
 let cart: Cart | null = null;
 /** Latest server quote is usable only for the exact local cart/options snapshot. */
 let activeCheckoutQuote: { quote: CheckoutQuote; requestKey: string } | null = null;
@@ -249,9 +243,9 @@ let cartStock: {
 } | null = null;
 let favorites: FavoritesList | null = null;
 let statusMsg = '';
-/** Stage 7 lite demo pin (Gurgaon Sector 29) */
-let pinLat = '28.46';
-let pinLng = '77.03';
+/** Coordinates are populated only from an explicitly selected saved delivery pin. */
+let pinLat = '';
+let pinLng = '';
 /** Stage 49: optional pin label */
 let pinLabel = '';
 /** Set once GET /cart/pin has been attempted — pin is fetched lazily at its only consumer (checkout), not on boot. */
@@ -283,8 +277,48 @@ const PULL_THRESHOLD = 80;
 // Multi-step checkout flow
 let checkoutStep: 'address' | 'offer' | 'payment' | 'confirm' | null = null;
 let checkoutAddress: any = null;
+let selectedCheckoutAddressId = '';
+let addressSelectionRequestId = 0;
+let addressSelectionBusy = false;
 let checkoutPromo: any = null;
 let checkoutPaymentMethod: string = 'cod';
+
+function isValidSavedDeliveryPin(address: any): boolean {
+  if (!address || typeof address.id !== 'string' || !address.id.trim()) return false;
+  if (address.lat == null || address.lng == null) return false;
+  const latText = String(address.lat).trim();
+  const lngText = String(address.lng).trim();
+  if (!latText || !lngText) return false;
+  const lat = Number(latText);
+  const lng = Number(lngText);
+  return Number.isFinite(lat) && lat >= -90 && lat <= 90
+    && Number.isFinite(lng) && lng >= -180 && lng <= 180;
+}
+
+function selectedDeliveryAddress(): any | null {
+  if (!selectedCheckoutAddressId) return null;
+  return addressBook.find((address) =>
+    address.id === selectedCheckoutAddressId && isValidSavedDeliveryPin(address),
+  ) ?? null;
+}
+
+function applySelectedDeliveryAddress(address: any): boolean {
+  if (!isValidSavedDeliveryPin(address)) return false;
+  checkoutAddress = address;
+  selectedCheckoutAddressId = address.id;
+  pinLat = String(Number(address.lat));
+  pinLng = String(Number(address.lng));
+  pinLabel = String(address.label ?? '');
+  return true;
+}
+
+function clearSelectedDeliveryAddress(): void {
+  checkoutAddress = null;
+  selectedCheckoutAddressId = '';
+  pinLat = '';
+  pinLng = '';
+  pinLabel = '';
+}
 
 /**
  * Backend-supported tenders for buyer-web checkout (`cart` validators: `PREPAID | COD`).
@@ -835,12 +869,33 @@ async function loadNotifications() {
 
 async function loadAddressBook() {
   const reqId = ++addrRequestId;
+  addressBookLoading = true;
+  addressBookError = null;
+  syncReactState();
   try {
     const book = await client().listDeliveryPins();
     if (reqId !== addrRequestId) return; // stale — newer request in flight
     addressBook = book.items ?? [];
+    addressBookError = null;
+    const selected = selectedCheckoutAddressId
+      ? addressBook.find((a) => a.id === selectedCheckoutAddressId)
+      : null;
+    if (selected && isValidSavedDeliveryPin(selected)) {
+      applySelectedDeliveryAddress(selected);
+    } else {
+      clearSelectedDeliveryAddress();
+    }
   } catch {
-    addressBook = [];
+    if (reqId === addrRequestId) {
+      // Preserve the last confirmed address list and primary selection. A
+      // transport failure is not proof that the buyer has no saved locations.
+      addressBookError = 'Could not load saved delivery locations. Check your connection and retry.';
+    }
+  } finally {
+    if (reqId === addrRequestId) {
+      addressBookLoading = false;
+      syncReactState();
+    }
   }
 }
 
@@ -935,12 +990,20 @@ async function loadFavorites() {
 async function loadDeliveryPin() {
   try {
     const p = await client().getDeliveryPin();
-    pinLat = String(p.lat);
-    pinLng = String(p.lng);
-    pinLabel = p.label ? String(p.label) : '';
+    const matchingAddress = addressBook.find((a) =>
+      isValidSavedDeliveryPin(a)
+      && Number(a.lat) === Number(p.lat)
+      && Number(a.lng) === Number(p.lng),
+    );
+    if (matchingAddress) {
+      applySelectedDeliveryAddress(matchingAddress);
+    } else if (!selectedDeliveryAddress()) {
+      clearSelectedDeliveryAddress();
+    }
     if (p.citySlug) selectedCitySlug = p.citySlug;
   } catch {
-    // GET /cart/pin 404s by design when no pin is saved — keep demo defaults, surface nothing.
+    // No saved primary pin is a normal first-use state; never retain demo coordinates.
+    if (!selectedDeliveryAddress()) clearSelectedDeliveryAddress();
   } finally {
     pinLoaded = true;
   }
@@ -980,16 +1043,35 @@ async function loadProducts() {
   // Cross-store search: on /search the query spans the mode's whole store
   // pool (GET /catalog/search/global) — no selectedStoreId needed.
   if (typeof window !== 'undefined' && window.location.pathname === '/search') {
-    // Idle /search (no query, no category): clear instead of dumping the pool.
-    if (!productQuery && !productCategory) {
-      products = [];
-      categories = [];
-      searchStores = [];
+    // Each filter/query request invalidates the previous result set and owns
+    // the loading/error state until it settles. This prevents stale products
+    // and stale finally blocks from winning a fast query change.
+    const reqId = ++productsRequestId;
+    products = [];
+    categories = [];
+    searchStores = [];
+    searchBackend = '';
+    if (!productQuery.trim() && !productCategory) {
+      productsLoading = false;
+      listLoading = false;
+      setSharedState({
+        products: [],
+        categories: [],
+        searchStores: [],
+        searchLoading: false,
+        searchError: null,
+      });
       return;
     }
-    const reqId = ++productsRequestId;
     productsLoading = true;
     listLoading = true;
+    setSharedState({
+      products: [],
+      categories: [],
+      searchStores: [],
+      searchLoading: true,
+      searchError: null,
+    });
     const intent = parseSearchIntent(productQuery);
     const q = (intent.text || productQuery).trim();
     const budget = intent.budgetPaisa ?? null;
@@ -1003,13 +1085,21 @@ async function loadProducts() {
         ...(budget != null ? { maxPricePaisa: budget } : {}),
       });
       if (reqId !== productsRequestId) return; // stale — newer request in flight
-      products = result.products;
+      products = result.products ?? [];
       categories = result.categories ?? [];
       searchStores = result.stores ?? [];
       searchBackend = result.backend ?? '';
+    } catch (e) {
+      if (reqId === productsRequestId) {
+        setSharedState({ searchError: friendlyError(e) });
+      }
     } finally {
-      productsLoading = false;
-      listLoading = false;
+      if (reqId === productsRequestId) {
+        productsLoading = false;
+        listLoading = false;
+        setSharedState({ searchLoading: false });
+        render();
+      }
     }
     return;
   }
@@ -1079,15 +1169,27 @@ productsLoading = false;
 
 async function placeAndPay(productId: string) {
   if (!selectedStoreId) return;
+  if (addressBookError || addressBookLoading) {
+    setStatus('Could not verify saved delivery locations. Retry loading your addresses before placing this order.', 'error');
+    return;
+  }
   setStatus('Creating order…');
   try {
     const api = client();
-    // Buy-now has no cart checkout, so the dropoff comes from the saved
-    // delivery pin (same source the cart path uses).
-    // Selection wins: don't let the lazy pin refetch stomp a just-picked address.
-    if (!pinLoaded && !checkoutAddress) await loadDeliveryPin();
-    const lat = Number(pinLat);
-    const lng = Number(pinLng);
+    // Buy-now must use a verified saved delivery address, never a city/demo anchor.
+    if (!pinLoaded && !selectedDeliveryAddress()) await loadDeliveryPin();
+    const deliveryAddress = selectedDeliveryAddress();
+    if (!deliveryAddress) {
+      toastWithAction(
+        'Select a saved delivery address before placing this order.',
+        'Manage addresses',
+        () => navigate('/addresses'),
+        'info',
+      );
+      return;
+    }
+    const lat = Number(deliveryAddress.lat);
+    const lng = Number(deliveryAddress.lng);
     const order = await api.createOrder(
       {
         storeId: selectedStoreId,
@@ -1301,11 +1403,12 @@ async function addToCart(
 let checkoutInFlight = false;
 
 function checkoutQuoteOptions() {
-  const lat = Number(pinLat);
-  const lng = Number(pinLng);
+  const address = selectedDeliveryAddress();
+  const lat = address ? Number(address.lat) : NaN;
+  const lng = address ? Number(address.lng) : NaN;
   return {
     citySlug: selectedCitySlug,
-    ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}),
+    ...(address && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}),
     ...(tipPaisa > 0 ? { tipPaisa } : {}),
     ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
     ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
@@ -1350,11 +1453,21 @@ async function checkoutCartAndPay() {
   setSharedState({ paymentStatus: 'idle' });
   let overlay: HTMLElement | null = null;
   let checkoutSubmitted = false;
-  let checkoutOptions = checkoutQuoteOptions();
+  let checkoutOptions: ReturnType<typeof checkoutQuoteOptions>;
   try {
     const api = client();
-    // Selection wins: don't let the lazy pin refetch stomp a just-picked address.
-    if (!pinLoaded && !checkoutAddress) await loadDeliveryPin();
+    if (addressBookError || addressBookLoading) {
+      setStatus('Could not verify saved delivery locations. Retry loading your addresses before paying.', 'error');
+      return;
+    }
+    // Load the saved primary pin when available, then require its address-book entry.
+    if (!pinLoaded && !selectedDeliveryAddress()) await loadDeliveryPin();
+    const deliveryAddress = selectedDeliveryAddress();
+    if (!deliveryAddress) {
+      setStatus('Choose a saved delivery address before continuing to payment.', 'error');
+      return;
+    }
+    applySelectedDeliveryAddress(deliveryAddress);
     checkoutOptions = checkoutQuoteOptions();
 
     // Never auto-reduce an order and send it to payment without a review.
@@ -2071,7 +2184,7 @@ function patchProductList() {
           <li class="product-row${ratingClass}">
             ${p.imageUrl ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="80" height="80" />` : ''}
             <button type="button" class="product-info" data-detail="${p.id}" style="cursor:pointer;background:none;border:none;padding:0;text-align:left;width:100%">
-              <div class="product-name">${escapeHtml(p.name)} ${vegBadge(p)}${productBadges(p)}</div>
+              <div class="product-name">${escapeHtml(p.name)} ${vegBadge(p)}${productBadges(p, sponsored)}</div>
               <div class="product-meta">
                 ${originalPrice ? `<span class="product-price-original" aria-label="Original price ${fmtPaisa(originalPrice)}">${fmtPaisa(originalPrice)}</span>` : ''}
                 <span class="product-price">${fmtPaisa(p.pricePaisa)}</span>${savings && savings > 0 ? `<span class="product-savings-badge" aria-label="You save ${fmtPaisa(savings)}">${fmtPaisa(savings)} off</span>` : ''}
@@ -4673,12 +4786,22 @@ bindEvent(document.querySelector('#checkSvc'), 'click', () => {
       .then(async (r) => {
         serviceability = r;
         if (r.serviceable) {
-          // Stage 28 lite: auto-save pin after successful check
+          // Stage 28 lite: auto-save pin after successful check. A manually
+          // entered pin is not a saved address-book selection by itself.
           try {
             await client().setDeliveryPin({ lat, lng, citySlug: selectedCitySlug });
+            const matchingAddress = addressBook.find((address) =>
+              isValidSavedDeliveryPin(address)
+              && Number(address.lat) === lat
+              && Number(address.lng) === lng,
+            );
+            if (matchingAddress) applySelectedDeliveryAddress(matchingAddress);
+            else clearSelectedDeliveryAddress();
           } catch {
-            /* non-fatal */
+            clearSelectedDeliveryAddress();
           }
+        } else {
+          clearSelectedDeliveryAddress();
         }
         setStatus(
           r.serviceable
@@ -4702,7 +4825,13 @@ bindEvent(document.querySelector('#savePin'), 'click', () => {
         ...(pinLabel ? { label: pinLabel } : { label: null }),
       })
       .then((p) => {
-        pinLabel = p.label ? String(p.label) : '';
+        const matchingAddress = addressBook.find((address) =>
+          isValidSavedDeliveryPin(address)
+          && Number(address.lat) === Number(p.lat)
+          && Number(address.lng) === Number(p.lng),
+        );
+        if (matchingAddress) applySelectedDeliveryAddress(matchingAddress);
+        else clearSelectedDeliveryAddress();
         setStatus(
           `Pin saved · ${p.lat}, ${p.lng}${p.citySlug ? ` · ${p.citySlug}` : ''}${
             p.label ? ` · “${p.label}”` : ''
@@ -4967,9 +5096,13 @@ bindEvent(document.querySelector('#saveToBook'), 'click', () => {
       void client()
         .useDeliveryPin(id)
         .then((r) => {
-          pinLat = String(r.pin.lat);
-          pinLng = String(r.pin.lng);
-          pinLabel = r.pin.label ? String(r.pin.label) : '';
+          const matchingAddress = addressBook.find((address) =>
+            isValidSavedDeliveryPin(address)
+            && Number(address.lat) === Number(r.pin.lat)
+            && Number(address.lng) === Number(r.pin.lng),
+          );
+          if (matchingAddress) applySelectedDeliveryAddress(matchingAddress);
+          else clearSelectedDeliveryAddress();
           setStatus(
             `Using ${r.pin.label || `${r.pin.lat},${r.pin.lng}`} as primary pin`,
           );
@@ -4985,6 +5118,7 @@ bindEvent(document.querySelector('#saveToBook'), 'click', () => {
         .removeDeliveryPin(id)
         .then((book) => {
           addressBook = book.items ?? [];
+          if (selectedCheckoutAddressId === id) clearSelectedDeliveryAddress();
           setStatus(`Address removed · ${addressBook.length} left`);
           render();
         })
@@ -5382,18 +5516,7 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['checkoutAddr'];
       const addr = addressBook.find((a) => a.id === id);
-      if (addr) {
-        checkoutAddress = addr;
-        // Sync the selected address into the pin state — the pin vars are the
-        // single source sent at checkout (cart + buy-now); without this the
-        // order carries the old pin's coordinates while the UI shows the card.
-        if (Number.isFinite(Number(addr.lat)) && Number.isFinite(Number(addr.lng))) {
-          pinLat = String(addr.lat);
-          pinLng = String(addr.lng);
-          pinLabel = String(addr.label ?? 'Saved address');
-        }
-        render();
-      }
+      if (applySelectedDeliveryAddress(addr)) render();
     });
   });
 
@@ -5569,6 +5692,10 @@ function syncReactState(): void {
     fmtPaisa,
     cartTotals,
     addressBook,
+    addressBookError,
+    addressBookLoading,
+    selectedCheckoutAddressId,
+    addressSelectionBusy,
     checkoutPaymentMethod,
     productQuery,
     productCategory,
@@ -5582,10 +5709,15 @@ function syncReactState(): void {
 
 function getReactHandlers(): Partial<AppState> {
   return (reactHandlers ??= {
+    refreshAddressBook: async () => {
+      await loadAddressBook();
+      render();
+    },
     addToCart: (productId: string, storeId?: string) => addToCart(productId, storeId),
     startCheckout: () => {
       if (!cart?.items?.length) return;
       checkoutStep = 'address';
+      selectedCheckoutAddressId = checkoutAddress?.id ?? '';
       navigate('/checkout');
       syncReactState();
     },
@@ -5677,11 +5809,14 @@ function getReactHandlers(): Partial<AppState> {
         ...(addr.label ? { label: addr.label } : {}),
       });
       addressBook = book.items ?? [];
+      addressBookError = null;
       render();
     },
     removeAddress: async (id) => {
       const book = await client().removeDeliveryPin(id);
       addressBook = book.items ?? [];
+      addressBookError = null;
+      if (selectedCheckoutAddressId === id) clearSelectedDeliveryAddress();
       render();
     },
     updateCartItemQty: async (productId: string, qty: number) => {
@@ -5729,22 +5864,51 @@ function getReactHandlers(): Partial<AppState> {
     devLogin,
     applySession,
     logout,
-    selectCheckoutAddress: (id: string) => {
+    selectCheckoutAddress: async (id: string) => {
+      if (addressSelectionBusy) return;
       const addr = addressBook.find((a: { id: string }) => a.id === id);
-      if (addr) {
-        checkoutAddress = addr;
-        // Same pin sync as the DOM handler — React-shell path must match.
-        if (Number.isFinite(Number(addr.lat)) && Number.isFinite(Number(addr.lng))) {
-          pinLat = String(addr.lat);
-          pinLng = String(addr.lng);
-          pinLabel = String(addr.label ?? 'Saved address');
+      if (!isValidSavedDeliveryPin(addr)) return;
+
+      const requestId = ++addressSelectionRequestId;
+      addressSelectionBusy = true;
+      // Clear the old selected pin immediately. Checkout stays disabled until
+      // the server confirms that the newly chosen saved pin became primary.
+      clearSelectedDeliveryAddress();
+      render();
+      try {
+        await client().useDeliveryPin(id);
+        if (requestId !== addressSelectionRequestId) return;
+        const current = addressBook.find((a: { id: string }) => a.id === id);
+        if (!applySelectedDeliveryAddress(current)) {
+          throw new Error('The selected delivery address is no longer available.');
         }
-        render();
+        addressBookError = null;
+        setStatus('Delivery address selected');
+      } catch (e) {
+        if (requestId === addressSelectionRequestId) setStatus(friendlyError(e), 'error');
+      } finally {
+        if (requestId === addressSelectionRequestId) {
+          addressSelectionBusy = false;
+          render();
+        }
       }
     },
     nextCheckoutStep: () => {
-      if (checkoutStep === 'address') checkoutStep = 'offer';
-      else if (checkoutStep === 'offer') checkoutStep = 'payment';
+      if (checkoutStep === 'address') {
+        if (addressBookError || addressBookLoading) {
+          setStatus('Verify your saved delivery locations before continuing. Retry loading your addresses.', 'error');
+          render();
+          return;
+        }
+        const address = selectedDeliveryAddress();
+        if (!address) {
+          setStatus('Choose a saved delivery address before continuing.', 'error');
+          render();
+          return;
+        }
+        applySelectedDeliveryAddress(address);
+        checkoutStep = 'offer';
+      } else if (checkoutStep === 'offer') checkoutStep = 'payment';
       else if (checkoutStep === 'payment') checkoutStep = 'confirm';
       render();
     },
@@ -5765,14 +5929,10 @@ function getReactHandlers(): Partial<AppState> {
       await checkoutCartAndPay();
     },
     searchProducts: async (q: string) => {
+      // Keep the raw query here: loadProducts parses budgets/meal intent and
+      // sends those constraints to the catalog search endpoint.
       productQuery = q;
-      setSharedState({ searchLoading: true });
-      try {
-        await loadProducts();
-      } finally {
-        setSharedState({ searchLoading: false });
-        render();
-      }
+      await loadProducts();
     },
   });
 }
