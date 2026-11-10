@@ -56,17 +56,24 @@ export function OrdersScreen({
   );
   const [lookupOrder, setLookupOrder] = useState<Order | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupRetryCount, setLookupRetryCount] = useState(0);
+  const [dismissedInitialOrderId, setDismissedInitialOrderId] = useState<string | null>(null);
+  const activeInitialOrderId = initialOrderId && dismissedInitialOrderId !== initialOrderId
+    ? initialOrderId
+    : null;
 
   // Incident links can reference orders outside the first-page queue. Resolve
   // them by id rather than silently dropping the operator back to the list.
+  // A dismissed deep link must not reopen after Back, and stale fetches must
+  // not resurrect a detail screen after the operator has returned to the queue.
   useEffect(() => {
     let active = true;
-    if (!initialOrderId) {
+    if (!activeInitialOrderId) {
       setLookupOrder(null);
       setLookupLoading(false);
       return () => { active = false; };
     }
-    const inQueue = state.orders.find((o) => String(o.id) === initialOrderId);
+    const inQueue = state.orders.find((o) => String(o.id) === activeInitialOrderId);
     if (inQueue) {
       setLookupOrder(null);
       setLookupLoading(false);
@@ -74,13 +81,13 @@ export function OrdersScreen({
     }
     setLookupLoading(true);
     setLookupOrder(null);
-    void actions.openOrder(initialOrderId).then((order) => {
+    void actions.openOrder(activeInitialOrderId).then((order) => {
       if (active) setLookupOrder(order);
     }).finally(() => {
       if (active) setLookupLoading(false);
     });
     return () => { active = false; };
-  }, [initialOrderId, state.orders, actions.openOrder]);
+  }, [activeInitialOrderId, state.orders, actions.openOrder, lookupRetryCount]);
 
   const selectedOrder = selected ?? lookupOrder;
 
@@ -135,25 +142,30 @@ export function OrdersScreen({
         state={state}
         actions={actions}
         theme={theme}
-        onBack={() => setSelectedId(null)}
-        onReloadEvents={() => void loadEvents(String(selected.id))}
+        onBack={() => {
+          setSelectedId(null);
+          setLookupOrder(null);
+          setLookupLoading(false);
+          setDismissedInitialOrderId(initialOrderId ?? null);
+        }}
+        onReloadEvents={() => void loadEvents(String(order.id))}
       />
     );
   }
 
   const firstLoad = state.connected && state.lastLoadedAt == null && state.freshness !== 'OFFLINE';
-  if (initialOrderId && lookupLoading) {
+  if (activeInitialOrderId && lookupLoading) {
     return <View style={styles.wrap}><SkeletonList theme={theme} count={2} /></View>;
   }
-  if (initialOrderId && !lookupLoading && !lookupOrder && !selected) {
+  if (activeInitialOrderId && !lookupLoading && !lookupOrder && !selected) {
     return (
       <ErrorState
         title="Order not found in current queue"
-        body={`Order ${shortId(initialOrderId)} could not be loaded from the API.`}
+        body={`Order ${shortId(activeInitialOrderId)} could not be loaded from the API.`}
         recovery="Refresh the order queue or verify the incident reference before taking action."
         theme={theme}
         onRetry={() => {
-          void actions.openOrder(initialOrderId).then(setLookupOrder).catch(() => setLookupOrder(null));
+          setLookupRetryCount((count) => count + 1);
         }}
       />
     );
