@@ -531,11 +531,21 @@ function menuRows(): StoreProduct[] {
 /** Refetch dishes (and the open editor's add-ons) after a menu write. */
 async function reloadMenu(): Promise<void> {
   const sid = String(me?.storeId ?? '');
-  menuProducts = (await client()
-    .listStoreProducts(sid, { includeUnlisted: true })
-    .catch(() => [])) as StoreProduct[];
+  // A failed read is not an empty menu: preserve the last confirmed snapshot.
+  try {
+    menuProducts = (await client().listStoreProducts(sid, { includeUnlisted: true })) as StoreProduct[];
+    menuLoadError = '';
+    if (menuEditId && !menuProducts.some((p) => String(p.id) === menuEditId)) closeMenuEditor();
+  } catch (e) {
+    menuLoadError = friendlyError(e);
+    throw e;
+  }
   if (menuEditId) {
-    try { menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId)); } catch { /* keep cached */ }
+    try {
+      menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId));
+    } catch {
+      // Keep the last confirmed add-ons if only this secondary read fails.
+    }
   }
 }
 
@@ -558,14 +568,19 @@ async function addVariant(pid: string): Promise<void> {
   loading = true;
   render();
   const sid = String(me?.storeId ?? '');
-  await client().createProductVariant(sid, pid, { name, pricePaisa: paisa, variantLabel: label || undefined });
-  menuDrafts.delete(`${pid}:v-name`);
-  menuDrafts.delete(`${pid}:v-label`);
-  menuDrafts.delete(`${pid}:v-price`);
-  await reloadMenu();
-  loading = false;
-  render();
-  setStatus(`Variant added · ${name}`);
+  try {
+    await client().createProductVariant(sid, pid, { name, pricePaisa: paisa, variantLabel: label || undefined });
+    await reloadMenu();
+    menuDrafts.delete(`${pid}:v-name`);
+    menuDrafts.delete(`${pid}:v-label`);
+    menuDrafts.delete(`${pid}:v-price`);
+    setStatus(`Variant added · ${name}`);
+  } catch (e) {
+    setStatus(`Variant was not confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** Flip a category's listed state (visible on the buyer menu). */
@@ -574,11 +589,16 @@ async function toggleCategoryListed(cat: string): Promise<void> {
   if (!cfg) return;
   loading = true;
   render();
-  await client().patchStoreCategoryListed(String(me?.storeId ?? ''), String(cfg.id));
-  categoryConfigs = await client().getStoreCategories(String(me?.storeId ?? ''));
-  loading = false;
-  render();
-  setStatus(`Category ${cfg.listed ? 'hidden' : 'listed'} · ${cat}`);
+  try {
+    await client().patchStoreCategoryListed(String(me?.storeId ?? ''), String(cfg.id));
+    categoryConfigs = await client().getStoreCategories(String(me?.storeId ?? ''));
+    setStatus(`Category ${cfg.listed ? 'hidden' : 'listed'} · ${cat}`);
+  } catch (e) {
+    setStatus(`Category change was not confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** UPSERT the category's day-window timings from the two time inputs. */
@@ -589,16 +609,20 @@ async function saveCategoryTimings(cat: string): Promise<void> {
   const timings = from || to ? { from: from || null, to: to || null } : null;
   loading = true;
   render();
-  categoryConfigs = [
-    await client().putStoreCategoryConfig(String(me?.storeId ?? ''), cat, {
+  try {
+    const saved = await client().putStoreCategoryConfig(String(me?.storeId ?? ''), cat, {
       listed: cfg?.listed ?? true,
       sortOrder: cfg?.sortOrder ?? 0,
       timings,
-    }),
-  ].concat(categoryConfigs.filter((c) => String(c.name) !== cat));
-  loading = false;
-  render();
-  setStatus(`Timings saved · ${cat}`);
+    });
+    categoryConfigs = [saved, ...categoryConfigs.filter((c) => String(c.name) !== cat)];
+    setStatus(`Timings saved · ${cat}`);
+  } catch (e) {
+    setStatus(`Timing change was not confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** PATCH a dish from its editor drafts: photo, nutrition, GST, spice, meat, serving. */
@@ -639,11 +663,16 @@ async function saveDish(pid: string): Promise<void> {
   if (Object.keys(input).length === 0) return setStatus('No change to save');
   loading = true;
   render();
-  await client().patchProduct(pid, input);
-  await reloadMenu();
-  loading = false;
-  render();
-  setStatus(`Saved · ${String(p.name)}`);
+  try {
+    await client().patchProduct(pid, input);
+    await reloadMenu();
+    setStatus(`Saved · ${String(p.name)}`);
+  } catch (e) {
+    setStatus(`Menu update was not confirmed: ${friendlyError(e)}`);
+  } finally {
+    loading = false;
+    render();
+  }
 }
 
 /** Create an add-on from the editor's name + price inputs (money in paisa). */
@@ -1504,7 +1533,8 @@ const SPARK_SUGGESTIONS = [
 /** Swiggy's Finance destination: the store's weekly settlement statements. */
 function renderFinance(): string {
   const body = settlements.length
-    ? `<table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
+    ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view.</p>
+      <table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
       ${settlements.map((w) => `<tr>
         <td>${escapeHtml(w.week)}</td>
         <td>${paisa(w.grossPaisa)}</td>
@@ -1513,7 +1543,7 @@ function renderFinance(): string {
         <td><span class="badge">${escapeHtml(w.status)}</span></td>
       </tr>`).join('\n')}
     </tbody></table>`
-    : `<p class="muted">No settlements yet — statements appear after the first payout week.</p>`;
+    : `<p class="muted">No settlement records loaded. Refresh after checking your connection; this is not confirmation that no payout is due.</p>`;
   return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${body}</section>`;
 }
 

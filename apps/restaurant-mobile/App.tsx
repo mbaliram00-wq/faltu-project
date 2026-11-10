@@ -876,9 +876,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             const result = await api.listStoreProducts(sid, { includeUnlisted: true });
             if (!isCurrentSession()) return;
             setProducts(result);
-          } catch {
+          } catch (e) {
             if (!isCurrentSession()) return;
-            setProducts([]);
+            // Keep the last confirmed catalog. A 403/network error is not an empty menu.
+            setSyncIssue((current) => current || `Menu unavailable: ${friendlyError(e)}`);
           }
           try {
             const result = await api.listStoreRatings(sid, 10);
@@ -3348,7 +3349,28 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const renderMenu = () => (
     <View style={styles.flex}>
       <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, gap: space.xs }}>
-        {/* Swiggy's menu header: "Menu Items | Add-ons" + "+ Create Category". */}
+        {syncIssue ? (
+          <View
+            accessibilityRole="alert"
+            style={{
+              padding: space.sm,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: colors.statusWarning,
+              backgroundColor: colors.statusWarningSurface,
+              gap: space.xs,
+            }}
+          >
+            <Text style={{ color: colors.statusWarning, fontSize: 13, fontWeight: '600' }}>
+              {syncIssue}
+            </Text>
+            <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+              {lastLoadedAt ? `Last successful sync: ${new Date(lastLoadedAt).toLocaleTimeString()}` : 'No successful sync in this session'}
+            </Text>
+            <Btn title="Retry sync" compact variant="soft" loading={loading} onPress={() => void load()} accessibilityLabel="Retry partner data sync" />
+          </View>
+        ) : null}
+        {/* Faltu partner menu navigation: items and add-ons remain separate. */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
           {(['items', 'addons'] as const).map((t) => {
             const on = menuTab === t;
@@ -3805,8 +3827,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         ListEmptyComponent={
           loading && products.length === 0 ? (
             <SkeletonList rows={4} />
+          ) : syncIssue ? (
+            <Empty icon="alert-circle" title="Menu could not be loaded" sub="Retry sync before treating this as an empty menu." />
           ) : storeId ? (
-            <Empty icon="book" title="No dishes" sub="Tap Add to create one" />
+            <Empty icon="book" title="No dishes yet" sub="Add the first dish to start your menu." />
           ) : (
             <Empty icon="book" title="No outlet selected" sub="Pick one in More → Outlets" />
           )

@@ -179,6 +179,7 @@
 | `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/partner-scope.test.ts` | restaurant-mobile | 8 tests |
+| `apps/restaurant-mobile/src/partner-ux-regression.test.ts` | restaurant-mobile | 4 tests |
 | `apps/restaurant-mobile/src/pdf-share.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/sync-state.test.ts` | restaurant-mobile | 10 tests |
