@@ -19,7 +19,12 @@ export type AdminActionKind =
   | 'FLAG_DISABLE'
   | 'FLAG_ENABLE'
   | 'CITY_CONFIG'
-  | 'PROMO_DISABLE';
+  | 'PROMO_DISABLE'
+  | 'PROMO_ENABLE'
+  | 'AUTO_ASSIGN'
+  | 'ASSIGN_RIDER'
+  | 'RESTOCK_INVENTORY'
+  | 'FLAG_UNKILL';
 
 export interface ActionImpact {
   title: string;
@@ -107,6 +112,41 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
         message: `Promo ${target} will stop being redeemable immediately.`,
         confirmLabel: 'Disable promo',
         tone: 'primary',
+      };
+    case 'PROMO_ENABLE':
+      return {
+        title: 'Enable promo?',
+        message: `Promo ${target} will become redeemable immediately. Verify its discount, minimum order and validity before proceeding.`,
+        confirmLabel: 'Enable promo',
+        tone: 'primary',
+      };
+    case 'AUTO_ASSIGN':
+      return {
+        title: 'Auto-assign packed orders?',
+        message: `${target} will be passed to the dispatch matcher. Rider offers may be sent immediately; confirm the queue is ready.`,
+        confirmLabel: 'Auto-assign queue',
+        tone: 'primary',
+      };
+    case 'ASSIGN_RIDER':
+      return {
+        title: 'Offer order to a rider?',
+        message: `Order ${target} will be offered to an eligible rider. Confirm that the order is packed and ready for handoff.`,
+        confirmLabel: 'Offer to rider',
+        tone: 'primary',
+      };
+    case 'RESTOCK_INVENTORY':
+      return {
+        title: 'Change inventory quantity?',
+        message: `Inventory for ${target} will increase. Confirm the physical count and selected facility before writing stock.`,
+        confirmLabel: 'Confirm restock',
+        tone: 'primary',
+      };
+    case 'FLAG_UNKILL':
+      return {
+        title: 'Restore this feature flag?',
+        message: `Flag ${target} will be removed from kill-switch state and enabled for its configured rollout scope.`,
+        confirmLabel: 'Restore flag',
+        tone: 'danger',
       };
   }
 }
