@@ -5,8 +5,8 @@ const source = readFileSync(new URL('./ProductDetailScreen.tsx', import.meta.url
 
 describe('food product detail presentation', () => {
   it('detects restaurant dishes from the loaded store context', () => {
-    expect(source).toContain('const isFoodProduct = Boolean(store?.cuisine?.trim());');
-    expect(source).toContain("From {store.name}");
+    expect(source).toContain('const isFoodProduct = Boolean(currentStore?.cuisine?.trim());');
+    expect(source).toContain("From {currentStore.name}");
   });
 
   it('requests per-dish add-ons only for confirmed food stores', () => {
