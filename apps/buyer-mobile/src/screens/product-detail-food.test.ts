@@ -18,6 +18,7 @@ describe('food product detail presentation', () => {
 
   it('requests per-dish add-ons only for confirmed food stores', () => {
     expect(source).toContain('!storeId || !productId || !isFoodProduct');
+    expect(source).toContain('setAddons([]);');
     expect(source).toContain('.listProductAddons(storeId, productId)');
     expect(source).toContain('[productId, storeId, isFoodProduct]');
   });
