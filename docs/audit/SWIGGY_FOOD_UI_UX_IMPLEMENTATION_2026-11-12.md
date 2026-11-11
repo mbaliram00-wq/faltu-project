@@ -125,14 +125,14 @@ Every core screen must be checked for:
 ### Completed in this branch
 - Added a tri-state restaurant availability resolver based on the store's own `openNow` payload. Merchant manual intake (including CLOSED/PAUSED) must not be overridden by the generic city-level `LocationContext.delivery` result; missing store availability remains `unknown`.
 - Updated Restaurant Detail so unknown store availability is neutral, confirmed closed blocks menu ADD, and opening hours are displayed from the store's own `openLocal/closeLocal` values.
-- Updated Home restaurant cards to use each store's own city-anchor ETA/open state. The global `/stores` directory is not geo-scoped, so Home now calls the shelf “Restaurants on Faltu” and the hero “Restaurant spotlight” with a “View menu” action instead of claiming “Nearby”, “Delivering now” or “Order now”.
+- Updated Home store cards to use each store's own city-anchor ETA/open state. Neither Food nor Grocery `/stores` listing is geo-scoped, so Home labels the lists “Restaurants on Faltu” / “Grocery stores on Faltu” and counts listed stores rather than claiming nearby/deliverable coverage. The Food hero is a “Restaurant spotlight” with a “View menu” action, not “Delivering now” / “Order now”.
 - Scoped empty-Discover trending suggestions by service mode: Food shows dish/restaurant terms; Grocery shows grocery/brand terms.
-- Fixed the Food free-delivery filter so a missing/null fee does not count as zero/free; only an explicitly zero fee or a valid free-delivery threshold qualifies.
+- Fixed the Food free-delivery filter so missing/null delivery fees do not count as zero/free; only an explicitly zero fee or a positive fee with a valid positive free-delivery threshold qualifies.
 - Made Product Detail food-aware using the loaded store's cuisine: restaurant dishes display backend-supplied serving, spice and meat metadata when present; food variants say “Serving size”; grocery PDPs keep “Pack size”.
 - Scoped per-dish add-on fetching to confirmed food stores, avoiding an unnecessary request on every grocery PDP. Selected optional add-ons continue to update the visible total.
 - Hardened Checkout address verification: a failed address-book/serviceability read stays `unknown` (payment remains blocked), displays a retryable error instead of falsely claiming “no pin” or “out of range”, and shows verification progress.
 - Added/updated regression coverage for store-level availability, restaurant detail hours, Home directory claims, mode-specific search suggestions, unknown delivery fees, food Product Detail and Checkout address recovery.
-- Refreshed Food Home and Restaurant Details docs to record the actual backend data contract and remaining geo-serviceability gap.
+- Refreshed Food Home, Grocery Home and Restaurant Details docs to record the actual backend data contract and remaining geo-serviceability gap.
 
 ### Next ordered work
 1. **P0 — Transaction trust:** verify quote/price/stock changes, payment pending/unknown, idempotency and app-restart recovery on real buyer flows.
