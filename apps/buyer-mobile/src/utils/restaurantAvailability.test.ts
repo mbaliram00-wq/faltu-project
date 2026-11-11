@@ -2,18 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { restaurantAvailability } from './restaurantAvailability';
 
 describe('restaurantAvailability', () => {
-  it('uses active delivery-context availability when it is known', () => {
-    expect(restaurantAvailability(true, false)).toBe('open');
-    expect(restaurantAvailability(false, true)).toBe('closed');
+  it('uses the restaurant store payload when intake is explicitly open or closed', () => {
+    expect(restaurantAvailability(true)).toBe('open');
+    expect(restaurantAvailability(false)).toBe('closed');
   });
 
-  it('falls back to the store snapshot when zone availability is absent', () => {
-    expect(restaurantAvailability(undefined, true)).toBe('open');
-    expect(restaurantAvailability(null, false)).toBe('closed');
-  });
-
-  it('preserves unknown instead of claiming the restaurant is open', () => {
+  it('preserves unknown when the store has no confirmed availability', () => {
     expect(restaurantAvailability()).toBe('unknown');
-    expect(restaurantAvailability(null, undefined)).toBe('unknown');
+    expect(restaurantAvailability(null)).toBe('unknown');
+    expect(restaurantAvailability(undefined)).toBe('unknown');
   });
 });
