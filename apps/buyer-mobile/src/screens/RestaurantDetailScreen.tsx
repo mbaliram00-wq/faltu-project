@@ -7,6 +7,7 @@
  */
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
+  ActivityIndicator,
   RefreshControl,
   ScrollView,
   SectionList,
@@ -78,7 +79,13 @@ export function RestaurantDetailScreen() {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  // Split errors: Promise.all raced one shared setError between store+menu loads.
+  const [menuRefreshing, setMenuRefreshing] = useState(false);
+  // Each read owns its result. A slower response for an old outlet/query must
+  // never replace the current store's data or clear its loading state.
+  const storeRequestIdRef = useRef(0);
+  const menuRequestIdRef = useRef(0);
+  const screenRequestIdRef = useRef(0);
+  const refreshRequestIdRef = useRef(0);
   const [storeError, setStoreError] = useState('');
   const [menuError, setMenuError] = useState('');
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -87,41 +94,86 @@ export function RestaurantDetailScreen() {
 
   const loadStore = useCallback(async () => {
     if (!storeId) return;
+    const requestId = ++storeRequestIdRef.current;
     try {
-      const s = await api.getStore(storeId);
-      setStore(s);
+      const nextStore = await api.getStore(storeId);
+      if (requestId !== storeRequestIdRef.current) return;
+      setStore(nextStore);
       setStoreError('');
     } catch (e) {
-      setStoreError(errorMessage(e));
+      if (requestId === storeRequestIdRef.current) setStoreError(errorMessage(e));
     }
   }, [api, storeId]);
 
   const loadMenu = useCallback(async (q?: string) => {
     if (!storeId) return;
+    const requestId = ++menuRequestIdRef.current;
+    setMenuRefreshing(true);
     try {
-      const r = await api.searchCatalog(storeId, { q: q?.trim() || undefined });
-      setProducts(r.products ?? []);
-      setCategories(r.categories ?? []);
+      const result = await api.searchCatalog(storeId, { q: q?.trim() || undefined });
+      if (requestId !== menuRequestIdRef.current) return;
+      setProducts(result.products ?? []);
+      setCategories(result.categories ?? []);
       setMenuError('');
     } catch (e) {
-      setMenuError(errorMessage(e));
+      // Keep the last successful snapshot visible, but mark it stale and pause
+      // quick-add until a fresh read succeeds.
+      if (requestId === menuRequestIdRef.current) setMenuError(errorMessage(e));
+    } finally {
+      if (requestId === menuRequestIdRef.current) setMenuRefreshing(false);
     }
   }, [api, storeId]);
 
   const load = useCallback(async () => {
+    const requestId = ++screenRequestIdRef.current;
     setLoading(true);
     setStoreError('');
     setMenuError('');
-    await Promise.all([loadStore(), loadMenu()]);
-    setLoading(false);
+    try {
+      await Promise.all([loadStore(), loadMenu()]);
+    } finally {
+      if (requestId === screenRequestIdRef.current) setLoading(false);
+    }
   }, [loadStore, loadMenu]);
 
-  useEffect(() => { void load(); }, [storeId]);
+  useEffect(() => {
+    // A route can be reused for another restaurant. Do not flash the prior
+    // outlet's name, menu, category, or search query while the new one loads.
+    setStore(null);
+    setProducts([]);
+    setCategories([]);
+    setActiveCategory('');
+    setQuery('');
+    setVegOnly(false);
+    setRailVisible(false);
+    setStoreError('');
+    setMenuError('');
+    setMenuRefreshing(false);
+    setRefreshing(false);
+    void load();
+
+    return () => {
+      screenRequestIdRef.current += 1;
+      storeRequestIdRef.current += 1;
+      menuRequestIdRef.current += 1;
+      refreshRequestIdRef.current += 1;
+    };
+    // load is intentionally keyed by the route's storeId; provider identity
+    // changes must not restart the full screen load on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storeId]);
 
   const onRefresh = useCallback(() => {
+    const requestId = ++refreshRequestIdRef.current;
     setRefreshing(true);
-    void load().finally(() => setRefreshing(false));
+    void load().finally(() => {
+      if (requestId === refreshRequestIdRef.current) setRefreshing(false);
+    });
   }, [load]);
+
+  const retryMenu = useCallback(() => {
+    void loadMenu(query.trim() || undefined);
+  }, [loadMenu, query]);
 
   const handleSetQty = useCallback(async (productId: string, next: number) => {
     try {
@@ -210,8 +262,9 @@ export function RestaurantDetailScreen() {
   }, [store?.name, storeId]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const storeMatchesRoute = Boolean(store && String(store.id) === String(storeId));
 
-  if (loading && !store) {
+  if (loading && !storeMatchesRoute) {
     return (
       <View style={styles.root}>
         <SkeletonView blocks={STORE_SKELETON} />
@@ -219,7 +272,7 @@ export function RestaurantDetailScreen() {
     );
   }
 
-  if (storeError && !store) {
+  if (storeError && !storeMatchesRoute) {
     return (
       <View style={styles.root}>
         <EmptyStateView kind="offline" onCTA={() => void load()} />
@@ -336,6 +389,36 @@ export function RestaurantDetailScreen() {
           </TouchableOpacity>
         ) : null}
       </View>
+
+      {menuRefreshing ? (
+        <View style={[styles.menuNotice, { borderColor: colors.border, backgroundColor: colors.surface }]} testID="restaurant-menu-refreshing">
+          <ActivityIndicator size="small" color={colors.accent} />
+          <Text style={[type.caption, styles.menuNoticeText, { color: colors.textSecondary }]} accessibilityLiveRegion="polite">
+            Updating menu…
+          </Text>
+        </View>
+      ) : null}
+      {menuError && products.length > 0 ? (
+        <View
+          style={[styles.menuNotice, { borderColor: colors.statusWarning, backgroundColor: colors.statusWarningSurface }]}
+          testID="restaurant-menu-stale-warning"
+          accessibilityRole="alert"
+        >
+          <Text style={[type.caption, styles.menuNoticeText, { color: colors.statusWarning }]}>
+            Couldn’t refresh this menu. Showing the last loaded dishes. Adding is paused until the menu refreshes.
+          </Text>
+          <TouchableOpacity
+            onPress={retryMenu}
+            disabled={menuRefreshing}
+            testID="restaurant-menu-retry"
+            accessibilityRole="button"
+            accessibilityLabel="Retry menu refresh"
+            style={styles.menuNoticeAction}
+          >
+            <Text style={[type.label, { color: colors.statusWarning }]}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {/* Veg toggle sits in the header (not the sticky rail): it must be
           reachable before any scrolling, and it changes what the rail can jump
@@ -463,7 +546,7 @@ export function RestaurantDetailScreen() {
               variant="menu"
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}
-              orderable={!closed}
+              orderable={!closed && !menuError && !menuRefreshing}
               showHealthyStock={false}
               onAdd={() => void handleAddToCart(String(item.id))}
               onDec={() => void handleAdjustQty(String(item.id), -1)}
@@ -483,7 +566,7 @@ export function RestaurantDetailScreen() {
         onScrollToIndexFailed={() => { /* section jump beyond loaded range — sticky headers cover it */ }}
         ListEmptyComponent={
           menuError ? (
-            <EmptyStateView kind="offline" onCTA={() => void loadMenu()} />
+            <EmptyStateView kind="offline" onCTA={retryMenu} />
           ) : (
             // vegOnly can empty the list on its own — the CTA has to clear the
             // toggle too, or "Nothing matched that" is unactionable.
@@ -518,6 +601,24 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     statusPill: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14, marginTop: 8 },
     searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 8, marginBottom: 8, minHeight: 44 },
     searchInput: { flex: 1, fontSize: 15 },
+    menuNotice: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      marginBottom: 8,
+      borderWidth: 1,
+      borderRadius: 8,
+    },
+    menuNoticeText: { flex: 1, lineHeight: 18 },
+    menuNoticeAction: {
+      minHeight: MIN_TAP_TARGET,
+      minWidth: MIN_TAP_TARGET,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 8,
+    },
     filterRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
     vegChip: {
       flexDirection: 'row',
