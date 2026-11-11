@@ -406,8 +406,8 @@ export function RestaurantDetailScreen() {
             <Text style={[type.body, { color: colors.textSecondary }]}>{store.location}</Text>
           ) : null}
           <Text style={[type.body, { color: colors.textSecondary }]}>
-            {status.opensAt && status.closesAt
-              ? `Hours: ${status.opensAt} – ${status.closesAt}`
+            {store?.openLocal && store?.closeLocal
+              ? `Hours: ${store.openLocal} – ${store.closeLocal}`
               : 'Hours vary by day'}
           </Text>
           {status.etaLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>Delivery in {status.etaLabel}</Text> : null}
