@@ -24,6 +24,18 @@ describe('buyer home information hierarchy', () => {
     expect(source).toContain('compact bare');
   });
 
+  it('does not present the global store directory as geo-scoped nearby delivery', () => {
+    expect(source).toContain('title="Restaurants on Faltu"');
+    expect(source).toContain('${foodStores.length} listed');
+    expect(source).not.toContain('title="Nearby"');
+    expect(source).not.toContain('stores delivering');
+    expect(source).toContain('store={item}');
+    expect(source).not.toContain('openNow: delivery?.openNow');
+    expect(source).toContain("eyebrow: 'Restaurant spotlight'");
+    expect(source).toContain("cta: 'View menu'");
+    expect(source).not.toContain("eyebrow: 'Delivering now'");
+  });
+
   it('keeps the active service context ahead of service-specific suggestions', () => {
     const switcher = source.indexOf('<ServiceSwitcher available=');
     const promo = source.indexOf('{promoChips.length > 0');
