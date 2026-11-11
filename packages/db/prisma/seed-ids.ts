@@ -25,7 +25,12 @@ export const SEED = {
   product2Id: '44444444-4444-4444-8444-444444444444',
   /** Amul Cheese — Dairy substitute for demo (substitution smoke) */
   product3Id: '55550000-0000-4000-8000-000000000003',
-  /** Within the 1.3× substitute cap (butter 4500 → ≤5850); premium-but-legal demo swap */
+  /**
+   * Within the 1.3× substitute cap (butter 4500 → ≤5850); premium-but-legal demo swap.
+   * shortcut: price is demo-tuned to the substitute cap, not market (real Amul
+   * Cheese 200 g ≈ ₹130); seed a market-priced substitute SKU before showing
+   * these prices to a buyer.
+   */
   product3PricePaisa: 5000,
   product3AvailableQty: 50,
   /**
@@ -53,11 +58,14 @@ export const SEED = {
   slotAvailableId: '55555555-5555-4555-8555-555555555555',
   slotHardId: '66666666-6666-4666-8666-666666666666',
   productPricePaisa: 4500,
-  product2PricePaisa: 12_500,
+  /** Amul Toned Milk 1 L — ₹66/L (market MRP ₹75; the dark-store mock lists Amul Milk 1L at ₹66) */
+  product2PricePaisa: 6_600,
   /** GET /inventory returns available: 42, reserved: 3 */
   availableQty: 42,
   reservedQty: 3,
   product2AvailableQty: 100,
+  /** Retail-media campaign (Prisma AdCampaign) promoting Amul Butter in the demo store */
+  adCampaignId: 'cccccccc-cccc-4ccc-8ccc-0000000000f1',
 } as const;
 
 /** Food Home restaurants (FOOD_HOME.md) — Store.cuisine set = food, null = grocery. */

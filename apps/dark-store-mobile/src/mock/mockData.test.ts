@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { buildMockDay, canTransition, statusPath } from './mockData';
+import { makeMockClient } from './mockClient';
+
+const DELIVERY_FEE_PAISA = 2900;
+const FREE_DELIVERY_ABOVE_PAISA = 19900;
+
+describe('mock dataset', () => {
+  it('prices every order as subtotal + city delivery fee', () => {
+    for (const o of buildMockDay().orders) {
+      const subtotal = o.items.reduce((s, it) => s + it.quantity * it.unitPricePaisa, 0);
+      const fee = subtotal >= FREE_DELIVERY_ABOVE_PAISA ? 0 : DELIVERY_FEE_PAISA;
+      expect(o.totalPaisa).toBe(subtotal + fee);
+    }
+  });
+
+  it('walks only canonical transitions', () => {
+    for (const to of ['PAYMENT_CONFIRMED', 'PICKING', 'PACKED', 'DELIVERED', 'CANCELLED']) {
+      const path = statusPath(to);
+      expect(path[0]).toBe('CREATED');
+      expect(path.at(-1)).toBe(to);
+      for (let i = 1; i < path.length; i++) {
+        expect(canTransition(path[i - 1] as string, path[i] as string)).toBe(true);
+      }
+    }
+  });
+
+  it('emits a legal timeline per order', async () => {
+    const { client } = makeMockClient('normal');
+    const orders = await client.listOrders();
+    expect(orders.length).toBeGreaterThan(0);
+    for (const o of orders) {
+      const timeline = await client.getOrderTimeline(o.id);
+      expect(timeline.events.length).toBeGreaterThan(0);
+      for (const ev of timeline.events) {
+        expect(canTransition(ev.fromStatus, ev.toStatus)).toBe(true);
+      }
+      expect(timeline.events.at(-1)?.toStatus).toBe(o.status);
+    }
+  });
+
+  it('rejects a transition the server would refuse', async () => {
+    const { client } = makeMockClient('normal');
+    const orders = await client.listOrders();
+    const delivered = orders.find((o) => String(o.status) === 'DELIVERED');
+    expect(delivered).toBeDefined();
+    await expect(client.transitionOrderStatus(delivered!.id, 'PICKING')).rejects.toThrow(/illegal transition/);
+  });
+});

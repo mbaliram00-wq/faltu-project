@@ -71,7 +71,8 @@ const SEARCH_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.9, heightPx: 16 },
   { kind: 'text', widthRatio: 0.6, heightPx: 16 },
 ];
-const SEARCH_TRENDING = ['Milk', 'Bread', 'Eggs', 'Butter', 'Rice', 'Atta', 'Biryani', 'Pizza'];
+/** Static search shortcuts for the discover state — not live trend data. */
+const SEARCH_SUGGESTIONS = ['Milk', 'Bread', 'Eggs', 'Butter', 'Rice', 'Atta', 'Biryani', 'Pizza'];
 
 export function SearchScreen() {
   const { colors, space } = useTheme();
@@ -666,7 +667,7 @@ export function SearchScreen() {
                 {loading ? 'Searching…' : config.searchPlaceholder}
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
-                {SEARCH_TRENDING.map((term) => (
+                {SEARCH_SUGGESTIONS.map((term) => (
                   <TouchableOpacity
                     key={term}
                     onPress={() => setQuery(term)}

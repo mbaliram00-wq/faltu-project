@@ -12,6 +12,7 @@ import {
   type CatalogCategoryFacet,
   type Addon as AddonRow,
   type CityConfig,
+  type PromoCode,
   type ServiceabilityResult,
   type OrderTimeline,
   type FavoritesList,
@@ -137,6 +138,8 @@ let sponsored = new Map<string, string>();
 const shownAdImpressions = new Set<string>();
 let categories: CatalogCategoryFacet[] = [];
 let cities: CityConfig[] = [];
+/** Real promo codes from GET /config/promos — never a hardcoded offers list. */
+let promos: PromoCode[] = [];
 let selectedCitySlug = 'gurgaon';
 let searchBackend = '';
 /** Store hits from the last cross-store search (q-scoped, cap 8). */
@@ -1009,9 +1012,19 @@ async function loadDeliveryPin() {
   }
 }
 
+async function loadPromos() {
+  try {
+    promos = (await retry(() => client().listPromos())).filter((p) => p.enabled !== false);
+  } catch {
+    promos = [];
+    setStatus('Could not load offers — check your connection', 'error');
+  }
+}
+
 async function loadStores() {
   stores = await client().listStores();
   await loadCities();
+  await loadPromos();
   if (!selectedStoreId && stores[0]) selectedStoreId = String(stores[0].id);
   await Promise.all([
     loadNotifications(),
@@ -2659,7 +2672,7 @@ function render() {
                       `<option value="${escapeHtml(c.slug)}" ${c.slug === selectedCitySlug ? 'selected' : ''}>${escapeHtml(c.name)}</option>`,
                   )
                   .join('')
-              : '<option value="gurgaon">Gurgaon</option>'
+              : '<option value="">No cities loaded</option>'
           }
         </select>
         ${
@@ -3164,8 +3177,8 @@ function render() {
           </div>
           <div class="row u-row u-mb-6">
             <label for="promoCode" class="muted u-m0">Promo</label>
-            <input id="promoCode" value="${escapeHtml(promoCode)}" placeholder="FREEDEL" style="width:8rem" />
-            ${['', 'FREEDEL', 'WELCOME20', 'SAVE50', 'PCT10']
+            <input id="promoCode" value="${escapeHtml(promoCode)}" placeholder="${escapeHtml(promos[0]?.code ?? 'Promo code')}" style="width:8rem" />
+            ${['', ...promos.map((p) => p.code)]
               .map(
                 (c) =>
                   `<button type="button" class="${promoCode === c ? '' : 'ghost'}" data-promo="${escapeHtml(c)}">${c || 'None'}</button>`,
@@ -3175,27 +3188,20 @@ function render() {
           <div class="offers-section" style="margin-top:0.5rem">
             <button type="button" class="ghost" id="showOffers" style="font-size:0.8125rem;color:var(--color-orange)">🏷️ View all offers & coupons</button>
             <div id="offersPanel" class="offers-panel" style="display:none;margin-top:0.5rem">
-              <div class="offers-categories" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:0.5rem;margin-bottom:0.5rem">
-                ${['All Offers', 'Bank Offers', 'First Order', 'Free Delivery', 'Combo Deals'].map((cat, i) => `
-                  <button type="button" class="offers-category${i === 0 ? ' active' : ''}" data-offer-cat="${escapeHtml(cat)}" style="padding:4px 12px;border-radius:16px;font-size:0.75rem;white-space:nowrap;border:1px solid var(--color-border);background:${i === 0 ? 'var(--color-orange)' : 'var(--color-surface)'};color:${i === 0 ? '#fff' : 'var(--color-text)'};cursor:pointer">${escapeHtml(cat)}</button>
-                `).join('')}
-              </div>
               <div class="offers-list" style="display:flex;flex-direction:column;gap:8px">
-                ${[
-                  { code: 'WELCOME20', desc: '20% off on first order', type: 'First Order', max: '₹100' },
-                  { code: 'FREEDEL', desc: 'Free delivery on orders above ₹199', type: 'Free Delivery', max: '' },
-                  { code: 'SAVE50', desc: 'Flat ₹50 off on orders above ₹500', type: 'All Offers', max: '₹50' },
-                  { code: 'PCT10', desc: '10% instant discount with HDFC cards', type: 'Bank Offers', max: '₹150' },
-                  { code: 'COMBO20', desc: '20% off on combo meals', type: 'Combo Deals', max: '₹80' },
-                ].map(offer => `
+                ${
+                  promos.length
+                    ? promos.map((offer) => `
                   <div class="offer-card" style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border:1px dashed var(--color-orange);border-radius:8px;background:var(--color-rating-surface)">
                     <div>
                       <div style="font-size:0.8125rem;font-weight:600;color:var(--color-orange)">${escapeHtml(offer.code)}</div>
-                      <div style="font-size:0.75rem;color:var(--color-text-secondary)">${escapeHtml(offer.desc)}${offer.max ? ` (max ${offer.max})` : ''}</div>
+                      <div style="font-size:0.75rem;color:var(--color-text-secondary)">${escapeHtml(offer.description)}${offer.minSubtotalPaisa > 0 ? ` (min cart ${fmtPaisa(offer.minSubtotalPaisa)})` : ''}</div>
                     </div>
                     <button type="button" class="ghost" data-copy-code="${escapeHtml(offer.code)}" style="font-size:0.75rem;color:var(--color-orange)">Copy</button>
                   </div>
-                `).join('')}
+                `).join('')
+                    : '<div class="muted">No offers right now</div>'
+                }
               </div>
             </div>
           </div>
@@ -5316,17 +5322,6 @@ bindEvent(document.querySelector('#aiReorder'), 'click', () => {
     const panel = document.getElementById('offersPanel');
     if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
   });
-  // Offers category filter
-  document.querySelectorAll('[data-offer-cat]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      document.querySelectorAll('[data-offer-cat]').forEach(b => {
-        (b as HTMLElement).style.background = 'var(--color-surface)';
-        (b as HTMLElement).style.color = 'var(--color-text)';
-      });
-      (btn as HTMLElement).style.background = 'var(--color-orange)';
-      (btn as HTMLElement).style.color = '#fff';
-    });
-  });
   // Copy offer code to clipboard
   document.querySelectorAll('[data-copy-code]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
@@ -6258,13 +6253,22 @@ function checkoutOfferStep(): string {
       ` : `
         <div class="checkout-promo-hint">
           <span class="muted">Available offers:</span>
-          <button type="button" class="checkout-promo-suggestion" data-promo="FIRST100">FIRST100 — ₹100 off</button>
-          <button type="button" class="checkout-promo-suggestion" data-promo="SAVE10">SAVE10 — 10% off</button>
+          ${
+            promos.length
+              ? promos
+                  .slice(0, 2)
+                  .map(
+                    (p) =>
+                      `<button type="button" class="checkout-promo-suggestion" data-promo="${escapeHtml(p.code)}">${escapeHtml(p.code)} — ${escapeHtml(p.description)}</button>`,
+                  )
+                  .join('')
+              : '<span class="muted">No offers right now</span>'
+          }
         </div>
       `}
       <div class="row" style="flex-wrap:wrap;gap:.35rem;margin-top:.5rem">
         <span class="muted">Promos:</span>
-        ${['FIRST100', 'SAVE10', 'FREEDEL'].map(c => `<button type="button" class="ghost" data-promo-chip="${c}">${c}</button>`).join('')}
+        ${promos.map((p) => `<button type="button" class="ghost" data-promo-chip="${escapeHtml(p.code)}">${escapeHtml(p.code)}</button>`).join('')}
       </div>
     </div>`;
 }

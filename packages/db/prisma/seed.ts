@@ -45,6 +45,36 @@ function redisSetEx(url: string, key: string, value: string, ttlSec: number): Pr
   });
 }
 
+/** Minimal Redis DEL key [key ...] via RESP (no ioredis dep in @faltu/db). */
+function redisDel(url: string, keys: string[]): Promise<void> {
+  if (keys.length === 0) return Promise.resolve();
+  const u = new URL(url);
+  const host = u.hostname || '127.0.0.1';
+  const port = Number(u.port || 6379);
+  const bulk = (s: string) => `$${Buffer.byteLength(s)}\r\n${s}\r\n`;
+  const cmd = `*${keys.length + 1}\r\n` + bulk('DEL') + keys.map(bulk).join('');
+  return new Promise((resolve, reject) => {
+    const sock = net.createConnection({ host, port }, () => {
+      sock.write(cmd);
+    });
+    let buf = '';
+    sock.setTimeout(3000);
+    sock.on('data', (d) => {
+      buf += d.toString();
+      if (buf.includes('\r\n')) {
+        sock.end();
+        if (buf.startsWith(':')) resolve();
+        else reject(new Error(`redis DEL failed: ${buf.trim()}`));
+      }
+    });
+    sock.on('error', reject);
+    sock.on('timeout', () => {
+      sock.destroy();
+      reject(new Error('redis timeout'));
+    });
+  });
+}
+
 async function seedRiderLocationsRedis(redisUrl: string): Promise<void> {
   const ttl = 86_400;
   const now = new Date().toISOString();
@@ -65,100 +95,57 @@ async function seedRiderLocationsRedis(redisUrl: string): Promise<void> {
   await redisSetEx(redisUrl, `faltu:rider:loc:${SEED.rider2Id}`, far, ttl);
 }
 
-/** Seed KV-backed vertical modules (kitchen, pharmacy, supplier, gourmet, subs, ads, images, bnpl). */
+/**
+ * Seed KV-backed state that is still read by the running system:
+ * store rating aggregates + retail-media counters + image metadata.
+ * Removed modules (gourmet, bnpl, pharmacy, kitchen, subscriptions) no longer
+ * read Redis — seeding their keys only made the demo look richer than it is.
+ */
 async function seedVerticalKvs(redisUrl: string): Promise<void> {
   const ttl = 90 * 86_400;
   const now = new Date().toISOString();
   const set = (k: string, v: unknown) => redisSetEx(redisUrl, k, JSON.stringify(v), ttl);
-
-  // kitchen: account + menu (menu item ids must be UUIDs for zod uuid())
-  const menuIds = ['aaaaaaaa-aaaa-4aaa-8aaa-0000000000c1', 'aaaaaaaa-aaaa-4aaa-8aaa-0000000000c2'];
-  await set(`faltu:kitchen:${SEED.kitchenId}`, {
-    id: SEED.kitchenId,
-    name: 'Biryani House',
-    cuisine: 'north-indian',
-    status: 'active',
-    commissionPct: 18,
-    prepSlaMin: 25,
-    hours: { open: '09:00', close: '23:00' },
-    createdAt: now,
-  });
-  await set(`faltu:kitchen:menu:${menuIds[0]}`, {
-    id: menuIds[0], kitchenId: SEED.kitchenId, name: 'Chicken Biryani',
-    pricePaisa: 24_000, veg: false, available: true, prepMinutes: 18,
-  });
-  await set(`faltu:kitchen:menu:${menuIds[1]}`, {
-    id: menuIds[1], kitchenId: SEED.kitchenId, name: 'Raita',
-    pricePaisa: 4_000, veg: true, available: true, prepMinutes: 5,
-  });
-  await set(`faltu:kitchen:items:${SEED.kitchenId}`, menuIds);
-
-  // pharmacy: account + Rx catalog
-  const rxPharmId = 'bbbbbbbb-bbbb-4bbb-8bbb-0000000000d1';
-  const rxItemIds = ['bbbbbbbb-bbbb-4bbb-8bbb-0000000000e1', 'bbbbbbbb-bbbb-4bbb-8bbb-0000000000e2'];
-  await set(`faltu:rx:pharm:${rxPharmId}`, {
-    id: rxPharmId, name: 'CarePlus Pharmacy', license: 'DL-2026-001',
-    status: 'active', createdAt: now,
-  });
-  await set(`faltu:rx:item:${rxItemIds[0]}`, {
-    id: rxItemIds[0], pharmacyId: rxPharmId, name: 'Amoxicillin 500mg',
-    pricePaisa: 18_000, schedule: 'H', available: true,
-  });
-  await set(`faltu:rx:item:${rxItemIds[1]}`, {
-    id: rxItemIds[1], pharmacyId: rxPharmId, name: 'Paracetamol 650mg',
-    pricePaisa: 1_500, schedule: 'OTC', available: true,
-  });
-  await set(`faltu:rx:items:${rxPharmId}`, rxItemIds);
-
-  // supplier account
-  await set(`faltu:sup:acct:${SEED.supplierId}`, {
-    id: SEED.supplierId, name: 'Fresh Farms Produce',
-    payoutCycle: 'weekly', commissionPct: 12, perOrderDeductionPaisa: 500,
-    productIds: [SEED.productId, SEED.product2Id], createdAt: now,
-  });
-
-  // gourmet overlay on Amul Cheese
-  await set(`faltu:gourmet:${SEED.product2Id}`, {
-    productId: SEED.product2Id, rank: 1, badge: 'gourmet',
-    pricePaisa: SEED.product2PricePaisa * 1.25, updatedAt: now,
-  });
-
-  // subscription invite (uppercase key)
-  await set(`faltu:sub:invite:DEMO100`, {
-    code: 'DEMO100', issuedBy: SEED.adminId, maxUses: 10, uses: 0,
-  });
-
-  // ads campaign promoting Amul Butter in dairy
-  const campaignId = 'cccccccc-cccc-4ccc-8ccc-0000000000f1';
-  await set(`faltu:ads:campaign:${campaignId}`, {
-    id: campaignId, brandId: 'brand-amul', brandName: 'Amul',
-    status: 'active', budgetPaisa: 100_000, spendPaisa: 0,
-    productIds: [SEED.productId],
-    targeting: { category: 'dairy', keywords: ['butter', 'amul'] },
-    bids: { cpcPaisa: 500, cpmPaisa: 30_000 }, createdAt: now,
-  });
-  await set(`faltu:ads:brand:brand-amul`, [campaignId]);
-  await set(`faltu:ads:cat:dairy`, [campaignId]);
-  await set(`faltu:ads:kw:butter`, [campaignId]);
-
-  // image meta for CLS (product 800x600)
-  await set(`faltu:img:${SEED.productId}`, {
-    productId: SEED.productId, url: `/images/${SEED.productId}`,
-    width: 800, height: 600, version: 'seed', updatedAt: now,
-  });
-
-  // BNPL account for demo buyer
-  await set(`faltu:bnpl:acct:${SEED.buyerId}`, {
-    userId: SEED.buyerId, limitPaisa: 500_000, usedPaisa: 0,
-    delinquentCount: 0, createdAt: now,
-  });
 
   // Store rating aggregates (FOOD_HOME.md) — shape {sum,count} per rating.ts
   for (const r of RESTAURANTS) {
     if (r.rating) await set(`faltu:store:rating:${r.id}`, { sum: r.rating.sum, count: r.rating.count });
   }
 
-  console.log('  kv: seeded kitchen/pharmacy/supplier/gourmet/subs/ads/images/bnpl/ratings');
+  // Ads counters: ranking uses click/impression from `faltu:ads:count:{id}:*`
+  // (modules/ads). Zero counters → score 0 → no sponsored slot in the buyer feed.
+  await redisSetEx(redisUrl, `faltu:ads:count:${SEED.adCampaignId}:impression`, '100', ttl);
+  await redisSetEx(redisUrl, `faltu:ads:count:${SEED.adCampaignId}:click`, '5', ttl);
+
+  // Image meta for CLS (product 800x600)
+  await set(`faltu:img:${SEED.productId}`, {
+    productId: SEED.productId, url: `/images/${SEED.productId}`,
+    width: 800, height: 600, version: 'seed', updatedAt: now,
+  });
+
+  // Keys this seed used to write for modules that no longer exist (gourmet,
+  // bnpl, pharmacy, kitchen, subscriptions) or that live in Postgres (ads
+  // campaigns). Nothing reads them; leaving them keeps fake demo state (a
+  // gourmet price above the product MRP) alive in the dev Redis.
+  await redisDel(redisUrl, [
+    `faltu:kitchen:${SEED.kitchenId}`,
+    'faltu:kitchen:menu:aaaaaaaa-aaaa-4aaa-8aaa-0000000000c1',
+    'faltu:kitchen:menu:aaaaaaaa-aaaa-4aaa-8aaa-0000000000c2',
+    `faltu:kitchen:items:${SEED.kitchenId}`,
+    'faltu:rx:pharm:bbbbbbbb-bbbb-4bbb-8bbb-0000000000d1',
+    'faltu:rx:item:bbbbbbbb-bbbb-4bbb-8bbb-0000000000e1',
+    'faltu:rx:item:bbbbbbbb-bbbb-4bbb-8bbb-0000000000e2',
+    'faltu:rx:items:bbbbbbbb-bbbb-4bbb-8bbb-0000000000d1',
+    `faltu:sup:acct:${SEED.supplierId}`,
+    `faltu:gourmet:${SEED.product2Id}`,
+    'faltu:sub:invite:DEMO100',
+    `faltu:ads:campaign:${SEED.adCampaignId}`,
+    'faltu:ads:brand:brand-amul',
+    'faltu:ads:cat:dairy',
+    'faltu:ads:kw:butter',
+    `faltu:bnpl:acct:${SEED.buyerId}`,
+  ]);
+
+  console.log('  kv: seeded ratings/ads-counters/images (stale module keys removed)');
 }
 
 async function main() {
@@ -419,7 +406,7 @@ async function main() {
       brand: 'Amul',
       packSize: '1 L',
       unit: 'ml',
-      mrpPaisa: 13_500,
+      mrpPaisa: 7_500,
       variantGroupId: SEED.variantGroups.milk,
       variantLabel: '1 L',
       veg: true,
@@ -439,7 +426,7 @@ async function main() {
       brand: 'Amul',
       packSize: '1 L',
       unit: 'ml',
-      mrpPaisa: 13_500,
+      mrpPaisa: 7_500,
       variantGroupId: SEED.variantGroups.milk,
       variantLabel: '1 L',
       veg: true,
@@ -542,8 +529,8 @@ async function main() {
   const variantSeeds = [
     { id: SEED.butter200Id, slotId: SEED.butter200SlotId, name: 'Amul Butter 200g', pricePaisa: 8800, mrpPaisa: 9500, category: 'Dairy', packSize: '200 g', unit: 'g', variantGroupId: SEED.variantGroups.butter, variantLabel: '200 g', qty: 30, description: 'Pasteurised table butter' },
     { id: SEED.butter500Id, slotId: SEED.butter500SlotId, name: 'Amul Butter 500g', pricePaisa: 21_000, mrpPaisa: 22_500, category: 'Dairy', packSize: '500 g', unit: 'g', variantGroupId: SEED.variantGroups.butter, variantLabel: '500 g', qty: 25, description: 'Pasteurised table butter, family pack' },
-    { id: SEED.milk500Id, slotId: SEED.milk500SlotId, name: 'Toned Milk 500ml', pricePaisa: 6500, mrpPaisa: 7000, category: 'Beverages', packSize: '500 ml', unit: 'ml', variantGroupId: SEED.variantGroups.milk, variantLabel: '500 ml', qty: 80, description: 'Double-toned milk, homogenised, pouch' },
-    { id: SEED.milk2lId, slotId: SEED.milk2lSlotId, name: 'Toned Milk 2L', pricePaisa: 24_000, mrpPaisa: 25_500, category: 'Beverages', packSize: '2 L', unit: 'ml', variantGroupId: SEED.variantGroups.milk, variantLabel: '2 L', qty: 40, description: 'Double-toned milk, family pack' },
+    { id: SEED.milk500Id, slotId: SEED.milk500SlotId, name: 'Toned Milk 500ml', pricePaisa: 3300, mrpPaisa: 3800, category: 'Beverages', packSize: '500 ml', unit: 'ml', variantGroupId: SEED.variantGroups.milk, variantLabel: '500 ml', qty: 80, description: 'Double-toned milk, homogenised, pouch' },
+    { id: SEED.milk2lId, slotId: SEED.milk2lSlotId, name: 'Toned Milk 2L', pricePaisa: 13_200, mrpPaisa: 14_500, category: 'Beverages', packSize: '2 L', unit: 'ml', variantGroupId: SEED.variantGroups.milk, variantLabel: '2 L', qty: 40, description: 'Double-toned milk, family pack' },
     { id: SEED.cheese400Id, slotId: SEED.cheese400SlotId, name: 'Amul Cheese 400g', pricePaisa: 9500, mrpPaisa: 10_500, category: 'Dairy', packSize: '400 g', unit: 'g', variantGroupId: SEED.variantGroups.cheese, variantLabel: '400 g', qty: 35, description: 'Processed cheddar cheese block, family pack' },
   ];
   for (const v of variantSeeds) {
@@ -574,6 +561,15 @@ async function main() {
     });
   }
   console.log(`  variants: ${variantSeeds.length} sibling rows across 3 groups (butter/milk/cheese)`);
+
+  // Retail media (ETERNAL_SPLIT): campaigns live in Postgres (modules/ads reads
+  // prisma.adCampaign), not Redis — a Redis-only seed row was invisible to the
+  // buyer feed and to the partner campaign manager.
+  await prisma.adCampaign.upsert({
+    where: { id: SEED.adCampaignId },
+    update: { storeId: store.id, productId: SEED.productId, bidPaisa: 500, status: 'ACTIVE' },
+    create: { id: SEED.adCampaignId, storeId: store.id, productId: SEED.productId, bidPaisa: 500, status: 'ACTIVE' },
+  });
 
   // Food Home restaurants (FOOD_HOME.md): cuisine set = food, demo store stays
   // grocery (cuisine null). Category = cuisine so chip→search lands real hits.

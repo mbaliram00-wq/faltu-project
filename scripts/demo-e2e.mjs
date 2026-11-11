@@ -138,7 +138,7 @@ const SEED = {
   /** Within the 1.3× substitute cap (butter 4500 → ≤5850); seed must match */
   product3PricePaisa: 5000,
   productPricePaisa: 4500,
-  product2PricePaisa: 12_500,
+  product2PricePaisa: 6_600,
 };
 
 if (!process.env.OTP_HMAC_SECRET) {

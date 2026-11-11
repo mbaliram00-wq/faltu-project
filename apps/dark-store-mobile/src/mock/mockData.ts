@@ -94,6 +94,73 @@ export const STORE = {
 
 export type MockOrderStatus = 'PAYMENT_CONFIRMED' | 'STORE_ACCEPTED' | 'PICKING' | 'PACKING' | 'PACKED' | 'ASSIGNED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED' | 'CANCELLED';
 
+/**
+ * Canonical order graph — mirrors packages/modules/order/src/state-machine.ts.
+ * The mock must never invent a transition the server would reject (409).
+ */
+const TRANSITIONS: Record<string, string[]> = {
+  CREATED: ['PENDING_PAYMENT', 'CANCELLED'],
+  PENDING_PAYMENT: ['PAYMENT_CONFIRMED', 'CANCELLED'],
+  PAYMENT_CONFIRMED: ['STORE_ACCEPTED', 'CANCELLED'],
+  STORE_ACCEPTED: ['PICKING', 'CANCELLED'],
+  PICKING: ['PACKING', 'PACKED', 'CANCELLED'],
+  PACKING: ['PACKED', 'CANCELLED'],
+  PACKED: ['ASSIGNED', 'CANCELLED'],
+  ASSIGNED: ['PICKED_UP'],
+  PICKED_UP: ['IN_TRANSIT'],
+  IN_TRANSIT: ['DELIVERED', 'FAILED_DELIVERY'],
+  FAILED_DELIVERY: ['RE_ATTEMPT', 'RETURNED'],
+  RE_ATTEMPT: ['IN_TRANSIT', 'RETURNED'],
+  RETURNED: ['SETTLEMENT_PENDING'],
+  CANCELLED: ['REFUNDED'],
+  REFUNDED: ['SETTLEMENT_PENDING'],
+  SETTLEMENT_PENDING: ['SETTLED'],
+  SETTLED: [],
+  DELIVERED: ['RETURN_REQUESTED'],
+  RETURN_REQUESTED: ['RETURNED', 'REJECTED', 'DELIVERED'],
+  REJECTED: [],
+};
+
+export function canTransition(from: string, to: string): boolean {
+  return TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+/** Shortest legal CREATED → status chain (BFS over the canonical graph). */
+export function statusPath(to: string): string[] {
+  if (to === 'CREATED') return ['CREATED'];
+  const prev = new Map<string, string>();
+  const seen = new Set(['CREATED']);
+  const queue = ['CREATED'];
+  while (queue.length > 0) {
+    const cur = queue.shift() as string;
+    if (cur === to) break;
+    for (const next of TRANSITIONS[cur] ?? []) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      prev.set(next, cur);
+      queue.push(next);
+    }
+  }
+  if (!seen.has(to)) return [];
+  const path = [to];
+  let cur = to;
+  while (prev.has(cur)) {
+    cur = prev.get(cur) as string;
+    path.unshift(cur);
+  }
+  return path;
+}
+
+/** City fee rules — mirror DEFAULT_CITIES.gurgaon + applyDeliveryFee (order module). */
+const DELIVERY_FEE_PAISA = 2900;
+const FREE_DELIVERY_ABOVE_PAISA = 19900;
+
+/** Real Order.totalPaisa = subtotal + delivery fee (free above the threshold). */
+export function orderTotalPaisa(subtotalPaisa: number): number {
+  const fee = subtotalPaisa >= FREE_DELIVERY_ABOVE_PAISA ? 0 : DELIVERY_FEE_PAISA;
+  return subtotalPaisa + fee;
+}
+
 interface MockOrder {
   id: string;
   userId: string;
@@ -135,7 +202,7 @@ function buildOrder(status: MockOrderStatus, ageMin: number, itemCount: number, 
     const q = rint(1, 3);
     items.push({ productId: p.id, quantity: q, unitPricePaisa: p.pricePaisa, name: p.name });
   }
-  const total = items.reduce((s, it) => s + it.quantity * it.unitPricePaisa, 0);
+  const total = orderTotalPaisa(items.reduce((s, it) => s + it.quantity * it.unitPricePaisa, 0));
   const customer = pick(['Rahul Sharma', 'Priya Kumar', 'Amit Verma', 'Neha Singh', 'Vikram Patel', 'Sunita Devi', 'Arjun Mehta']);
   const payment: MockOrder['payment'] = status === 'DELIVERED' ? 'PAID' : status === 'CANCELLED' ? 'FAILED' : pick(['PAID', 'COD', 'PENDING']);
   const id = nextId('o');
