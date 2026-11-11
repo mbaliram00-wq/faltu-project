@@ -108,16 +108,16 @@ tags:
     element: "Search dishes & cuisines…"
     direction: UP
     timeout: 30000
-# Hero store slide appears only once restaurants load — top-anchored signal
+ # Restaurant spotlight appears once food stores load — menu entry point
 # (Nearby/order-again sit below the fold since the cuisine + feed rails landed).
 - extendedWaitUntil:
-    visible: "Delivering now"
+    visible: "Restaurant spotlight"
     timeout: 20000
 - assertNotVisible: "Shop by category"
 - assertNotVisible: "Search products & brands…"
 - assertNotVisible: "What do you need today?"
 - assertNotVisible: "[0-9]+ items"
-# food IA: cuisines → order again → For you → Nearby
+# food IA: cuisines → order again → For you → Restaurants on Faltu
 - scrollUntilVisible:
     element:
       id: "home-cuisine-rail"
@@ -137,8 +137,8 @@ tags:
     timeout: 20000
 - assertVisible: "For you"
 - scrollUntilVisible:
-    element: "[0-9]+ stores delivering"
+    element: "[0-9]+ listed"
     direction: DOWN
     timeout: 20000
-- assertVisible: "[0-9]+ stores delivering"
+- assertVisible: "[0-9]+ listed"
 - takeScreenshot: "home-food"
