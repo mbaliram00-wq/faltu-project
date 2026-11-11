@@ -203,6 +203,7 @@
 | `apps/support-mobile/src/attention.test.ts` | support-mobile | 4 tests |
 | `apps/support-mobile/src/dev-login.test.ts` | support-mobile | 3 tests |
 | `apps/support-mobile/src/present.test.ts` | support-mobile | 14 tests |
+| `apps/support-mobile/src/smoke.test.ts` | support-mobile | 3 tests |
 | `apps/support-web/src/lib/action-safety.test.ts` | support-web | 7 tests |
 | `apps/support-web/src/lib/case-timeline.test.ts` | support-web | 6 tests |
 | `apps/support-web/src/lib/refund-case.test.ts` | support-web | 8 tests |
@@ -248,7 +249,7 @@
 | `packages/modules/dispatch/src/routes.target-store-auth.test.ts` | dispatch | 6 tests |
 | `packages/modules/dispatch/src/service-bus.test.ts` | dispatch | 2 tests |
 | `packages/modules/dispatch/src/surge.test.ts` | dispatch | 16 tests |
-| `packages/modules/dispatch/src/watchdog.test.ts` | dispatch | 6 tests |
+| `packages/modules/dispatch/src/watchdog.test.ts` | dispatch | 10 tests |
 | `packages/modules/dispatch/src/weather.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/zone-surge.test.ts` | dispatch | 4 tests |
 | `packages/modules/eta/src/eta.test.ts` | eta | 7 tests |
@@ -334,10 +335,12 @@
 | `apps/backend/monolith/src/auth-otp.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 8 tests |
+| `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 14 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
-| `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 4 tests |
+| `apps/backend/monolith/src/order-cas-race.integration.test.ts` | monolith | 3 tests |
+| `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 25 tests |
 | `apps/backend/ws-gateway/src/entitlements.integration.test.ts` | ws-gateway | 11 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
