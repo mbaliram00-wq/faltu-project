@@ -13,6 +13,8 @@ export function NavBar() {
   const { theme, toggle: toggleTheme } = useTheme();
   const cart = useStore((s) => s.cart);
   const cities = useStore((s) => s.cities ?? []);
+  const addressBook = useStore((s) => s.addressBook ?? []);
+  const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
   const citySlug = useStore((s) => s.selectedCitySlug ?? 'gurgaon');
   const selectCity = useStore((s) => s.selectCity);
   const token = useStore((s) => s.token);
@@ -39,6 +41,8 @@ export function NavBar() {
   const cartCount = cart?.items?.reduce((sum, i) => sum + i.quantity, 0) ?? 0;
   const city = cities.find((c) => c.slug === citySlug) ?? cities[0];
   const cityLabel = city?.name ?? (citySlug ? citySlug.charAt(0).toUpperCase() + citySlug.slice(1) : 'Location');
+  const selectedAddress = addressBook.find((address) => address.id === selectedAddressId);
+  const deliveryLabel = selectedAddress?.label?.split(' — ')[0]?.trim() || selectedAddress?.street || selectedAddress?.city || '';
   const hideSearch = pathname === '/checkout';
   const signedIn = Boolean(token);
 
@@ -55,17 +59,20 @@ export function NavBar() {
       <nav className="app-header__inner" aria-label="Primary">
         <Link to="/" className="app-header__brand">Faltu</Link>
 
-        <div className="app-header__loc">
+        <div
+          className="app-header__loc"
+          style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '.15rem' }}
+        >
+          <span className="muted" style={{ fontSize: '.65rem' }}>Browsing city</span>
           <button
             type="button"
             className="ghost"
             aria-haspopup="listbox"
             aria-expanded={locOpen}
-            aria-label="Change city"
+            aria-label="Change browsing city"
             onClick={(e) => { e.stopPropagation(); setLocOpen((o) => !o); }}
           >
             {cityLabel}
-            {city?.slaMinutes ? ` · ${city.slaMinutes} min` : ''}
           </button>
           {locOpen && (
             <ul role="listbox" className="app-header__loc-menu" onClick={(e) => e.stopPropagation()}>
@@ -84,6 +91,14 @@ export function NavBar() {
               ))}
             </ul>
           )}
+          <span className="muted" style={{ fontSize: '.65rem' }}>Delivering to</span>
+          <Link
+            to="/addresses"
+            aria-label={deliveryLabel ? `Change delivery address, ${deliveryLabel}` : 'Choose delivery address'}
+            style={{ fontSize: '.8rem' }}
+          >
+            {deliveryLabel || 'Choose address'}
+          </Link>
         </div>
 
         <ServiceModeToggle />
