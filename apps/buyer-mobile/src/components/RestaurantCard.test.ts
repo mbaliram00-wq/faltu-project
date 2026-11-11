@@ -15,7 +15,7 @@ describe('RestaurantCard availability contract', () => {
     expect(source).toContain('availability unconfirmed');
   });
 
-  it('only dims and marks a restaurant disabled when it is confirmed closed', () => {
+  it('only dims a restaurant when confirmed closed while keeping its menu reachable', () => {
     expect(source).toContain('{isClosed ? <View style={styles.closedDim}');
   });
 });
