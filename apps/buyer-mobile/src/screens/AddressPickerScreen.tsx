@@ -54,6 +54,7 @@ export function AddressPickerScreen() {
   const [label, setLabel] = useState('');
   const [line1, setLine1] = useState('');
   const [adding, setAdding] = useState(false);
+  const [selectingAddressId, setSelectingAddressId] = useState<string | null>(null);
   const line1Ref = React.useRef<any>(null);
 
   const load = useCallback(async () => {
@@ -188,30 +189,44 @@ export function AddressPickerScreen() {
             Math.abs(Number(a.lat) - lat) < 1e-4 &&
             Math.abs(Number(a.lng) - lng) < 1e-4;
           const lines = pinLines(a, t('addr.saved'));
-          const choose = () => {
+          const choose = async () => {
             if (a.lat == null || a.lng == null) {
               toast('info', 'This pin has no GPS — add a new address');
               return;
             }
-            void api.useDeliveryPin(a.id).catch(() => {});
-            void setLocation(Number(a.lat), Number(a.lng), a.label ?? undefined);
-            navigation.goBack();
+            if (selectingAddressId !== null) return;
+            setSelectingAddressId(a.id);
+            try {
+              await api.useDeliveryPin(a.id);
+              await setLocation(Number(a.lat), Number(a.lng), a.label ?? undefined);
+              navigation.goBack();
+            } catch (e) {
+              toast('error', errorMessage(e));
+            } finally {
+              setSelectingAddressId(null);
+            }
           };
           return (
           <View key={a.id} style={[styles.card, styles.cardBg, selected && { borderColor: colors.accent, borderWidth: 1 }]}>
             <TouchableOpacity
               style={styles.cardBody}
-              onPress={choose}
+              onPress={() => void choose()}
+              disabled={selectingAddressId !== null}
               accessibilityRole="button"
               accessibilityLabel={`Deliver to ${lines.title}`}
-              accessibilityState={{ selected }}
+              accessibilityState={{ selected, busy: selectingAddressId === a.id, disabled: selectingAddressId !== null }}
             >
               <Text style={[styles.addrLabel, styles.addrLabelText]}>{lines.title}</Text>
               {lines.detail ? <Text style={[styles.addrDetail, styles.addrDetailText]}>{lines.detail}</Text> : null}
-              <Text style={[styles.addrDetail, { color: colors.accent }]}>{selected ? t('addr.here') : t('addr.setDefault')}</Text>
+              {selectingAddressId === a.id ? (
+                <ActivityIndicator size="small" color={colors.accent} />
+              ) : (
+                <Text style={[styles.addrDetail, { color: colors.accent }]}>{selected ? t('addr.here') : t('addr.setDefault')}</Text>
+              )}
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => confirmRemove(a.id, lines.title)}
+              disabled={selectingAddressId !== null}
               style={styles.iconBtn}
               accessibilityRole="button"
               accessibilityLabel={`Remove ${lines.title}`}

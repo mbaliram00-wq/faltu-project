@@ -17,12 +17,12 @@ export interface CheckoutGate {
   serviceable: boolean | null;
   /** Address book fetch finished (success or error). */
   pinsLoaded: boolean;
-  /** At least one saved delivery pin. */
+  /** One explicitly selected saved or current delivery destination resolves. */
   hasPin: boolean;
 }
 
-/** Shown when the address book is loaded but empty. */
-export const NO_PIN_MESSAGE = 'Add a delivery pin to place your order';
+/** Shown when the buyer has not selected a delivery destination. */
+export const NO_PIN_MESSAGE = 'Choose a delivery location to place your order';
 
 /**
  * Shown when a pin exists but has no coordinates — the range check can never

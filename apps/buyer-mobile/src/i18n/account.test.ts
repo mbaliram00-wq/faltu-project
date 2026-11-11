@@ -10,6 +10,8 @@ describe('account i18n', () => {
     expect(t('en', 'addr.gps')).toBe('Use current location');
     expect(t('en', 'addr.removeTitle')).toBe('Remove address?');
     expect(t('en', 'addr.remove')).toBe('Remove');
+    expect(t('hi', 'checkout.deliverTo')).toBe('यहाँ डिलीवरी करें');
+    expect(t('bho', 'privacy.retry')).toBe('फेर कोशिश करीं');
     expect(t('en', 'edit.phoneNote')).toBe('Phone changes need OTP verification.');
     expect(t('en', 'settings.appearance')).toBe('Appearance');
     expect(t('en', 'settings.logoutBody')).toBe(
