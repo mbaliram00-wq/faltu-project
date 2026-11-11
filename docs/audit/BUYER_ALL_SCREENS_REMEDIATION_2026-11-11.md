@@ -61,6 +61,12 @@ Then verify on physical Android and desktop/mobile web:
 6. **Web trust/location:** inspect footer copy, verify no dead legal controls, change browsing city without changing the selected delivery pin, and confirm the selected address opens Address Book.
 7. **Localization:** select English, Hindi and Bhojpuri; verify Checkout and Privacy copy, long strings, text scaling and screen-reader labels. Native-speaker review of Bhojpuri is required.
 
+## CI observation — 11 November 2026
+
+The PR-triggered workflow `CI` run `42950210247` (run #1514) failed on both attempt 1 and the rerun (attempt 2). On each attempt the `gate (24)`, `integration` and `docker` jobs completed in roughly 1–2 seconds with `runner_id: 0` and empty step lists. The Expo SDK58 Android matrix was skipped because this branch does not match its upgrade-branch condition. The required aggregate check consequently failed. GitHub job-log retrieval returned 404, and the available job-step endpoint returned no steps.
+
+This is **not evidence that the new TypeScript/tests passed or failed**: no command output was available. It is evidence that the workflow jobs did not expose any executed steps in these attempts. Investigate repository Actions availability/runner provisioning and rerun CI when jobs can actually start. Do not merge on the basis of these runs.
+
 ## Current verification limits
 
 - No local repository checkout or physical Android device session was available to this GitHub-backed editing workflow; build, Vitest and Maestro/device runs have not been executed here.
