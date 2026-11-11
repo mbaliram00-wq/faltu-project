@@ -1,7 +1,7 @@
 # Buyer Mobile — Food Home discovery
 
 **Status:** Implemented
-**Last updated:** 2026-10-01
+**Last updated:** 2026-11-12
 **Scope:** `apps/buyer-mobile` only (HomeScreen food mode, RestaurantCard,
 HeroBanner, CartScreen line merge). Backend data via `Store.cuisine` /
 `Store.imageUrl` + the 6-restaurant seed — no backend behaviour changed in
@@ -41,11 +41,18 @@ kind=serviceable`; no restaurants → `kind=search`; offline → `kind=offline`.
 |---|---|---|
 | `Store.cuisine` | Prisma migration + seed | `null` ⇒ grocery dark store; set ⇒ restaurant. Demo store stays `null`. |
 | `Store.imageUrl` | seed | Card + hero imagery; missing ⇒ map-pin placeholder. |
-| ETA / openNow | `LocationContext` delivery (city config) | City-level only; card falls back to `store.slaMinutes`. |
+| ETA / openNow | `LocationContext` delivery (city config) | City-level only; ETA may fall back to `store.slaMinutes`. Missing availability remains unknown in `RestaurantCard` and is shown as `Availability unconfirmed` rather than treated as open. |
 | Feed sections | `HomeContext` (monolith home feed) | Filtered to cuisine items + deduped client-side. |
 
 Seed: 6 restaurants (`61000000-…-0005` … `-0010`) with cuisine, imageUrl,
 rating, products; `pnpm --filter @faltu/db seed`.
+
+## Availability presentation (updated 2026-11-12)
+
+- `RestaurantCard` uses the shared tri-state resolver: `open`, `closed`, or `unknown`.
+- Unknown is neutral and explicitly labelled; it is not dimmed or accessibility-disabled because the card can still open the menu.
+- Confirmed closed is dimmed and announced as closed.
+- The Home card does not infer open status from a missing `openNow` value.
 
 ## Deliberate ceilings (documented, not bugs)
 
