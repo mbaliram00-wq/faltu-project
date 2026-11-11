@@ -2,7 +2,7 @@
 
 # Swiggy Backend Patterns — Public Evidence and Faltu Adaptation
 
-**Research date:** 2026-11-07  
+**Research date:** 2026-11-07
 **Scope:** Publicly documented backend architecture, commerce, fulfilment, event reliability, search and AI patterns relevant to Faltu's restaurant delivery and grocery / quick-commerce platform.
 
 > This is a pattern translation, not a reverse-engineering claim about Swiggy's private systems. Public engineering articles are dated snapshots written for particular systems and scales. Do not infer current internal topology, exact technology choices or undocumented guarantees.
@@ -186,21 +186,21 @@ Before changing a backend path, the engineer should be able to answer:
 
 ## Public sources
 
-1. **Swiggy Bytes — Engineering challenges at Swiggy (15 March 2021).** Hyperlocal serviceability and home-feed computation at Swiggy's then scale.  
+1. **Swiggy Bytes — Engineering challenges at Swiggy (15 March 2021).** Hyperlocal serviceability and home-feed computation at Swiggy's then scale.
    https://medium.com/swiggy-bytes/engineering-challenges-at-swiggy-430dea6c86a3
-2. **Swiggy Bytes — Designing Resilient Microservices — Part 1 (24 November 2021).** Dependency blackouts/brownouts, circuit breakers, latency and graceful degradation.  
+2. **Swiggy Bytes — Designing Resilient Microservices — Part 1 (24 November 2021).** Dependency blackouts/brownouts, circuit breakers, latency and graceful degradation.
    https://medium.com/swiggy-bytes/designing-resilient-microservices-part-1-6a72fe964759
-3. **Swiggy Bytes — Re-Architecting Swiggy’s logistics systems (15 February 2021).** Task/job/job-leg/trip logistics model and multi-service-line motivation.  
+3. **Swiggy Bytes — Re-Architecting Swiggy’s logistics systems (15 February 2021).** Task/job/job-leg/trip logistics model and multi-service-line motivation.
    https://medium.com/swiggy-bytes/re-architecting-swiggys-logistics-systems-ddf301a29fa0
-4. **Swiggy Bytes — BehindTheBug: Kafka Under The Water (23 August 2022).** Kafka client metadata failure, retries and client recovery lessons.  
+4. **Swiggy Bytes — BehindTheBug: Kafka Under The Water (23 August 2022).** Kafka client metadata failure, retries and client recovery lessons.
    https://medium.com/swiggy-bytes/behindthebug-kafka-under-the-water-288c3d05b202
-5. **Swiggy Bytes — Breaking the Event Pipeline: A Migration Gone Wrong (30 October 2023).** Event-topic migration, feature-flag blast radius and regression-test gaps.  
+5. **Swiggy Bytes — Breaking the Event Pipeline: A Migration Gone Wrong (30 October 2023).** Event-topic migration, feature-flag blast radius and regression-test gaps.
    https://medium.com/swiggy-bytes/behindthebug-breaking-the-event-pipeline-a-migration-gone-wrong-23ed215d6754
-6. **Swiggy Bytes — Real-time ML Ranking for Autocomplete: Deploying Learning-to-Rank inside OpenSearch (Part 1) (10 April 2026).** Latency-sensitive autocomplete, two-stage retrieval/rescoring and serving constraints.  
+6. **Swiggy Bytes — Real-time ML Ranking for Autocomplete: Deploying Learning-to-Rank inside OpenSearch (Part 1) (10 April 2026).** Latency-sensitive autocomplete, two-stage retrieval/rescoring and serving constraints.
    https://medium.com/swiggy-bytes/real-time-ml-ranking-in-autocomplete-part-1-3cdbbd44f85a
-7. **Swiggy Bytes — Explaining Every Rupee: How We Built Reliable LLM Support Bots for Delivery Partners (29 May 2026).** Deterministic financial resolution, validated LLM explanation and escalation.  
+7. **Swiggy Bytes — Explaining Every Rupee: How We Built Reliable LLM Support Bots for Delivery Partners (29 May 2026).** Deterministic financial resolution, validated LLM explanation and escalation.
    https://medium.com/swiggy-bytes/explaining-every-rupee-how-we-built-reliable-llm-support-bots-for-delivery-partners-066c4f23e875
-8. **Swiggy Bytes — Search That Gets You: Inside Instamart’s LLM-Powered Search (28 October 2026).** Intent understanding, catalogue/inventory validation, deterministic category mapping and bounded graceful degradation.  
+8. **Swiggy Bytes — Search That Gets You: Inside Instamart’s LLM-Powered Search (28 October 2026).** Intent understanding, catalogue/inventory validation, deterministic category mapping and bounded graceful degradation.
    https://medium.com/swiggy-bytes/search-that-gets-you-inside-instamarts-llm-powered-search-b95b6a93ed60
 
 All Swiggy implementation details are attributed to the specific article/date above. They are not proof of Swiggy's complete or current private backend internals. Faltu decisions remain governed by its code, accepted ADRs, measurements and tests.

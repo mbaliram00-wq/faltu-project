@@ -1,7 +1,7 @@
 # REA Swiggy API Parity — Faltu Implementation Plan
 
-**Date:** 2026-10-29  
-**Scope:** Faltu Food Delivery + Grocery / Quick Commerce only.  
+**Date:** 2026-10-29
+**Scope:** Faltu Food Delivery + Grocery / Quick Commerce only.
 **Evidence standard:** Faltu facts below are grounded in repository paths and current docs. Swiggy API URLs, payloads, private services, and internal backend contracts are not known; this is workflow/capability parity, not private endpoint cloning.
 
 ## 1. Executive summary

@@ -1,7 +1,7 @@
 # Serviceability and ETA Measurement Plan
 
-**Date:** 2026-11-09  
-**Status: Partial** — current source baseline and a measurement-first rollout are documented. New telemetry and customer-promise changes are not implemented by this plan.  
+**Date:** 2026-11-09
+**Status: Partial** — current source baseline and a measurement-first rollout are documented. New telemetry and customer-promise changes are not implemented by this plan.
 **Product scope:** grocery / quick-commerce and restaurant delivery only.
 
 ## 1. Decision

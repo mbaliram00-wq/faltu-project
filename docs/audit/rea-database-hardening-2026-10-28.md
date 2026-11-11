@@ -1,8 +1,8 @@
 # Database REA: Faltu hardening plan
 
-**Date:** 2026-10-28  
-**Repository baseline:** `master`  
-**Scope:** PostgreSQL/Prisma transactional database, Redis-assisted operations, and event projections.  
+**Date:** 2026-10-28
+**Repository baseline:** `master`
+**Scope:** PostgreSQL/Prisma transactional database, Redis-assisted operations, and event projections.
 **Purpose:** Record code-backed findings and the next safe implementation sequence. This document does not claim that production infrastructure was accessed or tested.
 
 ## Architecture confirmed from the repository

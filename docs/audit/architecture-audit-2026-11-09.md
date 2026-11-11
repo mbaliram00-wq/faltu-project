@@ -2,10 +2,10 @@
 
 **Status: Partial** — source review completed for repository governance, backend boundaries, order/inventory consistency, serviceability, payment safety and verification posture. Runtime, staging and device verification remain pending.
 
-**Repository:** `mbaliram00-wq/faltu-project`  
-**Audited ref:** `master`  
-**Audited commit:** `4ce30684a2e97e25e3126f94eba7933768157b97`  
-**Audit mode:** GitHub-only static source and metadata review  
+**Repository:** `mbaliram00-wq/faltu-project`
+**Audited ref:** `master`
+**Audited commit:** `4ce30684a2e97e25e3126f94eba7933768157b97`
+**Audit mode:** GitHub-only static source and metadata review
 **Change scope:** This report only. No application code, schema, workflow or business behavior changed.
 
 > **Execution limitation:** The connected GitHub tools can inspect and update repository content and metadata, but do not provide a local shell, disposable PostgreSQL/Redis runtime, Android/iOS devices, or an OpenCode subagent-session launcher. The 16 repository agent profiles were used as scoped review lenses; independent subagents were not actually spawned. No local test, build, migration, staging or device command is claimed as executed.
@@ -85,8 +85,8 @@ A direct push or merge that bypasses review can alter the default branch without
 - Do not guess required-check names. Add them only after a real runner has produced the correct check contexts on a successful current-head workflow.
 - Verify the rule is active against `master` after configuration.
 
-**Owner:** repository owner / DevOps.  
-**Tracking:** existing issue #154.  
+**Owner:** repository owner / DevOps.
+**Tracking:** existing issue #154.
 **Disposition:** release blocker; no source-code patch can substitute for this repository setting.
 
 ### F-02 — P0 — Current CI cannot produce trustworthy verification
@@ -113,8 +113,8 @@ This run does **not** show that TypeScript, tests or Docker failed. They did not
 
 Do not disable checks, weaken frozen-lockfile installs or mark zero-step jobs green to make the repository appear healthy.
 
-**Owner:** repository owner / DevOps.  
-**Tracking:** existing issue #54.  
+**Owner:** repository owner / DevOps.
+**Tracking:** existing issue #54.
 **Disposition:** release blocker until current-head evidence exists.
 
 ### F-03 — P1 — Order transition and inventory mutation are not one atomic commit
@@ -140,7 +140,7 @@ The design protects against silent duplicate stock movements, but it permits a d
 - Add fault-injection integration scenarios for process failure after order commit, inventory failure, retry and operator resolution.
 - Consider a durable fulfillment-effect intent/outbox only if measured discrepancy frequency or operational delay justifies it. Keep ownership explicit and preserve the current modular-monolith boundary.
 
-**Owner:** Order Lifecycle + Commerce Fulfillment; QA verifies.  
+**Owner:** Order Lifecycle + Commerce Fulfillment; QA verifies.
 **Disposition:** architecture risk with existing mitigation; runbook and current-head integration evidence needed before scale-up.
 
 ### F-04 — P1 — Reconciliation cardinality needs an explicit contract for repeated substitutions
@@ -164,7 +164,7 @@ A clean result from this endpoint does not prove that every stock mutation assoc
 - Add regression cases for open-order reservation variance, zero/one/multiple substitutions/additions, wrong journal kind/hash, report timestamp semantics and deliberately missing terminal-hook journal rows.
 - Keep reconciliation read-only until its coverage and repair semantics are verified.
 
-**Owner:** Commerce Fulfillment + Data Migration Reviewer; QA verifies.  
+**Owner:** Commerce Fulfillment + Data Migration Reviewer; QA verifies.
 **Disposition:** P1 correctness/observability gap; narrow before expanding operational reliance on the endpoint. Implementation tracked in [issue #172](https://github.com/mbaliram00-wq/faltu-project/issues/172); read-only investigation procedure is proposed in [PR #175](https://github.com/mbaliram00-wq/faltu-project/pull/175).
 
 ### F-05 — P1 — Serviceability is not a live delivery-capacity promise
@@ -189,7 +189,7 @@ A store can be geographically eligible and open while its real fulfilment or rid
 - Measure ETA error by basis/mode, fix freshness, city and vertical. Add deterministic capacity rules only from observed Bihar launch data.
 - Do not introduce ML or another maps vendor until a measurable baseline demonstrates value.
 
-**Owner:** Serviceability & Marketplace + Dispatch & Routing + Analytics.  
+**Owner:** Serviceability & Marketplace + Dispatch & Routing + Analytics.
 **Disposition:** product/architecture gate before advertising a guaranteed 10-minute promise. Measurement work is tracked in [issue #173](https://github.com/mbaliram00-wq/faltu-project/issues/173) and documented in [PR #175](https://github.com/mbaliram00-wq/faltu-project/pull/175).
 
 ### F-06 — P1 — Live payouts must remain disabled until beneficiary ownership is verifiable
@@ -207,8 +207,8 @@ Admin authorization and settlement/payee matching do not, by themselves, prove t
 
 Keep live PSP payout disabled until a server-managed verified beneficiary record exists, the payout destination is derived from settlement ownership, destination changes are reviewed, and negative tests plus sandbox/integration evidence pass.
 
-**Owner:** Payments & Ledger + Security + QA.  
-**Tracking:** existing issue #31.  
+**Owner:** Payments & Ledger + Security + QA.
+**Tracking:** existing issue #31.
 **Disposition:** hard no-go for real money-out until closed.
 
 ### F-07 — P1 — Security and financial integration tests are authored but not proven on this head
@@ -226,7 +226,7 @@ Source presence and authored tests are not runtime proof. Cross-store WebSocket 
 
 Run the exact-head integration tests only after CI runners recover, using the isolated test database guard. Capture authorization-denial, cross-store, revocation and Support refund interleaving results. Keep fail-closed gates and production payout/refund restrictions intact meanwhile.
 
-**Owners:** Security, Payments & Ledger, QA, DevOps.  
+**Owners:** Security, Payments & Ledger, QA, DevOps.
 **Disposition:** release verification blocker for affected high-risk paths.
 
 ### F-08 — P2 — Monolith composition root is a maintainability hotspot
@@ -244,7 +244,7 @@ The composition root is an integration hotspot. Unrelated edits can collide ther
 
 Do not split deployments. Incrementally extract cohesive route registration and worker-startup functions into monolith-owned composition files when those areas are next changed. Keep a single visible composition root, injected dependencies, startup/shutdown ownership and one writer per overlapping file set. Add no abstraction layer without reducing real coupling.
 
-**Owner:** Product Architect + Backend & Data.  
+**Owner:** Product Architect + Backend & Data.
 **Disposition:** P2 maintainability; incremental refactor, not a release blocker. Track only when a concrete change makes it worthwhile: [issue #174](https://github.com/mbaliram00-wq/faltu-project/issues/174).
 
 ## 5. What is working architecturally and should be preserved

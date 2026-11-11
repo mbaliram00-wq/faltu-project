@@ -1,7 +1,7 @@
 # Rider KYC and onboarding — Phase 5 policy and architecture gate
 
-**Audit date:** 2026-10-31  
-**Scope:** Food and grocery delivery riders  
+**Audit date:** 2026-10-31
+**Scope:** Food and grocery delivery riders
 **Status:** Discovery completed; domain lifecycle scaffold added; production KYC is blocked on policy, privacy, storage, reviewer and migration decisions.
 
 > This document distinguishes verified repository behavior from recommendations and decisions that still require legal/operations approval. It is not legal advice and does not declare which identity documents Indian riders must provide.

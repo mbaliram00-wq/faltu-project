@@ -1,7 +1,7 @@
 # Phase 8 — Rider earnings and payout integrity audit
 
-**Date:** 2026-11-01  
-**Scope:** Existing rider/partner earnings, weekly settlement, payout creation, clawback lifecycle and PSP reconciliation.  
+**Date:** 2026-11-01
+**Scope:** Existing rider/partner earnings, weekly settlement, payout creation, clawback lifecycle and PSP reconciliation.
 **Implementation branch:** `fix/payout-clawback-integrity-phase8-2026-11-01`
 
 ## Executive result

@@ -344,7 +344,14 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
       const payload = { storeId, productId, quantity: quantity ?? 1, customizations };
       if (idemKeyRaw) {
         const payloadHash = JSON.stringify(payload);
-        let record: any;
+        interface CartIdempotencyRow {
+          id: string;
+          payloadHash: string;
+          status: string;
+          result: unknown;
+          createdAt: Date;
+        };
+        let record: CartIdempotencyRow | null;
         try {
           record = await prisma.cartIdempotency.create({
             data: { userId: user.sub, key: idemKeyRaw, payloadHash, status: 'PENDING' },
@@ -363,7 +370,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
             res.status(200).json(record.result);
             return;
           }
-          if (record.status === 'PENDING' && Date.now() - new Date((record as any).createdAt ?? Date.now()).getTime() > 30_000) {
+          if (record.status === 'PENDING' && Date.now() - new Date(record.createdAt ?? Date.now()).getTime() > 30_000) {
             await prisma.cartIdempotency.delete({ where: { id: record.id } }).catch(() => undefined);
             record = await prisma.cartIdempotency.create({
               data: { userId: user.sub, key: idemKeyRaw, payloadHash, status: 'PENDING' },
@@ -379,7 +386,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           const cart = await service.addItem(user.sub, storeId, productId, quantity ?? 1, deps, customizations);
           await prisma.cartIdempotency.update({
             where: { id: record.id },
-            data: { status: 'COMPLETED', result: cart as any },
+            data: { status: 'COMPLETED', result: cart as never },
           });
           res.status(201).json(cart);
           return;

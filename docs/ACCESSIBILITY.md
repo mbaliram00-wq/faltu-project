@@ -1,6 +1,6 @@
 # Accessibility Standard
 
-**Last Updated:** 2026-11-10  
+**Last Updated:** 2026-11-10
 **Status:** Partial — accessibility requirements are established; coverage varies by app and must be verified per surface.
 
 > **Related:** [UI_UX_SYSTEM.md](./UI_UX_SYSTEM.md) · [UI_UX_AUDIT_STANDARD.md](./audit/UI_UX_AUDIT_STANDARD.md) · [TESTING_STRATEGY.md](./TESTING_STRATEGY.md)

@@ -1,7 +1,7 @@
 # Phase 6 — Rider shifts and attendance: architecture gate
 
-**Date:** 2026-10-31  
-**Status:** Domain-only foundation added; operational policy, persistence and UI are not approved.  
+**Date:** 2026-10-31
+**Status:** Domain-only foundation added; operational policy, persistence and UI are not approved.
 **Scope:** apps/delivery-app (headless rider domain package), dispatch availability integration boundaries, rider mobile surfaces and the existing Swiggy REA evidence.
 
 ## Executive decision

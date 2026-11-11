@@ -1,7 +1,7 @@
 # Phase 7 — Rider GPS, offline recovery and low-end Android reliability
 
-**Date:** 2026-11-01  
-**Status:** Code-level hardening and field-test protocol added; physical-device validation remains open.  
+**Date:** 2026-11-01
+**Status:** Code-level hardening and field-test protocol added; physical-device validation remains open.
 **Base:** `master` at `8394ca7d12b7d19ab0ce0170b06ba835c6804f3e`.
 
 ## Executive summary

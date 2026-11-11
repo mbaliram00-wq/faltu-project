@@ -1,7 +1,7 @@
 # Phase 6 — remove unused mobile navigation dependencies
 
-**Date:** 2026-11-05  
-**Status (2026-11-06):** Merged to master via PR #142; install/build/CI verification pending  
+**Date:** 2026-11-05
+**Status (2026-11-06):** Merged to master via PR #142; install/build/CI verification pending
 **Scope:** Remove direct React Native navigation packages from mobile apps with no source consumers.
 
 ## Evidence

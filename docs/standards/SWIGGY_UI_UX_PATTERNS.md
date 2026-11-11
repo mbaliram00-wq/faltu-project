@@ -2,7 +2,7 @@
 
 # Swiggy UI/UX Patterns — Public Evidence and Faltu Adaptation
 
-**Research date:** 2026-11-07  
+**Research date:** 2026-11-07
 **Scope:** Consumer food delivery and quick-commerce interaction patterns, design-system practices and mobile performance. This is not a clone specification.
 
 ## Evidence standard
@@ -119,11 +119,11 @@ Record baseline, sample, device/network conditions, release cohort and metric de
 
 ## Public sources
 
-1. **Swiggy Bytes — “Swiggy Design Language System” (23 March 2022).** Describes the then-current rationale and architecture for reusable tokens, themes and components.  
+1. **Swiggy Bytes — “Swiggy Design Language System” (23 March 2022).** Describes the then-current rationale and architecture for reusable tokens, themes and components.
    https://medium.com/swiggy-bytes/swiggy-design-language-system-1ef9cca11186
-2. **Apple Developer — “The impact was the biggest surprise: Swiggy’s transition to native pays off” (1 September 2026).** Interview about prioritizing Instamart home/search, catalog performance, a unified design system, native patterns and reported experience improvements.  
+2. **Apple Developer — “The impact was the biggest surprise: Swiggy’s transition to native pays off” (1 September 2026).** Interview about prioritizing Instamart home/search, catalog performance, a unified design system, native patterns and reported experience improvements.
    https://developer.apple.com/news/?id=o5spbekm
-3. **Moneycontrol — “Standalone Instamart app from Swiggy goes live” (10 January 2025).** Reports the focused standalone grocery surface while the main app continued to expose Instamart.  
+3. **Moneycontrol — “Standalone Instamart app from Swiggy goes live” (10 January 2025).** Reports the focused standalone grocery surface while the main app continued to expose Instamart.
    https://www.moneycontrol.com/news/business/startup/standalone-instamart-app-from-swiggy-goes-live-12907315.html
 
 These sources substantiate only the statements explicitly attributed to them above. All Faltu UX decisions remain hypotheses until validated against its code, users and operating data.

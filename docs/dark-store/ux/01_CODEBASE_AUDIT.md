@@ -1,7 +1,7 @@
 # 01 — Codebase audit (refreshed)
 
-**Status:** Current-code review, partial — 2026-11-10  
-**Scope:** Grocery / dark-store manager console and picker/packer floor workflow. Restaurant kitchen workflows are out of scope.  
+**Status:** Current-code review, partial — 2026-11-10
+**Scope:** Grocery / dark-store manager console and picker/packer floor workflow. Restaurant kitchen workflows are out of scope.
 **Evidence rule:** FACT means verified in the current repository. INFERENCE is a design interpretation. UNKNOWN means the code or public evidence does not establish the answer.
 
 ## Current surfaces

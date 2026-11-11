@@ -1,7 +1,7 @@
 # Phase 6 — Support Financial Action Safety Audit
 
-**Audit date:** 2026-11-05  
-**Base:** `master` at `5490edae577d51c457a935b0632a4563fd7ddb2c`  
+**Audit date:** 2026-11-05
+**Base:** `master` at `5490edae577d51c457a935b0632a4563fd7ddb2c`
 **Scope:** Trace Admin, Support and Picker high-impact action descriptors from UI handlers through API clients to backend routes, policy checks and mutation services. Source review only; runtime behavior is not claimed without executed tests.
 
 ## Executive summary

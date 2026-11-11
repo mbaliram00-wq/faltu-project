@@ -1,6 +1,6 @@
 # Prototype and experimental-work policy
 
-**Last Updated:** 2026-11-04  
+**Last Updated:** 2026-11-04
 **Status: Implemented** (policy)
 
 ## Runtime truth

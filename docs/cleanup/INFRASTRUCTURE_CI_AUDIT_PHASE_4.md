@@ -1,7 +1,7 @@
 # Phase 4 — CI and infrastructure cost audit
 
-**Baseline:** `master` at `2d91edca5577db9f40a3914d9ff44b25ba86872`  
-**Scope:** GitHub Actions, dependency installation, Docker builds, Compose services and external infrastructure seams.  
+**Baseline:** `master` at `2d91edca5577db9f40a3914d9ff44b25ba86872`
+**Scope:** GitHub Actions, dependency installation, Docker builds, Compose services and external infrastructure seams.
 **Execution:** audit and evidence report only. No workflow or production infrastructure was changed because the relevant CI workflow already has an open PR (#105), the repeated gate failures have no actionable logs, and no runtime cost/usage telemetry is available.
 
 ## Executive result

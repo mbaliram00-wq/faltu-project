@@ -9,7 +9,6 @@ import * as service from './service.js';
 import * as repo from './repository.js';
 import { cxReply } from './cx.js';
 import {
-  canAccessOrder,
   canAccessOrderSecure,
   canListStoreOrdersSecure,
   canRequestTransition,
@@ -515,10 +514,6 @@ export function listFilter(req: { query: Record<string, unknown> }): {
 
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 
-/** Claim marker written by the race winner before the order exists (30s TTL —
- * long enough for createOrder, short enough that a crash frees the key). */
-const IDEM_CLAIM_MARKER = 'in-flight';
-
 /** Poll a durable claim until the winner commits an orderId (or timeout). */
 async function awaitDurableOrderWinner(
   buyerId: string,
@@ -576,27 +571,6 @@ export function canonicalOrderPayloadHash(input: unknown): string {
   };
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
-
-/** Poll a claimed key until the winner publishes the orderId (or timeout). */
-async function awaitIdempotentWinner(
-  key: string,
-  kv: { get: (key: string) => Promise<string | null> },
-  getOrderById: (id: string) => Promise<{ id: string; buyerId: string } | null>,
-  buyerId: string,
-): Promise<{ id: string; buyerId: string } | null> {
-  for (let i = 0; i < 10; i++) {
-    const claimed = await resolveIdempotentOrder(key, kv, getOrderById, buyerId);
-    if (claimed) return claimed;
-    const raw = await kv.get(key);
-    if (!raw || raw === IDEM_CLAIM_MARKER) {
-      await new Promise((r) => setTimeout(r, 50));
-      continue;
-    }
-    return null;
-  }
-  return null;
-}
-
 /** Idempotent order create (architecture §9.2): same key + same buyer → return
  * the already-created order, else null. Exported for tests. */
 export async function resolveIdempotentOrder(

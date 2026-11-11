@@ -1,7 +1,7 @@
 # Swiggy Authentication Architecture & UI/UX — Evidence and Faltu Implementation
 
-**Status:** Research and implementation brief  
-**Prepared:** 2026-10-28  
+**Status:** Research and implementation brief
+**Prepared:** 2026-10-28
 **Scope:** Publicly observable authentication and onboarding flows; Faltu buyer, restaurant partner, store/picker, rider, support and admin apps.
 
 > This document distinguishes (1) direct public evidence, (2) observations from Faltu source, (3) reasonable product inferences, and (4) unknown Swiggy internals. It is not a claim to possess Swiggy source code, private APIs or internal architecture. Use Swiggy as a reference for interaction patterns, not for copied branding, assets, text or proprietary implementation.

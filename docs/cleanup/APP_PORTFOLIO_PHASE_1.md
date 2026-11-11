@@ -1,8 +1,8 @@
 # Faltu App Portfolio Audit — Phase 1
 
-**Date:** 2026-11-04  
-**Status:** Evidence-based recommendation; no app deletion approved  
-**Scope:** Application/workspace ownership, duplication risk, test protection and product fit  
+**Date:** 2026-11-04
+**Status:** Evidence-based recommendation; no app deletion approved
+**Scope:** Application/workspace ownership, duplication risk, test protection and product fit
 **Product boundary:** Buyer grocery/quick commerce and restaurant delivery, plus the operational roles required to fulfil those orders. No dine-in, table booking or unrelated verticals.
 
 ## Executive decision

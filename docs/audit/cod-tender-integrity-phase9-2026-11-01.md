@@ -1,6 +1,6 @@
 # Phase 9 — COD tender provenance and restart-safe collection recovery
 
-**Date:** 2026-11-01  
+**Date:** 2026-11-01
 **Scope:** Rider COD tender capture, idempotent attempt recovery, and durable collection provenance.
 
 ## Verified baseline

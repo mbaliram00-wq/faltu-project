@@ -1,7 +1,7 @@
 # Faltu Restaurant Partner UI/UX — REA Findings and Implementation Plan
 
-**Audit date:** 2026-10-29  
-**Repository:** `mbaliram00-wq/faltu-project`  
+**Audit date:** 2026-10-29
+**Repository:** `mbaliram00-wq/faltu-project`
 **Scope:** Restaurant partner mobile and web. Restaurant food delivery only; this is not a dine-in/table-booking surface.
 
 ## Executive summary

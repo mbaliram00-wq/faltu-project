@@ -1,7 +1,7 @@
 # Phase 3 — shared frontend foundations audit
 
-**Baseline:** `master` at `2d91edca5577db9f40a3914d9ff44b25ba86872`  
-**Scope:** shared API client, shared design tokens, app adoption, package-level test discoverability.  
+**Baseline:** `master` at `2d91edca5577db9f40a3914d9ff44b25ba86872`
+**Scope:** shared API client, shared design tokens, app adoption, package-level test discoverability.
 **Execution:** added package-level test commands to the two existing shared foundations. No app runtime, auth, theme, permission, or UI behavior changed.
 
 ## Findings

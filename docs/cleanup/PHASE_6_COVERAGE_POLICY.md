@@ -1,7 +1,7 @@
 # Phase 6 — explicit application coverage policy
 
-**Date:** 2026-11-05  
-**Status (2026-11-06):** Merged to master via PR #141; CI and local execution pending  
+**Date:** 2026-11-05
+**Status (2026-11-06):** Merged to master via PR #141; CI and local execution pending
 **Scope:** Make the per-app coverage gate account for every application workspace without inventing thresholds.
 
 ## Finding
