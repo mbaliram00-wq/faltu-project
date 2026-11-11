@@ -18,6 +18,9 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
 
+permissions:
+  contents: read
+
 concurrency:
   group: mobile-ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -41,9 +44,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Typecheck
-        run: cd apps/${{ matrix.app }} && npm run build
+        run: cd apps/${{ matrix.app }} && pnpm build
       - name: Unit tests
-        run: cd apps/${{ matrix.app }} && npm test
+        run: cd apps/${{ matrix.app }} && pnpm test
 
   # Native Gradle debug builds for the seven apps that ship an android/ project.
   mobile-native-build:

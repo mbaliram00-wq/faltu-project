@@ -1904,23 +1904,46 @@ export async function reconcileStalledAssignments(
   let reconciled = 0;
   for (const o of wedged) {
     let updated: { id: string; status: string } | null = null;
+    let staleCas = false;
     try {
       updated = deps.transitionOrder
         ? (await deps.transitionOrder(o.id, 'ASSIGNED', 'system:dispatch-reconcile')) as { id: string; status: string } | null
         : null;
-    } catch {
-      // A lost CAS race (STALE_ORDER_VERSION) or a transient failure —
-      // the order stays wedged and the next pass retries; never let one
-      // order abort the whole watchdog pass. Final status is re-checked below.
+    } catch (err) {
+      // A lost CAS race is expected under concurrency and is handled by the
+      // status re-check below. Unexpected failures are reported through the
+      // existing Ops escalation hook without aborting the rest of the sweep.
+      const code = err instanceof AppError ? (err.details as { code?: string } | undefined)?.code : undefined;
+      staleCas = code === 'STALE_ORDER_VERSION';
+      if (!staleCas) {
+        try {
+          await deps.escalateToOps?.(o.id, 'RECONCILE_FAILED', 0);
+        } catch {
+          // Escalation is best-effort; reconciliation continues for other orders.
+        }
+      }
       updated = null;
     }
     if (!updated) {
       // A concurrent reconcile/sweeper may have won the CAS between our find
       // and this call; only count success when the order actually advanced.
-      const fresh = await prisma.order.findUnique({
-        where: { id: o.id },
-        select: { status: true },
-      });
+      let fresh: { status: string } | null = null;
+      try {
+        fresh = await prisma.order.findUnique({
+          where: { id: o.id },
+          select: { status: true },
+        }) as { status: string } | null;
+      } catch (err) {
+        const code = err instanceof AppError ? (err.details as { code?: string } | undefined)?.code : undefined;
+        if (code !== 'STALE_ORDER_VERSION') {
+          try {
+            await deps.escalateToOps?.(o.id, 'RECONCILE_FAILED', 0);
+          } catch {
+            // Escalation is best-effort; reconciliation continues for other orders.
+          }
+        }
+        fresh = null;
+      }
       if (fresh?.status === 'ASSIGNED') reconciled += 1;
       continue;
     }

@@ -6,7 +6,14 @@
 import { createApiClient, type Order, type Payment, type SupportCase, type DispatchQueueItem, type RiderLoad, type ReturnRequest, type WelfareAccrual, type Notification, type ApiError } from '@faltu/api-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+// Direct member access: Expo inlines `process.env.EXPO_PUBLIC_*` at build time.
+// Optional chaining is NOT matched by that transform, so it would silently fall
+// back to localhost in a production bundle.
+const _supportApiUrl = process.env.EXPO_PUBLIC_API_URL;
+if (!_supportApiUrl && typeof __DEV__ !== 'undefined' && __DEV__ === false && process.env.NODE_ENV !== 'test') {
+  throw new Error('EXPO_PUBLIC_API_URL is required for production builds');
+}
+export const API_BASE = _supportApiUrl || 'http://localhost:3000';
 const BASE = API_BASE;
 let client: ReturnType<typeof createApiClient> | null = null;
 let tokenRef: { value: string | null } = { value: null };

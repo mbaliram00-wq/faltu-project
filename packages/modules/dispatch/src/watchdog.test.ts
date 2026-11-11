@@ -15,6 +15,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
+import { conflict } from '@faltu/utils/error';
 import { reofferStuckOrders, reconcileStalledAssignments, OFFER_TTL_MS } from './service.js';
 
 const ORDER_ID = '22222222-2222-4222-8222-222222222222';
@@ -169,5 +170,35 @@ describe('reconcileStalledAssignments (Phase 3 wedge recovery)', () => {
     const r = await reconcileStalledAssignments();
     expect(r).toEqual({ stalled: 1, reconciled: 0 });
     expect(vi.mocked(prisma.dispatchAssignment.upsert)).not.toHaveBeenCalled();
+  });
+
+  it('does not escalate an expected stale CAS race', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([{ id: ORDER_ID }] as never);
+    const transitionOrder = vi.fn().mockRejectedValue(conflict('stale', { code: 'STALE_ORDER_VERSION' }));
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({ status: 'PACKED' } as never);
+    const escalateToOps = vi.fn();
+    const r = await reconcileStalledAssignments({ transitionOrder, escalateToOps } as never);
+    expect(r).toEqual({ stalled: 1, reconciled: 0 });
+    expect(escalateToOps).not.toHaveBeenCalled();
+  });
+
+  it('reports unexpected transition failures through Ops escalation', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([{ id: ORDER_ID }] as never);
+    const transitionOrder = vi.fn().mockRejectedValue(new Error('DB_DOWN'));
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({ status: 'PACKED' } as never);
+    const escalateToOps = vi.fn();
+    const r = await reconcileStalledAssignments({ transitionOrder, escalateToOps } as never);
+    expect(r).toEqual({ stalled: 1, reconciled: 0 });
+    expect(escalateToOps).toHaveBeenCalledWith(ORDER_ID, 'RECONCILE_FAILED', 0);
+  });
+
+  it('reports unexpected status re-check failures without aborting the pass', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([{ id: ORDER_ID }, { id: ORDER_ID_2 }] as never);
+    const transitionOrder = vi.fn().mockResolvedValue(null);
+    vi.mocked(prisma.order.findUnique).mockRejectedValue(new Error('DB_DOWN'));
+    const escalateToOps = vi.fn();
+    const r = await reconcileStalledAssignments({ transitionOrder, escalateToOps } as never);
+    expect(r).toEqual({ stalled: 2, reconciled: 0 });
+    expect(escalateToOps).toHaveBeenCalledTimes(2);
   });
 });
