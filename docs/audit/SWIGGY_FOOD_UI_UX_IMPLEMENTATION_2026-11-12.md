@@ -50,7 +50,7 @@ The native buyer app already registers the core screens below. Improve existing 
 | Restaurant detail | `RestaurantDetailScreen.tsx` | Restaurant identity, verified rating/ETA/fee/open state, menu search, dietary filter, synchronized sticky category navigation |
 | Dish detail/customization | `ProductDetailScreen.tsx` + `ProductCard.tsx` | Food-aware serving/dish metadata, active per-dish optional extras, price recomputation, dietary marker, unavailable state, cart-conflict protection |
 | Cart | `CartScreen.tsx` | Store identity, editable quantities, item availability/price changes, coupon preview, clear/reorder confirmation, truthful bill |
-| Checkout | `CheckoutScreen.tsx` | Verified address/serviceability, server quote and expiry, item/fee/discount/tip breakdown, cooking/delivery notes, payment state and duplicate-submit lock |
+| Checkout | `CheckoutScreen.tsx` | Verified address/serviceability, server quote and expiry, item/fee/discount/tip breakdown, cooking/delivery notes, payment state and duplicate-submit lock; retryable address/serviceability-read failure distinct from empty-address and out-of-range states |
 | Order confirmation | `OrderSuccessScreen.tsx` | Confirmed order identity and next step; never imply success from an ambiguous payment response |
 | Live tracking | `OrderTrackingScreen.tsx` | Server timeline, ETA basis/range, rider assignment/location freshness, stale/retry state, cancellation eligibility and help entry |
 | Order history | `OrdersScreen.tsx` | Active/completed/cancelled history, status, order summary, reorder and eligible actions |
@@ -128,7 +128,8 @@ Every core screen must be checked for:
 - Updated Home `RestaurantCard` so missing `openNow` is labelled “Availability unconfirmed”; closed cards are visibly marked but remain navigable to the menu; only confirmed closed stores disable menu ADD.
 - Made Product Detail food-aware using the loaded store's cuisine: restaurant dishes display backend-supplied serving, spice and meat metadata when present; food variants say “Serving size”; grocery PDPs keep “Pack size”.
 - Scoped per-dish add-on fetching to confirmed food stores, avoiding an unnecessary request on every grocery PDP. Selected optional add-ons continue to update the visible total.
-- Added tests for resolver precedence, RestaurantCard unknown-state rendering, and food Product Detail contract.
+- Added tests for resolver precedence, RestaurantCard unknown-state rendering, food Product Detail contract and Checkout address-verification recovery.
+- Hardened Checkout address verification: a failed address-book/serviceability read now stays `unknown` (payment remains blocked), displays a retryable error instead of falsely claiming “no pin” or “out of range”, and shows verification progress.
 - Refreshed the Food Home and Restaurant Details documentation to match the changed UI and the actual API contract.
 
 ### Next ordered work
