@@ -48,7 +48,14 @@ Menu error ⇒ `kind=offline`; empty result ⇒ `kind=search`.
 Helpers: `src/utils/restaurantStatus.ts`, `src/utils/menuSections.ts`
 (unit-tested, 15 tests).
 
-## Dish detail and add-on contract (updated 2026-11-12)\n\n- Restaurant menu items open the shared `ProductDetailScreen`, which now detects food stores from the loaded `Store.cuisine` value and shows backend-supplied `servingInfo`, `spiceLevel` and `meatType` when present.\n- Food dish add-ons are fetched only for confirmed restaurant stores; grocery PDPs do not make this request.\n- The current API is a **flat list of active per-dish add-ons** (`name`, `pricePaisa`, `active`). The buyer may select multiple optional extras; the sticky total reflects selected extras and the order service resolves prices from the database.\n- The current contract does **not** define required modifier groups, min/max selection counts, grouped choices or mandatory selections. Do not imply those constraints in the buyer UI until the catalog and order APIs support them.\n\n## Related fixes (same workstream)
+## Dish detail and add-on contract (updated 2026-11-12)
+
+- Restaurant menu items open the shared `ProductDetailScreen`, which now detects food stores from the loaded `Store.cuisine` value and shows backend-supplied `servingInfo`, `spiceLevel` and `meatType` when present.
+- Food dish add-ons are fetched only for confirmed restaurant stores; grocery PDPs do not make this request.
+- The current API is a **flat list of active per-dish add-ons** (`name`, `pricePaisa`, `active`). The buyer may select multiple optional extras; the sticky total reflects selected extras and the order service resolves prices from the database.
+- The current contract does **not** define required modifier groups, min/max selection counts, grouped choices or mandatory selections. Do not imply those constraints in the buyer UI until the catalog and order APIs support them.
+
+## Related fixes (same workstream)
 
 - `RestaurantDetailScreen` load race — `storeError` / `menuError` split
   (one shared `setError` + `Promise.all` let the slower request clobber the
