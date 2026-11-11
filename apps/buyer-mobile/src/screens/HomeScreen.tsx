@@ -205,18 +205,18 @@ export function HomeScreen() {
   const heroSlides: HeroSlide[] = useMemo(() => {
     const slides: HeroSlide[] = [];
     const topStore = foodStores.find((s: any) => s.rating?.average) ?? foodStores[0];
-    // Store slide is a restaurant surface (tap → restaurant menu); keep it food-only
-    // like the Nearby shelf, otherwise grocery mode offers a dead-end navigation.
+    // The /stores directory is not geo-scoped. Spotlight the restaurant without
+    // promising it is nearby, open or deliverable to the selected address.
     if (topStore && serviceMode === 'food') {
-      const eta = delivery?.etaMinutes ?? topStore.slaMinutes;
+      const eta = topStore.slaMinutes ?? topStore.etaMinutes ?? null;
       slides.push({
         id: `store-${topStore.id}`,
-        eyebrow: 'Delivering now',
+        eyebrow: 'Restaurant spotlight',
         title: String(topStore.name),
         subtitle: [topStore.cuisine, eta ? `${eta} min` : null]
           .filter(Boolean)
-          .join(' · ') || 'Fresh picks, delivered fast',
-        cta: 'Order now',
+          .join(' · ') || 'Explore the menu',
+        cta: 'View menu',
         icon: 'shopping-bag',
       });
     }
@@ -822,10 +822,10 @@ export function HomeScreen() {
         {!notServiceable && serviceMode === 'food' && foodStores.length > 0 ? (
           <>
             <SectionHeader
-              title="Nearby"
+              title="Restaurants on Faltu"
               subtitle={
                 visibleFoodStores.length === foodStores.length
-                  ? `${foodStores.length} ${foodStores.length === 1 ? 'store' : 'stores'} delivering`
+                  ? `${foodStores.length} listed`
                   : `${visibleFoodStores.length} of ${foodStores.length} match filters`
               }
               actionLabel={`Sort: ${FOOD_SORT_LABELS[foodFilters.sort]}`}
@@ -880,12 +880,7 @@ export function HomeScreen() {
                 renderItem={({ item }: { item: any }) => (
                   <RestaurantCard
                     layout="row"
-                    store={{
-                      ...item,
-                      // Address-zone ETA/openNow beats a store's own stale SLA.
-                      slaMinutes: delivery?.etaMinutes ?? item.slaMinutes,
-                      openNow: delivery?.openNow ?? item.openNow,
-                    }}
+                    store={item}
                     imageUrl={item.imageUrl}
                     onPress={() => (navigation as any).navigate('restaurant', { storeId: String(item.id) })}
                   />
