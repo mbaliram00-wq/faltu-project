@@ -39,14 +39,14 @@ describe('restaurant partner menu failure states', () => {
 
 describe('restaurant partner outlet-scope safety', () => {
   it('does not fall back to an unscoped order query when outlet access cannot be verified', () => {
-    const hidden = source.indexOf('Outlet access could not be verified');
-    const orderRead = source.indexOf('const all = await api.listOrders', hidden);
+    const hidden = mobile.indexOf('Outlet access could not be verified');
+    const orderRead = mobile.indexOf('const all = await api.listOrders', hidden);
     expect(hidden).toBeGreaterThan(-1);
     expect(orderRead).toBeGreaterThan(hidden);
-    expect(source.slice(hidden, orderRead)).toContain('return;');
-    expect(source).toContain("const boardScope = u.role === 'partner' ? scope : undefined;");
-    expect(source).toContain('const selectedScope = scopedOutletIds(outlets, outletSelectionRef.current);');
-    expect(source).toContain('const scope = selectedScope.length > 0 ? selectedScope : outlets.map((outlet) => outlet.id);');
-    expect(source).toContain("if (u.role === 'partner' && scope.length === 0)");
+    expect(mobile.slice(hidden, orderRead)).toContain('return;');
+    expect(mobile).toContain("const boardScope = u.role === 'partner' ? scope : undefined;");
+    expect(mobile).toContain('const selectedScope = scopedOutletIds(outlets, outletSelectionRef.current);');
+    expect(mobile).toContain('const scope = selectedScope.length > 0 ? selectedScope : outlets.map((outlet) => outlet.id);');
+    expect(mobile).toContain("if (u.role === 'partner' && scope.length === 0)");
   });
 });
