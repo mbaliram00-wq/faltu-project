@@ -220,34 +220,48 @@ export function CheckoutScreen() {
     setServiceable(null);
     setRangeLabel(null);
     setEta(null);
+
+    let items: any[] = [];
+    let addressBookError = '';
     try {
       const r = await api.listDeliveryPins();
-      const items = r.items ?? [];
+      items = r.items ?? [];
       if (requestId !== pinsRequestId.current) return;
       setAddresses(items);
-      const selected = resolveCheckoutLocation(items, {
-        lat: locLat as number,
-        lng: locLng as number,
-        label: locLabel,
-      });
-      if (selected) {
+    } catch (e) {
+      if (requestId !== pinsRequestId.current) return;
+      // Saved-pin metadata is optional for a transient GPS destination.
+      setAddresses([]);
+      addressBookError = errorMessage(e);
+    }
+
+    const selected = resolveCheckoutLocation(items, {
+      lat: locLat as number,
+      lng: locLng as number,
+      label: locLabel,
+    });
+    if (!selected) {
+      if (requestId === pinsRequestId.current) {
+        setError(addressBookError);
+        setServiceable(null);
+      }
+    } else {
+      try {
+        // Check the same resolved destination that drives the quote and order.
         const svc = await api.raw.checkServiceability({ lat: selected.lat, lng: selected.lng });
         if (requestId !== pinsRequestId.current) return;
         setServiceable(svc.serviceable);
         setRangeLabel(serviceabilityLabel(svc.serviceable, svc.hits?.[0]));
         setEta(svc.best?.etaMinutes ?? null);
-      } else {
+        setError('');
+      } catch (e) {
+        if (requestId !== pinsRequestId.current) return;
+        setError(errorMessage(e));
         setServiceable(null);
       }
-      setError('');
-    } catch (e) {
-      if (requestId !== pinsRequestId.current) return;
-      setError(errorMessage(e));
-      // A failed request means unknown, not proof that this pin is out of range.
-      setServiceable(null);
-    } finally {
-      if (requestId === pinsRequestId.current) setPinsLoaded(true);
     }
+
+    if (requestId === pinsRequestId.current) setPinsLoaded(true);
   }, [api, locLat, locLng, locLabel]);
 
   useFocusEffect(
