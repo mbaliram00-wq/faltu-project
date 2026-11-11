@@ -39,7 +39,7 @@ Menu error ⇒ `kind=offline`; empty result ⇒ `kind=search`.
 
 | Field | Source | Rule |
 |---|---|---|
-| Open/closed, opens/closes, ETA | `LocationContext.delivery` (← `/config/serviceability`) | Address-zone value takes precedence over the store snapshot; unknown renders `Availability not confirmed`. Only positively confirmed closed blocks ADD. |
+| Open/closed, opens/closes, ETA | `LocationContext.delivery` (← `/config/serviceability`) | The active `LocationContext.delivery` value takes precedence over the store snapshot; this is the nearest serviceability hit/city delivery context, not a per-restaurant live-hours feed. Unknown renders `Availability not confirmed`. Only positively confirmed closed blocks ADD. |
 | Delivery fee, free-above | `useCityDelivery()` (← `/config/cities/:slug`) | Same figure checkout charges. `null` ⇒ line hidden, never "free". |
 | Min order | — | Always 0; backend has no per-store minimum. |
 | Menu sections | `searchCatalog(storeId)` (≤200) + facet `categories` | Client-side only; chip taps never refetch. |
