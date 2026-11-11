@@ -58,7 +58,6 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${etaMin ? `, ${etaMin} min` : ''}, ${availabilityCopy}`}
-      accessibilityState={{ disabled: isClosed }}
     >
       <View style={isRow ? styles.mediaRow : undefined}>
         {hasPhoto ? (
