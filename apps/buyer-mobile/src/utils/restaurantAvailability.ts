@@ -1,16 +1,15 @@
 /**
- * Resolve the buyer-visible restaurant availability without treating missing
- * data as an affirmative "open" signal. The active delivery-context value
- * takes precedence over the store snapshot; missing values remain unknown.
+ * Resolve restaurant intake/hours from the store's own server payload.
+ * Store.openNow is city-anchor/server-clock data and includes the merchant's
+ * manual intake switch. A buyer's generic LocationContext delivery hit must
+ * never override this per-store value.
  */
 export type RestaurantAvailability = 'open' | 'closed' | 'unknown';
 
 export function restaurantAvailability(
-  deliveryOpenNow?: boolean | null,
   storeOpenNow?: boolean | null,
 ): RestaurantAvailability {
-  const value = deliveryOpenNow ?? storeOpenNow;
-  if (value === true) return 'open';
-  if (value === false) return 'closed';
+  if (storeOpenNow === true) return 'open';
+  if (storeOpenNow === false) return 'closed';
   return 'unknown';
 }
