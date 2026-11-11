@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { restaurantAvailability } from './restaurantAvailability';
 
 describe('restaurantAvailability', () => {
-  it('uses address-zone availability when it is known', () => {
+  it('uses active delivery-context availability when it is known', () => {
     expect(restaurantAvailability(true, false)).toBe('open');
     expect(restaurantAvailability(false, true)).toBe('closed');
   });
