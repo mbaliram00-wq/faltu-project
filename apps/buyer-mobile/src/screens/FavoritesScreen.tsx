@@ -99,7 +99,7 @@ export function FavoritesScreen() {
             );
             if (!p) {
               return (
-                <View style={styles.savedElsewhere}>
+                <View style={[styles.savedElsewhere, { width: tileW }]}>
                   <TouchableOpacity
                     style={{ flex: 1, minHeight: 56, justifyContent: 'center' }}
                     onPress={() => (navigation as any).navigate('productDetail', { productId: id, storeId })}
