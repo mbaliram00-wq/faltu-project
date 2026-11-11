@@ -41,8 +41,12 @@ export function applyFoodFilters<
       if (e == null || e > FAST_DELIVERY_MAX_MINUTES) return false;
     }
     if (filters.freeDelivery) {
-      const d = s.deliveryFeePaisa ?? 0;
-      if (d > 0 && !s.freeDeliveryAbovePaisa) return false;
+      // Unknown fee is not evidence of free delivery. Keep stores only when
+      // the API confirms zero fee or a real free-delivery threshold.
+      const fee = s.deliveryFeePaisa;
+      const threshold = s.freeDeliveryAbovePaisa;
+      if (fee == null) return false;
+      if (fee !== 0 && !(fee > 0 && threshold != null && threshold > 0)) return false;
     }
     return true;
   });
