@@ -64,33 +64,35 @@ export function NavBar() {
           style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '.15rem' }}
         >
           <span className="muted" style={{ fontSize: '.65rem' }}>Browsing city</span>
-          <button
-            type="button"
-            className="ghost"
-            aria-haspopup="listbox"
-            aria-expanded={locOpen}
-            aria-label="Change browsing city"
-            onClick={(e) => { e.stopPropagation(); setLocOpen((o) => !o); }}
-          >
-            {cityLabel}
-          </button>
-          {locOpen && (
-            <ul role="listbox" className="app-header__loc-menu" onClick={(e) => e.stopPropagation()}>
-              {cities.length === 0 && <li className="muted" style={{ padding: '.4rem .6rem' }}>No cities loaded</li>}
-              {cities.map((c) => (
-                <li key={c.slug}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={c.slug === citySlug}
-                    onClick={() => { void selectCity?.(c.slug); setLocOpen(false); }}
-                  >
-                    {c.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <div style={{ position: 'relative' }}>
+            <button
+              type="button"
+              className="ghost"
+              aria-haspopup="listbox"
+              aria-expanded={locOpen}
+              aria-label="Change browsing city"
+              onClick={(e) => { e.stopPropagation(); setLocOpen((o) => !o); }}
+            >
+              {cityLabel}
+            </button>
+            {locOpen && (
+              <ul role="listbox" className="app-header__loc-menu" onClick={(e) => e.stopPropagation()}>
+                {cities.length === 0 && <li className="muted" style={{ padding: '.4rem .6rem' }}>No cities loaded</li>}
+                {cities.map((c) => (
+                  <li key={c.slug}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={c.slug === citySlug}
+                      onClick={() => { void selectCity?.(c.slug); setLocOpen(false); }}
+                    >
+                      {c.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <span className="muted" style={{ fontSize: '.65rem' }}>Delivering to</span>
           <Link
             to="/addresses"
