@@ -42,6 +42,18 @@ describe('applyFoodFilters', () => {
     expect(out).toHaveLength(2);
   });
 
+  it('does not treat missing or unknown delivery fees as free delivery', () => {
+    const knownFree = store({ deliveryFeePaisa: 0 });
+    const thresholdFree = store({ deliveryFeePaisa: 3000, freeDeliveryAbovePaisa: 20000 });
+    const unknownFee = { id: 'unknown-fee', rating: { average: 4.2 }, slaMinutes: 20 };
+    const nullFee = { id: 'null-fee', rating: { average: 4.2 }, slaMinutes: 20, deliveryFeePaisa: null };
+    const out = applyFoodFilters(
+      [knownFree, thresholdFree, unknownFee, nullFee] as never,
+      { ...DEFAULT_FOOD_FILTERS, freeDelivery: true },
+    );
+    expect(out).toEqual([knownFree, thresholdFree]);
+  });
+
   it('sorts by rating desc and by eta asc', () => {
     const low = store({ rating: { average: 3.9 } });
     const high = store({ rating: { average: 4.8 } });
