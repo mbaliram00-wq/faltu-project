@@ -12,11 +12,11 @@ appId: app.faltu.buyer
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu|Addresses"
+    visible: "Welcome to Faltu|Addresses"
     timeout: 15000
 - runFlow:
     when:
-      visible: "Sign in to Faltu"
+      visible: "Welcome to Faltu"
     commands:
       - tapOn:
           id: "auth-dev-login"
