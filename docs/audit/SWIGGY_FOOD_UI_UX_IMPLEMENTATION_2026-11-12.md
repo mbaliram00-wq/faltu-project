@@ -123,18 +123,20 @@ Every core screen must be checked for:
 ## 6. First implementation pass
 
 ### Completed in this branch
-- Added a tri-state restaurant availability resolver: the active `LocationContext.delivery` value takes precedence over the store snapshot; missing values remain `unknown`. This is the current nearest serviceability hit/city delivery context, not a per-restaurant real-time hours feed.
-- Updated Restaurant Detail so it no longer labels missing availability data as “Open now”. Unknown availability uses a neutral status treatment; only confirmed closed blocks menu ADD.
-- Updated Home `RestaurantCard` so missing `openNow` is labelled “Availability unconfirmed”; closed cards are visibly marked but remain navigable to the menu; only confirmed closed stores disable menu ADD.
+- Added a tri-state restaurant availability resolver based on the store's own `openNow` payload. Merchant manual intake (including CLOSED/PAUSED) must not be overridden by the generic city-level `LocationContext.delivery` result; missing store availability remains `unknown`.
+- Updated Restaurant Detail so unknown store availability is neutral, confirmed closed blocks menu ADD, and opening hours are displayed from the store's own `openLocal/closeLocal` values.
+- Updated Home restaurant cards to use each store's own city-anchor ETA/open state. The global `/stores` directory is not geo-scoped, so Home now calls the shelf “Restaurants on Faltu” and the hero “Restaurant spotlight” with a “View menu” action instead of claiming “Nearby”, “Delivering now” or “Order now”.
+- Scoped empty-Discover trending suggestions by service mode: Food shows dish/restaurant terms; Grocery shows grocery/brand terms.
+- Fixed the Food free-delivery filter so a missing/null fee does not count as zero/free; only an explicitly zero fee or a valid free-delivery threshold qualifies.
 - Made Product Detail food-aware using the loaded store's cuisine: restaurant dishes display backend-supplied serving, spice and meat metadata when present; food variants say “Serving size”; grocery PDPs keep “Pack size”.
 - Scoped per-dish add-on fetching to confirmed food stores, avoiding an unnecessary request on every grocery PDP. Selected optional add-ons continue to update the visible total.
-- Added tests for resolver precedence, RestaurantCard unknown-state rendering, food Product Detail contract and Checkout address-verification recovery.
-- Hardened Checkout address verification: a failed address-book/serviceability read now stays `unknown` (payment remains blocked), displays a retryable error instead of falsely claiming “no pin” or “out of range”, and shows verification progress.
-- Refreshed the Food Home and Restaurant Details documentation to match the changed UI and the actual API contract.
+- Hardened Checkout address verification: a failed address-book/serviceability read stays `unknown` (payment remains blocked), displays a retryable error instead of falsely claiming “no pin” or “out of range”, and shows verification progress.
+- Added/updated regression coverage for store-level availability, restaurant detail hours, Home directory claims, mode-specific search suggestions, unknown delivery fees, food Product Detail and Checkout address recovery.
+- Refreshed Food Home and Restaurant Details docs to record the actual backend data contract and remaining geo-serviceability gap.
 
 ### Next ordered work
 1. **P0 — Transaction trust:** verify quote/price/stock changes, payment pending/unknown, idempotency and app-restart recovery on real buyer flows.
-2. **P1 — Food discovery:** audit first viewport, restaurant card density, cuisine/search transitions and menu navigation on 360dp and larger devices.
+2. **P1 — Address-scoped Food discovery:** the current `GET /stores` directory is not geo-scoped and the Food Home list is a directory, not a delivery-eligible nearby list. Design a bounded backend contract (geo-scoped store listing or batch per-store serviceability) before adding distance ranking, “nearby” or “delivering to you” claims. Then verify first viewport, card density, cuisine/search transitions and menu navigation at 360dp+ on device.
 3. **P1 — Menu customization:** the current buyer API supports a flat list of active per-dish optional add-ons only; it does not support required groups or min/max selections. Verify optional add-on pricing end-to-end. Treat grouped/required modifier controls as a backend/API project, not a client-only UI task.
 4. **P1 — Tracking/support:** verify stale GPS, timeline refresh, cancellation eligibility, issue creation, evidence upload and refund state end-to-end.
 5. **P2 — Localization:** review all buyer-visible food, checkout, tracking and support strings in Hindi and Bhojpuri. Hindi speech recognition is a fallback, not proof of native Bhojpuri recognition.
