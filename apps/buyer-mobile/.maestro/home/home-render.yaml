@@ -42,7 +42,8 @@ tags:
 - assertNotVisible:
     id: "home-hero-store-.*"
 - assertNotVisible: "Search dishes & cuisines…"
-- assertNotVisible: "Nearby"
+- assertNotVisible: "Restaurants on Faltu"
+- assertVisible: "Grocery stores on Faltu"
 - assertNotVisible: "Order again from your history"
 # Shelf order is categories → Buy Again → stores → hero → popular → Products.
 # Each anchor below is reached by scrolling DOWN from the one above it.
@@ -141,4 +142,5 @@ tags:
     direction: DOWN
     timeout: 20000
 - assertVisible: "[0-9]+ listed"
+- assertVisible: "Restaurants on Faltu"
 - takeScreenshot: "home-food"
