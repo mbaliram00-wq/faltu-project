@@ -1586,6 +1586,7 @@ export async function createOffers(
       // The travel-time inputs: the store's own coords and the buyer's dropoff.
       deliveryLat: true,
       deliveryLng: true,
+      dispatch: { select: { id: true, status: true } },
       store: { select: { lat: true, lng: true } },
     },
   });
@@ -1593,6 +1594,18 @@ export async function createOffers(
   if (order.status !== 'PACKED') {
     throw conflict(`Order must be PACKED to offer (got ${order.status})`, {
       code: 'INVALID_DISPATCH_STATUS',
+      status: order.status,
+    });
+  }
+  // Assignment-first safety (Phase 3): an order with a committed
+  // DispatchAssignment must never re-enter the offer pool — the assignment
+  // create inside acceptOffer would reject every accept onto the unique
+  // DispatchAssignment.orderId, leaving riders holding phantom offers. Ops
+  // re-assign goes through assignOrder's riderId upsert instead. (Unit tests
+  // that mock the order find return no `dispatch` key → guard stays open.)
+  if (order.dispatch) {
+    throw conflict('Assignment already exists for this order', {
+      code: 'ASSIGNMENT_EXISTS',
       status: order.status,
     });
   }
@@ -1853,6 +1866,67 @@ export async function reofferStuckOrders(
     }
   }
   return reoffered;
+}
+
+/**
+ * Assignment reconciliation (Phase 3 crash recovery). `assignOrder` and
+ * `acceptOffer` commit the DispatchAssignment row first and run the
+ * PACKED→ASSIGNED CAS second — they cannot share one transaction because the
+ * CAS lives in @faltu/modules/order, which this module may not import past
+ * its injected seam (ADR-013). A hard crash between the two writes strands an
+ * order as PACKED-with-assignment: `reofferStuckOrders` skips it
+ * (`dispatch: { is: null }`) so the wedge persists until this sweep completes
+ * the interrupted transition.
+ *
+ * Properties: the sweep only completes an existing, still-legal PACKED→ASSIGNED
+ * edge (state-machine CAS in the order module); it never writes assignments or
+ * offers, so it cannot create a second rider; `transitionOrder` returning null
+ * after a concurrent winner gets re-checked (already-ASSIGNED = success); a
+ * still-stranded order (e.g. concurrently CANCELLED) resurfaces next pass and
+ * is visible to the caller through `{ stalled } > { reconciled }`. Reruns are
+ * no-ops once the status has moved.
+ */
+export interface AssignmentReconcileResult {
+  /** PACKED orders seen carrying an assignment. */
+  stalled: number;
+  /** Orders advanced to ASSIGNED by this pass (incl. concurrent-winner credit). */
+  reconciled: number;
+}
+
+export async function reconcileStalledAssignments(
+  deps: DispatchServiceDeps = {},
+): Promise<AssignmentReconcileResult> {
+  const wedged = await prisma.order.findMany({
+    where: { status: 'PACKED', dispatch: { isNot: null } },
+    select: { id: true },
+    take: 25,
+  });
+  let reconciled = 0;
+  for (const o of wedged) {
+    let updated: { id: string; status: string } | null = null;
+    try {
+      updated = deps.transitionOrder
+        ? (await deps.transitionOrder(o.id, 'ASSIGNED', 'system:dispatch-reconcile')) as { id: string; status: string } | null
+        : null;
+    } catch {
+      // A lost CAS race (STALE_ORDER_VERSION) or a transient failure —
+      // the order stays wedged and the next pass retries; never let one
+      // order abort the whole watchdog pass. Final status is re-checked below.
+      updated = null;
+    }
+    if (!updated) {
+      // A concurrent reconcile/sweeper may have won the CAS between our find
+      // and this call; only count success when the order actually advanced.
+      const fresh = await prisma.order.findUnique({
+        where: { id: o.id },
+        select: { status: true },
+      });
+      if (fresh?.status === 'ASSIGNED') reconciled += 1;
+      continue;
+    }
+    reconciled += 1;
+  }
+  return { stalled: wedged.length, reconciled };
 }
 
 /**

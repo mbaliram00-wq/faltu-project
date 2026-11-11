@@ -636,7 +636,7 @@ export async function updateOrderStatus(
   id: string,
   status: string,
   actorId: string,
-  opts: { note?: string; claimPicker?: boolean; prepMinutes?: number; handoverCode?: string; requirePickupHandover?: boolean } = {},
+  opts: { note?: string; claimPicker?: boolean; prepMinutes?: number; handoverCode?: string; requirePickupHandover?: boolean; expectedStatus?: string } = {},
 ): Promise<Order | null> {
   const [row] = await prisma.$transaction(async (tx) => {
     const current = await tx.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
@@ -707,7 +707,7 @@ export async function updateOrderStatus(
     // STORE_ACCEPTED (impossible via the machine) cannot overwrite it.
     const claimPrep = status === 'STORE_ACCEPTED' && current.prepMinutes == null;
     const cas = await tx.order.updateMany({
-      where: { id, version: expected, ...(claimPick ? { pickerId: null } : {}) },
+      where: { id, version: expected, status: opts.expectedStatus ?? current.status, ...(claimPick ? { pickerId: null } : {}) },
       data: {
         status,
         version: { increment: 1 },

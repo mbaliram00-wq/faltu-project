@@ -2137,6 +2137,7 @@ export async function transitionOrder(
   }
 
   const updated = await repo.updateOrderStatus(id, status, actorId, {
+    expectedStatus: current.status,
     ...(opts.note ? { note: opts.note } : {}),
     ...(status === 'PICKING' ? { claimPicker: !menuStore } : {}),
     ...(status === 'STORE_ACCEPTED' && opts.prepMinutes != null
