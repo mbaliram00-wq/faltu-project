@@ -39,6 +39,7 @@ import { toast } from '../components/ToastContainer';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { maxContentWidth, productTileWidth } from '../theme/adaptive';
 import { apiBaseUrl } from '../config/apiBaseUrl';
+import { isPlaceholderImage } from '../utils/mediaTint';
 import { useLocation } from '../state/LocationContext';
 import { storeStatus, storeClosed, offerChipLabel } from '../utils/storeDetail';
 import { pricedSubtotalPaisa } from '../utils/cartPricing';
@@ -276,7 +277,7 @@ export function StoreDetailScreen() {
   const header = (
     <>
       <View style={[styles.hero, styles.heroPlaceholder, { backgroundColor: colors.skeletonBase, borderRadius: radius.lg }]}>
-        {store?.imageUrl ? (
+        {!isPlaceholderImage(store?.imageUrl) ? (
           <Image source={{ uri: apiBaseUrl() + store.imageUrl }} style={styles.heroImage} contentFit="cover" />
         ) : (
           <Feather name="shopping-bag" size={40} color={colors.textMuted} />
