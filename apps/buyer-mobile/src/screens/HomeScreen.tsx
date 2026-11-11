@@ -794,10 +794,10 @@ export function HomeScreen() {
             {groceryStores.length >= 1 ? (
               <>
                 <SectionHeader
-                  title="Stores delivering to you"
-                  subtitle={`${groceryStores.length} ${groceryStores.length === 1 ? 'store' : 'stores'}`}
+                  title="Grocery stores on Faltu"
+                  subtitle={`${groceryStores.length} listed`}
                 />
-                <View accessibilityRole="list" accessibilityLabel="Stores delivering to you" style={{ gap: space.sm }}>
+                <View accessibilityRole="list" accessibilityLabel="Grocery stores on Faltu" style={{ gap: space.sm }}>
                   {groceryStores.map((item: any) => (
                     <RestaurantCard
                       key={`gs-${item.id}`}
@@ -818,7 +818,7 @@ export function HomeScreen() {
           </>
         )}
 
-        {/* Nearby last: discovery rails above, exhaustive list below. */}
+        {/* Full restaurant directory last: discovery rails above, exhaustive list below. */}
         {!notServiceable && serviceMode === 'food' && foodStores.length > 0 ? (
           <>
             <SectionHeader
