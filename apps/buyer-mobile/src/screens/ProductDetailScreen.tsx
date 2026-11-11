@@ -176,6 +176,8 @@ export function ProductDetailScreen() {
       return;
     }
     let cancelled = false;
+    // Clear the previous dish's extras before the new request resolves.
+    setAddons([]);
     setSelectedAddonIds(new Set());
     getApiClient()
       .listProductAddons(storeId, productId)
