@@ -39,7 +39,9 @@ Menu error ⇒ `kind=offline`; empty result ⇒ `kind=search`.
 
 | Field | Source | Rule |
 |---|---|---|
-| Open/closed, opens/closes, ETA | `LocationContext.delivery` (← `/config/serviceability`) | The active `LocationContext.delivery` value takes precedence over the store snapshot; this is the nearest serviceability hit/city delivery context, not a per-restaurant live-hours feed. Unknown renders `Availability not confirmed`. Only positively confirmed closed blocks ADD. |
+| Open/closed, opens/closes | `GET /stores/:storeId` | `store.openNow` and `openLocal/closeLocal` are the store's server-clock city-anchor hours; the merchant's manual intake switch overrides the city schedule. Missing values render `Availability not confirmed`. Only positively confirmed closed blocks ADD. |
+| ETA | `LocationContext.delivery` | Nearest serviceability hit/city-level estimate; it is not a per-restaurant travel-time promise. |
+| Address-specific delivery fit | — | Food Restaurant Detail does not yet run a store-scoped serviceability check. Do not describe the global location result as proof that this restaurant serves the selected pin. |
 | Delivery fee, free-above | `useCityDelivery()` (← `/config/cities/:slug`) | Same figure checkout charges. `null` ⇒ line hidden, never "free". |
 | Min order | — | Always 0; backend has no per-store minimum. |
 | Menu sections | `searchCatalog(storeId)` (≤200) + facet `categories` | Client-side only; chip taps never refetch. |
@@ -71,10 +73,7 @@ Helpers: `src/utils/restaurantStatus.ts`, `src/utils/menuSections.ts`
 ## Deliberate ceilings (documented, not bugs)
 
 - **No grouped modifier system** — per-dish optional extras exist, but required groups, min/max choices and grouped modifiers are not part of the current API contract.
-- **No per-store hours / min order / fee on this screen** — it stays
-  city-level by design; the per-store fulfillment fields (`etaMinutes`,
-  `openNow`, hours, fee) added for grocery live on `StoreDetailScreen`
-  (`STORE_DETAILS.md`). Min order still has no backend field.
+- **No per-store address-fit promise on this screen** — store hours and manual intake come from the store payload, but ETA remains city-level and Restaurant Detail does not yet call `GET /config/serviceability?storeId=` for the selected pin. Min order still has no backend field; fee is currently shown from city config.
 - **No store-level favorite, reviews list, stock/price push, or
   notification→restaurant link** — see `docs/apps/buyer-mobile/FOOD_HOME.md`.
 - **Chip rail sync ≠ filter** — chips jump + highlight; search is the filter.
