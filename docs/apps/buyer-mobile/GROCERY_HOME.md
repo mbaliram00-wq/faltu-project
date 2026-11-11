@@ -1,7 +1,7 @@
 # Buyer Mobile — Grocery Home
 
 **Status:** Implemented
-**Last updated:** 2026-10-05
+**Last updated:** 2026-11-12
 **Scope:** `apps/buyer-mobile` only. Grocery is not a route — it is the grocery
 branch of `HomeScreen` (`serviceMode === 'grocery'` from `ServiceContext`).
 Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
@@ -21,7 +21,7 @@ Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
    order history ∩ live catalog, **out-of-stock excluded** (P2: an OOS line
    409s on add). No reorderable lines + prior orders → plain
    `Buy again from your history` row.
-8. Stores delivering to you — vertical store cards into StoreDetail (no sideways rail).
+8. Grocery stores on Faltu — vertical cards from the global `/stores` directory (not geo-filtered); opening a card enters StoreDetail, which checks serviceability for that specific store and selected pin.
 9. Hero (`home-hero-promo-*`) — rendered **below the shelves it used to bury**
    (D2). Two slides in grocery: the store/promo slide and `promo-savings`,
    whose title/subtitle quote the first enabled record from
@@ -50,6 +50,7 @@ of one generic block set for both (P1).
 | Field | Source | Rule |
 |---|---|---|
 | Categories | `searchCatalog` facets | Static, alphabetical; `getCategoryCounts` mirrors it. |
+| Grocery store directory | `GET /stores` | Global directory, not filtered by buyer coordinates or store radius. The list says “Grocery stores on Faltu”; `StoreDetailScreen` performs the store-scoped serviceability check before showing the catalog. |
 | ETA / city | `LocationContext` delivery | City-level, mode-agnostic (D1). |
 | Buy Again | `GET /orders` ∩ catalog | Newest-first, deduped, OOS filtered (P2). |
 | Popular rail | `GET /stores/:id/recommendations` | Units-sold ranking server-side; client only projects ids onto the loaded catalog. Failure → `[]` → rail hidden, nothing else affected. |
@@ -73,7 +74,7 @@ different city left the previous city's store, stock and prices on screen.
 
 ## Deliberate ceilings (documented, not bugs)
 
-- **ETA is city-level**, not a per-store or per-address promise (no hours API).
+- **Home ETA is city-level**, not a per-address promise. The store page uses the store's city-anchor fulfillment fields and separately checks the selected pin against that store's serviceability radius.
 - **Promo hero is copy-only** — the slide links to Offers, it never applies a
   discount inline; `/feed/home.banners` is still a stub, so there is no
   creative/banner wire.
