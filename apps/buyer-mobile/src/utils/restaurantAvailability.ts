@@ -1,7 +1,7 @@
 /**
  * Resolve the buyer-visible restaurant availability without treating missing
- * data as an affirmative "open" signal. Address-zone data takes precedence
- * over a potentially stale store snapshot.
+ * data as an affirmative "open" signal. The active delivery-context value
+ * takes precedence over the store snapshot; missing values remain unknown.
  */
 export type RestaurantAvailability = 'open' | 'closed' | 'unknown';
 
