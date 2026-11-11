@@ -158,9 +158,10 @@ export function RestaurantDetailScreen() {
     serviceable,
   }), [delivery, cityConfig, serviceable]);
 
-  // Prefer the current delivery-context result, then the store snapshot.
-  // Unknown is a real state: never label an unverified restaurant "Open now".
-  const availability = restaurantAvailability(delivery?.openNow, store?.openNow);
+  // Store.openNow is the server-clock, per-store value and includes the
+  // merchant's manual intake switch. The generic location hit is city-level
+  // and must not override a restaurant-specific closed state.
+  const availability = restaurantAvailability(store?.openNow);
   const closed = availability === 'closed';
 
   const cartItems = useMemo(() => {
@@ -321,7 +322,7 @@ export function RestaurantDetailScreen() {
             ]}
           >
             {availability === 'closed'
-              ? `Closed${status.opensAt ? ` · Opens ${status.opensAt}` : ''}`
+              ? `Closed${store?.openLocal ? ` · Opens ${store.openLocal}` : ''}`
               : availability === 'open'
                 ? 'Open now'
                 : 'Availability not confirmed'}
