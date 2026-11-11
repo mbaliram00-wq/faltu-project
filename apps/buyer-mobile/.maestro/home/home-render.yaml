@@ -43,7 +43,6 @@ tags:
     id: "home-hero-store-.*"
 - assertNotVisible: "Search dishes & cuisines…"
 - assertNotVisible: "Restaurants on Faltu"
-- assertVisible: "Grocery stores on Faltu"
 - assertNotVisible: "Order again from your history"
 # Shelf order is categories → Buy Again → stores → hero → popular → Products.
 # Each anchor below is reached by scrolling DOWN from the one above it.
@@ -62,6 +61,11 @@ tags:
     direction: DOWN
     timeout: 20000
 - assertVisible: "Your usuals"
+- scrollUntilVisible:
+    element: "Grocery stores on Faltu"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "Grocery stores on Faltu"
 - scrollUntilVisible:
     element: "Daily essentials|Offers & promo codes"
     direction: DOWN
@@ -108,8 +112,7 @@ tags:
 - scrollUntilVisible:
     element: "Search dishes & cuisines…"
     direction: UP
-    timeout: 30000
- # Restaurant spotlight appears once food stores load — menu entry point
+    timeout: 30000\n# Restaurant spotlight appears once food stores load — menu entry point
 # (Nearby/order-again sit below the fold since the cuisine + feed rails landed).
 - extendedWaitUntil:
     visible: "Restaurant spotlight"
