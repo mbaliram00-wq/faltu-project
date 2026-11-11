@@ -123,7 +123,7 @@ Every core screen must be checked for:
 ## 6. First implementation pass
 
 ### Completed in this branch
-- Added a tri-state restaurant availability resolver: address-zone availability takes precedence over the store snapshot; missing values remain `unknown`.
+- Added a tri-state restaurant availability resolver: the active `LocationContext.delivery` value takes precedence over the store snapshot; missing values remain `unknown`. This is the current nearest serviceability hit/city delivery context, not a per-restaurant real-time hours feed.
 - Updated Restaurant Detail so it no longer labels missing availability data as “Open now”. Unknown availability uses a neutral status treatment; only confirmed closed blocks menu ADD.
 - Updated Home `RestaurantCard` so missing `openNow` is labelled “Availability unconfirmed”; closed cards are visibly marked but remain navigable to the menu; only confirmed closed stores disable menu ADD.
 - Made Product Detail food-aware using the loaded store's cuisine: restaurant dishes display backend-supplied serving, spice and meat metadata when present; food variants say “Serving size”; grocery PDPs keep “Pack size”.
