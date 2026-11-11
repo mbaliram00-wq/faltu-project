@@ -18,7 +18,7 @@ export function Footer() {
         <div>
           <h4 style={{ margin: '0 0 .5rem', fontSize: '.9rem', fontWeight: 700 }}>Faltu</h4>
           <p className="muted" style={{ fontSize: '.8rem', lineHeight: 1.5 }}>
-            Hyperlocal 10-minute delivery. Grocery & restaurants.
+            Food and grocery delivery in supported areas. Availability and delivery times depend on your location and store.
           </p>
         </div>
         <div>
@@ -34,13 +34,6 @@ export function Footer() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '.35rem' }}>
             <Link to="/addresses" style={{ color: 'var(--color-text)', textDecoration: 'none', fontSize: '.8rem' }}>Addresses</Link>
             <Link to="/orders" style={{ color: 'var(--color-text)', textDecoration: 'none', fontSize: '.8rem' }}>Order History</Link>
-          </div>
-        </div>
-        <div>
-          <h4 style={{ margin: '0 0 .5rem', fontSize: '.9rem', fontWeight: 700 }}>Legal</h4>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '.35rem' }}>
-            <span className="muted" style={{ fontSize: '.8rem' }}>Terms of Service</span>
-            <span className="muted" style={{ fontSize: '.8rem' }}>Privacy Policy</span>
           </div>
         </div>
       </div>
