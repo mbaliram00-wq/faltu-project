@@ -93,6 +93,7 @@ export function CheckoutScreen() {
   const methodChosen = useRef(false);
   const [addresses, setAddresses] = useState<any[]>([]);
   const [pinsLoaded, setPinsLoaded] = useState(false);
+  const [pinsLoadError, setPinsLoadError] = useState('');
   const [eta, setEta] = useState<number | null>(null);
   const [serviceable, setServiceable] = useState<boolean | null>(null);
   const [rangeLabel, setRangeLabel] = useState<string | null>(null);
@@ -212,11 +213,13 @@ export function CheckoutScreen() {
   }, [checkoutQuote?.quoteId]);
 
   const loadPins = useCallback(async () => {
+    setPinsLoaded(false);
+    setPinsLoadError('');
     try {
       const r = await api.listDeliveryPins();
       const items = r.items ?? [];
       setAddresses(items);
-      const a =
+      const selected =
         items.find(
           (x: { lat?: number; lng?: number }) =>
             locLat != null &&
@@ -226,19 +229,24 @@ export function CheckoutScreen() {
             Math.abs(Number(x.lat) - locLat) < 1e-4 &&
             Math.abs(Number(x.lng) - locLng) < 1e-4,
         ) ?? items[0];
-      if (a?.lat != null && a?.lng != null) {
-        const svc = await api.raw.checkServiceability({ lat: Number(a.lat), lng: Number(a.lng) });
+      if (selected?.lat != null && selected?.lng != null) {
+        const svc = await api.raw.checkServiceability({ lat: Number(selected.lat), lng: Number(selected.lng) });
         setServiceable(svc.serviceable);
         setRangeLabel(serviceabilityLabel(svc.serviceable, svc.hits?.[0]));
         setEta(svc.best?.etaMinutes ?? null);
       } else {
         setServiceable(null);
         setRangeLabel(null);
+        setEta(null);
       }
       setError('');
     } catch (e) {
-      setError(errorMessage(e));
-      setServiceable(false);
+      // A failed read/check is not evidence of an empty address book or an
+      // out-of-range pin. Keep payment blocked, but show an honest retry state.
+      setServiceable(null);
+      setRangeLabel(null);
+      setEta(null);
+      setPinsLoadError(errorMessage(e));
     } finally {
       setPinsLoaded(true);
     }
@@ -391,15 +399,36 @@ export function CheckoutScreen() {
           </View>
           <Feather name="chevron-right" size={16} color={colors.textMuted} />
         </TouchableOpacity>
-        {pinsLoaded && !pin ? (
+        {pinsLoaded && !pinsLoadError && !pin ? (
           <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]} accessibilityRole="alert">
             {NO_PIN_MESSAGE}
           </Text>
         ) : null}
-        {pinsLoaded && pin && serviceable === null ? (
+        {pinsLoaded && !pinsLoadError && pin && serviceable === null ? (
           <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]} accessibilityRole="alert">
             {NO_GPS_MESSAGE}
           </Text>
+        ) : null}
+        {pinsLoadError ? (
+          <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text
+              style={[type.caption, { color: colors.statusError, flex: 1 }]}
+              testID="checkout-address-error"
+              accessibilityRole="alert"
+            >
+              Couldn’t verify your delivery address. {pinsLoadError}
+            </Text>
+            <TouchableOpacity
+              onPress={() => void loadPins()}
+              disabled={!pinsLoaded}
+              accessibilityRole="button"
+              accessibilityLabel="Retry delivery address verification"
+              testID="checkout-address-retry"
+              style={{ minHeight: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 4 }}
+            >
+              <Text style={[type.label, { color: colors.accent }]}>Retry</Text>
+            </TouchableOpacity>
+          </View>
         ) : null}
 
         <Text style={styles.section}>Items ({lines.length})</Text>
