@@ -165,8 +165,11 @@ export function ProductDetailScreen() {
   const [addons, setAddons] = useState<Addon[]>([]);
   const [selectedAddonIds, setSelectedAddonIds] = useState<Set<string>>(new Set());
   useEffect(() => {
-    if (!storeId || !productId) {
+    // Dish add-ons are a food-store capability. Avoid an unnecessary request
+    // for every grocery PDP and clear any previous dish selection on context change.
+    if (!storeId || !productId || !isFoodProduct) {
       setAddons([]);
+      setSelectedAddonIds(new Set());
       return;
     }
     let cancelled = false;
@@ -177,12 +180,12 @@ export function ProductDetailScreen() {
         if (!cancelled) setAddons(rows.filter((a) => a.active));
       })
       .catch(() => {
-        /* chips degrade to a plain add */
+        /* add-ons are optional in the current API contract; base dish remains orderable */
       });
     return () => {
       cancelled = true;
     };
-  }, [productId, storeId]);
+  }, [productId, storeId, isFoodProduct]);
 
   const addonTotalPaisa = addons
     .filter((a) => selectedAddonIds.has(String(a.id)))
@@ -211,11 +214,10 @@ export function ProductDetailScreen() {
 
   // Store name for the same-store rail header (best-effort; header degrades).
   const [store, setStore] = useState<Store | null>(null);
+  const isFoodProduct = Boolean(store?.cuisine?.trim());
   useEffect(() => {
-    if (!storeId) {
-      setStore(null);
-      return;
-    }
+    setStore(null);
+    if (!storeId) return;
     let cancelled = false;
     getApiClient()
       .getStore(storeId)
@@ -414,7 +416,10 @@ export function ProductDetailScreen() {
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' }}>
             <VegMark veg={vegMark(product)} />
-            {product.brand ? <Text style={[type.caption, { color: colors.textMuted }]}>{product.brand}</Text> : null}
+            {isFoodProduct && store?.name ? (
+              <Text style={[type.caption, { color: colors.textMuted }]}>From {store.name}</Text>
+            ) : null}
+            {!isFoodProduct && product.brand ? <Text style={[type.caption, { color: colors.textMuted }]}>{product.brand}</Text> : null}
             {split.pack ? <Text style={[type.caption, { color: colors.textMuted }]}>{split.pack}</Text> : null}
             {product.rating != null && product.rating > 0 ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
@@ -467,7 +472,9 @@ export function ProductDetailScreen() {
 
           {siblings.length > 1 ? (
             <View style={{ marginTop: space.sm }}>
-              <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>Pack size</Text>
+              <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>
+                {isFoodProduct ? 'Serving size' : 'Pack size'}
+              </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
                 {siblings.map((s) => {
                   const sSplit = splitProductName(s.name, s.packSize ?? s.weight ?? s.variantLabel ?? null);
@@ -499,13 +506,35 @@ export function ProductDetailScreen() {
             </View>
           ) : null}
 
+          {isFoodProduct && product.servingInfo ? (
+            <Text style={[type.caption, { color: colors.textSecondary }]}>
+              Serving: {product.servingInfo}
+            </Text>
+          ) : null}
+          {isFoodProduct && (product.spiceLevel || product.meatType) ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+              {product.spiceLevel ? (
+                <Text style={[type.caption, { color: colors.textSecondary }]}>
+                  Spice: {product.spiceLevel}
+                </Text>
+              ) : null}
+              {product.meatType ? (
+                <Text style={[type.caption, { color: colors.textSecondary }]}>
+                  Meat type: {product.meatType}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
           {product.description ? (
             <Text style={[type.body, { color: colors.textSecondary, marginTop: space.xs }]}>{product.description}</Text>
           ) : null}
 
+          {siblings.length > 1 ? null : null}
           {addons.length > 0 ? (
             <View style={{ marginTop: space.sm }}>
-              <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>Add-ons</Text>
+              <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>
+                {isFoodProduct ? 'Optional extras' : 'Add-ons'}
+              </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
                 {addons.map((a) => {
                   const aid = String(a.id);
