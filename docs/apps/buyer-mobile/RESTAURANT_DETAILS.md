@@ -1,7 +1,7 @@
 # Buyer Mobile — Restaurant Details
 
 **Status:** Implemented
-**Last updated:** 2026-10-02
+**Last updated:** 2026-11-12
 **Scope:** `apps/buyer-mobile` only (RestaurantDetailScreen + shared ProductCard /
 DialogModal / useCartConflict fixes). **No backend or API-contract change** — status,
 fee and hours are composed client-side from data checkout already enforces.
@@ -14,8 +14,9 @@ fee and hours are composed client-side from data checkout already enforces.
    `Share.share` → `https://faltu.com/restaurant/<id>`).
 2. Name, cuisine, rating, ETA (`restaurant-eta`), fee (`restaurant-fee`),
    free-delivery hint (`restaurant-free-above`).
-3. Status pill (`restaurant-status`) — `Open now` / `Closed · Opens HH:MM`.
-   Closed ⇒ every `ProductCard` gets `orderable=false` (ADD dims).
+3. Status pill (`restaurant-status`) — `Open now` / `Closed · Opens HH:MM` /
+   `Availability not confirmed`. Only confirmed closed blocks ADD; unknown
+   remains browsable and does not claim the store is open.
 4. Menu search (`restaurant-menu-search` / `restaurant-menu-clear`) — instant
    **local** filter; server `q` only when the menu hit the 200-item cap.
 5. Category rail — appears after 140px of scroll (`railVisible`), chips
@@ -38,7 +39,7 @@ Menu error ⇒ `kind=offline`; empty result ⇒ `kind=search`.
 
 | Field | Source | Rule |
 |---|---|---|
-| Open/closed, opens/closes, ETA | `LocationContext.delivery` (← `/config/serviceability`) | City-level hours + SLA; `store.openNow` as extra closed signal. Unknown while loading ⇒ **optimistic open** (never block ADD on missing data). |
+| Open/closed, opens/closes, ETA | `LocationContext.delivery` (← `/config/serviceability`) | Address-zone value takes precedence over the store snapshot; unknown renders `Availability not confirmed`. Only positively confirmed closed blocks ADD. |
 | Delivery fee, free-above | `useCityDelivery()` (← `/config/cities/:slug`) | Same figure checkout charges. `null` ⇒ line hidden, never "free". |
 | Min order | — | Always 0; backend has no per-store minimum. |
 | Menu sections | `searchCatalog(storeId)` (≤200) + facet `categories` | Client-side only; chip taps never refetch. |
@@ -47,7 +48,7 @@ Menu error ⇒ `kind=offline`; empty result ⇒ `kind=search`.
 Helpers: `src/utils/restaurantStatus.ts`, `src/utils/menuSections.ts`
 (unit-tested, 15 tests).
 
-## Related fixes (same workstream)
+## Dish detail and add-on contract (updated 2026-11-12)\n\n- Restaurant menu items open the shared `ProductDetailScreen`, which now detects food stores from the loaded `Store.cuisine` value and shows backend-supplied `servingInfo`, `spiceLevel` and `meatType` when present.\n- Food dish add-ons are fetched only for confirmed restaurant stores; grocery PDPs do not make this request.\n- The current API is a **flat list of active per-dish add-ons** (`name`, `pricePaisa`, `active`). The buyer may select multiple optional extras; the sticky total reflects selected extras and the order service resolves prices from the database.\n- The current contract does **not** define required modifier groups, min/max selection counts, grouped choices or mandatory selections. Do not imply those constraints in the buyer UI until the catalog and order APIs support them.\n\n## Related fixes (same workstream)
 
 - `RestaurantDetailScreen` load race — `storeError` / `menuError` split
   (one shared `setError` + `Promise.all` let the slower request clobber the
@@ -62,7 +63,7 @@ Helpers: `src/utils/restaurantStatus.ts`, `src/utils/menuSections.ts`
 
 ## Deliberate ceilings (documented, not bugs)
 
-- **No modifier/customization catalog** — fast ADD + quantity only.
+- **No grouped modifier system** — per-dish optional extras exist, but required groups, min/max choices and grouped modifiers are not part of the current API contract.
 - **No per-store hours / min order / fee on this screen** — it stays
   city-level by design; the per-store fulfillment fields (`etaMinutes`,
   `openNow`, hours, fee) added for grocery live on `StoreDetailScreen`
