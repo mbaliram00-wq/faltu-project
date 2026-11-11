@@ -31,7 +31,7 @@ describe('buyer home information hierarchy', () => {
     expect(source).not.toContain('stores delivering');
     expect(source).toContain('title="Grocery stores on Faltu"');
     expect(source).not.toContain('Stores delivering to you');
-    expect(source).toContain('store={item}');
+    expect(source).toContain('layout="row"\n                    store={item}');
     expect(source).not.toContain('openNow: delivery?.openNow');
     expect(source).toContain("eyebrow: 'Restaurant spotlight'");
     expect(source).toContain("cta: 'View menu'");
