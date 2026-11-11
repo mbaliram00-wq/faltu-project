@@ -137,7 +137,10 @@ describe('partner webhook delivery (real PostgreSQL)', () => {
       release();
       await workerOne.catch(() => undefined);
     }
-  }, 75_000);
+  }, 120_000);
+  // 75s was the wall for the ~46s real-lease wait when the suite's parallel
+  // files stampede the 1-CPU database (observed timeouts at 750xxms twice);
+  // 120s keeps the same assertions with headroom for connection acquisition.
 
   it('serializes concurrent failures for one webhook and disables at the exact threshold', async () => {
     const fixture = await seedWebhook(5);

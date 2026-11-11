@@ -1,9 +1,9 @@
 # REA: Swiggy Buyer App — Faltu UX, Journey & Parity Audit
 
-**Date:** 2026-10-30  
-**Repository baseline:** `master` at `e0ee2242ff940defd0a215e29d8bbdc63b79eb14`  
-**Audit branch:** `audit/rea-swiggy-buyer-app-2026-10-30`  
-**Scope:** Buyer-facing restaurant food delivery and grocery / quick commerce only.  
+**Date:** 2026-10-30
+**Repository baseline:** `master` at `e0ee2242ff940defd0a215e29d8bbdc63b79eb14`
+**Audit branch:** `audit/rea-swiggy-buyer-app-2026-10-30`
+**Scope:** Buyer-facing restaurant food delivery and grocery / quick commerce only.
 **Method:** Repository source inspection + current public Swiggy product documentation/listings + existing artifact/static REA evidence. No private Swiggy APIs, source code, credentials or runtime internals were accessed.
 
 ## 1. Executive assessment

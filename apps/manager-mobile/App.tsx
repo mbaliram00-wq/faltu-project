@@ -44,7 +44,7 @@ import {
 } from './src/action-safety';
 
 const API_BASE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
+  (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_API_URL) ||
   'http://localhost:3000';
 function paisa(n: number): string { return `₹${(n / 100).toFixed(0)}`; }
 function short(id: string): string { return id.slice(0, 8); }

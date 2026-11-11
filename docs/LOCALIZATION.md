@@ -1,6 +1,6 @@
 # Localization Strategy
 
-**Last Updated:** 2026-11-10  
+**Last Updated:** 2026-11-10
 **Status:** Partial — English-first implementations exist across multiple app surfaces; regional-language coverage and persistence are not uniform and must be verified per app.
 
 > **Related:** [research/LANGUAGE_STRATEGY.md](./research/LANGUAGE_STRATEGY.md) · [ADR-043](./adr/043-single-language-mvp.md) · [UI_UX_SYSTEM.md](./UI_UX_SYSTEM.md) · [audit/UI_UX_AUDIT_STANDARD.md](./audit/UI_UX_AUDIT_STANDARD.md)

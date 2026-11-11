@@ -1,7 +1,7 @@
 # REA: Swiggy Architecture — Evidence-Based Research
 
-**Research date:** 2026-10-28  
-**Scope:** Food delivery, grocery/quick commerce, partner workflows, dispatch, rider app, payments, reliability, and AI commerce.  
+**Research date:** 2026-10-28
+**Scope:** Food delivery, grocery/quick commerce, partner workflows, dispatch, rider app, payments, reliability, and AI commerce.
 **Status:** Initial architecture research. This is not a claim of access to Swiggy's private source code or production infrastructure.
 
 ## Executive summary
@@ -92,8 +92,8 @@ Public engineering evidence supports the shared-capabilities pattern and differe
 
 ## Faltu comparison (repo review)
 
-Repository reviewed: https://github.com/mbaliram00-wq/faltu-project  
-Default branch at review: `master`  
+Repository reviewed: https://github.com/mbaliram00-wq/faltu-project
+Default branch at review: `master`
 Implementation truth: `docs/IMPLEMENTATION_STATUS.md` says source code wins over architecture documents.
 
 ### Faltu facts backed by repository files

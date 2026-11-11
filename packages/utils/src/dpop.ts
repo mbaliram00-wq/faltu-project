@@ -180,14 +180,3 @@ export function requireDpop(opts: RequireDpopOpts) {
     }
   };
 }
-
-function decodeJwtPayload(proof: string): { jti: string } {
-  const parts = proof.split('.');
-  if (parts.length < 2) throw dpopError('MALFORMED_PROOF', 'proof must be a JWT');
-  const segment = parts[1] ?? '';
-  const payload = JSON.parse(atob(segment.replaceAll('-', '+').replaceAll('_', '/'))) as {
-    jti?: string;
-  };
-  if (typeof payload.jti !== 'string') throw dpopError('NO_JTI', 'jti required');
-  return { jti: payload.jti };
-}

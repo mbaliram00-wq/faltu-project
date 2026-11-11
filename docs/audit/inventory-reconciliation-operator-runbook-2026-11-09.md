@@ -1,7 +1,7 @@
 # Inventory Reconciliation — Operator Runbook
 
-**Date:** 2026-11-09  
-**Status: Partial** — documents the current read-only check and safe investigation steps. A dedicated repair endpoint does not exist in the current source.  
+**Date:** 2026-11-09
+**Status: Partial** — documents the current read-only check and safe investigation steps. A dedicated repair endpoint does not exist in the current source.
 **Applies to:** grocery / quick-commerce stores using `StockSlot`; not restaurant menu availability.
 
 ## 1. Safety boundary

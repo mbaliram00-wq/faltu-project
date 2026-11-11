@@ -1,8 +1,8 @@
 # Faltu Authentication — Local Implementation Plan
 
-**Status:** Planned  
-**Date:** 2026-10-28  
-**Owner:** Authentication / security audit  
+**Status:** Planned
+**Date:** 2026-10-28
+**Owner:** Authentication / security audit
 **Source of truth:** Code first, then `docs/AUTHENTICATION.md`, `docs/SECURITY.md`, `docs/AUTHORIZATION.md`, `docs/API.md`, `docs/IMPLEMENTATION_STATUS.md`, `FALTU_AUTH_AUDIT.md`, `FALTU_AUTH_RELEASE_READINESS.md`
 
 ## 0. Scope and method
@@ -59,84 +59,84 @@ Public evidence used for Swiggy parity is limited to already-cited public source
 
 ### P0 — block release or require explicit production decision
 
-1. **SMS delivery response was not tied to webhook acceptance.**  
-   Evidence: the previous `sendOtpSms()` ignored HTTP status, caught network failures and allowed both OTP routes to return success.  
-   Impact: clients could believe an OTP was sent when the webhook rejected or could not accept the request.  
+1. **SMS delivery response was not tied to webhook acceptance.**
+   Evidence: the previous `sendOtpSms()` ignored HTTP status, caught network failures and allowed both OTP routes to return success.
+   Impact: clients could believe an OTP was sent when the webhook rejected or could not accept the request.
    Remediation: implemented on branch `fix/auth-sms-delivery-fail-closed-20261103` (pending CI): production configuration is preflighted before OTP issuance; only a 2xx webhook response is accepted; non-2xx and transport failures map to 502; missing production configuration maps to 503; an undelivered challenge is removed. Development/test retain the masked console fallback. A 2xx response confirms webhook acceptance only, not downstream carrier delivery.
 
-2. **No production SMS provider is configured in the current environment.**  
-   Evidence: `SMS_WEBHOOK_URL` optional in `sendOtpSms()`; release readiness lists “SMS provider not configured.”  
-   Impact: production OTP delivery is unavailable.  
+2. **No production SMS provider is configured in the current environment.**
+   Evidence: `SMS_WEBHOOK_URL` optional in `sendOtpSms()`; release readiness lists “SMS provider not configured.”
+   Impact: production OTP delivery is unavailable.
    Remediation: configure and verify a provider before any production traffic; keep dev console path disabled in production.
 
-3. **Privileged operations remain intentionally blocked.**  
-   Evidence: `FALTU_AUTH_RELEASE_READINESS.md` §7; no TOTP/MFA implementation; `requireUnrestricted` exists but step-up controls are not implemented.  
-   Impact: refunds, payouts, role changes, dispatch overrides must remain disabled or non-production.  
+3. **Privileged operations remain intentionally blocked.**
+   Evidence: `FALTU_AUTH_RELEASE_READINESS.md` §7; no TOTP/MFA implementation; `requireUnrestricted` exists but step-up controls are not implemented.
+   Impact: refunds, payouts, role changes, dispatch overrides must remain disabled or non-production.
    Remediation: do not enable privileged routes until a genuine MFA/step-up mechanism exists.
 
 ### P1 — important, should be fixed before broad rollout
 
-4. **Partner auth UI hardcodes OTP length instead of fully using server policy.**  
-   Evidence: `apps/restaurant-mobile/src/auth-screen.tsx` uses `maxLength={6}` and `code.trim().length >= 6`, while policy is passed as `policy.otpLength`.  
-   Impact: if server policy changes, UI can reject valid codes or accept too few.  
+4. **Partner auth UI hardcodes OTP length instead of fully using server policy.**
+   Evidence: `apps/restaurant-mobile/src/auth-screen.tsx` uses `maxLength={6}` and `code.trim().length >= 6`, while policy is passed as `policy.otpLength`.
+   Impact: if server policy changes, UI can reject valid codes or accept too few.
    Remediation: drive all OTP input limits and validation from `policy.otpLength`.
 
-5. **Terms/privacy controls are not real links.**  
-   Evidence: buyer mobile `AuthScreen.tsx` renders plain text “By continuing, you agree…”; partner screen renders non-link terms text.  
-   Impact: legal links are non-functional or misleading.  
+5. **Terms/privacy controls are not real links.**
+   Evidence: buyer mobile `AuthScreen.tsx` renders plain text “By continuing, you agree…”; partner screen renders non-link terms text.
+   Impact: legal links are non-functional or misleading.
    Remediation: link only to routes/URLs that already exist and are verified; otherwise remove the claim.
 
-6. **Picker mobile does not persist the session.**  
-   Evidence: release readiness says `picker-mobile` uses in-memory only.  
-   Impact: app restart forces re-authentication and can interrupt store work.  
+6. **Picker mobile does not persist the session.**
+   Evidence: release readiness says `picker-mobile` uses in-memory only.
+   Impact: app restart forces re-authentication and can interrupt store work.
    Remediation: migrate to the existing secure session provider/native secure storage, or document why in-memory is required.
 
-7. **Dark-store and picker auth states are only partially represented.**  
-   Evidence: dark-store shows a warning when `session.storeId` is missing; picker throws `UNASSIGNED_STORE` after verify. There is no dedicated blocked/pending/support state.  
-   Impact: operators see generic failures rather than actionable states.  
+7. **Dark-store and picker auth states are only partially represented.**
+   Evidence: dark-store shows a warning when `session.storeId` is missing; picker throws `UNASSIGNED_STORE` after verify. There is no dedicated blocked/pending/support state.
+   Impact: operators see generic failures rather than actionable states.
    Remediation: add explicit blocked, unassigned, inactive, pending-review, and support-path states.
 
-8. **Buyer mobile does not surface OTP expiry as a live countdown.**  
-   Evidence: `AuthScreen.tsx` stores `otpLength` and cooldown, but `policy.expiresIn` is not displayed.  
-   Impact: users cannot see when the code expires.  
+8. **Buyer mobile does not surface OTP expiry as a live countdown.**
+   Evidence: `AuthScreen.tsx` stores `otpLength` and cooldown, but `policy.expiresIn` is not displayed.
+   Impact: users cannot see when the code expires.
    Remediation: display server-driven expiry and resend cooldown; keep all timing server-derived.
 
-9. **Buyer web login lacks masked destination and expiry messaging.**  
-   Evidence: `apps/buyer-web/src/components/LoginPage.tsx` shows `+91 {phone}` and resend countdown, but no expiry or remaining attempts.  
-   Impact: inconsistent UX and weaker throttling feedback.  
+9. **Buyer web login lacks masked destination and expiry messaging.**
+   Evidence: `apps/buyer-web/src/components/LoginPage.tsx` shows `+91 {phone}` and resend countdown, but no expiry or remaining attempts.
+   Impact: inconsistent UX and weaker throttling feedback.
    Remediation: align with mobile and server policy.
 
-10. **Partner application states are not fully represented in the client.**  
-    Evidence: backend supports pending/approved/rejected/suspended through store approval and `accountStatusGuard`; client screens mainly handle generic errors.  
-    Impact: applicants cannot distinguish submission review from access denial.  
+10. **Partner application states are not fully represented in the client.**
+    Evidence: backend supports pending/approved/rejected/suspended through store approval and `accountStatusGuard`; client screens mainly handle generic errors.
+    Impact: applicants cannot distinguish submission review from access denial.
     Remediation: map backend errors and store `approvedAt`/status to explicit UI states.
 
-11. **Wrong-role recovery path is generic.**  
-    Evidence: backend returns `ROLE_MISMATCH`; clients display the message but do not provide a support path.  
-    Impact: users with a phone registered under another role may be stuck.  
+11. **Wrong-role recovery path is generic.**
+    Evidence: backend returns `ROLE_MISMATCH`; clients display the message but do not provide a support path.
+    Impact: users with a phone registered under another role may be stuck.
     Remediation: add a safe support/recovery CTA that does not reveal account details.
 
-12. **Global OTP cap is a demo ceiling.**  
-    Evidence: `GLOBAL_SEND_MAX = 200` in `apps/backend/monolith/src/auth-otp.ts`; release readiness calls it a demo ceiling.  
-    Impact: not a carrier/SMS contract budget.  
+12. **Global OTP cap is a demo ceiling.**
+    Evidence: `GLOBAL_SEND_MAX = 200` in `apps/backend/monolith/src/auth-otp.ts`; release readiness calls it a demo ceiling.
+    Impact: not a carrier/SMS contract budget.
     Remediation: replace with provider-specific spend controls before production.
 
 ### P2 — polish, coverage, or deferred
 
-13. **Buyer mobile network/offline recovery is implicit.**  
-    Evidence: errors are shown, but there is no explicit retry/backoff/offline state beyond form re-submission.  
+13. **Buyer mobile network/offline recovery is implicit.**
+    Evidence: errors are shown, but there is no explicit retry/backoff/offline state beyond form re-submission.
     Remediation: add network-failure and retry states without changing API contracts.
 
-14. **Buyer web paste and autofill are browser-default only.**  
-    Evidence: `LoginPage.tsx` uses `inputMode="numeric"` and `autoComplete="one-time-code"` but no OTP-specific paste handling.  
+14. **Buyer web paste and autofill are browser-default only.**
+    Evidence: `LoginPage.tsx` uses `inputMode="numeric"` and `autoComplete="one-time-code"` but no OTP-specific paste handling.
     Remediation: add robust paste handling and preserve intended destination/cart state.
 
-15. **Rider eligibility and document review flows are not separate auth concerns in the UI.**  
-    Evidence: rider auth uses OTP, but online status and offer acceptance are governed elsewhere; release docs say no fabrication/bypass.  
+15. **Rider eligibility and document review flows are not separate auth concerns in the UI.**
+    Evidence: rider auth uses OTP, but online status and offer acceptance are governed elsewhere; release docs say no fabrication/bypass.
     Remediation: keep OTP success distinct from approval/eligibility and display blocked states.
 
-16. **Test coverage gaps remain for UI/UX states.**  
-    Evidence: existing tests focus on backend auth and secure storage; browser/device verification is documented as not run.  
+16. **Test coverage gaps remain for UI/UX states.**
+    Evidence: existing tests focus on backend auth and secure storage; browser/device verification is documented as not run.
     Remediation: add tests listed in §7.
 
 ## 3. Proposed UI/UX flows

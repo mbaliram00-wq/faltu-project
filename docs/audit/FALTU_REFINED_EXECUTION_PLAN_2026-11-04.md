@@ -1,6 +1,6 @@
 # Faltu — Refined Execution Plan (reviewed 2026-11-04)
 
-**Repository:** https://github.com/mbaliram00-wq/faltu-project  
+**Repository:** https://github.com/mbaliram00-wq/faltu-project
 **Scope:** Bihar-first grocery/quick commerce and restaurant delivery only. No dine-in, table booking, events, travel or unrelated verticals.
 
 ## Executive decision

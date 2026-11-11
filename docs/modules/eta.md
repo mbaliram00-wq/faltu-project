@@ -1,8 +1,8 @@
 # ETA Module
 
-**Last Updated:** 2026-11-09  
-**Status: Implemented** — ETA provider utility is present; production quality is not measured or calibrated.  
-**Package:** `@faltu/modules/eta`  
+**Last Updated:** 2026-11-09
+**Status: Implemented** — ETA provider utility is present; production quality is not measured or calibrated.
+**Package:** `@faltu/modules/eta`
 **Path:** `packages/modules/eta/src/index.ts`
 
 ## Responsibility

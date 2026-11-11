@@ -1,8 +1,8 @@
 # Faltu Connected Android Device Authentication QA
 
-**Status:** Partial — device launch verified; OTP verification blocked by missing SMS provider  
-**Date:** 2026-10-28  
-**Device:** Motorola moto g85 5G, Android 16, API level 36, ABI arm64-v8a, ~88 GB free storage  
+**Status:** Partial — device launch verified; OTP verification blocked by missing SMS provider
+**Date:** 2026-10-28
+**Device:** Motorola moto g85 5G, Android 16, API level 36, ABI arm64-v8a, ~88 GB free storage
 **Selected device serial:** redacted in this report (`ZA22****3M`)
 
 ## 1. Repository and Git state

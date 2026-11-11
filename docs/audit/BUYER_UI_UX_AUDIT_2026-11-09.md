@@ -1,6 +1,6 @@
 9. Web cart: create a short-stock cart, use “Trim & checkout”, confirm the server trim completes before checkout opens, confirm a trim failure keeps checkout closed, and confirm a cart trimmed to zero returns to the empty-cart state. Try Clear, Remove and quantity controls while trimming; they must remain disabled.\n10. Web address safety: open checkout with no saved pin, with an invalid saved pin, and with multiple saved pins. Continue and Place order must stay blocked until a valid saved pin is selected. Use “Use for delivery” from the Address Book and verify it becomes the server-backed primary pin; verify its coordinates are used by the quote/order, remove it while in another tab or refresh, and confirm no stale pin or demo coordinate is reused. From Buy now, follow the “Manage addresses” action, save and activate a pin, return to the product, then place the order.\n# Buyer UI/UX Audit & Refinement — 2026-11-09
 
-**Status:** Source audit completed; implementation is in draft PR [#178](https://github.com/mbaliram00-wq/faltu-project/pull/178).  
+**Status:** Source audit completed; implementation is in draft PR [#178](https://github.com/mbaliram00-wq/faltu-project/pull/178).
 **Verification level:** Repository/source inspection and regression-test authoring only. No browser, emulator or physical-device execution was performed in this session.
 
 ## Scope and ground truth

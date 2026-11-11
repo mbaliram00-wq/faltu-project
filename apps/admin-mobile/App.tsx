@@ -30,7 +30,7 @@ import { OpsScreen } from './src/screens/OpsScreen';
 import { SystemScreen } from './src/screens/SystemScreen';
 
 const API_BASE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
+  (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
 
 /** Beyond this the console widens its content column (tablet / landscape). */
 const WIDE_AT = 768;

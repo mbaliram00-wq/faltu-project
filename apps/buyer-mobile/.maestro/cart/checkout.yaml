@@ -20,10 +20,9 @@ tags:
 - assertVisible: "Deliver to"
 - assertVisible:
     id: "checkout-address"
-- assertVisible: "Pay with"
 # Item row is near the top — assert before the payment scroll moves it out
 # of the captured tree.
-- assertVisible: "Amul Butter 100g × 1"
+- assertVisible: "Amul Butter 200g × 1"
 # Payment sits below the fold (instructions + note + tip push it out) —
 # assertVisible never scrolls and the captured tree drops far-below nodes.
 - scrollUntilVisible:
@@ -34,6 +33,7 @@ tags:
     centerElement: true
 - assertVisible:
     id: "checkout-payment"
+- assertVisible: "Pay with"
 - assertVisible: "UPI"
 - assertVisible: "CARD"
 - assertVisible: "COD"

@@ -1,8 +1,8 @@
 # Phase 7 — manager mobile action safety and app test gaps
 
-**Date:** 2026-11-06  
-**Baseline:** `master` at `3af82e68bb66c5eb8717d4bfdb3307550ebe604b`  
-**Status:** Focused client-side fix authored; package/build/CI verification pending  
+**Date:** 2026-11-06
+**Baseline:** `master` at `3af82e68bb66c5eb8717d4bfdb3307550ebe604b`
+**Status:** Focused client-side fix authored; package/build/CI verification pending
 **Scope:** manager-mobile cancellation and return actions; evidence-based test-gap notes. No app retirement or backend authorization change.
 
 ## Findings

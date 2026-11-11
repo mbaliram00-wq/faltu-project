@@ -38,6 +38,7 @@ beforeEach(() => {
   vi.mocked(prisma.order.findUnique).mockResolvedValue({
     id: ORDER_ID,
     status: 'PACKED',
+    dispatch: null,
   } as never);
   vi.mocked(prisma.dispatchOffer.updateMany).mockResolvedValue({ count: 1 } as never);
   vi.mocked(prisma.dispatchOffer.update).mockResolvedValue({} as never);
@@ -144,6 +145,28 @@ describe('createOffers', () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue({ id: ORDER_ID, status: 'IN_TRANSIT' } as never);
     await expect(createOffers(ORDER_ID, [RIDER_A])).rejects.toThrow('Order must be PACKED to offer');
   });
+
+  it('refuses to re-enter the offer pool when an assignment already exists', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: ORDER_ID,
+      status: 'PACKED',
+      dispatch: { id: 'assignment-1', status: 'ASSIGNED' },
+    } as never);
+    await expect(createOffers(ORDER_ID, [RIDER_A])).rejects.toMatchObject({
+      details: { code: 'ASSIGNMENT_EXISTS' },
+    });
+    expect(prisma.dispatchOffer.createManyAndReturn).not.toHaveBeenCalled();
+  });
+
+  it('allows an unassigned PACKED order to enter the offer flow', async () => {
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockResolvedValue([
+      { id: 'o1', orderId: ORDER_ID, riderId: RIDER_A, status: 'OFFERED', expiresAt: new Date(Date.now() + OFFER_TTL_MS), createdAt: new Date() },
+    ] as never);
+    const offers = await createOffers(ORDER_ID, [RIDER_A]);
+    expect(offers).toHaveLength(1);
+    expect(prisma.dispatchOffer.createManyAndReturn).toHaveBeenCalled();
+  });
+
 
   it('re-offer revives the spent (orderId, riderId) row instead of 500ing on the unique pair', async () => {
     vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockRejectedValue(

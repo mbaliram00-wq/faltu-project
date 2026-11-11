@@ -1,8 +1,8 @@
 # Faltu ecosystem cleanup plan
 
-**Created:** 2026-11-04  
-**Baseline:** `master` commit `2d91edca5577db9f40a3914d9ff44b25ba86872e`  
-**Execution branch:** `chore/ponytail-ecosystem-cleanup-phase-0`  
+**Created:** 2026-11-04
+**Baseline:** `master` commit `2d91edca5577db9f40a3914d9ff44b25ba86872e`
+**Execution branch:** `chore/ponytail-ecosystem-cleanup-phase-0`
 **Scope:** restaurant delivery and grocery / quick commerce only.
 
 ## Objective

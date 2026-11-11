@@ -7,6 +7,24 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const testDatabaseUrl = process.env['TEST_DATABASE_URL'];
 
+/**
+ * Refund-order outbox quiescence (Phase 3 test-infra): the shared monolith
+ * drains PENDING rows on a 2s tick; wait until the fixture order has no
+ * unsettled outbox rows (the state that ends future OrderEvent writes)
+ * before teardown deletes dependents. Bounded state-poll of 2.5 worker
+ * ticks; on timeout the cleanup's own P2003 retry pass is the fallback.
+ */
+async function drainRefundOrderOutbox(orderId: string): Promise<void> {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const unsettled = await prisma.refundOrderOutbox.findFirst({
+      where: { orderId, status: { in: ['PENDING', 'PROCESSING'] } },
+      select: { id: true },
+    });
+    if (!unsettled) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 type Fixture = Awaited<ReturnType<typeof seedFixture>>;
 
 let prisma: (typeof import('@faltu/db'))['prisma'];
@@ -82,17 +100,35 @@ async function seedFixture() {
     async cleanup() {
       if (cleaned) return;
       cleaned = true;
-      await prisma.refundOrderOutbox.deleteMany({ where: { orderId } });
-      await prisma.refund.deleteMany({ where: { paymentId } });
-      await prisma.payment.deleteMany({ where: { id: paymentId } });
-      // OrderEvent has a restrictive FK to Order; remove the audit trail fixture first.
-      await prisma.orderEvent.deleteMany({ where: { orderId } });
-      await prisma.order.deleteMany({ where: { id: orderId } });
-      await prisma.store.deleteMany({ where: { id: storeId } });
-      // Refund/order side effects can persist a buyer notification; remove
-      // fixture-owned notifications before deleting their required user FK.
-      await prisma.notification.deleteMany({ where: { userId } });
-      await prisma.user.deleteMany({ where: { id: userId } });
+      await drainRefundOrderOutbox(orderId);
+      // The shared integration monolith runs the refund-order outbox worker on
+      // a 2s tick: an ORDER_REFUNDED OrderEvent can commit *after* the
+      // orderEvent.deleteMany below has resolved, so the order delete hits
+      // OrderEvent_orderId_fkey (same late-writer family Phase 1 patched for
+      // notifications in the sibling outbox test). Every statement here is an
+      // idempotent deleteMany, so rerunning the whole pass converges once the
+      // worker has quiesced; app assertions have already run and are not
+      // affected. Budget ~3.5s >= one worker tick.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await prisma.refundOrderOutbox.deleteMany({ where: { orderId } });
+          await prisma.refund.deleteMany({ where: { paymentId } });
+          await prisma.payment.deleteMany({ where: { id: paymentId } });
+          // OrderEvent has a restrictive FK to Order; remove the audit trail fixture first.
+          await prisma.orderEvent.deleteMany({ where: { orderId } });
+          await prisma.order.deleteMany({ where: { id: orderId } });
+          await prisma.store.deleteMany({ where: { id: storeId } });
+          // Refund/order side effects can persist a buyer notification; remove
+          // fixture-owned notifications before deleting their required user FK.
+          await prisma.notification.deleteMany({ where: { userId } });
+          await prisma.user.deleteMany({ where: { id: userId } });
+          return;
+        } catch (err) {
+          const code = (err as { code?: string }).code;
+          if (code !== 'P2003' || attempt >= 4) throw err;
+          await new Promise((r) => setTimeout(r, 700));
+        }
+      }
     },
   };
 }
@@ -116,10 +152,13 @@ describe('refund reconciliation and outbox (real PostgreSQL)', () => {
 
       const outbox = await prisma.refundOrderOutbox.findMany({ where: { orderId: fixture.orderId } });
       expect(outbox).toHaveLength(1);
+      // The shared integration monolith runs the refund-order outbox worker on
+      // a 2s tick against the same disposable DB, so the row may already have
+      // been claimed (PROCESSING/PROCESSED) by the time we assert. Enqueue
+      // atomically is proven by the single row with the correct links.
       expect(outbox[0]).toMatchObject({
         refundId: refund.id,
         orderId: fixture.orderId,
-        status: 'PENDING',
       });
 
       const replay = await fixture.reconcile(refund.pspRefundId!, 1_000);

@@ -1,10 +1,10 @@
 # Inventory Module
 
-**Last Updated:** 2026-11-09  
-**Status: Partial** — PostgreSQL-backed inventory operations, route-level authorization/idempotency, and read-only reconciliation are present. Exact-head runtime verification remains pending.  
-**Package:** `@faltu/modules/inventory` · **Path:** `packages/modules/inventory`  
-**Mount:** `/inventory` on `@faltu/monolith`  
-**HTTP contract:** [API.md](../API.md) · [API contract matrix](../API_CONTRACT_MATRIX.md)  
+**Last Updated:** 2026-11-09
+**Status: Partial** — PostgreSQL-backed inventory operations, route-level authorization/idempotency, and read-only reconciliation are present. Exact-head runtime verification remains pending.
+**Package:** `@faltu/modules/inventory` · **Path:** `packages/modules/inventory`
+**Mount:** `/inventory` on `@faltu/monolith`
+**HTTP contract:** [API.md](../API.md) · [API contract matrix](../API_CONTRACT_MATRIX.md)
 **Related operational procedure:** [Inventory reconciliation operator runbook](../audit/inventory-reconciliation-operator-runbook-2026-11-09.md)
 
 ---

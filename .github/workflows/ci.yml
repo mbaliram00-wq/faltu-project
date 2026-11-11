@@ -143,6 +143,8 @@ jobs:
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           DB_INIT_CONFIRM: yes
+      - name: Validate migration chains
+        run: pnpm check:migration-chains
       - name: Apply pending active migrations
         run: pnpm --filter @faltu/db exec prisma migrate deploy
         env:

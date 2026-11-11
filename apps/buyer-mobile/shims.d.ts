@@ -72,7 +72,7 @@ declare module 'expo-location' {
   export function getLastKnownPositionAsync(): Promise<{ coords: { latitude: number; longitude: number } } | null>;
 }
 
-declare const process: { env?: Record<string, string | undefined> };
+declare const process: { env: Record<string, string | undefined> };
 
 declare module 'react-native-razorpay' {
   export interface RazorpayOptions {

@@ -1,7 +1,7 @@
 # Phase 2 — backend package and dependency audit
 
-**Audit baseline:** `master` at `2d91edca5577db9f40a3914d9ff44b25ba86872e`  
-**Scope:** backend monolith composition, module package manifests, direct workspace dependencies, test discovery and lockfile consistency.  
+**Audit baseline:** `master` at `2d91edca5577db9f40a3914d9ff44b25ba86872e`
+**Scope:** backend monolith composition, module package manifests, direct workspace dependencies, test discovery and lockfile consistency.
 **Execution:** one unused workspace dependency removed; three package-level test commands made explicit. No domain package, route, database model, migration, event contract or runtime workflow was deleted.
 
 ## Findings

@@ -13,6 +13,7 @@ import {
 import { Icon } from './src/icons';
 import { actionImpact } from './src/action-safety';
 import {
+  API_BASE,
   useOrders, useOrder, useSupportCases, useSupportCase,
   useMyDispatchAssignments, useRiderJobs, useReturnRequests,
   useWelfareAccruals, useNotifications, useNotificationsUnread, setToken, api,
@@ -1126,7 +1127,7 @@ export default function App() {
 
   const login = useCallback(async () => {
     try {
-      const t = await devLogin('http://localhost:3000');
+      const t = await devLogin(API_BASE);
       setTokenState(t);
       setToken(t);
     } catch {

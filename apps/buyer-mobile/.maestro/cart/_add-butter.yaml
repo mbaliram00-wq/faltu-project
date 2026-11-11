@@ -14,8 +14,17 @@ appId: app.faltu.buyer
     visible:
       id: "category-list-back"
     timeout: 20000
-- tapOn:
-    id: "product-33333333-3333-4333-8333-333333333302-add"
+- runFlow:
+    when:
+      visible:
+        id: "product-33333333-3333-4333-8333-333333333302-add"
+    commands:
+      - tapOn:
+          id: "product-33333333-3333-4333-8333-333333333302-add"
+      - extendedWaitUntil:
+          visible:
+            id: "product-33333333-3333-4333-8333-333333333302-inc"
+          timeout: 15000
 - extendedWaitUntil:
     visible:
       id: "product-33333333-3333-4333-8333-333333333302-inc"
