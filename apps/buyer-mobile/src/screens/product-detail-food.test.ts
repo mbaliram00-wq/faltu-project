@@ -9,6 +9,13 @@ describe('food product detail presentation', () => {
     expect(source).toContain("From {currentStore.name}");
   });
 
+  it('declares storeId before deriving the active food store', () => {
+    expect(source.indexOf('const storeId: string')).toBeGreaterThan(-1);
+    expect(source.indexOf('const currentStore = store?.id === storeId')).toBeGreaterThan(
+      source.indexOf('const storeId: string'),
+    );
+  });
+
   it('requests per-dish add-ons only for confirmed food stores', () => {
     expect(source).toContain('!storeId || !productId || !isFoodProduct');
     expect(source).toContain('.listProductAddons(storeId, productId)');
