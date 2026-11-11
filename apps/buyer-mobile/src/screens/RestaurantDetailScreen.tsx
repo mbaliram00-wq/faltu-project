@@ -158,7 +158,7 @@ export function RestaurantDetailScreen() {
     serviceable,
   }), [delivery, cityConfig, serviceable]);
 
-  // Prefer the address-zone availability result, then the store snapshot.
+  // Prefer the current delivery-context result, then the store snapshot.
   // Unknown is a real state: never label an unverified restaurant "Open now".
   const availability = restaurantAvailability(delivery?.openNow, store?.openNow);
   const closed = availability === 'closed';
