@@ -69,6 +69,8 @@ let store: Store | null = null;
 let myStores: Array<{ id: string; name: string }> = [];
 let loading = false;
 let loadFailed = false;
+let refreshIssues: string[] = [];
+let refreshedStoreId: string | null = null;
 let supplyAvailable = true;
 let statementsAvailable = true;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -167,8 +169,19 @@ function evidenceThumb(r: ReturnRequest | undefined): string {
   ).join('');
 }
 
+function refreshActionsBlocked(): boolean {
+  const informationalReads = new Set(['Notifications', 'Supplier statements']);
+  return refreshIssues.some((issue) => {
+    if (informationalReads.has(issue)) return false;
+    // Store-list access is optional for a single-store manager JWT, but it is
+    // required to trust a multi-outlet partner's selected order scope.
+    if (issue === 'Store list' && me?.role !== 'partner') return false;
+    return true;
+  });
+}
+
 function lock(): string {
-  return loading || loadFailed ? ' disabled' : '';
+  return loading || loadFailed || refreshActionsBlocked() ? ' disabled' : '';
 }
 
 async function loadStock(reset: boolean): Promise<void> {
@@ -236,23 +249,51 @@ function scheduleStockSearch(): void {
 async function refresh(opts: { quiet?: boolean } = {}) {
   const api = client();
   if (!opts.quiet) loading = true;
+  refreshIssues = [];
   try {
   me = await api.me();
   try {
     myStores = (await api.listMyStores()).stores;
-  } catch { myStores = []; }
+  } catch { refreshIssues.push('Store list'); }
   const sid = storeId();
+  if (sid !== refreshedStoreId) {
+    // Store-scoped snapshots must never survive a JWT/store switch.
+    orders = [];
+    todayOrders = [];
+    returnsById = new Map();
+    expandedOrder = null;
+    timelineById.clear();
+    picklistById.clear();
+    lastSyncAt = null;
+    products = [];
+    inventory = [];
+    stockProducts = [];
+    stockSummary = null;
+    stockOffset = 0;
+    stockHasMore = false;
+    stockError = '';
+    store = null;
+    dispatchQueue = [];
+    riderLoads = [];
+    supplyOrders = [];
+    statements = [];
+    adjustments = [];
+    reconcileReport = null;
+    supplyAvailable = true;
+    statementsAvailable = true;
+    refreshedStoreId = sid;
+  }
   const q: { buyerId?: string; status?: string } = {};
   if (buyerFilter) q.buyerId = buyerFilter;
   if (statusFilter) q.status = statusFilter;
   // Urgency first: acceptance/picking queues before transit/terminal, FIFO inside.
   orders = sortOrdersForOps(await api.listOrders(Object.keys(q).length ? q : undefined));
-  try { todayOrders = await api.listOrders({ ...q, ...todayRange(), limit: 200 }); } catch { todayOrders = []; }
+  try { todayOrders = await api.listOrders({ ...q, ...todayRange(), limit: 200 }); } catch { refreshIssues.push('Today orders'); }
   if (me && ['admin', 'support'].includes(me.role)) {
     try {
       const returns = await api.listReturnRequests({ limit: 200 });
       returnsById = new Map(returns.map((r) => [r.orderId, r]));
-    } catch { returnsById = new Map(); }
+    } catch { refreshIssues.push('Return requests'); }
   }
   if (!sid) {
     // No store claim on the JWT → refuse store-scoped reads rather than guess.
@@ -263,22 +304,22 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     riderLoads = [];
     adjustments = [];
     reconcileReport = null;
+    refreshedStoreId = null;
     if (!opts.quiet) loading = false;
     setStatus('Token has no storeId — mint a store-scoped partner token');
     render();
     return;
   }
   // Bounded inventory cache: only levels for products actually viewed (Stock tab).
-  inventory = [];
-  try { stockSummary = await api.getStoreInventorySummary(sid, { lowThreshold: LOW_STOCK_QTY }); } catch { stockSummary = null; }
+  try { stockSummary = await api.getStoreInventorySummary(sid, { lowThreshold: LOW_STOCK_QTY }); } catch { refreshIssues.push('Stock summary'); }
   // Bounded name cache only (first 200) — Stock tab does its own server search.
-  try { products = await api.listStoreProducts(sid, { limit: 200 }); } catch { products = []; }
-  try { store = await api.getStore(sid); } catch { store = null; }
+  try { products = await api.listStoreProducts(sid, { limit: 200 }); } catch { refreshIssues.push('Product names'); }
+  try { store = await api.getStore(sid); } catch { refreshIssues.push('Store details'); }
   if (showsOpsMutations(surfaceFor(me?.role))) {
-    try { dispatchQueue = await api.listDispatchQueue(); } catch { dispatchQueue = []; }
-    try { riderLoads = await api.listDispatchLoads(); } catch { riderLoads = []; }
-    try { supplyOrders = await api.listSupplyOrders(); supplyAvailable = true; } catch { supplyOrders = []; supplyAvailable = false; }
-    try { statements = await api.listSupplierStatements(); statementsAvailable = true; } catch { statements = []; statementsAvailable = false; }
+    try { dispatchQueue = await api.listDispatchQueue(); } catch { refreshIssues.push('Dispatch queue'); }
+    try { riderLoads = await api.listDispatchLoads(); } catch { refreshIssues.push('Rider availability'); }
+    try { supplyOrders = await api.listSupplyOrders(); supplyAvailable = true; } catch { supplyAvailable = false; refreshIssues.push('Supply orders'); }
+    try { statements = await api.listSupplierStatements(); statementsAvailable = true; } catch { statementsAvailable = false; refreshIssues.push('Supplier statements'); }
   } else {
     dispatchQueue = [];
     riderLoads = [];
@@ -287,12 +328,12 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     statements = [];
     statementsAvailable = false;
   }
-  try { notifications = await api.listNotifications({ limit: 40 }); } catch { notifications = []; }
+  try { notifications = await api.listNotifications({ limit: 40 }); } catch { refreshIssues.push('Notifications'); }
   // Reconciliation + audit trail (manager/partner/admin only; 403 → empty, never crash refresh).
-  try { adjustments = await api.listInventoryAdjustments(sid, { limit: 50 }); } catch { adjustments = []; }
-  try { reconcileReport = await api.reconcileStore(sid); } catch { reconcileReport = null; }
+  try { adjustments = await api.listInventoryAdjustments(sid, { limit: 50 }); } catch { refreshIssues.push('Inventory audit'); }
+  try { reconcileReport = await api.reconcileStore(sid); } catch { refreshIssues.push('Stock reconciliation'); }
   loadFailed = false;
-  lastSyncAt = new Date().toISOString();
+  if (refreshIssues.length === 0) lastSyncAt = new Date().toISOString();
   if (activeTab === 'inventory') void loadStock(true);
   } catch (e) {
     loadFailed = true;
@@ -373,7 +414,7 @@ function renderDashboard(): string {
   const ops = showsOpsMutations(surface);
   const waiting = pendingAcceptance(orders);
   const recent = [...orders].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 6);
-  const stock = { outCount: stockSummary?.outCount ?? 0, lowCount: stockSummary?.lowCount ?? 0 };
+  const stock = stockSummary ? { outCount: stockSummary.outCount, lowCount: stockSummary.lowCount, tone: stockSummary.outCount ? 'status-error' : stockSummary.lowCount ? 'status-warning' : 'status-success', label: stockSummary.outCount ? `${stockSummary.outCount} out of stock` : stockSummary.lowCount ? `${stockSummary.lowCount} low stock` : 'stock healthy', unavailable: false } : { outCount: 0, lowCount: 0, tone: 'status-warning', label: 'stock status unavailable', unavailable: true };
   const unread = notifications.filter((n) => !n.read).length;
   const queue = dispatchQueue.length;
   const freeRiders = riderLoads.filter((r) => r.active === 0).length;
@@ -393,7 +434,7 @@ function renderDashboard(): string {
               </li>`).join('')}
           </ul>`}
       <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
-        <span class="badge ${stock.outCount ? 'status-error' : stock.lowCount ? 'status-warning' : 'status-success'}">${stock.outCount ? `${stock.outCount} out of stock` : stock.lowCount ? `${stock.lowCount} low stock` : 'stock healthy'}</span>
+        <span class="badge ${stock.tone}">${stock.label}</span>
         ${ops && summary.readyToDispatch ? `<span class="badge status-warning">${summary.readyToDispatch} packed, not assigned</span>` : ''}
         ${(() => {
           const pickingDelayed = orders.filter((o) => o.status === 'PICKING' && o.createdAt && (Date.now() - Date.parse(String(o.createdAt))) > 15 * 60_000).length;
@@ -425,10 +466,10 @@ function renderDashboard(): string {
         <div class="kpi"><span class="kpi-value">${cancelledToday}</span><span class="kpi-label">Cancelled</span></div>
       </div>
       <div class="row" style="gap:.4rem;flex-wrap:wrap">
-        <button type="button" id="dash-accept" class="ghost"${summary.unaccepted === 0 || loading || loadFailed ? ' disabled' : ''}>Review ${summary.unaccepted} to accept</button>
-        <button type="button" id="dash-accept-all"${summary.unaccepted === 0 || loading || loadFailed ? ' disabled' : ''} aria-label="Accept all ${summary.unaccepted} orders waiting for acceptance">Accept all ${summary.unaccepted}</button>
-        <button type="button" id="auto-assign" class="ghost"${summary.readyToDispatch === 0 || loading || loadFailed ? ' disabled' : ''}>Auto-assign ${summary.readyToDispatch}</button>
-        <span class="badge ${stock.outCount ? 'status-error' : stock.lowCount ? 'status-warning' : 'status-success'}">${stock.outCount ? `${stock.outCount} out of stock` : stock.lowCount ? `${stock.lowCount} low stock` : 'stock healthy'}</span>
+        <button type="button" id="dash-accept" class="ghost"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Review ${summary.unaccepted} to accept</button>
+        <button type="button" id="dash-accept-all"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''} aria-label="Accept all ${summary.unaccepted} orders waiting for acceptance">Accept all ${summary.unaccepted}</button>
+        <button type="button" id="auto-assign" class="ghost"${summary.readyToDispatch === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Auto-assign ${summary.readyToDispatch}</button>
+        <span class="badge ${stock.tone}">${stock.label}</span>
         <span class="badge">${queue} in dispatch queue</span>
         <span class="badge">${freeRiders}/${riderLoads.length} riders idle</span>
         ${unread ? `<span class="badge status-error">${unread} unread notification${unread > 1 ? 's' : ''}</span>` : ''}
@@ -484,6 +525,7 @@ function render() {
         </select>
       </label>` : ''}
       ${loadFailed ? '<p role="alert" class="badge status-error">Refresh failed. Reload before changing orders or stock.</p>' : ''}
+      ${refreshIssues.length ? `<p role="alert" class="badge status-warning">Some data could not be refreshed: ${escapeHtml(refreshIssues.join(', '))}. Last confirmed values are retained; retry before treating these sections as empty.</p>` : ''}
       ${me && !storeId() ? '<p role="alert" class="badge status-error">No store is assigned to this account. Ask an admin before changing stock or orders.</p>' : ''}
       <p class="muted">${store?.name ? escapeHtml(store.name) : 'Store ops'}${store?.intakeMode && store.intakeMode !== 'OPEN' ? ` · ${escapeHtml(store.intakeMode.toLowerCase())}` : store?.isOpen === false ? ' · Closed' : store?.openNow === false ? ' · Closed for hours' : store?.openNow === true ? ' · Open' : ''}${me ? ` · ${escapeHtml(me.role)}` : ''}
         ${ops && storeId() ? `<button type="button" id="toggle-open"${lock()}>${store?.isOpen === false ? 'Reopen store' : 'Close store'}</button>
@@ -995,7 +1037,7 @@ function renderOrders(): string {
               <td class="nowrap">${escapeHtml(paisa(o.totalPaisa ?? 0))}</td>
               <td class="muted nowrap">${escapeHtml(relativeTime(o.createdAt) || '—')}</td>
               <td class="row">
-                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
+                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'STORE_ACCEPTED' ? '<span class="badge status-info">Waiting for picker</span>' : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PICKING' ? '<span class="badge status-info">Picking in progress</span>' : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PACKING' ? '<span class="badge status-info">Packing in progress</span>' : ''}
@@ -1137,7 +1179,7 @@ function renderInventory(): string {
 
 function renderStore(): string {
   const summary = summarizeOrders(orders);
-  const stock = { outCount: stockSummary?.outCount ?? 0, lowCount: stockSummary?.lowCount ?? 0 };
+  const stock = stockSummary ? { outCount: stockSummary.outCount, lowCount: stockSummary.lowCount, tone: stockSummary.outCount ? 'status-error' : stockSummary.lowCount ? 'status-warning' : 'status-success', label: stockSummary.outCount ? `${stockSummary.outCount} out of stock` : stockSummary.lowCount ? `${stockSummary.lowCount} low stock` : 'stock healthy', unavailable: false } : { outCount: 0, lowCount: 0, tone: 'status-warning', label: 'stock status unavailable', unavailable: true };
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Store summary</h2>
@@ -1147,7 +1189,7 @@ function renderStore(): string {
               <div><dt class="muted" style="font-size:.75rem">Store</dt><dd style="margin:.1rem 0 0">${store?.name ? escapeHtml(store.name) : `<code title="${escapeHtml(String(me.storeId))}">${short(String(me.storeId))}</code>`}${store?.openNow === true ? ' · Open' : store?.openNow === false ? ' · Closed' : ''}</dd></div>
               <div><dt class="muted" style="font-size:.75rem">Role</dt><dd style="margin:.1rem 0 0"><span class="badge">${escapeHtml(me.role)}</span></dd></div>
               <div><dt class="muted" style="font-size:.75rem">Catalog</dt><dd style="margin:.1rem 0 0">${products.length} product(s)</dd></div>
-              <div><dt class="muted" style="font-size:.75rem">Inventory</dt><dd style="margin:.1rem 0 0">${inventory.length} tracked${stock.outCount ? ` · <span class="badge status-error">${stock.outCount} out</span>` : stock.lowCount ? ` · <span class="badge status-warning">${stock.lowCount} low</span>` : ' · <span class="badge status-success">healthy</span>'}</dd></div>
+              <div><dt class="muted" style="font-size:.75rem">Inventory</dt><dd style="margin:.1rem 0 0">${inventory.length} tracked${stock.unavailable ? ' · <span class="badge status-warning">unavailable</span>' : stock.outCount ? ` · <span class="badge status-error">${stock.outCount} out</span>` : stock.lowCount ? ` · <span class="badge status-warning">${stock.lowCount} low</span>` : ' · <span class="badge status-success">healthy</span>'}</dd></div>
               <div><dt class="muted" style="font-size:.75rem">Orders</dt><dd style="margin:.1rem 0 0">${summary.total} total · ${summary.unaccepted} to accept</dd></div>
               <div><dt class="muted" style="font-size:.75rem">Dispatch</dt><dd style="margin:.1rem 0 0">${dispatchQueue.length} queued · ${riderLoads.length} riders</dd></div>
             </dl>`

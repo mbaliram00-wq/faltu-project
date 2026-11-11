@@ -77,8 +77,14 @@
 | `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/screens/address-selection.test.ts` | buyer-mobile | 1 tests |
+| `apps/buyer-mobile/src/screens/checkout-location-source.test.ts` | buyer-mobile | 2 tests |
+| `apps/buyer-mobile/src/screens/favorites-cross-store.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/order-tracking-polling.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/screens/privacy-load-state.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/product-detail-request.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/screens/seed-copy.test.ts` | buyer-mobile | 1 tests |
+| `apps/buyer-mobile/src/screens/store-detail-media.test.ts` | buyer-mobile | 1 tests |
 | `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-mobile/src/state/deepLinkRoute.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/state/recentSearches.test.ts` | buyer-mobile | 6 tests |
@@ -106,6 +112,7 @@
 | `apps/buyer-mobile/src/utils/orderTrackingRiderCard.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/utils/pdpState.test.ts` | buyer-mobile | 24 tests |
 | `apps/buyer-mobile/src/utils/priceWatch.test.ts` | buyer-mobile | 6 tests |
+| `apps/buyer-mobile/src/utils/resolveCheckoutLocation.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/utils/restaurantStatus.test.ts` | buyer-mobile | 8 tests |
 | `apps/buyer-mobile/src/utils/storeDetail.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/utils/veg.test.ts` | buyer-mobile | 3 tests |
@@ -116,7 +123,9 @@
 | `apps/buyer-web/src/components/address-book-load-state.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/cart-stock-trim.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/checkout-address-gate.test.ts` | buyer-web | 7 tests |
+| `apps/buyer-web/src/components/delivery-location-nav.test.ts` | buyer-web | 1 tests |
 | `apps/buyer-web/src/components/delivery-location-ux.test.ts` | buyer-web | 5 tests |
+| `apps/buyer-web/src/components/footer-trust.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/components/search-query-state.test.ts` | buyer-web | 4 tests |
 | `apps/buyer-web/src/lib/errors.test.ts` | buyer-web | 9 tests |
 | `apps/buyer-web/src/lib/labels.test.ts` | buyer-web | 2 tests |
@@ -136,8 +145,10 @@
 | `apps/dark-store-mobile/src/mock/mockData.test.ts` | dark-store-mobile | 4 tests |
 | `apps/dark-store-mobile/src/pickup-handover.test.ts` | dark-store-mobile | 8 tests |
 | `apps/dark-store-mobile/src/role-ownership-regression.test.ts` | dark-store-mobile | 4 tests |
+| `apps/dark-store-mobile/src/role-recovery-regression.test.ts` | dark-store-mobile | 3 tests |
 | `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 3 tests |
 | `apps/dark-store-web/src/main.test.ts` | dark-store-web | 2 tests |
+| `apps/dark-store-web/src/role-recovery-regression.test.ts` | dark-store-web | 5 tests |
 | `apps/delivery-app/src/availability-machine.test.ts` | delivery-app | 28 tests |
 | `apps/delivery-app/src/chrome.test.ts` | delivery-app | 5 tests |
 | `apps/delivery-app/src/cod-collect.test.ts` | delivery-app | 12 tests |
@@ -186,7 +197,7 @@
 | `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/partner-scope.test.ts` | restaurant-mobile | 8 tests |
-| `apps/restaurant-mobile/src/partner-ux-regression.test.ts` | restaurant-mobile | 4 tests |
+| `apps/restaurant-mobile/src/partner-ux-regression.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/pdf-share.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/sync-state.test.ts` | restaurant-mobile | 10 tests |
