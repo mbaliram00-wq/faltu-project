@@ -277,7 +277,7 @@ export function StoreDetailScreen() {
   const header = (
     <>
       <View style={[styles.hero, styles.heroPlaceholder, { backgroundColor: colors.skeletonBase, borderRadius: radius.lg }]}>
-        {!isPlaceholderImage(store?.imageUrl) ? (
+        {store && !isPlaceholderImage(store.imageUrl) ? (
           <Image source={{ uri: apiBaseUrl() + store.imageUrl }} style={styles.heroImage} contentFit="cover" />
         ) : (
           <Feather name="shopping-bag" size={40} color={colors.textMuted} />
