@@ -93,6 +93,7 @@ export function CheckoutScreen() {
   const methodChosen = useRef(false);
   const [addresses, setAddresses] = useState<any[]>([]);
   const [pinsLoaded, setPinsLoaded] = useState(false);
+  const [pinsChecking, setPinsChecking] = useState(false);
   const [pinsLoadError, setPinsLoadError] = useState('');
   const [eta, setEta] = useState<number | null>(null);
   const [serviceable, setServiceable] = useState<boolean | null>(null);
@@ -214,6 +215,7 @@ export function CheckoutScreen() {
 
   const loadPins = useCallback(async () => {
     setPinsLoaded(false);
+    setPinsChecking(true);
     setPinsLoadError('');
     try {
       const r = await api.listDeliveryPins();
@@ -249,6 +251,7 @@ export function CheckoutScreen() {
       setPinsLoadError(errorMessage(e));
     } finally {
       setPinsLoaded(true);
+      setPinsChecking(false);
     }
   }, [api, locLat, locLng]);
 
@@ -399,6 +402,11 @@ export function CheckoutScreen() {
           </View>
           <Feather name="chevron-right" size={16} color={colors.textMuted} />
         </TouchableOpacity>
+        {pinsChecking ? (
+          <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">
+            Verifying delivery address and availability…
+          </Text>
+        ) : null}
         {pinsLoaded && !pinsLoadError && !pin ? (
           <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]} accessibilityRole="alert">
             {NO_PIN_MESSAGE}
