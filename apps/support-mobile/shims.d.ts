@@ -3,5 +3,5 @@
 // `declare module` shadows the real typings and silently narrows props
 // (e.g. no Dimensions, no KeyboardAvoidingView, no testID, no Ionicons).
 
-declare const process: { env?: Record<string, string | undefined> };
+declare const process: { env: Record<string, string | undefined> };
 declare const __DEV__: boolean;

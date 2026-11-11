@@ -53,7 +53,7 @@ interface SettlementStatement {
 }
 
 const API_BASE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
+  (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_API_URL) ||
   'http://localhost:3000';
 const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
 

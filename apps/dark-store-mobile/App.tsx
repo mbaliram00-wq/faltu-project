@@ -71,9 +71,9 @@ import {
 } from './src/ui';
 
 const API_BASE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
+  (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
 const WS_URL =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_WS_URL) || 'ws://localhost:3001';
+  (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_WS_URL) || 'ws://localhost:3001';
 
 const TOKEN_KEY = 'faltu_partner_token';
 // Seed partner (packages/db/prisma/seed-ids.ts). Dev login only — server 404s without AUTH_DEV_LOGIN=1.
@@ -281,7 +281,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   }, []);
 
   // Mock dev mode: replace the real client behind one env flag. No mock in prod.
-    const MOCK = typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_USE_MOCK === 'true';
+    const MOCK = typeof process !== 'undefined' && process.env.EXPO_PUBLIC_USE_MOCK === 'true';
   const [mockScenario, setMockScenario] = useState<'normal' | 'quiet' | 'busy' | 'high-pressure' | 'no-orders-today' | 'offline' | 'error'>('normal');
   const api = useMemo(
     () => {
@@ -2441,7 +2441,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     </View>
   );
 
-  const isDevTools = __DEV__ || (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_USE_MOCK === 'true');
+  const isDevTools = __DEV__ || (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_USE_MOCK === 'true');
   const roleLabel =
     me?.role === 'partner' ? 'Dark Store' : me?.role === 'manager' ? 'Manager' : me?.role === 'admin' ? 'Owner' : me?.role ?? 'Dark Store';
   const displayName = me?.name?.trim() || 'Dark Store';

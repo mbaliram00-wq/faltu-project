@@ -39,4 +39,4 @@ declare module 'expo' {
   export function registerRootComponent(c: unknown): void;
 }
 
-declare const process: { env?: Record<string, string | undefined> };
+declare const process: { env: Record<string, string | undefined> };

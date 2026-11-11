@@ -6,7 +6,11 @@ import { ApiError, createApiClient, type FaltuApiClient } from '@faltu/api-clien
 
 // Direct member access: Expo inlines `process.env.EXPO_PUBLIC_*` at build time.
 // `process.env?.X` (optional chaining) is not matched by that transform.
-export const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+const _deliveryApiUrl = process.env.EXPO_PUBLIC_API_URL;
+if (!_deliveryApiUrl && typeof __DEV__ !== 'undefined' && __DEV__ === false && process.env.NODE_ENV !== 'test') {
+  throw new Error('EXPO_PUBLIC_API_URL is required for production builds');
+}
+export const API_BASE = _deliveryApiUrl || 'http://localhost:3000';
 
 /**
  * ws-gateway base. Defaults to the API host on the gateway port (3001) —

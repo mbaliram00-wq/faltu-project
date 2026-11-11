@@ -31,7 +31,7 @@ import { AlertsScreen } from './src/screens/AlertsScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 
 const API_BASE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
+  (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
 
 /**
  * Beyond this the console caps and centres its column (tablet / handheld). A

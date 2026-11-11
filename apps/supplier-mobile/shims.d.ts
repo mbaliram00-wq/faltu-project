@@ -29,4 +29,4 @@ declare module '@expo/vector-icons' {
   export const Feather: ComponentType<{ name: string; size?: number; color?: string }> & { glyphMap: Record<string, unknown> };
 }
 
-declare const process: { env?: Record<string, string | undefined> };
+declare const process: { env: Record<string, string | undefined> };

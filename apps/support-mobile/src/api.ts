@@ -6,7 +6,8 @@
 import { createApiClient, type Order, type Payment, type SupportCase, type DispatchQueueItem, type RiderLoad, type ReturnRequest, type WelfareAccrual, type Notification, type ApiError } from '@faltu/api-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const BASE = 'http://localhost:3000';
+export const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+const BASE = API_BASE;
 let client: ReturnType<typeof createApiClient> | null = null;
 let tokenRef: { value: string | null } = { value: null };
 

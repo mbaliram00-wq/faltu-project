@@ -47,7 +47,7 @@ import { KEYS, loadSetting, saveSetting } from '../lib/storage';
 import type { ActionOutcome, ConfirmTarget } from '../components/ConfirmSheet';
 
 const API_BASE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
+  (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
 const WS_URL = wsUrlFromApi(API_BASE);
 
 /** Safety-net reconciliation poll; the socket is the primary path. */
