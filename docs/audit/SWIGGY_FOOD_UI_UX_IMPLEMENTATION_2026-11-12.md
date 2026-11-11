@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-12 (execution update)  
 **Branch:** `feat/swiggy-inspired-food-ux-2026-11-12`  
-**Scope:** Buyer-facing restaurant food delivery. Grocery remains a separate service mode and is not redesigned by this work.  
+**Scope:** Buyer-facing restaurant food delivery plus shared Food/Grocery Search and Home directory truthfulness. No unrelated services are included.  
 **Evidence rule:** Public Swiggy screens and product documentation inform interaction patterns only. No private Swiggy source, APIs, credentials, internal ranking logic or design tokens are used.
 
 ## 1. Product decision
