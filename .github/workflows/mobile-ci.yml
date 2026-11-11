@@ -1,0 +1,100 @@
+# Mobile CI — non-destructive build/typecheck/test verification for the nine apps.
+# Path-aware: docs-only changes skip the heavy native jobs.
+name: Mobile CI
+
+on:
+  pull_request:
+    paths:
+      - 'apps/*-mobile/**'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/mobile-ci.yml'
+  push:
+    branches: [main, master]
+    paths:
+      - 'apps/*-mobile/**'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+
+concurrency:
+  group: mobile-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Shared install + typecheck + unit tests for all nine apps.
+  mobile-typecheck-test:
+    name: Mobile typecheck + tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [admin-mobile, buyer-mobile, dark-store-mobile, delivery-mobile, manager-mobile, picker-mobile, restaurant-mobile, supplier-mobile, support-mobile]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: cd apps/${{ matrix.app }} && npm run build
+      - name: Unit tests
+        run: cd apps/${{ matrix.app }} && npm test
+
+  # Native Gradle debug builds for the seven apps that ship an android/ project.
+  mobile-native-build:
+    name: Native Android debug build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [admin-mobile, buyer-mobile, dark-store-mobile, delivery-mobile, picker-mobile, restaurant-mobile, support-mobile]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - name: Gradle assembleDebug
+        run: cd apps/${{ matrix.app }}/android && ./gradlew assembleDebug --no-daemon
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-debug-apk
+          path: apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Managed Expo apps: validate config + Android export (no native gradle project).
+  mobile-expo-export:
+    name: Managed Expo Android export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [manager-mobile, supplier-mobile]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Expo config validation
+        run: cd apps/${{ matrix.app }} && npx expo config --type public >/dev/null
+      - name: Android export
+        run: cd apps/${{ matrix.app }} && npx expo export --platform android --output-dir "$RUNNER_TEMP/expo-${{ matrix.app }}"
