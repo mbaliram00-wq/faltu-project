@@ -48,7 +48,7 @@ describe('applyFoodFilters', () => {
     const unknownFee = { id: 'unknown-fee', rating: { average: 4.2 }, slaMinutes: 20 };
     const nullFee = { id: 'null-fee', rating: { average: 4.2 }, slaMinutes: 20, deliveryFeePaisa: null };
     const out = applyFoodFilters(
-      [knownFree, thresholdFree, unknownFee, nullFee] as never,
+      [knownFree, thresholdFree, unknownFee, nullFee],
       { ...DEFAULT_FOOD_FILTERS, freeDelivery: true },
     );
     expect(out).toEqual([knownFree, thresholdFree]);
