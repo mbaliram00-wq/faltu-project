@@ -147,7 +147,7 @@ export function HomeScreen() {
   // (label/citySlug/coords) exists at all — mirror LocationBar's display rule.
   const locationUnset = locationLabel == null && citySlug == null && locationLat == null;
   const catalogEmptyBody = locationUnset
-    ? 'Set a delivery location to see what we stock near you.'
+    ? 'Set a delivery location to check delivery availability.'
     : undefined;
   // Value shelf only when it narrows the catalog (see utils/groceryHome).
   const under300 = serviceMode === 'grocery' ? valueShelf(products) : [];
@@ -223,8 +223,8 @@ export function HomeScreen() {
     slides.push({
       id: 'promo-grocery',
       eyebrow: serviceMode === 'grocery' ? 'Grocery' : 'Food',
-      title: serviceMode === 'grocery' ? 'Daily essentials' : 'Hot meals, delivered fast',
-      subtitle: serviceMode === 'grocery' ? 'Fresh stock from stores near you.' : 'Fresh stock, honest prices, no hidden fees.',
+      title: serviceMode === 'grocery' ? 'Daily essentials' : 'Explore restaurant favourites',
+      subtitle: serviceMode === 'grocery' ? 'Explore everyday essentials on Faltu.' : 'Browse restaurant menus on Faltu.',
       cta: 'Browse now',
       icon: serviceMode === 'grocery' ? 'shopping-cart' : 'coffee',
     });
