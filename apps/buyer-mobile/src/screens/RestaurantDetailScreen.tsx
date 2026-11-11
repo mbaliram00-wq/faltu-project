@@ -1,8 +1,8 @@
 /**
  * RestaurantDetail — full-screen restaurant/menu browser.
- * Shows store header, honest status (open/closed, ETA, fee — composed
- * client-side from city config, no API change), sectioned menu with a
- * sticky synced category rail, fast ADD flow, About section and Share.
+ * Shows store header, store-backed open/closed state, city-level ETA/fee,
+ * sectioned menu with a sticky synced category rail, fast ADD flow, About
+ * section and Share.
  * Food flow is broken without this (HomeScreen only shows a BottomSheet preview).
  */
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
