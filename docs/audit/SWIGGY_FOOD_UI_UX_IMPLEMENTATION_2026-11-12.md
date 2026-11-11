@@ -46,7 +46,8 @@ The native buyer app already registers the core screens below. Improve existing 
 | Delivery context | `LocationBar.tsx`, `AddressPickerScreen.tsx` | Selected address identity, permission-denied/timeout handling, serviceability unknown vs unavailable, saved-address selection |
 | Food home | `HomeScreen.tsx` | Address and delivery context first, Food mode before search, cuisine discovery, relevant restaurants, live order entry, bounded promotion density |
 | Search | `SearchScreen.tsx` | Restaurant/dish query, recent/trending terms, filters, voice transcript confirmation, latest-query-wins, distinct loading/empty/error/offline states |
-| Restaurant listing cards | `RestaurantCard.tsx` | Real rating/ETA/fee, tri-state open/closed/unknown, no optimistic-open default, closed state distinguished accessibly |\n| Restaurant detail | `RestaurantDetailScreen.tsx` | Restaurant identity, verified rating/ETA/fee/open state, menu search, dietary filter, synchronized sticky category navigation |
+| Restaurant listing cards | `RestaurantCard.tsx` | Real rating/ETA/fee, tri-state open/closed/unknown, no optimistic-open default, closed state distinguished accessibly |
+| Restaurant detail | `RestaurantDetailScreen.tsx` | Restaurant identity, verified rating/ETA/fee/open state, menu search, dietary filter, synchronized sticky category navigation |
 | Dish detail/customization | `ProductDetailScreen.tsx` + `ProductCard.tsx` | Food-aware serving/dish metadata, active per-dish optional extras, price recomputation, dietary marker, unavailable state, cart-conflict protection |
 | Cart | `CartScreen.tsx` | Store identity, editable quantities, item availability/price changes, coupon preview, clear/reorder confirmation, truthful bill |
 | Checkout | `CheckoutScreen.tsx` | Verified address/serviceability, server quote and expiry, item/fee/discount/tip breakdown, cooking/delivery notes, payment state and duplicate-submit lock |
