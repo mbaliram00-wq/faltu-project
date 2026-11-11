@@ -1,5 +1,5 @@
 /**
- * ProductDetail — grocery PDP.
+ * ProductDetail — grocery product / restaurant dish detail.
  *
  * Single source of truth: `selectedId → product` object. Route params seed
  * the screen instantly; `GET /products/:productId` revalidates on mount,
@@ -70,6 +70,8 @@ export function ProductDetailScreen() {
   const [siblings, setSiblings] = useState<StoreProduct[]>([]);
   const [related, setRelated] = useState<StoreProduct[]>([]);
   const [imageFailed, setImageFailed] = useState(false);
+  const [store, setStore] = useState<Store | null>(null);
+  const isFoodProduct = Boolean(store?.cuisine?.trim());
   const openedRef = useRef<string | null>(null);
   const productRequestId = useRef(0);
 
@@ -213,8 +215,6 @@ export function ProductDetailScreen() {
   }, [currentId, storeId]);
 
   // Store name for the same-store rail header (best-effort; header degrades).
-  const [store, setStore] = useState<Store | null>(null);
-  const isFoodProduct = Boolean(store?.cuisine?.trim());
   useEffect(() => {
     setStore(null);
     if (!storeId) return;
@@ -529,7 +529,6 @@ export function ProductDetailScreen() {
             <Text style={[type.body, { color: colors.textSecondary, marginTop: space.xs }]}>{product.description}</Text>
           ) : null}
 
-          {siblings.length > 1 ? null : null}
           {addons.length > 0 ? (
             <View style={{ marginTop: space.sm }}>
               <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>
