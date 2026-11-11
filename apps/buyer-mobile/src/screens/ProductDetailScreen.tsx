@@ -71,7 +71,8 @@ export function ProductDetailScreen() {
   const [related, setRelated] = useState<StoreProduct[]>([]);
   const [imageFailed, setImageFailed] = useState(false);
   const [store, setStore] = useState<Store | null>(null);
-  const isFoodProduct = Boolean(store?.cuisine?.trim());
+  const currentStore = store?.id === storeId ? store : null;
+  const isFoodProduct = Boolean(currentStore?.cuisine?.trim());
   const openedRef = useRef<string | null>(null);
   const productRequestId = useRef(0);
 
@@ -416,8 +417,8 @@ export function ProductDetailScreen() {
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' }}>
             <VegMark veg={vegMark(product)} />
-            {isFoodProduct && store?.name ? (
-              <Text style={[type.caption, { color: colors.textMuted }]}>From {store.name}</Text>
+            {isFoodProduct && currentStore?.name ? (
+              <Text style={[type.caption, { color: colors.textMuted }]}>From {currentStore.name}</Text>
             ) : null}
             {!isFoodProduct && product.brand ? <Text style={[type.caption, { color: colors.textMuted }]}>{product.brand}</Text> : null}
             {split.pack ? <Text style={[type.caption, { color: colors.textMuted }]}>{split.pack}</Text> : null}
@@ -576,10 +577,10 @@ export function ProductDetailScreen() {
         {related.length > 0 ? (
           <View>
             <SectionHeader
-              title={store?.name ? `More from ${store.name}` : 'More from this store'}
+              title={currentStore?.name ? `More from ${currentStore.name}` : 'More from this store'}
               actionLabel="View store"
               onAction={() =>
-                (navigation as any).navigate('storeDetail', { storeId, store })
+                (navigation as any).navigate('storeDetail', { storeId, store: currentStore })
               }
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.md }}>
