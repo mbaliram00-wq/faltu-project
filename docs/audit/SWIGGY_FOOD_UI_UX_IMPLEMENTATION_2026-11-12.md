@@ -1,6 +1,6 @@
 # Faltu Food Buyer UI/UX — Swiggy-Informed Implementation
 
-**Date:** 2026-11-12  
+**Date:** 2026-11-12 (execution update)  
 **Branch:** `feat/swiggy-inspired-food-ux-2026-11-12`  
 **Scope:** Buyer-facing restaurant food delivery. Grocery remains a separate service mode and is not redesigned by this work.  
 **Evidence rule:** Public Swiggy screens and product documentation inform interaction patterns only. No private Swiggy source, APIs, credentials, internal ranking logic or design tokens are used.
@@ -46,8 +46,8 @@ The native buyer app already registers the core screens below. Improve existing 
 | Delivery context | `LocationBar.tsx`, `AddressPickerScreen.tsx` | Selected address identity, permission-denied/timeout handling, serviceability unknown vs unavailable, saved-address selection |
 | Food home | `HomeScreen.tsx` | Address and delivery context first, Food mode before search, cuisine discovery, relevant restaurants, live order entry, bounded promotion density |
 | Search | `SearchScreen.tsx` | Restaurant/dish query, recent/trending terms, filters, voice transcript confirmation, latest-query-wins, distinct loading/empty/error/offline states |
-| Restaurant detail | `RestaurantDetailScreen.tsx` | Restaurant identity, verified rating/ETA/fee/open state, menu search, dietary filter, synchronized sticky category navigation |
-| Dish detail/customization | `ProductDetailScreen.tsx` + `ProductCard.tsx` | Dish image/details, available add-ons, price recomputation, dietary marker, unavailable state, cart-conflict protection |
+| Restaurant listing cards | `RestaurantCard.tsx` | Real rating/ETA/fee, tri-state open/closed/unknown, no optimistic-open default, closed state distinguished accessibly |\n| Restaurant detail | `RestaurantDetailScreen.tsx` | Restaurant identity, verified rating/ETA/fee/open state, menu search, dietary filter, synchronized sticky category navigation |
+| Dish detail/customization | `ProductDetailScreen.tsx` + `ProductCard.tsx` | Food-aware serving/dish metadata, active per-dish optional extras, price recomputation, dietary marker, unavailable state, cart-conflict protection |
 | Cart | `CartScreen.tsx` | Store identity, editable quantities, item availability/price changes, coupon preview, clear/reorder confirmation, truthful bill |
 | Checkout | `CheckoutScreen.tsx` | Verified address/serviceability, server quote and expiry, item/fee/discount/tip breakdown, cooking/delivery notes, payment state and duplicate-submit lock |
 | Order confirmation | `OrderSuccessScreen.tsx` | Confirmed order identity and next step; never imply success from an ambiguous payment response |
@@ -82,7 +82,7 @@ The web router currently exposes Home, Search, Store detail, Cart, Checkout, Ord
 Use Faltu's existing semantic color, spacing, radius, typography and elevation tokens from `docs/UI_UX_SYSTEM.md` and `@faltu/web-tokens/rn`. No raw palette or legacy orange/blue theme should be introduced.
 
 ### Restaurant and menu
-- Open, closed and unknown availability are separate states. Unknown must never render as “Open now”.
+- Open, closed and unknown availability are separate states. Unknown must never render as “Open now” in the restaurant listing or detail view.
 - Closed restaurants remain readable, but add controls are disabled.
 - Rating and count are displayed only when supplied by the backend.
 - ETA and delivery fee are shown only when the source and scope are known; city-level estimates must not masquerade as restaurant-specific promises.
@@ -123,13 +123,17 @@ Every core screen must be checked for:
 
 ### Completed in this branch
 - Added a tri-state restaurant availability resolver: address-zone availability takes precedence over the store snapshot; missing values remain `unknown`.
-- Updated Restaurant Detail so it no longer labels missing availability data as “Open now”. Unknown availability uses a neutral status treatment.
-- Added unit coverage for precedence, closed/open and unknown cases.
+- Updated Restaurant Detail so it no longer labels missing availability data as “Open now”. Unknown availability uses a neutral status treatment; only confirmed closed blocks menu ADD.
+- Updated Home `RestaurantCard` so missing `openNow` is labelled “Availability unconfirmed”; cards are dimmed/accessibility-disabled only when confirmed closed.
+- Made Product Detail food-aware using the loaded store's cuisine: restaurant dishes display backend-supplied serving, spice and meat metadata when present; food variants say “Serving size”; grocery PDPs keep “Pack size”.
+- Scoped per-dish add-on fetching to confirmed food stores, avoiding an unnecessary request on every grocery PDP. Selected optional add-ons continue to update the visible total.
+- Added tests for resolver precedence, RestaurantCard unknown-state rendering, and food Product Detail contract.
+- Refreshed the Food Home and Restaurant Details documentation to match the changed UI and the actual API contract.
 
 ### Next ordered work
 1. **P0 — Transaction trust:** verify quote/price/stock changes, payment pending/unknown, idempotency and app-restart recovery on real buyer flows.
 2. **P1 — Food discovery:** audit first viewport, restaurant card density, cuisine/search transitions and menu navigation on 360dp and larger devices.
-3. **P1 — Menu customization:** validate required/optional modifier groups, min/max selection, add-on totals and unavailable dishes against real API contracts.
+3. **P1 — Menu customization:** the current buyer API supports a flat list of active per-dish optional add-ons only; it does not support required groups or min/max selections. Verify optional add-on pricing end-to-end. Treat grouped/required modifier controls as a backend/API project, not a client-only UI task.
 4. **P1 — Tracking/support:** verify stale GPS, timeline refresh, cancellation eligibility, issue creation, evidence upload and refund state end-to-end.
 5. **P2 — Localization:** review all buyer-visible food, checkout, tracking and support strings in Hindi and Bhojpuri. Hindi speech recognition is a fallback, not proof of native Bhojpuri recognition.
 6. **P2 — Visual polish:** align typography, spacing, image aspect ratios, skeletons, sheet motion and touch targets with existing tokens.
@@ -159,5 +163,10 @@ pnpm --filter @faltu/buyer-web build
 pnpm check:hook-order
 pnpm check:app-coverage
 ```
+
+
+### Current CI blocker
+
+The earlier head commit `ece7770534170d0b772e072a4e8500fff7664117` had failed CI runs in Mobile CI and CI. The GitHub Jobs API reported no steps, and job-log retrieval returned 404. Repository issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) documents the repeated pre-runner-allocation failure; it does not establish a source/test failure. Do not treat the earlier red runs as evidence that the changed tests executed. Recheck Actions/hosted-runner availability and require a green current-head run before merge.
 
 Then execute the existing buyer Maestro suite on a physical Android device. Record device, OS, app build SHA, network conditions, failed flow and screenshot. GitHub connector operations cannot run the local build, emulator or physical-device suite; those checks remain pending until run in the project environment.
