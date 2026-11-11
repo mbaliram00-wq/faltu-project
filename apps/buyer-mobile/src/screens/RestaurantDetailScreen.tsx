@@ -41,6 +41,7 @@ import { useLocation } from '../state/LocationContext';
 import { isVegItem } from '../utils/veg';
 import { useCityDelivery } from '../hooks/useCityDelivery';
 import { restaurantStatus } from '../utils/restaurantStatus';
+import { restaurantAvailability } from '../utils/restaurantAvailability';
 import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 import { pricedSubtotalPaisa } from '../utils/cartPricing';
 import { buildMenuSections, type MenuSection } from '../utils/menuSections';
@@ -157,9 +158,10 @@ export function RestaurantDetailScreen() {
     serviceable,
   }), [delivery, cityConfig, serviceable]);
 
-  // Only trust "closed" when we positively know — unknown city data must not
-  // block ADD while serviceability is still loading.
-  const closed = (delivery != null && !delivery.openNow) || store?.openNow === false;
+  // Prefer the address-zone availability result, then the store snapshot.
+  // Unknown is a real state: never label an unverified restaurant "Open now".
+  const availability = restaurantAvailability(delivery?.openNow, store?.openNow);
+  const closed = availability === 'closed';
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
@@ -297,13 +299,32 @@ export function RestaurantDetailScreen() {
           <Text style={[type.caption, { color: colors.accent, marginTop: 2 }]} testID="restaurant-free-above">{status.freeAboveLabel}</Text>
         ) : null}
         <View
-          style={[styles.statusPill, { backgroundColor: closed ? colors.danger : colors.accent }]}
+          style={[
+            styles.statusPill,
+            {
+              backgroundColor:
+                availability === 'closed'
+                  ? colors.danger
+                  : availability === 'open'
+                    ? colors.accent
+                    : colors.surface,
+              borderWidth: availability === 'unknown' ? StyleSheet.hairlineWidth : 0,
+              borderColor: colors.border,
+            },
+          ]}
           testID="restaurant-status"
         >
-          <Text style={[type.label, { color: colors.textOnAccent }]}>
-            {closed
+          <Text
+            style={[
+              type.label,
+              { color: availability === 'unknown' ? colors.textSecondary : colors.textOnAccent },
+            ]}
+          >
+            {availability === 'closed'
               ? `Closed${status.opensAt ? ` · Opens ${status.opensAt}` : ''}`
-              : 'Open now'}
+              : availability === 'open'
+                ? 'Open now'
+                : 'Availability not confirmed'}
           </Text>
         </View>
       </View>
