@@ -31,8 +31,8 @@ Public references:
 - https://www.swiggy.com/corporate/our-business/
 - https://blog.swiggy.com/food/a-beginners-guide-to-ordering-food-online/
 - https://www.swiggy.com/refund-policy
-- https://bytes.swiggy.com/design-language-system-6a9f6c1c2e5a
-- https://developer.apple.com/news/?id=swiggy-ios-engineering (verify the exact article URL before citing externally)
+- https://medium.com/swiggy-bytes/swiggy-design-language-system-1ef9cca11186
+- https://developer.apple.com/news/?id=o5spbekm
 
 These references do **not** establish Swiggy's private algorithms, current exact layout, backend state machine, ranking or fee calculations. Treat third-party screenshots as dated visual evidence, not as a current design specification.
 
