@@ -40,13 +40,13 @@ describe('cartQueue persistence', () => {
   });
 
   it('migrates older persisted queue entries without queue ids', async () => {
-    store.set('faltu:cart:queue', JSON.stringify([
+    store.set('faltu:cart:queue:anonymous', JSON.stringify([
       { type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'legacy-add', timestamp: 123 },
     ]));
     const op = await peekCartOp();
     expect(op?.queueId).toBeTruthy();
     expect(op?.idempotencyKey).toBe('legacy-add');
-    expect(JSON.parse(store.get('faltu:cart:queue')!)[0].queueId).toBe(op?.queueId);
+    expect(JSON.parse(store.get('faltu:cart:queue:anonymous')!)[0].queueId).toBe(op?.queueId);
   });
 
   it('dequeue clears the queue atomically for explicit test cleanup', async () => {
@@ -89,6 +89,35 @@ describe('cartQueue persistence', () => {
     const ops = await dequeueCartOps();
     expect(ops).toHaveLength(2);
     expect(ops.map((op) => op.idempotencyKey)).toEqual(['add-1', 'add-2']);
+  });
+});
+
+
+describe('cartQueue account isolation', () => {
+  beforeEach(() => store.clear());
+
+  it('keeps buyer queues separate when one account replays', async () => {
+    await enqueueCartOp(
+      { type: 'add', storeId: 's1', productId: 'buyer-a-product', quantity: 1, idempotencyKey: 'a-1' },
+      'buyer:buyer-a',
+    );
+    await enqueueCartOp(
+      { type: 'add', storeId: 's1', productId: 'buyer-b-product', quantity: 2, idempotencyKey: 'b-1' },
+      'buyer:buyer-b',
+    );
+
+    expect(await cartQueueLength('buyer:buyer-a')).toBe(1);
+    expect(await cartQueueLength('buyer:buyer-b')).toBe(1);
+    expect((await peekCartOp('buyer:buyer-a'))?.productId).toBe('buyer-a-product');
+    expect((await peekCartOp('buyer:buyer-b'))?.productId).toBe('buyer-b-product');
+
+    const replay = await replayCartQueue(async (op) => {
+      expect(op.productId).toBe('buyer-a-product');
+    }, () => false, undefined, 'buyer:buyer-a');
+
+    expect(replay.replayed).toBe(1);
+    expect(await cartQueueLength('buyer:buyer-a')).toBe(0);
+    expect(await cartQueueLength('buyer:buyer-b')).toBe(1);
   });
 });
 
