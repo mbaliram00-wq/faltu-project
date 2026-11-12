@@ -91,10 +91,19 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // Offline cart queue replay. One-at-a-time replay preserves dependencies;
   // the next op is not removed until its request succeeds or is terminally rejected.
   const replayingRef = useRef(false);
+  const replayRequestedRef = useRef(false);
+  const replayQueueRef = useRef<() => Promise<void>>(async () => {});
   const replayQueue = useCallback(async () => {
     // Never replay while signed out or when the session does not contain a
     // valid UUID buyer subject. The queue key itself is buyer-scoped.
-    if (!token || !buyerId || replayingRef.current) return;
+    if (!token || !buyerId) return;
+    if (replayingRef.current) {
+      // An account switch can request the new buyer's queue while the prior
+      // buyer's in-flight request is settling. Replay that buyer immediately
+      // after the current pass releases the lock.
+      replayRequestedRef.current = true;
+      return;
+    }
     replayingRef.current = true;
     try {
       await replayCartQueue(
@@ -116,8 +125,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       logEvent('cart.queue_replay_error', { error: message });
     } finally {
       replayingRef.current = false;
+      if (replayRequestedRef.current) {
+        replayRequestedRef.current = false;
+        void replayQueueRef.current();
+      }
     }
   }, [api, buyerId, token]);
+  replayQueueRef.current = replayQueue;
 
   // Retry pending mutations when the app returns to the foreground and
   // periodically while it remains open. This needs no extra network SDK.
