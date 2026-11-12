@@ -1,5 +1,5 @@
 /**
- * cartQueue — offline cart mutation queue (persist / order / clear contract).
+ * cartQueue — persistent FIFO replay and idempotent retry contract.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -12,54 +12,61 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-import { enqueueCartOp, dequeueCartOps, cartQueueLength } from './cartQueue';
+import {
+  enqueueCartOp,
+  dequeueCartOps,
+  cartQueueLength,
+  peekCartOp,
+  acknowledgeCartOp,
+  replayCartQueue,
+} from './cartQueue';
 
-describe('cartQueue', () => {
-  beforeEach(() => {
-    store.clear();
-  });
+describe('cartQueue persistence', () => {
+  beforeEach(() => store.clear());
 
-  it('persists ops in FIFO order and reports length', async () => {
-    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
+  it('persists in FIFO order and acknowledges only the selected operation', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'add-1' });
     await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 3 });
     expect(await cartQueueLength()).toBe(2);
 
-    const ops = await dequeueCartOps();
-    expect(ops.map((o) => o.type)).toEqual(['add', 'setQty']);
-    expect(ops[1].quantity).toBe(3);
-    expect(typeof ops[0].timestamp).toBe('number');
+    const first = await peekCartOp();
+    expect(first?.type).toBe('add');
+    await acknowledgeCartOp(first!.queueId!);
+    const next = await peekCartOp();
+    expect(next?.type).toBe('setQty');
+    expect(next?.quantity).toBe(3);
+    expect(await cartQueueLength()).toBe(1);
   });
 
-  it('dequeue clears the queue so a replay never doubles', async () => {
+  it('migrates older persisted queue entries without queue ids', async () => {
+    store.set('faltu:cart:queue', JSON.stringify([
+      { type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'legacy-add', timestamp: 123 },
+    ]));
+    const op = await peekCartOp();
+    expect(op?.queueId).toBeTruthy();
+    expect(op?.idempotencyKey).toBe('legacy-add');
+    expect(JSON.parse(store.get('faltu:cart:queue')!)[0].queueId).toBe(op?.queueId);
+  });
+
+  it('dequeue clears the queue atomically for explicit test cleanup', async () => {
     await enqueueCartOp({ type: 'remove', productId: 'p1' });
-    await dequeueCartOps();
+    expect(await dequeueCartOps()).toHaveLength(1);
     expect(await cartQueueLength()).toBe(0);
     expect(await dequeueCartOps()).toEqual([]);
   });
 
-  it('survives a process restart (queue lives in storage, not memory)', async () => {
-    await enqueueCartOp({ type: 'clear' });
-    // Same backing store, fresh read — exactly what a cold app start does.
-    expect(await dequeueCartOps()).toHaveLength(1);
-    expect(store.has('faltu:cart:queue')).toBe(false);
-  });
-});
-
-describe('cartQueue coalescing', () => {
-  beforeEach(() => {
-    store.clear();
-  });
-
-  it('coalesces repeated setQty for the same product to the latest target', async () => {
+  it('setQty coalesces to the latest target using a new operation identity', async () => {
     await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 2 });
+    const old = await peekCartOp();
     await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 5 });
-    const ops = await dequeueCartOps();
-    expect(ops).toHaveLength(1);
-    expect(ops[0].quantity).toBe(5);
+    const next = await peekCartOp();
+    expect(await cartQueueLength()).toBe(1);
+    expect(next?.quantity).toBe(5);
+    expect(next?.queueId).not.toBe(old?.queueId);
   });
 
-  it('remove discards earlier mutations for the same product', async () => {
-    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
+  it('remove discards earlier queued mutations for the same product', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'add-1' });
     await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 3 });
     await enqueueCartOp({ type: 'remove', productId: 'p1' });
     const ops = await dequeueCartOps();
@@ -67,19 +74,83 @@ describe('cartQueue coalescing', () => {
     expect(ops[0].type).toBe('remove');
   });
 
-  it('clear discards all pending ops', async () => {
-    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
+  it('clear discards all pending operations', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'add-1' });
     await enqueueCartOp({ type: 'clear' });
     const ops = await dequeueCartOps();
     expect(ops).toHaveLength(1);
     expect(ops[0].type).toBe('clear');
   });
 
-  it('merges consecutive adds for the same product', async () => {
-    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
-    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 2 });
+  it('does not merge separate adds with different idempotency keys', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'add-1' });
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 2, idempotencyKey: 'add-2' });
     const ops = await dequeueCartOps();
-    expect(ops).toHaveLength(1);
-    expect(ops[0].quantity).toBe(3);
+    expect(ops).toHaveLength(2);
+    expect(ops.map((op) => op.idempotencyKey)).toEqual(['add-1', 'add-2']);
+  });
+});
+
+describe('cartQueue replay', () => {
+  beforeEach(() => store.clear());
+
+  it('stops at the first network failure and preserves that operation and the remaining FIFO tail', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'add-1' });
+    await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 4 });
+    await enqueueCartOp({ type: 'remove', productId: 'p2' });
+
+    const seen: string[] = [];
+    const first = await replayCartQueue(async (op) => {
+      seen.push(op.type);
+      if (op.type === 'setQty') throw new Error('Network request failed');
+    }, (error) => String(error).toLowerCase().includes('network'));
+
+    expect(first).toEqual({ replayed: 1, rejected: 0, blocked: true });
+    expect(seen).toEqual(['add', 'setQty']);
+    const remaining = await dequeueCartOps();
+    expect(remaining.map((op) => op.type)).toEqual(['setQty', 'remove']);
+  });
+
+  it('preserves original add idempotency key after a lost response and retries the same payload', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 'store', productId: 'milk', quantity: 2, idempotencyKey: 'stable-request-1' });
+    let attempts = 0;
+    const first = await replayCartQueue(async (op) => {
+      attempts++;
+      expect(op.idempotencyKey).toBe('stable-request-1');
+      expect(op.quantity).toBe(2);
+      throw new Error('fetch failed');
+    }, () => true);
+    expect(first.blocked).toBe(true);
+    expect((await peekCartOp())?.idempotencyKey).toBe('stable-request-1');
+
+    const second = await replayCartQueue(async (op) => {
+      attempts++;
+      expect(op.idempotencyKey).toBe('stable-request-1');
+      expect(op.quantity).toBe(2);
+    }, () => false);
+    expect(second).toEqual({ replayed: 1, rejected: 0, blocked: false });
+    expect(attempts).toBe(2);
+    expect(await cartQueueLength()).toBe(0);
+  });
+
+  it('does not let an old in-flight acknowledgement erase a newer quantity target', async () => {
+    await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 2 });
+    const inFlight = await peekCartOp();
+    await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 6 });
+    await acknowledgeCartOp(inFlight!.queueId!);
+    expect((await peekCartOp())?.quantity).toBe(6);
+  });
+
+  it('acknowledges permanent failures, reports them and continues with later operations', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'add-1' });
+    await enqueueCartOp({ type: 'clear' });
+    const rejected = vi.fn();
+    const result = await replayCartQueue(async (op) => {
+      if (op.type === 'add') throw new Error('INSUFFICIENT_STOCK');
+    }, (error) => String(error).includes('network'), async (_op, error) => rejected(error));
+
+    expect(result).toEqual({ replayed: 1, rejected: 1, blocked: false });
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ message: 'INSUFFICIENT_STOCK' }));
+    expect(await cartQueueLength()).toBe(0);
   });
 });
