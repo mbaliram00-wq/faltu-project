@@ -2,7 +2,7 @@ import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { haversineKm } from '@faltu/utils/geo';
 import { hmToMinutes, localTimeHm } from '@faltu/utils/time';
 import { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
-import { findCoveredStoreIds, geoIndexStoreCoverages, geoReplaceStoreCoverage } from './store-geo.js';
+import { findCoveredStoreIds, geoIndexStoreCoverages, geoRemoveStoreCoverage, geoReplaceStoreCoverage } from './store-geo.js';
 import type { StoreCoverage, StoreGeoKv } from './store-geo.js';
 import type {
   CityConfig,
@@ -1533,12 +1533,6 @@ export async function setStoreGeo(
     lng,
     radiusKm: nextStoredRadius ?? 5,
   };
-  const sameCoverage =
-    previousCoverage != null &&
-    previousCoverage.lat === nextCoverage.lat &&
-    previousCoverage.lng === nextCoverage.lng &&
-    previousCoverage.radiusKm === nextCoverage.radiusKm;
-
   // Index first: extra/stale candidates are safe because exact DB checks remain
   // authoritative. If indexing fails, do not move the durable Store geometry.
   if (deps.geoKv) {
@@ -1562,10 +1556,6 @@ export async function setStoreGeo(
         if (previousCoverage) {
           await geoReplaceStoreCoverage(nextCoverage, previousCoverage, deps.geoKv);
         } else {
-          await geoReplaceStoreCoverage(null, nextCoverage, deps.geoKv);
-          // The just-written coverage is only a candidate, not durable truth;
-          // remove it after the failed DB write.
-          const { geoRemoveStoreCoverage } = await import('./store-geo.js');
           await geoRemoveStoreCoverage(nextCoverage, deps.geoKv);
         }
       } catch { /* stale candidate is safe; exact DB checks remain authoritative */ }
