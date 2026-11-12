@@ -80,7 +80,7 @@ Prisma does not emphasize automatic down migrations in production — plan **for
 
 | Environment | Seed? |
 | --- | --- |
-| Local dev | Yes — `pnpm eco` / `db:seed` |
+| Local dev | Yes — `pnpm eco`; run demo seed explicitly with `ALLOW_DEMO_SEED=yes pnpm db:seed` |
 | CI integration | Yes — fixed IDs |
 | Staging | Optional anonymized fixtures |
 | Production | **No** demo seed |
