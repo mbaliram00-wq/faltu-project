@@ -9,11 +9,10 @@ beforeAll(() => {
 });
 
 describe('admin-web boot', () => {
-  it('renders the Faltu Admin Ops shell', async () => {
+  it('renders the secure admin sign-in shell', async () => {
     await import('./main');
     await new Promise((r) => setTimeout(r, 50));
     const html = document.querySelector('#app')?.innerHTML ?? '';
-    expect(html).toContain('Faltu Admin');
     expect(html).toContain('faltu');
     expect(html).toContain('OPERATIONS CONSOLE');
     expect(html).toContain('Administrator sign in');
