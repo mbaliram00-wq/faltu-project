@@ -44,4 +44,46 @@ describe('demo seed safety guard', () => {
       /database name/,
     );
   });
+
+  it('guards configured Redis and Typesense targets before seeding', () => {
+    expect(() => assertDemoSeedAllowed({
+      ...localDemo,
+      REDIS_URL: 'redis://localhost:6379/0',
+      TYPESENSE_URL: 'http://typesense:8108',
+    })).not.toThrow();
+
+    expect(() => assertDemoSeedAllowed({
+      ...localDemo,
+      REDIS_URL: 'rediss://cache.example.test:6380',
+    })).toThrow(/REDIS_URL targets require ALLOW_REMOTE_DEMO_SEED=yes/);
+
+    expect(() => assertDemoSeedAllowed({
+      ...localDemo,
+      TYPESENSE_URL: 'https://search.example.test',
+    })).toThrow(/TYPESENSE_URL targets require ALLOW_REMOTE_DEMO_SEED=yes/);
+
+    expect(() => assertDemoSeedAllowed({
+      ...localDemo,
+      DATABASE_URL: 'postgresql://user:pass@db.example.test/faltudb',
+      ALLOW_REMOTE_DEMO_SEED: 'yes',
+    })).toThrow(/database names must contain an explicit demo or test segment/);
+
+    expect(() => assertDemoSeedAllowed({
+      ...localDemo,
+      DATABASE_URL: 'postgresql://user:pass@db.example.test/faltudb_production',
+      ALLOW_REMOTE_DEMO_SEED: 'yes',
+    })).toThrow(/production-like remote database names/);
+  });
+
+  it('requires supported protocols for Redis and Typesense URLs', () => {
+    expect(() => assertDemoSeedAllowed({
+      ...localDemo,
+      REDIS_URL: 'https://localhost:6379',
+    })).toThrow(/REDIS_URL must use redis/);
+    expect(() => assertDemoSeedAllowed({
+      ...localDemo,
+      TYPESENSE_URL: 'redis://localhost:8108',
+    })).toThrow(/TYPESENSE_URL must use HTTP/);
+  });
+
 });
