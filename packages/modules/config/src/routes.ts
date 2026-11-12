@@ -709,6 +709,16 @@ export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeo
     }),
   );
 
+  /** Read the explicitly configured outlet coverage center (admin only). */
+  configRoutes.get(
+    '/stores/:storeId/geo',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      res.json(await service.storeGeoOf(String(req.params['storeId']), deps));
+    }),
+  );
+
   /** SERVICEABILITY.md: per-store coordinates/radius override (admin). */
   configRoutes.patch(
     '/stores/:storeId/geo',
