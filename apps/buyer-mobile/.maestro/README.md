@@ -66,9 +66,24 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 
 ## Fixtures / test-data policy
 
-- **Seed buyer** `11111111-1111-4111-8111-111111111111` — cart cleared per yaml (`DELETE /cart/`), skipped only under `E2E_NO_CLEAR=1` (phase-2 reruns).
-- **Fresh accounts**: `node scripts/e2e-fixtures.mjs fresh-account <tag>`.
-- Never real payment credentials. `AUTH_DEV_LOGIN=1` (compose default), `EXPO_PUBLIC_DEV_LOGIN=1`.
+- **Preferred: run-scoped buyer.** Start only the local test backend, create an account with `node scripts/e2e-fixtures.mjs fresh-account <tag>`, then set both `E2E_BUYER_ID=<uuid>` and `EXPO_PUBLIC_E2E_BUYER_ID=<same-uuid>` before starting Metro. The app's `__DEV__` login seam and fixture scripts must target the same identity; `scripts/e2e-buyer.sh` rejects a mismatch.
+- Example setup (run from the repository root; stop any old Metro process first):
+
+  ```bash
+  docker compose up -d postgres redis-state monolith ws-gateway
+  ACCOUNT="$(node scripts/e2e-fixtures.mjs fresh-account buyer-run)"
+  export E2E_BUYER_ID="$(printf '%s' "$ACCOUNT" | node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>process.stdout.write(JSON.parse(s).userId))")"
+  export EXPO_PUBLIC_E2E_BUYER_ID="$E2E_BUYER_ID"
+  export EXPO_PUBLIC_DEV_LOGIN=1
+  export EXPO_PUBLIC_API_URL=http://localhost:3000
+  scripts/e2e-up.sh
+  scripts/e2e-buyer.sh apps/buyer-mobile/.maestro/smoke.yaml
+  ```
+
+- The account is isolated from prior buyer order/profile history, but it is not automatically deleted after the run. Use a new tag/account for a fresh run. Catalog and inventory fixtures remain shared in the disposable local test stack.
+- **Legacy shared buyer:** if `E2E_BUYER_ID` is omitted, fixtures use seed buyer `11111111-1111-4111-8111-111111111111` and print a warning. This mode is for legacy flows only; cart clearing does not isolate orders, addresses, notifications or sessions.
+- Never use real payment credentials. The backend must run with local development auth enabled; `EXPO_PUBLIC_DEV_LOGIN=1` only exposes the dev-login button in `__DEV__` builds.
+- E2E fixture endpoints are restricted to local/test targets. Remote staging requires `ALLOW_REMOTE_E2E_TARGETS=yes`; `NODE_ENV=production` is always refused.
 - Service mode + auth session persist across flows — each flow pins Grocery/Food and signs in itself. Never `tapOn: "Home"` (pin label collision) — use `id: tab-home`.
 
 ## Selector policy
@@ -116,7 +131,7 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 - NetworkBanner always "No internet" in the emulator (out of scope).
 - Loading-skeleton determinism is BLOCKED—ENV.
 - Permission flows: bare `launchApp` **re-grants** revoked runtime permissions — denied flows must be self-contained (never run a preamble with its own `launchApp`). Android deny button id varies: `permission_deny_button` vs `permission_deny_and_dont_ask_again_button` — guard both, and tap fast (Maestro's dialog automation may auto-GRANT otherwise).
-- Offline cart E2E is BLOCKED—ENV (no reliable network cut on the emulator); contract covered by unit test `src/infrastructure/cartQueue.test.ts`.
+- Full airplane-mode cart E2E remains BLOCKED—ENV (emulator network cutting is unreliable). Queue persistence/coalescing and interrupted provider replay are covered by `src/infrastructure/cartQueue.test.ts` and `src/infrastructure/replayCartQueue.test.ts`; repeat on a physical device before release.
 - Flaky? Classify FAIL—TEST / FAIL—PRODUCT / BLOCKED—ENV / FLAKY. Don't weaken asserts.
 
 ## CI
