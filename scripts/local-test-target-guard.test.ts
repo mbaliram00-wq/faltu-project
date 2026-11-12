@@ -38,6 +38,18 @@ describe('local test target guard', () => {
       .toThrow(/ALLOW_REMOTE_E2E_TARGETS=yes/);
   });
 
+  it('blocks production-like and unlabeled remote hosts even with remote opt-in', () => {
+    expect(() => assertLocalTestTarget('https://production.example.com', 'API_URL', {
+      ALLOW_REMOTE_E2E_TARGETS: 'yes',
+    })).toThrow(/production-like target/);
+    expect(() => assertLocalTestTarget('https://api.example.com', 'API_URL', {
+      ALLOW_REMOTE_E2E_TARGETS: 'yes',
+    })).toThrow(/environment label/);
+    expect(() => assertLocalTestTarget('https://e2e.api.example.com', 'API_URL', {
+      ALLOW_REMOTE_E2E_TARGETS: 'yes',
+    })).not.toThrow();
+  });
+
   it('rejects malformed, unsupported and credential-bearing targets', () => {
     expect(() => assertLocalTestTarget('not-a-url', 'API_URL', {})).toThrow(/URL is invalid/);
     expect(() => assertLocalTestTarget('ftp://localhost/file', 'API_URL', {})).toThrow(/HTTP\(S\), WS\(S\), and Redis/);
