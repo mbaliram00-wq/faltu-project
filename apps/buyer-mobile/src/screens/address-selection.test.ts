@@ -17,14 +17,14 @@ describe('saved delivery address selection', () => {
     expect(choose).toContain('catch (e)');
     expect(choose).not.toContain('.catch(() => {})');
   });
-  it('acquires a fresh GPS fix before saving a new address', () => {
+  it('requests a location fix instead of reusing the cached active coordinates', () => {
     const start = source.indexOf('const addAddress = useCallback(async () =>');
     const end = source.indexOf('\n  const removeAddress', start);
     const add = source.slice(start, end);
     expect(add).toContain('const fix = await requestLocation();');
     expect(add).toContain('api.addDeliveryPin(fix.lat, fix.lng');
     expect(add).not.toContain('lat != null && lng != null ? { lat, lng }');
-    expect(source).toContain('typed text is not automatically geocoded');
+    expect(source).toContain("t('addr.pinHelp')");
   });
 
 });
