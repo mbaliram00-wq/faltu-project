@@ -20,6 +20,10 @@ import { buildMockDay, canTransition, orderTotalPaisa, scenarioData, statusPath,
 
 const STORE_ID = '22222222-2222-4222-8222-222222222222';
 
+function assertDemoStore(storeId: string): void {
+  if (storeId !== STORE_ID) throw new Error('Mock client only supports the seeded demo store.');
+}
+
 function toOrder(o: any): Order {
   return {
     id: o.id,
@@ -89,14 +93,17 @@ export function makeMockClient(scenario: ScenarioKey) {
     async listMyStores() {
       return { stores: [{ id: STORE_ID, name: state.store.name }] };
     },
-    async getStore() {
+    async getStore(storeId: string) {
+      assertDemoStore(storeId);
       return refreshStore() as any;
     },
-    async setStoreOpen(_storeId: string, isOpen: boolean) {
+    async setStoreOpen(storeId: string, isOpen: boolean) {
+      assertDemoStore(storeId);
       state.store = { ...state.store, isOpen };
       return refreshStore() as any;
     },
-    async setStoreIntake(_storeId: string, mode: string, resumeAt?: string | null) {
+    async setStoreIntake(storeId: string, mode: string, resumeAt?: string | null) {
+      assertDemoStore(storeId);
       state.store = { ...state.store, intakeMode: mode, intakeResumeAt: resumeAt ?? null, isOpen: mode === 'OPEN' };
       return refreshStore() as any;
     },
@@ -130,6 +137,7 @@ export function makeMockClient(scenario: ScenarioKey) {
     },
     async getOrderPicklist(orderId: string) {
       const o = state.orders.find((x) => x.id === orderId);
+      if (!o) throw new Error('order not found');
       return {
         orderId,
         storeId: STORE_ID,
@@ -138,8 +146,13 @@ export function makeMockClient(scenario: ScenarioKey) {
       } as any;
     },
     async setPickItemPickedQty(orderId: string, productId: string, pickedQty: number) {
-      const it = state.orders.find((x) => x.id === orderId)?.items.find((x) => x.productId === productId) as any;
-      if (it) it.pickedQty = pickedQty;
+      const order = state.orders.find((x) => x.id === orderId);
+      const it = order?.items.find((x) => x.productId === productId) as any;
+      if (!it) throw new Error('picklist item not found');
+      if (!Number.isInteger(pickedQty) || pickedQty < 0 || pickedQty > it.quantity) {
+        throw new Error('invalid picked quantity');
+      }
+      it.pickedQty = pickedQty;
       return { ok: true } as any;
     },
     async transitionOrderStatus(id: string, status: string) {
@@ -160,15 +173,18 @@ export function makeMockClient(scenario: ScenarioKey) {
       return (state.products.filter((x) => x.id !== productId && x.category === p?.category).slice(0, 3).map((x) => ({ productId: x.id, name: x.name, pricePaisa: x.pricePaisa, score: 0.9 })));
     },
     async substituteOrderItem(orderId: string, body: any) {
+      const order = state.orders.find((x) => x.id === orderId);
+      if (!order) throw new Error('order not found');
+      const item = order.items.find((x) => x.productId === body.productId);
+      if (!item) throw new Error('order item not found');
+      const substitute = state.products.find((x) => x.id === body.substituteProductId);
+      if (!substitute) throw new Error('substitute product not found');
       adjustOrder(orderId, (o) => {
         const it = o.items.find((x: any) => x.productId === body.productId);
         if (it) {
           it.substituteOfProductId = body.substituteProductId;
-          const sub = state.products.find((x) => x.id === body.substituteProductId);
-          if (sub) {
-            it.name = sub.name;
-            it.unitPricePaisa = sub.pricePaisa;
-          }
+          it.name = substitute.name;
+          it.unitPricePaisa = substitute.pricePaisa;
         }
         o.totalPaisa = orderTotalPaisa(o.items.reduce((s: number, x: any) => s + x.quantity * (x.unitPricePaisa ?? 0), 0));
       });
@@ -178,13 +194,20 @@ export function makeMockClient(scenario: ScenarioKey) {
       throw new Error('Mock operation is unsupported: return completion requires the backend workflow.');
     },
     async cancelOrder(orderId: string, _opts?: any) {
+      const order = state.orders.find((x) => x.id === orderId);
+      if (!order) throw new Error('order not found');
+      if (!canTransition(order.status, 'CANCELLED')) throw new Error(`illegal transition ${order.status} → CANCELLED`);
       return toOrder(adjustOrder(orderId, (o) => { o.status = 'CANCELLED'; }));
     },
-    async listStoreInventory(_storeId: string, _opts?: any): Promise<InventoryLevel[]> {
+    async listStoreInventory(storeId: string, _opts?: any): Promise<InventoryLevel[]> {
+      assertDemoStore(storeId);
       return state.inventory.map((i) => ({ ...i }));
     },
-    async restockInventory(_storeId: string, productId: string, quantity: number) {
+    async restockInventory(storeId: string, productId: string, quantity: number) {
+      assertDemoStore(storeId);
+      if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('quantity must be a positive integer');
       const inv = state.inventory.find((i) => i.productId === productId);
+      if (!inv) throw new Error('inventory item not found');
       if (inv) {
         inv.available += quantity;
         const p = state.products.find((x) => x.id === productId);
@@ -192,7 +215,12 @@ export function makeMockClient(scenario: ScenarioKey) {
       }
       return (inv ? { ...inv } : null) as any;
     },
-    async postInventoryCount(_storeId: string, lines: { productId: string; countedQty: number }[]) {
+    async postInventoryCount(storeId: string, lines: { productId: string; countedQty: number }[]) {
+      assertDemoStore(storeId);
+      for (const ln of lines) {
+        if (!Number.isInteger(ln.countedQty) || ln.countedQty < 0) throw new Error('counted quantity must be a non-negative integer');
+        if (!state.inventory.some((i) => i.productId === ln.productId)) throw new Error(`inventory item not found: ${ln.productId}`);
+      }
       for (const ln of lines) {
         const inv = state.inventory.find((i) => i.productId === ln.productId);
         if (inv) {
@@ -205,7 +233,8 @@ export function makeMockClient(scenario: ScenarioKey) {
       }
       return { counted: lines.length } as any;
     },
-    async listStoreProducts(_storeId: string, opts?: { q?: string; limit?: number }) {
+    async listStoreProducts(storeId: string, opts?: { q?: string; limit?: number }) {
+      assertDemoStore(storeId);
       const q = (opts?.q ?? '').trim().toLowerCase();
       let rows = state.products.filter(
         (p) => !q || String(p.name).toLowerCase().includes(q) || String(p.barcode ?? '').includes(q) || String(p.brand ?? '').toLowerCase().includes(q),
@@ -213,8 +242,11 @@ export function makeMockClient(scenario: ScenarioKey) {
       if (opts?.limit) rows = rows.slice(0, opts.limit);
       return rows.map((p) => ({ ...p }));
     },
-    async scanStoreBarcode(_storeId: string, barcode: string) {
-      return state.products.find((p) => p.barcode === barcode) ?? null;
+    async scanStoreBarcode(storeId: string, barcode: string) {
+      assertDemoStore(storeId);
+      const product = state.products.find((p) => p.barcode === barcode);
+      if (!product) throw new Error('product not found');
+      return product;
     },
     async listNotifications(_opts?: any) {
       return state.notifications.map((n) => ({ ...n })) as any as Notification[];
@@ -249,7 +281,8 @@ export function makeMockClient(scenario: ScenarioKey) {
     async createDispatchOffers(_orderId: string, _riderId?: string) {
       throw new Error('Mock operation is unsupported: dispatch offers require the backend workflow.');
     },
-    async switchStore(_storeId: string) {
+    async switchStore(storeId: string) {
+      assertDemoStore(storeId);
       return { token: 'mock', storeId: STORE_ID, storeName: state.store.name };
     },
   } as unknown as FaltuApiClient;
