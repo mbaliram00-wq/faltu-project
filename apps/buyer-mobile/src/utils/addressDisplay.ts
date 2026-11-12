@@ -1,11 +1,34 @@
 /** Saved pin has one string field. Coords are not an address. */
 
-export const MAX_PIN_LABEL_LEN = 80;
+export const MAX_PIN_LABEL_LEN = 240;
 
-export function composePinLabel(label: string, line1: string): string {
-  const l = label.trim();
-  const line = line1.trim();
-  const raw = l && line && l !== line ? `${l} — ${line}` : l || line;
+export interface PinAddressDetails {
+  locality?: string;
+  landmark?: string;
+  block?: string;
+  district?: string;
+  pincode?: string;
+}
+
+/**
+ * Keep Bihar-friendly address details in the existing pin label contract
+ * until the backend supports first-class structured address fields.
+ */
+export function composePinLabel(
+  label: string,
+  line1: string,
+  details: PinAddressDetails = {},
+): string {
+  const title = label.trim();
+  const address = [
+    line1,
+    details.locality,
+    details.landmark ? `Near ${details.landmark}` : '',
+    details.block,
+    details.district,
+    details.pincode,
+  ].map((part) => part?.trim() ?? '').filter(Boolean).join(', ');
+  const raw = title && address ? `${title} — ${address}` : title || address;
   return raw.slice(0, MAX_PIN_LABEL_LEN);
 }
 
