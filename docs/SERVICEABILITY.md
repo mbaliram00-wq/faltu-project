@@ -12,7 +12,7 @@
 | HTTP | `GET /config/serviceability?lat=&lng=` (+ optional `citySlug`, `storeId`) JWT |
 | Distance | Per-outlet Haversine to `Store.lat`/`lng` and `Store.radiusKm` when configured; city anchor is the legacy fallback |
 | Hours | City `openLocal`/`closeLocal` in `timezone` (closed → not serviceable) |
-| Response | `{ lat, lng, scope, serviceable, best, hits[] }`; `scope=store` means per-outlet candidates, `scope=city` means legacy city-anchor fallback; hits carry cuisine, intake/hours, exact distance and radius |
+| Response | `{ lat, lng, scope, serviceable, best, hits[] }`; `scope=store` means outlet-scoped hits (GeoHash candidates plus persisted city-default stores without outlet coordinates), `scope=city` means legacy city-anchor-only fallback; hits carry cuisine, intake/hours, exact distance and radius |
 | Client / UI | `checkServiceability` · buyer-web pin check |
 | Checkout gate (Stage 8) | `POST /cart/quote` and `POST /cart/checkout` enforce hours and optional pin range (`serviceability_enforcement` flag); checkout requires a valid quoteId |
 | GeoHash index | Redis HASH buckets `faltu:geo:store:{cell}` (res 7, fallback 6), coverage from city anchors plus per-store coordinates; `POST /config/serviceability/reload` (admin) rebuilds; candidate IDs narrow the DB query, then exact Haversine/intake/hours are checked; empty/unavailable index falls back to a DB scan |
@@ -27,7 +27,7 @@ This ETA is not a calibrated probability window and does not include live traffi
 
 **Not yet:** CDC/Redpanda pipeline. Outlet topology changes require an admin GeoHash reload; a non-empty but stale index can temporarily omit new outlets until rebuilt.
 
-**No `storeId` → outlet discovery.** When `storeId` is omitted, the service asks the GeoHash index for candidate outlet IDs (res 7, fallback 6), fetches only those geocoded store rows when candidates exist, verifies exact Haversine distance and partner intake, and returns the sorted hits plus the nearest serviceable `best`. If the index is empty or unavailable, it falls back to scanning geocoded stores. If no outlet-level geodata is available, it returns city-anchor hits with `scope: "city"`; outlet-level hits use `scope: "store"`.
+**No `storeId` → outlet discovery.** When `storeId` is omitted, the service asks the GeoHash index for candidate outlet IDs (res 7, fallback 6), narrows the geocoded-store query, verifies exact Haversine distance and partner intake, and returns sorted hits plus the nearest serviceable `best`. If the index is empty or unavailable, it falls back to scanning geocoded stores. During a mixed rollout, real `CityConfig.defaultStoreId` rows that have no outlet coordinates are also checked against their city anchor and included; geocoded outlets excluded by the candidate index are not reintroduced. If no outlet rows have coordinates, it returns city-anchor-only hits with `scope: "city"`; outlet-scoped hits use `scope: "store"`.
 
 **Store-specific probe:** `?storeId=` fetches that Store directly, so restaurants without a `CityConfig.defaultStoreId` link can still be checked when they have per-store coordinates. The result includes that outlet hit even when it is closed or outside radius; `serviceable`/ `best` reflect eligibility.
 
