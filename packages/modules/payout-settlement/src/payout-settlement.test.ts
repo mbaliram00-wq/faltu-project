@@ -118,46 +118,52 @@ describe('calculateWeeklySettlements', () => {
     expect(prisma.payoutSettlement.create).not.toHaveBeenCalled();
   });
 
-  it('does not overwrite existing READY or PAYOUT_CREATED partner settlements', async () => {
-    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
-    vi.mocked(prisma.order.findMany).mockResolvedValue([
-      { id: 'o1', totalPaisa: 10_000, deliveryFeePaisa: 0, store: { partnerId: 'p1', cuisine: 'north-indian' } },
-    ] as never);
-    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
-      { id: 'existing', payeeId: 'p1', payeeType: 'partner', status: 'PAYOUT_CREATED' },
-    ] as never);
+  it.each(['READY', 'PAYOUT_CREATED'] as const)(
+    'does not overwrite existing %s partner settlements',
+    async (status) => {
+      vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+      vi.mocked(prisma.order.findMany).mockResolvedValue([
+        { id: 'o1', totalPaisa: 10_000, deliveryFeePaisa: 0, store: { partnerId: 'p1', cuisine: 'north-indian' } },
+      ] as never);
+      vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
+        { id: 'existing', payeeId: 'p1', payeeType: 'partner', status },
+      ] as never);
 
-    const out = await calculateWeeklySettlements('2026-W31');
+      const out = await calculateWeeklySettlements('2026-W31');
 
-    expect(out).toHaveLength(0);
-    expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
-    expect(prisma.payoutSettlement.create).not.toHaveBeenCalled();
-  });
+      expect(out).toHaveLength(0);
+      expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
+      expect(prisma.payoutSettlement.create).not.toHaveBeenCalled();
+    },
+  );
 
-  it('re-opens FAILED partner settlements using the partner fee calculation', async () => {
-    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
-    vi.mocked(prisma.order.findMany).mockResolvedValue([
-      { id: 'o1', totalPaisa: 10_000, deliveryFeePaisa: 0, store: { partnerId: 'p1', cuisine: 'north-indian' } },
-    ] as never);
-    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
-      { id: 'existing', payeeId: 'p1', payeeType: 'partner', status: 'FAILED' },
-    ] as never);
-    vi.mocked(prisma.payoutSettlement.update).mockImplementation(((args: { data: Record<string, unknown> }) =>
-      Promise.resolve({ id: 'existing', ...args.data })) as never);
+  it.each(['FAILED', 'CALCULATING'] as const)(
+    're-opens %s partner settlements using the partner fee calculation',
+    async (status) => {
+      vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+      vi.mocked(prisma.order.findMany).mockResolvedValue([
+        { id: 'o1', totalPaisa: 10_000, deliveryFeePaisa: 0, store: { partnerId: 'p1', cuisine: 'north-indian' } },
+      ] as never);
+      vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
+        { id: 'existing', payeeId: 'p1', payeeType: 'partner', status },
+      ] as never);
+      vi.mocked(prisma.payoutSettlement.update).mockImplementation(((args: { data: Record<string, unknown> }) =>
+        Promise.resolve({ id: 'existing', ...args.data })) as never);
 
-    const out = await calculateWeeklySettlements('2026-W31');
+      const out = await calculateWeeklySettlements('2026-W31');
 
-    expect(prisma.payoutSettlement.update).toHaveBeenCalledWith({
-      where: { id: 'existing' },
-      data: expect.objectContaining({
-        status: 'READY',
-        grossPaisa: 10_000,
-        deductionsPaisa: 1_500,
-        netPaisa: 8_500,
-      }),
-    });
-    expect(out).toHaveLength(1);
-  });
+      expect(prisma.payoutSettlement.update).toHaveBeenCalledWith({
+        where: { id: 'existing' },
+        data: expect.objectContaining({
+          status: 'READY',
+          grossPaisa: 10_000,
+          deductionsPaisa: 1_500,
+          netPaisa: 8_500,
+        }),
+      });
+      expect(out).toHaveLength(1);
+    },
+  );
 });
 
 describe('getSettlementsForPayee', () => {
