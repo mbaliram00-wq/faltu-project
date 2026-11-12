@@ -35,3 +35,14 @@ export function buyerIdFromAccessToken(token: string | null | undefined): string
     return null;
   }
 }
+
+
+/** Stable AsyncStorage namespace for a buyer-owned cart cache. */
+export function cartCacheKeyForBuyer(buyerId: string): string {
+  return `faltu:cart:cache:${encodeURIComponent(buyerId)}`;
+}
+
+/** Stable AsyncStorage namespace for a buyer-owned pending checkout. */
+export function pendingOrderKeyForBuyer(buyerId: string): string {
+  return `faltu:cart:pending-order:${encodeURIComponent(buyerId)}`;
+}
