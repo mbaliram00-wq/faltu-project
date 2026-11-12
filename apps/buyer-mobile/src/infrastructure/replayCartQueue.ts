@@ -15,8 +15,8 @@ export interface CartReplayApi<Cart> {
 }
 
 export interface CartReplayQueue {
-  dequeueNextCartOp(): Promise<CartQueueOp | null>;
-  prependCartOps(ops: CartQueueOp[]): Promise<void>;
+  peekNextCartOp(): Promise<CartQueueOp | null>;
+  acknowledgeNextCartOp(expected: CartQueueOp): Promise<boolean>;
 }
 
 export interface CartReplayHandlers<Cart> {
@@ -34,9 +34,9 @@ export interface CartReplayResult {
 }
 
 /**
- * Replays one mutation at a time. Transient failures restore the failed
- * mutation to the queue head and stop the pass, so dependent later mutations
- * cannot overtake it. Terminal server rejections are surfaced and skipped.
+ * Replays buyer-scoped operations in FIFO order. Operations remain durable
+ * until the API succeeds or returns a terminal rejection. On crash-after-
+ * commit, add idempotency keys prevent a duplicate line on the retry.
  */
 export async function replayCartQueue<Cart>(
   api: CartReplayApi<Cart>,
@@ -50,11 +50,11 @@ export async function replayCartQueue<Cart>(
     if (handlers.isCurrentBuyer && !handlers.isCurrentBuyer()) {
       return { applied, rejected, paused: true };
     }
-    const op = await queue.dequeueNextCartOp();
+    const op = await queue.peekNextCartOp();
     if (!op) return { applied, rejected, paused: false };
 
+    let cart: Cart;
     try {
-      let cart: Cart;
       switch (op.type) {
         case 'add':
           if (!op.storeId || !op.productId) {
@@ -84,32 +84,42 @@ export async function replayCartQueue<Cart>(
           throw new Error(`Unsupported offline cart operation: ${String(unreachable)}`);
         }
       }
-      // The mutation may have completed for the previous account while a
-      // session switch occurred. Do not publish its cart into the new account.
-      applied += 1;
-      if (handlers.isCurrentBuyer && !handlers.isCurrentBuyer()) {
-        return { applied, rejected, paused: true };
-      }
-      handlers.onCart(cart);
     } catch (error) {
       if (handlers.isNetworkError(error)) {
-        await queue.prependCartOps([op]);
+        // Leave the operation in storage. A foreground/retry pass can resume.
         return { applied, rejected, paused: true };
       }
 
+      // Terminal rejection is not retried forever. If a newer user intent
+      // replaced the head while this request was in flight, the rejection is
+      // stale and must not remove/report the replacement operation.
+      const acknowledged = await queue.acknowledgeNextCartOp(op);
       if (handlers.isCurrentBuyer && !handlers.isCurrentBuyer()) {
-        return { applied, rejected, paused: true };
+        return { applied, rejected: rejected + (acknowledged ? 1 : 0), paused: true };
       }
+      if (!acknowledged) continue;
+
       const message = error instanceof Error ? error.message : String(error);
       handlers.onError(message);
       rejected += 1;
-      // Server rejection (stock, validation, authorization) is terminal for
-      // this operation. Reconcile once before attempting the next queued op.
       try {
         handlers.onCart(await api.getCart());
       } catch {
         // Keep the last known cart; the failure itself is already surfaced.
       }
+      continue;
     }
+
+    // Acknowledge only after the mutation is confirmed by the API. If storage
+    // acknowledgement fails, the queue remains durable and the operation is
+    // retried idempotently on the next pass.
+    const acknowledged = await queue.acknowledgeNextCartOp(op);
+    applied += 1;
+    if (handlers.isCurrentBuyer && !handlers.isCurrentBuyer()) {
+      return { applied, rejected, paused: true };
+    }
+    // If a newer queued intent replaced this head, do not overwrite its
+    // optimistic cart view with the result of the superseded operation.
+    if (acknowledged) handlers.onCart(cart);
   }
 }
