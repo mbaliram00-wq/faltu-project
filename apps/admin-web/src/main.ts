@@ -18,6 +18,8 @@ import {
   type InventoryLevel,
   type PromoCode,
   type OrderTimeline,
+  type InventoryAdjustment,
+  type ReconciliationReport,
   type SupportCase,
   type SupportTimelineEntry,
 } from '@faltu/api-client';
@@ -85,6 +87,9 @@ let activeSupportCase: SupportCase | null = null;
 let activeSupportTimeline: SupportTimelineEntry[] = [];
 let supportCaseLoadingId = '';
 let inventorySummary: { storeId: string; totalProducts: number; outCount: number; lowCount: number } | null = null;
+let inventoryAdjustments: InventoryAdjustment[] = [];
+let inventoryReconciliation: ReconciliationReport | null = null;
+let inventoryReconLoading = false;
 let svcLat = '';
 let svcLng = '';
 /** Timestamp of the last successful authoritative refresh (control-plane freshness). */
@@ -206,6 +211,9 @@ function clearAdminView(): void {
   activeSupportTimeline = [];
   supportCaseLoadingId = '';
   inventorySummary = null;
+  inventoryAdjustments = [];
+  inventoryReconciliation = null;
+  inventoryReconLoading = false;
   storeSearch = '';
   storeServiceFilter = 'all';
   loadedAt = 0;
@@ -428,9 +436,17 @@ async function refresh() {
       } catch {
         inventorySummary = null;
       }
+      try {
+        inventoryAdjustments = await api.listInventoryAdjustments(inventoryStoreId, { limit: 20 });
+      } catch {
+        inventoryAdjustments = [];
+      }
+    } else {
+      inventoryAdjustments = [];
     }
   } catch {
     if (inventoryStoreId) inventoryByStore.delete(inventoryStoreId);
+    inventoryAdjustments = [];
   }
   loadedAt = Date.now();
   } catch (e) {
@@ -1105,7 +1121,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
       </section>
 
       <section class="card" id="panel-inventory">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Inventory</h2>
+        <div class="admin-section-heading"><div><h2 style="margin:0;font-size:1.05rem">Inventory & reconciliation</h2><p class="muted">Facility-scoped stock levels, adjustment history and discrepancy checks</p></div></div>
         <div class="row" style="gap:.35rem;align-items:end">
           <div style="flex:1">
             <label>Store ID</label>
@@ -1145,6 +1161,29 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
               })()
             : '<p class="muted" style="margin:.5rem 0">Enter a store ID to view inventory</p>'
         }
+        ${inventoryStoreId ? `
+          <div class="admin-inventory-recon-tools">
+            <button type="button" id="runInvReconciliation" class="ghost" ${inventoryReconLoading ? 'disabled' : ''}>${inventoryReconLoading ? 'Checking…' : 'Run reconciliation'}</button>
+            <span class="muted">Read-only check · ${inventoryAdjustments.length} recent adjustments loaded</span>
+          </div>` : ''}
+        ${inventoryReconciliation ? `
+          <div class="admin-recon-report">
+            <div class="admin-section-heading"><strong>Reconciliation result</strong><small class="muted">Checked ${escapeHtml(new Date(inventoryReconciliation.checkedAt).toLocaleString('en-IN'))}</small></div>
+            <div class="admin-inventory-summary">
+              <div><small>Discrepancies</small><strong>${inventoryReconciliation.discrepancies.length}</strong></div>
+              <div><small>Stuck operations</small><strong>${inventoryReconciliation.stuckOperations.length}</strong></div>
+            </div>
+            ${inventoryReconciliation.discrepancies.length ? `<h3>Discrepancies</h3><ul class="admin-issue-list">${inventoryReconciliation.discrepancies.map((item) => `<li><strong>${escapeHtml(item.kind)}</strong> · ${escapeHtml(item.detail)}</li>`).join('')}</ul>` : ''}
+            ${inventoryReconciliation.stuckOperations.length ? `<h3>Stuck stock operations</h3><ul class="admin-issue-list">${inventoryReconciliation.stuckOperations.map((item) => `<li><strong>${escapeHtml(item.kind)}</strong> · <code>${escapeHtml(item.operationKey)}</code> · ${escapeHtml(item.createdAt)}</li>`).join('')}</ul>` : ''}
+            ${inventoryReconciliation.discrepancies.length === 0 && inventoryReconciliation.stuckOperations.length === 0 ? '<p class="muted">No discrepancies or stuck operations were returned.</p>' : ''}
+          </div>` : ''}
+        ${inventoryStoreId ? `
+          <h3 class="admin-subheading">Recent inventory adjustments</h3>
+          <table><thead><tr><th>When</th><th>Product</th><th>From</th><th>To</th><th>Change</th></tr></thead>
+            <tbody>${inventoryAdjustments.length ? inventoryAdjustments.slice(0, 10).map((adjustment) => `
+              <tr><td class="muted">${escapeHtml(new Date(adjustment.createdAt).toLocaleString('en-IN'))}</td><td><code>${short(adjustment.productId)}</code></td><td>${adjustment.fromQty}</td><td>${adjustment.toQty}</td><td>${adjustment.delta > 0 ? '+' : ''}${adjustment.delta}</td></tr>
+            `).join('') : '<tr><td colspan="5" class="muted">No inventory adjustments returned for this facility.</td></tr>'}</tbody>
+          </table>` : ''}
       </section>
 
       <section class="card" id="panel-promos">
@@ -1641,9 +1680,25 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
 
   bindEvent(document.querySelector('#loadInv'), 'click', () => {
     inventoryStoreId = (document.querySelector('#invStoreId') as HTMLInputElement | null)?.value.trim() ?? '';
+    inventoryReconciliation = null;
     void refresh()
       .then(() => setStatus(inventoryStoreId ? `Inventory loaded for ${short(inventoryStoreId)}` : 'Enter a store ID'))
       .catch((e) => setStatus(String(e)));
+  });
+  bindEvent(document.querySelector('#runInvReconciliation'), 'click', () => {
+    if (!inventoryStoreId) return;
+    inventoryReconLoading = true;
+    render();
+    void client().reconcileStore(inventoryStoreId)
+      .then((report) => {
+        inventoryReconciliation = report;
+        setStatus(`Reconciliation checked ${short(inventoryStoreId)} · ${report.discrepancies.length} discrepancy(s)`);
+      })
+      .catch((error) => setStatus(error instanceof Error ? error.message : String(error)))
+      .finally(() => {
+        inventoryReconLoading = false;
+        render();
+      });
   });
 
   document.querySelectorAll('[data-restock]').forEach((btn) => {
