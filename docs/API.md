@@ -650,7 +650,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/cart/apply-promo` | Yes | Apply promo code; returns discount amount and description |
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
-| `GET` | `/config/serviceability` | Yes | `?lat=&lng=` serviceability (Stage 7 lite; GeoHash tile path when index built) |
+| `GET` | `/config/serviceability` | Yes | `?lat=&lng=` returns eligible outlet hits (`scope=store`) using GeoHash candidates + exact distance/intake checks; city-anchor fallback is labelled `scope=city`; optional `storeId` probes any outlet, not only the city default |
 | `POST` | `/config/serviceability/reload` | admin | Rebuild GeoHash coverage index (city anchors + per-store coords) |
 | `PATCH` | `/config/stores/:storeId/geo` | admin | Per-store serviceability center: `{ lat, lng, radiusKm? }` — overrides city anchor (reload to re-index) |
 | `POST` | `/orders/:id/substitute` | picker | Swap out-of-stock item during PICKING; same category, ≤1.3× price; total unchanged (delta reported); buyer notified |
