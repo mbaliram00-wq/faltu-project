@@ -376,7 +376,6 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       marginBottom: 16,
     },
     searchEntryText: { flex: 1 },
-    searchBtn: {},
     iconAction: {
       width: MIN_TAP_TARGET,
       height: MIN_TAP_TARGET,
@@ -417,6 +416,5 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       justifyContent: 'center',
       marginTop: 4,
     },
-    filterBtn: { width: 44, height: 44, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   });
 }
