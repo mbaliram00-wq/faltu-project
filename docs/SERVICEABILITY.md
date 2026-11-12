@@ -26,10 +26,10 @@ References:
 
 | Concern | Faltu owner | Current behavior |
 |---|---|---|
-| Device location | `apps/buyer-mobile/src/state/LocationContext.tsx` | Foreground permission, bounded GPS acquisition, last-known fix fallback, AsyncStorage cache |
+| Device location | `apps/buyer-mobile/src/state/LocationContext.tsx` | Foreground permission, bounded GPS acquisition, last-known fix fallback, AsyncStorage cache; `requestLocation({ apply: false })` captures a draft coordinate without changing the active destination; revision fencing blocks stale cache/GPS overwrites |
 | Address selection | `apps/buyer-mobile/src/screens/AddressPickerScreen.tsx` | Separate active-location action from draft GPS capture; saved pin list, Bihar locality fields, create/remove and server-side primary-pin activation |
 | Active buyer context | `LocationContext` + `/cart/pin` | Exact selected coordinates and optional label; persisted locally and server-side |
-| Saved addresses | `packages/modules/cart/src/pin-book.ts` | Up to five per buyer; Redis TTL-backed with process-memory fallback |
+| Saved addresses | `packages/modules/cart/src/pin-book.ts` | Up to five per buyer; Redis TTL-backed with process-memory fallback; one `label` field up to 240 characters (Bihar details composed into a string, not normalized fields) |
 | Pre-order serviceability | `packages/modules/config` → `GET /config/serviceability` | Outlet-aware candidate lookup, exact Haversine distance, outlet radius, hours, approval and partner intake |
 | Discovery | `packages/modules/catalog` | Store/product discovery; buyer Home intersects store-scoped serviceable IDs where implemented |
 | Quote/checkout enforcement | `packages/modules/cart` + monolith composition | Rechecks the actual cart outlet and destination; quote and checkout are server-authoritative |
@@ -41,7 +41,7 @@ References:
 2. Ask for foreground location permission only when the buyer chooses current location or a feature needs it. Denial must leave manual address selection available.
 3. A GPS fix is a candidate, not a verified postal address. Show the resolved locality when available; do not invent house, street, landmark or PIN code.
 4. Let the buyer select a saved pin or an explicit current GPS point. The selected coordinate pair is canonical.
-5. Selecting a saved address must first activate it on the server, then synchronize local location context. If activation fails, keep the picker open and show an actionable error.
+5. Selecting a saved address must first activate it on the server, then synchronize local location context. If activation fails, keep the picker open and show an actionable error. Creating a new saved address captures a draft GPS point without changing the current active destination; after the address-book write, activate its returned saved ID before updating local context. If activation fails, keep the saved entry, clear the create form and offer selection from the list (never repeat the create request).
 6. Serviceability has three states: `true` (eligible), `false` (confirmed not eligible), and `null` (not checked or failed). A network error must never be presented as an out-of-zone answer.
 7. Food and grocery eligibility are independent. A restaurant hit must not imply a dark-store hit, or vice versa.
 8. Checkout must use one resolved destination for address display, store-specific serviceability, quote and final order. Never silently fall back to the first saved address.
@@ -50,7 +50,7 @@ References:
 
 ## Address data contract and Bihar-first UX
 
-The existing pin book stores `id`, `lat`, `lng`, optional `citySlug`, `label`, and `updatedAt`. Its current limit is five addresses. The existing label field now allows up to 240 characters and the buyer form composes house/village, locality, landmark, block/town, district and optional PIN code into that one field. This is a compatibility bridge, not a normalized address schema: the parts cannot yet be independently queried or validated by the backend. Do not claim postal-address verification from a GPS fix or from these text fields.
+The existing pin book stores `id`, `lat`, `lng`, optional `citySlug`, `label`, and `updatedAt`. Its current limit is five addresses. The existing label field now allows up to 240 characters and the buyer form composes house/village, locality, landmark, block/town, district and optional PIN code into that one field. This is a compatibility bridge, not a normalized address schema: the parts cannot yet be independently queried or validated by the backend. Do not claim postal-address verification from a GPS fix or from these text fields. A valid six-digit PIN-code shape is checked client-side when supplied; PIN-to-locality correctness is not verified.
 
 Address entry should support Bihar-specific locality context without assuming every user lives in a formally numbered street:
 - House / building or village.
@@ -67,10 +67,10 @@ Localization priority: Hindi and Bhojpuri for location prompts and errors; keep 
 
 The current runtime uses Redis GeoHash buckets as a candidate prefilter (resolution 7 with a coarser fallback) and exact Haversine checks against store coordinates/radius, hours, partner intake and restaurant approval. A GeoHash candidate is never proof of serviceability. The runtime does **not** currently use polygon containment or road-network reachability for the pre-order decision.
 
-**Index freshness safety (implemented):** `STORE_GEO_INDEX_DIRTY_KEY` records whether the coverage index can safely prefilter reads. New deployments with no marker, a dirty marker, or an unreadable marker use the full database scan. Store coordinate/radius changes and city-radius changes mark the index dirty before changing authoritative configuration. The admin full rebuild marks it dirty for the duration of the rebuild and sets it clean only after all current coverages have been written successfully. A failed or partial rebuild therefore leaves serviceability on the slower full-scan path rather than silently omitting a moved outlet. Exact eligibility is always recomputed against current store data.
+**Index freshness safety (implemented):** `STORE_GEO_INDEX_DIRTY_KEY` records whether the coverage index can safely prefilter reads. New deployments with no marker, a dirty marker, or an unreadable marker use the full database scan. Store coordinate/radius changes and city-radius changes mark the index dirty before changing authoritative configuration. The admin full rebuild marks it dirty for the duration of the rebuild and sets it clean only after all current coverages have been written successfully. The marker TTL is capped at the coverage-bucket TTL (24 hours); if either expires or the marker is absent, serviceability returns to the full-scan path. A failed or partial rebuild therefore leaves serviceability on the slower full-scan path rather than silently omitting a moved outlet. Exact eligibility is always recomputed against current store data.
 
 Recommended evolution, gated by evidence:
-- **Pilot only after measurement:** admin-defined delivery polygons for specific outlets where rivers, bridges, road access or operating boundaries cause demonstrated radial false positives/false negatives. Keep the current exact outlet check as a separate guard; define explicit polygon versioning, owner, approval and fallback behavior.
+- **Pilot only after measurement:** admin-defined delivery polygons for specific outlets where rivers, bridges, road access or operating boundaries cause demonstrated radial false positives/false negatives. This is a proposal, not a live Faltu capability. Keep the current exact outlet check as a separate guard; define explicit polygon versioning, owner, approval and fallback behavior.
 - **Test next:** PostGIS polygon containment and routing-aware reachability for selected Bihar locations. Compare false-positive/false-negative decisions against completed deliveries, cancellations and rider travel time before rollout.
 - **Defer:** live traffic ETA, paid geocoding on every launch, continuous buyer GPS and ML delivery promises. These add cost/privacy risk and are not justified by current evidence.
 
@@ -109,6 +109,18 @@ Never widen an outlet's delivery area when polygon data is absent or stale. Reco
 | Logout/account switch | Previous buyer's cached location is cleared |
 | Low-end Android / approximate permission | Bounded loading, no unbounded spinner, manual fallback |
 | Accessibility | Buttons have labels, selected/busy state, >=48dp targets, readable errors |
+
+## Cross-ecosystem ownership and handoffs
+
+| Actor/app | Location responsibility | Authority / guard |
+|---|---|---|
+| Buyer | Choose active delivery pin; add and remove saved addresses; view service availability | Buyer GPS is foreground-only; the exact active destination is the same one used by quote and checkout |
+| Restaurant partner | Maintain store operating hours and intake state through partner operations | Store coordinate/radius edits are not partner self-service in the current route surface; an admin-controlled change is required |
+| Dark-store / picker staff | Work orders for the assigned outlet; do not edit customer or outlet coordinates during fulfilment | Inventory and pick/pack state remain separate from location ownership |
+| Admin / operations | Maintain store geocoordinates/radius, rebuild coverage index and review service-area changes | `PATCH /config/stores/:storeId/geo` and `POST /config/serviceability/reload` are admin-only |
+| Rider | Send rider GPS for active delivery/dispatch and support live order tracking | Dispatch/H3 rider location is separate from buyer pin and serviceability/GeoHash |
+
+Partner/store coordinate editing, address autocomplete, drag-to-adjust map pins and polygon authoring are not claimed as shipped by this implementation. If added, use a partner-proposed → admin-approved workflow rather than letting a merchant silently expand their own delivery radius.
 
 ## Rollout
 
