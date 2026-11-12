@@ -1342,7 +1342,70 @@ bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
     storeServiceFilter = (document.querySelector('#storeServiceFilter') as HTMLSelectElement | null)?.value as typeof storeServiceFilter ?? 'all';
     render();
   });
-  bindEvent(document.querySelector('#applyBuyer'), 'click', () => {
+    bindEvent(document.querySelector('#applySupportFilter'), 'click', () => {
+    supportCaseFilter = (document.querySelector('#supportCaseFilter') as HTMLSelectElement | null)?.value as typeof supportCaseFilter ?? 'OPEN';
+    render();
+  });
+  document.querySelectorAll('[data-support-view]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['supportView']!;
+      void loadSupportCase(id);
+    });
+  });
+  bindEvent(document.querySelector('#closeSupportCaseDetail'), 'click', () => {
+    activeSupportCase = null;
+    activeSupportTimeline = [];
+    render();
+  });
+  bindEvent(document.querySelector('#sendSupportReply'), 'click', () => {
+    void (async () => {
+      const caseId = activeSupportCase?.id;
+      const body = (document.querySelector('#support-reply-body') as HTMLTextAreaElement | null)?.value.trim() ?? '';
+      if (!caseId || !body) {
+        setStatus('Enter a reply before sending.');
+        return;
+      }
+      if (!(await confirmModal('REPLY_SUPPORT_CASE', short(caseId)))) return;
+      supportMutationBusy = true;
+      render();
+      try {
+        await client().replySupportCase(caseId, { body });
+        await refresh();
+        await loadSupportCase(caseId);
+        setStatus(`Reply sent on case ${short(caseId)}`);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : String(error));
+      } finally {
+        supportMutationBusy = false;
+        render();
+      }
+    })();
+  });
+  document.querySelectorAll('[data-support-status]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      void (async () => {
+        const caseId = activeSupportCase?.id;
+        const status = (btn as HTMLElement).dataset['supportStatus'] as 'OPEN' | 'RESOLVED' | 'CLOSED';
+        if (!caseId || !['OPEN', 'RESOLVED', 'CLOSED'].includes(status)) return;
+        const kind = status === 'OPEN' ? 'REOPEN_SUPPORT_CASE' : status === 'RESOLVED' ? 'RESOLVE_SUPPORT_CASE' : 'CLOSE_SUPPORT_CASE';
+        if (!(await confirmModal(kind, short(caseId)))) return;
+        supportMutationBusy = true;
+        render();
+        try {
+          await client().updateSupportCase(caseId, { status });
+          await refresh();
+          await loadSupportCase(caseId);
+          setStatus(`Support case ${short(caseId)} → ${status}`);
+        } catch (error) {
+          setStatus(error instanceof Error ? error.message : String(error));
+        } finally {
+          supportMutationBusy = false;
+          render();
+        }
+      })();
+    });
+  });
+bindEvent(document.querySelector('#applyBuyer'), 'click', () => {
     buyerFilter = (document.querySelector('#buyerFilter') as HTMLInputElement | null)?.value.trim() ?? '';
     void refresh()
       .then(() => setStatus(buyerFilter ? `Orders for buyer ${short(buyerFilter)}` : 'All orders'))
