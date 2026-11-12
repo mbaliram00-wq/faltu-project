@@ -138,6 +138,7 @@ export type PickReorderCandidate = (orders: ReorderCandidate[]) => ReorderCandid
 /** Stage 8 lite — throw conflict if city closed / pin out of range. */
 export type AssertCheckoutAllowed = (input: {
   citySlug: string;
+  storeId: string;
   lat?: number;
   lng?: number;
 }) => Promise<void>;
@@ -818,10 +819,16 @@ async function prepareCheckout(
     }
   }
   if (!citySlug) citySlug = deps.defaultCitySlug || 'gurgaon';
+  // The cart store is server-owned and may have changed after a stock trim;
+  // capture the final store only after preparation has settled.
+  const serviceabilityStoreId = cart.storeId;
+  if (!serviceabilityStoreId) {
+    throw conflict('Cart is empty', { code: 'EMPTY_CART' });
+  }
 
   const enforce = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('serviceability_enforcement'));
   if (enforce && deps.assertCheckoutAllowed) {
-    await deps.assertCheckoutAllowed({ citySlug, lat, lng });
+    await deps.assertCheckoutAllowed({ citySlug, storeId: serviceabilityStoreId, lat, lng });
   }
 
   let deliveryFeePaisa = 0;

@@ -937,6 +937,7 @@ describe('cart store', () => {
     );
     expect(assertCheckoutAllowed).toHaveBeenCalledWith({
       citySlug: 'gurgaon',
+      storeId,
       lat: 28.46,
       lng: 77.03,
     });
@@ -960,6 +961,7 @@ describe('cart store', () => {
     );
     expect(assertCheckoutAllowed).toHaveBeenCalledWith({
       citySlug: 'gurgaon',
+      storeId,
       lat: 28.5,
       lng: 77.1,
     });

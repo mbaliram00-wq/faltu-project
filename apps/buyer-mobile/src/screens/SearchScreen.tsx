@@ -50,6 +50,7 @@ import { useVoiceSession } from '../voice/useVoiceSession';
 import { useLocale } from '../i18n/LocaleProvider';
 import { overlayVisible, type VoiceErrorCode } from '../voice/types';
 import { buyAgainProducts } from '../utils/groceryHome';
+import { searchTrendingFor } from '../utils/searchSuggestions';
 
 const VOICE_ERROR_COPY: Record<VoiceErrorCode, string> = {
   'no-speech': "Didn't catch that. Try again.",
@@ -71,7 +72,6 @@ const SEARCH_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.9, heightPx: 16 },
   { kind: 'text', widthRatio: 0.6, heightPx: 16 },
 ];
-const SEARCH_TRENDING = ['Milk', 'Bread', 'Eggs', 'Butter', 'Rice', 'Atta', 'Biryani', 'Pizza'];
 
 export function SearchScreen() {
   const { colors, space } = useTheme();
@@ -666,7 +666,7 @@ export function SearchScreen() {
                 {loading ? 'Searching…' : config.searchPlaceholder}
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
-                {SEARCH_TRENDING.map((term) => (
+                {searchTrendingFor(mode).map((term) => (
                   <TouchableOpacity
                     key={term}
                     onPress={() => setQuery(term)}

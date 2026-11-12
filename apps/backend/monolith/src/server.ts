@@ -2947,10 +2947,12 @@ const cartDeps = {
   /** Stage 8 lite: closed city or pin outside radius → 409 */
   assertCheckoutAllowed: async ({
     citySlug,
+    storeId,
     lat,
     lng,
   }: {
     citySlug: string;
+    storeId: string;
     lat?: number;
     lng?: number;
   }) => {
@@ -2972,12 +2974,19 @@ const cartDeps = {
     const pinLat = lat ?? city.lat;
     const pinLng = lng ?? city.lng;
     const result = await checkServiceability(
-      { lat: pinLat, lng: pinLng, citySlug },
-      { kv: configKv },
+      { lat: pinLat, lng: pinLng, citySlug, storeId },
+      { kv: configKv, prisma, geoKv: storeGeoKv },
     );
-    const hit = result.hits.find((h) => h.citySlug === citySlug) ?? result.best;
+    const hit =
+      result.hits.find((candidate) => candidate.storeId === storeId) ??
+      result.hits.find((candidate) => candidate.citySlug === citySlug) ??
+      result.best;
     if (!hit) {
-      throw conflict(`Unknown city: ${citySlug}`, { code: 'CITY_NOT_FOUND', citySlug });
+      throw conflict('This store is not configured for delivery at the selected address', {
+        code: 'NOT_SERVICEABLE',
+        citySlug,
+        storeId,
+      });
     }
     // Explicit pin first — range is independent of hours
     if (lat != null && lng != null && hit.distanceKm > hit.radiusKm) {

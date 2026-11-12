@@ -1,7 +1,7 @@
 # Buyer Mobile — Store Details
 
 **Status:** Implemented
-**Last updated:** 2026-10-03
+**Last updated:** 2026-11-12
 **Scope:** grocery/quick-commerce store page — `StoreDetailScreen` + `utils/storeDetail.ts`
 on mobile, targeted fixes on `buyer-web`, and the `GET /stores` / `GET /stores/:id`
 fulfillment fields they consume (contract updated: `docs/openapi.yml` Store schema,
@@ -11,12 +11,13 @@ fulfillment fields they consume (contract updated: `docs/openapi.yml` Store sche
 
 ## Why a separate screen
 
-`RestaurantDetailScreen` is food-only (FOOD_HOME): it composes status from
-city-level `LocationContext.delivery` + `useCityDelivery()`. The grocery store
-page takes its honesty from the **store payload** instead — the server now
-embeds per-store fulfillment derived from the store's city anchor
-(`CityConfig.defaultStoreId === store.id`), and address fit is a store-scoped
-serviceability check. `RestaurantDetailScreen` is unchanged.
+`RestaurantDetailScreen` is food-only (FOOD_HOME). It now reads per-store
+`openNow` and `openLocal/closeLocal` from the store payload for hours/intake
+status, but its ETA and fee remain city-level and it does **not** yet run the
+store-scoped address-fit check described below. The grocery store page takes
+its fulfillment truth from the **store payload** — derived from its city
+anchor (`CityConfig.defaultStoreId === store.id`) — and checks address fit
+with `GET /config/serviceability?storeId=`.
 
 ## Backend fulfillment fields (`GET /stores`, `GET /stores/:id`)
 
@@ -66,10 +67,13 @@ serviceability, mirroring `ProductDetailScreen`.
 
 ## Grocery home shelf
 
-`HomeScreen` grocery branch renders `Stores delivering to you` — grocery
-stores (no `cuisine`) in a horizontal shelf of `RestaurantCard`
-(`testID="store-card"`, ETA falls back `slaMinutes ?? etaMinutes`), each tap
-→ `storeDetail`. Route registered in `HomeStack` + `SearchStack`
+`HomeScreen` grocery branch renders `Grocery stores on Faltu` — grocery
+stores (no `cuisine`) from the global `GET /stores` directory in a vertical
+shelf of `RestaurantCard` (`testID="store-card"`, ETA uses each store's
+city-anchor `slaMinutes ?? etaMinutes`), each tap → `storeDetail`. The
+directory is not geo-scoped; the destination `StoreDetailScreen` then checks
+serviceability for that specific store and selected pin. Route registered in
+`HomeStack` + `SearchStack`
 (`nav/stacks.tsx`); deep links `faltu://store/<id>` / `https://faltu.com/store/<id>`
 (allowlist `state/deepLinkRoute.ts`, dispatch `state/DeepLinkProvider.tsx`).
 

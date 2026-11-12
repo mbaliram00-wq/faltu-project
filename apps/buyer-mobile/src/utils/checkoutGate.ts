@@ -1,10 +1,10 @@
 /**
  * checkoutBlocked — the single rule for whether "Pay" may place an order.
  *
- * Address (delivery pin) is part of the gate: the server's `require_pin` flag
- * is off by default, so a checkout without lat/lng silently falls back to the
- * city anchor and creates an order with no delivery location. The client must
- * refuse until the address book has loaded and holds at least one pin.
+ * A buyer-confirmed destination is part of the gate: the server's `require_pin`
+ * flag is off by default, so checkout without coordinates can fall back to the
+ * city anchor and create an order with no delivery location. A saved address
+ * or the current GPS fix must be explicitly selected and serviceability checked.
  */
 export interface CheckoutGate {
   /** Order submission in flight (CHECKING_OUT / PAYMENT_PENDING). */
@@ -17,12 +17,12 @@ export interface CheckoutGate {
   serviceable: boolean | null;
   /** Address book fetch finished (success or error). */
   pinsLoaded: boolean;
-  /** At least one saved delivery pin. */
+  /** One explicitly selected saved or current delivery destination resolves. */
   hasPin: boolean;
 }
 
-/** Shown when the address book is loaded but empty. */
-export const NO_PIN_MESSAGE = 'Add a delivery pin to place your order';
+/** Shown when the buyer has not selected a delivery destination. */
+export const NO_PIN_MESSAGE = 'Choose a delivery location to place your order';
 
 /**
  * Shown when a pin exists but has no coordinates — the range check can never

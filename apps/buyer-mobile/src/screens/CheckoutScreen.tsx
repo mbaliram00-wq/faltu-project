@@ -33,9 +33,11 @@ import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { maxContentWidth } from '../theme/adaptive';
-import { NO_GPS_MESSAGE, NO_PIN_MESSAGE, checkoutBlocked, serviceabilityLabel } from '../utils/checkoutGate';
+import { checkoutBlocked, serviceabilityLabel } from '../utils/checkoutGate';
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { checkoutErrorCopy } from '../utils/checkoutError';
+import { useLocale } from '../i18n/LocaleProvider';
+import { resolveCheckoutLocation } from '../utils/resolveCheckoutLocation';
 
 const METHODS = ['UPI', 'CARD', 'COD'] as const;
 // Tip presets in rupees — '0' clears the field (no tip), custom stays in the
@@ -48,6 +50,7 @@ const INSTRUCTION_CHIPS = ['Leave at the door', 'Call on arrival', 'Hand to guar
 
 export function CheckoutScreen() {
   const { colors, radius } = useTheme();
+  const { t } = useLocale();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const route = useRoute<any>();
@@ -78,7 +81,7 @@ export function CheckoutScreen() {
       });
   }, [cart, products, api]);
   const { token, loading: authLoading } = useSecureAuth();
-  const { citySlug, lat: locLat, lng: locLng } = useLocation();
+  const { citySlug, lat: locLat, lng: locLng, label: locLabel } = useLocation();
 
   const [promoCode, setPromoCode] = useState(String(route.params?.promoCode ?? ''));
   const [deliveryNote, setDeliveryNote] = useState(String(route.params?.deliveryNote ?? ''));
@@ -93,6 +96,8 @@ export function CheckoutScreen() {
   const methodChosen = useRef(false);
   const [addresses, setAddresses] = useState<any[]>([]);
   const [pinsLoaded, setPinsLoaded] = useState(false);
+  const [pinsChecking, setPinsChecking] = useState(false);
+  const [pinsLoadError, setPinsLoadError] = useState('');
   const [eta, setEta] = useState<number | null>(null);
   const [serviceable, setServiceable] = useState<boolean | null>(null);
   const [rangeLabel, setRangeLabel] = useState<string | null>(null);
@@ -128,16 +133,15 @@ export function CheckoutScreen() {
     if (authLoading || token || lines.length === 0) return;
     (navigation as any).replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() });
   }, [authLoading, token, lines.length, navigation, promoCode]);
-  const pin =
-    addresses.find(
-      (a) =>
-        locLat != null &&
-        locLng != null &&
-        a.lat != null &&
-        a.lng != null &&
-        Math.abs(Number(a.lat) - locLat) < 1e-4 &&
-        Math.abs(Number(a.lng) - locLng) < 1e-4,
-    ) ?? addresses[0];
+  // Never substitute a different saved pin for the buyer's selected GPS destination.
+  const pin = useMemo(
+    () => resolveCheckoutLocation(addresses, {
+      lat: locLat as number,
+      lng: locLng as number,
+      label: locLabel,
+    }),
+    [addresses, locLat, locLng, locLabel],
+  );
   const placing = checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING';
   const submitting = placing || payStarting;
 
@@ -211,38 +215,68 @@ export function CheckoutScreen() {
     return () => clearTimeout(timer);
   }, [checkoutQuote?.quoteId]);
 
+  const pinsRequestId = useRef(0);
   const loadPins = useCallback(async () => {
+    const requestId = ++pinsRequestId.current;
+    setPinsLoaded(false);
+    setPinsChecking(true);
+    setPinsLoadError('');
+    setServiceable(null);
+    setRangeLabel(null);
+    setEta(null);
+
+    let items: any[] = [];
+    let addressBookError = '';
     try {
-      const r = await api.listDeliveryPins();
-      const items = r.items ?? [];
+      const response = await api.listDeliveryPins();
+      if (requestId !== pinsRequestId.current) return;
+      items = response.items ?? [];
       setAddresses(items);
-      const a =
-        items.find(
-          (x: { lat?: number; lng?: number }) =>
-            locLat != null &&
-            locLng != null &&
-            x.lat != null &&
-            x.lng != null &&
-            Math.abs(Number(x.lat) - locLat) < 1e-4 &&
-            Math.abs(Number(x.lng) - locLng) < 1e-4,
-        ) ?? items[0];
-      if (a?.lat != null && a?.lng != null) {
-        const svc = await api.raw.checkServiceability({ lat: Number(a.lat), lng: Number(a.lng) });
+    } catch (e) {
+      if (requestId !== pinsRequestId.current) return;
+      // A saved-pin read failure does not invalidate an explicitly selected GPS fix.
+      setAddresses([]);
+      addressBookError = errorMessage(e);
+    }
+
+    const selected = resolveCheckoutLocation(items, {
+      lat: locLat as number,
+      lng: locLng as number,
+      label: locLabel,
+    });
+    if (!selected) {
+      if (requestId === pinsRequestId.current) {
+        setError(addressBookError);
+        if (addressBookError) setPinsLoadError(addressBookError);
+      }
+    } else {
+      try {
+        // Probe the exact destination against this cart's store; the quote/order use the same coordinates.
+        const serviceabilityOptions = {
+          lat: selected.lat,
+          lng: selected.lng,
+          ...(cart?.storeId ? { storeId: String(cart.storeId) } : {}),
+        };
+        const svc = await api.raw.checkServiceability(serviceabilityOptions);
+        if (requestId !== pinsRequestId.current) return;
         setServiceable(svc.serviceable);
         setRangeLabel(serviceabilityLabel(svc.serviceable, svc.hits?.[0]));
         setEta(svc.best?.etaMinutes ?? null);
-      } else {
+        setError('');
+        setPinsLoadError('');
+      } catch (e) {
+        if (requestId !== pinsRequestId.current) return;
+        setError(errorMessage(e));
+        setPinsLoadError(errorMessage(e));
         setServiceable(null);
-        setRangeLabel(null);
       }
-      setError('');
-    } catch (e) {
-      setError(errorMessage(e));
-      setServiceable(false);
-    } finally {
-      setPinsLoaded(true);
     }
-  }, [api, locLat, locLng]);
+
+    if (requestId === pinsRequestId.current) {
+      setPinsLoaded(true);
+      setPinsChecking(false);
+    }
+  }, [api, locLat, locLng, locLabel, cart?.storeId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -279,7 +313,7 @@ export function CheckoutScreen() {
       // require_pin flag is off by default, so it would otherwise place the
       // order against the city anchor with no delivery location.
       if (!pin) {
-        setError(NO_PIN_MESSAGE);
+        setError(t('checkout.required'));
         return;
       }
       if (serviceable === false) {
@@ -361,7 +395,7 @@ export function CheckoutScreen() {
   if (lines.length === 0) {
     return (
       <View style={styles.root}>
-        <ScreenHeader title="Checkout" onBack={() => navigation.goBack()} />
+        <ScreenHeader title={t('checkout.title')} onBack={() => navigation.goBack()} />
         <EmptyStateView kind="cart" onCTA={() => (navigation as any).navigate('home')} />
       </View>
     );
@@ -370,36 +404,62 @@ export function CheckoutScreen() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={styles.root} contentContainerStyle={{ paddingBottom: 96 }} keyboardShouldPersistTaps="handled">
-        <ScreenHeader title="Checkout" onBack={() => navigation.goBack()} />
+        <ScreenHeader title={t('checkout.title')} onBack={() => navigation.goBack()} />
 
-        <Text style={styles.section}>Deliver to</Text>
+        <Text style={styles.section}>{t('checkout.deliverTo')}</Text>
         <TouchableOpacity
           style={[styles.card, { borderRadius: radius.md }]}
           testID="checkout-address"
           onPress={() => (navigation as any).navigate('addressPicker')}
           accessibilityRole="button"
-          accessibilityLabel="Change address"
+          accessibilityLabel={t('checkout.changeAddress')}
         >
           <Feather name="map-pin" size={16} color={colors.accent} />
           <View style={{ flex: 1 }}>
-            <Text style={[type.bodyStrong, { color: colors.text }]}>{pinTitle || 'Add a delivery pin'}</Text>
+            <Text style={[type.bodyStrong, { color: colors.text }]}>{pinTitle || (pin?.source === 'current' ? t('checkout.currentLocation') : t('checkout.addPin'))}</Text>
             <Text style={styles.muted}>
-              {pin ? (pinLine || pinCoords || 'No location set') : 'Required for checkout'}
+              {pin ? (pinLine || pinCoords || t('checkout.noLocation')) : t('checkout.required')}
             </Text>
             {eta != null ? <Text style={[type.caption, { color: colors.accent }]}>{eta} min</Text> : null}
             {rangeLabel ? <Text style={[type.caption, { color: colors.statusError }]}>{rangeLabel}</Text> : null}
           </View>
           <Feather name="chevron-right" size={16} color={colors.textMuted} />
         </TouchableOpacity>
-        {pinsLoaded && !pin ? (
-          <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]} accessibilityRole="alert">
-            {NO_PIN_MESSAGE}
+        {pinsChecking ? (
+          <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">
+            Verifying delivery address and availability…
           </Text>
         ) : null}
-        {pinsLoaded && pin && serviceable === null ? (
+        {pinsLoaded && !pinsLoadError && !pin ? (
           <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]} accessibilityRole="alert">
-            {NO_GPS_MESSAGE}
+            {t('checkout.required')}
           </Text>
+        ) : null}
+        {pinsLoaded && !pinsLoadError && pin && serviceable === null ? (
+          <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]} accessibilityRole="alert">
+            {error || t('checkout.loadingAvailability')}
+          </Text>
+        ) : null}
+        {pinsLoadError ? (
+          <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text
+              style={[type.caption, { color: colors.statusError, flex: 1 }]}
+              testID="checkout-address-error"
+              accessibilityRole="alert"
+            >
+              Couldn’t verify your delivery address. {pinsLoadError}
+            </Text>
+            <TouchableOpacity
+              onPress={() => void loadPins()}
+              disabled={!pinsLoaded}
+              accessibilityRole="button"
+              accessibilityLabel="Retry delivery address verification"
+              testID="checkout-address-retry"
+              style={{ minHeight: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 4 }}
+            >
+              <Text style={[type.label, { color: colors.accent }]}>Retry</Text>
+            </TouchableOpacity>
+          </View>
         ) : null}
 
         <Text style={styles.section}>Items ({lines.length})</Text>

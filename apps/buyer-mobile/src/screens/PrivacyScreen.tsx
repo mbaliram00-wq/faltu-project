@@ -3,7 +3,7 @@
  * (POST confirm → DELETE /auth/me, then the session ends).
  */
 import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
@@ -34,21 +34,71 @@ export function PrivacyScreen() {
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [keys, setKeys] = useState<Credential[] | null>(null);
   const [history, setHistory] = useState<History[] | null>(null);
+  const [sessionsError, setSessionsError] = useState('');
+  const [keysError, setKeysError] = useState('');
+  const [historyError, setHistoryError] = useState('');
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [keysLoading, setKeysLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState('');
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  const loadSessions = useCallback(async () => {
+    setSessionsLoading(true);
+    setSessionsError('');
+    try {
+      const rows = await api.listSessions();
+      setSessions(rows.filter((row) => !row.revoked));
+    } catch (e) {
+      setSessionsError(errorMessage(e));
+    } finally {
+      setSessionsLoading(false);
+    }
+  }, [api]);
+
+  const loadKeys = useCallback(async () => {
+    setKeysLoading(true);
+    setKeysError('');
+    try {
+      setKeys(await api.listCredentials());
+    } catch (e) {
+      setKeysError(errorMessage(e));
+    } finally {
+      setKeysLoading(false);
+    }
+  }, [api]);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError('');
+    try {
+      setHistory((await api.loginHistory()).slice(0, 8));
+    } catch (e) {
+      setHistoryError(errorMessage(e));
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [api]);
+
   const load = useCallback(() => {
     setError('');
-    void Promise.allSettled([api.listSessions(), api.listCredentials(), api.loginHistory()]).then(
-      ([s, c, h]) => {
-        setSessions(s.status === 'fulfilled' ? s.value.filter((row) => !row.revoked) : []);
-        setKeys(c.status === 'fulfilled' ? c.value : []);
-        setHistory(h.status === 'fulfilled' ? h.value.slice(0, 8) : []);
-        // ponytail: endpoints are best-effort — a missing route degrades to the
-        // empty states below, never a raw server error on a settings screen.
-      },
-    );
-  }, [api]);
+    void Promise.all([loadSessions(), loadKeys(), loadHistory()]);
+  }, [loadSessions, loadKeys, loadHistory]);
+
+  const sectionLoadError = (retry: () => void, testID: string) => (
+    <View style={{ marginTop: 6, marginBottom: 8 }}>
+      <Text style={styles.hint} accessibilityRole="alert">{t('privacy.loadError')}</Text>
+      <TouchableOpacity
+        onPress={retry}
+        accessibilityRole="button"
+        accessibilityLabel={t('privacy.retry')}
+        testID={testID}
+        style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
+      >
+        <Text style={{ color: colors.accent, fontWeight: '600' }}>{t('privacy.retry')}</Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -103,9 +153,11 @@ export function PrivacyScreen() {
       {error ? <Text style={[type.caption, { color: colors.statusError }]}>{error}</Text> : null}
 
       <Text style={styles.section} accessibilityRole="header">{t('privacy.sessions')}</Text>
-      {sessions === null ? (
+      {sessions === null && sessionsLoading ? (
         <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.6, heightPx: 16 }]} />
-      ) : sessions.length === 0 ? (
+      ) : null}
+      {sessionsError ? sectionLoadError(() => void loadSessions(), 'privacy-retry-sessions') : null}
+      {sessions !== null ? (sessions.length === 0 ? (
         <Text style={styles.hint}>{t('privacy.emptySessions')}</Text>
       ) : (
         <SettingsGroup>
@@ -122,10 +174,14 @@ export function PrivacyScreen() {
             />
           ))}
         </SettingsGroup>
-      )}
+      )) : null}
 
       <Text style={styles.section} accessibilityRole="header">{t('privacy.passkeys')}</Text>
-      {keys === null ? null : keys.length === 0 ? (
+      {keys === null && keysLoading ? (
+        <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.6, heightPx: 16 }]} />
+      ) : null}
+      {keysError ? sectionLoadError(() => void loadKeys(), 'privacy-retry-keys') : null}
+      {keys !== null ? (keys.length === 0 ? (
         <Text style={styles.hint}>{t('privacy.emptyKeys')}</Text>
       ) : (
         <SettingsGroup>
@@ -142,10 +198,14 @@ export function PrivacyScreen() {
             />
           ))}
         </SettingsGroup>
-      )}
+      )) : null}
 
       <Text style={styles.section} accessibilityRole="header">{t('privacy.history')}</Text>
-      {history === null ? null : history.length === 0 ? (
+      {history === null && historyLoading ? (
+        <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.6, heightPx: 16 }]} />
+      ) : null}
+      {historyError ? sectionLoadError(() => void loadHistory(), 'privacy-retry-history') : null}
+      {history !== null ? (history.length === 0 ? (
         <Text style={styles.hint}>{t('privacy.emptyHistory')}</Text>
       ) : (
         <View>
@@ -159,7 +219,7 @@ export function PrivacyScreen() {
             </Text>
           ))}
         </View>
-      )}
+      )) : null}
 
       <Text style={styles.section} accessibilityRole="header">{t('privacy.deleteAccount')}</Text>
       <SettingsGroup>

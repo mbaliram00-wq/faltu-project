@@ -1,7 +1,7 @@
 # Serviceability Service
 
-**Last Updated:** 2026-11-09
-**Status: Partial** — runtime: `GET /config/serviceability` (config module) + GeoHash coverage index (Redis, reload endpoint) + **per-store coordinates/radius live** (`PATCH /config/stores/:storeId/geo` — overrides the city anchor for distance checks and index tiles). CDC/Redpanda pipeline remains target.
+**Last Updated:** 2026-11-12
+**Status: Partial** — runtime: `GET /config/serviceability` (config module) + GeoHash coverage index (Redis, reload endpoint) + **per-store coordinates/radius live** (`PATCH /config/stores/:storeId/geo` — overrides the city anchor for distance checks and index tiles). Buyer Home and RestaurantDetail use the outlet-aware result; cart quote/checkout revalidate the actual cart outlet. CDC/Redpanda pipeline remains target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)
 
@@ -10,12 +10,13 @@
 | Piece | Behavior |
 | --- | --- |
 | HTTP | `GET /config/serviceability?lat=&lng=` (+ optional `citySlug`, `storeId`) JWT |
-| Distance | Haversine to city `lat`/`lng` vs `radiusKm` |
-| Hours | City `openLocal`/`closeLocal` in `timezone` (closed → not serviceable) |
-| Response | `{ serviceable, best, hits[] }` with ETA = city `slaMinutes` when open+in range |
+| Distance | Per-outlet Haversine to `Store.lat`/`lng` and `Store.radiusKm` when configured; city anchor is the legacy fallback |
+| Hours | City `openLocal`/`closeLocal` in `timezone` (closed → not serviceable); partner intake (`isOpen` + `intakeMode`) is also checked per outlet |
+| Restaurant approval | A restaurant (`cuisine` set) is not serviceable until `approvedAt` is stamped by admin. Grocery/dark stores (`cuisine=null`) do not use the restaurant approval gate. |
+| Response | `{ lat, lng, scope, serviceable, best, hits[] }`; `scope=store` means outlet-scoped hits (GeoHash candidates plus persisted city-default stores without outlet coordinates), `scope=city` means legacy city-anchor-only fallback; hits carry cuisine, intake/hours, exact distance and radius |
 | Client / UI | `checkServiceability` · buyer-web pin check |
 | Checkout gate (Stage 8) | `POST /cart/quote` and `POST /cart/checkout` enforce hours and optional pin range (`serviceability_enforcement` flag); checkout requires a valid quoteId |
-| GeoHash index | Redis HASH buckets `faltu:geo:store:{cell}` (res 7, fallback 6), coverage = city anchor + `radiusKm`, overridden per-store via `PATCH /config/stores/:storeId/geo`; `POST /config/serviceability/reload` (admin) rebuilds; index miss fails open to haversine scan |
+| GeoHash index | Redis HASH buckets `faltu:geo:store:{cell}` (res 7, fallback 6), coverage from city anchors plus per-store coordinates; `POST /config/serviceability/reload` (admin) rebuilds; candidate IDs narrow the DB query, then exact Haversine/intake/hours are checked; empty/unavailable index falls back to a DB scan |
 
 ### Post-order ETA is a separate contract
 
@@ -25,12 +26,13 @@ After an order is created, `GET /orders/:id/eta` uses the rider's last location 
 
 This ETA is not a calibrated probability window and does not include live traffic or kitchen/picker capacity prediction. Do not use the pre-order city SLA or a 10-minute product target as a universal delivery guarantee. See [the ETA measurement plan](audit/serviceability-eta-measurement-plan-2026-11-09.md).
 
-**Not yet:** CDC/Redpanda pipeline.
+**Not yet:** CDC/Redpanda pipeline. Outlet topology changes require an admin GeoHash reload; a non-empty but stale index can temporarily omit new outlets until rebuilt.
 
-**No `storeId` → nearest store with own coords.** When `storeId` is omitted, `checkServiceability` scans all stores with `lat`/`lng` set, ranks by haversine distance to each store's own `radiusKm`, and returns the closest open one (`isOpen && intakeMode === 'OPEN'`). City-anchor scan is the fallback when no store has geo rows. Mirrors Blinkit (nearest dark shelf) and Zomato (nearest open kitchen).
+**No `storeId` → outlet discovery.** When `storeId` is omitted, the service asks the GeoHash index for candidate outlet IDs (res 7, fallback 6), narrows the geocoded-store query, verifies exact Haversine distance and partner intake, and returns sorted hits plus the nearest serviceable `best`. If the index is empty or unavailable, it falls back to scanning geocoded stores. During a mixed rollout, real `CityConfig.defaultStoreId` rows that have no outlet coordinates are also checked against their city anchor and included; geocoded outlets excluded by the candidate index are not reintroduced. If no outlet rows have coordinates, it returns city-anchor-only hits with `scope: "city"`; outlet-scoped hits use `scope: "store"`.
 
-**Implemented:** `require_pin` flag — when on, checkout demands `lat`/`lng` (explicit or saved pin);
-no city-anchor fallback (else the range check would be bypassed). `GET/PUT/DELETE /cart/pin` saved pin is honored.
+**Store-specific probe:** `?storeId=` fetches that Store directly, so restaurants without a `CityConfig.defaultStoreId` link can still be checked when they have per-store coordinates. The result includes that outlet hit even when it is closed, pending admin approval or outside radius; `serviceable`/`best` reflect eligibility. A restaurant row with `approvedAt = null` stays unavailable even if its intake fields are stale/defaulted to OPEN.
+
+**Checkout authority:** cart quote and checkout pass the server-owned cart `storeId` into the same store-specific probe. A successful city/default-store check cannot authorize an order from a different restaurant. The `require_pin` flag still controls whether an exact saved/explicit pin is mandatory.
 
 ---
 

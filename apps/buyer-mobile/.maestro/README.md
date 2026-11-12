@@ -94,6 +94,8 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 | `product-variant-<uuid>` `product-gallery-dot-<n>` | PDP pack-size chip / gallery dot (gallery only when `images[]` > 1) |
 | `category-back` `category-list-back` `product-detail-back` `restaurant-back` | stack backs |
 | `menu-item-<id>` `restaurant-card` | food |
+| `restaurant-status` | restaurant open/closed/unknown state |
+| `restaurant-delivery-checking` `restaurant-delivery-unavailable` `restaurant-delivery-unverified` | selected-address outlet check states (only when a delivery pin exists) |
 | `sticky-cart-bar` | View Cart bar |
 | `cart-item` `cart-item-inc` `cart-item-dec` `cart-checkout` `cart-to-pay` | cart |
 | `cart-promo` `cart-promo-status` `cart-blocker` `cart-load-error` `cart-item-oos` `cart-item-remove` | cart promo / stock gate / error banner |
