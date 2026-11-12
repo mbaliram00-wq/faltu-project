@@ -9,7 +9,10 @@
  * Same isolation pattern as grocery's stock.mjs: API-state manipulation lives
  * in bash/node wrappers, never inside the device flow. Always restore.
  */
+import { assertLocalTestTarget } from '../../../../scripts/local-test-target-guard.mjs';
+
 const API = process.env.API_URL ?? 'http://localhost:3000';
+assertLocalTestTarget(API, 'API_URL');
 const SEED_BUYER = '11111111-1111-4111-8111-111111111111';
 
 async function req(method, path, { token, body } = {}) {
