@@ -60,10 +60,11 @@ Policy: [DATA_MIGRATION.md](../DATA_MIGRATION.md). Prefer migrate for shared env
 ## Seed contract
 
 Demo seeding requires `ALLOW_DEMO_SEED=yes`, rejects `NODE_ENV=production`, and
-accepts only local PostgreSQL hosts (`localhost`, loopback, or Docker's
-`postgres` service) unless the separate `ALLOW_REMOTE_DEMO_SEED=yes` opt-in is
-also supplied for an intentionally isolated remote demo database. Production is
-never allowed, regardless of overrides.
+accepts only local PostgreSQL, Redis, and Typesense hosts by default. A remote
+PostgreSQL database additionally must have a `demo` or `test` name segment and
+requires `ALLOW_REMOTE_DEMO_SEED=yes`; any configured remote Redis/Typesense
+endpoint requires the same explicit opt-in. `NODE_ENV=production` is always
+rejected.
 
 The seed never clears payout, clawback, or financial-settlement ledgers. Those
 records are operational financial data; repeatable e2e cleanup belongs in
