@@ -14,7 +14,8 @@ describe('resolveApiBaseUrl', () => {
   it('requires HTTPS for release builds and rejects loopback', () => {
     expect(() => resolveApiBaseUrl('http://api.faltu.com', false)).toThrow(/require an HTTPS/);
     expect(() => resolveApiBaseUrl('https://localhost:3000', false)).toThrow(/loopback/);
-    expect(resolveApiBaseUrl('https://api.faltu.com/', false)).toBe('https://api.faltu.com');
+    expect(() => resolveApiBaseUrl('https://127.10.0.1:3000', false)).toThrow(/loopback/);
+    expect(resolveApiBaseUrl('  https://api.faltu.com/  ', false)).toBe('https://api.faltu.com');
   });
 
   it('allows explicit HTTP localhost targets in development', () => {
