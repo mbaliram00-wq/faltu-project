@@ -565,6 +565,9 @@ describe('serviceability', () => {
       [{ storeId: '00000000-0000-4000-8000-0000000000aa', lat: 28.4595, lng: 77.0266, radiusKm: 3 }],
       kv,
     );
+    // Explicitly clean test fixture: this case verifies candidate filtering,
+    // not the missing-marker full-scan recovery path.
+    await kv.set(STORE_GEO_INDEX_DIRTY_KEY, '0', 82_800);
     const r = await checkServiceability({ lat: 28.46, lng: 77.03, now: noonUtc }, { geoKv: kv });
     expect(r.serviceable).toBe(false);
     expect(r.hits).toHaveLength(0);
@@ -704,7 +707,7 @@ describe('serviceability', () => {
       kv,
     );
     // The candidate index is only trusted after an explicit completed rebuild.
-    await kv.set(STORE_GEO_INDEX_DIRTY_KEY, '0', 315_360_000);
+    await kv.set(STORE_GEO_INDEX_DIRTY_KEY, '0', 82_800);
     const findMany = vi.fn(async (args: { where: { id?: { in: string[] } } }) =>
       [nearby, far].filter((row) => !args.where.id || args.where.id.in.includes(row.id)),
     );
