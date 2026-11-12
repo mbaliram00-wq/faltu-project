@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { composePinLabel, pinLines } from './addressDisplay';
+import { composePinLabel, pinLines, MAX_PIN_LABEL_LEN } from './addressDisplay';
 
 describe('pinLines', () => {
   it('never renders a coordinate pair', () => {
@@ -19,5 +19,23 @@ describe('composePinLabel', () => {
 
   it('keeps both texts in the one stored field', () => {
     expect(composePinLabel('Home', 'Sector 14')).toBe('Home — Sector 14');
+  });
+});
+
+
+describe('Bihar address details', () => {
+  it('keeps village, tola, landmark, block, district and PIN code in the saved label', () => {
+    expect(composePinLabel('Home', 'House 12', {
+      locality: 'Rampur Tola',
+      landmark: 'Primary School',
+      block: 'Dighwara',
+      district: 'Saran',
+      pincode: '841207',
+    })).toBe('Home — House 12, Rampur Tola, Near Primary School, Dighwara, Saran, 841207');
+  });
+
+  it('keeps the saved pin label within the backend limit', () => {
+    expect(MAX_PIN_LABEL_LEN).toBe(240);
+    expect(composePinLabel('H'.repeat(300), 'A'.repeat(300))).toHaveLength(240);
   });
 });
