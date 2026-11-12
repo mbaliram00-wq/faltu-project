@@ -233,8 +233,9 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `config-cities` | GET | `/config/cities` | `packages/modules/config/src/routes.ts` | JWT | `listCities` | Built-in + Redis overlay |
 | `config-city` | GET | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | JWT | `getCity` | One city |
 | `config-serviceability` | GET | `/config/serviceability` | `packages/modules/config/src/routes.ts` | JWT | `checkServiceability` | GeoHash candidate pre-filter + exact outlet distance/intake/city-hours; explicit `scope=store|city` |
-| `config-serviceability-reload` | POST | `/config/serviceability/reload` | `packages/modules/config/src/routes.ts` | admin | `rebuildServiceabilityIndex` | Rebuild GeoHash coverage index |
-| `config-store-geo` | PATCH | `/config/stores/:storeId/geo` | `packages/modules/config/src/routes.ts` | admin | `setStoreGeo` | Per-store serviceability coords override |
+| `config-store-geo-read` | GET | `/config/stores/:storeId/geo` | `packages/modules/config/src/routes.ts` | admin | `storeGeoOf` | Explicit outlet center/radius override; null when not configured |
+| `config-store-geo` | PATCH | `/config/stores/:storeId/geo` | `packages/modules/config/src/routes.ts` | admin | `setStoreGeo` | Updates GeoHash coverage immediately; indexes new cells and removes old-only cells; exact 5 km default matches serviceability |
+| `config-serviceability-reload` | POST | `/config/serviceability/reload` | `packages/modules/config/src/routes.ts` | admin | `rebuildServiceabilityIndex` | Recovery rebuild of all GeoHash coverage |
 | `config-flags` | GET | `/config/flags` | `packages/modules/config/src/routes.ts` | JWT | `listFlags` | Built-in + `faltu:flags` |
 | `config-flag` | GET | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | JWT | `getFlag` | One flag; killSwitch force-off |
 | `config-flag-update` | PATCH | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | admin | `updateFlag` | Write Redis overlay |
