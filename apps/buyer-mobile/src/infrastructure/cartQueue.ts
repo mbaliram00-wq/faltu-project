@@ -169,18 +169,21 @@ export async function replayCartQueue(
   isNetworkError: (error: unknown) => boolean,
   onRejected?: (op: CartQueueOp, error: unknown) => Promise<void> | void,
   scope = 'anonymous',
+  isCurrentScope: () => boolean = () => true,
 ): Promise<CartQueueReplayResult> {
   let replayed = 0;
   let rejected = 0;
 
   for (;;) {
+    if (!isCurrentScope()) return { replayed, rejected, blocked: true };
     const op = await peekCartOp(scope);
     if (!op) return { replayed, rejected, blocked: false };
 
+    if (!isCurrentScope()) return { replayed, rejected, blocked: true };
     try {
       await apply(op);
     } catch (error) {
-      if (isNetworkError(error)) {
+      if (!isCurrentScope() || isNetworkError(error)) {
         return { replayed, rejected, blocked: true };
       }
       await acknowledgeCartOp(op.queueId!, scope);
@@ -191,6 +194,7 @@ export async function replayCartQueue(
 
     await acknowledgeCartOp(op.queueId!, scope);
     replayed++;
+    if (!isCurrentScope()) return { replayed, rejected, blocked: true };
   }
 }
 
