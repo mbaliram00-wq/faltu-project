@@ -16,8 +16,15 @@
  * Never touches production; no payment credentials involved.
  */
 
+import { assertLocalTestTarget } from './local-test-target-guard.mjs';
+
 const API = process.env.API_URL ?? 'http://localhost:3000';
+assertLocalTestTarget(API, 'API_URL');
 const SEED_BUYER = '11111111-1111-4111-8111-111111111111';
+const E2E_BUYER = process.env.E2E_BUYER_ID?.trim() || SEED_BUYER;
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(E2E_BUYER)) {
+  throw new Error('E2E_BUYER_ID must be a UUID v4.');
+}
 
 async function req(method, path, { token, body } = {}) {
   const res = await fetch(`${API}${path}`, {
@@ -80,9 +87,9 @@ async function main() {
     process.exit(2);
   }
   if (cmd === 'clear-cart') {
-    const token = await mintToken(SEED_BUYER);
+    const token = await mintToken(E2E_BUYER);
     const status = await clearCart(token);
-    console.log(JSON.stringify({ ok: true, cmd, status, userId: SEED_BUYER }));
+    console.log(JSON.stringify({ ok: true, cmd, status, userId: E2E_BUYER }));
   } else if (cmd === 'fresh-account') {
     const tag = (arg ?? 'run').replace(/[^a-z0-9-]/gi, '');
     const email = `e2e-${tag}-${Date.now()}@faltu.test`;
@@ -92,7 +99,9 @@ async function main() {
     }
     const token = await mintToken(reg.json.userId);
     await clearCart(token);
-    console.log(JSON.stringify({ ok: true, cmd, userId: reg.json.userId, email, token }));
+    // Do not print bearer tokens into shell history or E2E artifacts. The app
+    // signs in through its __DEV__ login seam using EXPO_PUBLIC_E2E_BUYER_ID.
+    console.log(JSON.stringify({ ok: true, cmd, userId: reg.json.userId, email }));
   } else if (cmd === 'orders-count') {
     // Plain integer on stdout — wrapper scripts do arithmetic on it.
     const token = await mintToken(SEED_BUYER);
