@@ -105,7 +105,7 @@ export function AddressPickerScreen() {
   const addAddress = useCallback(async () => {
     if (!line1.trim()) { toast('info', 'Enter an address'); return; }
     if (!draftPin) { toast('info', t('addr.pinRequired')); return; }
-    if (pincode.trim() && !/^\\d{6}$/.test(pincode.trim())) {
+    if (pincode.trim() && !/^\d{6}$/.test(pincode.trim())) {
       toast('info', t('addr.invalidPincode'));
       return;
     }
