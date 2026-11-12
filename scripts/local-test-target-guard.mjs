@@ -1,3 +1,5 @@
+import { pathToFileURL } from 'node:url';
+
 const LOCAL_HOSTS = new Set([
   'localhost',
   '127.0.0.1',
@@ -38,8 +40,6 @@ export function assertLocalTestTarget(rawUrl, label, env = process.env) {
     );
   }
 }
-
-import { pathToFileURL } from 'node:url';
 
 // CLI form for Bash wrappers: node scripts/local-test-target-guard.mjs <url> [label]
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
