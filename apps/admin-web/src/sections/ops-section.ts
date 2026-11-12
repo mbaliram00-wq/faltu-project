@@ -6,7 +6,7 @@
 import type { OpsMetrics, SlaBreach, MoneyException } from '@faltu/api-client';
 import { escapeHtml, short } from '@faltu/utils/ui';
 import { deriveIncidents, type Incident } from '@faltu/utils/ops-incidents';
-import { STALE_MS, projectRider, pruneStale, type FleetPoint } from '../fleet-map.js';
+import { STALE_MS, fitFleetView, projectRider, pruneStale, type FleetPoint } from '../fleet-map.js';
 
 export type { OpsMetrics, SlaBreach, MoneyException } from '@faltu/api-client';
 
@@ -86,6 +86,7 @@ export function createOpsSection(deps: OpsSectionDeps) {
     /** Ops dashboard card — incident titles + metrics + SLA + fleet. */
     render(busyRiderIds: Set<string>): string {
       const pts = pruneStale([...fleetPoints.values()], Date.now());
+      const fleetView = fitFleetView(pts);
       const fleetSvg =
         pts.length === 0
           ? '<p class="muted">no live fixes yet — waiting on ops:fleet</p>'
@@ -93,13 +94,13 @@ export function createOpsSection(deps: OpsSectionDeps) {
               // idle vs busy (REALTIME_OPS_DASHBOARD.md): a rider with active load is busy
               const dots = pts
                 .map((p) => {
-                  const c = projectRider(p.lat, p.lng);
+                  const c = projectRider(p.lat, p.lng, fleetView);
                   if (!c) return '';
                   const fill = busyRiderIds.has(p.riderId) ? '#fbbf24' : '#4ade80';
                   return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.2" fill="${fill}"><title>${escapeHtml(p.riderId)}${p.speedKmh !== undefined ? ` · ${Math.round(p.speedKmh)} km/h` : ''}</title></circle>`;
                 })
                 .join('');
-              return `<svg viewBox="0 0 100 100" role="img" aria-label="Live rider positions" style="width:100%;max-width:260px;height:auto;background:#10141f;border:.5px solid #2a3145;border-radius:.5rem">${dots}</svg><p class="muted"><span style="color:#4ade80">●</span> idle <span style="color:#fbbf24">●</span> busy · ${pts.length} on map</p>`;
+              return `<svg viewBox="0 0 100 100" role="img" aria-label="Relative live rider positions fitted to the current fleet" style="width:100%;max-width:260px;height:auto;background:#10141f;border:.5px solid #2a3145;border-radius:.5rem">${dots}</svg><p class="muted"><span style="color:#4ade80">●</span> idle <span style="color:#fbbf24">●</span> busy · ${pts.length} fresh rider fixes</p>`;
             })();
 
       const incidents = currentIncidents();
@@ -208,7 +209,7 @@ export function createOpsSection(deps: OpsSectionDeps) {
         <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Service health</h3>
         <p class="muted admin-services">API ${serviceHealth.monolith ? 'healthy' : 'unavailable'} · Gateway ${serviceHealth.gateway === null ? 'unknown' : serviceHealth.gateway ? 'healthy' : 'unavailable'}</p>
           </div>
-          <aside class="admin-ops-side"><h3>Fleet availability <span class="muted">(ops:fleet live)</span></h3>${fleetSvg}<p class="muted">Idle and busy riders from the live fleet channel. This is an approximate local projection, not a navigable map.</p></aside>
+          <aside class="admin-ops-side"><h3>Fleet position spread <span class="muted">(ops:fleet live)</span></h3>${fleetSvg}<p class="muted">Idle and busy riders from the live fleet channel. Relative positions fitted to current fresh GPS fixes. This is not a street map or route display.</p></aside>
         </div>
       </section>`;
     },
