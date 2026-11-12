@@ -26,8 +26,8 @@ export function assertLocalTestTarget(rawUrl, label, env = process.env) {
     throw new Error(`Refusing ${label}: URL is invalid.`);
   }
 
-  if (!['http:', 'https:', 'ws:', 'wss:'].includes(target.protocol)) {
-    throw new Error(`Refusing ${label}: only HTTP(S) and WS(S) targets are supported.`);
+  if (!['http:', 'https:', 'ws:', 'wss:', 'redis:', 'rediss:'].includes(target.protocol)) {
+    throw new Error(`Refusing ${label}: only HTTP(S), WS(S), and Redis targets are supported.`);
   }
 
   const hostname = target.hostname.toLowerCase();
