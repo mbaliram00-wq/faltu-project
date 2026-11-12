@@ -666,6 +666,32 @@ describe('serviceability', () => {
     expect(update).toHaveBeenCalledOnce();
   });
 
+  it('restores old GeoHash coverage when the Store geo write fails', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const kv = memStoreGeoKv();
+    const previous = { storeId, lat: 28.6, lng: 77.2, radiusKm: 5 };
+    await geoIndexStoreCoverage(previous, kv);
+    const update = vi.fn().mockRejectedValue(new Error('store write failed'));
+    const findUnique = vi.fn().mockResolvedValue({
+      id: storeId,
+      lat: previous.lat,
+      lng: previous.lng,
+      radiusKm: previous.radiusKm,
+    });
+    const prisma = { store: { update, findUnique, findMany: vi.fn() } };
+
+    await expect(
+      setStoreGeo(
+        storeId,
+        { lat: 25.5941, lng: 85.1376, radiusKm: 4 },
+        { prisma: prisma as never, geoKv: kv },
+      ),
+    ).rejects.toThrow('store write failed');
+
+    expect(await findCoveredStoreIds(kv, { lat: previous.lat, lng: previous.lng })).toContain(storeId);
+    expect(await findCoveredStoreIds(kv, { lat: 25.5941, lng: 85.1376 })).not.toContain(storeId);
+  });
+
   it('outlet radius default matches between exact serviceability and GeoHash coverage', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const kv = memStoreGeoKv();
