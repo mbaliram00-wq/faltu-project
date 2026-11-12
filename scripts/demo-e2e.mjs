@@ -21,8 +21,6 @@ import { assertLocalTestTarget } from './local-test-target-guard.mjs';
 import { createServer } from 'node:http';
 import { createSession } from '../packages/utils/dist/auth.js';
 import { Redis } from 'ioredis';
-const _redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
-const _kv = { get: (k) => _redis.get(k), set: (k, v, ttl) => _redis.set(k, v, 'EX', ttl), del: (k) => _redis.del(k) };
 async function signToken(payload) {
   const { token } = await createSession(_kv, payload);
   return token;
@@ -30,8 +28,12 @@ async function signToken(payload) {
 
 const API = process.env.API_URL ?? 'http://localhost:3000';
 const WS_URL = process.env.WS_URL ?? 'ws://localhost:3001';
+const REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:6379';
 assertLocalTestTarget(API, 'API_URL');
 assertLocalTestTarget(WS_URL, 'WS_URL');
+assertLocalTestTarget(REDIS_URL, 'REDIS_URL');
+const _redis = new Redis(REDIS_URL);
+const _kv = { get: (k) => _redis.get(k), set: (k, v, ttl) => _redis.set(k, v, 'EX', ttl), del: (k) => _redis.del(k) };
 const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET ?? 'dev-webhook-secret-change-me';
 
 // Fail fast when the API or an asset endpoint hangs; CI must report a useful
