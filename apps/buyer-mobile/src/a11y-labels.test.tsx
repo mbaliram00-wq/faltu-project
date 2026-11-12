@@ -72,7 +72,7 @@ vi.mock('@expo/vector-icons', () => {
   const Feather = () => null;
   (Feather as { __host?: boolean }).__host = true;
   const MaterialCommunityIcons = () => null;
-  MaterialCommunityIcons.displayName = 'MaterialCommunityIcons';
+  (MaterialCommunityIcons as { displayName?: string }).displayName = 'MaterialCommunityIcons';
   (MaterialCommunityIcons as { __host?: boolean }).__host = true;
   return { Feather, MaterialCommunityIcons };
 });
@@ -104,6 +104,7 @@ interface Seen {
   label?: string;
   /** Concatenated raw string children (host Text content, when plain strings). */
   text?: string;
+  iconName?: string;
   state?: { disabled?: boolean; selected?: boolean };
   hasOnPress: boolean;
 }
@@ -146,6 +147,7 @@ function walk(node: unknown, out: Seen[] = []): Seen[] {
         role: props.accessibilityRole as string | undefined,
         label: props.accessibilityLabel as string | undefined,
         text: collectText(props.children),
+        iconName: props.name as string | undefined,
         state: props.accessibilityState as Seen['state'],
         hasOnPress: typeof props.onPress === 'function',
       });
@@ -166,6 +168,15 @@ function render(node: ReactElement): Seen[] {
 }
 
 const interactive = (nodes: Seen[]) => nodes.filter((n) => n.hasOnPress);
+const navigationTranslate = (key: string): string => ({
+  'nav.foodCart': 'Food cart',
+  'nav.groceryCart': 'Grocery cart',
+  'nav.bothCarts': 'Food and grocery carts',
+  'nav.checkoutSeparate': 'Checkouts are separate.',
+  'nav.cart': 'Cart',
+  'nav.oneItem': '{count} item',
+  'nav.itemCount': '{count} items',
+}[key] ?? key);
 
 describe('every interactive node exposes label + role', () => {
   const cases: Array<[string, ReactElement]> = [
@@ -183,7 +194,7 @@ describe('every interactive node exposes label + role', () => {
         onTabPress: () => undefined,
         accent: '#000',
         navigationLabel: 'Primary navigation',
-        translate: (key: string) => ({ 'nav.foodCart': 'Food cart', 'nav.groceryCart': 'Grocery cart', 'nav.bothCarts': 'Food and grocery carts', 'nav.checkoutSeparate': 'Checkouts are separate.', 'nav.cart': 'Cart', 'nav.oneItem': '{count} item', 'nav.itemCount': '{count} items' }[key] ?? key),
+        translate: navigationTranslate,
         cartKind: 'grocery',
       }),
     ],
@@ -212,7 +223,7 @@ describe('TabBar', () => {
     onTabPress: () => undefined,
     accent: '#000',
     navigationLabel: 'Primary navigation',
-    translate: (key: string) => ({ 'nav.foodCart': 'Food cart', 'nav.groceryCart': 'Grocery cart', 'nav.bothCarts': 'Food and grocery carts', 'nav.checkoutSeparate': 'Checkouts are separate.', 'nav.cart': 'Cart', 'nav.oneItem': '{count} item', 'nav.itemCount': '{count} items' }[key] ?? key),
+    translate: navigationTranslate,
     cartKind: 'grocery',
   });
 
@@ -230,6 +241,21 @@ describe('TabBar', () => {
   it('cart tab label carries cart kind + badge count', () => {
     const cart = render(element).find((n) => n.testID === 'tab-cart');
     expect(cart?.label).toBe('Grocery cart, 3 items');
+  });
+
+  it('uses a takeaway glyph and localized item count for the Food cart', () => {
+    const food = React.createElement(TabBar, {
+      tabs: [{ key: 'cart', label: 'Cart', icon: 'shopping-cart', badge: 1 }],
+      activeTab: 'cart',
+      onTabPress: () => undefined,
+      accent: '#000',
+      navigationLabel: 'Primary navigation',
+      translate: navigationTranslate,
+      cartKind: 'food',
+    });
+    const nodes = render(food);
+    expect(nodes.find((n) => n.name === 'MaterialCommunityIcons')?.iconName).toBe('food-takeout-box');
+    expect(nodes.find((n) => n.testID === 'tab-cart')?.label).toBe('Food cart, 1 item');
   });
 
   it('container exposes a labelled role=tablist', () => {
