@@ -1,12 +1,38 @@
-// Direct member access: Expo inlines `process.env.EXPO_PUBLIC_*` at build time.
-// Optional chaining is NOT matched by that transform, so it would silently fall
-// back to localhost in a production bundle.
-const API_BASE =
-  (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_API_URL) ||
-  'http://localhost:3000';
+// Expo inlines EXPO_PUBLIC_* members at build time. Missing configuration is
+// tolerated only in a development build; a release must never target localhost.
+export const API_BASE =
+  typeof process !== 'undefined' ? process.env.EXPO_PUBLIC_API_URL : undefined;
 
-export function apiBaseUrl(): string {
-  return API_BASE;
+const IS_DEV_BUILD = typeof __DEV__ !== 'undefined' && __DEV__;
+
+export function resolveApiBaseUrl(configuredUrl: string | undefined, isDevBuild: boolean): string {
+  if (!configuredUrl || !configuredUrl.trim()) {
+    if (isDevBuild) return 'http://localhost:3000';
+    throw new Error('EXPO_PUBLIC_API_URL is required for buyer release builds.');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(configuredUrl);
+  } catch {
+    throw new Error('EXPO_PUBLIC_API_URL must be an absolute HTTP(S) URL.');
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('EXPO_PUBLIC_API_URL must use HTTP or HTTPS.');
+  }
+
+  if (!isDevBuild && parsed.protocol !== 'https:') {
+    throw new Error('Buyer release builds require an HTTPS API URL.');
+  }
+
+  if (!isDevBuild && ['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsed.hostname.toLowerCase())) {
+    throw new Error('Buyer release builds cannot target a loopback API host.');
+  }
+
+  return configuredUrl.replace(/\\/$/, '');
 }
 
-export { API_BASE };
+export function apiBaseUrl(): string {
+  return resolveApiBaseUrl(API_BASE, IS_DEV_BUILD);
+}
