@@ -1,11 +1,11 @@
 # Buyer Mobile — Food Home discovery
 
-**Status:** Implemented
+**Status:** Implemented slice — verification pending
 **Last updated:** 2026-11-12
-**Scope:** `apps/buyer-mobile` only (HomeScreen food mode, RestaurantCard,
-HeroBanner, CartScreen line merge). Backend data via `Store.cuisine` /
-`Store.imageUrl` + the 6-restaurant seed — no backend behaviour changed in
-this workstream.
+**Scope:** Buyer Home/LocationContext, config serviceability, cart quote/checkout gate,
+plus the existing RestaurantCard and CartScreen line merge. Outlet IDs are
+filtered on Home only when the backend response is `scope=store`; the global
+`/stores` API itself remains an unfiltered directory.
 
 ---
 
@@ -26,12 +26,12 @@ this workstream.
    open Discover pre-queried. Rendered only when >1 distinct cuisine.
 8. "Order again from your history" — only when prior orders exist.
 9. For you feed (`home-feed`) — HomeContext feed sections, deduped by item
-   set, cuisine items only, rendered as `RestaurantCard` (feed items are
-   stores — never `ProductTile`, which would show ₹0 + post a store id as
-   `productId`).
-10. Restaurants on Faltu — cuisine stores returned by the global `/stores`
-    directory, counted as listed (not as nearby or address-serviceable);
-    exhaustive directory sits **below** discovery rails.
+   set, cuisine items only, filtered to eligible outlet IDs when
+   `scope=store`, rendered as `RestaurantCard` (feed items are stores — never
+   `ProductTile`, which would show ₹0 + post a store id as `productId`).
+10. Restaurant list — `Restaurants delivering here` when per-outlet coverage
+    is available; otherwise `Restaurants on Faltu` remains a directory label
+    and its count is explicitly listed, not a delivery promise.
 11. Sticky cart bar + floating tab dock.
 
 Not serviceable (outside zone / past closing) → `EmptyStateView
@@ -44,7 +44,9 @@ kind=serviceable`; no restaurants → `kind=search`; offline → `kind=offline`.
 | `Store.cuisine` | Prisma migration + seed | `null` ⇒ grocery dark store; set ⇒ restaurant. Demo store stays `null`. |
 | `Store.imageUrl` | seed | Card + hero imagery; missing ⇒ map-pin placeholder. |
 | ETA / openNow | `GET /stores` store payload | `etaMinutes` is the store's city-anchor SLA; `openNow` is server-clock city hours with the merchant intake switch applied. These are store-specific, but do not prove the selected address is inside that store's delivery radius. Null availability stays unknown in `RestaurantCard`. `LocationContext.delivery` is only the generic city/address context line, not a per-card override. |
-| Feed sections | `HomeContext` (monolith home feed) | Filtered to cuisine items + deduped client-side. |
+| Feed sections | `HomeContext` (monolith home feed) | Filtered to cuisine items + deduped client-side; additionally intersected with eligible outlet IDs in `scope=store` mode. |
+| Outlet eligibility | `GET /config/serviceability?lat=&lng=` | `scope=store`: Home retains only `hits[].storeId` where `serviceable=true`. `scope=city`: eligible outlet IDs remain unknown and the UI keeps the directory rather than claiming every restaurant delivers. |
+| Checkout eligibility | Cart quote + checkout | The server sends the cart's actual `storeId` to the store-specific serviceability probe; Home filtering is not a security or checkout boundary. |
 
 Seed: 6 restaurants (`61000000-…-0005` … `-0010`) with cuisine, imageUrl,
 rating, products; `pnpm --filter @faltu/db seed`.
@@ -63,9 +65,10 @@ rating, products; `pnpm --filter @faltu/db seed`.
   the touch point; killed `home-nav` E2E and would hit real users). Manual
   dots + swipe only. Re-adding auto-advance needs pause-on-touch *and*
   pause-on-blur.
-- **No geo-scoped store directory:** `GET /stores` does not filter by buyer coordinates or each store's service radius. The Food Home list therefore says `Restaurants on Faltu` and counts `listed`, not `Nearby` or `N delivering`.
-- **Store fulfillment fields are city-anchor values:** `etaMinutes` and `openNow` are per-store city configuration/server-clock values (with manual intake overriding open state), not proof that the buyer's pin is serviceable for that restaurant.
-- **Address-specific restaurant availability remains a follow-on engineering gap:** add a geo-scoped restaurant list or a bounded batch per-store serviceability contract before presenting proximity/deliverability claims or ranking by distance.
+- **The global `GET /stores` endpoint is still not coordinate-filtered:** Home intersects the directory and For-you feed with `serviceableStoreIds` only when the serviceability response is `scope=store`. Search remains a global discovery surface in this slice; checkout independently blocks an unserviceable cart outlet.
+- **Index freshness is operational:** outlet GeoHash coverage must be rebuilt after coordinates/radius/topology changes. There is no live CDC/Redpanda updater in this runtime; a non-empty stale index can omit a newly added outlet until reload.
+- **City fallback is deliberately not sold as outlet coverage:** when no per-store coordinate rows are available, `scope=city` leaves the Home directory unfiltered and labelled as a directory.
+- **Per-outlet opening hours are not modeled yet:** a non-city-linked restaurant uses its partner intake switch; city opening hours apply when the outlet is linked to a city anchor. Do not invent outlet-specific `Opens at` times.
 - **Closed hours reuse the `serviceable` empty state** — no per-store
   "Opens at HH:MM" delivery line (needs per-store hours API).
 - **Cart lines are thin** (`GET /cart` = id + qty): `CartScreen` merges the
@@ -78,9 +81,9 @@ rating, products; `pnpm --filter @faltu/db seed`.
 
 - Unit: `pnpm test` — buyer-mobile 192/192, catalog 26/26 (honesty mapping).
 - Contract: `pnpm check:api-contract` (openapi + API.md + matrix).
-- E2E (2026-10-01, all green): `food/run-all.sh` — journey, quantity, back,
-  duplicate-add, unavailable; `home/` suite — cuisine-rail, home-nav,
-  home-deeplink, home-refresh, home-render, home-switch; `cart/` suite.
+- Historical E2E (2026-10-01): the listed food/home/cart suites passed at that
+  revision. The outlet-scope and cart-store gate changes in this pass have not
+  yet been run locally or on device; CI must validate them before merge.
 
 ## Related
 
