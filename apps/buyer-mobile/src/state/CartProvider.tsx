@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import type { Cart, Order } from '@faltu/api-client';
-import { buyerIdFromAccessToken } from '../utils/buyerIdentity';
+import { buyerIdFromAccessToken, cartCacheKeyForBuyer, pendingOrderKeyForBuyer } from '../utils/buyerIdentity';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiClient } from '../infrastructure/apiClient';
@@ -10,11 +10,6 @@ import { enqueueCartOp, replayCartQueue, cartQueueLength, isRetryableCartError }
 import { runCheckoutCart } from '../domain/checkout';
 import RazorpayCheckout from 'react-native-razorpay';
 import type { CheckoutOptions } from '../domain/checkout';
-
-// P2-07: AsyncStorage cart cache key
-const CART_CACHE_KEY = 'faltu_cart_cache';
-// G2: persist pending order for recovery after app kill
-const PENDING_ORDER_KEY = 'faltu_pending_order';
 
 // PG-22: time-to-cart-add SLO — captured once, logged on first cart addition
 let _firstCartAddLogged = false;
@@ -185,7 +180,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         setCart(c);
         setLoadError('');
         // P2-07: persist to cache after successful fetch
-        try { await AsyncStorage.setItem(CART_CACHE_KEY, JSON.stringify(c)); } catch { /* non-fatal */ }
+        if (buyerId) {
+          try { await AsyncStorage.setItem(cartCacheKeyForBuyer(buyerId), JSON.stringify(c)); } catch { /* non-fatal */ }
+        }
         void replayQueue();
       }
     } catch (e: unknown) {
@@ -196,53 +193,61 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (reqId === loadCartReqId.current) setLoading(false);
     }
-  }, [api, replayQueue]);
+  }, [api, buyerId, replayQueue]);
 
-  // P2-07: load cached cart on boot for instant UI
-  // G2: also recover pending order from last session
-  const bootedRef = useRef(false);
+  // Cache and pending checkout recovery are namespaced by buyer subject.
+  // While auth is still hydrating, render guest state rather than showing a
+  // previous buyer's device-global cart cache.
+  const hydratedScopeRef = useRef<string | null>(null);
   useEffect(() => {
     let live = true;
-    // Cache read runs once (guarded) so a token change re-fetches without
-    // letting a stale cache overwrite the fresh cart it just downloaded.
+    const scope = buyerId ? `buyer:${buyerId}` : 'guest';
+
     const hydrate = async () => {
-      if (!bootedRef.current) {
-        bootedRef.current = true;
-        try {
-          const cached = await AsyncStorage.getItem(CART_CACHE_KEY);
-          if (live && cached) {
-            try {
-              setCart(JSON.parse(cached) as Cart);
-            } catch { /* corrupt cache — ignore */ }
-          }
-        } catch { /* cache unreadable — ignore */ }
-        if (live) setHydrated(true);
+      if (hydratedScopeRef.current !== scope) {
+        hydratedScopeRef.current = scope;
+        setHydrated(false);
+        if (buyerId) {
+          try {
+            const cached = await AsyncStorage.getItem(cartCacheKeyForBuyer(buyerId));
+            if (live && buyerIdFromAccessToken(tokenRef.current) === buyerId && cached) {
+              try { setCart(JSON.parse(cached) as Cart); } catch { /* corrupt cache — ignore */ }
+            }
+          } catch { /* cache unreadable — ignore */ }
+        }
+        if (live && (buyerIdFromAccessToken(tokenRef.current) ?? null) === buyerId) {
+          setHydrated(true);
+        }
       }
-      if (live && token) await loadCart();
+      if (live && token && buyerId) await loadCart();
     };
+
     void hydrate();
-    if (!token) return;
-    // G2: recover pending order
-    void AsyncStorage.getItem(PENDING_ORDER_KEY).then((orderId) => {
-      if (orderId) {
-        void api.getOrder(orderId).then((order) => {
-          if (order.status === 'PENDING_PAYMENT') {
-            setPendingOrderId(orderId);
-            setCheckoutState({ phase: 'SUCCESS', orderId, error: null });
-          } else {
-            // Order progressed or cancelled — clear pending
-            void AsyncStorage.removeItem(PENDING_ORDER_KEY);
-          }
-        }).catch(() => {
-          // Order not found — clear pending
-          void AsyncStorage.removeItem(PENDING_ORDER_KEY);
-        });
-      }
+
+    if (!token || !buyerId) {
+      return () => { live = false; };
+    }
+
+    const pendingKey = pendingOrderKeyForBuyer(buyerId);
+    void AsyncStorage.getItem(pendingKey).then((orderId) => {
+      if (!orderId || !live || buyerIdFromAccessToken(tokenRef.current) !== buyerId) return;
+      void api.getOrder(orderId).then((order) => {
+        if (!live || buyerIdFromAccessToken(tokenRef.current) !== buyerId) return;
+        if (order.status === 'PENDING_PAYMENT') {
+          setPendingOrderId(orderId);
+          setCheckoutState({ phase: 'SUCCESS', orderId, error: null });
+        } else {
+          void AsyncStorage.removeItem(pendingKey);
+        }
+      }).catch(() => {
+        if (live && buyerIdFromAccessToken(tokenRef.current) === buyerId) {
+          void AsyncStorage.removeItem(pendingKey);
+        }
+      });
     });
-    return () => {
-      live = false;
-    };
-  }, [token, loadCart, api]);
+
+    return () => { live = false; };
+  }, [token, buyerId, loadCart, api]);
 
   // Account switch: drop the previous buyer's cached cart (never show it to
   // the next signed-in account). Mirrors clearCachedOrders() on auth changes.
@@ -255,8 +260,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setPendingOrderId(null);
       setCheckoutState(IDLE);
       setLoadError('');
-      void AsyncStorage.removeItem(CART_CACHE_KEY);
-      void AsyncStorage.removeItem(PENDING_ORDER_KEY);
     }
   }, [buyerId]);
 
@@ -518,6 +521,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [api, replayQueue, queueScope]);
 
   const checkout = useCallback(async (opts: CheckoutOptions): Promise<Order> => {
+    if (!buyerId) throw new Error('Sign in before placing an order.');
     if (checkoutRef.current) throw new Error('checkout already in flight');
     // Acquire the lock before awaiting queue replay so two rapid taps cannot
     // both pass the synchronization gate and create parallel orders.
@@ -539,7 +543,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           return existing;
         }
         // G2: stale pending order — clear it
-        void AsyncStorage.removeItem(PENDING_ORDER_KEY);
+        void AsyncStorage.removeItem(pendingOrderKeyForBuyer(buyerId));
       }
 
       abort = new AbortController();
@@ -565,7 +569,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       );
       // G2: persist pending order for recovery
       setPendingOrderId(order.id);
-      void AsyncStorage.setItem(PENDING_ORDER_KEY, order.id);
+      void AsyncStorage.setItem(pendingOrderKeyForBuyer(buyerId), order.id);
       setCheckoutState({ phase: 'SUCCESS', orderId: order.id, error: null });
       setCart(await api.getCart().catch(() => null));
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
