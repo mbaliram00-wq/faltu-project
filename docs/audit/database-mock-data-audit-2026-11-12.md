@@ -55,4 +55,4 @@ To seed the local development database intentionally:
 ALLOW_DEMO_SEED=yes pnpm db:seed
 ```
 
-For an isolated remote demo database, additionally set `ALLOW_REMOTE_DEMO_SEED=yes`. Never set `NODE_ENV=production`; production seeding is rejected regardless of opt-ins.
+For an isolated remote demo/dev/test database, additionally set `ALLOW_REMOTE_DEMO_SEED=yes`. Never set `NODE_ENV=production`; production seeding is rejected regardless of opt-ins.
