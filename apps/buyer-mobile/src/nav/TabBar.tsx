@@ -1,6 +1,6 @@
 /**
  * TabBar — Home · Discover · Cart · Orders · You
- * Route keys stay home/search/cart/orders/profile. Service tint from SoT.
+ * Route keys stay home/search/cart/orders/profile. Active destination uses the shared brand accent; service tints remain contextual.
  * ponytail: one server cart; "both" is reserved for a future dual-cart, never faked.
  */
 import React from 'react';
