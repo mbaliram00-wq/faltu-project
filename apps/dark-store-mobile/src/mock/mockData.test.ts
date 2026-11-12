@@ -72,4 +72,24 @@ describe('mock dataset', () => {
     await expect(client.completeOrderReturn('missing-order')).rejects.toThrow(/return completion requires the backend workflow/);
   });
 
+  it('rejects operations outside the seeded store and illegal cancellation', async () => {
+    const { client } = makeMockClient('normal');
+    await expect(client.getStore('another-store')).rejects.toThrow(/only supports the seeded demo store/);
+    await expect(client.listStoreInventory('another-store')).rejects.toThrow(/only supports the seeded demo store/);
+    const delivered = (await client.listOrders()).find((order) => String(order.status) === 'DELIVERED');
+    expect(delivered).toBeDefined();
+    await expect(client.cancelOrder(delivered!.id)).rejects.toThrow(/illegal transition/);
+  });
+
+  it('validates picker quantities and inventory mutations', async () => {
+    const { client } = makeMockClient('normal');
+    const orders = await client.listOrders();
+    const order = orders.find((candidate) => candidate.items.length > 0);
+    expect(order).toBeDefined();
+    const item = order!.items[0]!;
+    await expect(client.setPickItemPickedQty(order!.id, item.productId, item.quantity + 1)).rejects.toThrow(/invalid picked quantity/);
+    await expect(client.restockInventory('22222222-2222-4222-8222-222222222222', item.productId, -1)).rejects.toThrow(/positive integer/);
+    await expect(client.postInventoryCount('22222222-2222-4222-8222-222222222222', [{ productId: item.productId, countedQty: -1 }])).rejects.toThrow(/non-negative integer/);
+  });
+
 });
