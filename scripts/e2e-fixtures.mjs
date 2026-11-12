@@ -86,7 +86,7 @@ async function main() {
   if (cmd === 'clear-cart') {
     const token = await mintToken(BUYER_ID);
     const status = await clearCart(token);
-    console.log(JSON.stringify({ ok: true, cmd, status, userId: SEED_BUYER }));
+    console.log(JSON.stringify({ ok: true, cmd, status, userId: BUYER_ID }));
   } else if (cmd === 'fresh-account') {
     const tag = (arg ?? 'run').replace(/[^a-z0-9-]/gi, '');
     const email = `e2e-${tag}-${Date.now()}@faltu.test`;
@@ -107,7 +107,7 @@ async function main() {
     const token = await mintToken(BUYER_ID);
     const orders = await listOrders(token);
     if (orders.length === 0) {
-      throw new Error('newest-status: no orders for seed buyer');
+      throw new Error('newest-status: no orders for configured buyer');
     }
     console.log(orders[0].status);
   } else {
