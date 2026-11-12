@@ -47,6 +47,9 @@ jobs:
         run: cd apps/${{ matrix.app }} && pnpm build
       - name: Unit tests
         run: cd apps/${{ matrix.app }} && pnpm test
+      - name: Buyer TSX component tests
+        if: matrix.app == 'buyer-mobile'
+        run: cd apps/buyer-mobile && pnpm test:tsx
 
   # Native Gradle debug builds for the seven apps that ship an android/ project.
   mobile-native-build:
