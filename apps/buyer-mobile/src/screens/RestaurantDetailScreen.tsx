@@ -42,6 +42,7 @@ import { isVegItem } from '../utils/veg';
 import { useCityDelivery } from '../hooks/useCityDelivery';
 import { restaurantStatus } from '../utils/restaurantStatus';
 import { restaurantAvailability } from '../utils/restaurantAvailability';
+import { outletDeliveryEligibility } from '../utils/outletDeliveryEligibility';
 import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 import { pricedSubtotalPaisa } from '../utils/cartPricing';
 import { buildMenuSections, type MenuSection } from '../utils/menuSections';
@@ -145,8 +146,36 @@ export function RestaurantDetailScreen() {
     await toggleFavorite(storeId, productId);
   }, [storeId, toggleFavorite]);
 
-  const { delivery, serviceable } = useLocation();
+  const { delivery, serviceable, lat, lng } = useLocation();
   const { city: cityConfig } = useCityDelivery();
+  const hasDeliveryPin = lat != null && lng != null;
+  const [outletDeliveryState, setOutletDeliveryState] = useState<
+    'checking' | 'available' | 'unavailable' | 'unknown'
+  >(() => (lat != null && lng != null ? 'checking' : 'unknown'));
+
+  // One store-specific probe per restaurant screen, not one request per menu
+  // row. An API failure stays unknown so the buyer can still browse; the
+  // server repeats the authoritative check during quote and checkout.
+  useEffect(() => {
+    if (!storeId || lat == null || lng == null) {
+      setOutletDeliveryState('unknown');
+      return;
+    }
+    let cancelled = false;
+    setOutletDeliveryState('checking');
+    void api.checkServiceability({ lat, lng, storeId })
+      .then((result) => {
+        if (!cancelled) {
+          setOutletDeliveryState(outletDeliveryEligibility(result, storeId));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setOutletDeliveryState('unknown');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, lat, lng, storeId]);
 
   const status = useMemo(() => restaurantStatus({
     deliveryInfo: delivery
@@ -163,6 +192,10 @@ export function RestaurantDetailScreen() {
   // and must not override a restaurant-specific closed state.
   const availability = restaurantAvailability(store?.openNow);
   const closed = availability === 'closed';
+  const canAddItems =
+    !closed &&
+    outletDeliveryState !== 'checking' &&
+    outletDeliveryState !== 'unavailable';
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
@@ -328,6 +361,33 @@ export function RestaurantDetailScreen() {
                 : 'Availability not confirmed'}
           </Text>
         </View>
+        {hasDeliveryPin && outletDeliveryState === 'checking' ? (
+          <Text
+            style={[type.caption, { color: colors.textMuted, marginTop: 6 }]}
+            testID="restaurant-delivery-checking"
+            accessibilityLiveRegion="polite"
+          >
+            Checking delivery to this address…
+          </Text>
+        ) : null}
+        {hasDeliveryPin && outletDeliveryState === 'unavailable' ? (
+          <Text
+            style={[type.caption, { color: colors.statusError, marginTop: 6 }]}
+            testID="restaurant-delivery-unavailable"
+            accessibilityLiveRegion="polite"
+          >
+            This restaurant cannot deliver to this address.
+          </Text>
+        ) : null}
+        {hasDeliveryPin && outletDeliveryState === 'unknown' ? (
+          <Text
+            style={[type.caption, { color: colors.textMuted, marginTop: 6 }]}
+            testID="restaurant-delivery-unverified"
+            accessibilityLiveRegion="polite"
+          >
+            Delivery could not be verified. Checkout will check again.
+          </Text>
+        ) : null}
       </View>
 
       {/* Search */}
@@ -485,7 +545,7 @@ export function RestaurantDetailScreen() {
               variant="menu"
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}
-              orderable={!closed}
+              orderable={canAddItems}
               showHealthyStock={false}
               onAdd={() => void handleAddToCart(String(item.id))}
               onDec={() => void handleAdjustQty(String(item.id), -1)}
