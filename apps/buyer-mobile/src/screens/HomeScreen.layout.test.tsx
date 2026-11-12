@@ -25,7 +25,10 @@ describe('buyer home information hierarchy', () => {
   });
 
   it('does not present the global store directory as geo-scoped nearby delivery', () => {
-    expect(source).toContain('title="Restaurants on Faltu"');
+    expect(source).toContain('"Restaurants on Faltu"');
+    expect(source).toContain('"Restaurants delivering here"');
+    expect(source).toContain('serviceableStoreIds.includes(String(s.id))');
+    expect(source).toContain('available for this address');
     expect(source).toContain('${foodStores.length} listed');
     expect(source).not.toContain('title="Nearby"');
     expect(source).not.toContain('stores delivering');
