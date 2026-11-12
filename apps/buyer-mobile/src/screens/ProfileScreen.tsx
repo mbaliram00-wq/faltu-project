@@ -178,7 +178,7 @@ export function ProfileScreen() {
     }
   }, [t]);
 
-  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const styles = useMemo(() => makeStyles(colors, radius, space), [colors, radius, space]);
   const bottomPad = useBottomChrome(false);
   const name = typeof me?.name === 'string' ? me.name.trim() : '';
   const displayName = name || t('profile.addName');
@@ -521,7 +521,11 @@ export function ProfileScreen() {
   );
 }
 
-function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
+function makeStyles(
+  colors: ReturnType<typeof useTheme>['colors'],
+  radius: ReturnType<typeof useTheme>['radius'],
+  space: ReturnType<typeof useTheme>['space'],
+) {
   return StyleSheet.create({
     root: {
       flex: 1,
