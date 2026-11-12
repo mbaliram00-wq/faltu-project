@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiClient } from '../infrastructure/apiClient';
 import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
-import { enqueueCartOp, dequeueNextCartOp, prependCartOps } from '../infrastructure/cartQueue';
+import { enqueueCartOp, peekNextCartOp, acknowledgeNextCartOp } from '../infrastructure/cartQueue';
 import { replayCartQueue } from '../infrastructure/replayCartQueue';
 import { jwtSubject } from '../infrastructure/jwtSubject';
 import { runCheckoutCart } from '../domain/checkout';
@@ -109,8 +109,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       await replayCartQueue(
         api,
         {
-          dequeueNextCartOp: () => dequeueNextCartOp(buyerId),
-          prependCartOps: (ops) => prependCartOps(buyerId, ops),
+          peekNextCartOp: () => peekNextCartOp(buyerId),
+          acknowledgeNextCartOp: (op) => acknowledgeNextCartOp(buyerId, op),
         },
         {
           onCart: setCart,
