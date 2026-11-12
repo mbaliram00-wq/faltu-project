@@ -27,7 +27,7 @@ References:
 | Concern | Faltu owner | Current behavior |
 |---|---|---|
 | Device location | `apps/buyer-mobile/src/state/LocationContext.tsx` | Foreground permission, bounded GPS acquisition, last-known fix fallback, AsyncStorage cache |
-| Address selection | `apps/buyer-mobile/src/screens/AddressPickerScreen.tsx` | GPS action, saved pin list, create and remove address |
+| Address selection | `apps/buyer-mobile/src/screens/AddressPickerScreen.tsx` | Separate active-location action from draft GPS capture; saved pin list, Bihar locality fields, create/remove and server-side primary-pin activation |
 | Active buyer context | `LocationContext` + `/cart/pin` | Exact selected coordinates and optional label; persisted locally and server-side |
 | Saved addresses | `packages/modules/cart/src/pin-book.ts` | Up to five per buyer; Redis TTL-backed with process-memory fallback |
 | Pre-order serviceability | `packages/modules/config` → `GET /config/serviceability` | Outlet-aware candidate lookup, exact Haversine distance, outlet radius, hours, approval and partner intake |
@@ -50,7 +50,7 @@ References:
 
 ## Address data contract and Bihar-first UX
 
-The existing pin book stores `id`, `lat`, `lng`, optional `citySlug`, `label`, and `updatedAt`. Its current limit is five addresses. The buyer-facing UX should use recognizable labels (Home, Work, Other) while retaining a free-form recipient note/landmark within the existing 80-character label budget until a richer address schema is explicitly designed.
+The existing pin book stores `id`, `lat`, `lng`, optional `citySlug`, `label`, and `updatedAt`. Its current limit is five addresses. The existing label field now allows up to 240 characters and the buyer form composes house/village, locality, landmark, block/town, district and optional PIN code into that one field. This is a compatibility bridge, not a normalized address schema: the parts cannot yet be independently queried or validated by the backend. Do not claim postal-address verification from a GPS fix or from these text fields.
 
 Address entry should support Bihar-specific locality context without assuming every user lives in a formally numbered street:
 - House / building or village.
@@ -65,14 +65,16 @@ Localization priority: Hindi and Bhojpuri for location prompts and errors; keep 
 
 ## Geospatial serviceability
 
-The current implementation uses Redis GeoHash candidate buckets and exact Haversine checks against store coordinates/radius. Keep index candidate generation and exact eligibility as separate steps. A GeoHash candidate is never proof of serviceability.
+The current runtime uses Redis GeoHash buckets as a candidate prefilter (resolution 7 with a coarser fallback) and exact Haversine checks against store coordinates/radius, hours, partner intake and restaurant approval. A GeoHash candidate is never proof of serviceability. The runtime does **not** currently use polygon containment or road-network reachability for the pre-order decision.
+
+**Index freshness safety (implemented):** `STORE_GEO_INDEX_DIRTY_KEY` records whether the coverage index can safely prefilter reads. New deployments with no marker, a dirty marker, or an unreadable marker use the full database scan. Store coordinate/radius changes and city-radius changes mark the index dirty before changing authoritative configuration. The admin full rebuild marks it dirty for the duration of the rebuild and sets it clean only after all current coverages have been written successfully. A failed or partial rebuild therefore leaves serviceability on the slower full-scan path rather than silently omitting a moved outlet. Exact eligibility is always recomputed against current store data.
 
 Recommended evolution, gated by evidence:
-- **Adopt now:** use admin-defined delivery coverage polygons where route barriers, rivers, bridges, road access or operational boundaries make radial distance misleading. Preserve exact outlet-specific checks.
-- **Test next:** PostGIS polygon containment / distance and routing-aware reachability in a limited Bihar pilot. Compare false-positive and false-negative decisions against actual delivery outcomes.
-- **Defer:** live traffic ETA, paid geocoding on every launch, continuous buyer GPS, and ML delivery promises. These raise cost/privacy risk and are not justified by current evidence.
+- **Pilot only after measurement:** admin-defined delivery polygons for specific outlets where rivers, bridges, road access or operating boundaries cause demonstrated radial false positives/false negatives. Keep the current exact outlet check as a separate guard; define explicit polygon versioning, owner, approval and fallback behavior.
+- **Test next:** PostGIS polygon containment and routing-aware reachability for selected Bihar locations. Compare false-positive/false-negative decisions against completed deliveries, cancellations and rider travel time before rollout.
+- **Defer:** live traffic ETA, paid geocoding on every launch, continuous buyer GPS and ML delivery promises. These add cost/privacy risk and are not justified by current evidence.
 
-A polygon should be versioned and scoped to an outlet or operating zone, with a documented fallback policy. Never silently widen an outlet's delivery area when polygon data is absent or stale. Record source, effective time and approval actor for every coverage change.
+Never widen an outlet's delivery area when polygon data is absent or stale. Record source, effective time and approval actor for every future coverage change.
 
 ## Reliability and privacy invariants
 
@@ -81,7 +83,7 @@ A polygon should be versioned and scoped to an outlet or operating zone, with a 
 - Keep location permission optional for browsing and manual pin entry.
 - Do not collect buyer background location. It is not required for food/grocery discovery.
 - Keep rider background location separately consented and active only for the delivery workflow.
-- Avoid logging raw buyer coordinates in analytics. Prefer coarse geohash/zone IDs and retention limits.
+- Avoid logging raw buyer coordinates or address text in analytics. Location-acquired telemetry records only whether the point was captured as a draft or applied as the active destination; prefer coarse geohash/zone IDs and retention limits.
 - Address APIs are authenticated and buyer-scoped; never expose another buyer's pin book.
 - Apply rate limits to serviceability checks and debounce repeated requests.
 - On cache corruption or service failure, allow retry and manual selection; do not show false availability.
