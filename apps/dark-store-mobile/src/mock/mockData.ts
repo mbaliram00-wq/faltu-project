@@ -9,7 +9,8 @@ const SEED = 'faltu-demo-v1';
 const STORE_ID = '22222222-2222-4222-8222-222222222222';
 const STORE_NAME = 'Faltu Demo Store';
 const STORE_LOCATION = 'Gurgaon Sector 29';
-const NOW = Date.now();
+const INITIAL_NOW = Date.now();
+let activeNow = INITIAL_NOW;
 
 function mulberry32(a: number) {
   return function () {
@@ -28,7 +29,7 @@ function seedFrom(str: string): number {
   }
   return h >>> 0;
 }
-const rand = mulberry32(seedFrom(SEED));
+let rand = mulberry32(seedFrom(SEED));
 const pick = <T>(arr: T[]): T => arr[Math.floor(rand() * arr.length)];
 const rint = (min: number, max: number) => min + Math.floor(rand() * (max - min + 1));
 
@@ -77,8 +78,8 @@ export const STORE = {
   location: STORE_LOCATION,
   cuisine: null,
   imageUrl: null,
-  createdAt: new Date(NOW - 90 * 86400000).toISOString(),
-  updatedAt: new Date().toISOString(),
+  createdAt: new Date(INITIAL_NOW - 90 * 86400000).toISOString(),
+  updatedAt: new Date(INITIAL_NOW).toISOString(),
   isOpen: true,
   intakeMode: 'OPEN',
   intakeResumeAt: null,
@@ -177,7 +178,7 @@ interface MockOrder {
 }
 
 function minutesAgo(min: number): string {
-  return new Date(NOW - min * 60000).toISOString();
+  return new Date(activeNow - min * 60000).toISOString();
 }
 
 function randomPastMinutes(maxMin: number): number {
@@ -208,7 +209,7 @@ function buildOrder(status: MockOrderStatus, ageMin: number, itemCount: number, 
   const id = nextId('o');
   // Due time: store SLA is 10 min. An order is genuinely late only when createdAt is older than dueAt.
   const dueAt = (status === 'PAYMENT_CONFIRMED' || status === 'STORE_ACCEPTED')
-    ? new Date(NOW - ageMin * 60000 + 10 * 60000).toISOString()
+    ? new Date(activeNow - ageMin * 60000 + 10 * 60000).toISOString()
     : undefined;
   return {
     id,
@@ -261,7 +262,10 @@ export interface MockDay {
   adjustments: { id: string; storeId: string; productId: string; fromQty: number; toQty: number; delta: number; createdAt: string }[];
 }
 
-export function buildMockDay(): MockDay {
+export function buildMockDay(options: { now?: number; seed?: string } = {}): MockDay {
+  activeNow = options.now ?? Date.now();
+  rand = mulberry32(seedFrom(options.seed ?? SEED));
+  counter = 0;
   const orders = [...buildTodayOrders(), ...buildActiveOrders()];
   const inventory = PRODUCTS.map((p) => ({
     storeId: STORE_ID,
@@ -284,12 +288,24 @@ export function buildMockDay(): MockDay {
     { id: nextId('n'), userId: 'mock-user', type: 'stock_low', title: 'Low stock', body: 'Pouch Paneer 200g has 6 left', data: {}, createdAt: minutesAgo(25), read: false },
     { id: nextId('n'), userId: 'mock-user', type: 'system', title: 'Payout settled', body: '₹4,820 settled to bank', data: {}, createdAt: minutesAgo(60), read: true },
   ];
-  return { store: { ...STORE }, products: PRODUCTS.map((p) => ({ ...p })), inventory, orders, notifications, adjustments };
+  return {
+    store: {
+      ...STORE,
+      createdAt: new Date(activeNow - 90 * 86400000).toISOString(),
+      updatedAt: new Date(activeNow).toISOString(),
+    },
+    products: PRODUCTS.map((p) => ({ ...p })), inventory, orders, notifications, adjustments,
+  };
 }
 
 export type ScenarioKey = 'normal' | 'quiet' | 'busy' | 'high-pressure' | 'no-orders-today' | 'offline' | 'error';
 
 export function scenarioData(base: MockDay, key: ScenarioKey): MockDay {
+  if (key === 'busy' || key === 'high-pressure') {
+    activeNow = Date.parse(base.store.updatedAt) || Date.now();
+    rand = mulberry32(seedFrom(`${SEED}:${key}`));
+    counter = base.orders.length;
+  }
   if (key === 'quiet') {
     return { ...base, orders: base.orders.filter((o) => o.status === 'DELIVERED' || o.status === 'CANCELLED') };
   }
