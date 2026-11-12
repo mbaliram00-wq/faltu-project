@@ -14,7 +14,7 @@ function tokenFor(payload: Record<string, unknown>): string {
     if (i + 1 < value.length) encoded += alphabet[((b & 15) << 2) | (c >> 6)];
     if (i + 2 < value.length) encoded += alphabet[c & 63];
   }
-  const base64Url = encoded.replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  const base64Url = encoded.replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
   return 'header.' + base64Url + '.signature';
 }
 
