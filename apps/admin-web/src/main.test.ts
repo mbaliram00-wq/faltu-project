@@ -12,8 +12,11 @@ describe('admin-web boot', () => {
     await new Promise((r) => setTimeout(r, 50));
     const html = document.querySelector('#app')?.innerHTML ?? '';
     expect(html).toContain('Faltu Admin');
-    expect(html).toContain('Global operations control plane');
-    expect(html).toContain('Admin sign-in');
+    expect(html).toContain('faltu');
+    expect(html).toContain('OPERATIONS CONSOLE');
+    expect(html).toContain('Administrator sign in');
+    expect(html).toContain('Verify your identity');
+    expect(html).toContain('Secure administrator access');
     // Global operations data must stay hidden until an admin session is valid.
     expect(html).not.toContain('panel-overview');
     expect(html).not.toContain('Dispatch queue');
