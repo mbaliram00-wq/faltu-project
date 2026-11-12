@@ -12,7 +12,7 @@ Do not:
 - update `StockSlot` or `StockOperation` directly in a production database;
 - retry a generic order status transition to force the inventory hook to run;
 - issue release, consume, restock or count operations without confirming the intended physical and ledger effect;
-- infer an operation's original timestamp from `stuckOperations[].createdAt` (the current code sets that value to the time the report was generated);
+- treat `stuckOperations[].createdAt` as the inventory-hook attempt time. It is the latest matching terminal `OrderEvent.createdAt`, or `null` for legacy orders without a matching event;
 - treat an empty report as proof that all reservations and order lines reconcile.
 
 The order transition and inventory mutation are separate commits. The status route returns an already-committed same-status order without executing the hook again. This prevents duplicate effects but means a request retry is not a repair procedure.
@@ -57,7 +57,7 @@ The current terminal-hook scan covers grocery/dark-store orders in these statuse
 
 For `RETURNED`, the current implementation accepts either the release key or the restock key.
 
-**Coverage limits:** this endpoint does not compare HARD/SOFT totals to open order demand, does not scan add-item/substitution operation keys, and does not validate journal row kind/status/hash/quantity after finding a row. It also skips menu stores. The `createdAt` shown for a stuck key is report-generation time, not the actual failed operation time.
+**Coverage limits:** this endpoint does not compare HARD/SOFT totals to open order demand, does not scan add-item/substitution operation keys, and does not validate journal row kind/status/hash/quantity after finding a row. It also skips menu stores. For a stuck key, `createdAt` is the latest matching terminal `OrderEvent.createdAt` (the order-status transition time), or `null` if that legacy order has no matching event. It is not an inventory-hook attempt timestamp.
 
 ## 4. Investigation sequence
 
