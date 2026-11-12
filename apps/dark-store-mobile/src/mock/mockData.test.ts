@@ -64,4 +64,12 @@ describe('mock dataset', () => {
     );
   });
 
+
+  it('does not report dispatch or return operations as successful when they are not simulated', async () => {
+    const { client } = makeMockClient('normal');
+    await expect(client.assignDispatch('missing-order')).rejects.toThrow(/dispatch assignment requires the backend workflow/);
+    await expect(client.createDispatchOffers('missing-order')).rejects.toThrow(/dispatch offers require the backend workflow/);
+    await expect(client.completeOrderReturn('missing-order')).rejects.toThrow(/return completion requires the backend workflow/);
+  });
+
 });
