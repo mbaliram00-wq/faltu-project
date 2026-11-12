@@ -394,6 +394,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       if (isRetryableCartError(e)) {
         const pending = qtyTarget.current[productId] ?? attempted;
+        delete qtyTarget.current[productId];
         if (pending <= 0) await enqueueCartOp({ type: 'remove', productId }, queueScope);
         else await enqueueCartOp({ type: 'setQty', productId, quantity: pending }, queueScope);
         return;
