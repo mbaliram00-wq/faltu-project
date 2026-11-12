@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertDemoSeedAllowed, type DemoSeedEnvironment } from '../src/seed-guard';
+import { assertDemoSeedAllowed, type DemoSeedEnvironment } from '../src/seed-guard.js';
 
 const localDemo: DemoSeedEnvironment = {
   DATABASE_URL: 'postgresql://faltu:local-only@localhost:5434/faltudb',
