@@ -10,6 +10,7 @@ import { NotificationProvider } from '../state/NotificationProvider';
 import { OrdersProvider } from '../state/OrdersContext';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 import { TabBar } from './TabBar';
 import { logEvent } from '../observability/logger';
 import { AuthScreen } from '../screens/AuthScreen';
@@ -19,18 +20,17 @@ import { useService } from '../state/ServiceContext';
 import { useCatalog } from '../state/CatalogContext';
 import { useCart } from '../state/CartProvider';
 import { inferCartKind } from './cartKind';
+import { shouldShowTabBar } from './tabVisibility';
 
 const Tab = createBottomTabNavigator();
 
 const TABS = [
-  { key: 'home', label: 'Home', icon: 'home' as const },
-  { key: 'search', label: 'Discover', icon: 'search' as const },
-  { key: 'cart', label: 'Cart', icon: 'shopping-cart' as const },
-  { key: 'orders', label: 'Orders', icon: 'clipboard' as const },
-  { key: 'profile', label: 'You', icon: 'user' as const },
+  { key: 'home', labelKey: 'nav.home', icon: 'home' as const },
+  { key: 'search', labelKey: 'nav.discover', icon: 'search' as const },
+  { key: 'cart', labelKey: 'nav.cart', icon: 'shopping-cart' as const },
+  { key: 'orders', labelKey: 'nav.orders', icon: 'clipboard' as const },
+  { key: 'profile', labelKey: 'nav.you', icon: 'user' as const },
 ];
-
-const TAB_KEYS = new Set(TABS.map((t) => t.key));
 
 function getTabRouteName(state: NavigationState): string {
   return state.routes[state.index]?.name ?? 'home';
@@ -43,6 +43,7 @@ function getLeafRouteName(state: NavigationState): string {
 
 export function RootNavigator({ cartCount = 0 }: { cartCount?: number }) {
   const { colors } = useTheme();
+  const { t } = useLocale();
   const { config } = useService();
   const { stores } = useCatalog();
   const { cart } = useCart();
@@ -52,11 +53,13 @@ export function RootNavigator({ cartCount = 0 }: { cartCount?: number }) {
   const [leafRouteName, setLeafRouteName] = useState('homeMain');
 
   const tabsWithBadges = useMemo(
-    () => TABS.map((t) => ({
-      ...t,
-      badge: t.key === 'cart' && cartCount > 0 ? cartCount : undefined,
+    () => TABS.map((tab) => ({
+      key: tab.key,
+      label: t(tab.labelKey),
+      icon: tab.icon,
+      badge: tab.key === 'cart' && cartCount > 0 ? cartCount : undefined,
     })),
-    [cartCount],
+    [cartCount, t],
   );
   const cartKind = useMemo(() => {
     const store = stores.find((s: { id: string; cuisine?: string | null }) => String(s.id) === String(cart?.storeId));
@@ -70,16 +73,7 @@ export function RootNavigator({ cartCount = 0 }: { cartCount?: number }) {
     logEvent('screen.view', { screen: getLeafRouteName(state) });
   }, []);
 
-  const showTabBar = TAB_KEYS.has(tabRouteName) && (
-    leafRouteName === tabRouteName
-    || leafRouteName.endsWith('Main')
-    || leafRouteName === 'homeMain'
-    || leafRouteName === 'searchMain'
-    || leafRouteName === 'ordersMain'
-    || leafRouteName === 'profileMain'
-    || leafRouteName === 'cart'
-    || leafRouteName === 'cartMain'
-  );
+  const showTabBar = shouldShowTabBar(tabRouteName, leafRouteName);
 
   if (authLoading) {
     return (
@@ -116,8 +110,9 @@ export function RootNavigator({ cartCount = 0 }: { cartCount?: number }) {
                   tabs={tabsWithBadges}
                   activeTab={tabRouteName}
                   accent={config.tint}
-                  accentSoft={config.tintSoft}
                   cartKind={cartKind}
+                  navigationLabel={t('nav.primary')}
+                  translate={t}
                   onTabPress={(key) => {
                     navRef.current?.navigate(key);
                   }}
