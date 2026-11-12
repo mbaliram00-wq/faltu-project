@@ -127,7 +127,7 @@ export async function enqueueCartOp(op: NewCartQueueOp, scope = 'anonymous'): Pr
         (queued) => !(queued.type === 'setQty' && queued.productId === op.productId),
       );
       filtered.push(stamped);
-      await writeQueue(filtered);
+      await writeQueue(filtered, scope);
       return;
     }
 
@@ -189,7 +189,7 @@ export async function replayCartQueue(
       continue;
     }
 
-    await acknowledgeCartOp(op.queueId!);
+    await acknowledgeCartOp(op.queueId!, scope);
     replayed++;
   }
 }
