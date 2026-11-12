@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -54,8 +55,11 @@ export function CategoryGridScreen() {
   const { cart, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
   const { handleAddToCart, dialog } = useCartConflict(storeId);
-  const tileW = productTileWidth();
-  const cols = productGridColumns();
+  // Subscribe to viewport changes so rotation/foldable resizing recalculates
+  // both the category columns and the product tile width.
+  const { width: viewportWidth } = useWindowDimensions();
+  const tileW = useMemo(() => productTileWidth(), [viewportWidth]);
+  const cols = useMemo(() => productGridColumns(), [viewportWidth]);
 
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -146,7 +150,7 @@ export function CategoryGridScreen() {
     (filters.inStockOnly ? 1 : 0) +
     (filters.maxPricePaisa != null ? 1 : 0) + filters.brands.length;
 
-  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const styles = useMemo(() => makeStyles(colors), [colors, viewportWidth]);
 
   const backBtn = (onPress: () => void, label: string, testID?: string) => (
     <TouchableOpacity
