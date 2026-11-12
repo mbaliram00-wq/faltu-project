@@ -2,7 +2,7 @@ import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { haversineKm } from '@faltu/utils/geo';
 import { hmToMinutes, localTimeHm } from '@faltu/utils/time';
 import { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
-import { findCoveredStoreIds, geoIndexStoreCoverages } from './store-geo.js';
+import { findCoveredStoreIds, geoIndexStoreCoverage, geoIndexStoreCoverages, geoRemoveStoreCoverage } from './store-geo.js';
 import type { StoreCoverage, StoreGeoKv } from './store-geo.js';
 import type {
   CityConfig,
@@ -1476,8 +1476,19 @@ export async function setStoreGeo(
   geo: { lat: number; lng: number; radiusKm?: number },
   deps: ConfigServiceDeps = {},
 ): Promise<StoreGeo> {
-  const api = storeApi(deps);
-  if (!api) throw conflict('Store geo store not configured', { code: 'GEO_STORE_UNCONFIGURED' });
+  const rawApi = storeApi(deps);
+  if (!rawApi) throw conflict('Store geo store not configured', { code: 'GEO_STORE_UNCONFIGURED' });
+  const api = rawApi as unknown as {
+    findUnique?: (args: { where: { id: string } }) => Promise<{
+      id: string;
+      lat: number | null;
+      lng: number | null;
+      radiusKm: number | null;
+    } | null>;
+    update?: (args: object) => Promise<{ id: string }>;
+  };
+  if (!api.update) throw conflict('Store geo update is not configured', { code: 'GEO_STORE_UNCONFIGURED' });
+
   const { lat, lng } = geo;
   if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
     throw badRequest('lat must be between -90 and 90');
@@ -1489,18 +1500,75 @@ export async function setStoreGeo(
   if (radiusKm !== null && (!Number.isFinite(radiusKm) || radiusKm <= 0 || radiusKm > 100)) {
     throw badRequest('radiusKm must be > 0 and ≤ 100');
   }
+
+  // Read the old geometry before changing the durable Store row. The old
+  // city anchor is also coverage when this store had no outlet coordinates.
+  const existing = api.findUnique ? await api.findUnique({ where: { id: storeId } }) : null;
+  if (api.findUnique && !existing) throw notFound(`Store not found: ${storeId}`);
+  const linkedCity = (await listCities(deps)).find((city) => city.defaultStoreId === storeId);
+  const previousCoverage: StoreCoverage | null =
+    existing?.lat != null && existing.lng != null
+      ? {
+          storeId,
+          lat: existing.lat,
+          lng: existing.lng,
+          // Exact serviceability uses 5 km when an outlet has no radius.
+          radiusKm: existing.radiusKm ?? 5,
+        }
+      : linkedCity
+        ? {
+            storeId,
+            lat: linkedCity.lat,
+            lng: linkedCity.lng,
+            radiusKm: linkedCity.radiusKm,
+          }
+        : null;
+
+  const nextStoredRadius = radiusKm ?? existing?.radiusKm ?? null;
+  // Keep the candidate index consistent with serviceabilityHit: once an
+  // outlet has its own coordinates, a null radius means 5 km (not city radius).
+  const nextCoverage: StoreCoverage = {
+    storeId,
+    lat,
+    lng,
+    radiusKm: nextStoredRadius ?? 5,
+  };
+  const sameCoverage =
+    previousCoverage != null &&
+    previousCoverage.lat === nextCoverage.lat &&
+    previousCoverage.lng === nextCoverage.lng &&
+    previousCoverage.radiusKm === nextCoverage.radiusKm;
+
+  // Index first: extra/stale candidates are safe because exact DB checks remain
+  // authoritative. If indexing fails, do not move the durable Store geometry.
+  if (deps.geoKv) await geoIndexStoreCoverage(nextCoverage, deps.geoKv);
+
   const data: Record<string, unknown> = { lat, lng };
   if (radiusKm !== null) data['radiusKm'] = radiusKm;
-  const updated = await (api.update as (a: object) => Promise<{ id: string }>)({
-    where: { id: storeId },
-    data,
-  });
-  if (!updated) {
-    throw notFound(`Store not found: ${storeId}`);
+  let updated: { id: string };
+  try {
+    updated = await (api.update as (a: object) => Promise<{ id: string }>)({
+      where: { id: storeId },
+      data,
+    });
+  } catch (error) {
+    // Best-effort rollback of the new candidate coverage. The old DB geometry
+    // and its old candidate coverage remain unchanged.
+    if (deps.geoKv && !sameCoverage) {
+      try { await geoRemoveStoreCoverage(nextCoverage, deps.geoKv); } catch { /* stale candidate is safe */ }
+    }
+    throw error;
   }
-  return { storeId, lat, lng, radiusKm };
-}
+  if (!updated) throw notFound(`Store not found: ${storeId}`);
 
+  // Removing old cells after the DB write can only leave harmless extra
+  // candidates if Redis is temporarily unavailable; exact checks reject them.
+  if (deps.geoKv && previousCoverage && !sameCoverage) {
+    try { await geoRemoveStoreCoverage(previousCoverage, deps.geoKv); } catch { /* stale candidate is safe */ }
+  }
+
+  return { storeId, lat, lng, radiusKm: nextStoredRadius };
+}
 /**
  * Per-store serviceability override for a store (null = none configured).
  */
@@ -1810,7 +1878,7 @@ export async function rebuildServiceabilityIndex(
       storeId: s.storeId,
       lat: s.lat,
       lng: s.lng,
-      radiusKm: s.radiusKm ?? anchor?.radiusKm ?? 5,
+      radiusKm: s.radiusKm ?? 5,
     });
     seen.add(s.storeId);
   }
