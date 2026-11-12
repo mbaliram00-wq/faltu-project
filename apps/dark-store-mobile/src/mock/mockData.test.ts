@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMockDay, canTransition, statusPath } from './mockData';
+import { buildMockDay, canTransition, scenarioData, statusPath } from './mockData';
 import { makeMockClient } from './mockClient';
 
 const DELIVERY_FEE_PAISA = 2900;
@@ -46,4 +46,22 @@ describe('mock dataset', () => {
     expect(delivered).toBeDefined();
     await expect(client.transitionOrderStatus(delivered!.id, 'PICKING')).rejects.toThrow(/illegal transition/);
   });
+
+  it('rebuilds the same dataset for the same seed and clock', () => {
+    const now = Date.UTC(2026, 10, 12, 8, 30, 0);
+    const first = buildMockDay({ now });
+    const second = buildMockDay({ now });
+    expect(second).toEqual(first);
+  });
+
+  it('keeps scenario data deterministic and anchored to the base dataset clock', () => {
+    const base = buildMockDay({ now: Date.UTC(2026, 10, 12, 8, 30, 0) });
+    const first = scenarioData(base, 'busy');
+    const second = scenarioData(base, 'busy');
+    expect(second).toEqual(first);
+    expect(new Date(first.orders[first.orders.length - 1]!.createdAt).getTime()).toBeLessThanOrEqual(
+      Date.parse(base.store.updatedAt),
+    );
+  });
+
 });
