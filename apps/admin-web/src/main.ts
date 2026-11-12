@@ -78,6 +78,8 @@ let inventoryStoreId = '';
 let promos: PromoCode[] = [];
 let returnRequests: ReturnRequest[] = [];
 let supportCases: SupportCase[] = [];
+let supportCaseFilter: 'all' | 'OPEN' | 'RESOLVED' | 'CLOSED' = 'OPEN';
+let supportMutationBusy = false;
 let activeSupportCase: SupportCase | null = null;
 let activeSupportTimeline: SupportTimelineEntry[] = [];
 let supportCaseLoadingId = '';
@@ -196,6 +198,8 @@ function clearAdminView(): void {
   promos = [];
   returnRequests = [];
   supportCases = [];
+  supportCaseFilter = 'OPEN';
+  supportMutationBusy = false;
   activeSupportCase = null;
   activeSupportTimeline = [];
   supportCaseLoadingId = '';
@@ -584,6 +588,9 @@ function render() {
     if (!storeNeedle) return true;
     return [store.name, store.location ?? '', store.cuisine ?? ''].join(' ').toLowerCase().includes(storeNeedle);
   });
+  const visibleSupportCases = supportCases.filter((supportCase) =>
+    supportCaseFilter === 'all' || supportCase.status === supportCaseFilter,
+  );
 
   root!.innerHTML = `
     <main class="wrap">
@@ -1196,6 +1203,68 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
           </tbody>
         </table>
       </section>
+
+      <section class="card admin-data-card" id="panel-support">
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem">Support cases</h2><p class="muted">Buyer and rider complaints, linked order history and response trail</p></div>
+          <span class="admin-count-label">${visibleSupportCases.length} ${supportCaseFilter === 'all' ? 'cases' : supportCaseFilter.toLowerCase() + ' cases'}</span>
+        </div>
+        <div class="admin-table-toolbar">
+          <label for="supportCaseFilter">Queue status<select id="supportCaseFilter">
+            <option value="OPEN" ${supportCaseFilter === 'OPEN' ? 'selected' : ''}>Open</option>
+            <option value="RESOLVED" ${supportCaseFilter === 'RESOLVED' ? 'selected' : ''}>Resolved</option>
+            <option value="CLOSED" ${supportCaseFilter === 'CLOSED' ? 'selected' : ''}>Closed</option>
+            <option value="all" ${supportCaseFilter === 'all' ? 'selected' : ''}>All cases</option>
+          </select></label>
+          <button type="button" id="applySupportFilter" class="ghost">Apply</button>
+        </div>
+        <table>
+          <thead><tr><th>Case</th><th>Intent</th><th>Order</th><th>Status</th><th>Last updated</th><th></th></tr></thead>
+          <tbody>
+            ${visibleSupportCases.length ? visibleSupportCases.map((supportCase) => `
+              <tr>
+                <td><strong>${escapeHtml(supportCase.subject)}</strong><small class="muted admin-cell-sub">${short(supportCase.id)}</small></td>
+                <td>${escapeHtml(supportCase.intent.replaceAll('_', ' '))}</td>
+                <td>${supportCase.orderId ? `<code>${short(supportCase.orderId)}</code>` : '—'}</td>
+                <td><span class="badge">${escapeHtml(supportCase.status)}</span></td>
+                <td class="muted">${escapeHtml(new Date(supportCase.updatedAt).toLocaleString('en-IN'))}</td>
+                <td><button type="button" class="ghost" data-support-view="${escapeHtml(supportCase.id)}">Review</button></td>
+              </tr>`).join('') : '<tr><td colspan="6" class="muted admin-empty-state">No support cases in this queue.</td></tr>'}
+          </tbody>
+        </table>
+      </section>
+
+      ${supportCaseLoadingId ? `<section class="card admin-support-detail" aria-live="polite" aria-busy="true"><span class="admin-spinner" aria-hidden="true"></span> Loading support case…</section>` : ''}
+      ${activeSupportCase ? `
+        <section class="card admin-support-detail">
+          <div class="admin-section-heading"><div><span class="admin-eyebrow">CASE REVIEW</span><h2>${escapeHtml(activeSupportCase.subject)}</h2><p class="muted">Case ${short(activeSupportCase.id)} · ${escapeHtml(activeSupportCase.intent.replaceAll('_', ' '))}${activeSupportCase.orderId ? ` · Order ${short(activeSupportCase.orderId)}` : ''}</p></div><button type="button" class="ghost" id="closeSupportCaseDetail">Close panel</button></div>
+          <p><span class="badge">${escapeHtml(activeSupportCase.status)}</span></p>
+          <div class="admin-support-columns">
+            <div><h3>Conversation</h3>
+              <div class="admin-support-messages">
+                ${activeSupportCase.messages?.length ? activeSupportCase.messages.map((message) => `
+                  <article class="admin-support-message"><div><strong>${escapeHtml(message.authorRole)}</strong><time>${escapeHtml(new Date(message.createdAt).toLocaleString('en-IN'))}</time></div><p>${escapeHtml(message.body)}</p></article>
+                `).join('') : '<p class="muted">No message history was returned for this case.</p>'}
+              </div>
+              ${activeSupportCase.status !== 'CLOSED' ? `
+                <label for="support-reply-body">Reply to customer or rider</label>
+                <textarea id="support-reply-body" rows="3" maxlength="4000" placeholder="Write a clear response. Do not include internal-only notes."></textarea>
+                <button type="button" id="sendSupportReply" ${supportMutationBusy ? 'disabled' : ''}>Send reply</button>` : '<p class="muted">This case is closed. Reopen it before sending another reply.</p>'}
+            </div>
+            <aside><h3>Order & case timeline</h3>
+              <ol class="admin-timeline">
+                ${activeSupportTimeline.length ? activeSupportTimeline.map((entry) => `
+                  <li><strong>${escapeHtml(entry.label)}</strong><time>${escapeHtml(new Date(entry.at).toLocaleString('en-IN'))}</time><p class="muted">${escapeHtml(entry.kind)}${entry.note ? ` · ${escapeHtml(entry.note)}` : ''}</p></li>
+                `).join('') : '<li class="muted">No timeline entries returned.</li>'}
+              </ol>
+            </aside>
+          </div>
+          <div class="admin-support-actions">
+            ${activeSupportCase.status !== 'RESOLVED' ? `<button type="button" class="ghost" data-support-status="RESOLVED" ${supportMutationBusy ? 'disabled' : ''}>Mark resolved</button>` : ''}
+            ${activeSupportCase.status !== 'CLOSED' ? `<button type="button" class="ghost" data-support-status="CLOSED" ${supportMutationBusy ? 'disabled' : ''}>Close case</button>` : ''}
+            ${activeSupportCase.status !== 'OPEN' ? `<button type="button" class="ghost" data-support-status="OPEN" ${supportMutationBusy ? 'disabled' : ''}>Reopen case</button>` : ''}
+          </div>
+        </section>` : ''}
 
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Serviceability checker</h2>
