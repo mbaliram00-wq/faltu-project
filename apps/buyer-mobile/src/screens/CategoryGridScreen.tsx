@@ -1,6 +1,8 @@
 /**
- * CategoryGrid — 2-column category browser for grocery mode.
- * Shows category grid → tap to see products in that category.
+ * CategoryGrid — adaptive grocery category browser.
+ * Category grid → direct product/brand search or tap through to the
+ * category's products. Catalog facets remain the source of category labels
+ * and counts; no category imagery or popularity is invented.
  */
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
@@ -13,6 +15,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { categoryIcon } from '../utils/categoryIcon';
+import { mediaTint } from '../utils/mediaTint';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -43,12 +46,12 @@ interface CategoryItem {
 }
 
 export function CategoryGridScreen() {
-  const { colors, space } = useTheme();
+  const { colors, space, radius, isDark } = useTheme();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
-  const { cart, setQty, adjustQty } = useCart();
+  const { cart, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
   const { handleAddToCart, dialog } = useCartConflict(storeId);
   const tileW = productTileWidth();
@@ -103,16 +106,18 @@ export function CategoryGridScreen() {
 
   const handleCategoryPress = useCallback(async (cat: string) => {
     setSelectedCategory(cat);
+    setFilters(DEFAULT_FILTERS);
     await loadProducts(cat);
   }, [loadProducts]);
 
-  const handleSetQty = useCallback(async (productId: string, next: number) => {
-    try {
-      await setQty(productId, Math.max(0, next));
-    } catch {
-      toast('error', 'Failed to update');
-    }
-  }, [setQty]);
+  const openSearch = useCallback(() => {
+    logEvent('search.opened', { source: 'category_browse', q: null, mode: 'grocery' });
+    (navigation as any).navigate('search', {
+      screen: 'searchMain',
+      params: { focus: true },
+    });
+  }, [navigation]);
+
   const handleAdjustQty = useCallback(async (productId: string, delta: number) => {
     try {
       await adjustQty(productId, delta);
@@ -155,14 +160,34 @@ export function CategoryGridScreen() {
     </TouchableOpacity>
   );
 
-  // Category grid view
+  // Category browser
   if (!selectedCategory) {
     return (
       <View style={styles.root}>
         <View style={styles.header}>
           {backBtn(() => navigation.goBack(), 'Go back', 'category-back')}
-          <Text style={styles.title} accessibilityRole="header">Categories</Text>
+          <Text style={styles.title} accessibilityRole="header">Shop by category</Text>
         </View>
+
+        <TouchableOpacity
+          onPress={openSearch}
+          testID="category-search-entry"
+          style={[
+            styles.searchEntry,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg },
+          ]}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Search grocery products and brands"
+          accessibilityHint="Opens grocery search"
+        >
+          <Feather name="search" size={18} color={colors.accent} accessible={false} />
+          <Text style={[type.body, styles.searchEntryText, { color: colors.textMuted }]}>
+            Search products & brands
+          </Text>
+          <Feather name="chevron-right" size={18} color={colors.textMuted} accessible={false} />
+        </TouchableOpacity>
+
         {loading ? (
           <SkeletonView blocks={GRID_SKELETON} count={2} />
         ) : error ? (
@@ -172,24 +197,38 @@ export function CategoryGridScreen() {
         ) : (
           <FlatList
             data={categories}
-            numColumns={2}
-            key="category-grid"
+            numColumns={cols}
+            key={`category-grid-${cols}`}
             keyExtractor={(c: CategoryItem) => c.value}
-            contentContainerStyle={{ gap: space.xs + 2 }}
-            columnWrapperStyle={{ gap: space.xs + 2 }}
+            contentContainerStyle={{ gap: space.sm }}
+            columnWrapperStyle={cols > 1 ? { gap: space.sm } : undefined}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
             accessibilityRole="grid"
             renderItem={({ item }: { item: CategoryItem }) => (
               <TouchableOpacity
-                style={[styles.gridItem, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 12 }]}
-                activeOpacity={0.7}
+                style={[
+                  styles.gridItem,
+                  { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg },
+                ]}
+                activeOpacity={0.82}
                 onPress={() => void handleCategoryPress(item.value)}
                 accessibilityRole="button"
-                accessibilityLabel={`${item.value}, ${item.count} items`}
+                accessibilityLabel={`${item.value}, ${item.count} ${item.count === 1 ? 'item' : 'items'}`}
               >
-                <Feather name={categoryIcon(item.value)} size={28} color={colors.textSecondary} />
-                <Text style={[type.bodyStrong, styles.gridLabel, { color: colors.text }]} numberOfLines={2}>{item.value}</Text>
-                <Text style={[type.caption, { color: colors.textMuted }]}>{item.count} items</Text>
+                <View
+                  style={[
+                    styles.gridIconWrap,
+                    { backgroundColor: mediaTint(item.value, isDark), borderRadius: radius.md },
+                  ]}
+                >
+                  <Feather name={categoryIcon(item.value)} size={26} color={colors.text} accessible={false} />
+                </View>
+                <Text style={[type.bodyStrong, styles.gridLabel, { color: colors.text }]} numberOfLines={2}>
+                  {item.value}
+                </Text>
+                <Text style={[type.caption, { color: colors.textMuted }]}>
+                  {item.count} {item.count === 1 ? 'item' : 'items'}
+                </Text>
               </TouchableOpacity>
             )}
           />
@@ -203,22 +242,62 @@ export function CategoryGridScreen() {
     <View style={styles.root}>
       <View style={styles.header}>
         {backBtn(() => setSelectedCategory(null), 'Back to categories', 'category-list-back')}
-        <Text style={styles.title} accessibilityRole="header">{selectedCategory}</Text>
+        <Text style={[styles.title, styles.categoryTitle]} accessibilityRole="header" numberOfLines={1}>
+          {selectedCategory}
+        </Text>
+        <TouchableOpacity
+          onPress={openSearch}
+          testID="category-search-entry"
+          style={[styles.iconAction, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          accessibilityRole="button"
+          accessibilityLabel="Search grocery products and brands"
+        >
+          <Feather name="search" size={18} color={colors.accent} />
+        </TouchableOpacity>
         <TouchableOpacity
           onPress={() => setFiltersOpen(true)}
           accessibilityRole="button"
           accessibilityLabel={`Sort and filter${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
-          style={[styles.filterBtn, { borderColor: activeFilterCount ? colors.accent : colors.border, backgroundColor: activeFilterCount ? colors.accentPale : colors.surface }]}
+          style={[
+            styles.iconAction,
+            {
+              borderColor: activeFilterCount ? colors.accent : colors.border,
+              backgroundColor: activeFilterCount ? colors.accentPale : colors.surface,
+            },
+          ]}
         >
-          <Feather name="sliders" size={18} color={activeFilterCount ? colors.accentDeep : colors.textSecondary} />
+          <Feather
+            name="sliders"
+            size={18}
+            color={activeFilterCount ? colors.accentDeep : colors.textSecondary}
+          />
         </TouchableOpacity>
       </View>
+
       {menuLoading ? (
         <SkeletonView blocks={GRID_SKELETON} count={3} />
       ) : error ? (
         <EmptyStateView kind="offline" onCTA={() => void loadProducts(selectedCategory)} />
       ) : products.length === 0 ? (
         <EmptyStateView kind="browse" onCTA={() => void loadProducts(selectedCategory)} />
+      ) : shownProducts.length === 0 ? (
+        <View style={styles.filteredEmpty} testID="category-filter-empty">
+          <Feather name="filter" size={28} color={colors.textMuted} accessible={false} />
+          <Text style={[type.bodyStrong, { color: colors.text, textAlign: 'center' }]}>
+            No products match these filters
+          </Text>
+          <Text style={[type.caption, { color: colors.textMuted, textAlign: 'center' }]}>
+            Clear the filters to see all products in this category.
+          </Text>
+          <TouchableOpacity
+            onPress={() => setFilters(DEFAULT_FILTERS)}
+            style={[styles.clearFiltersButton, { backgroundColor: colors.accent, borderRadius: radius.md }]}
+            accessibilityRole="button"
+            accessibilityLabel="Clear filters"
+          >
+            <Text style={[type.label, { color: colors.textOnAccent }]}>Clear filters</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <FlatList
           data={shownProducts}
@@ -230,30 +309,31 @@ export function CategoryGridScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           renderItem={({ item }: { item: StoreProduct }) => (
             <View style={{ width: tileW, marginBottom: 8 }}>
-            <ProductTile
-              width={tileW}
-              product={item}
-              cartQty={cartItems[String(item.id)] ?? 0}
-              isFavorite={favorites.has(String(item.id))}
-              onAdd={() => {
-                logEvent('cart.quick_add', { productId: String(item.id), source: 'category' });
-                void handleAddToCart(String(item.id));
-              }}
-              onDec={() => void handleAdjustQty(String(item.id), -1)}
-              onInc={() => void handleAdjustQty(String(item.id), 1)}
-              onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
-              onPress={() =>
-                (navigation as any).navigate('productDetail', {
-                  productId: String(item.id),
-                  product: item,
-                  storeId,
-                })
-              }
-            />
+              <ProductTile
+                width={tileW}
+                product={item}
+                cartQty={cartItems[String(item.id)] ?? 0}
+                isFavorite={favorites.has(String(item.id))}
+                onAdd={() => {
+                  logEvent('cart.quick_add', { productId: String(item.id), source: 'category' });
+                  void handleAddToCart(String(item.id));
+                }}
+                onDec={() => void handleAdjustQty(String(item.id), -1)}
+                onInc={() => void handleAdjustQty(String(item.id), 1)}
+                onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
+                onPress={() =>
+                  (navigation as any).navigate('productDetail', {
+                    productId: String(item.id),
+                    product: item,
+                    storeId,
+                  })
+                }
+              />
             </View>
           )}
         />
       )}
+
       <FiltersSheet
         visible={filtersOpen}
         filters={filters}
@@ -268,12 +348,75 @@ export function CategoryGridScreen() {
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bgRaised, padding: 16, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
-    header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-    backBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginLeft: -12 },
-    title: { ...type.title, color: colors.text },
-    gridItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 20, borderWidth: StyleSheet.hairlineWidth, gap: 4 },
+    root: {
+      flex: 1,
+      backgroundColor: colors.bgRaised,
+      padding: 16,
+      maxWidth: maxContentWidth(),
+      alignSelf: 'center',
+      width: '100%',
+    },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+    backBtn: {
+      width: MIN_TAP_TARGET,
+      height: MIN_TAP_TARGET,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginLeft: -12,
+    },
+    title: { ...type.title, color: colors.text, flexShrink: 1 },
+    categoryTitle: { flex: 1 },
+    searchEntry: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      minHeight: 54,
+      paddingHorizontal: 14,
+      borderWidth: 1,
+      marginBottom: 16,
+    },
+    searchEntryText: { flex: 1 },
+    searchBtn: {},
+    iconAction: {
+      width: MIN_TAP_TARGET,
+      height: MIN_TAP_TARGET,
+      borderRadius: 12,
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    gridItem: {
+      flex: 1,
+      minWidth: 0,
+      minHeight: 148,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 10,
+      paddingVertical: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      gap: 8,
+    },
+    gridIconWrap: {
+      width: 52,
+      height: 52,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     gridLabel: { textAlign: 'center' },
+    filteredEmpty: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 24,
+      gap: 10,
+    },
+    clearFiltersButton: {
+      minHeight: MIN_TAP_TARGET,
+      paddingHorizontal: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 4,
+    },
     filterBtn: { width: 44, height: 44, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   });
 }
