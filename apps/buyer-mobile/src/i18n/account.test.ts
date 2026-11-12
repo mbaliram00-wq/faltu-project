@@ -11,6 +11,9 @@ describe('account i18n', () => {
     expect(t('en', 'addr.pinForAddress')).toBe('Pin this address with current location');
     expect(t('hi', 'addr.locality')).toBe('गाँव / टोला / मोहल्ला');
     expect(t('bho', 'addr.block')).toBe('प्रखंड / कस्बा');
+    expect(t('en', 'addr.useMapPin')).toBe('Use this pin');
+    expect(t('hi', 'addr.adjustPin')).toBe('मैप पर पिन ठीक करें');
+    expect(t('bho', 'addr.pinAdjusted')).toBe('डिलीवरी पिन अपडेट हो गइल');
     expect(t('en', 'addr.removeTitle')).toBe('Remove address?');
     expect(t('en', 'addr.remove')).toBe('Remove');
     expect(t('hi', 'checkout.deliverTo')).toBe('यहाँ डिलीवरी करें');
