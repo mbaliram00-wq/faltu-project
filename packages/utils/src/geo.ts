@@ -109,17 +109,24 @@ export function geohashCells(
   return [...cells];
 }
 
-/** Adjacent cells (8 neighbors) of a geohash — for point lookups at cell edges. */
+/**
+ * Adjacent cells (8 neighbors) of a geohash — for point lookups at cell edges.
+ *
+ * The geohash layout puts longitude on even bit positions and latitude on odd
+ * ones, so a `precision`-char cell has ceil(5p/2) longitude bits and
+ * floor(5p/2) latitude bits. Offsets step 0.75 of a cell so the encode lands
+ * inside the neighbor cell instead of on the shared boundary.
+ */
 export function geohashNeighbors(cell: string): string[] {
   const { lat, lng } = geohashDecode(cell);
   const precision = cell.length;
-  const dLat = cellLatSpan(precision);
-  const dLng = cellLngSpan(precision);
+  const dLat = 180 / 2 ** Math.floor((precision * 5) / 2);
+  const dLng = 360 / 2 ** Math.ceil((precision * 5) / 2);
   const out: string[] = [];
   for (const dLa of [-1, 0, 1]) {
     for (const dLn of [-1, 0, 1]) {
       if (dLa === 0 && dLn === 0) continue;
-      out.push(geohashEncode(lat + dLa * dLat, lng + dLn * dLng, precision));
+      out.push(geohashEncode(lat + dLa * 0.75 * dLat, lng + dLn * 0.75 * dLng, precision));
     }
   }
   return out;

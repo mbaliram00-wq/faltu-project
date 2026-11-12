@@ -17,7 +17,7 @@ describe('restaurant detail address eligibility', () => {
     expect(source).toContain('testID="restaurant-delivery-checking"');
     expect(source).toContain('testID="restaurant-delivery-unavailable"');
     expect(source).toContain('Delivery could not be verified. Checkout will check again.');
-    expect(source).toContain('orderable={canAddItems}');
+    expect(source).toContain('orderable={canAddItems && !menuError && !menuRefreshing}');
     expect(source).toContain('outletDeliveryState !== \'unavailable\'');
   });
 });
