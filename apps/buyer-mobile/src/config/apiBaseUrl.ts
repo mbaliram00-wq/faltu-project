@@ -11,9 +11,10 @@ export function resolveApiBaseUrl(configuredUrl: string | undefined, isDevBuild:
     throw new Error('EXPO_PUBLIC_API_URL is required for buyer release builds.');
   }
 
+  const normalizedUrl = configuredUrl.trim();
   let parsed: URL;
   try {
-    parsed = new URL(configuredUrl);
+    parsed = new URL(normalizedUrl);
   } catch {
     throw new Error('EXPO_PUBLIC_API_URL must be an absolute HTTP(S) URL.');
   }
@@ -26,11 +27,13 @@ export function resolveApiBaseUrl(configuredUrl: string | undefined, isDevBuild:
     throw new Error('Buyer release builds require an HTTPS API URL.');
   }
 
-  if (!isDevBuild && ['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsed.hostname.toLowerCase())) {
+  const hostname = parsed.hostname.toLowerCase();
+  const isLoopback = hostname === 'localhost' || hostname === '[::1]' || hostname === '::1' || hostname.startsWith('127.');
+  if (!isDevBuild && isLoopback) {
     throw new Error('Buyer release builds cannot target a loopback API host.');
   }
 
-  return configuredUrl.endsWith('/') ? configuredUrl.slice(0, -1) : configuredUrl;
+  return normalizedUrl.endsWith('/') ? normalizedUrl.slice(0, -1) : normalizedUrl;
 }
 
 export function apiBaseUrl(): string {
