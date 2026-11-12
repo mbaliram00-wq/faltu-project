@@ -92,4 +92,52 @@ describe('mock dataset', () => {
     await expect(client.postInventoryCount('22222222-2222-4222-8222-222222222222', [{ productId: item.productId, countedQty: -1 }])).rejects.toThrow(/non-negative integer/);
   });
 
+  it('matches picker lifecycle and substitution category/price rules', async () => {
+    const { client, state } = makeMockClient('normal');
+    const original = state.products.find((product) => product.name === 'Amul Butter 100g')!;
+    const allowed = state.products.find((product) => product.name === 'Amul Milk 1L')!;
+    const tooExpensive = state.products.find((product) => product.name === 'Pouch Paneer 200g')!;
+    const order = state.orders[0]!;
+    order.status = 'PICKING';
+    order.items = [{
+      productId: original.id,
+      quantity: 1,
+      unitPricePaisa: original.pricePaisa,
+      name: original.name,
+    }];
+
+    const candidates = await client.suggestSubstituteCandidates(order.id, original.id);
+    expect(candidates.map((candidate) => candidate.productId)).toContain(allowed.id);
+    expect(candidates.map((candidate) => candidate.productId)).not.toContain(tooExpensive.id);
+    await expect(client.substituteOrderItem(order.id, {
+      productId: original.id,
+      substituteProductId: tooExpensive.id,
+    })).rejects.toThrow(/substitute too expensive/);
+
+    const otherCategory = state.products.find((product) => product.category !== original.category)!;
+    await expect(client.substituteOrderItem(order.id, {
+      productId: original.id,
+      substituteProductId: otherCategory.id,
+    })).rejects.toThrow(/same category/);
+
+    const updated = await client.substituteOrderItem(order.id, {
+      productId: original.id,
+      substituteProductId: allowed.id,
+    });
+    expect(updated.items[0]?.productId).toBe(allowed.id);
+    expect(updated.items[0]?.substituteOfProductId).toBe(original.id);
+    await expect(client.substituteOrderItem(order.id, {
+      productId: allowed.id,
+      substituteProductId: original.id,
+    })).rejects.toThrow(/already substituted/);
+  });
+
+  it('rejects picker quantity updates outside PICKING', async () => {
+    const { client } = makeMockClient('normal');
+    const order = (await client.listOrders())[0]!;
+    await expect(client.setPickItemPickedQty(order.id, order.items[0]!.productId, 1)).rejects.toThrow(
+      /require PICKING status/,
+    );
+  });
+
 });
