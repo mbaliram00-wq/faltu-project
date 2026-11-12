@@ -427,6 +427,7 @@ async function refresh() {
     supportCasesError = error instanceof Error ? error.message : 'Support cases could not be loaded';
   }
   inventorySummary = null;
+  inventoryReconciliation = null;
   try {
     if (inventoryStoreId) {
       const inv = await api.listStoreInventory(inventoryStoreId, { limit: 200 });
