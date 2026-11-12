@@ -9,7 +9,7 @@ describe('restaurant detail address eligibility', () => {
   it('checks the selected restaurant once for the chosen delivery pin', () => {
     expect(source).toContain('api.raw.checkServiceability({ lat, lng, storeId })');
     expect(source).toContain('outletDeliveryEligibility(result, storeId)');
-    expect(source).toContain('}, [api, lat, lng, storeId]);');
+    expect(source).toContain('}, [api, deliveryProbeKey, lat, lng, storeId]);');
     expect(source).not.toContain('api.raw.checkServiceability({ lat, lng })');
   });
 
