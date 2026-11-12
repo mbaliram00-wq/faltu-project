@@ -40,3 +40,33 @@ Reviewed `apps/admin-web`, `apps/admin-mobile`, the shared `docs/UI_UX_SYSTEM.md
 4. Add web DOM-level tests for session expiry, stale-write blocking, confirmations and navigation. Existing boot coverage is intentionally shallow. The incident order deep-link/timeline path now has a source-contract regression test, but it still needs an executed test and emulator run.
 5. Verify evidence attachment URLs allow only HTTPS and expected storage hosts before using them as image/link sources.
 6. Run mobile emulator checks on low-end Android, including offline reconnect, OTP expiry, accessibility scaling, rotation/tablet layout and confirmation dismissal.
+
+## Follow-up implementation — 2026-11-12
+
+**Status:** Partial implementation committed to `master`. Runtime/browser/device verification remains blocked.
+
+### Delivered in this follow-up
+
+- Reframed `apps/admin-web` as an operations workspace with desktop sidebar, mobile section navigation, a clearer sign-in shell and responsive data tables. Existing cookie-session authentication, CSRF behavior, stale-snapshot write blocking and explicit confirmations were preserved.
+- Added order search across the loaded order set (order, buyer, store and hydrated item fields), plus Food/Grocery segmentation derived from the linked store contract. The API contract defines `cuisine === null` as grocery; missing store classification stays Unknown rather than being guessed.
+- Replaced the order-event status toast with an order timeline panel that renders the authoritative timeline events.
+- Added store search and Food/Grocery filters, with explicit availability, intake mode, ETA and delivery-fee fields.
+- Added the server-provided inventory summary, recent inventory adjustment history and a facility-scoped reconciliation report. Low-stock count uses the API's policy threshold; the admin UI does not invent a numeric threshold. Reconciliation uses the existing read-only `GET /inventory/:storeId/reconcile` contract.
+- Added a support-case workbench using existing list, case-detail, timeline, reply and status-update APIs. Reply, resolve, close and reopen actions require a fresh online snapshot and explicit confirmation. Support list failures have a visible retry state. Message and timeline content is escaped before rendering.
+- Replaced the fleet map's fixed Gurgaon demo anchor with a relative scatter plot fitted to current valid GPS fixes. Invalid, stale and future-dated fixes are discarded. This is explicitly not a street map or route view.
+- Added INR formatting for order/payment totals and regression coverage for the redesigned signed-out shell, the operations overview, action-impact descriptors and dynamic fleet projection.
+
+### Verification status
+
+- GitHub source/contract inspection: completed for the updated admin renderer, shared API-client types/methods, fleet projection and action-safety modules.
+- Source-level consistency checks: passed for the new navigation targets, unique session controls, support/inventory API references, confirmed support actions and dynamic fleet projection.
+- Added/updated test source: `main.test.ts`, `fleet-map.test.ts`, and `lib/action-safety.test.ts`. **These tests have not been executed locally.**
+- GitHub Actions run `43277429607` (commit `f334efdce02b87cc7ece6107b8914531877d8f39`) failed on `integration`, `docker` and `gate (24)`. A retry (attempt 2) failed in the same jobs. GitHub exposed no job steps; log downloads returned 404. This is an unresolved runner/CI failure, not evidence that these changes passed or failed compilation. Local pnpm build, Vitest, browser visual regression and device checks remain outstanding.
+
+### Remaining product and contract gaps
+
+1. **Admin audit trail and granular RBAC:** no admin-wide audit-log or role-permission listing contract was found in `packages/api-client/src/index.ts`. Do not add a pretend audit-log screen or infer authorization from the frontend. Backend-owned audit events and permission claims need to be defined first.
+2. **Platform-wide payouts and settlements:** the API client exposes self-scoped `listMySettlements`, but no admin-wide payout/settlement listing endpoint. The current finance area therefore covers payments, refunds, order-settlement actions and surfaced money exceptions only. Add an admin-scoped endpoint before building a payout ledger.
+3. **Regional compliance:** the existing welfare panel still calls the Karnataka compliance contract. Bihar applicability and state-specific policy must be confirmed before changing the state code, fee model or filing workflow.
+4. **Fleet geography:** the new point spread avoids the false fixed-city anchor but has no streets, zone boundaries, geocoding or routing. A true Bihar service-area map requires a verified service-area/city-boundary source and a separate map implementation.
+5. **Runtime evidence:** verify with the monorepo's actual pnpm commands, DOM-level tests, desktop/tablet/mobile browser screenshots, keyboard/screen-reader checks and low-end Android browser profile before treating the redesign as release-ready.
