@@ -71,6 +71,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const { token } = useAuth();
   const buyerId = buyerIdFromAccessToken(token);
   const queueScope = buyerId ? `buyer:${buyerId}` : 'anonymous';
+  const assertOfflineQueueOwner = useCallback(() => {
+    if (!buyerId) throw new Error('Sign in to save cart changes while offline.');
+  }, [buyerId]);
 
   const api = getApiClient();
 
@@ -317,6 +320,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     addToCartInFlight.current.add(productId);
     const mutationId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const queueOfflineAdd = async () => {
+      assertOfflineQueueOwner();
       await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1, customizations, idempotencyKey: mutationId }, queueScope);
       logEvent('cart.add_offline', { productId, storeId });
       // Optimistic local update mirrors the action queued for the next sync.
@@ -396,6 +400,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (e) {
       if (isRetryableCartError(e)) {
+        assertOfflineQueueOwner();
         const pending = qtyTarget.current[productId] ?? attempted;
         delete qtyTarget.current[productId];
         if (pending <= 0) await enqueueCartOp({ type: 'remove', productId }, queueScope);
@@ -425,12 +430,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         qtyRunner.current[productId] = p;
       }
     }
-  }, [api, queueScope]);
+  }, [api, queueScope, assertOfflineQueueOwner]);
 
   const setQty = useCallback(async (productId: string, next: number) => {
     await replayQueue();
     const target = Math.min(Math.max(next, 0), 99);
     if (await cartQueueLength(queueScope) > 0) {
+      assertOfflineQueueOwner();
       if (target === 0) await enqueueCartOp({ type: 'remove', productId }, queueScope);
       else await enqueueCartOp({ type: 'setQty', productId, quantity: target }, queueScope);
       applyQtyLocal(productId, target);
@@ -443,7 +449,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     const p = runQty(productId);
     qtyRunner.current[productId] = p;
     return p;
-  }, [applyQtyLocal, runQty, replayQueue, queueScope]);
+  }, [applyQtyLocal, runQty, replayQueue, queueScope, assertOfflineQueueOwner]);
 
   // Delta-based quantity change: avoids stale-base lost updates on rapid taps
   // because the pending target is advanced relative to itself, not to a
@@ -462,6 +468,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     try {
       await replayQueue();
       if (await cartQueueLength(queueScope) > 0) {
+        assertOfflineQueueOwner();
         await enqueueCartOp({ type: 'remove', productId }, queueScope);
         setCart((prev) => prev
           ? { ...prev, items: prev.items.filter((i) => String(i.productId) !== productId) }
@@ -473,6 +480,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       logEvent('cart.remove', { productId, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
     } catch (e) {
       if (isRetryableCartError(e)) {
+        assertOfflineQueueOwner();
         await enqueueCartOp({ type: 'remove', productId }, queueScope);
         setCart((prev) => {
           if (!prev) return prev;
@@ -484,7 +492,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       removeFromCartRef.current = false;
     }
-  }, [api, replayQueue, queueScope]);
+  }, [api, replayQueue, queueScope, assertOfflineQueueOwner]);
 
   const clearCart = useCallback(async () => {
     if (clearCartRef.current) return;
@@ -492,6 +500,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     try {
       await replayQueue();
       if (await cartQueueLength(queueScope) > 0) {
+        assertOfflineQueueOwner();
         await enqueueCartOp({ type: 'clear' }, queueScope);
         setCart((prev) => (prev ? { ...prev, items: [] } : prev));
         return;
@@ -501,6 +510,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       logEvent('cart.clear', {});
     } catch (e) {
       if (isRetryableCartError(e)) {
+        assertOfflineQueueOwner();
         await enqueueCartOp({ type: 'clear' }, queueScope);
         setCart((prev) => (prev ? { ...prev, items: [] } : prev));
         return;
@@ -509,7 +519,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       clearCartRef.current = false;
     }
-  }, [api, replayQueue, queueScope]);
+  }, [api, replayQueue, queueScope, assertOfflineQueueOwner]);
 
   const reorder = useCallback(async (orderId?: string) => {
     await replayQueue();
