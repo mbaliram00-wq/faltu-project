@@ -1,13 +1,14 @@
 /**
- * cartQueue — serialized offline cart mutation queue in AsyncStorage.
+ * cartQueue — buyer-scoped, serialized offline cart mutation queue.
  *
- * All storage reads/writes are serialized within this JS runtime. Replay takes
- * one operation at a time; a transient failure can be prepended ahead of any
- * newer operations added while the request was in flight.
+ * A queue is partitioned by the authenticated buyer subject. A different
+ * signed-in account can never dequeue or replay another buyer's pending ops.
+ * Storage access is serialized within this JS runtime.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const QUEUE_KEY = 'faltu:cart:queue';
+const QUEUE_KEY_PREFIX = 'faltu:cart:queue:';
+const BUYER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface CartQueueOp {
   type: 'add' | 'setQty' | 'remove' | 'clear';
@@ -27,19 +28,26 @@ function serialized<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function readQueue(): Promise<CartQueueOp[]> {
-  const raw = await AsyncStorage.getItem(QUEUE_KEY);
+function storageKey(buyerId: string): string {
+  if (!BUYER_ID_RE.test(buyerId)) {
+    throw new Error('Offline cart queue requires an authenticated buyer UUID.');
+  }
+  return `${QUEUE_KEY_PREFIX}${buyerId.toLowerCase()}`;
+}
+
+async function readQueue(key: string): Promise<CartQueueOp[]> {
+  const raw = await AsyncStorage.getItem(key);
   if (!raw) return [];
   const value: unknown = JSON.parse(raw);
   if (!Array.isArray(value)) throw new Error('Offline cart queue is corrupted.');
   return value as CartQueueOp[];
 }
 
-async function writeQueue(queue: CartQueueOp[]): Promise<void> {
+async function writeQueue(key: string, queue: CartQueueOp[]): Promise<void> {
   if (queue.length === 0) {
-    await AsyncStorage.removeItem(QUEUE_KEY);
+    await AsyncStorage.removeItem(key);
   } else {
-    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    await AsyncStorage.setItem(key, JSON.stringify(queue));
   }
 }
 
@@ -50,20 +58,24 @@ function sameCustomizations(
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
-export function enqueueCartOp(op: Omit<CartQueueOp, 'timestamp'>): Promise<void> {
+export function enqueueCartOp(
+  buyerId: string,
+  op: Omit<CartQueueOp, 'timestamp'>,
+): Promise<void> {
+  const key = storageKey(buyerId);
   return serialized(async () => {
-    const queue = await readQueue();
+    const queue = await readQueue(key);
     const stamped: CartQueueOp = { ...op, timestamp: Date.now() };
 
     if (op.type === 'clear') {
-      await writeQueue([stamped]);
+      await writeQueue(key, [stamped]);
       return;
     }
 
     if (op.type === 'remove' && op.productId) {
       const filtered = queue.filter((item) => item.productId !== op.productId);
       filtered.push(stamped);
-      await writeQueue(filtered);
+      await writeQueue(key, filtered);
       return;
     }
 
@@ -72,7 +84,7 @@ export function enqueueCartOp(op: Omit<CartQueueOp, 'timestamp'>): Promise<void>
         (item) => !(item.type === 'setQty' && item.productId === op.productId),
       );
       filtered.push(stamped);
-      await writeQueue(filtered);
+      await writeQueue(key, filtered);
       return;
     }
 
@@ -88,44 +100,48 @@ export function enqueueCartOp(op: Omit<CartQueueOp, 'timestamp'>): Promise<void>
       ) {
         last.quantity = (last.quantity ?? 1) + (op.quantity ?? 1);
         last.timestamp = Date.now();
-        await writeQueue(queue);
+        await writeQueue(key, queue);
         return;
       }
     }
 
     queue.push(stamped);
-    await writeQueue(queue);
+    await writeQueue(key, queue);
   });
 }
 
-/** Remove and return only the next operation, retaining FIFO order. */
-export function dequeueNextCartOp(): Promise<CartQueueOp | null> {
+/** Remove and return only the next operation for this buyer, retaining FIFO order. */
+export function dequeueNextCartOp(buyerId: string): Promise<CartQueueOp | null> {
+  const key = storageKey(buyerId);
   return serialized(async () => {
-    const queue = await readQueue();
+    const queue = await readQueue(key);
     const next = queue.shift() ?? null;
-    await writeQueue(queue);
+    await writeQueue(key, queue);
     return next;
   });
 }
 
-/** Restore failed operations ahead of anything queued during an in-flight request. */
-export function prependCartOps(ops: CartQueueOp[]): Promise<void> {
+/** Restore failed operations ahead of newer operations for this same buyer. */
+export function prependCartOps(buyerId: string, ops: CartQueueOp[]): Promise<void> {
+  const key = storageKey(buyerId);
   if (ops.length === 0) return Promise.resolve();
   return serialized(async () => {
-    const queue = await readQueue();
-    await writeQueue([...ops, ...queue]);
+    const queue = await readQueue(key);
+    await writeQueue(key, [...ops, ...queue]);
   });
 }
 
-/** Compatibility helper for tests and explicit queue inspection. */
-export function dequeueCartOps(): Promise<CartQueueOp[]> {
+/** Compatibility helper for tests and explicit per-buyer queue inspection. */
+export function dequeueCartOps(buyerId: string): Promise<CartQueueOp[]> {
+  const key = storageKey(buyerId);
   return serialized(async () => {
-    const queue = await readQueue();
-    await writeQueue([]);
+    const queue = await readQueue(key);
+    await writeQueue(key, []);
     return queue;
   });
 }
 
-export function cartQueueLength(): Promise<number> {
-  return serialized(async () => (await readQueue()).length);
+export function cartQueueLength(buyerId: string): Promise<number> {
+  const key = storageKey(buyerId);
+  return serialized(async () => (await readQueue(key)).length);
 }
