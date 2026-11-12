@@ -24,6 +24,7 @@ import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-
 import { useLocale } from '../i18n/LocaleProvider';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { checkoutResumeParams } from '../utils/authContinuation';
+import { useBottomChrome } from '../hooks/useBottomChrome';
 
 type Phase = 'phone' | 'otp';
 
@@ -123,6 +124,7 @@ export function AuthScreen() {
   }, [completeSignIn]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const bottomChrome = useBottomChrome(false);
   const phoneDigits = phone.replace(/\D/g, '');
   const phoneReady = phoneDigits.length === 10;
 
@@ -137,7 +139,7 @@ export function AuthScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingBottom: resumeCheckout ? 24 : bottomChrome }]} keyboardShouldPersistTaps="handled">
         {resumeCheckout ? (
           <TouchableOpacity
             style={styles.backToCart}

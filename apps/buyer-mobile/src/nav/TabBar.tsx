@@ -10,7 +10,7 @@ import {
   View,
   StyleSheet,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
@@ -22,21 +22,26 @@ function CartGlyph({ kind, color }: { kind: CartKind; color: string }) {
   if (kind === 'both') {
     return (
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Feather name="coffee" size={16} color={color} />
+        <MaterialCommunityIcons name="food-takeout-box" size={20} color={color} />
         <Feather name="shopping-bag" size={16} color={color} />
       </View>
     );
   }
-  const name = kind === 'food' ? 'coffee' : kind === 'grocery' ? 'shopping-bag' : 'shopping-cart';
+  if (kind === 'food') {
+    return <MaterialCommunityIcons name="food-takeout-box" size={22} color={color} />;
+  }
+  const name = kind === 'grocery' ? 'shopping-bag' : 'shopping-cart';
   return <Feather name={name} size={20} color={color} />;
 }
 
-function cartA11y(kind: CartKind, badge?: number): string {
-  const n = badge ? `, ${badge} items` : '';
-  if (kind === 'food') return `Food cart${n}`;
-  if (kind === 'grocery') return `Grocery cart${n}`;
-  if (kind === 'both') return `Food and grocery carts${n}. Checkouts are separate.`;
-  return `Cart${n}`;
+function cartA11y(kind: CartKind, badge: number | undefined, t: (key: string) => string): string {
+  const count = badge
+    ? `, ${t(badge === 1 ? 'nav.oneItem' : 'nav.itemCount').replace('{count}', String(badge))}`
+    : '';
+  if (kind === 'food') return `${t('nav.foodCart')}${count}`;
+  if (kind === 'grocery') return `${t('nav.groceryCart')}${count}`;
+  if (kind === 'both') return `${t('nav.bothCarts')}${count}. ${t('nav.checkoutSeparate')}`;
+  return `${t('nav.cart')}${count}`;
 }
 
 interface Tab {
@@ -51,14 +56,15 @@ interface TabBarProps {
   activeTab: string;
   onTabPress: (key: string) => void;
   accent: string;
-  accentSoft?: string;
+  navigationLabel: string;
+  translate: (key: string) => string;
   cartKind?: CartKind;
 }
 
 export const TAB_BAR_HEIGHT = 56;
 export const TAB_BAR_FLOAT_GAP = 10;
 
-export function TabBar({ tabs, activeTab, onTabPress, accent, accentSoft, cartKind = 'empty' }: TabBarProps) {
+export function TabBar({ tabs, activeTab, onTabPress, accent, navigationLabel, translate, cartKind = 'empty' }: TabBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const padBottom = Math.max(insets.bottom, 8);
@@ -79,12 +85,13 @@ export function TabBar({ tabs, activeTab, onTabPress, accent, accentSoft, cartKi
           elevation(colors.shadow, 'raised'),
         ]}
         accessibilityRole="tablist"
+        accessibilityLabel={navigationLabel}
       >
         {tabs.map((tab) => {
           const isActive = activeTab === tab.key;
           const isCart = tab.key === 'cart';
           const color = isActive ? accent : colors.textMuted;
-          const a11y = isCart ? cartA11y(cartKind, tab.badge) : `${tab.label}${tab.badge ? `, ${tab.badge} items` : ''}`;
+          const a11y = isCart ? cartA11y(cartKind, tab.badge, translate) : tab.label;
 
           return (
             <TouchableOpacity
@@ -97,12 +104,7 @@ export function TabBar({ tabs, activeTab, onTabPress, accent, accentSoft, cartKi
               accessibilityLabel={a11y}
               accessibilityState={{ selected: isActive }}
             >
-              <View
-                style={[
-                  styles.iconWrap,
-                  isActive && accentSoft ? { backgroundColor: accentSoft } : null,
-                ]}
-              >
+              <View style={styles.iconWrap}>
                 {isCart ? <CartGlyph kind={cartKind} color={color} /> : <Feather name={tab.icon} size={20} color={color} />}
                 {tab.badge != null && tab.badge > 0 ? (
                   <View style={[styles.badge, { backgroundColor: colors.danger }]}>

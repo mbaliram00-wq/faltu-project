@@ -4,6 +4,18 @@ export const LOCALES = ['en', 'hi', 'bho'] as const;
 export type Locale = (typeof LOCALES)[number];
 
 const EN: Record<string, string> = {
+  'nav.primary': 'Primary navigation',
+  'nav.home': 'Home',
+  'nav.discover': 'Discover',
+  'nav.cart': 'Cart',
+  'nav.orders': 'Orders',
+  'nav.you': 'You',
+  'nav.foodCart': 'Food cart',
+  'nav.groceryCart': 'Grocery cart',
+  'nav.bothCarts': 'Food and grocery carts',
+  'nav.checkoutSeparate': 'Checkouts are separate.',
+  'nav.oneItem': '{count} item',
+  'nav.itemCount': '{count} items',
   'profile.title': 'Profile',
   'profile.addName': 'Add your name',
   'profile.edit': 'Edit',
@@ -182,6 +194,18 @@ const EN: Record<string, string> = {
 };
 
 const HI: Record<string, string> = {
+  'nav.primary': 'मुख्य नेविगेशन',
+  'nav.home': 'होम',
+  'nav.discover': 'खोजें',
+  'nav.cart': 'कार्ट',
+  'nav.orders': 'ऑर्डर',
+  'nav.you': 'आप',
+  'nav.foodCart': 'खाने का कार्ट',
+  'nav.groceryCart': 'किराने का कार्ट',
+  'nav.bothCarts': 'खाने और किराने के कार्ट',
+  'nav.checkoutSeparate': 'दोनों के चेकआउट अलग-अलग हैं।',
+  'nav.oneItem': '{count} आइटम',
+  'nav.itemCount': '{count} आइटम',
   'profile.title': 'प्रोफ़ाइल',
   'profile.addName': 'अपना नाम जोड़ें',
   'profile.edit': 'संपादित करें',
@@ -360,6 +384,18 @@ const HI: Record<string, string> = {
 };
 
 const BHO: Record<string, string> = {
+  'nav.primary': 'मुख्य नेविगेशन',
+  'nav.home': 'होम',
+  'nav.discover': 'खोजीं',
+  'nav.cart': 'कार्ट',
+  'nav.orders': 'ऑर्डर',
+  'nav.you': 'रउआ',
+  'nav.foodCart': 'खाना के कार्ट',
+  'nav.groceryCart': 'किराना के कार्ट',
+  'nav.bothCarts': 'खाना आ किराना के कार्ट',
+  'nav.checkoutSeparate': 'दूनो के चेकआउट अलग-अलग बा।',
+  'nav.oneItem': '{count} गो आइटम',
+  'nav.itemCount': '{count} गो आइटम',
   'profile.title': 'प्रोफाइल',
   'profile.addName': 'आपन नाम जोड़ीं',
   'profile.edit': 'बदलीं',
