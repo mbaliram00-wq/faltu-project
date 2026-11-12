@@ -29,6 +29,7 @@ import { useBottomChrome } from '../hooks/useBottomChrome';
 type Phase = 'phone' | 'otp';
 
 const SEED_BUYER_ID = '11111111-1111-4111-8111-111111111111';
+const E2E_BUYER_ID = process.env.EXPO_PUBLIC_E2E_BUYER_ID;
 
 export function AuthScreen() {
   const { colors } = useTheme();
@@ -114,8 +115,8 @@ export function AuthScreen() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: __DEV__ && process.env.EXPO_PUBLIC_E2E_BUYER_ID?.trim()
-            ? process.env.EXPO_PUBLIC_E2E_BUYER_ID.trim()
+          userId: __DEV__ && E2E_BUYER_ID && E2E_BUYER_ID.trim()
+            ? E2E_BUYER_ID.trim()
             : SEED_BUYER_ID,
           role: 'buyer',
         }),
