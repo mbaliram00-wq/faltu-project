@@ -42,28 +42,27 @@ const ASSIGNMENT = (riderId: string, orderId: string) => ({
 });
 
 describe('calculateWeeklySettlements', () => {
-  it('creates READY settlements for riders at flat drop fee, no deductions', async () => {
+  it('fails closed when delivered rider work has no approved rate card', async () => {
     vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
       ASSIGNMENT('r1', 'o1'),
       ASSIGNMENT('r1', 'o2'),
     ] as never);
-    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([] as never);
-    vi.mocked(prisma.payoutSettlement.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
-      Promise.resolve({ id: 's1', ...args.data })) as never);
 
-    const out = await calculateWeeklySettlements('2026-W31');
+    await expect(calculateWeeklySettlements('2026-W31')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CONFLICT',
+      details: {
+        code: 'RIDER_RATE_CARD_NOT_CONFIGURED',
+        week: '2026-W31',
+        affectedDeliveryCount: 2,
+      },
+    });
 
-    expect(prisma.payoutSettlement.create).toHaveBeenCalledTimes(1);
-    const rider = vi.mocked(prisma.payoutSettlement.create).mock.calls[0]?.[0] as {
-      data: { payeeId: string; grossPaisa: number; deductionsPaisa: number; netPaisa: number; status: string; readiedAt: Date };
-    };
-    expect(rider.data.payeeId).toBe('r1');
-    expect(rider.data.grossPaisa).toBe(5_000);
-    expect(rider.data.deductionsPaisa).toBe(0);
-    expect(rider.data.netPaisa).toBe(5_000);
-    expect(rider.data.status).toBe('READY');
-    expect(rider.data.readiedAt).toBeInstanceOf(Date);
-    expect(out).toHaveLength(1);
+    // The batch is stopped before partner queries or any settlement mutation.
+    expect(prisma.order.findMany).not.toHaveBeenCalled();
+    expect(prisma.payoutSettlement.findMany).not.toHaveBeenCalled();
+    expect(prisma.payoutSettlement.create).not.toHaveBeenCalled();
+    expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
   });
 
   it('creates READY settlements per partner from menu stores only, excluding delivery fee', async () => {
@@ -97,17 +96,18 @@ describe('calculateWeeklySettlements', () => {
     expect(out).toHaveLength(2);
   });
 
-  it('aggregates in one query — no per-rider findMany fan-out', async () => {
+  it('does not write any settlement when rider compensation is unconfigured', async () => {
     vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
       ASSIGNMENT('r1', 'o1'),
       ASSIGNMENT('r2', 'o2'),
     ] as never);
-    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([] as never);
-    vi.mocked(prisma.payoutSettlement.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
-      Promise.resolve({ id: 's', ...args.data })) as never);
-    await calculateWeeklySettlements('2026-W31');
-    expect(prisma.order.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.payoutSettlement.create).toHaveBeenCalledTimes(2);
+
+    await expect(calculateWeeklySettlements('2026-W31')).rejects.toMatchObject({
+      details: { code: 'RIDER_RATE_CARD_NOT_CONFIGURED' },
+    });
+
+    expect(prisma.payoutSettlement.create).not.toHaveBeenCalled();
+    expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
   });
 
   it('skips payees with no deliveries in the week', async () => {
@@ -118,32 +118,43 @@ describe('calculateWeeklySettlements', () => {
     expect(prisma.payoutSettlement.create).not.toHaveBeenCalled();
   });
 
-  it('does not overwrite READY or PAYOUT_CREATED settlements', async () => {
-    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
-      ASSIGNMENT('r1', 'o1'),
+  it('does not overwrite existing READY or PAYOUT_CREATED partner settlements', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([
+      { id: 'o1', totalPaisa: 10_000, deliveryFeePaisa: 0, store: { partnerId: 'p1', cuisine: 'north-indian' } },
     ] as never);
     vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
-      { id: 'existing', payeeId: 'r1', payeeType: 'rider', status: 'PAYOUT_CREATED' },
+      { id: 'existing', payeeId: 'p1', payeeType: 'partner', status: 'PAYOUT_CREATED' },
     ] as never);
-    vi.mocked(prisma.payoutSettlement.update).mockImplementation((() => Promise.resolve({})) as never);
+
     const out = await calculateWeeklySettlements('2026-W31');
+
     expect(out).toHaveLength(0);
     expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
+    expect(prisma.payoutSettlement.create).not.toHaveBeenCalled();
   });
 
-  it('re-opens FAILED/CALCULATING settlements to READY', async () => {
-    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
-      ASSIGNMENT('r1', 'o1'),
+  it('re-opens FAILED partner settlements using the partner fee calculation', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([
+      { id: 'o1', totalPaisa: 10_000, deliveryFeePaisa: 0, store: { partnerId: 'p1', cuisine: 'north-indian' } },
     ] as never);
     vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
-      { id: 'existing', payeeId: 'r1', payeeType: 'rider', status: 'FAILED' },
+      { id: 'existing', payeeId: 'p1', payeeType: 'partner', status: 'FAILED' },
     ] as never);
     vi.mocked(prisma.payoutSettlement.update).mockImplementation(((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'existing', ...args.data })) as never);
+
     const out = await calculateWeeklySettlements('2026-W31');
+
     expect(prisma.payoutSettlement.update).toHaveBeenCalledWith({
       where: { id: 'existing' },
-      data: expect.objectContaining({ status: 'READY', grossPaisa: 2_500 }),
+      data: expect.objectContaining({
+        status: 'READY',
+        grossPaisa: 10_000,
+        deductionsPaisa: 1_500,
+        netPaisa: 8_500,
+      }),
     });
     expect(out).toHaveLength(1);
   });
