@@ -13,7 +13,7 @@
 
 import { assertLocalTestTarget } from '../../../../scripts/local-test-target-guard.mjs';
 
-const API = process.env.API_URL ?? 'http://localhost:3000';
+const API = process.env.API_URL ?? process.env.E2E_API_BASE ?? 'http://localhost:3000';
 assertLocalTestTarget(API, 'API_URL');
 const STORE = '61000000-0000-4000-8000-000000000005'; // Burger Block (food suite)
 const ADMIN = '99999999-9999-4999-8999-999999999999';
