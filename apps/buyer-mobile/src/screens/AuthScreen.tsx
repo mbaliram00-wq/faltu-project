@@ -108,13 +108,15 @@ export function AuthScreen() {
     setDevLoading(true);
     setError('');
     try {
+      const e2eBuyerId = process.env.EXPO_PUBLIC_E2E_BUYER_ID?.trim();
+      const userId = e2eBuyerId || '11111111-1111-4111-8111-111111111111';
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+        throw new Error('E2E buyer id must be a UUID v4.');
+      }
       const res = await fetch(`${apiBaseUrl()}/auth/dev-login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: process.env.EXPO_PUBLIC_E2E_BUYER_ID?.trim() || '11111111-1111-4111-8111-111111111111',
-          role: 'buyer',
-        }),
+        body: JSON.stringify({ userId, role: 'buyer' }),
       });
       if (!res.ok) throw new Error(`Dev login failed (${res.status})`);
       const { token, refreshToken } = await res.json();
