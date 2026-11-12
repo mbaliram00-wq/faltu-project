@@ -40,7 +40,7 @@ export function isRetryableCartError(error: unknown): boolean {
     'connect',
     'aborted',
   ].some((pattern) => message.includes(pattern))
-    || /\\bhttp\\s+(408|429|500|502|503|504)\\b/.test(message);
+    || ['http 408', 'http 429', 'http 500', 'http 502', 'http 503', 'http 504'].some((status) => message.includes(status));
 }
 
 let mutationTail: Promise<void> = Promise.resolve();
