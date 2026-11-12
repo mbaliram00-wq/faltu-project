@@ -120,9 +120,19 @@ export function createOpsSection(deps: OpsSectionDeps) {
           : `5xx <strong>—</strong> (${err.total} req, below sample floor)`
         : null;
 
-      return `<section class="card">
-        <h2 style="margin:0 0 .5rem;font-size:1rem">Ops dashboard</h2>
-        <h3 style="font-size:.9rem;margin:.4rem 0 .3rem">Incidents</h3>
+      return `<section class="card admin-ops" id="panel-overview">
+        <div class="admin-section-heading">
+          <div><span class="admin-eyebrow">LIVE OPERATIONS</span><h2>Operations overview</h2><p class="muted">Marketplace health across food delivery and grocery fulfilment</p></div>
+          <span class="admin-live-indicator"><i aria-hidden="true"></i> Live signals</span>
+        </div>
+        <div class="admin-kpi-grid" aria-label="Operational metrics">
+          <article class="admin-kpi"><span>Orders / min</span><strong>${metrics ? metrics.velocity.perMinute : '—'}</strong><small>Rolling order velocity</small></article>
+          <article class="admin-kpi"><span>Available riders</span><strong>${metrics?.fleet ? metrics.fleet.availableRiders : '—'}</strong><small>${metrics?.fleet ? `of ${metrics.fleet.poolSize} in pool` : 'Fleet metrics unavailable'}</small></article>
+          <article class="admin-kpi"><span>Open incidents</span><strong>${incidents.length}</strong><small>${incidents.some((i) => i.severity === 'CRITICAL') ? 'Requires immediate attention' : 'Current incident signals'}</small></article>
+          <article class="admin-kpi"><span>Money exceptions</span><strong>${moneyExceptions.length}</strong><small>Refund / payment reconciliation</small></article>
+        </div>
+        <div class="admin-ops-grid">
+          <div class="admin-ops-panel"><h3>Incidents</h3>
         ${incidentHtml}
         ${
           metrics
@@ -197,7 +207,10 @@ export function createOpsSection(deps: OpsSectionDeps) {
         }
         <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Fleet map <span class="muted">(ops:fleet live)</span></h3>
         ${fleetSvg}
-        <p class="muted">services: monolith ${serviceHealth.monolith ? '✅' : '❌'} · gateway ${serviceHealth.gateway === null ? 'n/a' : serviceHealth.gateway ? '✅' : '❌'}</p>
+        <p class="muted admin-services">Services · API ${serviceHealth.monolith ? 'healthy' : 'unavailable'} · Gateway ${serviceHealth.gateway === null ? 'unknown' : serviceHealth.gateway ? 'healthy' : 'unavailable'}</p>
+          </div>
+          <aside class="admin-ops-side"><h3>Fleet availability</h3>${fleetSvg}<p class="muted">Idle and busy riders from the live fleet channel. Map pins are illustrative projections, not navigable routes.</p></aside>
+        </div>
       </section>`;
     },
   };
