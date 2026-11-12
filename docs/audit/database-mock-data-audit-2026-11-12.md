@@ -8,7 +8,7 @@
 | ID | Severity | Finding | Change |
 |---|---|---|---|
 | DB1 | P0 | `packages/db/prisma/seed.ts` globally deleted payout clawbacks, payouts, payout settlements, and financial settlements on every seed run. | Removed all global financial-ledger deletes. Seed is for fixed-ID demo upserts only; financial cleanup belongs in isolated disposable fixtures. |
-| DB2 | P0 | The demo seed had no in-code production/target guard. Documentation alone did not prevent an operator from running it against a shared database. | Added `assertDemoSeedAllowed`: explicit `ALLOW_DEMO_SEED=yes`, unconditional `NODE_ENV=production` refusal, PostgreSQL URL validation, local-host allowlist, and a second `ALLOW_REMOTE_DEMO_SEED=yes` opt-in for intentionally isolated remote demos. Guard executes before the pool is created. |
+| DB2 | P0 | The demo seed had no in-code production/target guard. Documentation alone did not prevent an operator from running it against a shared database. | Added `assertDemoSeedAllowed`: explicit `ALLOW_DEMO_SEED=yes`, unconditional `NODE_ENV=production` refusal, PostgreSQL URL validation, local-host allowlist for PostgreSQL, Redis, and Typesense; remote PostgreSQL additionally requires a `demo`/`test` database-name segment, and any remote target requires `ALLOW_REMOTE_DEMO_SEED=yes`. Guard executes before the pool is created. |
 | DB3 | P1 | `make setup`, `make db-reset`, and `db:dev:new` need to continue seeding local demo data under the new guard. | Added explicit opt-in only to these local development bootstrap paths; documented manual opt-in in `docs/modules/db.md`, `docs/DATA_MIGRATION.md`, and `.env.example`. |
 | DB4 | P1 | Mock generator used a global advancing PRNG/counter and import-time clock; repeated builds from the same seed could differ. | Added per-build seed reset and injectable `now`/seed options; scenario generation resets deterministically from its scenario key and inherits the base dataset clock. |
 | DB5 | P1 | Dark-store mock selection depended only on an Expo public environment variable and the dev-tools panel could also be surfaced by that variable. | Required `__DEV__` for mock selection and demo-scenario controls. Production cannot activate the mock client by setting `EXPO_PUBLIC_USE_MOCK`. |
@@ -43,7 +43,7 @@
 ## Safe local verification
 
 ```bash
-pnpm test -- packages/db/prisma/seed-guard.test.ts apps/dark-store-mobile/src/mock/mockData.test.ts
+pnpm test -- packages/db/prisma/seed-guard.test.ts apps/dark-store-mobile/src/mock/mockData.test.ts scripts/local-test-target-guard.test.ts
 pnpm --filter @faltu/db build
 pnpm check:migration-chains
 pnpm verify
