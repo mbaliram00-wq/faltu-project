@@ -82,15 +82,23 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // G7: AbortController for checkout — released on completion or unmount
   const checkoutAbortRef = useRef<AbortController | null>(null);
 
-  // Offline cart queue replay. Each operation remains persisted until its
-  // server call succeeds; a transient failure stops FIFO replay without
-  // dropping the failed item, later items, or the original add idempotency key.
-  // Concurrent callers share one replay promise so a new mutation cannot race
-  // ahead of a backlog that is already being synchronized.
-  const replayPromiseRef = useRef<Promise<void> | null>(null);
+  // Offline cart queue replay. Queue records and replay leases are buyer-scoped.
+  // Keep the active identity in a ref so an account switch stops an old replay
+  // before it can submit the next queued operation with the new buyer's token.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const replayPromiseRef = useRef<{ scope: string; promise: Promise<void> } | null>(null);
+  const replayQueueRef = useRef<(() => Promise<void>) | null>(null);
   const replayQueue = useCallback((): Promise<void> => {
     if (!buyerId) return Promise.resolve();
-    if (replayPromiseRef.current) return replayPromiseRef.current;
+
+    const activeReplay = replayPromiseRef.current;
+    if (activeReplay) {
+      if (activeReplay.scope === queueScope) return activeReplay.promise;
+      // A different buyer is waiting for the previous buyer's in-flight
+      // request to settle. Once it does, invoke the newest callback/scope.
+      return activeReplay.promise.then(() => replayQueueRef.current?.() ?? Promise.resolve());
+    }
 
     const run = (async () => {
       await replayCartQueue(
@@ -117,23 +125,24 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         },
         isRetryableCartError,
         async (_op, error) => {
-          // Server rejected this operation (stock/permission/etc.): remove
-          // only this rejected intent, surface it, and reconcile server truth.
           const msg = error instanceof Error ? error.message : String(error);
           setLoadError(msg);
           try { setCart(await api.getCart()); } catch { /* keep last */ }
         },
         queueScope,
+        () => buyerIdFromAccessToken(tokenRef.current) === buyerId,
       );
     })();
 
-    replayPromiseRef.current = run;
+    const replayLease = { scope: queueScope, promise: run };
+    replayPromiseRef.current = replayLease;
     const clearReplayLock = () => {
-      if (replayPromiseRef.current === run) replayPromiseRef.current = null;
+      if (replayPromiseRef.current === replayLease) replayPromiseRef.current = null;
     };
     void run.then(clearReplayLock, clearReplayLock);
     return run;
   }, [api, buyerId, queueScope]);
+  replayQueueRef.current = replayQueue;
 
   // Retry on startup and foreground. loadCart and every new cart mutation also
   // invoke replay, so returning online does not require a manual app restart.
