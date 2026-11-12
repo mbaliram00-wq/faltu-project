@@ -70,39 +70,60 @@ export function ProfileScreen() {
   const { favorites } = useFavorites();
   const navigation = useNavigation();
   const { clearToken } = useSecureAuth();
-  const { orders, load: loadOrders } = useOrders();
+  const { orders, load: loadOrders, loading: ordersLoading, hasMore: ordersHasMore, error: ordersError } = useOrders();
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [me, setMe] = useState<AuthUser | null>(null);
   const [addresses, setAddresses] = useState<DeliveryPin[]>([]);
+  const [addressesLoaded, setAddressesLoaded] = useState(false);
+  const [addressLoading, setAddressLoading] = useState(false);
+  const [addressError, setAddressError] = useState('');
   const [logoutOpen, setLogoutOpen] = useState(false);
 
   const api = useBuyerApi();
   const booted = useRef(false);
+  const profileRequestRef = useRef(0);
+  const addressRequestRef = useRef(0);
 
-  const loadProfile = useCallback(async () => {
-    if (!booted.current) setLoading(true);
+  const loadAddresses = useCallback(async () => {
+    const requestId = ++addressRequestRef.current;
+    setAddressLoading(true);
+    setAddressError('');
     try {
-      const [meData, r] = await Promise.all([api.me(), api.listDeliveryPins().catch(() => ({ items: [] }))]);
-      setMe(meData);
-      setAddresses(r.items ?? []);
-      setStatus('');
-      booted.current = true;
+      const result = await api.listDeliveryPins();
+      if (requestId !== addressRequestRef.current) return;
+      setAddresses(result.items ?? []);
+      setAddressesLoaded(true);
     } catch (e) {
-      setStatus(errorMessage(e));
+      if (requestId === addressRequestRef.current) setAddressError(errorMessage(e));
     } finally {
-      setLoading(false);
+      if (requestId === addressRequestRef.current) setAddressLoading(false);
     }
   }, [api]);
+
+  const loadProfile = useCallback(async () => {
+    const requestId = ++profileRequestRef.current;
+    if (!booted.current) setLoading(true);
+    const [meResult] = await Promise.allSettled([api.me(), loadAddresses()] as const);
+    if (requestId !== profileRequestRef.current) return;
+    if (meResult.status === 'fulfilled') {
+      setMe(meResult.value);
+      setStatus('');
+      booted.current = true;
+    } else {
+      setStatus(errorMessage(meResult.reason));
+    }
+    setLoading(false);
+  }, [api, loadAddresses]);
 
   useFocusEffect(
     useCallback(() => {
       logEvent('profile_viewed', {});
       void loadProfile();
       // ponytail: profile shows latest order status; only fetch when Orders screen hasn't yet.
-      if (orders.length === 0) void loadOrders();
-    }, [loadProfile, orders.length, loadOrders]),
+      if (orders.length === 0 || ordersError) void loadOrders();
+    }, [loadProfile, orders.length, ordersError, loadOrders]),
   );
 
   const onRefresh = useCallback(() => {
@@ -165,10 +186,17 @@ export function ProfileScreen() {
   const active = orders.find((o) => !DONE.has(String(o.status)));
   const activeName = active?.items?.find((i) => i.name)?.name ?? null;
   const activeStatus = active ? statusLabel(String(active.status)) : '';
-  const addressValue =
-    addresses.length > 1
+  const addressValue = !addressesLoaded
+    ? addressLoading ? t('profile.loading') : t('profile.unavailable')
+    : addresses.length > 1
       ? `${addresses[0]?.label ?? ''} +${addresses.length - 1}`.trim()
       : (addresses[0]?.label ?? t('profile.addPin'));
+  const orderCountValue = ordersLoading && orders.length === 0
+    ? t('profile.loading')
+    : ordersError && orders.length === 0
+      ? t('profile.unavailable')
+      : `${orders.length}${ordersHasMore ? '+' : ''}`;
+  const addressCountValue = addressesLoaded ? String(addresses.length) : t('profile.unavailable');
 
   const go = (to: string, focus?: string) => {
     (navigation as any).navigate(to, to === 'settings' ? { focus: focus ?? null } : undefined);
@@ -235,9 +263,9 @@ export function ProfileScreen() {
 
       <View style={styles.statsRow}>
         {[
-          { label: t('profile.orders'), value: String(orders.length), to: 'orders', testID: 'profile-stat-orders' },
+          { label: t('profile.orders'), value: orderCountValue, to: 'orders', testID: 'profile-stat-orders' },
           { label: t('profile.favourites'), value: String(favorites.size), to: 'favorites', testID: 'profile-stat-favourites' },
-          { label: t('profile.addresses'), value: String(addresses.length), to: 'addressPicker', testID: 'profile-stat-addresses' },
+          { label: t('profile.addresses'), value: addressCountValue, to: 'addressPicker', testID: 'profile-stat-addresses' },
         ].map((s) => (
           <TouchableOpacity
             key={s.to}
@@ -252,6 +280,44 @@ export function ProfileScreen() {
           </TouchableOpacity>
         ))}
       </View>
+
+      {ordersError ? (
+        <View style={[styles.inlineNotice, { borderColor: colors.border, backgroundColor: colors.surface }]} testID="profile-orders-load-error" accessibilityRole="alert">
+          <Text style={[type.caption, styles.noticeText, { color: colors.textMuted }]}>
+            {orders.length > 0 ? t('profile.ordersRefreshFailed') : t('profile.ordersLoadFailed')}
+          </Text>
+          <TouchableOpacity
+            onPress={() => void loadOrders()}
+            disabled={ordersLoading}
+            testID="profile-orders-retry"
+            accessibilityRole="button"
+            accessibilityLabel={t('profile.retryOrders')}
+            accessibilityState={{ disabled: ordersLoading }}
+            style={styles.noticeAction}
+          >
+            <Text style={[type.label, { color: colors.accentDeep }]}>{t('profile.retryOrders')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {addressError ? (
+        <View style={[styles.inlineNotice, { borderColor: colors.border, backgroundColor: colors.surface }]} testID="profile-addresses-load-error" accessibilityRole="alert">
+          <Text style={[type.caption, styles.noticeText, { color: colors.textMuted }]}>
+            {addressesLoaded ? t('profile.addressesRefreshFailed') : t('profile.addressesLoadFailed')}
+          </Text>
+          <TouchableOpacity
+            onPress={() => void loadAddresses()}
+            disabled={addressLoading}
+            testID="profile-addresses-retry"
+            accessibilityRole="button"
+            accessibilityLabel={t('profile.retryAddresses')}
+            accessibilityState={{ disabled: addressLoading }}
+            style={styles.noticeAction}
+          >
+            <Text style={[type.label, { color: colors.accentDeep }]}>{t('profile.retryAddresses')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {active ? (
         <TouchableOpacity
@@ -490,6 +556,18 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     editPill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
     rowIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
     statsRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+    inlineNotice: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: radius.md,
+      paddingHorizontal: space.sm,
+      paddingVertical: 8,
+      marginTop: 8,
+    },
+    noticeText: { flex: 1 }, 
+    noticeAction: { minHeight: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 4 },
     stat: { flex: 1, paddingVertical: 12, paddingHorizontal: 4, alignItems: 'center', gap: 2, borderWidth: StyleSheet.hairlineWidth },
     version: {
       ...type.caption,
