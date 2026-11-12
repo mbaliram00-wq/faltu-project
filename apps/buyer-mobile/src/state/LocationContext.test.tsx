@@ -251,6 +251,19 @@ describe('independent food/grocery serviceability', () => {
     expect(ctx.serviceModes).toEqual(['food', 'grocery']);
     expect(ctx.serviceableStoreIds).toEqual(['restaurant-1', 'dark-store-1']);
   });
+
+  it('city-anchor fallback does not pretend every outlet is geocoded', async () => {
+    store['faltu_location'] = CACHED;
+    apiMock.checkServiceability.mockResolvedValueOnce({
+      scope: 'city',
+      serviceable: true,
+      hits: [hit(true, 'Biryani')],
+      best: hit(true, 'Biryani'),
+    } as any);
+    render(tree());
+    await waitFor(() => expect(ctx.serviceable).toBe(true));
+    expect(ctx.serviceableStoreIds).toBeNull();
+  });
 });
 
 describe('location permission denial', () => {
