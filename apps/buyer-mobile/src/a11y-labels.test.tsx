@@ -168,7 +168,7 @@ function render(node: ReactElement): Seen[] {
 }
 
 const interactive = (nodes: Seen[]) => nodes.filter((n) => n.hasOnPress);
-const navigationTranslate = (key: string): string => ({
+const navigationCopy: Record<string, string> = {
   'nav.foodCart': 'Food cart',
   'nav.groceryCart': 'Grocery cart',
   'nav.bothCarts': 'Food and grocery carts',
@@ -176,7 +176,8 @@ const navigationTranslate = (key: string): string => ({
   'nav.cart': 'Cart',
   'nav.oneItem': '{count} item',
   'nav.itemCount': '{count} items',
-}[key] ?? key);
+};
+const navigationTranslate = (key: string): string => navigationCopy[key] ?? key;
 
 describe('every interactive node exposes label + role', () => {
   const cases: Array<[string, ReactElement]> = [
