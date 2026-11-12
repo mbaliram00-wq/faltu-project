@@ -1,7 +1,7 @@
 # Serviceability Service
 
-**Last Updated:** 2026-11-09
-**Status: Partial** — runtime: `GET /config/serviceability` (config module) + GeoHash coverage index (Redis, reload endpoint) + **per-store coordinates/radius live** (`PATCH /config/stores/:storeId/geo` — overrides the city anchor for distance checks and index tiles). CDC/Redpanda pipeline remains target.
+**Last Updated:** 2026-11-12
+**Status: Partial** — runtime: `GET /config/serviceability` (config module) + GeoHash coverage index (Redis, reload endpoint) + **per-store coordinates/radius live** (`PATCH /config/stores/:storeId/geo` — overrides the city anchor for distance checks and index tiles). Buyer Home and RestaurantDetail use the outlet-aware result; cart quote/checkout revalidate the actual cart outlet. CDC/Redpanda pipeline remains target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)
 
