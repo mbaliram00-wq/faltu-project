@@ -174,8 +174,8 @@ export function makeMockClient(scenario: ScenarioKey) {
       });
       return toOrder(state.orders.find((x) => x.id === orderId));
     },
-    async completeOrderReturn(orderId: string) {
-      return { ok: true } as any;
+    async completeOrderReturn(_orderId: string) {
+      throw new Error('Mock operation is unsupported: return completion requires the backend workflow.');
     },
     async cancelOrder(orderId: string, _opts?: any) {
       return toOrder(adjustOrder(orderId, (o) => { o.status = 'CANCELLED'; }));
@@ -241,13 +241,13 @@ export function makeMockClient(scenario: ScenarioKey) {
       return [] as RiderLoad[];
     },
     async autoAssignDispatch() {
-      return { assigned: 0 } as any;
+      throw new Error('Mock operation is unsupported: dispatch assignment requires the backend workflow.');
     },
     async assignDispatch(_orderId: string, _riderId?: string) {
-      return { ok: true } as any;
+      throw new Error('Mock operation is unsupported: dispatch assignment requires the backend workflow.');
     },
     async createDispatchOffers(_orderId: string, _riderId?: string) {
-      return { count: 0 } as any;
+      throw new Error('Mock operation is unsupported: dispatch offers require the backend workflow.');
     },
     async switchStore(_storeId: string) {
       return { token: 'mock', storeId: STORE_ID, storeName: state.store.name };
