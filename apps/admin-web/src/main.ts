@@ -616,6 +616,7 @@ function render() {
           <a class="admin-nav-link" href="#panel-orders"><span aria-hidden="true">▤</span> Orders <b>${orders.length}</b></a>
           <a class="admin-nav-link" href="#panel-dispatch"><span aria-hidden="true">⌁</span> Dispatch</a>
           <a class="admin-nav-link" href="#panel-returns"><span aria-hidden="true">↩</span> Returns</a>
+          <a class="admin-nav-link" href="#panel-support"><span aria-hidden="true">✉</span> Support cases <b>${supportCases.length}</b></a>
           <div class="admin-sidebar-label">MARKETPLACE</div>
           <a class="admin-nav-link" href="#panel-stores"><span aria-hidden="true">▦</span> Stores & outlets</a>
           <a class="admin-nav-link" href="#panel-inventory"><span aria-hidden="true">▥</span> Inventory</a>
@@ -632,7 +633,7 @@ function render() {
             <div class="admin-page-actions"><span class="admin-updated">${loadedAt ? `Updated ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago` : 'Waiting for data'}</span></div>
           </div>
           <nav class="admin-mobile-nav" aria-label="Admin sections">
-            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-finance">Payments</a><a href="#panel-system">System</a>
+            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-support">Support</a><a href="#panel-finance">Payments</a><a href="#panel-system">System</a>
           </nav>` : ''}
       ${!me ? '<section class="card admin-login">' : ''}
       ${!me ? '<div class="admin-login-copy"><span class="admin-eyebrow">SECURE CONTROL PLANE</span><h1>Administrator sign in</h1><p class="muted">Access is limited to provisioned administrator accounts. Customer accounts cannot enter this workspace.</p></div>' : ''}
@@ -715,54 +716,51 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
           : ''
       }
 
-      <section class="card admin-data-card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-orders">Orders (${orders.length})</h2>
+      <section class="card admin-data-card admin-orders">
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem" id="panel-orders">Orders</h2><p class="muted">Search loaded orders and separate food from grocery fulfilment</p></div>
+          <span class="admin-count-label">${visibleOrders.length} shown / ${orders.length} loaded</span>
+        </div>
+        <div class="admin-table-toolbar">
+          <label class="admin-search-field" for="orderSearchQuery">Search orders<input id="orderSearchQuery" value="${escapeHtml(orderSearch)}" placeholder="Order ID, buyer, store or item" /></label>
+          <label for="orderServiceFilter">Service<select id="orderServiceFilter">
+            <option value="all" ${orderServiceFilter === 'all' ? 'selected' : ''}>All services</option>
+            <option value="food" ${orderServiceFilter === 'food' ? 'selected' : ''}>Food</option>
+            <option value="grocery" ${orderServiceFilter === 'grocery' ? 'selected' : ''}>Grocery</option>
+          </select></label>
+          <button type="button" id="applyOrderSearch" class="ghost">Apply</button>
+        </div>
+        <p class="muted admin-filter-hint">Food and grocery are classified from the linked store record. Unknown store types remain unclassified.</p>
         <table>
-          <thead>
-            <tr><th>Id</th><th>Status</th><th>Total</th><th>Actions</th></tr>
-          </thead>
+          <thead><tr><th>Order</th><th>Service</th><th>Store</th><th>Status</th><th>Items</th><th>Total</th><th>Actions</th></tr></thead>
           <tbody>
-            ${
-              orders.length
-                ? orders
-                    .map(
-                      (o) => `
+            ${visibleOrders.length
+              ? visibleOrders.map((o) => {
+                  const store = storesById.get(o.storeId);
+                  const service = getStoreService(store);
+                  const serviceLabel = service === 'grocery' ? 'Grocery' : service === 'food' ? 'Food' : 'Unknown';
+                  const isStuck = !['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED', 'SETTLED', 'FAILED_DELIVERY'].includes(String(o.status)) &&
+                    !!o.updatedAt && Date.now() - new Date(String(o.updatedAt)).getTime() > 45 * 60 * 1000;
+                  return `
               <tr>
-                <td><code title="${o.id}">${short(String(o.id))}</code></td>
-                <td>
-                  <span class="badge">${escapeHtml(String(o.status))}</span>
-                  ${
-                    !['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED', 'SETTLED', 'FAILED_DELIVERY'].includes(String(o.status)) &&
-                    Date.now() - new Date(String(o.updatedAt ?? '')).getTime() > 45 * 60 * 1000
-                      ? '<span class="badge">stuck</span>'
-                      : ''
-                  }
+                <td><strong><code title="${escapeHtml(o.id)}">${short(String(o.id))}</code></strong><small class="muted admin-cell-sub">${escapeHtml(String(o.createdAt ?? '').slice(0, 16).replace('T', ' ') || 'Date unavailable')}</small></td>
+                <td><span class="admin-service-tag ${service}">${serviceLabel}</span></td>
+                <td><strong>${escapeHtml(store?.name ?? 'Store unavailable')}</strong><small class="muted admin-cell-sub">${short(String(o.storeId))}</small></td>
+                <td><span class="badge">${escapeHtml(String(o.status))}</span>${isStuck ? '<span class="badge status-error">stuck</span>' : ''}</td>
+                <td>${(o.items ?? []).length}</td>
+                <td class="admin-money">${fmtMoney(o.totalPaisa)}</td>
+                <td class="admin-action-cell">
+                  <button type="button" class="ghost" data-events="${escapeHtml(o.id)}">Timeline</button>
+                  ${['CREATED','PENDING_PAYMENT','PAYMENT_CONFIRMED','STORE_ACCEPTED','PICKING','PACKED'].includes(String(o.status))
+                    ? `<button type="button" class="danger" data-cancel="${escapeHtml(o.id)}">Cancel</button>` : ''}
+                  ${String(o.status) === 'RETURN_REQUESTED'
+                    ? `${evidenceThumb(returnsById.get(String(o.id)))}<button type="button" data-complete-return="${escapeHtml(o.id)}">Complete return</button>` : ''}
+                  ${['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(o.status))
+                    ? `<button type="button" data-settle="${escapeHtml(o.id)}">Settle</button>` : ''}
                 </td>
-                <td>${o.totalPaisa ?? '—'}</td>
-                <td class="row">
-                  <button type="button" class="ghost" data-events="${o.id}">Events</button>
-                  ${
-                    ['CREATED','PENDING_PAYMENT','PAYMENT_CONFIRMED','STORE_ACCEPTED','PICKING','PACKED'].includes(String(o.status))
-                      ? `<button type="button" class="danger" data-cancel="${o.id}">Cancel</button>`
-                      : ''
-                  }
-                  ${
-                    String(o.status) === 'RETURN_REQUESTED'
-                      ? `${evidenceThumb(returnsById.get(String(o.id)))}
-                         <button type="button" data-complete-return="${o.id}">Complete return</button>`
-                      : ''
-                  }
-                  ${
-                    ['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(o.status))
-                      ? `<button type="button" data-settle="${o.id}">Settle</button>`
-                      : ''
-                  }
-                </td>
-              </tr>`,
-                    )
-                    .join('')
-                : '<tr><td colspan="4" class="muted">No orders</td></tr>'
-            }
+              </tr>`;
+                }).join('')
+              : '<tr><td colspan="7" class="muted admin-empty-state">No orders match these filters. Clear the search or change the service selection.</td></tr>'}
           </tbody>
         </table>
       </section>
