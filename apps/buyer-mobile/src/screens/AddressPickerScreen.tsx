@@ -80,9 +80,9 @@ export function AddressPickerScreen() {
     if (!line1.trim()) { toast('info', 'Enter an address'); return; }
     setAdding(true);
     try {
-      // Always acquire a fresh fix for a new saved address. Reusing the
-      // cached active pin can attach a newly typed Home/Work label to an
-      // unrelated address the buyer selected earlier.
+      // Request a location fix for this save instead of silently reusing the
+      // active LocationContext coordinates. Expo may return a last-known fix
+      // when a new GPS fix is unavailable; the UI makes that limitation clear.
       const fix = await requestLocation();
       if (!fix) { toast('error', 'Could not get a fresh GPS fix — enable location and retry'); return; }
       await api.addDeliveryPin(fix.lat, fix.lng, composePinLabel(label, line1));
@@ -143,7 +143,7 @@ export function AddressPickerScreen() {
       {/* Add form */}
       <View style={styles.form}>
         <Text style={[type.caption, { color: colors.textMuted }]}>
-          The pin is saved at your fresh GPS position. Enter the house, village, tola or landmark details for the rider; typed text is not automatically geocoded.
+          {t('addr.pinHelp')}
         </Text>
         <TextInput
           ref={line1Ref}
