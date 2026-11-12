@@ -32,7 +32,7 @@ describe('new delivery address pin integrity', () => {
     expect(add).toContain('await setLocation(activated.pin.lat, activated.pin.lng');
     expect(add).toContain("toast('error', `Address saved, but selection failed:");
     expect(add).not.toContain('lat != null && lng != null');
-    expect(source).toContain('const fix = await requestLocation({ apply: false });');
+    expect(source).toContain('const fix = await requestLocation({ apply: false, allowLastKnown: false });');
   });
 
   it('offers native map pin adjustment and syncs explicit current GPS for signed-in buyers', () => {
