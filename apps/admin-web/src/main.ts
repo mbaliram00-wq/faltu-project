@@ -69,6 +69,11 @@ let promos: PromoCode[] = [];
 let returnRequests: ReturnRequest[] = [];
 let svcLat = '';
 let svcLng = '';
+let geoStoreId = '';
+let geoLat = '';
+let geoLng = '';
+let geoRadiusKm = '';
+let geoFormMessage = '';
 /** Timestamp of the last successful authoritative refresh (control-plane freshness). */
 let loadedAt = 0;
 let loading = false;
@@ -699,6 +704,42 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
+      <section class="card admin-data-card" id="panel-outlet-coverage">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Outlet delivery coverage</h2>
+        <p class="muted" style="margin:0 0 .75rem">
+          Configure the delivery pin and radius for a restaurant or dark store. Each saved change updates its GeoHash candidate coverage immediately; the server still verifies exact distance, approval, hours and partner intake.
+        </p>
+        <div class="row" style="gap:.5rem;align-items:end;flex-wrap:wrap">
+          <div style="flex:1;min-width:14rem">
+            <label for="geoStoreId">Outlet</label>
+            <select id="geoStoreId" style="width:100%">
+              <option value="">Choose an outlet</option>
+              ${stores.map((s) => `<option value="${escapeHtml(String(s.id))}" ${geoStoreId === String(s.id) ? 'selected' : ''}>${escapeHtml(String(s.name))} · ${s.cuisine ? 'Food' : 'Grocery'}</option>`).join('')}
+            </select>
+          </div>
+          <button type="button" id="loadOutletGeo" class="ghost">Load saved coverage</button>
+        </div>
+        <div class="row" style="gap:.5rem;align-items:end;flex-wrap:wrap;margin-top:.6rem">
+          <div style="flex:1;min-width:8rem">
+            <label for="geoLat">Latitude</label>
+            <input id="geoLat" type="number" step="any" min="-90" max="90" value="${escapeHtml(geoLat)}" placeholder="25.5941" style="width:100%" />
+          </div>
+          <div style="flex:1;min-width:8rem">
+            <label for="geoLng">Longitude</label>
+            <input id="geoLng" type="number" step="any" min="-180" max="180" value="${escapeHtml(geoLng)}" placeholder="85.1376" style="width:100%" />
+          </div>
+          <div style="flex:1;min-width:8rem">
+            <label for="geoRadiusKm">Delivery radius (km)</label>
+            <input id="geoRadiusKm" type="number" step="0.1" min="0.1" max="100" value="${escapeHtml(geoRadiusKm)}" placeholder="5 (default)" style="width:100%" />
+          </div>
+        </div>
+        <div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.6rem">
+          <button type="button" id="saveOutletGeo">Save outlet coverage</button>
+          <button type="button" id="rebuildServiceability" class="ghost">Rebuild full coverage index</button>
+        </div>
+        <p id="outletGeoMessage" class="muted" role="status" aria-live="polite" style="margin:.5rem 0 0">${escapeHtml(geoFormMessage || 'Select an outlet and load its saved coverage before editing.')}</p>
+      </section>
+
       <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-system">DR controller</h2>
         <p class="muted" style="margin:0 0 .5rem">
@@ -1262,6 +1303,92 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
       })();
     });
   });
+  bindEvent(document.querySelector('#geoStoreId'), 'change', () => {
+    geoStoreId = (document.querySelector('#geoStoreId') as HTMLSelectElement | null)?.value ?? '';
+    geoFormMessage = geoStoreId ? 'Load the saved coverage before editing.' : 'Choose an outlet.';
+    const message = document.querySelector('#outletGeoMessage');
+    if (message) message.textContent = geoFormMessage;
+  });
+
+  bindEvent(document.querySelector('#loadOutletGeo'), 'click', () => {
+    void (async () => {
+      geoStoreId = (document.querySelector('#geoStoreId') as HTMLSelectElement | null)?.value ?? geoStoreId;
+      if (!geoStoreId) { setStatus('Choose an outlet first.'); return; }
+      geoFormMessage = 'Loading outlet coverage…';
+      const message = document.querySelector('#outletGeoMessage');
+      if (message) message.textContent = geoFormMessage;
+      try {
+        const geo = await client().getStoreGeo(geoStoreId);
+        geoLat = geo ? String(geo.lat) : '';
+        geoLng = geo ? String(geo.lng) : '';
+        geoRadiusKm = geo?.radiusKm == null ? '' : String(geo.radiusKm);
+        const latInput = document.querySelector('#geoLat') as HTMLInputElement | null;
+        const lngInput = document.querySelector('#geoLng') as HTMLInputElement | null;
+        const radiusInput = document.querySelector('#geoRadiusKm') as HTMLInputElement | null;
+        if (latInput) latInput.value = geoLat;
+        if (lngInput) lngInput.value = geoLng;
+        if (radiusInput) radiusInput.value = geoRadiusKm;
+        geoFormMessage = geo
+          ? `Saved outlet center loaded · radius ${geo.radiusKm ?? '5 km default'}`
+          : 'No explicit outlet geo override. This outlet may still use its linked city anchor.';
+      } catch (e) {
+        geoFormMessage = `Could not load outlet coverage: ${e instanceof Error ? e.message : String(e)}`;
+      }
+      const result = document.querySelector('#outletGeoMessage');
+      if (result) result.textContent = geoFormMessage;
+    })();
+  });
+
+  bindEvent(document.querySelector('#saveOutletGeo'), 'click', () => {
+    void (async () => {
+      geoStoreId = (document.querySelector('#geoStoreId') as HTMLSelectElement | null)?.value ?? geoStoreId;
+      geoLat = (document.querySelector('#geoLat') as HTMLInputElement | null)?.value.trim() ?? '';
+      geoLng = (document.querySelector('#geoLng') as HTMLInputElement | null)?.value.trim() ?? '';
+      geoRadiusKm = (document.querySelector('#geoRadiusKm') as HTMLInputElement | null)?.value.trim() ?? '';
+      const lat = Number(geoLat);
+      const lng = Number(geoLng);
+      const radiusKm = geoRadiusKm ? Number(geoRadiusKm) : undefined;
+      if (!geoStoreId) { setStatus('Choose an outlet before saving coverage.'); return; }
+      if (!geoLat || !geoLng || !Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+        setStatus('Enter valid coordinates (latitude −90…90, longitude −180…180).'); return;
+      }
+      if (radiusKm !== undefined && (!Number.isFinite(radiusKm) || radiusKm <= 0 || radiusKm > 100)) {
+        setStatus('Radius must be greater than 0 and no more than 100 km.'); return;
+      }
+      if (!(await confirmModal('OUTLET_GEO_UPDATE', shortTarget(geoStoreId)))) return;
+      try {
+        const geo = await client().setStoreGeo(geoStoreId, {
+          lat,
+          lng,
+          ...(radiusKm !== undefined ? { radiusKm } : {}),
+        });
+        geoLat = String(geo.lat);
+        geoLng = String(geo.lng);
+        geoRadiusKm = geo.radiusKm == null ? '' : String(geo.radiusKm);
+        geoFormMessage = `Saved and indexed · ${geo.lat.toFixed(5)}, ${geo.lng.toFixed(5)} · radius ${geo.radiusKm ?? 5} km`;
+        const result = document.querySelector('#outletGeoMessage');
+        if (result) result.textContent = geoFormMessage;
+        setStatus('Outlet coverage updated; its candidate index is current.');
+      } catch (e) {
+        setStatus(`Could not update outlet coverage: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })();
+  });
+
+  bindEvent(document.querySelector('#rebuildServiceability'), 'click', () => {
+    void (async () => {
+      if (!(await confirmModal('REBUILD_GEO_INDEX', 'all configured outlets'))) return;
+      try {
+        const result = await client().rebuildServiceabilityIndex();
+        const message = document.querySelector('#outletGeoMessage');
+        if (message) message.textContent = `Coverage index rebuilt · ${result.cities} outlets/city anchors · ${result.tiles} tiles · ${result.at}`;
+        setStatus(`Serviceability index rebuilt (${result.tiles} tiles).`);
+      } catch (e) {
+        setStatus(`Coverage rebuild failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })();
+  });
+
   document.querySelectorAll('[data-flag-on]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       void (async () => {
