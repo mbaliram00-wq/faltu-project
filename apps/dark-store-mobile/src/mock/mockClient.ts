@@ -132,7 +132,7 @@ export function makeMockClient(scenario: ScenarioKey) {
         totalPaisa: o.totalPaisa,
         updatedAt: o.updatedAt ?? o.createdAt,
         events,
-        actions: { canCancel: true, canReturn: false, canCompleteReturn: false, canSettle: false, canRate: false, canDeleteRating: false, canEditRating: false, canEditNote: false, canAddTip: false },
+        actions: { canCancel: canTransition(o.status, 'CANCELLED'), canReturn: false, canCompleteReturn: false, canSettle: false, canRate: false, canDeleteRating: false, canEditRating: false, canEditNote: false, canAddTip: false },
       } as any;
     },
     async getOrderPicklist(orderId: string) {
@@ -147,7 +147,9 @@ export function makeMockClient(scenario: ScenarioKey) {
     },
     async setPickItemPickedQty(orderId: string, productId: string, pickedQty: number) {
       const order = state.orders.find((x) => x.id === orderId);
-      const it = order?.items.find((x) => x.productId === productId) as any;
+      if (!order) throw new Error('order not found');
+      if (order.status !== 'PICKING') throw new Error('picklist updates require PICKING status');
+      const it = order.items.find((x) => x.productId === productId) as any;
       if (!it) throw new Error('picklist item not found');
       if (!Number.isInteger(pickedQty) || pickedQty < 0 || pickedQty > it.quantity) {
         throw new Error('invalid picked quantity');
@@ -168,25 +170,58 @@ export function makeMockClient(scenario: ScenarioKey) {
       if (!updated) throw new Error('order not found');
       return updated;
     },
-    async suggestSubstituteCandidates(_orderId: string, productId: string) {
-      const p = state.products.find((x) => x.id === productId);
-      return (state.products.filter((x) => x.id !== productId && x.category === p?.category).slice(0, 3).map((x) => ({ productId: x.id, name: x.name, pricePaisa: x.pricePaisa, score: 0.9 })));
+    async suggestSubstituteCandidates(orderId: string, productId: string) {
+      const order = state.orders.find((x) => x.id === orderId);
+      if (!order) throw new Error('order not found');
+      if (order.status !== 'PICKING') throw new Error('substitution allowed only while PICKING');
+      const item = order.items.find((x) => x.productId === productId);
+      if (!item) throw new Error('order item not found');
+      if (item.substituteOfProductId) throw new Error('item already substituted');
+
+      const original = state.products.find((x) => x.id === productId);
+      if (!original) throw new Error('original product not found');
+      const maxPricePaisa = Math.floor(original.pricePaisa * 1.3);
+      return state.products
+        .filter((candidate) =>
+          candidate.id !== productId
+          && candidate.category === original.category
+          && candidate.pricePaisa <= maxPricePaisa,
+        )
+        .sort((a, b) => Math.abs(a.pricePaisa - original.pricePaisa) - Math.abs(b.pricePaisa - original.pricePaisa))
+        .slice(0, 3)
+        .map((candidate) => ({
+          productId: candidate.id,
+          name: candidate.name,
+          category: candidate.category ?? null,
+          pricePaisa: candidate.pricePaisa,
+          acceptanceRate: 0.9,
+          score: 0.9,
+        }));
     },
     async substituteOrderItem(orderId: string, body: any) {
       const order = state.orders.find((x) => x.id === orderId);
       if (!order) throw new Error('order not found');
+      if (order.status !== 'PICKING') throw new Error('substitution allowed only while PICKING');
+
       const item = order.items.find((x) => x.productId === body.productId);
       if (!item) throw new Error('order item not found');
+      if (item.substituteOfProductId) throw new Error('item already substituted');
+
+      const original = state.products.find((x) => x.id === body.productId);
       const substitute = state.products.find((x) => x.id === body.substituteProductId);
-      if (!substitute) throw new Error('substitute product not found');
+      if (!original || !substitute) throw new Error('product not found');
+      if (original.category !== substitute.category) throw new Error('substitute must be in the same category');
+      const maxPricePaisa = Math.floor(original.pricePaisa * 1.3);
+      if (substitute.pricePaisa > maxPricePaisa) throw new Error('substitute too expensive');
+
       adjustOrder(orderId, (o) => {
-        const it = o.items.find((x: any) => x.productId === body.productId);
-        if (it) {
-          it.substituteOfProductId = body.substituteProductId;
-          it.name = substitute.name;
-          it.unitPricePaisa = substitute.pricePaisa;
-        }
-        o.totalPaisa = orderTotalPaisa(o.items.reduce((s: number, x: any) => s + x.quantity * (x.unitPricePaisa ?? 0), 0));
+        const line = o.items.find((x: any) => x.productId === body.productId);
+        if (!line) return;
+        line.productId = substitute.id;
+        line.substituteOfProductId = body.productId;
+        line.name = substitute.name;
+        line.unitPricePaisa = substitute.pricePaisa;
+        o.totalPaisa = orderTotalPaisa(o.items.reduce((sum: number, x: any) => sum + x.quantity * (x.unitPricePaisa ?? 0), 0));
       });
       return toOrder(state.orders.find((x) => x.id === orderId));
     },
