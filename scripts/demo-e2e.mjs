@@ -17,6 +17,7 @@
  * 4) Reorder:    POST /cart/reorder from delivered order
  */
 import { createHmac } from 'node:crypto';
+import { assertLocalTestTarget } from './local-test-target-guard.mjs';
 import { createServer } from 'node:http';
 import { createSession } from '../packages/utils/dist/auth.js';
 import { Redis } from 'ioredis';
@@ -29,6 +30,8 @@ async function signToken(payload) {
 
 const API = process.env.API_URL ?? 'http://localhost:3000';
 const WS_URL = process.env.WS_URL ?? 'ws://localhost:3001';
+assertLocalTestTarget(API, 'API_URL');
+assertLocalTestTarget(WS_URL, 'WS_URL');
 const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET ?? 'dev-webhook-secret-change-me';
 
 // Fail fast when the API or an asset endpoint hangs; CI must report a useful
