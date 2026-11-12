@@ -149,33 +149,43 @@ export function RestaurantDetailScreen() {
   const { delivery, serviceable, lat, lng } = useLocation();
   const { city: cityConfig } = useCityDelivery();
   const hasDeliveryPin = lat != null && lng != null;
-  const [outletDeliveryState, setOutletDeliveryState] = useState<
-    'checking' | 'available' | 'unavailable' | 'unknown'
-  >(() => (lat != null && lng != null ? 'checking' : 'unknown'));
+  const deliveryProbeKey = `${storeId}:${lat ?? 'no-pin'}:${lng ?? 'no-pin'}`;
+  const [outletDeliveryResult, setOutletDeliveryResult] = useState<{
+    key: string;
+    state: 'checking' | 'available' | 'unavailable' | 'unknown';
+  }>({ key: '', state: 'unknown' });
+  // A changed store/pin is treated as checking immediately, before the effect
+  // for the new identity runs. This prevents one-frame reuse of old approval.
+  const outletDeliveryState = outletDeliveryResult.key === deliveryProbeKey
+    ? outletDeliveryResult.state
+    : hasDeliveryPin ? 'checking' : 'unknown';
 
   // One store-specific probe per restaurant screen, not one request per menu
   // row. An API failure stays unknown so the buyer can still browse; the
   // server repeats the authoritative check during quote and checkout.
   useEffect(() => {
     if (!storeId || lat == null || lng == null) {
-      setOutletDeliveryState('unknown');
+      setOutletDeliveryResult({ key: deliveryProbeKey, state: 'unknown' });
       return;
     }
     let cancelled = false;
-    setOutletDeliveryState('checking');
+    setOutletDeliveryResult({ key: deliveryProbeKey, state: 'checking' });
     void api.raw.checkServiceability({ lat, lng, storeId })
       .then((result) => {
         if (!cancelled) {
-          setOutletDeliveryState(outletDeliveryEligibility(result, storeId));
+          setOutletDeliveryResult({
+            key: deliveryProbeKey,
+            state: outletDeliveryEligibility(result, storeId),
+          });
         }
       })
       .catch(() => {
-        if (!cancelled) setOutletDeliveryState('unknown');
+        if (!cancelled) setOutletDeliveryResult({ key: deliveryProbeKey, state: 'unknown' });
       });
     return () => {
       cancelled = true;
     };
-  }, [api, lat, lng, storeId]);
+  }, [api, deliveryProbeKey, lat, lng, storeId]);
 
   const status = useMemo(() => restaurantStatus({
     deliveryInfo: delivery
