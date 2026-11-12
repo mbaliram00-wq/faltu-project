@@ -1,6 +1,6 @@
 # Buyer Mobile — Visual Review
 
-**Last Updated:** 2026-10-16
+**Last Updated:** 2026-11-12
 **Status:** Implemented — screen-by-screen visual/UX pass over `apps/buyer-mobile`, with screenshots. Passes 3–6 device-verified on a moto g85 5G (2026-10-16: pattern ports incl. tracking countdown + sticky cart progress; home promise + live strip + tile quick-add; checkout tip presets + remembered pay method; support promoted in the You tab). Zomato profile review recorded 2026-10-16 (evidence only).
 
 Device: Android emulator `faltu` (1080×1920 @ 420 dpi), app `app.faltu.buyer`, seeded demo data (178+ orders, Dosa Junction + Faltu Demo Store). Screenshots: [`docs/assets/buyer-mobile-shots/`](./assets/buyer-mobile-shots/) (540×960 WebP-safe PNGs).
@@ -82,6 +82,27 @@ Blinkit's own copy routes order issues through the in-app **Customer support** s
 | --- | --- | --- | --- |
 | 1 | You / Profile | Blinkit: issues go through the in-app support section | The existing `profile-help` row moves to the top of the Account group, relabeled `Customer support` (EN; HI/BHO keep `मदद`). Same `HelpScreen`, same testID, no new surface. `hub-routes.yaml` taps it right after the wallet route and asserts Report/Rate/Share at the list end (`"Log out"` anchor — support rows can no longer be centered at the scroll end) |
 
+## Pass 7 (2026-11-12) — Profile data trust and recovery
+
+Source review found two misleading failure states in the Profile hub:
+
+| Surface | Before | Change |
+| --- | --- | --- |
+| Addresses | `listDeliveryPins()` failure was caught as an empty list, making a saved address book look genuinely empty | Address reads now have independent loading/error/loaded state. A failed read preserves the last confirmed pins, shows an explicit notice and provides Retry; the count shows unavailable until a successful read. |
+| Orders | Failed `listOrders()` cleared the in-memory page and the Profile summary could display `0` | Orders now retain the last server-confirmed page when refresh fails. The Profile shows a retry notice and uses `—` when no confirmed count exists. A `+` suffix marks a paginated count when more pages may exist. |
+| Profile automation | `hub-routes.yaml` still expected `profile-wallet`, although the current Profile screen and mounted ProfileStack expose no wallet row/route | Removed the stale wallet step. No wallet or membership link is added while the coins/tier backend endpoints are absent. |
+| Share app | Static copy promised groceries and meals “in 10 minutes” without a serviceability/capacity condition | Replaced with localized area-based delivery copy; no universal ETA promise. |
+
+Customer Support stays first in the Account group. Profile remains a short account hub: identity, order shortcut, order/favourite/address summaries, Customer Support, account actions, preferences and privacy. No duplicate profile header entry, wallet, referral, rewards or saved-payment rows were added without a live Faltu contract.
+
+Regression coverage added:
+- `OrdersContext.test.tsx`: a failed refresh preserves the last confirmed order page and settles loading.
+- `ProfileScreen.layout.test.tsx`: address/order error recovery, paginated count handling, Customer Support order and absence of an unbacked wallet link.
+- `account.test.ts`: existing locale key-set assertion also covers the new profile recovery/share copy.
+- Maestro profile hub no longer taps the obsolete wallet row.
+
+**Verification note:** source edits and test definitions are committed on `fix/profile-data-trust`; local pnpm/TypeScript/Maestro commands and physical-device checks have not been run through the GitHub connector in this session.
+
 ## Zomato profile review (2026-10-16) — evidence, no code change
 
 Studied Zomato's account surface (food reference, same method as pass 3) for the food side of the You tab. Verdict: the tab already mirrors every element our stack supports — **no buyer-mobile change this pass**. The two real gaps are backend-blocked and already recorded under **Backend missings** below.
@@ -140,7 +161,7 @@ Verdicts: ✅ production-grade · ⚠️ acceptable with notes · ❌ needs work
 | Notifications inbox | `notifications.png` | ✅ | Unread markers, status transitions |
 | Offers | `offers.png` | ✅ | 4 coupons, apply-at-checkout copy (no double-apply) |
 | Favorites | `favorites.png` | ✅ | Add-all rail |
-| Wallet | `wallet.png` | ⚠️ | Honest "not live yet" placeholder (backend coins ledger absent) |
+| Wallet (legacy screenshot only) | `wallet.png` | Historical | No current Profile entry or mounted Wallet route; do not surface a dead destination while the coins ledger is absent |
 | Returns | `returns.png` | ✅ | Empty state routes to Orders |
 | Help | `help.png` | ✅ | FAQ accordion + current-order shortcut |
 | Privacy & security | `privacy.png` | ✅ | Sessions/passkeys/history empty states (error leak fixed) |
@@ -158,7 +179,7 @@ Found during the Profile pass — the app already handles each as an empty state
 | Missing | Evidence | App behavior today |
 | --- | --- | --- |
 | Account deletion (Play Store Data Safety requirement) | No `deleteAccount` route in `api-client` or monolith; `privacy.noDelete` string | "Account deletion is not available." |
-| Coins balance (`GET /subscriptions/coins` → 404) | `Route GET /wallet/coins not found` | Wallet screen "isn't live yet"; profile row shows no balance |
+| Coins balance (`GET /subscriptions/coins` → 404) | `Route GET /wallet/coins not found` | No Wallet entry in the current Profile hub; legacy wallet screenshot is not evidence of a live route |
 | Membership tier (`GET /subscriptions/me` → 404) | 404 | Wallet membership section unreachable |
 | Default-pin fallback when GPS unavailable | `LocationContext` has no address-book access | "Set location" persists on GPS-less devices until the user taps |
 | Cart price-hydration retry | `CartProvider` effect runs once per cart object; failure is sticky | Stuck `₹0` until a cart mutation (masked when network is healthy) |
