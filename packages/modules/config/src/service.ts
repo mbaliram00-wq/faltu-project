@@ -2,7 +2,7 @@ import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { haversineKm } from '@faltu/utils/geo';
 import { hmToMinutes, localTimeHm } from '@faltu/utils/time';
 import { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
-import { findCoveredStoreIds, geoIndexStoreCoverage, geoIndexStoreCoverages, geoRemoveStoreCoverage } from './store-geo.js';
+import { findCoveredStoreIds, geoIndexStoreCoverages, geoReplaceStoreCoverage } from './store-geo.js';
 import type { StoreCoverage, StoreGeoKv } from './store-geo.js';
 import type {
   CityConfig,
@@ -1541,7 +1541,9 @@ export async function setStoreGeo(
 
   // Index first: extra/stale candidates are safe because exact DB checks remain
   // authoritative. If indexing fails, do not move the durable Store geometry.
-  if (deps.geoKv) await geoIndexStoreCoverage(nextCoverage, deps.geoKv);
+  if (deps.geoKv) {
+    await geoReplaceStoreCoverage(previousCoverage, nextCoverage, deps.geoKv);
+  }
 
   const data: Record<string, unknown> = { lat, lng };
   if (radiusKm !== null) data['radiusKm'] = radiusKm;
@@ -1552,20 +1554,25 @@ export async function setStoreGeo(
       data,
     });
   } catch (error) {
-    // Best-effort rollback of the new candidate coverage. The old DB geometry
-    // and its old candidate coverage remain unchanged.
-    if (deps.geoKv && !sameCoverage) {
-      try { await geoRemoveStoreCoverage(nextCoverage, deps.geoKv); } catch { /* stale candidate is safe */ }
+    // Restore the previous coverage (or remove the new one when the outlet
+    // had no prior index footprint). Shared cells are preserved by the same
+    // set-difference operation used for the forward move.
+    if (deps.geoKv) {
+      try {
+        if (previousCoverage) {
+          await geoReplaceStoreCoverage(nextCoverage, previousCoverage, deps.geoKv);
+        } else {
+          await geoReplaceStoreCoverage(null, nextCoverage, deps.geoKv);
+          // The just-written coverage is only a candidate, not durable truth;
+          // remove it after the failed DB write.
+          const { geoRemoveStoreCoverage } = await import('./store-geo.js');
+          await geoRemoveStoreCoverage(nextCoverage, deps.geoKv);
+        }
+      } catch { /* stale candidate is safe; exact DB checks remain authoritative */ }
     }
     throw error;
   }
   if (!updated) throw notFound(`Store not found: ${storeId}`);
-
-  // Removing old cells after the DB write can only leave harmless extra
-  // candidates if Redis is temporarily unavailable; exact checks reject them.
-  if (deps.geoKv && previousCoverage && !sameCoverage) {
-    try { await geoRemoveStoreCoverage(previousCoverage, deps.geoKv); } catch { /* stale candidate is safe */ }
-  }
 
   return { storeId, lat, lng, radiusKm: nextStoredRadius };
 }
