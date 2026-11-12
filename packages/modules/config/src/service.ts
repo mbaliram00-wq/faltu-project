@@ -1686,40 +1686,23 @@ export async function checkServiceability(
     );
   }
 
-  const cuisineByStore = new Map<string, string | null>();
+  const storeById = new Map<string, ServiceStoreRow>();
   const storeIds = cities
     .map((city) => city.defaultStoreId)
     .filter((id): id is string => Boolean(id));
   if (storeDb?.findMany && storeIds.length > 0) {
-    try {
-      const rows = await storeDb.findMany({
-        where: { id: { in: storeIds } },
-        select: storeSelect,
-      });
-      for (const row of rows) cuisineByStore.set(row.id, row.cuisine ?? null);
-    } catch {
-      // Cuisine unknown; city delivery eligibility remains valid.
-    }
+    // The actual store row is also the source of partner intake state.
+    // Do not replace a missing-geo store with a synthetic OPEN row.
+    const rows = await storeDb.findMany({
+      where: { id: { in: storeIds } },
+      select: storeSelect,
+    });
+    for (const row of rows) storeById.set(row.id, row);
   }
 
   const hits = cities.map((city) => {
-    const hit = serviceabilityHit(
-      point,
-      city.defaultStoreId && cuisineByStore.has(city.defaultStoreId)
-        ? {
-            id: city.defaultStoreId,
-            lat: null,
-            lng: null,
-            radiusKm: null,
-            isOpen: true,
-            intakeMode: 'OPEN',
-            cuisine: cuisineByStore.get(city.defaultStoreId) ?? null,
-          }
-        : null,
-      city,
-      now,
-    );
-    return hit;
+    const row = city.defaultStoreId ? storeById.get(city.defaultStoreId) ?? null : null;
+    return serviceabilityHit(point, row, city, now);
   }).filter((hit): hit is ServiceabilityHit => hit != null);
 
   hits.sort((a, b) => a.distanceKm - b.distanceKm);
