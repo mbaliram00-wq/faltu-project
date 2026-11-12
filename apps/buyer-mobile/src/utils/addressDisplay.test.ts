@@ -38,4 +38,14 @@ describe('Bihar address details', () => {
     expect(MAX_PIN_LABEL_LEN).toBe(240);
     expect(composePinLabel('H'.repeat(300), 'A'.repeat(300))).toHaveLength(240);
   });
+
+  it('preserves a supplied PIN code when long locality text is truncated', () => {
+    const label = composePinLabel('Home', 'H'.repeat(160), {
+      locality: 'L'.repeat(100),
+      district: 'D'.repeat(60),
+      pincode: '841207',
+    });
+    expect(label).toHaveLength(240);
+    expect(label.endsWith(', 841207')).toBe(true);
+  });
 });
