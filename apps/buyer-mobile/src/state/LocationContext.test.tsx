@@ -192,7 +192,7 @@ describe('independent food/grocery serviceability', () => {
   const hit = (serviceable: boolean, cuisine: string | null) => ({
     citySlug: 'gurgaon',
     cityName: 'Gurgaon',
-    storeId: 'store-1',
+    storeId: cuisine ? 'restaurant-1' : 'dark-store-1',
     distanceKm: 1,
     radiusKm: 5,
     serviceable,
@@ -213,6 +213,7 @@ describe('independent food/grocery serviceability', () => {
   it('food only when a restaurant hit is serviceable', async () => {
     store['faltu_location'] = CACHED;
     apiMock.checkServiceability.mockResolvedValueOnce({
+      scope: 'store',
       serviceable: true,
       hits: [hit(true, 'Biryani'), hit(false, null)],
       best: hit(true, 'Biryani'),
@@ -220,11 +221,13 @@ describe('independent food/grocery serviceability', () => {
     render(tree());
     await waitFor(() => expect(ctx.serviceable).toBe(true));
     expect(ctx.serviceModes).toEqual(['food']);
+    expect(ctx.serviceableStoreIds).toEqual(['restaurant-1']);
   });
 
   it('grocery only when a dark store hit is serviceable', async () => {
     store['faltu_location'] = CACHED;
     apiMock.checkServiceability.mockResolvedValueOnce({
+      scope: 'store',
       serviceable: true,
       hits: [hit(false, 'Biryani'), hit(true, null)],
       best: hit(true, null),
@@ -232,11 +235,13 @@ describe('independent food/grocery serviceability', () => {
     render(tree());
     await waitFor(() => expect(ctx.serviceable).toBe(true));
     expect(ctx.serviceModes).toEqual(['grocery']);
+    expect(ctx.serviceableStoreIds).toEqual(['dark-store-1']);
   });
 
   it('both when both hit types are serviceable', async () => {
     store['faltu_location'] = CACHED;
     apiMock.checkServiceability.mockResolvedValueOnce({
+      scope: 'store',
       serviceable: true,
       hits: [hit(true, 'Biryani'), hit(true, null)],
       best: hit(true, 'Biryani'),
@@ -244,6 +249,7 @@ describe('independent food/grocery serviceability', () => {
     render(tree());
     await waitFor(() => expect(ctx.serviceable).toBe(true));
     expect(ctx.serviceModes).toEqual(['food', 'grocery']);
+    expect(ctx.serviceableStoreIds).toEqual(['restaurant-1', 'dark-store-1']);
   });
 });
 
