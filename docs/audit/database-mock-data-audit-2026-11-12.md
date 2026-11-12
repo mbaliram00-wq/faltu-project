@@ -32,6 +32,12 @@
 3. **Catalog commercial truth:** prior audit items N3/N4 (demo substitute and butter price policy), and frontend gourmet endpoint drift, remain separate owner/product decisions.
 4. **Broader mock parity:** this execution hardens the dark-store mock. Other app fixture factories and buyer/partner/rider/admin mock seams still need a cross-app inventory before claiming universal parity.
 
+## Follow-up cross-app mock scan (2026-11-12)
+
+- Targeted source scans inspected the buyer, delivery, restaurant, admin, and support mobile entrypoints for app-level mock clients, fixtures, demo fallbacks, and mock-mode environment selectors. No direct mock-client selector was found in the inspected delivery, admin, support, or restaurant entrypoints. This does not prove their complete import graphs are mock-free.
+- The previous audit branch hardening changed dark-store mock selection to require `__DEV__` and also changed developer-tools visibility to `__DEV__` only. The master branch still has the older unguarded environment-based selection until this PR is merged.
+- No shared app-level fixture package or cross-app mock-mode policy was established by this targeted search. Buyer, restaurant partner, rider, support, and admin fixtures still require import-graph and runtime coverage before universal parity can be claimed.
+
 ## Verification status
 
 - Repository source and migration SQL were inspected through the GitHub connector.
