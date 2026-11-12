@@ -1042,27 +1042,40 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
       </section>
 
       <section class="card admin-data-card" id="panel-stores">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Stores (${stores.length})</h2>
-        <p class="muted" style="margin:0 0 .5rem">All registered stores</p>
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem">Stores & outlets</h2><p class="muted">Food restaurants and grocery stores across the configured marketplace</p></div>
+          <span class="admin-count-label">${visibleStores.length} shown / ${stores.length} loaded</span>
+        </div>
+        <div class="admin-table-toolbar">
+          <label class="admin-search-field" for="storeSearchQuery">Find a store<input id="storeSearchQuery" value="${escapeHtml(storeSearch)}" placeholder="Store name, location or cuisine" /></label>
+          <label for="storeServiceFilter">Service<select id="storeServiceFilter">
+            <option value="all" ${storeServiceFilter === 'all' ? 'selected' : ''}>All services</option>
+            <option value="food" ${storeServiceFilter === 'food' ? 'selected' : ''}>Food</option>
+            <option value="grocery" ${storeServiceFilter === 'grocery' ? 'selected' : ''}>Grocery</option>
+          </select></label>
+          <button type="button" id="applyStoreSearch" class="ghost">Apply</button>
+        </div>
         <table>
-          <thead>
-            <tr><th>Id</th><th>Name</th><th>Rating</th><th>Cuisine</th><th>Open</th><th>Prep</th><th>Min</th></tr>
-          </thead>
+          <thead><tr><th>Outlet</th><th>Service</th><th>Rating</th><th>Availability</th><th>Intake mode</th><th>ETA</th><th>Delivery fee</th></tr></thead>
           <tbody>
-            ${
-              stores.length
-                ? stores.map((s) => `
+            ${visibleStores.length
+              ? visibleStores.map((s) => {
+                  const service = getStoreService(s);
+                  const serviceLabel = service === 'grocery' ? 'Grocery' : service === 'food' ? 'Food' : 'Unknown';
+                  const availability = s.openNow === true ? 'Open' : s.openNow === false ? 'Closed' : 'Unknown';
+                  const intakeMode = s.intakeMode ?? (s.isOpen === false ? 'MANUAL_PAUSE' : '—');
+                  return `
               <tr>
-                <td><code title="${s.id}">${short(String(s.id))}</code></td>
-                <td><strong>${escapeHtml(s.name)}</strong><br/><code class="muted">${escapeHtml(s.location ?? '—')}</code></td>
+                <td><strong>${escapeHtml(s.name)}</strong><small class="muted admin-cell-sub">${escapeHtml(s.location ?? short(String(s.id)))}</small></td>
+                <td><span class="admin-service-tag ${service}">${serviceLabel}</span></td>
                 <td>${s.rating ? `${s.rating.average.toFixed(1)} (${s.rating.count})` : '—'}</td>
-                <td class="muted">${escapeHtml(s.cuisine ?? '—')}</td>
-                <td><span class="badge">${s.openNow ? 'open' : 'closed'}</span></td>
-                <td class="muted">${s.prepMinutes ?? '—'}m</td>
-                <td class="muted">${s.minOrderPaisa ?? '—'}p</td>
-              </tr>`).join('')
-                : '<tr><td colspan="7" class="muted">No stores</td></tr>'
-            }
+                <td><span class="badge">${availability}</span></td>
+                <td><span class="admin-intake-mode">${escapeHtml(String(intakeMode).replaceAll('_', ' '))}</span></td>
+                <td>${s.etaMinutes != null ? `${s.etaMinutes} min` : '—'}</td>
+                <td class="admin-money">${s.deliveryFeePaisa != null ? fmtMoney(s.deliveryFeePaisa) : '—'}</td>
+              </tr>`;
+                }).join('')
+              : '<tr><td colspan="7" class="muted admin-empty-state">No stores match these filters, or no store data is available.</td></tr>'}
           </tbody>
         </table>
       </section>
@@ -1076,8 +1089,14 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
           </div>
           <button type="button" id="loadInv" class="ghost">Load</button>
         </div>
-        ${
-          inventoryStoreId && inventoryByStore.has(inventoryStoreId)
+        ${inventorySummary ? `
+          <div class="admin-inventory-summary" aria-label="Inventory summary">
+            <div><small>Total SKUs</small><strong>${inventorySummary.totalProducts}</strong></div>
+            <div><small>Out of stock</small><strong>${inventorySummary.outCount}</strong></div>
+            <div><small>Low stock</small><strong>${inventorySummary.lowCount}</strong><small class="muted">Uses server policy threshold</small></div>
+          </div>` : ''}
+        $
+          {inventoryStoreId && inventoryByStore.has(inventoryStoreId)
             ? (() => {
                 const inv = inventoryByStore.get(inventoryStoreId)!;
                 return `
