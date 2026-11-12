@@ -21,6 +21,7 @@ const KINDS: AdminActionKind[] = [
   'RESOLVE_SUPPORT_CASE',
   'CLOSE_SUPPORT_CASE',
   'REOPEN_SUPPORT_CASE',
+  'REPLY_SUPPORT_CASE',
 ];
 
 describe('actionImpact', () => {
@@ -62,6 +63,7 @@ describe('actionImpact', () => {
     expect(actionImpact('RESOLVE_SUPPORT_CASE', 'x').tone).toBe('primary');
     expect(actionImpact('CLOSE_SUPPORT_CASE', 'x').tone).toBe('primary');
     expect(actionImpact('REOPEN_SUPPORT_CASE', 'x').tone).toBe('primary');
+    expect(actionImpact('REPLY_SUPPORT_CASE', 'x').tone).toBe('primary');
   });
 
   it('warns that force-deliver skips real fulfilment', () => {
