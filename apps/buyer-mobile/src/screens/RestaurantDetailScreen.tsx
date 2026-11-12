@@ -163,7 +163,7 @@ export function RestaurantDetailScreen() {
     }
     let cancelled = false;
     setOutletDeliveryState('checking');
-    void api.checkServiceability({ lat, lng, storeId })
+    void api.raw.checkServiceability({ lat, lng, storeId })
       .then((result) => {
         if (!cancelled) {
           setOutletDeliveryState(outletDeliveryEligibility(result, storeId));
