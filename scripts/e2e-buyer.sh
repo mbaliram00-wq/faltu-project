@@ -17,12 +17,15 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-API="${API_URL:-http://localhost:3000}"
+API="${API_URL:-${E2E_API_BASE:-http://localhost:3000}}"
+export API_URL="$API"
 STAMP="$(date +%Y%m%d_%H%M%S)"
 OUT="$ROOT/e2e-artifacts/$STAMP"
 TAG="${FLOWS_TAG:-}"
 
 fail() { echo "E2E preflight FAIL: $*" >&2; exit 2; }
+
+node scripts/local-test-target-guard.mjs "$API" API_URL || fail "unsafe E2E API target"
 
 # Flows that need a wrapper (backend down, stock patch, hours, pin-clear).
 # Only applied when expanding a directory — explicit paths always run.
