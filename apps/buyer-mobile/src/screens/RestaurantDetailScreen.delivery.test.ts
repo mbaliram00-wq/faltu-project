@@ -1,5 +1,5 @@
 // Source-contract test: RestaurantDetail owns one address-specific outlet check.
- // @vitest-environment node
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
