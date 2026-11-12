@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
@@ -49,10 +49,8 @@ export function FavoritesScreen() {
     for (const it of cart?.items ?? []) map[it.productId] = it.quantity ?? 0;
     return map;
   }, [cart]);
-  const shown = useMemo(
-    () => items.filter((f: any) => products.some((p: any) => String(p.id) === String(f.productId))),
-    [items, products],
-  );
+  // Keep every server favourite visible. The loaded catalog is store-scoped.
+  const shown = items;
 
   const addAll = async () => {
     try {
@@ -94,23 +92,50 @@ export function FavoritesScreen() {
             )
           }
           renderItem={({ item }: { item: any }) => {
-            const p = products.find((x: any) => String(x.id) === String(item.productId))!;
-            const id = String(p.id);
+            const storeId = String(item.storeId ?? '');
+            const id = String(item.productId);
+            const p = products.find((x: any) =>
+              String(x.id) === id && String(x.storeId) === storeId,
+            );
+            if (!p) {
+              return (
+                <View style={[styles.savedElsewhere, { width: tileW }]}>
+                  <TouchableOpacity
+                    style={{ flex: 1, minHeight: 56, justifyContent: 'center' }}
+                    onPress={() => (navigation as any).navigate('productDetail', { productId: id, storeId })}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${item.name ?? 'saved item'} in its original store`}
+                  >
+                    <Text style={{ color: colors.text, fontWeight: '600' }} numberOfLines={2}>
+                      {item.name || 'Saved item'}
+                    </Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>Open in original store</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => { void toggleFavorite(storeId, id).then(load); }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${item.name ?? 'saved item'} from favourites`}
+                    style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
+                  >
+                    <Text style={{ color: colors.accent, fontWeight: '600' }}>Remove</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            }
             const qty = cartItems[id] ?? 0;
-            const storeId = String(item.storeId ?? p.storeId ?? '');
             return (
               <View style={{ width: tileW, marginBottom: 8 }}>
-              <ProductTile
-                width={tileW}
-                product={p}
-                cartQty={qty}
-                isFavorite
-                onAdd={() => { if (storeId) void addToCart(storeId, id); }}
-                onDec={() => void adjustQty(id, -1)}
-                onInc={() => void adjustQty(id, 1)}
-                onToggleFavorite={() => { void toggleFavorite(storeId, id); void load(); }}
-                onPress={() => (navigation as any).navigate('productDetail', { productId: id, storeId })}
-              />
+                <ProductTile
+                  width={tileW}
+                  product={p}
+                  cartQty={qty}
+                  isFavorite
+                  onAdd={() => { if (storeId) void addToCart(storeId, id); }}
+                  onDec={() => void adjustQty(id, -1)}
+                  onInc={() => void adjustQty(id, 1)}
+                  onToggleFavorite={() => { void toggleFavorite(storeId, id); void load(); }}
+                  onPress={() => (navigation as any).navigate('productDetail', { productId: id, storeId })}
+                />
               </View>
             );
           }}
@@ -123,5 +148,6 @@ export function FavoritesScreen() {
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
     root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    savedElsewhere: { width: '100%', minHeight: 72, marginBottom: 8, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.surface },
   });
 }

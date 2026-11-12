@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+const source = readFileSync(new URL('./RestaurantDetailScreen.tsx', import.meta.url), 'utf8');
+
+describe('restaurant detail availability provenance', () => {
+  it('uses the selected restaurant store payload, not the generic city delivery hit', () => {
+    expect(source).toContain('restaurantAvailability(store?.openNow)');
+    expect(source).not.toContain('restaurantAvailability(delivery?.openNow, store?.openNow)');
+  });
+
+  it('shows opening hours from the restaurant store payload', () => {
+    expect(source).toContain('store?.openLocal && store?.closeLocal');
+    expect(source).toContain('Hours: ${store.openLocal} – ${store.closeLocal}');
+  });
+
+  it('keeps unknown availability neutral and blocks ADD only when confirmed closed', () => {
+    expect(source).toContain("const closed = availability === 'closed';");
+    expect(source).toContain("'Availability not confirmed'");
+  });
+});

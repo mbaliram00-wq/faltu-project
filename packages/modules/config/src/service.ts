@@ -1525,6 +1525,74 @@ export async function storeGeoOf(
  * to lat/lng. With `geoKv` injected, candidates resolve via the tile index
  * (res 7, fallback 6); index miss or no geoKv → full haversine scan.
  */
+type ServiceStoreRow = {
+  id: string;
+  lat: number | null;
+  lng: number | null;
+  radiusKm: number | null;
+  isOpen: boolean;
+  intakeMode: string;
+  cuisine: string | null;
+  approvedAt: Date | null;
+};
+
+function storeRecordApi(deps: ConfigServiceDeps) {
+  return deps.prisma?.store as unknown as {
+    findMany?: (args: { where: Record<string, unknown>; select: Record<string, boolean> }) => Promise<ServiceStoreRow[]>;
+    findUnique?: (args: { where: { id: string }; select: Record<string, boolean> }) => Promise<ServiceStoreRow | null>;
+  } | undefined;
+}
+
+function serviceabilityHit(
+  point: { lat: number; lng: number },
+  row: ServiceStoreRow | null,
+  city: CityConfig | undefined,
+  now: Date,
+): ServiceabilityHit | null {
+  // Coordinates are an atomic pair. A partial legacy row must not create a
+  // hybrid outlet/city point that shifts the service area unpredictably.
+  const hasOutletCoords = row?.lat != null && row.lng != null;
+  const lat = hasOutletCoords ? row.lat : city?.lat;
+  const lng = hasOutletCoords ? row.lng : city?.lng;
+  if (lat == null || lng == null) return null;
+
+  const distanceKm = Math.round(haversineKm(point, { lat, lng }) * 1000) / 1000;
+  const radiusKm = (hasOutletCoords ? row?.radiusKm : city?.radiusKm) ?? 5;
+  // Self-registered restaurants stay unavailable until an admin stamps
+  // approvedAt. Grocery/dark stores (cuisine=null) do not use this gate.
+  const approvalOpen = row?.cuisine == null || row.approvedAt != null;
+  const partnerOpen = row
+    ? row.isOpen !== false && (row.intakeMode ?? 'OPEN') === 'OPEN' && approvalOpen
+    : true;
+  const cityHoursOpen = city
+    ? isOpenAt(city.openLocal, city.closeLocal, now, city.timezone)
+    : true;
+  const openNow = partnerOpen && cityHoursOpen;
+  const serviceable = distanceKm <= radiusKm && openNow;
+
+  return {
+    citySlug: city?.slug ?? '',
+    cityName: city?.name ?? '',
+    storeId: row?.id ?? city?.defaultStoreId ?? null,
+    distanceKm,
+    radiusKm,
+    serviceable,
+    etaMinutes: serviceable ? (city?.slaMinutes ?? null) : null,
+    openNow,
+    openLocal: city?.openLocal ?? '',
+    closeLocal: city?.closeLocal ?? '',
+    cuisine: row?.cuisine ?? null,
+  };
+}
+
+/**
+ * Resolve the stores that can serve a buyer pin. GeoHash is a candidate
+ * pre-filter only: exact Haversine distance, partner intake and city hours
+ * are still checked before a hit is marked serviceable.
+ *
+ * When the index has no candidates (new/stale/unavailable index), fall back
+ * to the database scan rather than returning a false "not serviceable".
+ */
 export async function checkServiceability(
   opts: CheckServiceabilityOpts,
   deps: ConfigServiceDeps = {},
@@ -1540,126 +1608,167 @@ export async function checkServiceability(
   const now = opts.now ?? new Date();
   const point = { lat, lng };
   let cities = await listCities(deps);
-  // No storeId → nearest store with its own coords, not the city anchor.
-  // Mirrors Blinkit (nearest dark shelf) and Zomato (nearest open kitchen).
-  if (!opts.storeId?.trim()) {
-    const prisma = deps.prisma;
-    if (prisma) {
-      const geoStores = await (prisma as unknown as {
-        store: {
-          findMany: (args: {
-            where: Record<string, unknown>;
-            select: Record<string, unknown>;
-          }) => Promise<
-            { id: string; lat: number; lng: number; radiusKm: number | null; isOpen: boolean; intakeMode: string; cuisine: string | null }[]
-          >;
-        };
-      }).store.findMany({
-        where: { lat: { not: null }, lng: { not: null } },
-        select: { id: true, lat: true, lng: true, radiusKm: true, isOpen: true, intakeMode: true, cuisine: true },
-      });
-      if (geoStores.length > 0) {
-        const storeHits: ServiceabilityHit[] = [];
-        for (const s of geoStores) {
-          const distanceKm = Math.round(haversineKm(point, { lat: s.lat, lng: s.lng }) * 1000) / 1000;
-          const inRange = distanceKm <= (s.radiusKm ?? 0);
-          const openNow = s.isOpen && s.intakeMode === 'OPEN';
-          const serviceable = inRange && openNow;
-          const city = cities.find((c) => c.defaultStoreId === s.id);
-          storeHits.push({
-            citySlug: city?.slug ?? '',
-            cityName: city?.name ?? '',
-            storeId: s.id,
-            distanceKm,
-            radiusKm: s.radiusKm ?? 0,
-            serviceable,
-            etaMinutes: serviceable ? (city?.slaMinutes ?? null) : null,
-            openNow,
-            openLocal: city?.openLocal ?? '',
-            closeLocal: city?.closeLocal ?? '',
-            cuisine: s.cuisine ?? null,
-          });
-        }
-        storeHits.sort((a, b) => a.distanceKm - b.distanceKm);
-        const best = storeHits.find((h) => h.serviceable) ?? null;
-        return {
-          lat,
-          lng,
-          serviceable: best != null,
-          best,
-          hits: storeHits,
-        };
-      }
-    }
-    // No store-geo rows or no prisma → fall through to city-anchor scan below.
+  // A store probe needs its own linked city config for hours even when the
+  // buyer-supplied citySlug differs. City filtering applies to directory mode
+  // and the legacy city fallback, never before resolving an explicit outlet.
+  if (!opts.storeId?.trim() && opts.citySlug?.trim()) {
+    const slug = opts.citySlug.trim().toLowerCase();
+    cities = cities.filter((city) => city.slug === slug);
   }
+  const cityByStore = new Map<string, CityConfig>();
+  for (const city of cities) {
+    if (city.defaultStoreId) cityByStore.set(city.defaultStoreId, city);
+  }
+  const storeDb = storeRecordApi(deps);
+  const storeSelect = {
+    id: true,
+    lat: true,
+    lng: true,
+    radiusKm: true,
+    isOpen: true,
+    intakeMode: true,
+    cuisine: true,
+    approvedAt: true,
+  };
+
+  // A store-specific probe must work for every restaurant outlet, not only
+  // stores linked as a city's defaultStoreId. This is the check used by menu
+  // entry/deep links; checkout remains the final authoritative gate.
   if (opts.storeId?.trim()) {
-    const sid = opts.storeId.trim();
-    cities = cities.filter((c) => c.defaultStoreId === sid);
-    // Per-store coords override the city anchor when configured.
-    const storeGeo = await storeGeoOf(sid, deps);
-    if (storeGeo) {
-      cities = cities.map((c) =>
-        c.defaultStoreId === sid
-          ? { ...c, lat: storeGeo.lat, lng: storeGeo.lng, radiusKm: storeGeo.radiusKm ?? c.radiusKm }
-          : c,
-      );
+    const storeId = opts.storeId.trim();
+    const city = cityByStore.get(storeId);
+    if (storeDb?.findUnique) {
+      const row = await storeDb.findUnique({ where: { id: storeId }, select: storeSelect });
+      // A city defaultStoreId is not proof that the Store row still exists.
+      if (!row) {
+        return { lat, lng, scope: 'store', serviceable: false, best: null, hits: [] };
+      }
+      const hit = serviceabilityHit(point, row, city, now);
+      const scope: 'store' | 'city' = row.lat != null && row.lng != null ? 'store' : 'city';
+      return {
+        lat,
+        lng,
+        scope,
+        serviceable: hit?.serviceable === true,
+        best: hit?.serviceable ? hit : null,
+        hits: hit ? [hit] : [],
+      };
     }
-  }
-  if (deps.geoKv) {
-    const covered = await findCoveredStoreIds(deps.geoKv, { lat, lng });
-    if (covered.length > 0) {
-      // Exact distance is still verified per hit — index over-inclusion is fine.
-      cities = cities.filter((c) => c.defaultStoreId != null && covered.includes(c.defaultStoreId));
-    }
-    // Empty index → fail open to full scan (Redis down / not yet rebuilt).
-  }
-
-  // Per-store cuisine (null = grocery) so food/grocery availability stay
-  // independent even on the city-anchor path.
-  const cuisineByStore = new Map<string, string | null>();
-  const prismaForCuisine = deps.prisma as
-    | { store?: { findMany?: (a: object) => Promise<{ id: string; cuisine: string | null }[]> } }
-    | undefined;
-  const storeIdsForCuisine = cities.map((c) => c.defaultStoreId).filter((id): id is string => Boolean(id));
-  if (prismaForCuisine?.store?.findMany && storeIdsForCuisine.length > 0) {
-    try {
-      const rows = await prismaForCuisine.store.findMany({
-        where: { id: { in: storeIdsForCuisine } },
-        select: { id: true, cuisine: true },
-      });
-      for (const r of rows) cuisineByStore.set(r.id, r.cuisine ?? null);
-    } catch {
-      /* cuisine unknown — callers treat as grocery-only fallback */
-    }
-  }
-
-  const hits: ServiceabilityHit[] = cities.map((c) => {
-    const distanceKm = Math.round(haversineKm(point, { lat: c.lat, lng: c.lng }) * 1000) / 1000;
-    const inRange = distanceKm <= c.radiusKm;
-    const openNow = isOpenAt(c.openLocal, c.closeLocal, now, c.timezone);
-    const serviceable = inRange && openNow;
+    // Legacy config-only deployments retain their city-anchor behavior.
+    const hit = serviceabilityHit(point, null, city, now);
     return {
-      citySlug: c.slug,
-      cityName: c.name,
-      storeId: c.defaultStoreId,
-      distanceKm,
-      radiusKm: c.radiusKm,
-      serviceable,
-      etaMinutes: serviceable ? c.slaMinutes : null,
-      openNow,
-      openLocal: c.openLocal,
-      closeLocal: c.closeLocal,
-      cuisine: c.defaultStoreId ? (cuisineByStore.get(c.defaultStoreId) ?? null) : null,
+      lat,
+      lng,
+      scope: 'city',
+      serviceable: hit?.serviceable === true,
+      best: hit?.serviceable ? hit : null,
+      hits: hit ? [hit] : [],
     };
-  });
+  }
+
+  // Resolve nearby per-store candidates from the existing GeoHash index.
+  // An empty/error result intentionally falls back to the full DB query:
+  // the index is an optimization, not an availability authority.
+  let coveredIds: string[] = [];
+  if (deps.geoKv) {
+    try {
+      coveredIds = await findCoveredStoreIds(deps.geoKv, point);
+    } catch {
+      coveredIds = [];
+    }
+  }
+
+  if (storeDb?.findMany) {
+    const where: Record<string, unknown> = {
+      lat: { not: null },
+      lng: { not: null },
+    };
+    if (coveredIds.length > 0) where['id'] = { in: coveredIds };
+    const geoStores = await storeDb.findMany({ where, select: storeSelect });
+    if (geoStores.length > 0) {
+      const hits = geoStores
+        .map((row) => serviceabilityHit(point, row, cityByStore.get(row.id), now))
+        .filter((hit): hit is ServiceabilityHit => hit != null);
+
+      // Mixed rollout is expected: restaurants may have outlet coordinates
+      // while a city's grocery dark store still relies on its legacy anchor.
+      // Include only real city-default Store rows with no outlet coordinates;
+      // never reintroduce geocoded outlets excluded by the GeoHash candidates.
+      const geocodedIds = new Set(geoStores.map((row) => row.id));
+      const fallbackStoreIds = cities
+        .map((city) => city.defaultStoreId)
+        .filter((id): id is string => id != null && !geocodedIds.has(id));
+      if (fallbackStoreIds.length > 0) {
+        const fallbackRows = await storeDb.findMany({
+          where: { id: { in: fallbackStoreIds } },
+          select: storeSelect,
+        });
+        // A partial coordinate pair is not a usable outlet location; the
+        // linked city anchor is the only coherent fallback point.
+        const fallbackById = new Map(
+          fallbackRows
+            .filter((row) => row.lat == null || row.lng == null)
+            .map((row) => [row.id, row]),
+        );
+        for (const city of cities) {
+          const storeId = city.defaultStoreId;
+          if (!storeId) continue;
+          const row = fallbackById.get(storeId);
+          if (!row) continue;
+          const hit = serviceabilityHit(point, row, city, now);
+          if (hit) hits.push(hit);
+        }
+      }
+
+      hits.sort((a, b) => a.distanceKm - b.distanceKm);
+      const best = hits.find((hit) => hit.serviceable) ?? null;
+      return {
+        lat,
+        lng,
+        scope: 'store',
+        serviceable: best != null,
+        best,
+        hits,
+      };
+    }
+  }
+
+  // Legacy city-anchor mode remains available for dark stores and deployments
+  // that have not yet provisioned per-outlet coordinates.
+  if (coveredIds.length > 0) {
+    cities = cities.filter(
+      (city) => city.defaultStoreId != null && coveredIds.includes(city.defaultStoreId),
+    );
+  }
+
+  const storeById = new Map<string, ServiceStoreRow>();
+  const storeIds = cities
+    .map((city) => city.defaultStoreId)
+    .filter((id): id is string => Boolean(id));
+  if (storeDb?.findMany && storeIds.length > 0) {
+    // The actual store row is also the source of partner intake state.
+    // Do not replace a missing-geo store with a synthetic OPEN row.
+    const rows = await storeDb.findMany({
+      where: { id: { in: storeIds } },
+      select: storeSelect,
+    });
+    for (const row of rows) storeById.set(row.id, row);
+  }
+
+  const hits = cities.map((city) => {
+    const row = city.defaultStoreId ? storeById.get(city.defaultStoreId) ?? null : null;
+    // When persistence is available, a missing Store row cannot inherit
+    // serviceability from a stale city config defaultStoreId.
+    if (storeDb?.findMany && city.defaultStoreId && !row) return null;
+    return serviceabilityHit(point, row, city, now);
+  }).filter((hit): hit is ServiceabilityHit => hit != null);
 
   hits.sort((a, b) => a.distanceKm - b.distanceKm);
-  const best = hits.find((h) => h.serviceable) ?? null;
-
+  const best = hits.find((hit) => hit.serviceable) ?? null;
   return {
     lat,
     lng,
+    scope: 'city',
     serviceable: best != null,
     best,
     hits,

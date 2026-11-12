@@ -173,26 +173,26 @@ tags:
 # --- food: store card → RestaurantDetail, back ------------------------------
 - tapOn:
     id: "home-service-food"
-# Hero store slide renders once restaurants load (Nearby is below the fold).
+# Restaurant spotlight renders once food stores load (directory is below the fold).
 - extendedWaitUntil:
-    visible: "Delivering now"
+    visible: "Restaurant spotlight"
     timeout: 30000
 - scrollUntilVisible:
-    element: "[0-9]+ stores delivering"
+    element: "[0-9]+ listed"
     direction: DOWN
     timeout: 20000
-# The Nearby card sits under the floating tab bar: Maestro taps its centre,
+# The restaurant directory card sits under the floating tab bar: Maestro taps its centre,
 # which the tab bar intercepts (it opened Cart). One swipe scrolls it clear.
 - swipe:
     direction: UP
 - extendedWaitUntil:
     visible: "Burger Block"
     timeout: 10000
-# below-subtitle picks the Nearby card — feed rails carry the same name above it
+# below-subtitle picks the directory card — feed rails carry the same name above it
 - tapOn:
     text: "Burger Block"
     below:
-      text: "[0-9]+ stores delivering"
+      text: "[0-9]+ listed"
 - extendedWaitUntil:
     visible: "Burger Block"
     timeout: 30000

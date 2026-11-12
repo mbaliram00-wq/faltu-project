@@ -136,7 +136,7 @@ export function HomeScreen() {
   const [compactSwitch, setCompactSwitch] = useState(false);
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
-  const { serviceable, serviceModes, loading: locLoading, delivery, serviceError, label: locationLabel, citySlug, lat: locationLat } = useLocation();
+  const { serviceable, serviceModes, serviceableStoreIds, loading: locLoading, delivery, serviceError, label: locationLabel, citySlug, lat: locationLat } = useLocation();
   const { unreadCount } = useInbox();
   const { city: feeCity } = useCityDelivery();
   const fee = cityFee(feeCity);
@@ -147,7 +147,7 @@ export function HomeScreen() {
   // (label/citySlug/coords) exists at all — mirror LocationBar's display rule.
   const locationUnset = locationLabel == null && citySlug == null && locationLat == null;
   const catalogEmptyBody = locationUnset
-    ? 'Set a delivery location to see what we stock near you.'
+    ? 'Set a delivery location to check delivery availability.'
     : undefined;
   // Value shelf only when it narrows the catalog (see utils/groceryHome).
   const under300 = serviceMode === 'grocery' ? valueShelf(products) : [];
@@ -155,11 +155,17 @@ export function HomeScreen() {
   const buyAgain = serviceMode === 'grocery' ? buyAgainProducts(products, recentOrders) : [];
   // Store popularity (units sold server-side), minus anything Buy Again shows.
   const popular = serviceMode === 'grocery' ? popularShelf(products, popularIds, buyAgain) : [];
-  // Food discovery = real restaurants (cuisine set); grocery dark stores are
-  // not food content. ponytail: ETA/openNow are city-level, no per-store fee.
+  // Restaurant directory becomes delivery-aware when outlet-level geodata is
+  // available. City fallback intentionally keeps the historical directory:
+  // a city anchor is not proof that every restaurant in that city can deliver.
   const foodStores = useMemo(
-    () => (serviceMode === 'food' ? stores.filter((s: any) => s.cuisine) : stores),
-    [stores, serviceMode],
+    () => (serviceMode === 'food'
+      ? stores.filter((s: any) =>
+          Boolean(s.cuisine) &&
+          (serviceableStoreIds === null || serviceableStoreIds.includes(String(s.id))),
+        )
+      : stores),
+    [stores, serviceMode, serviceableStoreIds],
   );
   // Grocery shelf = dark stores (no cuisine) — entry into the full store page.
   const groceryStores = useMemo(
@@ -205,26 +211,26 @@ export function HomeScreen() {
   const heroSlides: HeroSlide[] = useMemo(() => {
     const slides: HeroSlide[] = [];
     const topStore = foodStores.find((s: any) => s.rating?.average) ?? foodStores[0];
-    // Store slide is a restaurant surface (tap → restaurant menu); keep it food-only
-    // like the Nearby shelf, otherwise grocery mode offers a dead-end navigation.
+    // The /stores directory is not geo-scoped. Spotlight the restaurant without
+    // promising it is nearby, open or deliverable to the selected address.
     if (topStore && serviceMode === 'food') {
-      const eta = delivery?.etaMinutes ?? topStore.slaMinutes;
+      const eta = topStore.slaMinutes ?? topStore.etaMinutes ?? null;
       slides.push({
         id: `store-${topStore.id}`,
-        eyebrow: 'Delivering now',
+        eyebrow: 'Restaurant spotlight',
         title: String(topStore.name),
         subtitle: [topStore.cuisine, eta ? `${eta} min` : null]
           .filter(Boolean)
-          .join(' · ') || 'Fresh picks, delivered fast',
-        cta: 'Order now',
+          .join(' · ') || 'Explore the menu',
+        cta: 'View menu',
         icon: 'shopping-bag',
       });
     }
     slides.push({
       id: 'promo-grocery',
       eyebrow: serviceMode === 'grocery' ? 'Grocery' : 'Food',
-      title: serviceMode === 'grocery' ? 'Daily essentials' : 'Hot meals, delivered fast',
-      subtitle: serviceMode === 'grocery' ? 'Fresh stock from stores near you.' : 'Fresh stock, honest prices, no hidden fees.',
+      title: serviceMode === 'grocery' ? 'Daily essentials' : 'Explore restaurant favourites',
+      subtitle: serviceMode === 'grocery' ? 'Explore everyday essentials on Faltu.' : 'Browse restaurant menus on Faltu.',
       cta: 'Browse now',
       icon: serviceMode === 'grocery' ? 'shopping-cart' : 'coffee',
     });
@@ -794,10 +800,10 @@ export function HomeScreen() {
             {groceryStores.length >= 1 ? (
               <>
                 <SectionHeader
-                  title="Stores delivering to you"
-                  subtitle={`${groceryStores.length} ${groceryStores.length === 1 ? 'store' : 'stores'}`}
+                  title="Grocery stores on Faltu"
+                  subtitle={`${groceryStores.length} listed`}
                 />
-                <View accessibilityRole="list" accessibilityLabel="Stores delivering to you" style={{ gap: space.sm }}>
+                <View accessibilityRole="list" accessibilityLabel="Grocery stores on Faltu" style={{ gap: space.sm }}>
                   {groceryStores.map((item: any) => (
                     <RestaurantCard
                       key={`gs-${item.id}`}
@@ -818,14 +824,16 @@ export function HomeScreen() {
           </>
         )}
 
-        {/* Nearby last: discovery rails above, exhaustive list below. */}
+        {/* Full restaurant directory last: discovery rails above, exhaustive list below. */}
         {!notServiceable && serviceMode === 'food' && foodStores.length > 0 ? (
           <>
             <SectionHeader
-              title="Nearby"
+              title={serviceableStoreIds === null ? "Restaurants on Faltu" : "Restaurants delivering here"}
               subtitle={
                 visibleFoodStores.length === foodStores.length
-                  ? `${foodStores.length} ${foodStores.length === 1 ? 'store' : 'stores'} delivering`
+                  ? serviceableStoreIds === null
+                    ? `${foodStores.length} listed`
+                    : `${foodStores.length} available for this address`
                   : `${visibleFoodStores.length} of ${foodStores.length} match filters`
               }
               actionLabel={`Sort: ${FOOD_SORT_LABELS[foodFilters.sort]}`}
@@ -869,7 +877,9 @@ export function HomeScreen() {
             </View>
             {visibleFoodStores.length === 0 ? (
               <Text style={[type.body, { color: colors.textMuted, textAlign: 'center', paddingVertical: space.lg }]} testID="home-filter-empty">
-                No restaurants match these filters yet.
+                {foodStores.length === 0 && serviceableStoreIds !== null
+                  ? "No restaurants can deliver to this address right now. Try another delivery address."
+                  : "No restaurants match these filters yet."}
               </Text>
             ) : (
               <FlatList
@@ -880,12 +890,7 @@ export function HomeScreen() {
                 renderItem={({ item }: { item: any }) => (
                   <RestaurantCard
                     layout="row"
-                    store={{
-                      ...item,
-                      // Address-zone ETA/openNow beats a store's own stale SLA.
-                      slaMinutes: delivery?.etaMinutes ?? item.slaMinutes,
-                      openNow: delivery?.openNow ?? item.openNow,
-                    }}
+                    store={item}
                     imageUrl={item.imageUrl}
                     onPress={() => (navigation as any).navigate('restaurant', { storeId: String(item.id) })}
                   />
@@ -909,7 +914,10 @@ export function HomeScreen() {
                 .filter((s: any) => s.items?.some((i: any) => i.cuisine))
                 .filter((section: any) => {
                   const ids = (section.items as { id: string }[])
-                    .filter((i: { id: string }) => (i as any).cuisine)
+                    .filter((i: { id: string }) =>
+                      Boolean((i as any).cuisine) &&
+                      (serviceableStoreIds === null || serviceableStoreIds.includes(i.id)),
+                    )
                     .map((i) => i.id);
                   if (!ids.length) return false;
                   // Same store set in any order = the same rail.
@@ -929,7 +937,9 @@ export function HomeScreen() {
                 <FlatList
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  data={section.items.filter((i: any) => i.cuisine)}
+                  data={section.items.filter((i: any) =>
+                    i.cuisine && (serviceableStoreIds === null || serviceableStoreIds.includes(String(i.id))),
+                  )}
                   keyExtractor={(item: any) => String(item.id)}
                   accessibilityRole="list"
                   accessibilityLabel={section.title}

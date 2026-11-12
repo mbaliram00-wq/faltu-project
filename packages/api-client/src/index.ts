@@ -2673,6 +2673,8 @@ export interface ServiceabilityHit {
 export interface ServiceabilityResult {
   lat: number;
   lng: number;
+  /** Store = per-outlet coordinates; city = legacy city-anchor fallback. */
+  scope: 'store' | 'city';
   serviceable: boolean;
   best: ServiceabilityHit | null;
   hits: ServiceabilityHit[];

@@ -52,7 +52,7 @@ describe('checkoutBlocked', () => {
   });
 
   it('carries a user-facing message for the missing pin', () => {
-    expect(NO_PIN_MESSAGE).toBe('Add a delivery pin to place your order');
+    expect(NO_PIN_MESSAGE).toBe('Choose a delivery location to place your order');
   });
 });
 

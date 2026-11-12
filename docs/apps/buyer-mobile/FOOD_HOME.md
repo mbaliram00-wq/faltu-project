@@ -1,11 +1,12 @@
 # Buyer Mobile — Food Home discovery
 
-**Status:** Implemented
-**Last updated:** 2026-10-01
-**Scope:** `apps/buyer-mobile` only (HomeScreen food mode, RestaurantCard,
-HeroBanner, CartScreen line merge). Backend data via `Store.cuisine` /
-`Store.imageUrl` + the 6-restaurant seed — no backend behaviour changed in
-this workstream.
+**Status:** Implemented slice — verification pending
+**Last updated:** 2026-11-12
+**Scope:** Buyer Home/LocationContext/RestaurantDetail, config serviceability,
+and the cart quote/checkout gate, plus RestaurantCard and CartScreen line merge.
+Home filters outlet IDs only when the backend response is `scope=store`; the
+global `/stores` API itself remains an unfiltered directory. RestaurantDetail
+performs one store-specific check for the selected pin before enabling ADD.
 
 ---
 
@@ -19,17 +20,19 @@ this workstream.
 5. Delivery context (`home-delivery-context`) — `Delivering in <city> · <fee>`,
    **city-level** (address zone, not a per-store promise).
 6. Hero banner (`home-hero-<slide-id>`) — ≤3 slides, manual paging:
-   top-rated store slide (food only) → mode promo → offers. Hidden over
-   empty/offline states so it can't push the state CTA under the tab bar.
+   restaurant spotlight (Food only; menu link, not a delivery promise) → mode
+   promo → offers. Hidden over empty/offline states so it can't push the state
+   CTA under the tab bar.
 7. Cuisines rail (`home-cuisine-rail`, chips `home-cuisine-<name>`) — taps
    open Discover pre-queried. Rendered only when >1 distinct cuisine.
 8. "Order again from your history" — only when prior orders exist.
 9. For you feed (`home-feed`) — HomeContext feed sections, deduped by item
-   set, cuisine items only, rendered as `RestaurantCard` (feed items are
-   stores — never `ProductTile`, which would show ₹0 + post a store id as
-   `productId`).
-10. Nearby — every cuisine store, subtitle `N stores delivering`; exhaustive
-    list sits **below** the discovery rails.
+   set, cuisine items only, filtered to eligible outlet IDs when
+   `scope=store`, rendered as `RestaurantCard` (feed items are stores — never
+   `ProductTile`, which would show ₹0 + post a store id as `productId`).
+10. Restaurant list — `Restaurants delivering here` when per-outlet coverage
+    is available; otherwise `Restaurants on Faltu` remains a directory label
+    and its count is explicitly listed, not a delivery promise.
 11. Sticky cart bar + floating tab dock.
 
 Not serviceable (outside zone / past closing) → `EmptyStateView
@@ -41,11 +44,22 @@ kind=serviceable`; no restaurants → `kind=search`; offline → `kind=offline`.
 |---|---|---|
 | `Store.cuisine` | Prisma migration + seed | `null` ⇒ grocery dark store; set ⇒ restaurant. Demo store stays `null`. |
 | `Store.imageUrl` | seed | Card + hero imagery; missing ⇒ map-pin placeholder. |
-| ETA / openNow | `LocationContext` delivery (city config) | City-level only; card falls back to `store.slaMinutes`. |
-| Feed sections | `HomeContext` (monolith home feed) | Filtered to cuisine items + deduped client-side. |
+| ETA / openNow | `GET /stores` store payload | `etaMinutes` is the store's city-anchor SLA; `openNow` is server-clock city hours with the merchant intake switch applied. These are store-specific, but do not prove the selected address is inside that store's delivery radius. Null availability stays unknown in `RestaurantCard`. `LocationContext.delivery` is only the generic city/address context line, not a per-card override. |
+| Feed sections | `HomeContext` (monolith home feed) | Filtered to cuisine items + deduped client-side; additionally intersected with eligible outlet IDs in `scope=store` mode. |
+| Outlet eligibility | `GET /config/serviceability?lat=&lng=` | `scope=store`: Home retains only `hits[].storeId` where `serviceable=true`; this includes geocoded candidates and actual city-default Store rows that still use their configured anchor. `scope=city`: eligible outlet IDs remain unknown and the UI keeps the directory rather than claiming every restaurant delivers. |
+| Restaurant detail | Same endpoint with `storeId` | One outlet-specific request per active restaurant/pin. Exact outlet hit controls the ADD state; check failure remains unknown and is rechecked at checkout. |
+| Checkout eligibility | Cart quote + checkout | The server sends the cart's actual `storeId` to the store-specific serviceability probe; Home filtering is not a security or checkout boundary. |
 
 Seed: 6 restaurants (`61000000-…-0005` … `-0010`) with cuisine, imageUrl,
 rating, products; `pnpm --filter @faltu/db seed`.
+
+## Availability presentation (updated 2026-11-12)
+
+- `RestaurantCard` uses the store's own `openNow` payload through the shared tri-state resolver: `open`, `closed`, or `unknown`.
+- A generic `LocationContext.delivery.openNow` result must not override a store's manual CLOSED/PAUSED intake state.
+- Unknown is neutral and explicitly labelled; it is not dimmed or accessibility-disabled because the menu remains inspectable.
+- Confirmed closed is dimmed and announced as closed, but the card remains navigable.
+- The card's ETA comes from that store's city-anchor fulfillment payload; it is not an address-specific travel estimate.
 
 ## Deliberate ceilings (documented, not bugs)
 
@@ -53,8 +67,11 @@ rating, products; `pnpm --filter @faltu/db seed`.
   the touch point; killed `home-nav` E2E and would hit real users). Manual
   dots + swipe only. Re-adding auto-advance needs pause-on-touch *and*
   pause-on-blur.
-- **ETA/openNow are city-level**, no per-store realtime promise; `slaMinutes`
-  is the store's own SLA.
+- **The global `GET /stores` endpoint is still not coordinate-filtered:** Home intersects the directory and For-you feed with `serviceableStoreIds` only when the serviceability response is `scope=store`. Search remains a global discovery surface in this slice; checkout independently blocks an unserviceable cart outlet.
+- **RestaurantDetail checks one outlet for one selected pin:** while the check is pending or the outlet is confirmed unavailable, menu browsing remains enabled but ADD is disabled. A failed request displays an unverified state and does not falsely tell the buyer the restaurant is out of range; quote/checkout repeat the server-side check.
+- **Index freshness is operational:** outlet GeoHash coverage must be rebuilt after coordinates/radius/topology changes. There is no live CDC/Redpanda updater in this runtime; a non-empty stale index can omit a newly added outlet until reload.
+- **City-only fallback is deliberately not sold as outlet coverage:** when no geocoded outlet rows are available, `scope=city` leaves the Home directory unfiltered and labelled as a directory. When only some outlets are geocoded, real city-default Store rows without coordinates are included in the `scope=store` hit set using their linked city anchor.
+- **Per-outlet opening hours are not modeled yet:** a non-city-linked restaurant uses its partner intake switch; city opening hours apply when the outlet is linked to a city anchor. Do not invent outlet-specific `Opens at` times.
 - **Closed hours reuse the `serviceable` empty state** — no per-store
   "Opens at HH:MM" delivery line (needs per-store hours API).
 - **Cart lines are thin** (`GET /cart` = id + qty): `CartScreen` merges the
@@ -67,9 +84,9 @@ rating, products; `pnpm --filter @faltu/db seed`.
 
 - Unit: `pnpm test` — buyer-mobile 192/192, catalog 26/26 (honesty mapping).
 - Contract: `pnpm check:api-contract` (openapi + API.md + matrix).
-- E2E (2026-10-01, all green): `food/run-all.sh` — journey, quantity, back,
-  duplicate-add, unavailable; `home/` suite — cuisine-rail, home-nav,
-  home-deeplink, home-refresh, home-render, home-switch; `cart/` suite.
+- Historical E2E (2026-10-01): the listed food/home/cart suites passed at that
+  revision. The outlet-scope and cart-store gate changes in this pass have not
+  yet been run locally or on device; CI must validate them before merge.
 
 ## Related
 

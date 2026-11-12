@@ -80,6 +80,75 @@ describe('catalog service', () => {
     expect(rows[1]).toMatchObject({ cuisine: null, imageUrl: null });
   });
 
+  it('keeps pending restaurants closed even when city hours are open', async () => {
+    vi.mocked(prisma.store.findMany).mockResolvedValue([
+      {
+        id: 'pending-restaurant',
+        name: 'Pending Kitchen',
+        location: 'Gurgaon',
+        cuisine: 'Biryani',
+        imageUrl: null,
+        isOpen: true,
+        intakeMode: 'OPEN',
+        approvedAt: null,
+        createdAt: new Date('2026-01-01'),
+        updatedAt: new Date('2026-01-02'),
+      },
+    ] as never);
+    const rows = await listStores({}, {
+      getStoreFulfillment: async () => ({
+        etaMinutes: 10,
+        openNow: true,
+        openLocal: '07:00',
+        closeLocal: '23:30',
+        timezone: 'Asia/Kolkata',
+        deliveryFeePaisa: 2900,
+        freeDeliveryAbovePaisa: 19900,
+      }),
+    });
+    expect(rows[0]?.approvedAt).toBeNull();
+    expect(rows[0]?.openNow).toBe(false);
+    expect(prisma.store.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          isOpen: true,
+          intakeMode: true,
+          approvedAt: true,
+        }),
+      }),
+    );
+  });
+
+  it('keeps an approved restaurant open only when partner intake accepts orders', async () => {
+    vi.mocked(prisma.store.findMany).mockResolvedValue([
+      {
+        id: 'approved-restaurant',
+        name: 'Approved Kitchen',
+        location: 'Gurgaon',
+        cuisine: 'Pizza',
+        imageUrl: null,
+        isOpen: false,
+        intakeMode: 'CLOSED',
+        approvedAt: new Date('2026-01-01'),
+        createdAt: new Date('2026-01-01'),
+        updatedAt: new Date('2026-01-02'),
+      },
+    ] as never);
+    const rows = await listStores({}, {
+      getStoreFulfillment: async () => ({
+        etaMinutes: 10,
+        openNow: true,
+        openLocal: '07:00',
+        closeLocal: '23:30',
+        timezone: 'Asia/Kolkata',
+        deliveryFeePaisa: 2900,
+        freeDeliveryAbovePaisa: 19900,
+      }),
+    });
+    expect(rows[0]?.approvedAt).toContain('2026');
+    expect(rows[0]?.openNow).toBe(false);
+  });
+
   it('listStores attaches Stage 18 rating when hook provided', async () => {
     vi.mocked(prisma.store.findMany).mockResolvedValue([
       {

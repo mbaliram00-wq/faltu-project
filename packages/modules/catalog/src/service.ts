@@ -126,13 +126,16 @@ async function attachStoreMeta(base: StoreCore, deps: CatalogServiceDeps): Promi
       // keep nulls — a broken city config must not blank the store
     }
   }
+  const approvalAllowsIntake = !base.cuisine || base.approvedAt != null;
+  const partnerAllowsIntake =
+    base.isOpen !== false && (base.intakeMode ?? 'OPEN') === 'OPEN';
   return {
     ...base,
     rating,
     ...fulfillment,
-    // Manual partner switch outranks city hours: closed store reports closed
-    // even inside the city's open window.
-    openNow: base.isOpen === false ? false : fulfillment.openNow,
+    // Approval + partner intake outrank city hours. A pending restaurant
+    // must not be shown as open merely because its city is within hours.
+    openNow: approvalAllowsIntake && partnerAllowsIntake ? fulfillment.openNow : false,
   };
 }
 
@@ -436,7 +439,18 @@ export async function listStores(
                                     },
                                   }
                                 : undefined,
-    select: { id: true, name: true, location: true, cuisine: true, imageUrl: true, createdAt: true, updatedAt: true },
+    select: {
+      id: true,
+      name: true,
+      location: true,
+      cuisine: true,
+      imageUrl: true,
+      createdAt: true,
+      updatedAt: true,
+      isOpen: true,
+      intakeMode: true,
+      approvedAt: true,
+    },
     orderBy: {
       name:
         opts.sort === 'name_desc'
@@ -461,6 +475,9 @@ export async function listStores(
           imageUrl: s.imageUrl,
           createdAt: s.createdAt.toISOString(),
           updatedAt: s.updatedAt.toISOString(),
+          isOpen: s.isOpen,
+          intakeMode: s.intakeMode,
+          approvedAt: s.approvedAt ? s.approvedAt.toISOString() : null,
         },
         deps,
       ),
@@ -1614,6 +1631,9 @@ function matchStoreHits(
     imageUrl: string | null;
     createdAt: Date;
     updatedAt: Date;
+    isOpen: boolean;
+    intakeMode: string;
+    approvedAt: Date | null;
   }[],
   q: string,
 ): {
@@ -1624,6 +1644,9 @@ function matchStoreHits(
   imageUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
+  isOpen: boolean;
+  intakeMode: string;
+  approvedAt: Date | null;
 }[] {
   if (!q) return [];
   const ql = q.toLowerCase();
@@ -1672,6 +1695,9 @@ export async function searchGlobal(
       imageUrl: true,
       createdAt: true,
       updatedAt: true,
+      isOpen: true,
+      intakeMode: true,
+      approvedAt: true,
     },
     orderBy: { name: 'asc' },
     take: GLOBAL_STORE_POOL_CAP,
@@ -1691,6 +1717,9 @@ export async function searchGlobal(
           imageUrl: s.imageUrl,
           createdAt: s.createdAt.toISOString(),
           updatedAt: s.updatedAt.toISOString(),
+          isOpen: s.isOpen,
+          intakeMode: s.intakeMode,
+          approvedAt: s.approvedAt ? s.approvedAt.toISOString() : null,
         },
         deps,
       ),

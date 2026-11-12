@@ -569,6 +569,35 @@ describe('serviceability', () => {
     expect(r.hits).toHaveLength(0);
   });
 
+  it('city-anchor fallback retains the real store intake state', async () => {
+    const pausedStore = {
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: null,
+      lng: null,
+      radiusKm: null,
+      isOpen: true,
+      intakeMode: 'PAUSED',
+      cuisine: null,
+    };
+    const findMany = vi.fn(async (args: { where: Record<string, unknown> }) =>
+      'id' in args.where ? [pausedStore] : [],
+    );
+    const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      {
+        lat: 28.46,
+        lng: 77.03,
+        now: new Date('2026-07-25T12:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.scope).toBe('city');
+    expect(r.hits[0]?.storeId).toBe(pausedStore.id);
+    expect(r.hits[0]?.openNow).toBe(false);
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+  });
+
   it('rebuildServiceabilityIndex builds coverage for all seeded cities', async () => {
     const kv = memStoreGeoKv();
     const res = await rebuildServiceabilityIndex({ geoKv: kv });
@@ -639,9 +668,219 @@ describe('serviceability', () => {
       { lat: 28.46, lng: 77.03, now: noonUtc },
       { prisma: prisma as never },
     );
+    expect(r.scope).toBe('store');
     expect(r.serviceable).toBe(true);
     expect(r.best?.storeId).toBe('store-b');
     expect(r.best?.distanceKm).toBeLessThan(2);
+  });
+
+  it('GeoHash candidates pre-filter the per-store database query', async () => {
+    const kv = memStoreGeoKv();
+    const noonUtc = new Date('2026-07-25T12:00:00.000Z');
+    const nearby = {
+      id: 'restaurant-near',
+      lat: 28.461,
+      lng: 77.031,
+      radiusKm: 5,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'Biryani',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
+    };
+    const far = {
+      id: 'restaurant-far',
+      lat: 28.8,
+      lng: 77.8,
+      radiusKm: 5,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'Pizza',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
+    };
+    await geoIndexStoreCoverages(
+      [{ storeId: nearby.id, lat: nearby.lat, lng: nearby.lng, radiusKm: nearby.radiusKm }],
+      kv,
+    );
+    const findMany = vi.fn(async (args: { where: { id?: { in: string[] } } }) =>
+      [nearby, far].filter((row) => !args.where.id || args.where.id.in.includes(row.id)),
+    );
+    const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      { lat: 28.46, lng: 77.03, now: noonUtc },
+      { geoKv: kv, prisma: prisma as never },
+    );
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany.mock.calls[0]?.[0].where.id?.in).toContain('restaurant-near');
+    expect(findMany.mock.calls[0]?.[0].where.id?.in).not.toContain('restaurant-far');
+    expect(r.scope).toBe('store');
+    expect(r.hits.map((hit) => hit.storeId)).toEqual(['restaurant-near']);
+    expect(r.best?.cuisine).toBe('Biryani');
+  });
+
+  it('does not treat a stale city defaultStoreId as a real outlet', async () => {
+    const findUnique = vi.fn().mockResolvedValue(null);
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      {
+        lat: 28.4595,
+        lng: 77.0266,
+        storeId: '22222222-2222-4222-8222-222222222222',
+        now: new Date('2026-07-25T12:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.scope).toBe('store');
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+    expect(r.hits).toEqual([]);
+  });
+
+  it('storeId probe retains the outlet city hours when buyer citySlug differs', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: 28.4595,
+      lng: 77.0266,
+      radiusKm: 3,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: null,
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    // 05:30 IST: Gurgaon opens at 07:00, even though the caller labels
+    // the selected address as Bengaluru. The outlet's linked city is the
+    // hours authority for this store-specific probe.
+    const r = await checkServiceability(
+      {
+        lat: 28.4595,
+        lng: 77.0266,
+        citySlug: 'bangalore',
+        storeId: '22222222-2222-4222-8222-222222222222',
+        now: new Date('2026-07-25T00:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.scope).toBe('store');
+    expect(r.hits[0]?.citySlug).toBe('gurgaon');
+    expect(r.hits[0]?.openNow).toBe(false);
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+  });
+
+  it('store-specific probe respects a partner-closed outlet', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: 28.4595,
+      lng: 77.0266,
+      radiusKm: 3,
+      isOpen: false,
+      intakeMode: 'CLOSED',
+      cuisine: null,
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      {
+        lat: 28.4595,
+        lng: 77.0266,
+        storeId: '22222222-2222-4222-8222-222222222222',
+        now: new Date('2026-07-25T12:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.hits[0]?.openNow).toBe(false);
+    expect(r.serviceable).toBe(false);
+  });
+
+  it('mixed outlet coverage keeps the city-anchor grocery store visible', async () => {
+    const restaurant = {
+      id: 'restaurant-near',
+      lat: 28.461,
+      lng: 77.031,
+      radiusKm: 5,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'Biryani',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
+    };
+    const groceryStore = {
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: null,
+      lng: null,
+      radiusKm: null,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: null,
+    };
+    const kv = memStoreGeoKv();
+    await geoIndexStoreCoverages(
+      [{ storeId: restaurant.id, lat: restaurant.lat, lng: restaurant.lng, radiusKm: restaurant.radiusKm }],
+      kv,
+    );
+    const findMany = vi.fn(async (args: { where: Record<string, unknown> }) => {
+      const ids = (args.where['id'] as { in?: string[] } | undefined)?.in;
+      if (ids?.includes(groceryStore.id)) return [groceryStore];
+      return [restaurant].filter((row) => !ids || ids.includes(row.id));
+    });
+    const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      { lat: 28.46, lng: 77.03, now: new Date('2026-07-25T12:00:00.000Z') },
+      { geoKv: kv, prisma: prisma as never },
+    );
+    expect(r.scope).toBe('store');
+    expect(r.serviceable).toBe(true);
+    expect(r.hits.map((hit) => hit.storeId).sort()).toEqual([
+      '22222222-2222-4222-8222-222222222222',
+      'restaurant-near',
+    ]);
+    expect(r.hits.find((hit) => hit.storeId === groceryStore.id)?.cuisine).toBeNull();
+    expect(r.hits.find((hit) => hit.storeId === restaurant.id)?.cuisine).toBe('Biryani');
+  });
+
+  it('unapproved restaurants remain unavailable even when intake defaults to OPEN', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 'restaurant-pending',
+      lat: 28.461,
+      lng: 77.031,
+      radiusKm: 5,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'Biryani',
+      approvedAt: null,
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      {
+        lat: 28.46,
+        lng: 77.03,
+        storeId: 'restaurant-pending',
+        now: new Date('2026-07-25T12:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.hits[0]?.openNow).toBe(false);
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+  });
+
+  it('storeId checks work for restaurant outlets without a city defaultStoreId', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 'restaurant-outlet',
+      lat: 28.461,
+      lng: 77.031,
+      radiusKm: 5,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'Biryani',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      { lat: 28.46, lng: 77.03, storeId: 'restaurant-outlet', now: new Date('2026-07-25T12:00:00.000Z') },
+      { prisma: prisma as never },
+    );
+    expect(r.scope).toBe('store');
+    expect(r.serviceable).toBe(true);
+    expect(r.best?.storeId).toBe('restaurant-outlet');
+    expect(r.best?.cuisine).toBe('Biryani');
   });
 
   it('no storeId → paused store is not serviceable', async () => {

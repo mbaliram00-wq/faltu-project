@@ -376,7 +376,7 @@ async function main() {
       pricePaisa: SEED.productPricePaisa,
       storeId: store.id,
       category: 'Dairy',
-      description: 'Seed product used in API.md examples',
+      description: null,
       imageUrl: '/images/' + SEED.productId,
       brand: 'Amul',
       packSize: '100 g',
@@ -392,7 +392,7 @@ async function main() {
       id: SEED.productId,
       storeId: store.id,
       name: 'Amul Butter 100g',
-      description: 'Seed product used in API.md examples',
+      description: null,
       pricePaisa: SEED.productPricePaisa,
       category: 'Dairy',
       imageUrl: '/images/' + SEED.productId,
@@ -586,6 +586,9 @@ async function main() {
       lat: r.lat,
       lng: r.lng,
       partnerId: SEED.partnerId,
+      // Demo restaurants are curated fixtures, not pending partner signups.
+      // Keep them admin-approved so food discovery/E2E can place orders.
+      approvedAt: new Date(),
     };
     await prisma.store.upsert({
       where: { id: r.id },

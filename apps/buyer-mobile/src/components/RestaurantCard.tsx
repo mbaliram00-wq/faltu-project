@@ -11,6 +11,7 @@ import { formatPaisa } from './PriceText';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 import type { Store } from '@faltu/api-client';
+import { restaurantAvailability } from '../utils/restaurantAvailability';
 
 interface RestaurantCardProps {
   store: Store;
@@ -29,7 +30,15 @@ interface RestaurantCardProps {
 export const RestaurantCard = React.memo(function RestaurantCard({ store, onPress, imageUrl, testID = 'restaurant-card', layout = 'card' }: RestaurantCardProps) {
   const { colors, radius, isDark } = useTheme();
 
-  const isOpen = store.openNow ?? true;
+  const availability = restaurantAvailability(store.openNow);
+  const isOpen = availability === 'open';
+  const isClosed = availability === 'closed';
+  const availabilityCopy =
+    availability === 'closed'
+      ? 'currently closed'
+      : availability === 'unknown'
+        ? 'availability unconfirmed'
+        : 'open';
   const rating = store.rating?.average;
   const ratingCount = store.rating?.count;
   const etaMin = store.slaMinutes ?? store.etaMinutes ?? null;
@@ -48,8 +57,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
       onPress={onPress}
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${etaMin ? `, ${etaMin} min` : ''}${!isOpen ? ', currently closed' : ''}`}
-      accessibilityState={{ disabled: !isOpen }}
+      accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${etaMin ? `, ${etaMin} min` : ''}, ${availabilityCopy}`}
     >
       <View style={isRow ? styles.mediaRow : undefined}>
         {hasPhoto ? (
@@ -72,7 +80,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
             </Text>
           </View>
         )}
-        {!isOpen ? <View style={styles.closedDim} pointerEvents="none" /> : null}
+        {isClosed ? <View style={styles.closedDim} pointerEvents="none" /> : null}
         {!isRow && store.freeDeliveryAbovePaisa ? (
           <View style={[styles.offerRibbon, { backgroundColor: colors.offer }]} pointerEvents="none">
             <Text style={[styles.ribbonText, { color: colors.textOnAccent }]} numberOfLines={1}>
@@ -147,9 +155,18 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
         </View>
 
         <View style={styles.badges}>
-          {!isOpen ? (
+          {isClosed ? (
             <View style={[styles.pill, { backgroundColor: colors.statusErrorSurface, borderRadius: radius.xs }]}>
               <Text style={[styles.pillText, { color: colors.statusError }]}>Closed</Text>
+            </View>
+          ) : availability === 'unknown' ? (
+            <View
+              style={[
+                styles.pill,
+                { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.xs },
+              ]}
+            >
+              <Text style={[styles.pillText, { color: colors.textSecondary }]}>Availability unconfirmed</Text>
             </View>
           ) : store.deliveryFeePaisa != null && store.deliveryFeePaisa > 0 ? (
             <View style={[styles.pill, { backgroundColor: colors.statusInfoSurface, borderRadius: radius.xs }]}>
