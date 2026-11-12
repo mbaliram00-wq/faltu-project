@@ -16,6 +16,7 @@ import {
   resolvePromo,
   updatePromo,
   checkServiceability,
+  STORE_GEO_INDEX_DIRTY_KEY,
   rebuildServiceabilityIndex,
   setStoreGeo,
   isOpenAt,
@@ -603,6 +604,7 @@ describe('serviceability', () => {
     const res = await rebuildServiceabilityIndex({ geoKv: kv });
     expect(res.cities).toBeGreaterThan(0);
     expect(res.tiles).toBeGreaterThan(0);
+    expect(await kv.get(STORE_GEO_INDEX_DIRTY_KEY)).toBe('0');
     const noonUtc = new Date('2026-07-25T12:00:00.000Z');
     const r = await checkServiceability({ lat: 28.46, lng: 77.03, now: noonUtc }, { geoKv: kv });
     expect(r.serviceable).toBe(true);
@@ -701,6 +703,8 @@ describe('serviceability', () => {
       [{ storeId: nearby.id, lat: nearby.lat, lng: nearby.lng, radiusKm: nearby.radiusKm }],
       kv,
     );
+    // The candidate index is only trusted after an explicit completed rebuild.
+    await kv.set(STORE_GEO_INDEX_DIRTY_KEY, '0', 315_360_000);
     const findMany = vi.fn(async (args: { where: { id?: { in: string[] } } }) =>
       [nearby, far].filter((row) => !args.where.id || args.where.id.in.includes(row.id)),
     );
@@ -719,6 +723,74 @@ describe('serviceability', () => {
     expect(r.scope).toBe('store');
     expect(r.hits.map((hit) => hit.storeId)).toEqual(['restaurant-near']);
     expect(r.best?.cuisine).toBe('Biryani');
+  });
+
+  it('new or dirty GeoHash indexes force a full database scan until rebuilt', async () => {
+    const kv = memStoreGeoKv();
+    const noonUtc = new Date('2026-07-25T12:00:00.000Z');
+    const nearby = {
+      id: 'restaurant-near',
+      lat: 28.461,
+      lng: 77.031,
+      radiusKm: 5,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'Biryani',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
+    };
+    const far = {
+      id: 'restaurant-far',
+      lat: 28.8,
+      lng: 77.8,
+      radiusKm: 5,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'Pizza',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
+    };
+    await geoIndexStoreCoverages(
+      [{ storeId: far.id, lat: far.lat, lng: far.lng, radiusKm: far.radiusKm }],
+      kv,
+    );
+    // No marker means pre-migration/unverified state; the index must not narrow.
+    const findMany = vi.fn(async (args: { where: { id?: { in: string[] } } }) =>
+      [nearby, far].filter((row) => !args.where.id || args.where.id.in.includes(row.id)),
+    );
+    const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      { lat: 28.46, lng: 77.03, now: noonUtc },
+      { geoKv: kv, prisma: prisma as never },
+    );
+    expect(findMany.mock.calls[0]?.[0].where.id).toBeUndefined();
+    expect(r.hits.some((hit) => hit.storeId === nearby.id)).toBe(true);
+    expect(r.serviceable).toBe(true);
+  });
+
+  it('setStoreGeo marks the candidate index dirty before changing outlet coordinates', async () => {
+    const kv = memStoreGeoKv();
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const update = vi.fn(async () => {
+      expect(await kv.get(STORE_GEO_INDEX_DIRTY_KEY)).toBe('1');
+      return { id: storeId };
+    });
+    const prisma = { store: { update, findUnique: vi.fn(), findMany: vi.fn() } };
+    await setStoreGeo(storeId, { lat: 25.9, lng: 85.1, radiusKm: 4 }, {
+      geoKv: kv,
+      prisma: prisma as never,
+    });
+    expect(await kv.get(STORE_GEO_INDEX_DIRTY_KEY)).toBe('1');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('updateCity marks the candidate index dirty when radius changes', async () => {
+    const cityValues = new Map<string, string>();
+    const kv = {
+      async get(key: string) { return cityValues.get(key) ?? null; },
+      async set(key: string, value: string) { cityValues.set(key, value); },
+    };
+    const geoKv = memStoreGeoKv();
+    await updateCity('gurgaon', { radiusKm: 6 }, { kv, geoKv });
+    expect(await geoKv.get(STORE_GEO_INDEX_DIRTY_KEY)).toBe('1');
   });
 
   it('does not treat a stale city defaultStoreId as a real outlet', async () => {

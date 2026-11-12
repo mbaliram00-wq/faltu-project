@@ -35,6 +35,8 @@ tags:
     text: "Address line 1"
 - inputText: "E2E Test Pin"
 - tapOn:
+    id: "address-draft-pin"
+- tapOn:
     text: "Add Address"
 - extendedWaitUntil:
     visible: "Remove E2E Test Pin"

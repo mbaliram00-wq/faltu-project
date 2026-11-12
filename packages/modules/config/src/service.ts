@@ -58,6 +58,17 @@ export interface ConfigServiceDeps {
   geoKv?: StoreGeoKv;
 }
 
+/** Dirty marker: a non-empty but stale GeoHash index can omit newly moved outlets. */
+export const STORE_GEO_INDEX_DIRTY_KEY = 'faltu:geo:store:index_dirty';
+const STORE_GEO_INDEX_DIRTY_TTL_SEC = 82_800; // 23h, safely below 24h coverage-bucket TTL.
+
+async function markStoreGeoIndexDirty(deps: ConfigServiceDeps): Promise<void> {
+  if (!deps.geoKv) return;
+  // Propagate failures: changing authoritative coverage without marking the
+  // index dirty could make the candidate prefilter silently miss a valid store.
+  await deps.geoKv.set(STORE_GEO_INDEX_DIRTY_KEY, '1', STORE_GEO_INDEX_DIRTY_TTL_SEC);
+}
+
 function cloneCityDefaults(): CityConfig[] {
   return DEFAULT_CITIES.map((c) => ({ ...c }));
 }
@@ -571,6 +582,9 @@ export async function updateCity(
     // unreadable overlay → start fresh
   }
   const next = { ...overlay, ...patch };
+  // A radius change alters the city-anchor coverage even though the city
+  // config itself is stored outside the GeoHash bucket index.
+  if (patch.radiusKm !== undefined) await markStoreGeoIndexDirty(deps);
   await deps.kv.set(REDIS_CITY_KEY(key), JSON.stringify(next));
   return getCity(key, deps);
 }
@@ -1489,6 +1503,9 @@ export async function setStoreGeo(
   if (radiusKm !== null && (!Number.isFinite(radiusKm) || radiusKm <= 0 || radiusKm > 100)) {
     throw badRequest('radiusKm must be > 0 and ≤ 100');
   }
+  // Store coordinates/radius are authoritative; force full-scan serviceability
+  // until the coverage index has been rebuilt from the new topology.
+  await markStoreGeoIndexDirty(deps);
   const data: Record<string, unknown> = { lat, lng };
   if (radiusKm !== null) data['radiusKm'] = radiusKm;
   const updated = await (api.update as (a: object) => Promise<{ id: string }>)({
@@ -1672,7 +1689,10 @@ export async function checkServiceability(
   let coveredIds: string[] = [];
   if (deps.geoKv) {
     try {
-      coveredIds = await findCoveredStoreIds(deps.geoKv, point);
+      const indexDirty = await deps.geoKv.get(STORE_GEO_INDEX_DIRTY_KEY);
+      // Dirty, missing, or unreadable state never authorizes a restrictive
+      // candidate prefilter. A full DB scan is slower but preserves coverage.
+      if (indexDirty === '0') coveredIds = await findCoveredStoreIds(deps.geoKv, point);
     } catch {
       coveredIds = [];
     }
@@ -1782,9 +1802,9 @@ export interface RebuildIndexResult {
 }
 
 /**
- * Rebuild the store coverage index from city config (city anchor + radius).
- * Per-store coordinates/radius are not modeled yet — coverage is city-scoped
- * (SERVICEABILITY.md target notes this gap). No geoKv → empty result.
+ * Rebuild store coverage from city anchors and per-store coordinates/radius.
+ * Per-store coordinates override a linked city anchor; stores without a complete
+ * coordinate pair retain the city-anchor fallback. No geoKv → empty result.
  */
 export async function rebuildServiceabilityIndex(
   deps: ConfigServiceDeps,
@@ -1792,6 +1812,9 @@ export async function rebuildServiceabilityIndex(
   if (!deps.geoKv) {
     return { cities: 0, tiles: 0, at: new Date().toISOString() };
   }
+  // Keep the index bypassed while a rebuild is in progress. Any failure leaves
+  // the marker dirty, so a partially written index cannot cause false misses.
+  await markStoreGeoIndexDirty(deps);
   const cities = await listCities(deps);
   const anchors = new Map<string, { lat: number; lng: number; radiusKm: number }>();
   for (const c of cities) {
@@ -1819,6 +1842,8 @@ export async function rebuildServiceabilityIndex(
     coverages.push({ storeId, ...anchor });
   }
   const tiles = await geoIndexStoreCoverages(coverages, deps.geoKv);
+  // Clear only after every current coverage has been written successfully.
+  await deps.geoKv.set(STORE_GEO_INDEX_DIRTY_KEY, '0', STORE_GEO_INDEX_DIRTY_TTL_SEC);
   return { cities: coverages.length, tiles, at: new Date().toISOString() };
 }
 
