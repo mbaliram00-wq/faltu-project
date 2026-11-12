@@ -2,10 +2,11 @@
 
 **Status:** Implemented slice — verification pending
 **Last updated:** 2026-11-12
-**Scope:** Buyer Home/LocationContext, config serviceability, cart quote/checkout gate,
-plus the existing RestaurantCard and CartScreen line merge. Outlet IDs are
-filtered on Home only when the backend response is `scope=store`; the global
-`/stores` API itself remains an unfiltered directory.
+**Scope:** Buyer Home/LocationContext/RestaurantDetail, config serviceability,
+and the cart quote/checkout gate, plus RestaurantCard and CartScreen line merge.
+Home filters outlet IDs only when the backend response is `scope=store`; the
+global `/stores` API itself remains an unfiltered directory. RestaurantDetail
+performs one store-specific check for the selected pin before enabling ADD.
 
 ---
 
@@ -46,6 +47,7 @@ kind=serviceable`; no restaurants → `kind=search`; offline → `kind=offline`.
 | ETA / openNow | `GET /stores` store payload | `etaMinutes` is the store's city-anchor SLA; `openNow` is server-clock city hours with the merchant intake switch applied. These are store-specific, but do not prove the selected address is inside that store's delivery radius. Null availability stays unknown in `RestaurantCard`. `LocationContext.delivery` is only the generic city/address context line, not a per-card override. |
 | Feed sections | `HomeContext` (monolith home feed) | Filtered to cuisine items + deduped client-side; additionally intersected with eligible outlet IDs in `scope=store` mode. |
 | Outlet eligibility | `GET /config/serviceability?lat=&lng=` | `scope=store`: Home retains only `hits[].storeId` where `serviceable=true`. `scope=city`: eligible outlet IDs remain unknown and the UI keeps the directory rather than claiming every restaurant delivers. |
+| Restaurant detail | Same endpoint with `storeId` | One outlet-specific request per active restaurant/pin. Exact outlet hit controls the ADD state; check failure remains unknown and is rechecked at checkout. |
 | Checkout eligibility | Cart quote + checkout | The server sends the cart's actual `storeId` to the store-specific serviceability probe; Home filtering is not a security or checkout boundary. |
 
 Seed: 6 restaurants (`61000000-…-0005` … `-0010`) with cuisine, imageUrl,
@@ -66,6 +68,7 @@ rating, products; `pnpm --filter @faltu/db seed`.
   dots + swipe only. Re-adding auto-advance needs pause-on-touch *and*
   pause-on-blur.
 - **The global `GET /stores` endpoint is still not coordinate-filtered:** Home intersects the directory and For-you feed with `serviceableStoreIds` only when the serviceability response is `scope=store`. Search remains a global discovery surface in this slice; checkout independently blocks an unserviceable cart outlet.
+- **RestaurantDetail checks one outlet for one selected pin:** while the check is pending or the outlet is confirmed unavailable, menu browsing remains enabled but ADD is disabled. A failed request displays an unverified state and does not falsely tell the buyer the restaurant is out of range; quote/checkout repeat the server-side check.
 - **Index freshness is operational:** outlet GeoHash coverage must be rebuilt after coordinates/radius/topology changes. There is no live CDC/Redpanda updater in this runtime; a non-empty stale index can omit a newly added outlet until reload.
 - **City fallback is deliberately not sold as outlet coverage:** when no per-store coordinate rows are available, `scope=city` leaves the Home directory unfiltered and labelled as a directory.
 - **Per-outlet opening hours are not modeled yet:** a non-city-linked restaurant uses its partner intake switch; city opening hours apply when the outlet is linked to a city anchor. Do not invent outlet-specific `Opens at` times.
