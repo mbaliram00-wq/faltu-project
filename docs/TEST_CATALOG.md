@@ -79,12 +79,18 @@
 | `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/RestaurantDetailScreen.delivery.test.ts` | buyer-mobile | 2 tests |
+| `apps/buyer-mobile/src/screens/address-selection.test.ts` | buyer-mobile | 1 tests |
 | `apps/buyer-mobile/src/screens/checkout-address-recovery.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/screens/checkout-location-source.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/screens/favorites-cross-store.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/order-tracking-polling.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/screens/privacy-load-state.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/product-detail-food.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/screens/product-detail-request.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/restaurant-detail-availability.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/restaurant-menu-refresh.test.ts` | buyer-mobile | 4 tests |
+| `apps/buyer-mobile/src/screens/seed-copy.test.ts` | buyer-mobile | 1 tests |
+| `apps/buyer-mobile/src/screens/store-detail-media.test.ts` | buyer-mobile | 1 tests |
 | `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-mobile/src/state/deepLinkRoute.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/state/recentSearches.test.ts` | buyer-mobile | 6 tests |
@@ -113,6 +119,7 @@
 | `apps/buyer-mobile/src/utils/outletDeliveryEligibility.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/utils/pdpState.test.ts` | buyer-mobile | 24 tests |
 | `apps/buyer-mobile/src/utils/priceWatch.test.ts` | buyer-mobile | 6 tests |
+| `apps/buyer-mobile/src/utils/resolveCheckoutLocation.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/utils/restaurantAvailability.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/restaurantStatus.test.ts` | buyer-mobile | 8 tests |
 | `apps/buyer-mobile/src/utils/searchSuggestions.test.ts` | buyer-mobile | 2 tests |
@@ -125,7 +132,9 @@
 | `apps/buyer-web/src/components/address-book-load-state.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/cart-stock-trim.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/checkout-address-gate.test.ts` | buyer-web | 7 tests |
+| `apps/buyer-web/src/components/delivery-location-nav.test.ts` | buyer-web | 1 tests |
 | `apps/buyer-web/src/components/delivery-location-ux.test.ts` | buyer-web | 5 tests |
+| `apps/buyer-web/src/components/footer-trust.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/components/search-query-state.test.ts` | buyer-web | 4 tests |
 | `apps/buyer-web/src/lib/errors.test.ts` | buyer-web | 9 tests |
 | `apps/buyer-web/src/lib/labels.test.ts` | buyer-web | 2 tests |
