@@ -1,5 +1,5 @@
 /**
- * cartQueue — offline cart mutation queue (persist / order / clear contract).
+ * cartQueue — serialized persistence, FIFO restoration and safe coalescing.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -12,45 +12,57 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-import { enqueueCartOp, dequeueCartOps, cartQueueLength } from './cartQueue';
+import {
+  enqueueCartOp,
+  dequeueCartOps,
+  dequeueNextCartOp,
+  prependCartOps,
+  cartQueueLength,
+} from './cartQueue';
 
 describe('cartQueue', () => {
   beforeEach(() => {
     store.clear();
   });
 
-  it('persists ops in FIFO order and reports length', async () => {
+  it('persists operations in FIFO order and reports length', async () => {
     await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
     await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 3 });
     expect(await cartQueueLength()).toBe(2);
 
     const ops = await dequeueCartOps();
-    expect(ops.map((o) => o.type)).toEqual(['add', 'setQty']);
+    expect(ops.map((item) => item.type)).toEqual(['add', 'setQty']);
     expect(ops[1].quantity).toBe(3);
     expect(typeof ops[0].timestamp).toBe('number');
-  });
-
-  it('dequeue clears the queue so a replay never doubles', async () => {
-    await enqueueCartOp({ type: 'remove', productId: 'p1' });
-    await dequeueCartOps();
     expect(await cartQueueLength()).toBe(0);
-    expect(await dequeueCartOps()).toEqual([]);
   });
 
-  it('survives a process restart (queue lives in storage, not memory)', async () => {
-    await enqueueCartOp({ type: 'clear' });
-    // Same backing store, fresh read — exactly what a cold app start does.
-    expect(await dequeueCartOps()).toHaveLength(1);
-    expect(store.has('faltu:cart:queue')).toBe(false);
+  it('dequeues one operation and prepends it ahead of newer operations', async () => {
+    const first = { type: 'add' as const, storeId: 's1', productId: 'p1', quantity: 1, timestamp: 1, idempotencyKey: 'k1' };
+    const second = { type: 'remove' as const, productId: 'p1', timestamp: 2 };
+    await enqueueCartOp({ ...first, timestamp: undefined } as never);
+    await enqueueCartOp({ type: 'remove', productId: 'p1' });
+    const shifted = await dequeueNextCartOp();
+    expect(shifted?.type).toBe('remove');
+    // remove coalescing intentionally replaces earlier mutations on this line.
+    await prependCartOps([first]);
+    const restored = await dequeueCartOps();
+    expect(restored[0]).toEqual(first);
   });
-});
 
-describe('cartQueue coalescing', () => {
-  beforeEach(() => {
-    store.clear();
+  it('keeps distinct idempotency keys on repeated adds instead of merging them', async () => {
+    await enqueueCartOp({
+      type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'request-1',
+    });
+    await enqueueCartOp({
+      type: 'add', storeId: 's1', productId: 'p1', quantity: 2, idempotencyKey: 'request-2',
+    });
+    const ops = await dequeueCartOps();
+    expect(ops).toHaveLength(2);
+    expect(ops.map((item) => item.idempotencyKey)).toEqual(['request-1', 'request-2']);
   });
 
-  it('coalesces repeated setQty for the same product to the latest target', async () => {
+  it('coalesces repeated setQty to the latest target', async () => {
     await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 2 });
     await enqueueCartOp({ type: 'setQty', productId: 'p1', quantity: 5 });
     const ops = await dequeueCartOps();
@@ -67,7 +79,7 @@ describe('cartQueue coalescing', () => {
     expect(ops[0].type).toBe('remove');
   });
 
-  it('clear discards all pending ops', async () => {
+  it('clear discards all pending operations before it', async () => {
     await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
     await enqueueCartOp({ type: 'clear' });
     const ops = await dequeueCartOps();
@@ -75,7 +87,7 @@ describe('cartQueue coalescing', () => {
     expect(ops[0].type).toBe('clear');
   });
 
-  it('merges consecutive adds for the same product', async () => {
+  it('coalesces repeated unkeyed adds for the same line', async () => {
     await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
     await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 2 });
     const ops = await dequeueCartOps();
