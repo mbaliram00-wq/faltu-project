@@ -8,6 +8,7 @@ import { logEvent } from '../observability/logger';
 import { enqueueCartOp, peekNextCartOp, acknowledgeNextCartOp } from '../infrastructure/cartQueue';
 import { replayCartQueue } from '../infrastructure/replayCartQueue';
 import { jwtSubject } from '../infrastructure/jwtSubject';
+import { isRetryableCartError } from '../infrastructure/isRetryableCartError';
 import { runCheckoutCart } from '../domain/checkout';
 import RazorpayCheckout from 'react-native-razorpay';
 import type { CheckoutOptions } from '../domain/checkout';
@@ -20,12 +21,7 @@ const pendingOrderKey = (buyerId: string) => `faltu_pending_order:${buyerId}`;
 let _firstCartAddLogged = false;
 const _appStartTime = Date.now();
 
-function isNetworkError(e: unknown): boolean {
-  const msg = String((e as Error)?.message ?? e).toLowerCase();
-  const retryableHttp = /\\bhttp\\s+(408|429|500|502|503|504)\\b/.test(msg);
-  return retryableHttp || msg.includes('network') || msg.includes('fetch')
-    || msg.includes('econnrefused') || msg.includes('timeout') || msg.includes('aborted');
-}
+const isNetworkError = isRetryableCartError;
 
 export type CheckoutPhase =
   | 'IDLE'
