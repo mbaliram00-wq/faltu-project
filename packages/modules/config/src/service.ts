@@ -1690,7 +1690,7 @@ export async function checkServiceability(
       const geocodedIds = new Set(geoStores.map((row) => row.id));
       const fallbackStoreIds = cities
         .map((city) => city.defaultStoreId)
-        .filter((id): id is string => Boolean(id) && !geocodedIds.has(id));
+        .filter((id): id is string => id != null && !geocodedIds.has(id));
       if (fallbackStoreIds.length > 0) {
         const fallbackRows = await storeDb.findMany({
           where: { id: { in: fallbackStoreIds }, lat: null, lng: null },
