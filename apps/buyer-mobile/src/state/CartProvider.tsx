@@ -89,7 +89,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // the next op is not removed until its request succeeds or is terminally rejected.
   const replayingRef = useRef(false);
   const replayQueue = useCallback(async () => {
-    if (replayingRef.current) return;
+    // Never replay one buyer's pending mutations while signed out.
+    if (!token || replayingRef.current) return;
     replayingRef.current = true;
     try {
       await replayCartQueue(
@@ -108,7 +109,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       replayingRef.current = false;
     }
-  }, [api]);
+  }, [api, token]);
 
   // Retry pending mutations when the app returns to the foreground and
   // periodically while it remains open. This needs no extra network SDK.
