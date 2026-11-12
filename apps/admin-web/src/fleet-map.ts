@@ -76,6 +76,9 @@ export function pruneStale(
   nowMs: number,
   staleAfterMs: number = STALE_MS,
 ): FleetPoint[] {
-  return points.filter((point) => validCoordinate(point.lat, point.lng) &&
-    Number.isFinite(point.updatedAt) && nowMs - point.updatedAt <= staleAfterMs);
+  return points.filter((point) => {
+    const ageMs = nowMs - point.updatedAt;
+    return validCoordinate(point.lat, point.lng) && Number.isFinite(point.updatedAt) &&
+      ageMs >= 0 && ageMs <= staleAfterMs;
+  });
 }
