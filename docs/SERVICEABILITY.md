@@ -11,7 +11,8 @@
 | --- | --- |
 | HTTP | `GET /config/serviceability?lat=&lng=` (+ optional `citySlug`, `storeId`) JWT |
 | Distance | Per-outlet Haversine to `Store.lat`/`lng` and `Store.radiusKm` when configured; city anchor is the legacy fallback |
-| Hours | City `openLocal`/`closeLocal` in `timezone` (closed → not serviceable) |
+| Hours | City `openLocal`/`closeLocal` in `timezone` (closed → not serviceable); partner intake (`isOpen` + `intakeMode`) is also checked per outlet |
+| Restaurant approval | A restaurant (`cuisine` set) is not serviceable until `approvedAt` is stamped by admin. Grocery/dark stores (`cuisine=null`) do not use the restaurant approval gate. |
 | Response | `{ lat, lng, scope, serviceable, best, hits[] }`; `scope=store` means outlet-scoped hits (GeoHash candidates plus persisted city-default stores without outlet coordinates), `scope=city` means legacy city-anchor-only fallback; hits carry cuisine, intake/hours, exact distance and radius |
 | Client / UI | `checkServiceability` · buyer-web pin check |
 | Checkout gate (Stage 8) | `POST /cart/quote` and `POST /cart/checkout` enforce hours and optional pin range (`serviceability_enforcement` flag); checkout requires a valid quoteId |
@@ -29,7 +30,7 @@ This ETA is not a calibrated probability window and does not include live traffi
 
 **No `storeId` → outlet discovery.** When `storeId` is omitted, the service asks the GeoHash index for candidate outlet IDs (res 7, fallback 6), narrows the geocoded-store query, verifies exact Haversine distance and partner intake, and returns sorted hits plus the nearest serviceable `best`. If the index is empty or unavailable, it falls back to scanning geocoded stores. During a mixed rollout, real `CityConfig.defaultStoreId` rows that have no outlet coordinates are also checked against their city anchor and included; geocoded outlets excluded by the candidate index are not reintroduced. If no outlet rows have coordinates, it returns city-anchor-only hits with `scope: "city"`; outlet-scoped hits use `scope: "store"`.
 
-**Store-specific probe:** `?storeId=` fetches that Store directly, so restaurants without a `CityConfig.defaultStoreId` link can still be checked when they have per-store coordinates. The result includes that outlet hit even when it is closed or outside radius; `serviceable`/ `best` reflect eligibility.
+**Store-specific probe:** `?storeId=` fetches that Store directly, so restaurants without a `CityConfig.defaultStoreId` link can still be checked when they have per-store coordinates. The result includes that outlet hit even when it is closed, pending admin approval or outside radius; `serviceable`/`best` reflect eligibility. A restaurant row with `approvedAt = null` stays unavailable even if its intake fields are stale/defaulted to OPEN.
 
 **Checkout authority:** cart quote and checkout pass the server-owned cart `storeId` into the same store-specific probe. A successful city/default-store check cannot authorize an order from a different restaurant. The `require_pin` flag still controls whether an exact saved/explicit pin is mandatory.
 
