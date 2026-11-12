@@ -11,6 +11,7 @@ describe('checkout destination consistency', () => {
     expect(source).toContain('lat: selected.lat');
     expect(source).toContain('lng: selected.lng');
     expect(source).toContain('storeId: String(cart.storeId)');
+
     expect(source).toContain('...(pin?.lat != null && pin?.lng != null ? { lat: Number(pin.lat), lng: Number(pin.lng) } : {})');
     expect(source).toContain('...(pin ? { lat: pin.lat, lng: pin.lng } : {})');
   });
@@ -22,3 +23,4 @@ describe('checkout destination consistency', () => {
     expect(source).toContain('if (requestId !== pinsRequestId.current) return;');
   });
 });
+

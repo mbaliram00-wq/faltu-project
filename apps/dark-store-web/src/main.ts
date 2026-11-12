@@ -71,6 +71,7 @@ let loading = false;
 let loadFailed = false;
 let refreshIssues: string[] = [];
 let refreshInFlightCount = 0;
+
 let refreshedStoreId: string | null = null;
 let supplyAvailable = true;
 let statementsAvailable = true;
@@ -172,6 +173,7 @@ function evidenceThumb(r: ReturnRequest | undefined): string {
 
 function refreshActionsBlocked(): boolean {
   if (refreshInFlightCount > 0) return true;
+
   const informationalReads = new Set(['Notifications', 'Supplier statements']);
   return refreshIssues.some((issue) => {
     if (informationalReads.has(issue)) return false;
@@ -252,6 +254,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   const api = client();
   if (!opts.quiet) loading = true;
   refreshInFlightCount += 1;
+
   refreshIssues = [];
   try {
   me = await api.me();
@@ -333,6 +336,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   }
   try { notifications = await api.listNotifications({ limit: 40 }); } catch { refreshIssues.push('Notifications'); }
   // Reconciliation + audit trail (manager/partner/admin only; failures retain last-confirmed values).
+
   try { adjustments = await api.listInventoryAdjustments(sid, { limit: 50 }); } catch { refreshIssues.push('Inventory audit'); }
   try { reconcileReport = await api.reconcileStore(sid); } catch { refreshIssues.push('Stock reconciliation'); }
   loadFailed = false;
@@ -427,6 +431,7 @@ function renderDashboard(): string {
         unavailable: false,
       }
     : { outCount: 0, lowCount: 0, tone: 'status-warning', label: 'stock status unavailable', unavailable: true };
+
   const unread = notifications.filter((n) => !n.read).length;
   const queue = dispatchQueue.length;
   const freeRiders = riderLoads.filter((r) => r.active === 0).length;
@@ -441,7 +446,7 @@ function renderDashboard(): string {
             ${attentionRows.map((o) => `
               <li class="row" style="justify-content:space-between;gap:.5rem;align-items:center">
                 <span><strong>${escapeHtml(orderGlance(o.items, (id) => products.find((p) => p.id === id)?.name ?? undefined) || short(String(o.id)))}</strong> <code title="${o.id}">${short(String(o.id))}</code> <span class="badge ${statusTone(String(o.status)) ? `status-${statusTone(String(o.status))}` : ''}">${escapeHtml(statusLabel(String(o.status)))}</span> <span class="muted">${escapeHtml(paisa(o.totalPaisa ?? 0))}</span></span>
-                ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">awaiting manager accept</span>' : ''}
+                ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">awaiting manager accept</span>' : ''}
 
               </li>`).join('')}
           </ul>`}
@@ -1049,7 +1054,8 @@ function renderOrders(): string {
               <td class="nowrap">${escapeHtml(paisa(o.totalPaisa ?? 0))}</td>
               <td class="muted nowrap">${escapeHtml(relativeTime(o.createdAt) || '—')}</td>
               <td class="row">
-                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
+                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
+
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'STORE_ACCEPTED' ? '<span class="badge status-info">Waiting for picker</span>' : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PICKING' ? '<span class="badge status-info">Picking in progress</span>' : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PACKING' ? '<span class="badge status-info">Packing in progress</span>' : ''}
@@ -1200,6 +1206,7 @@ function renderStore(): string {
         unavailable: false,
       }
     : { outCount: 0, lowCount: 0, tone: 'status-warning', label: 'stock status unavailable', unavailable: true };
+
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Store summary</h2>

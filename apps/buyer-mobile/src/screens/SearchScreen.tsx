@@ -73,6 +73,7 @@ const SEARCH_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.6, heightPx: 16 },
 ];
 
+
 export function SearchScreen() {
   const { colors, space } = useTheme();
   const navigation = useNavigation();
@@ -667,6 +668,7 @@ export function SearchScreen() {
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
                 {searchTrendingFor(mode).map((term) => (
+
                   <TouchableOpacity
                     key={term}
                     onPress={() => setQuery(term)}

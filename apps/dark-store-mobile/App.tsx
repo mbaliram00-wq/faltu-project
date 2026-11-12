@@ -1083,7 +1083,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const aging = urgency.kind === 'aging';
     // State-aware CTA — never show Accept for every order.
     const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
-      st === 'PAYMENT_CONFIRMED' && opsMutations && (me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin')
+      st === 'PAYMENT_CONFIRMED' && opsMutations && (me?.role === 'manager' || me?.role === 'admin')
+
         ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
         : st === 'PACKED' && opsMutations
                 ? { title: t(locale, 'openDispatch'), onPress: () => { setTab('more'); setMoreView('dispatch'); }, loadingKey: '' }
@@ -2708,7 +2709,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   };
 
   const FAQ: { q: string; a: string }[] = [
-    { q: 'How do I accept an order?', a: 'Open the Orders tab. New paid orders appear at the top — tap Accept. Managers and partners can accept store orders; the server remains authoritative.' },
+    { q: 'How do I accept an order?', a: 'Open the Orders tab. New paid orders appear at the top — tap Accept. Managers and admins can accept store orders; the server remains authoritative.' },
     { q: 'How do I pick and pack?', a: 'The dedicated Picker app starts the pick and records each item. A packer completes the pack step. This console shows progress but does not edit floor work.' },
     { q: 'How do I hand off to a rider?', a: 'After the picker/packer marks the order packed, open More → Dispatch to offer it to a rider or use auto-assign.' },
     { q: 'How do I update stock?', a: 'Open the Inventory tab. Use +10 or +50 to restock, or turn on Count mode to correct a count.' },

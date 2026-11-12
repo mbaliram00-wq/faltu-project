@@ -3,9 +3,13 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
 
 describe('dark-store web partial refresh and role accuracy', () => {
-  it('shows partner, manager and admin the store acceptance action in both dashboard and order detail', () => {
-    const gates = source.split("me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin'").length - 1;
+  it('shows only backend-authorized store roles the store acceptance action in both dashboard and order detail', () => {
+    // The server refuses a grocery-store partner STORE_ACCEPTED
+    // ("Dark store has no kitchen accept"); manager and admin are authorized.
+    const gates = source.split("me?.role === 'manager' || me?.role === 'admin'").length - 1;
     expect(gates).toBeGreaterThanOrEqual(2);
+    expect(source).not.toContain("me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin'");
+
   });
   it('blocks operational mutations while a partial refresh leaves section data stale', () => {
     expect(source).toContain('function refreshActionsBlocked(): boolean');

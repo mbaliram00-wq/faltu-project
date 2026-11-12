@@ -134,6 +134,7 @@ export function CheckoutScreen() {
     (navigation as any).replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() });
   }, [authLoading, token, lines.length, navigation, promoCode]);
   // Never substitute a different saved pin for the buyer's selected GPS destination.
+
   const pin = useMemo(
     () => resolveCheckoutLocation(addresses, {
       lat: locLat as number,
@@ -221,6 +222,7 @@ export function CheckoutScreen() {
     setPinsLoaded(false);
     setPinsChecking(true);
     setPinsLoadError('');
+
     setServiceable(null);
     setRangeLabel(null);
     setEta(null);
@@ -235,6 +237,7 @@ export function CheckoutScreen() {
     } catch (e) {
       if (requestId !== pinsRequestId.current) return;
       // A saved-pin read failure does not invalidate an explicitly selected GPS fix.
+
       setAddresses([]);
       addressBookError = errorMessage(e);
     }
@@ -258,6 +261,7 @@ export function CheckoutScreen() {
           ...(cart?.storeId ? { storeId: String(cart.storeId) } : {}),
         };
         const svc = await api.raw.checkServiceability(serviceabilityOptions);
+
         if (requestId !== pinsRequestId.current) return;
         setServiceable(svc.serviceable);
         setRangeLabel(serviceabilityLabel(svc.serviceable, svc.hits?.[0]));
@@ -277,6 +281,7 @@ export function CheckoutScreen() {
       setPinsChecking(false);
     }
   }, [api, locLat, locLng, locLabel, cart?.storeId]);
+
 
   useFocusEffect(
     useCallback(() => {
@@ -462,7 +467,7 @@ export function CheckoutScreen() {
           </View>
         ) : null}
 
-        <Text style={styles.section}>Items ({lines.length})</Text>
+        <Text style={styles.section}>{t('checkout.items')} ({lines.length})</Text>
         {lines.map((it: any) => {
           const quoted = checkoutQuote?.pricing.lines.find((line) => line.productId === String(it.productId));
           return (
@@ -495,7 +500,7 @@ export function CheckoutScreen() {
             <Text style={[type.label, { color: colors.accent }]}>Offers</Text>
           </TouchableOpacity>
         </View>
-        <Text style={styles.section}>Delivery instructions</Text>
+        <Text style={styles.section}>{t('checkout.instructions')}</Text>
         <View style={styles.chipRow} testID="checkout-instructions">
           {INSTRUCTION_CHIPS.map((c) => {
             const on = deliveryNote === c;

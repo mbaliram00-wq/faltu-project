@@ -36,6 +36,7 @@ describe('restaurant partner menu failure states', () => {
   });
 });
 
+
 describe('restaurant partner outlet-scope safety', () => {
   it('does not fall back to an unscoped order query when outlet access cannot be verified', () => {
     const hidden = mobile.indexOf('Outlet access could not be verified');

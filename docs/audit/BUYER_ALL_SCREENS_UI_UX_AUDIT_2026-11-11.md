@@ -301,3 +301,4 @@ pnpm --filter @faltu/buyer-web test
 ## Baseline refresh — 2026-11-12
 
 This audit was originally authored against the 2026-11-11 source snapshot. It has been re-carried into the current `master`-based buyer remediation integration commit (`85bce4bf2925173e914e00f03e37752c13ea7af8` ancestry). Findings that depend on later checkout, food-availability, menu-refresh or screen-copy changes must be rechecked against the integrated branch before being treated as current. This document remains a source-level inventory; it does not claim a device/browser visual pass or executed test results.
+

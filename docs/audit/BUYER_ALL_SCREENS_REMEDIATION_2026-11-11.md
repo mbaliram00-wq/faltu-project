@@ -77,3 +77,4 @@ This is **not evidence that the new TypeScript/tests passed or failed**: no comm
 ## Integration update — 2026-11-12
 
 The checkout, privacy, saved-address, cross-store favourites, store-media and buyer-web trust fixes from this remediation have been carried into the food-availability integration branch. Checkout now resolves one buyer-selected GPS destination without falling back to the first saved pin; the same coordinates are used for the store-specific serviceability probe, quote and order request. The original localized account/checkout/privacy copy and regression tests are retained. The seed fixture description is cleared on both product upsert paths. These changes remain **source-integrated, not test-verified** until exact-head CI can allocate runners and Android/browser checks execute. The food branch's backend per-outlet serviceability code and the buyer remediation are reconciled in one checkout implementation rather than merged independently.
+

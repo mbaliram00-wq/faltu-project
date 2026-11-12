@@ -16,7 +16,7 @@ import type {
   Store,
   StoreProduct,
 } from '@faltu/api-client';
-import { buildMockDay, scenarioData, type MockDay, type ScenarioKey } from './mockData';
+import { buildMockDay, canTransition, orderTotalPaisa, scenarioData, statusPath, type MockDay, type ScenarioKey } from './mockData';
 
 const STORE_ID = '22222222-2222-4222-8222-222222222222';
 
@@ -106,6 +106,17 @@ export function makeMockClient(scenario: ScenarioKey) {
     async getOrderTimeline(id: string): Promise<OrderTimeline> {
       const o = state.orders.find((x) => x.id === id);
       if (!o) throw new Error('not found');
+      // OrderEvent audit semantics: only legal edges from the canonical graph.
+      const path = statusPath(o.status);
+      const start = Date.parse(o.createdAt);
+      const end = Math.max(start, Date.parse(o.updatedAt ?? o.createdAt));
+      const events = path.slice(1).map((to, i) => ({
+        id: `e${i + 1}`,
+        fromStatus: path[i] as string,
+        toStatus: to,
+        actorId: 'mock',
+        createdAt: new Date(start + Math.round(((end - start) * (i + 1)) / path.length)).toISOString(),
+      }));
       return {
         orderId: o.id,
         status: o.status,
@@ -113,7 +124,7 @@ export function makeMockClient(scenario: ScenarioKey) {
         buyerId: o.userId,
         totalPaisa: o.totalPaisa,
         updatedAt: o.updatedAt ?? o.createdAt,
-        events: [{ id: 'e1', fromStatus: 'CREATED', toStatus: o.status, actorId: 'mock', createdAt: o.createdAt }],
+        events,
         actions: { canCancel: true, canReturn: false, canCompleteReturn: false, canSettle: false, canRate: false, canDeleteRating: false, canEditRating: false, canEditNote: false, canAddTip: false },
       } as any;
     },
@@ -132,6 +143,12 @@ export function makeMockClient(scenario: ScenarioKey) {
       return { ok: true } as any;
     },
     async transitionOrderStatus(id: string, status: string) {
+      const current = state.orders.find((x) => x.id === id);
+      if (!current) throw new Error('order not found');
+      // Server guards the same edge (order module canTransition → 409).
+      if (!canTransition(current.status, status)) {
+        throw new Error(`illegal transition ${current.status} → ${status}`);
+      }
       const updated = adjustOrder(id, (o) => {
         o.status = status as any;
       });
@@ -153,7 +170,7 @@ export function makeMockClient(scenario: ScenarioKey) {
             it.unitPricePaisa = sub.pricePaisa;
           }
         }
-        o.totalPaisa = o.items.reduce((s: number, x: any) => s + x.quantity * (x.unitPricePaisa ?? 0), 0);
+        o.totalPaisa = orderTotalPaisa(o.items.reduce((s: number, x: any) => s + x.quantity * (x.unitPricePaisa ?? 0), 0));
       });
       return toOrder(state.orders.find((x) => x.id === orderId));
     },

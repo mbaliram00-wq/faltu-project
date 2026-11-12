@@ -8,6 +8,7 @@ const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'Store
 describe('grocery store hero media', () => {
   it('uses the shared placeholder guard before rendering the remote image', () => {
     expect(source).toContain("import { isPlaceholderImage } from '../utils/mediaTint';");
-    expect(source).toContain('{!isPlaceholderImage(store?.imageUrl) ? (');
+    expect(source).toContain('{store && !isPlaceholderImage(store.imageUrl) ? (');
+
   });
 });
