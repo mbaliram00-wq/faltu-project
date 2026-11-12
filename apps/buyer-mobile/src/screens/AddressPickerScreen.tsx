@@ -197,11 +197,14 @@ export function AddressPickerScreen() {
             if (selectingAddressId !== null) return;
             setSelectingAddressId(a.id);
             try {
+              // The server owns the active delivery pin. Do not navigate away
+              // until its selection succeeds and the client context is aligned.
               await api.useDeliveryPin(a.id);
               await setLocation(Number(a.lat), Number(a.lng), a.label ?? undefined);
               navigation.goBack();
             } catch (e) {
               toast('error', errorMessage(e));
+              // Stay on the picker so the buyer can retry or choose another pin.
             } finally {
               setSelectingAddressId(null);
             }
