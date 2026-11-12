@@ -531,7 +531,7 @@ function render() {
             <button type="button" id="auth-back" class="ghost">Change number</button>
           </div>
         `}
-        ${me ? '<div class="admin-session-actions"><span class="muted">Signed in as <strong>' + escapeHtml(me.role) + '</strong></span><button type="button" id="signout" class="ghost">Sign out</button><button type="button" id="reload" class="ghost">Refresh data</button></div>' : ''}
+
         <details class="dev-auth">
           <summary>Developer access (local development only)</summary>
           <label for="token">Short-lived admin JWT</label>
@@ -590,7 +590,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
           : ''
       }
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-orders">Orders (${orders.length})</h2>
         <table>
           <thead>
@@ -642,7 +642,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-dispatch">Rider loads (${riderLoads.length})</h2>
         <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/loads</code> · load + km when GPS known</p>
         <table>
@@ -667,7 +667,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-config">City config (hot-update · Redis overlay)</h2>
         <p class="muted" style="margin:0 0 .5rem">PATCH /config/cities/:slug — effective immediately, no restart. Anchors/timezone stay code-bound.</p>
         <table>
@@ -699,7 +699,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-system">DR controller</h2>
         <p class="muted" style="margin:0 0 .5rem">
           Active-passive failover · quorum of 3 probes · fencing before promotion
@@ -821,7 +821,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-finance">Payments (${payments.length})</h2>
         <table>
           <thead>
@@ -918,7 +918,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         }
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card" id="panel-stores">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Stores (${stores.length})</h2>
         <p class="muted" style="margin:0 0 .5rem">All registered stores</p>
         <table>
@@ -1010,7 +1010,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-returns">Returns (${returnRequests.length})</h2>
         <p class="muted" style="margin:0 0 .5rem">Return requests — inspect and resolve</p>
         <table>
