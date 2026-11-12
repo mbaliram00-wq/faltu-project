@@ -686,6 +686,61 @@ describe('serviceability', () => {
     expect(r.best?.cuisine).toBe('Biryani');
   });
 
+  it('storeId probe retains the outlet city hours when buyer citySlug differs', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: 28.4595,
+      lng: 77.0266,
+      radiusKm: 3,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: null,
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    // 05:30 IST: Gurgaon opens at 07:00, even though the caller labels
+    // the selected address as Bengaluru. The outlet's linked city is the
+    // hours authority for this store-specific probe.
+    const r = await checkServiceability(
+      {
+        lat: 28.4595,
+        lng: 77.0266,
+        citySlug: 'bangalore',
+        storeId: '22222222-2222-4222-8222-222222222222',
+        now: new Date('2026-07-25T00:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.scope).toBe('store');
+    expect(r.hits[0]?.citySlug).toBe('gurgaon');
+    expect(r.hits[0]?.openNow).toBe(false);
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+  });
+
+  it('store-specific probe respects a partner-closed outlet', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: 28.4595,
+      lng: 77.0266,
+      radiusKm: 3,
+      isOpen: false,
+      intakeMode: 'CLOSED',
+      cuisine: null,
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      {
+        lat: 28.4595,
+        lng: 77.0266,
+        storeId: '22222222-2222-4222-8222-222222222222',
+        now: new Date('2026-07-25T12:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.hits[0]?.openNow).toBe(false);
+    expect(r.serviceable).toBe(false);
+  });
+
   it('storeId checks work for restaurant outlets without a city defaultStoreId', async () => {
     const findUnique = vi.fn().mockResolvedValue({
       id: 'restaurant-outlet',
