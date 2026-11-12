@@ -1802,9 +1802,9 @@ export interface RebuildIndexResult {
 }
 
 /**
- * Rebuild the store coverage index from city config (city anchor + radius).
- * Per-store coordinates/radius are not modeled yet — coverage is city-scoped
- * (SERVICEABILITY.md target notes this gap). No geoKv → empty result.
+ * Rebuild store coverage from city anchors and per-store coordinates/radius.
+ * Per-store coordinates override a linked city anchor; stores without a complete
+ * coordinate pair retain the city-anchor fallback. No geoKv → empty result.
  */
 export async function rebuildServiceabilityIndex(
   deps: ConfigServiceDeps,
