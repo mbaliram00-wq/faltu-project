@@ -37,7 +37,8 @@ GEO_LOOP=$!
 # text matches every "E2E Test Pin" wait and duplicate labels stack up.
 # The flow's own cleanup only runs on the success path — pre-clean here.
 BUYER='11111111-1111-4111-8111-111111111111'
-BASE="${E2E_API_BASE:-http://localhost:3000}"
+BASE="${E2E_API_BASE:-${API_URL:-http://localhost:3000}}"
+node "$ROOT/scripts/local-test-target-guard.mjs" "$BASE" E2E_API_BASE || { echo "unsafe E2E API target" >&2; exit 2; }
 TOKEN=$(curl -sf -X POST "$BASE/auth/dev-login" -H 'content-type: application/json' \
   -d "{\"userId\":\"$BUYER\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])') || {
   echo "location leg: buyer dev-login failed" >&2; exit 2; }
