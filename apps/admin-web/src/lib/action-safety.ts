@@ -19,6 +19,7 @@ export type AdminActionKind =
   | 'FLAG_DISABLE'
   | 'FLAG_ENABLE'
   | 'CITY_CONFIG'
+  | 'OUTLET_GEO_UPDATE'
   | 'PROMO_DISABLE'
   | 'PROMO_ENABLE'
   | 'AUTO_ASSIGN'
@@ -104,6 +105,13 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
         title: 'Apply city configuration?',
         message: `Delivery fee / free-delivery threshold / SLA / hours for city ${target} will change for all future orders immediately.`,
         confirmLabel: 'Apply config',
+        tone: 'danger',
+      };
+    case 'OUTLET_GEO_UPDATE':
+      return {
+        title: 'Update outlet delivery coverage?',
+        message: `The delivery center and radius for outlet ${target} will change immediately. New orders may become eligible or ineligible at this location.`,
+        confirmLabel: 'Update coverage',
         tone: 'danger',
       };
     case 'PROMO_DISABLE':
