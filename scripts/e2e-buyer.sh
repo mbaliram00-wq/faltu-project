@@ -38,6 +38,8 @@ if [ -n "${E2E_BUYER_ID:-}" ]; then
     || fail "E2E_BUYER_ID must be a UUID v4"
   [ "${EXPO_PUBLIC_E2E_BUYER_ID:-}" = "$E2E_BUYER_ID" ] \
     || fail "EXPO_PUBLIC_E2E_BUYER_ID must match E2E_BUYER_ID and be set before Metro starts"
+elif [ -n "${EXPO_PUBLIC_E2E_BUYER_ID:-}" ]; then
+  fail "E2E_BUYER_ID must be set when EXPO_PUBLIC_E2E_BUYER_ID is configured"
 else
   echo "WARNING: using the shared Prisma seed buyer; use a fresh account for isolated runs." >&2
 fi
