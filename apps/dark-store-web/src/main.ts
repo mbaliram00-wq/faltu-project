@@ -70,6 +70,7 @@ let myStores: Array<{ id: string; name: string }> = [];
 let loading = false;
 let loadFailed = false;
 let refreshIssues: string[] = [];
+let refreshInFlightCount = 0;
 let refreshedStoreId: string | null = null;
 let supplyAvailable = true;
 let statementsAvailable = true;
@@ -170,6 +171,7 @@ function evidenceThumb(r: ReturnRequest | undefined): string {
 }
 
 function refreshActionsBlocked(): boolean {
+  if (refreshInFlightCount > 0) return true;
   const informationalReads = new Set(['Notifications', 'Supplier statements']);
   return refreshIssues.some((issue) => {
     if (informationalReads.has(issue)) return false;
@@ -249,6 +251,7 @@ function scheduleStockSearch(): void {
 async function refresh(opts: { quiet?: boolean } = {}) {
   const api = client();
   if (!opts.quiet) loading = true;
+  refreshInFlightCount += 1;
   refreshIssues = [];
   try {
   me = await api.me();
@@ -340,6 +343,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     throw e;
   } finally {
     if (!opts.quiet) loading = false;
+    refreshInFlightCount = Math.max(0, refreshInFlightCount - 1);
     render();
   }
 }
