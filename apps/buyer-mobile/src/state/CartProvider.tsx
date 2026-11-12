@@ -203,6 +203,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setPendingOrderId(null);
     setCheckoutState(IDLE);
     setLoadError('');
+    setLoading(false);
+    setHydrated(false);
 
     const hydrate = async () => {
       if (!buyerId) {
@@ -421,7 +423,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // Restore a server-consistent quantity (failed update must not linger).
       try {
         const fresh = await api.getCart();
-        setCart(fresh);
+        if (jwtSubject(tokenRef.current) === buyerId) setCart(fresh);
       } catch {
         // keep last known; loadError already surfaces the failure
       }
@@ -564,7 +566,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (jwtSubject(tokenRef.current) !== buyerId) return order;
       setPendingOrderId(order.id);
       setCheckoutState({ phase: 'SUCCESS', orderId: order.id, error: null });
-      setCart(await api.getCart().catch(() => null));
+      const refreshedCart = await api.getCart().catch(() => null);
+      if (jwtSubject(tokenRef.current) !== buyerId) return order;
+      setCart(refreshedCart);
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
       return order;
     } catch (e) {
