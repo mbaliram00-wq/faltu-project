@@ -48,7 +48,7 @@ export async function calculateWeeklySettlements(
   const { start: weekStart, end: weekEnd } = weekToDateRange(targetWeek);
   const settlements: PayoutSettlement[] = [];
 
-  const byPayee = new Map<string, { payeeType: 'rider' | 'partner'; grossPaisa: number; orderIds: string[] }>();
+  const byPayee = new Map<string, { payeeType: 'partner'; grossPaisa: number; orderIds: string[] }>();
 
   // Do not manufacture rider earnings from an unapproved placeholder rate.
   // Block the whole weekly batch before any settlement writes so partners are
@@ -120,8 +120,7 @@ export async function calculateWeeklySettlements(
 
   for (const [key, { payeeType, grossPaisa, orderIds }] of byPayee) {
     const payeeId = key.slice(key.indexOf(':') + 1);
-    const deductionsPaisa =
-      payeeType === 'rider' ? 0 : Math.floor((grossPaisa * 15) / 100); // 15% platform fee on partner food gross only
+    const deductionsPaisa = Math.floor((grossPaisa * 15) / 100); // 15% platform fee on partner food gross only
     const netPaisa = grossPaisa - deductionsPaisa;
 
     const existing = existingByPayee.get(`${payeeId}:${payeeType}`);
