@@ -104,15 +104,15 @@ async function main() {
     console.log(JSON.stringify({ ok: true, cmd, userId: reg.json.userId, email }));
   } else if (cmd === 'orders-count') {
     // Plain integer on stdout — wrapper scripts do arithmetic on it.
-    const token = await mintToken(SEED_BUYER);
+    const token = await mintToken(E2E_BUYER);
     const orders = await listOrders(token, arg);
     console.log(orders.length);
   } else if (cmd === 'newest-status') {
     // Plain status string on stdout — wrapper scripts compare it.
-    const token = await mintToken(SEED_BUYER);
+    const token = await mintToken(E2E_BUYER);
     const orders = await listOrders(token);
     if (orders.length === 0) {
-      throw new Error('newest-status: no orders for seed buyer');
+      throw new Error('newest-status: no orders for the selected E2E buyer');
     }
     console.log(orders[0].status);
   } else {
