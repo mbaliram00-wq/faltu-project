@@ -85,6 +85,42 @@ describe('replayCartQueue', () => {
     expect(queue.pending).toEqual([]);
   });
 
+  it('does not publish the previous buyer cart or replay later ops after an account switch', async () => {
+    const queue = makeQueue([
+      op('add', { storeId: 'store-a', productId: 'product-a', quantity: 1 }),
+      op('remove', { productId: 'product-a' }),
+    ]);
+    let isBuyerA = true;
+    const onCart = vi.fn();
+    const addCartItem = vi.fn().mockImplementation(async () => {
+      isBuyerA = false;
+      return { buyer: 'A', items: [] };
+    });
+    const removeCartItem = vi.fn().mockResolvedValue({ buyer: 'B', items: [] });
+
+    const result = await replayCartQueue(
+      {
+        addCartItem,
+        setCartItemQuantity: vi.fn(),
+        removeCartItem,
+        clearCart: vi.fn(),
+        getCart: vi.fn(),
+      },
+      queue,
+      {
+        onCart,
+        onError: vi.fn(),
+        isNetworkError: () => false,
+        isCurrentBuyer: () => isBuyerA,
+      },
+    );
+
+    expect(result).toEqual({ applied: 1, rejected: 0, paused: true });
+    expect(onCart).not.toHaveBeenCalled();
+    expect(removeCartItem).not.toHaveBeenCalled();
+    expect(queue.pending).toEqual([expect.objectContaining({ type: 'remove' })]);
+  });
+
   it('surfaces terminal rejections and continues with the next operation', async () => {
     const queue = makeQueue([
       op('setQty', { productId: 'product-1', quantity: 999 }),
