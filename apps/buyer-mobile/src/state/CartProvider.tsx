@@ -150,8 +150,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   // In-flight mutation guards — prevent double-fire on rapid tap
   const addToCartInFlight = useRef<Set<string>>(new Set());
-  const removeFromCartRef = useRef<boolean>(false);
-  const clearCartRef = useRef<boolean>(false);
+  const removeFromCartInFlight = useRef<Set<string>>(new Set());
+  const clearCartInFlight = useRef<Set<string>>(new Set());
   const checkoutRef = useRef<boolean>(false);
 
   const cartCount = (cart?.items ?? []).reduce((s, i) => s + i.quantity, 0);
@@ -308,8 +308,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     productId: string,
     customizations?: { name: string; value: string; pricePaisa?: number }[],
   ) => {
-    if (addToCartInFlight.current.has(productId)) return;
-    addToCartInFlight.current.add(productId);
+    const actionKey = `${buyerId ?? 'guest'}:${productId}`;
+    if (addToCartInFlight.current.has(actionKey)) return;
+    addToCartInFlight.current.add(actionKey);
     const mutationId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     try {
       const c = await api.addCartItem(storeId, productId, 1, customizations, mutationId);
@@ -347,7 +348,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       throw e;
     } finally {
-      addToCartInFlight.current.delete(productId);
+      addToCartInFlight.current.delete(actionKey);
     }
   }, [api, buyerId]);
 
@@ -460,8 +461,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [setQty, cart, buyerId]);
 
   const removeFromCart = useCallback(async (productId: string) => {
-    if (removeFromCartRef.current) return;
-    removeFromCartRef.current = true;
+    const actionKey = buyerId ?? 'guest';
+    if (removeFromCartInFlight.current.has(actionKey)) return;
+    removeFromCartInFlight.current.add(actionKey);
     try {
       const c = await api.removeCartItem(productId);
       if (jwtSubject(tokenRef.current) !== buyerId) return;
@@ -483,13 +485,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       throw e;
     } finally {
-      removeFromCartRef.current = false;
+      removeFromCartInFlight.current.delete(actionKey);
     }
   }, [api, buyerId]);
 
   const clearCart = useCallback(async () => {
-    if (clearCartRef.current) return;
-    clearCartRef.current = true;
+    const actionKey = buyerId ?? 'guest';
+    if (clearCartInFlight.current.has(actionKey)) return;
+    clearCartInFlight.current.add(actionKey);
     try {
       const c = await api.clearCart();
       if (jwtSubject(tokenRef.current) !== buyerId) return;
@@ -508,7 +511,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       throw e;
     } finally {
-      clearCartRef.current = false;
+      clearCartInFlight.current.delete(actionKey);
     }
   }, [api, buyerId]);
 
