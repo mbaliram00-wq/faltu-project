@@ -284,3 +284,11 @@ body { background:var(--color-bg); color:var(--color-text); }
  .admin-support-columns aside { border-top:1px solid var(--color-border); padding-top:.8rem; }
  .admin-action-cell { min-width:170px; }
 }
+
+.admin-inventory-recon-tools { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; padding:.8rem 0; }
+.admin-inventory-recon-tools .muted { font-size:.74rem; }
+.admin-recon-report { margin:.4rem 0 1rem; padding:1rem; border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-bg); }
+.admin-recon-report h3, .admin-subheading { margin:.8rem 0 .4rem; font-size:.88rem; }
+.admin-recon-report .admin-inventory-summary { margin:.65rem 0; }
+.admin-issue-list { margin:.25rem 0; padding-left:1.1rem; }
+.admin-issue-list li { margin:.35rem 0; font-size:.8rem; overflow-wrap:anywhere; }
