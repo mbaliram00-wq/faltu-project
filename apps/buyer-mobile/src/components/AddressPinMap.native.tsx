@@ -24,7 +24,10 @@ export default function AddressPinMap({
 
   // iOS uses Apple Maps. Android Google tiles require the existing restricted
   // Maps SDK key at prebuild; never render an empty map as if it were usable.
-  const androidMapKey = Constants.expoConfig?.android?.config?.googleMaps?.apiKey;
+  const androidConfig = Constants.expoConfig?.android?.config as
+    | { googleMaps?: { apiKey?: string } }
+    | undefined;
+  const androidMapKey = androidConfig?.googleMaps?.apiKey;
   const mapReady = Platform.OS !== 'android' || Boolean(androidMapKey);
 
   return (
