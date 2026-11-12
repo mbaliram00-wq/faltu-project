@@ -26,6 +26,16 @@ The architecture has useful foundations: Food and Grocery are distinct service m
 
 Do not merge or ship based on the existence of source tests alone. The current master source has not been compiled or exercised on an emulator/browser in this session.
 
+## Location-service implementation follow-up — 2026-11-12
+
+The current buyer location service was traced through `LocationContext`, `AddressPickerScreen`, `resolveCheckoutLocation`, cart pin-book routes and `GET /config/serviceability`.
+
+- Confirmed existing strengths: cached foreground GPS, permission-denial recovery, distinct unknown vs confirmed-unserviceable states, independent food/grocery hit classification, saved-pin CRUD, and checkout store-specific revalidation.
+- Fixed selection failure UX: `AddressPickerScreen` now remains on the picker and displays the failure toast when server-side `useDeliveryPin` activation fails; it no longer implies success by navigating away.
+- Location architecture guidance has been consolidated in `docs/SERVICEABILITY.md`, including Bihar locality data requirements, privacy boundaries, polygon coverage evolution, and a required QA matrix.
+- Remaining P1 to verify against current buyer screen source: quote invalidation on destination changes, saved-pin activation/local context atomicity, and the address add form's use of current GPS coordinates alongside typed text.
+- Verification limitation: this GitHub connector can read/write repository text, but it cannot run pnpm/Vitest/TypeScript/Android tests in the repository. Do not treat tests authored or source edits as passing builds. CI runner health has also previously prevented job steps from starting.
+
 ## 2. Swiggy buyer-app benchmark
 
 ### Publicly observable facts
