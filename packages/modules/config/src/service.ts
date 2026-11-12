@@ -1692,7 +1692,7 @@ export async function checkServiceability(
       const indexDirty = await deps.geoKv.get(STORE_GEO_INDEX_DIRTY_KEY);
       // Dirty, missing, or unreadable state never authorizes a restrictive
       // candidate prefilter. A full DB scan is slower but preserves coverage.
-      if (indexDirty !== '1') coveredIds = await findCoveredStoreIds(deps.geoKv, point);
+      if (indexDirty === '0') coveredIds = await findCoveredStoreIds(deps.geoKv, point);
     } catch {
       coveredIds = [];
     }
