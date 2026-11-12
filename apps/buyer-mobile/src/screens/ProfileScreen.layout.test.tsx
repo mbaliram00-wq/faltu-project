@@ -1,5 +1,5 @@
 // Source-contract tests for the buyer Profile hub.
- // @vitest-environment node
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
