@@ -1547,6 +1547,7 @@ export async function setStoreGeo(
       where: { id: storeId },
       data,
     });
+    if (!updated) throw notFound(`Store not found: ${storeId}`);
   } catch (error) {
     // Restore the previous coverage (or remove the new one when the outlet
     // had no prior index footprint). Shared cells are preserved by the same
@@ -1562,8 +1563,6 @@ export async function setStoreGeo(
     }
     throw error;
   }
-  if (!updated) throw notFound(`Store not found: ${storeId}`);
-
   return { storeId, lat, lng, radiusKm: nextStoredRadius };
 }
 /**
