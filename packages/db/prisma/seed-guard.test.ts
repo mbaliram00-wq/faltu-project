@@ -37,6 +37,7 @@ describe('demo seed safety guard', () => {
     const remote = { ...localDemo, DATABASE_URL: 'postgresql://user:pass@db.example.test/faltudb_demo' };
     expect(() => assertDemoSeedAllowed(remote)).toThrow(/ALLOW_REMOTE_DEMO_SEED=yes/);
     expect(() => assertDemoSeedAllowed({ ...remote, ALLOW_REMOTE_DEMO_SEED: 'yes' })).not.toThrow();
+    expect(() => assertDemoSeedAllowed({ ...remote, DATABASE_URL: 'postgresql://user:pass@db.example.test/faltudb_dev', ALLOW_REMOTE_DEMO_SEED: 'yes' })).not.toThrow();
   });
 
   it('rejects URLs without a database name', () => {
@@ -66,7 +67,7 @@ describe('demo seed safety guard', () => {
       ...localDemo,
       DATABASE_URL: 'postgresql://user:pass@db.example.test/faltudb',
       ALLOW_REMOTE_DEMO_SEED: 'yes',
-    })).toThrow(/database names must contain an explicit demo or test segment/);
+    })).toThrow(/database names must contain an explicit demo, dev, or test segment/);
 
     expect(() => assertDemoSeedAllowed({
       ...localDemo,
