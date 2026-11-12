@@ -118,7 +118,7 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
     case 'REBUILD_GEO_INDEX':
       return {
         title: 'Rebuild all outlet coverage tiles?',
-        message: `The GeoHash candidate index for all configured city anchors and outlet delivery areas will be rebuilt. Buyer eligibility still uses exact outlet checks.`,
+        message: `The GeoHash candidate index for ${target} (all configured city anchors and outlet delivery areas) will be rebuilt. Buyer eligibility still uses exact outlet checks.`,
         confirmLabel: 'Rebuild index',
         tone: 'primary',
       };
