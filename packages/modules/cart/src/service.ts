@@ -138,6 +138,7 @@ export type PickReorderCandidate = (orders: ReorderCandidate[]) => ReorderCandid
 /** Stage 8 lite — throw conflict if city closed / pin out of range. */
 export type AssertCheckoutAllowed = (input: {
   citySlug: string;
+  storeId: string;
   lat?: number;
   lng?: number;
 }) => Promise<void>;
@@ -821,7 +822,7 @@ async function prepareCheckout(
 
   const enforce = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('serviceability_enforcement'));
   if (enforce && deps.assertCheckoutAllowed) {
-    await deps.assertCheckoutAllowed({ citySlug, lat, lng });
+    await deps.assertCheckoutAllowed({ citySlug, storeId: cart.storeId, lat, lng });
   }
 
   let deliveryFeePaisa = 0;
