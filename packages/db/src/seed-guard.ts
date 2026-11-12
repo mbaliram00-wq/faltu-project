@@ -71,9 +71,9 @@ export function assertDemoSeedAllowed(env: DemoSeedEnvironment): void {
     if (/(^|[_-])(prod|production|live|primary)([_-]|$)/i.test(databaseName)) {
       throw new Error('Refusing demo seed: production-like remote database names are not allowed.');
     }
-    if (!/(^|[_-])(demo|test)([_-]|$)/i.test(databaseName)) {
+    if (!/(^|[_-])(demo|dev|test)([_-]|$)/i.test(databaseName)) {
       throw new Error(
-        'Refusing demo seed: remote database names must contain an explicit demo or test segment (for example faltudb_demo).',
+        'Refusing demo seed: remote database names must contain an explicit demo, dev, or test segment (for example faltudb_demo or faltudb_dev).',
       );
     }
   }
