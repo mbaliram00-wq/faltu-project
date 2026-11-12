@@ -1,43 +1,54 @@
 # Theme & Color System — Audit Findings (Faltu buyer-mobile)
 
-**Date:** 2026-10-26 (post release-gate). **Scope:** `apps/buyer-mobile` + shared `packages/modules/web-tokens`.
-**Status:** Audit only. No token or color changes applied yet.
+**Updated:** 2026-11-12. **Scope:** runtime theme tokens and bottom-navigation colour usage.
+**Status:** Source audit refreshed. No global token palette was changed in this update.
 
-## 1. Verified code findings
+## 1. Runtime colour sources
 
-- **Single source of truth:** `packages/modules/web-tokens/rn-tokens.ts` exports `light`, `dark`, `partnerDark`, `partnerLight` (`FaltuTheme`). All buyer-mobile screens consume via `useTheme()` → `@faltu/web-tokens/rn`. A token-only edit propagates app-wide.
-- **Appearance persistence:** `ThemeProvider.tsx` stores `faltu:settings:appearance` in AsyncStorage (`system` default). `system` follows OS via `useFaltuTheme({ dark: undefined })`. Light/Dark/System all wired and persisted. No code defect found in the mechanism.
-- **Mode-specific accent already exists:** `ServiceContext.tsx` defines `FOOD_CONFIG.tint = #ea580c` / `GROCERY_CONFIG.tint = #16a34a` with `tintSoft`/`onTint`, consumed as `config.tint`. Brand accent (teal `#0f766e`) is separate from service tint — good separation; do not collapse.
-- **Hard-coded colors in buyer-mobile src are few (~9 sites):** `SearchScreen.tsx` `#ffffff`×3 (filter badge/voice button), `ProductTile.tsx` `#ffffff` (offer badge text), `ServiceContext.tsx` tints, `mediaTint.ts` pastel palette (intentional letter-tile fallback — out of scope per prior decision).
-- **Dark palette:** distinct text hierarchy already present (text/textStrong/secondary/tertiary/muted/disabled), not all slate-400. Status surfaces exist for dark.
-- **Typography:** `theme/type.ts` uses fixed px sizes with no font-scale multiplier — accessibility risk, but out of this color scope.
-- **Tests:** `web-tokens/tokens.test.ts` covers tokens; `a11y-labels.test.tsx` covers component a11y. Both must stay green.
+- **Shared theme tokens:** `packages/modules/web-tokens/rn-tokens.ts` exports light and dark buyer palettes consumed by buyer-mobile through `useTheme()`.
+- **Brand accent:** light `#0f766e`; dark `#2dd4bf`. These are the selected-navigation accents after this update.
+- **Service accents:** `ServiceContext.tsx` keeps Food light `#c2410c` / dark `#fdba74`, and Grocery light `#166534` / dark `#4ade80`. These remain service-context accents; they are no longer used to colour the selected bottom-navigation destination.
+- **Navigation neutrals:** inactive labels/icons use `textMuted`; dock uses `surface`, `borderStrong` and the existing raised elevation.
+- **Cart badge:** uses `danger` for its fill and `textOnError` for its count.
 
-## 2. Screenshot-observed visual inconsistencies
+The old values `#ea580c` (Food) and `#16a34a` (Grocery) listed as current in the 2026-10-26 notes are stale. The current source of truth is `ServiceContext.tsx`; the darker light-mode candidates from that earlier audit have since been adopted.
 
-- Food Home: orange service tint (`#ea580c`) on chips/CTAs — consistent with `FOOD_CONFIG`. Offer badge orange matches.
-- Grocery Home: green service tint (`#16a34a`) — consistent with `GROCERY_CONFIG`.
-- Light surfaces: white cards on `#f8fafc`/`#f1f5f9` backgrounds — low contrast between `bg` and `bgRaised` (both near-white) can flatten hierarchy.
-- Dark mode: no fresh dark screenshot captured this cycle; prior `docs/audit/current-dark.png` not re-inspected. Assumed slate-900 surfaces.
-- Price savings (`#047857`) and stock-available (`#047857`) share one green — fine, but indistinguishable from grocery tint in some contexts.
+## 2. Contrast calculations from current tokens
 
-## 3. Assumptions requiring runtime verification
+Ratios below were calculated from sRGB relative luminance. They are not captured screenshot measurements.
 
-- Contrast ratios (WCAG AA 4.5:1 body) of the candidate palette on the actual device — must be measured after applying, not assumed.
-- Dark-mode visual result — needs a fresh dark screenshot pass.
-- Lower-end device rendering of new surface colors — color-only change, no perf impact expected, but must be confirmed.
-- Font scaling with the unchanged type scale — not addressed by this palette work.
+| Element | Light | Dark |
+|---|---:|---:|
+| Active tab text/icon against surface | 5.47:1 | 7.86:1 |
+| Inactive tab text/icon against surface | 4.76:1 | 5.71:1 |
+| Cart badge count against danger fill | 4.83:1 | 5.84:1 |
+| Cart badge fill against navigation surface | 4.83:1 | 5.29:1 |
 
-## 4. Proposed token changes (candidate palette — validate contrast before adopting)
+All navigation text pairs exceed the WCAG AA 4.5:1 normal-text threshold. Badge fills also exceed 3:1 against the navigation surface. The badge count is small text, so its 4.5:1 text contrast check is the relevant stricter requirement.
 
-Shared brand (light): `bg #F6F8FC`, `bgRaised #F1F5F9`, `surface #FFFFFF`, `text #111827`, `textMuted #64748B`, `accent #0F766E`, `offer #EA580C`.
-Shared brand (dark): `bg #0B1220`, `surface #151F30`, `surfaceHigh #1D2A3E`, `text #F1F5F9`, `textMuted #A0AEC0`, `accent #2DD4BF`, `offer #FB923C`.
-Service tints (ServiceContext): Food `#C2410C` (was `#EA580C`) and Grocery `#166534` (was `#16A34A`) — both improve text contrast on white (4.6:1 and 5.9:1 vs 3.4:1/3.3:1).
+The dock outline is a visual hierarchy treatment, not text content; it is not described as a WCAG text-contrast pass. The component now uses the stronger border token plus the existing elevation to distinguish the floating dock from the page.
 
-Affected: all screens via tokens (single edit point), plus `ServiceContext.tsx` tints and the ~4 hardcoded `#ffffff` sites (SearchScreen, ProductTile) → replace with `colors.textOnAccent`/`colors.textOnAccentPrimary`.
+## 3. Implementation decisions
 
-## 5. Open question before implementation
+- Keep Food orange and Grocery green for mode-specific content and actions.
+- Use one shared brand accent for the selected navigation destination so the selected route means the same thing in either service mode.
+- Keep inactive tabs neutral; avoid making all five tabs chromatic.
+- Keep the active-state background pill removed. The active colour, bold label, selected accessibility state and compact underline provide redundant selection cues.
+- Keep the dock neutral. Strengthen its perimeter with the semantic `borderStrong` token rather than introducing a new colour or a translucent glass layer.
 
-Adopting the candidate palette changes the Food accent from `#EA580C` to `#C2410C` and Grocery from `#16A34A` to `#166534`. This is a visible brand shift on chips/CTAs across Home, Search, Cart. Confirm acceptance of the darker, contrast-passing tints before I apply the token edit (single centralized change to `rn-tokens.ts` + `ServiceContext.tsx`), rebuild, and re-verify on device.
+This follows the single-accent principle in `docs/UI_UX_SYSTEM.md`: reserve chromatic emphasis for actionable/selected elements and keep the rest neutral.
 
-No mass recoloring performed. Awaiting confirmation.
+## 4. Automated regression coverage
+
+`apps/buyer-mobile/src/nav/tabBarColors.test.ts` checks:
+
+- Light and dark active-tab brand accent against the navigation surface.
+- Light and dark inactive-tab text against the navigation surface.
+- Light and dark cart badge count against the danger fill.
+- Light and dark cart badge fill separation from the navigation surface.
+
+`apps/buyer-mobile/src/a11y-labels.test.tsx` also checks that the active marker renders only for the selected destination.
+
+## 5. Verification limits
+
+This update has been reviewed against the current source tokens and component code. It has not yet been run through the app's Vitest suites or TypeScript build in this environment, and no fresh emulator or physical-device screenshots were captured. Confirm the floating dock edge and indicator placement in light/dark mode on Android before merging.

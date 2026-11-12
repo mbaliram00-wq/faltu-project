@@ -22,3 +22,21 @@ Buyer-mobile persistent navigation only: Home, Discover, Cart, Orders and You. F
 ## Verification status
 
 Source changes are committed on a dedicated branch. The PR-triggered Mobile CI run #110 and CI run #1627 completed as failures, but all selected job step lists were empty and GitHub returned `BlobNotFound` (404) when job logs were requested. These runs provide no test/build output and are inconclusive for this change; they are not counted as source-level failures or passes. Run the buyer-mobile Vitest unit suite, TSX accessibility suite, TypeScript build, and Maestro smoke / first-launch / accessibility flows before merging. A physical-device visual check should cover 360dp width, large font scale, guest auth scrolling, Android gesture navigation and three locales. No runtime/device result is claimed by this audit.
+
+
+## Colour audit — implementation update (2026-11-12)
+
+The bottom-navigation colour review is now implemented on this branch.
+
+- The selected destination now uses the shared theme brand accent (`colors.accent`) in both Food and Grocery modes. Service identity remains expressed by Food/Grocery content accents; the selected destination no longer changes hue when the service switcher changes.
+- Inactive destinations continue to use `colors.textMuted`.
+- The dock uses `colors.borderStrong` with the existing raised elevation to make its edge more legible without adding a filled active-tab pill.
+- A compact 20 × 3 dp indicator under the active icon adds a shape cue alongside the active icon colour and bold label.
+- Added colour contrast regression coverage for active/inactive labels and cart badges in light and dark themes in `src/nav/tabBarColors.test.ts`.
+- Added a component-level assertion that the selected marker is present only for the active tab.
+
+Contrast ratios are computed from the runtime theme token values using WCAG relative luminance. The test checks text pairs against 4.5:1 and badge shape separation against 3:1. This is source/token verification, not a screenshot, Android emulator, or physical-device visual sign-off.
+
+## Remaining verification gate
+
+Run the buyer-mobile unit suite, TSX accessibility suite and TypeScript build, then verify light/dark appearance, Food/Grocery switching, selected-tab marker, cart badge, edge appearance and tap targets on Android (including the moto g85 5G). Keep this pull request draft until CI is actionable and the physical-device pass is complete.
