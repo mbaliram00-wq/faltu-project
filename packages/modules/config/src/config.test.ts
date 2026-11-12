@@ -715,6 +715,24 @@ describe('serviceability', () => {
     expect(r.best?.cuisine).toBe('Biryani');
   });
 
+  it('does not treat a stale city defaultStoreId as a real outlet', async () => {
+    const findUnique = vi.fn().mockResolvedValue(null);
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      {
+        lat: 28.4595,
+        lng: 77.0266,
+        storeId: '22222222-2222-4222-8222-222222222222',
+        now: new Date('2026-07-25T12:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.scope).toBe('store');
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+    expect(r.hits).toEqual([]);
+  });
+
   it('storeId probe retains the outlet city hours when buyer citySlug differs', async () => {
     const findUnique = vi.fn().mockResolvedValue({
       id: '22222222-2222-4222-8222-222222222222',
