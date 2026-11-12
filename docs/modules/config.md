@@ -1,7 +1,7 @@
 # Config Module
 
-**Last Updated:** 2026-07-25
-**Status: Partial** — cities + flags + Stage 7 serviceability
+**Last Updated:** 2026-11-12
+**Status: Partial** — cities, flags, outlet-aware serviceability and GeoHash coverage management
 **Package:** `@faltu/modules/config` · **Mount:** `/config`
 **Target design:** [MULTI_CITY_CONFIG.md](../MULTI_CITY_CONFIG.md) · [FEATURE_FLAGS.md](../FEATURE_FLAGS.md) · [SERVICEABILITY.md](../SERVICEABILITY.md)
 
@@ -11,7 +11,10 @@
 | --- | --- | --- | --- |
 | `GET` | `/config/cities` | JWT | List built-in cities (merged with Redis if set) |
 | `GET` | `/config/cities/:slug` | JWT | One city (`gurgaon`, `bangalore`) |
-| `GET` | `/config/serviceability` | JWT | `?lat=&lng=` (+ optional `citySlug`, `storeId`) |
+| `GET` | `/config/serviceability` | JWT | `?lat=&lng=` (+ optional `citySlug`, `storeId`); GeoHash candidate index + exact outlet checks |
+| `GET` | `/config/stores/:storeId/geo` | admin | Explicit outlet geo override; null when none is configured |
+| `PATCH` | `/config/stores/:storeId/geo` | admin | Set outlet center/radius; automatically replaces GeoHash coverage with overlap-safe tile cleanup |
+| `POST` | `/config/serviceability/reload` | admin | Recovery rebuild of city-anchor and outlet coverage tiles |
 | `GET` | `/config/promos` | JWT | List enabled promo codes (Stage 15) |
 | `GET` | `/config/promos/:code` | JWT | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update Redis overlay (Stage 16) |
@@ -23,10 +26,15 @@
 
 `slug`, `name`, `defaultStoreId`, `deliveryFeePaisa`, `freeDeliveryAbovePaisa`, `slaMinutes`, `openLocal`, `closeLocal`, `currency`, `timezone`, `lat`, `lng`, `radiusKm`
 
-## Serviceability (Stage 7 lite)
+## Serviceability (outlet-aware)
 
-Haversine distance from pin to city anchor ≤ `radiusKm` **and** open hours (`openLocal`–`closeLocal` in city timezone).
-Response: `{ lat, lng, serviceable, best, hits[] }` with `distanceKm`, `etaMinutes` (SLA when serviceable), `openNow`.
+Redis GeoHash buckets narrow the candidate outlet set (resolution 7, fallback 6). They are a pre-filter only: exact Haversine distance, outlet radius, partner intake, restaurant approval and linked city opening hours are checked before a hit is marked serviceable.
+
+For outlets with explicit coordinates, a missing outlet radius is 5 km in both the exact eligibility check and the index. City-anchor fallback keeps its configured city radius. Food and grocery hits remain independent by the outlet cuisine type.
+
+Response: `{ lat, lng, scope, serviceable, best, hits[] }` with each hit's `storeId`, `distanceKm`, `radiusKm`, `etaMinutes` (configured SLA only when serviceable), `openNow` and `cuisine`.
+
+Outlet geo changes write new coverage before the durable Store geometry, preserve overlapping tiles, and remove old-only tiles. If the Store write fails, the previous candidate coverage is restored best-effort. Exact database checks remain authoritative if Redis has stale candidate entries. The full index rebuild is a recovery action, not a required step after every outlet update.
 
 ## Flag fields (lite)
 
