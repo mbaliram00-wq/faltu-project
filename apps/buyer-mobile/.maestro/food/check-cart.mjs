@@ -4,7 +4,10 @@
  * concurrent POSTs must merge (single line, qty ui+2).
  */
 
+import { assertLocalTestTarget } from '../../../../scripts/local-test-target-guard.mjs';
+
 const API = process.env.API_URL ?? 'http://localhost:3000';
+assertLocalTestTarget(API, 'API_URL');
 const SEED_BUYER = '11111111-1111-4111-8111-111111111111';
 const PRODUCT = '61000000-0000-4000-8000-000000000141';
 const STORE = '61000000-0000-4000-8000-000000000005';
