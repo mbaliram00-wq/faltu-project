@@ -8,7 +8,7 @@ Buyer-mobile persistent navigation only: Home, Discover, Cart, Orders and You. F
 
 - Localized all five visible tab labels and cart screen-reader labels in English, Hindi and Bhojpuri.
 - Added a localized name to the tab-list accessibility group.
-- Removed the active icon background chip; the selected tab is communicated through active tint and stronger label weight.
+- Removed the active icon background chip; the selected tab is communicated through the shared brand accent, stronger label weight and compact underline marker.
 - Replaced the Food cart coffee-cup glyph with a takeaway-food glyph.
 - Replaced broad `endsWith('Main')` visibility matching with an explicit tab-root route allow-list. Cart authentication/checkout, order detail/tracking, product/store/restaurant detail, address picker and profile subroutes do not show the dock.
 - Added shared dock clearance to the guest authentication ScrollView so its content can scroll above the persistent dock.
@@ -21,7 +21,7 @@ Buyer-mobile persistent navigation only: Home, Discover, Cart, Orders and You. F
 
 ## Verification status
 
-Source changes are committed on a dedicated branch. The original PR-triggered Mobile CI run #110 / #112 and CI run #1627 / #1629 failed without actionable step output. After the colour update, Mobile CI run #113 and CI run #1630 also completed as failures: the buyer-mobile job step lists are empty, the CI integration/docker/gate jobs expose no steps, and GitHub returned `BlobNotFound` (404) for a selected job-log download. These workflow conclusions are inconclusive for the source diff; they do not identify a test, typecheck or build failure, and they are not passes. Run the buyer-mobile Vitest unit suite, TSX accessibility suite, TypeScript build, and Maestro smoke / first-launch / accessibility flows before merging. A physical-device visual check should cover 360dp width, large font scale, guest auth scrolling, Android gesture navigation and three locales. No runtime/device result is claimed by this audit.
+Source changes are committed on a dedicated branch. The original PR-triggered workflows #110 / #112 and #1627 / #1629 failed without actionable step output. After the colour update, Mobile CI #114 and CI #1631 also completed as failures. I reran the failed jobs (attempt 2); all buyer-mobile, other mobile-app, integration, docker and gate jobs again completed without starting a runner (`runner_id: 0`, empty runner name, zero steps). GitHub returned `BlobNotFound` (404) for a selected job-log download. This is consistent with a pre-runner execution failure, but the available records do not expose the root cause. No repository test, typecheck or build command is shown as executed, so these workflow runs are inconclusive—not source-level passes or failures. Run the buyer-mobile Vitest unit suite, TSX accessibility suite, TypeScript build, and Maestro smoke / first-launch / accessibility flows before merging. A physical-device visual check should cover 360dp width, large font scale, guest auth scrolling, Android gesture navigation and three locales. No runtime/device result is claimed by this audit.
 
 
 ## Colour audit — implementation update (2026-11-12)
