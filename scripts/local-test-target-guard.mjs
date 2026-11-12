@@ -34,11 +34,14 @@ export function assertLocalTestTarget(rawUrl, label, env = process.env) {
     throw new Error(`Refusing ${label}: only HTTP(S) targets are supported.`);
   }
 
-  const hostname = target.hostname.toLowerCase();
+  const hostname = target.hostname.toLowerCase().replace(/\\.$/, '');
   if (PRODUCTION_HOSTS.has(hostname) || hostname.endsWith('.faltu.com')) {
     throw new Error(`Refusing ${label}: documented Faltu production hosts are never valid E2E targets.`);
   }
-  const loopback = hostname.startsWith('127.');
+  const octets = hostname.split('.');
+  const loopback = octets.length === 4
+    && octets[0] === '127'
+    && octets.every((part) => /^\\d{1,3}$/.test(part) && Number(part) <= 255);
   if (!LOCAL_HOSTS.has(hostname) && !loopback && env.ALLOW_REMOTE_E2E_TARGETS !== 'yes') {
     throw new Error(
       `Refusing ${label}: non-local targets require ALLOW_REMOTE_E2E_TARGETS=yes (production remains blocked).`,
