@@ -38,16 +38,24 @@ describe('cartQueue', () => {
   });
 
   it('dequeues one operation and prepends it ahead of newer operations', async () => {
-    const first = { type: 'add' as const, storeId: 's1', productId: 'p1', quantity: 1, timestamp: 1, idempotencyKey: 'k1' };
-    const second = { type: 'remove' as const, productId: 'p1', timestamp: 2 };
-    await enqueueCartOp({ ...first, timestamp: undefined } as never);
+    const first = {
+      type: 'add' as const,
+      storeId: 's1',
+      productId: 'p1',
+      quantity: 1,
+      timestamp: 1,
+      idempotencyKey: 'k1',
+    };
+    store.set('faltu:cart:queue', JSON.stringify([first]));
+    expect(await dequeueNextCartOp()).toEqual(first);
+
     await enqueueCartOp({ type: 'remove', productId: 'p1' });
-    const shifted = await dequeueNextCartOp();
-    expect(shifted?.type).toBe('remove');
-    // remove coalescing intentionally replaces earlier mutations on this line.
     await prependCartOps([first]);
+
     const restored = await dequeueCartOps();
+    expect(restored).toHaveLength(2);
     expect(restored[0]).toEqual(first);
+    expect(restored[1].type).toBe('remove');
   });
 
   it('keeps distinct idempotency keys on repeated adds instead of merging them', async () => {
