@@ -67,18 +67,28 @@ Localization priority: Hindi and Bhojpuri for location prompts and errors; keep 
 
 The current implementation uses Redis GeoHash candidate buckets and exact Haversine checks against store coordinates/radius. Keep index candidate generation and exact eligibility as separate steps. A GeoHash candidate is never proof of serviceability.
 
-Recommended evolution, gated by evidence:
-- **Adopt now:** use admin-defined delivery coverage polygons where route barriers, rivers, bridges, road access or operational boundaries make radial distance misleading. Preserve exact outlet-specific checks.
-- **Test next:** PostGIS polygon containment / distance and routing-aware reachability in a limited Bihar pilot. Compare false-positive and false-negative decisions against actual delivery outcomes.
-- **Defer:** live traffic ETA, paid geocoding on every launch, continuous buyer GPS, and ML delivery promises. These raise cost/privacy risk and are not justified by current evidence.
+Current shipped coverage model:
+- Outlet center + explicit radius, or 5 km when outlet coordinates exist without an outlet radius.
+- City anchor + configured city radius when the outlet has no explicit coordinates.
+- Redis GeoHash candidate buckets (resolution 7, fallback 6), followed by exact database/Haversine, approval, intake and hours checks.
+- Admin can read and update outlet coverage. A geo update indexes the new coverage before writing the Store row, preserves overlap tiles, and removes old-only cells. A full rebuild remains available as recovery.
 
-A polygon should be versioned and scoped to an outlet or operating zone, with a documented fallback policy. Never silently widen an outlet's delivery area when polygon data is absent or stale. Record source, effective time and approval actor for every coverage change.
+Not shipped:
+- Buyer map-pin dragging or map-based manual coordinate selection in buyer-mobile.
+- A production geocoding/autocomplete contract for buyer-mobile. Typed house/village/tola/landmark text remains an address note and is not converted into coordinates.
+- Delivery-area polygons or road-network reachability. The admin editor currently manages a center and radius only.
+
+Next evolution, gated by operational evidence:
+- **Test:** outlet/zone polygons in a small Bihar pilot where known roads, rivers, bridges or access boundaries produce false positives/negatives under a circle. Compare polygon and circle decisions with actual accepted/delivered/cancelled orders before enabling it.
+- **Defer:** paid geocoding on every app launch, buyer background GPS, live-traffic ETA and ML delivery promises. These add recurring cost/privacy risk without current evidence of positive unit economics.
+
+Any future polygon should be versioned and scoped to an outlet or operating zone, with a documented fallback policy. Never silently widen an outlet's delivery area when geometry is absent or stale. Record source, effective time and approval actor for every coverage change.
 
 ## Reliability and privacy invariants
 
 - Validate finite latitude/longitude and legal bounds client- and server-side.
 - Use request sequence IDs so late serviceability responses cannot overwrite a newer selection.
-- Keep location permission optional for browsing and manual pin entry.
+- Keep location permission optional for browsing. When a manual address-search/map-pin path is not available, explain the GPS requirement before the buyer attempts to save a pin.
 - Do not collect buyer background location. It is not required for food/grocery discovery.
 - Keep rider background location separately consented and active only for the delivery workflow.
 - Avoid logging raw buyer coordinates in analytics. Prefer coarse geohash/zone IDs and retention limits.
@@ -115,6 +125,18 @@ A polygon should be versioned and scoped to an outlet or operating zone, with a 
 3. Pilot polygon coverage only for outlets with known false-positive/false-negative radius cases.
 4. Instrument coarse zone outcomes (eligible, ineligible, unknown, checkout revalidation rejection) without raw coordinates.
 5. Review delivery cancellation, rider travel and support contact rates before changing coverage or promising faster SLAs.
+
+## Execution update — 2026-11-12
+
+The location rollout branch adds the following verified source changes:
+- `GET /config/stores/:storeId/geo` (admin only) reads an explicit outlet center/radius; JSON `null` means no outlet override.
+- `PATCH /config/stores/:storeId/geo` automatically updates the GeoHash index. New tile membership is added first and only old-only cells are removed, so overlapping tiles are retained during a move.
+- Exact outlet checks and the full index rebuild now use the same 5 km outlet fallback when outlet coordinates exist but the outlet radius is null.
+- Admin Web has an outlet selector, saved-coverage read, validated center/radius form, confirmation step and a separate full-index recovery action. Admin geo form state is cleared on logout/session expiry.
+- Buyer mobile address creation requests a location fix for that save rather than attaching a new typed label to previously selected context coordinates. Expo may return a last-known position when a new fix is unavailable; the UI explains that text is not geocoded. English, Hindi and Bhojpuri explanations are provided.
+- The E2E script now checks the admin geo read and probes buyer outlet discovery without passing a `storeId`.
+
+Regression tests were added for overlapping tile replacement, immediate geo index updates, the aligned 5 km radius, address coordinate selection and the Hindi/Bhojpuri helper copy. They are authored, not executed in this change session.
 
 ## Evidence and limitations
 
