@@ -66,8 +66,9 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 
 ## Fixtures / test-data policy
 
-- **Seed buyer** `11111111-1111-4111-8111-111111111111` — cart cleared per yaml (`DELETE /cart/`), skipped only under `E2E_NO_CLEAR=1` (phase-2 reruns).
-- **Fresh accounts**: `node scripts/e2e-fixtures.mjs fresh-account <tag>`.
+- Default buyer: seed account `11111111-1111-4111-8111-111111111111`; the runner clears only its cart per yaml, not order/address/session history. Do not treat this as full account isolation.
+- For a run-scoped buyer, create one with `node scripts/e2e-fixtures.mjs fresh-account <tag>`, then restart Metro with `EXPO_PUBLIC_E2E_BUYER_ID=<userId>` and run the suite with `E2E_BUYER_ID=<userId>`. The dev-login control uses this id only under `__DEV__`; without it, the seeded buyer remains the fallback.
+- The runner and mutating fixtures validate `API_URL` / `E2E_API_BASE`: local targets are allowed; remote test targets require `ALLOW_REMOTE_E2E_TARGETS=yes`; `NODE_ENV=production` is always rejected.
 - Never real payment credentials. `AUTH_DEV_LOGIN=1` (compose default), `EXPO_PUBLIC_DEV_LOGIN=1`.
 - Service mode + auth session persist across flows — each flow pins Grocery/Food and signs in itself. Never `tapOn: "Home"` (pin label collision) — use `id: tab-home`.
 
@@ -116,7 +117,8 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 - NetworkBanner always "No internet" in the emulator (out of scope).
 - Loading-skeleton determinism is BLOCKED—ENV.
 - Permission flows: bare `launchApp` **re-grants** revoked runtime permissions — denied flows must be self-contained (never run a preamble with its own `launchApp`). Android deny button id varies: `permission_deny_button` vs `permission_deny_and_dont_ask_again_button` — guard both, and tap fast (Maestro's dialog automation may auto-GRANT otherwise).
-- Offline cart E2E is BLOCKED—ENV (no reliable network cut on the emulator); contract covered by unit test `src/infrastructure/cartQueue.test.ts`.
+- Offline cart E2E is still BLOCKED—ENV (no reliable network cut on the emulator). Unit tests now cover persistent FIFO replay, first-network-failure stop, original add idempotency-key preservation, permanent rejection handling, and concurrent replacement safety.
+- The search outage fake returns a non-authenticating sentinel token; it does not contain or sign with the monolith JWT secret.
 - Flaky? Classify FAIL—TEST / FAIL—PRODUCT / BLOCKED—ENV / FLAKY. Don't weaken asserts.
 
 ## CI
