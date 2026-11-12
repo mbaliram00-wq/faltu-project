@@ -329,12 +329,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (addToCartInFlight.current.has(productId)) return;
     addToCartInFlight.current.add(productId);
     const mutationId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const requestBuyerId = buyerId;
     const queueOfflineAdd = async () => {
       assertOfflineQueueOwner();
       await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1, customizations, idempotencyKey: mutationId }, queueScope);
       logEvent('cart.add_offline', { productId, storeId });
       // Optimistic local update mirrors the action queued for the next sync.
-      setCart((prev) => {
+      if (isCurrentBuyer(requestBuyerId)) setCart((prev) => {
         if (!prev) return prev;
         const items = [...prev.items];
         const idx = items.findIndex((i) => String(i.productId) === productId);
@@ -348,12 +349,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     };
     try {
       await replayQueue();
+      if (!isCurrentBuyer(requestBuyerId)) throw new Error('Account changed while updating the cart. Retry in the active account.');
       // Never send a newer mutation ahead of older unsynced intent.
       if (await cartQueueLength(queueScope) > 0) {
         await queueOfflineAdd();
         return;
       }
       const nextCart = await api.addCartItem(storeId, productId, 1, customizations, mutationId);
+      if (!isCurrentBuyer(requestBuyerId)) return;
       setCart(nextCart);
       if (!_firstCartAddLogged) {
         _firstCartAddLogged = true;
@@ -370,7 +373,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       addToCartInFlight.current.delete(productId);
     }
-  }, [api, replayQueue, queueScope]);
+  }, [api, replayQueue, queueScope, assertOfflineQueueOwner, isCurrentBuyer, buyerId]);
 
   /**
    * Quantity changes are optimistic and coalesced: every tap updates the cart
@@ -399,6 +402,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         attempted = qtyTarget.current[productId];
         delete qtyTarget.current[productId];
         const c = await api.setCartItemQuantity(productId, attempted);
+        if (!isCurrentBuyer(buyerId)) return;
         // One event per server mutation, not per tap (rapid taps coalesce).
         logEvent('cart.qty_change', {
           productId,
@@ -417,6 +421,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         else await enqueueCartOp({ type: 'setQty', productId, quantity: pending }, queueScope);
         return;
       }
+      if (!isCurrentBuyer(buyerId)) return;
       const msg = e instanceof Error ? e.message : String(e);
       logEvent('cart.qty_error', { productId, error: msg });
       // Drop any queued targets for this product — the mutation failed, so
@@ -426,7 +431,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // Restore a server-consistent quantity (failed update must not linger).
       try {
         const fresh = await api.getCart();
-        setCart(fresh);
+        if (isCurrentBuyer(buyerId)) setCart(fresh);
       } catch {
         // keep last known; loadError already surfaces the failure
       }
@@ -440,10 +445,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         qtyRunner.current[productId] = p;
       }
     }
-  }, [api, queueScope, assertOfflineQueueOwner]);
+  }, [api, queueScope, assertOfflineQueueOwner, isCurrentBuyer, buyerId]);
 
   const setQty = useCallback(async (productId: string, next: number) => {
+    const requestBuyerId = buyerId;
     await replayQueue();
+    if (!isCurrentBuyer(requestBuyerId)) throw new Error('Account changed while updating the cart. Retry in the active account.');
     const target = Math.min(Math.max(next, 0), 99);
     if (await cartQueueLength(queueScope) > 0) {
       assertOfflineQueueOwner();
@@ -459,7 +466,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     const p = runQty(productId);
     qtyRunner.current[productId] = p;
     return p;
-  }, [applyQtyLocal, runQty, replayQueue, queueScope, assertOfflineQueueOwner]);
+  }, [applyQtyLocal, runQty, replayQueue, queueScope, assertOfflineQueueOwner, buyerId, isCurrentBuyer]);
 
   // Delta-based quantity change: avoids stale-base lost updates on rapid taps
   // because the pending target is advanced relative to itself, not to a
@@ -473,10 +480,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [setQty, cart]);
 
   const removeFromCart = useCallback(async (productId: string) => {
+    const requestBuyerId = buyerId;
     if (removeFromCartRef.current) return;
     removeFromCartRef.current = true;
     try {
       await replayQueue();
+      if (!isCurrentBuyer(requestBuyerId)) throw new Error('Account changed while updating the cart. Retry in the active account.');
       if (await cartQueueLength(queueScope) > 0) {
         assertOfflineQueueOwner();
         await enqueueCartOp({ type: 'remove', productId }, queueScope);
@@ -486,13 +495,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const c = await api.removeCartItem(productId);
+      if (!isCurrentBuyer(requestBuyerId)) return;
       setCart(c);
       logEvent('cart.remove', { productId, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
     } catch (e) {
       if (isRetryableCartError(e)) {
         assertOfflineQueueOwner();
         await enqueueCartOp({ type: 'remove', productId }, queueScope);
-        setCart((prev) => {
+        if (isCurrentBuyer(requestBuyerId)) setCart((prev) => {
           if (!prev) return prev;
           return { ...prev, items: prev.items.filter((i) => String(i.productId) !== productId) };
         });
@@ -502,13 +512,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       removeFromCartRef.current = false;
     }
-  }, [api, replayQueue, queueScope, assertOfflineQueueOwner]);
+  }, [api, replayQueue, queueScope, assertOfflineQueueOwner, buyerId, isCurrentBuyer]);
 
   const clearCart = useCallback(async () => {
+    const requestBuyerId = buyerId;
     if (clearCartRef.current) return;
     clearCartRef.current = true;
     try {
       await replayQueue();
+      if (!isCurrentBuyer(requestBuyerId)) throw new Error('Account changed while updating the cart. Retry in the active account.');
       if (await cartQueueLength(queueScope) > 0) {
         assertOfflineQueueOwner();
         await enqueueCartOp({ type: 'clear' }, queueScope);
@@ -516,29 +528,32 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const c = await api.clearCart();
+      if (!isCurrentBuyer(requestBuyerId)) return;
       setCart(c);
       logEvent('cart.clear', {});
     } catch (e) {
       if (isRetryableCartError(e)) {
         assertOfflineQueueOwner();
         await enqueueCartOp({ type: 'clear' }, queueScope);
-        setCart((prev) => (prev ? { ...prev, items: [] } : prev));
+        if (isCurrentBuyer(requestBuyerId)) setCart((prev) => (prev ? { ...prev, items: [] } : prev));
         return;
       }
       throw e;
     } finally {
       clearCartRef.current = false;
     }
-  }, [api, replayQueue, queueScope, assertOfflineQueueOwner]);
+  }, [api, replayQueue, queueScope, assertOfflineQueueOwner, buyerId, isCurrentBuyer]);
 
   const reorder = useCallback(async (orderId?: string) => {
+    const requestBuyerId = buyerId;
     await replayQueue();
+    if (!isCurrentBuyer(requestBuyerId)) throw new Error('Account changed while reordering. Retry in the active account.');
     if (await cartQueueLength(queueScope) > 0) {
       throw new Error('Your cart still has offline changes syncing. Reconnect before reordering.');
     }
     const r = await api.reorderCart(orderId);
-    setCart(r.cart);
-  }, [api, replayQueue, queueScope]);
+    if (isCurrentBuyer(requestBuyerId)) setCart(r.cart);
+  }, [api, replayQueue, queueScope, buyerId, isCurrentBuyer]);
 
   const checkout = useCallback(async (opts: CheckoutOptions): Promise<Order> => {
     if (!buyerId) throw new Error('Sign in before placing an order.');
