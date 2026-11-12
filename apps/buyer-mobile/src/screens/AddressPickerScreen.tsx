@@ -53,6 +53,13 @@ export function AddressPickerScreen() {
   const [error, setError] = useState('');
   const [label, setLabel] = useState('');
   const [line1, setLine1] = useState('');
+  const [locality, setLocality] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [blockName, setBlockName] = useState('');
+  const [district, setDistrict] = useState('');
+  const [pincode, setPincode] = useState('');
+  const [draftPin, setDraftPin] = useState<{ lat: number; lng: number } | null>(null);
+  const [pinningDraft, setPinningDraft] = useState(false);
   const [adding, setAdding] = useState(false);
   const [selectingAddressId, setSelectingAddressId] = useState<string | null>(null);
   const line1Ref = React.useRef<any>(null);
@@ -76,15 +83,47 @@ export function AddressPickerScreen() {
     void load().finally(() => setRefreshing(false));
   }, [load]);
 
+  const captureAddressPin = useCallback(async () => {
+    setPinningDraft(true);
+    try {
+      // Always acquire a fresh fix for a new address. Reusing the last cached
+      // buyer location silently attached typed address text to stale coords.
+      const fix = await requestLocation();
+      if (!fix) {
+        toast('error', 'Location unavailable — allow GPS or choose a saved address');
+        return;
+      }
+      setDraftPin({ lat: fix.lat, lng: fix.lng });
+      toast('success', t('addr.pinCaptured'));
+    } catch (e) {
+      toast('error', errorMessage(e));
+    } finally {
+      setPinningDraft(false);
+    }
+  }, [requestLocation, t]);
+
   const addAddress = useCallback(async () => {
     if (!line1.trim()) { toast('info', 'Enter an address'); return; }
+    if (!draftPin) { toast('info', t('addr.pinRequired')); return; }
+    if (pincode.trim() && !/^\\d{6}$/.test(pincode.trim())) {
+      toast('info', t('addr.invalidPincode'));
+      return;
+    }
     setAdding(true);
     try {
-      const fix = lat != null && lng != null ? { lat, lng } : await requestLocation();
-      if (!fix) { toast('error', 'Location unavailable — allow GPS to save a pin'); return; }
-      await api.addDeliveryPin(fix.lat, fix.lng, composePinLabel(label, line1));
+      await api.addDeliveryPin(
+        draftPin.lat,
+        draftPin.lng,
+        composePinLabel(label, line1, { locality, landmark, block: blockName, district, pincode }),
+      );
       setLine1('');
       setLabel('');
+      setLocality('');
+      setLandmark('');
+      setBlockName('');
+      setDistrict('');
+      setPincode('');
+      setDraftPin(null);
       await load();
       toast('success', 'Address added');
     } catch (e) {
@@ -92,7 +131,7 @@ export function AddressPickerScreen() {
     } finally {
       setAdding(false);
     }
-  }, [api, line1, label, load, lat, lng, requestLocation]);
+  }, [api, line1, label, locality, landmark, blockName, district, pincode, draftPin, load, t]);
 
   const removeAddress = useCallback(async (id: string) => {
     try {
@@ -156,13 +195,73 @@ export function AddressPickerScreen() {
           placeholderTextColor={colors.textMuted}
           accessibilityLabel="Label (home, work)"
         />
+        <TextInput
+          style={styles.input}
+          placeholder={t('addr.locality')}
+          value={locality}
+          onChangeText={setLocality}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel={t('addr.locality')}
+        />
+        <TextInput
+          style={styles.input}
+          placeholder={t('addr.landmark')}
+          value={landmark}
+          onChangeText={setLandmark}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel={t('addr.landmark')}
+        />
+        <TextInput
+          style={styles.input}
+          placeholder={t('addr.block')}
+          value={blockName}
+          onChangeText={setBlockName}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel={t('addr.block')}
+        />
+        <TextInput
+          style={styles.input}
+          placeholder={t('addr.district')}
+          value={district}
+          onChangeText={setDistrict}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel={t('addr.district')}
+        />
+        <TextInput
+          style={styles.input}
+          placeholder={t('addr.pincode')}
+          value={pincode}
+          onChangeText={setPincode}
+          keyboardType="number-pad"
+          maxLength={6}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel={t('addr.pincode')}
+        />
         <TouchableOpacity
-          style={[styles.addBtn, { backgroundColor: colors.accent }, (adding || !line1.trim()) && { opacity: DISABLED_OPACITY }]}
+          testID="address-draft-pin"
+          style={[styles.gpsBtn, { borderColor: draftPin ? colors.accent : colors.border, backgroundColor: colors.surface }]}
+          onPress={() => void captureAddressPin()}
+          disabled={pinningDraft || adding}
+          accessibilityRole="button"
+          accessibilityLabel={t('addr.pinForAddress')}
+          accessibilityState={{ disabled: pinningDraft || adding, busy: pinningDraft }}
+        >
+          {pinningDraft ? (
+            <ActivityIndicator size="small" color={colors.accent} />
+          ) : (
+            <Feather name="map-pin" size={16} color={colors.accent} />
+          )}
+          <Text style={[type.bodyStrong, { color: colors.accent }]}>
+            {draftPin ? t('addr.pinCaptured') : t('addr.pinForAddress')}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.addBtn, { backgroundColor: colors.accent }, (adding || !line1.trim() || !draftPin) && { opacity: DISABLED_OPACITY }]}
           onPress={() => void addAddress()}
-          disabled={adding || !line1.trim()}
+          disabled={adding || !line1.trim() || !draftPin}
           accessibilityRole="button"
           accessibilityLabel="Add address"
-          accessibilityState={{ disabled: adding || !line1.trim(), busy: adding }}
+          accessibilityState={{ disabled: adding || !line1.trim() || !draftPin, busy: adding }}
         >
           {adding ? (
             <ActivityIndicator size="small" color={colors.textOnAccent} />
