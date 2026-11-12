@@ -9451,15 +9451,60 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
   /config/stores/{storeId}/geo:
+    get:
+      tags:
+      - Config
+      summary: Read configured outlet serviceability center (admin)
+      description: Returns the explicit per-store coordinate/radius override. A JSON null response means that the outlet has no explicit geo override and may use its linked city anchor.
+      operationId: getStoreGeo
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Explicit outlet geo override, or null when none is configured
+          content:
+            application/json:
+              schema:
+                type: object
+                nullable: true
+                required:
+                - storeId
+                - lat
+                - lng
+                properties:
+                  storeId:
+                    type: string
+                    format: uuid
+                  lat:
+                    type: number
+                  lng:
+                    type: number
+                  radiusKm:
+                    type: number
+                    nullable: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
     patch:
       tags:
       - Config
       summary: Per-store serviceability coords (admin)
       description: 'SERVICEABILITY.md: set per-store delivery coverage center/radius.
 
-        Overrides the city anchor for distance checks and the GeoHash index
-
-        (reload to re-index). radiusKm optional — falls back to city radius.
+        Writes new GeoHash coverage before the Store geometry and removes old-only
+        cells after the update; overlapping cells are preserved. Exact outlet distance
+        remains authoritative. radiusKm is optional; without an outlet radius the
+        serviceability and index both use 5 km.
 
         '
       operationId: setStoreGeo
