@@ -1,6 +1,6 @@
 # Database and mock-data audit — 2026-11-12
 
-**Status:** Execution branch prepared; automated checks must run in CI before merge.
+**Status:** Execution branch prepared; merge blocked pending executable CI/local verification.
 **Scope:** Prisma schema and migration chain, PostgreSQL/Redis seed, dark-store mobile mock data/client, development mock gate, E2E fixture endpoint safety, and database setup documentation.
 
 ## Changes executed
@@ -37,7 +37,8 @@
 - Repository source and migration SQL were inspected through the GitHub connector.
 - New regression tests were added for seed guard decisions, repeatable dataset generation, scenario determinism, and unsupported mock operations.
 - No database or remote API/Redis service was connected or mutated during this audit.
-- Local `pnpm verify`, Prisma generation/migration deployment, PostgreSQL integration tests, Redis verification, and physical-device flows were not executable through the GitHub connector. CI and a disposable local DB run remain required before merge.
+- GitHub Actions was triggered for the PR and rerun once. All jobs ended in 1–2 seconds with zero steps, `runner_id=0`, and no runner name; workflow job logs were unavailable. The same failure signature exists on the previous `master` head and the original pre-change base commit, so it predates this branch and is consistent with a repository Actions runner-allocation/service issue.
+- Therefore CI is **red but non-diagnostic**: no project tests actually ran. Local `pnpm verify`, Prisma generation/migration deployment, PostgreSQL integration tests, Redis verification, and physical-device flows remain unverified. A working runner or local checkout with disposable services is required before merge.
 
 ## Safe local verification
 
