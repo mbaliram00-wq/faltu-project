@@ -472,31 +472,37 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const checkout = useCallback(async (opts: CheckoutOptions): Promise<Order> => {
     if (checkoutRef.current) throw new Error('checkout already in flight');
-    await replayQueue();
-    if (checkoutRef.current) throw new Error('checkout already in flight');
-    if (await cartQueueLength() > 0) {
-      throw new Error('Your cart still has offline changes syncing. Reconnect and retry checkout.');
-    }
-    if (pendingOrderId) {
-      const existing = await api.getOrder(pendingOrderId).catch(() => null);
-      if (existing) {
-        setCheckoutState({ phase: 'SUCCESS', orderId: pendingOrderId, error: null });
-        return existing;
-      }
-      // G2: stale pending order — clear it
-      void AsyncStorage.removeItem(PENDING_ORDER_KEY);
-    }
+    // Acquire the lock before awaiting queue replay so two rapid taps cannot
+    // both pass the synchronization gate and create parallel orders.
     checkoutRef.current = true;
-    // G7: create fresh AbortController for this checkout
-    const abort = new AbortController();
-    checkoutAbortRef.current = abort;
-    // G7: 30s timeout — release ref if checkout hangs
-    const timeout = setTimeout(() => abort.abort(), 30_000);
-    setPendingOrderId(null);
-    setCheckoutState({ phase: 'CHECKING_OUT', orderId: null, error: null });
+    let abort: AbortController | null = null;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
     const startTime = Date.now();
-    logEvent('cart.checkout_start', { tipPaisa: opts.tipPaisa, promoCode: opts.promoCode ?? null });
+
     try {
+      await replayQueue();
+      if (await cartQueueLength() > 0) {
+        throw new Error('Your cart still has offline changes syncing. Reconnect and retry checkout.');
+      }
+
+      if (pendingOrderId) {
+        const existing = await api.getOrder(pendingOrderId).catch(() => null);
+        if (existing) {
+          setCheckoutState({ phase: 'SUCCESS', orderId: pendingOrderId, error: null });
+          return existing;
+        }
+        // G2: stale pending order — clear it
+        void AsyncStorage.removeItem(PENDING_ORDER_KEY);
+      }
+
+      abort = new AbortController();
+      checkoutAbortRef.current = abort;
+      // G7: 30s timeout — release ref if checkout hangs
+      timeout = setTimeout(() => abort?.abort(), 30_000);
+      setPendingOrderId(null);
+      setCheckoutState({ phase: 'CHECKING_OUT', orderId: null, error: null });
+      logEvent('cart.checkout_start', { tipPaisa: opts.tipPaisa, promoCode: opts.promoCode ?? null });
+
       const { order } = await runCheckoutCart(
         {
           checkoutCart: async (o) => {
@@ -505,7 +511,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           },
           createPaymentCheckout: api.createPaymentCheckout.bind(api),
           confirmPayment: api.confirmPayment.bind(api),
-          openRazorpay: async (opts) => RazorpayCheckout.open(opts),
+          openRazorpay: async (paymentOptions) => RazorpayCheckout.open(paymentOptions),
         },
         opts,
         abort.signal,
@@ -519,14 +525,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       return order;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      const phase = abort.signal.aborted || msg.includes('network') || msg.includes('timeout') || msg.includes('fetch') || msg.includes('abort')
+      const phase = abort?.signal.aborted || msg.includes('network') || msg.includes('timeout') || msg.includes('fetch') || msg.includes('abort')
         ? 'UNKNOWN'
         : 'FAILED';
       setCheckoutState({ phase, orderId: null, error: msg });
       logEvent('cart.checkout_fail', { error: msg, phase, durationMs: Date.now() - startTime });
       throw e;
     } finally {
-      clearTimeout(timeout);
+      if (timeout) clearTimeout(timeout);
       checkoutAbortRef.current = null;
       checkoutRef.current = false;
     }
