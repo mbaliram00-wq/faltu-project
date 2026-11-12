@@ -788,6 +788,50 @@ describe('serviceability', () => {
     expect(r.serviceable).toBe(false);
   });
 
+  it('mixed outlet coverage keeps the city-anchor grocery store visible', async () => {
+    const restaurant = {
+      id: 'restaurant-near',
+      lat: 28.461,
+      lng: 77.031,
+      radiusKm: 5,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'Biryani',
+    };
+    const groceryStore = {
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: null,
+      lng: null,
+      radiusKm: null,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: null,
+    };
+    const kv = memStoreGeoKv();
+    await geoIndexStoreCoverages(
+      [{ storeId: restaurant.id, lat: restaurant.lat, lng: restaurant.lng, radiusKm: restaurant.radiusKm }],
+      kv,
+    );
+    const findMany = vi.fn(async (args: { where: Record<string, unknown> }) => {
+      if (args.where['lat'] === null && args.where['lng'] === null) return [groceryStore];
+      const ids = (args.where['id'] as { in?: string[] } | undefined)?.in;
+      return [restaurant].filter((row) => !ids || ids.includes(row.id));
+    });
+    const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      { lat: 28.46, lng: 77.03, now: new Date('2026-07-25T12:00:00.000Z') },
+      { geoKv: kv, prisma: prisma as never },
+    );
+    expect(r.scope).toBe('store');
+    expect(r.serviceable).toBe(true);
+    expect(r.hits.map((hit) => hit.storeId).sort()).toEqual([
+      '22222222-2222-4222-8222-222222222222',
+      'restaurant-near',
+    ]);
+    expect(r.hits.find((hit) => hit.storeId === groceryStore.id)?.cuisine).toBeNull();
+    expect(r.hits.find((hit) => hit.storeId === restaurant.id)?.cuisine).toBe('Biryani');
+  });
+
   it('storeId checks work for restaurant outlets without a city defaultStoreId', async () => {
     const findUnique = vi.fn().mockResolvedValue({
       id: 'restaurant-outlet',
