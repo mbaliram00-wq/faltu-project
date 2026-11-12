@@ -57,18 +57,7 @@ name: Profile — hub routes open and back
     visible: "Quiet hours"
     timeout: 12000
 - back
-- scrollUntilVisible:
-    element:
-      id: "profile-wallet"
-    direction: DOWN
-    centerElement: true
-    timeout: 8000
-- tapOn:
-    id: "profile-wallet"
-- extendedWaitUntil:
-    visible: "Coins|Wallet isn.t live yet.*"
-    timeout: 12000
-- back
+# No wallet row is exposed: the coins ledger and membership endpoints are not live.
 # Customer support now sits at the top of the Account group.
 - scrollUntilVisible:
     element:
