@@ -21,6 +21,7 @@ import { assertLocalTestTarget } from './local-test-target-guard.mjs';
 const API = process.env.API_URL ?? process.env.E2E_API_BASE ?? 'http://localhost:3000';
 assertLocalTestTarget(API, 'API_URL');
 const SEED_BUYER = '11111111-1111-4111-8111-111111111111';
+const BUYER_ID = process.env.E2E_BUYER_ID ?? process.env.EXPO_PUBLIC_E2E_BUYER_ID ?? SEED_BUYER;
 
 async function req(method, path, { token, body } = {}) {
   const res = await fetch(`${API}${path}`, {
@@ -83,7 +84,7 @@ async function main() {
     process.exit(2);
   }
   if (cmd === 'clear-cart') {
-    const token = await mintToken(SEED_BUYER);
+    const token = await mintToken(BUYER_ID);
     const status = await clearCart(token);
     console.log(JSON.stringify({ ok: true, cmd, status, userId: SEED_BUYER }));
   } else if (cmd === 'fresh-account') {
@@ -95,15 +96,15 @@ async function main() {
     }
     const token = await mintToken(reg.json.userId);
     await clearCart(token);
-    console.log(JSON.stringify({ ok: true, cmd, userId: reg.json.userId, email, token }));
+    console.log(JSON.stringify({ ok: true, cmd, userId: reg.json.userId, email }));
   } else if (cmd === 'orders-count') {
     // Plain integer on stdout — wrapper scripts do arithmetic on it.
-    const token = await mintToken(SEED_BUYER);
+    const token = await mintToken(BUYER_ID);
     const orders = await listOrders(token, arg);
     console.log(orders.length);
   } else if (cmd === 'newest-status') {
     // Plain status string on stdout — wrapper scripts compare it.
-    const token = await mintToken(SEED_BUYER);
+    const token = await mintToken(BUYER_ID);
     const orders = await listOrders(token);
     if (orders.length === 0) {
       throw new Error('newest-status: no orders for seed buyer');
