@@ -1599,7 +1599,10 @@ export async function checkServiceability(
   const now = opts.now ?? new Date();
   const point = { lat, lng };
   let cities = await listCities(deps);
-  if (opts.citySlug?.trim()) {
+  // A store probe needs its own linked city config for hours even when the
+  // buyer-supplied citySlug differs. City filtering applies to directory mode
+  // and the legacy city fallback, never before resolving an explicit outlet.
+  if (!opts.storeId?.trim() && opts.citySlug?.trim()) {
     const slug = opts.citySlug.trim().toLowerCase();
     cities = cities.filter((city) => city.slug === slug);
   }
