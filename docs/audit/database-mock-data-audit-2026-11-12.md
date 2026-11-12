@@ -8,7 +8,7 @@
 | ID | Severity | Finding | Change |
 |---|---|---|---|
 | DB1 | P0 | `packages/db/prisma/seed.ts` globally deleted payout clawbacks, payouts, payout settlements, and financial settlements on every seed run. | Removed all global financial-ledger deletes. Seed is for fixed-ID demo upserts only; financial cleanup belongs in isolated disposable fixtures. |
-| DB2 | P0 | The demo seed had no in-code production/target guard. Documentation alone did not prevent an operator from running it against a shared database. | Added `assertDemoSeedAllowed`: explicit `ALLOW_DEMO_SEED=yes`, unconditional `NODE_ENV=production` refusal, PostgreSQL URL validation, local-host allowlist for PostgreSQL, Redis, and Typesense; remote PostgreSQL additionally requires a `demo`/`test` database-name segment, and any remote target requires `ALLOW_REMOTE_DEMO_SEED=yes`. Guard executes before the pool is created. |
+| DB2 | P0 | The demo seed had no in-code production/target guard. Documentation alone did not prevent an operator from running it against a shared database. | Added `assertDemoSeedAllowed`: explicit `ALLOW_DEMO_SEED=yes`, unconditional `NODE_ENV=production` refusal, PostgreSQL URL validation, local-host allowlist for PostgreSQL, Redis, and Typesense; remote PostgreSQL additionally requires a `demo`/`dev`/`test` database-name segment, and any remote target requires `ALLOW_REMOTE_DEMO_SEED=yes`. Guard executes before the pool is created. |
 | DB3 | P1 | `make setup`, `make db-reset`, and `db:dev:new` need to continue seeding local demo data under the new guard. | Added explicit opt-in only to these local development bootstrap paths; documented manual opt-in in `docs/modules/db.md`, `docs/DATA_MIGRATION.md`, and `.env.example`. |
 | DB4 | P1 | Mock generator used a global advancing PRNG/counter and import-time clock; repeated builds from the same seed could differ. | Added per-build seed reset and injectable `now`/seed options; scenario generation resets deterministically from its scenario key and inherits the base dataset clock. |
 | DB5 | P1 | Dark-store mock selection depended only on an Expo public environment variable and the dev-tools panel could also be surfaced by that variable. | Required `__DEV__` for mock selection and demo-scenario controls. Production cannot activate the mock client by setting `EXPO_PUBLIC_USE_MOCK`. |
@@ -22,7 +22,7 @@
 - The baseline contains foreign keys and unique indexes protecting order/payment/stock relationships and idempotency keys.
 - The active money/inventory migration adds non-negative checks for order/payment/refund amounts and stock quantity, plus positive order-item quantity and non-negative item price.
 - The integration DB guard requires a dedicated disposable `TEST_DATABASE_URL`, rejects production, and prevents using the working database.
-- Existing dark-store tests already cover delivery-fee calculation and legal order transition timelines; new tests cover repeatable builds, injected clocks, deterministic scenarios, store-scoped mutations, and fail-closed demo seed policy.
+- Existing dark-store tests already cover delivery-fee calculation and legal order transition timelines; new tests cover repeatable builds, injected clocks, deterministic scenarios, store-scoped mutations, picker lifecycle and substitution parity, inventory validation, and fail-closed demo seed policy.
 - New E2E target-guard tests cover local API/WebSocket/Redis endpoints, remote-target opt-in, malformed URLs, and production refusal.
 
 ## Owner decisions not changed
@@ -35,7 +35,7 @@
 ## Verification status
 
 - Repository source and migration SQL were inspected through the GitHub connector.
-- New regression tests were added for seed guard decisions, repeatable dataset generation, scenario determinism, and unsupported mock operations.
+- New regression tests were added for seed guard decisions (including remote Redis/Typesense and remote database naming), repeatable dataset generation, scenario determinism, picker/substitution rules, store scope, inventory validation, and unsupported mock operations.
 - No database or remote API/Redis service was connected or mutated during this audit.
 - GitHub Actions was triggered for the PR and rerun once. All jobs ended in 1–2 seconds with zero steps, `runner_id=0`, and no runner name; workflow job logs were unavailable. The same failure signature exists on the previous `master` head and the original pre-change base commit, so it predates this branch and is consistent with a repository Actions runner-allocation/service issue.
 - Therefore CI is **red but non-diagnostic**: no project tests actually ran. Local `pnpm verify`, Prisma generation/migration deployment, PostgreSQL integration tests, Redis verification, and physical-device flows remain unverified. A working runner or local checkout with disposable services is required before merge.
