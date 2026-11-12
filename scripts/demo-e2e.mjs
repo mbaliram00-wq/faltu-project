@@ -3483,6 +3483,20 @@ async function main() {
   if (storeGeo.storeId !== SEED.storeId || storeGeo.radiusKm !== 10) {
     throw new Error(`store geo unexpected: ${JSON.stringify(storeGeo)}`);
   }
+  const savedGeo = await json('GET', `/config/stores/${SEED.storeId}/geo`, { token: admin });
+  if (savedGeo.storeId !== SEED.storeId || savedGeo.lat !== 19.076 || savedGeo.lng !== 72.8777 || savedGeo.radiusKm !== 10) {
+    throw new Error(`saved outlet geo unexpected: ${JSON.stringify(savedGeo)}`);
+  }
+  // Probe without storeId: this exercises the buyer-location candidate
+  // lookup, not the direct store-specific diagnostic path.
+  const discoveredAtNewPoint = await json(
+    'GET',
+    '/config/serviceability?lat=19.076&lng=72.8777',
+    { token: buyer },
+  );
+  if (!discoveredAtNewPoint.hits?.some((hit) => hit.storeId === SEED.storeId && hit.distanceKm < 1)) {
+    throw new Error(`outlet move was not reflected in serviceability discovery: ${JSON.stringify(discoveredAtNewPoint)}`);
+  }
   const nearStore = await json(
     'GET',
     `/config/serviceability?lat=19.076&lng=72.8777&storeId=${SEED.storeId}`,
@@ -3503,7 +3517,7 @@ async function main() {
   }
   const reloaded = await json('POST', '/config/serviceability/reload', { token: admin });
   if (!(reloaded.tiles > 0)) throw new Error(`reload unexpected: ${JSON.stringify(reloaded)}`);
-  console.log('✓ per-store serviceability coords (Mumbai serves, Gurgaon misses, reload)');
+  console.log('✓ per-store serviceability coords (admin read, immediate discovery, direct probe, rebuild, restore)');
   // Restore seed state — Gurgaon anchor coords (dev DB hygiene)
   await json('PATCH', `/config/stores/${SEED.storeId}/geo`, {
     token: admin,
