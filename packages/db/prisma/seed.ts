@@ -3,8 +3,12 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import pkg from 'pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { SEED, RESTAURANTS } from './seed-ids.js';
+import { assertDemoSeedAllowed } from '../src/seed-guard.js';
 
 const { Pool } = pkg;
+
+// Fail closed before creating a database connection or mutating demo data.
+assertDemoSeedAllowed(process.env);
 
 const pool = new Pool({ connectionString: process.env['DATABASE_URL'] });
 const adapter = new PrismaPg(pool);
@@ -149,11 +153,9 @@ async function seedVerticalKvs(redisUrl: string): Promise<void> {
 }
 
 async function main() {
-  // Payout tables are job/aggregate state, not seed data — wipe so weekly calc e2e stays deterministic.
-  await prisma.payoutClawback.deleteMany();
-  await prisma.payout.deleteMany();
-  await prisma.payoutSettlement.deleteMany();
-  await prisma.financialSettlement.deleteMany();
+  // Never clear payout, clawback, or financial-settlement tables here.
+  // Demo seeding is repeatable through fixed-ID upserts; financial ledgers are
+  // operational records and must be cleaned only by isolated test fixtures.
 
   // Partner must exist before Store.partnerId FK (fresh DB).
   await prisma.user.upsert({
