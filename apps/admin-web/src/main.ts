@@ -180,6 +180,11 @@ function clearAdminView(): void {
   inventoryStoreId = '';
   promos = [];
   returnRequests = [];
+  geoStoreId = '';
+  geoLat = '';
+  geoLng = '';
+  geoRadiusKm = '';
+  geoFormMessage = '';
   loadedAt = 0;
 }
 
