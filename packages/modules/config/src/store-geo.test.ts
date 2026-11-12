@@ -4,6 +4,7 @@ import {
   geoIndexStoreCoverage,
   geoIndexStoreCoverages,
   geoRemoveStoreCoverage,
+  geoReplaceStoreCoverage,
   findCoveredStoreIds,
   memStoreGeoKv,
   STORE_GEO_PRECISION,
@@ -39,6 +40,21 @@ describe('store geo index', () => {
     const kv = memStoreGeoKv();
     await geoIndexStoreCoverage(GURGAON, kv, 6);
     expect(await findCoveredStoreIds(kv, { lat: 28.46, lng: 77.03 })).toContain('s-gurgaon');
+  });
+
+  it('geoReplaceStoreCoverage preserves shared cells when an outlet moves', async () => {
+    const kv = memStoreGeoKv();
+    const previous = { storeId: 'moving-store', lat: 28.6, lng: 77.2, radiusKm: 5 };
+    const next = { ...previous, lat: 28.61 };
+    await geoIndexStoreCoverage(previous, kv);
+
+    await geoReplaceStoreCoverage(previous, next, kv);
+
+    // This point is close to the old center but remains inside the new
+    // 5 km coverage. Its shared cells must retain the store membership.
+    expect(await findCoveredStoreIds(kv, { lat: 28.6, lng: 77.2 })).toContain('moving-store');
+    expect(await findCoveredStoreIds(kv, { lat: 28.61, lng: 77.2 })).toContain('moving-store');
+    expect(await findCoveredStoreIds(kv, { lat: 19.076, lng: 72.8777 })).toEqual([]);
   });
 
   it('geoRemoveStoreCoverage clears membership', async () => {
