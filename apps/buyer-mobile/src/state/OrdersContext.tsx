@@ -48,6 +48,7 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
   const load = useCallback(async () => {
     const reqId = ++loadReqIdRef.current;
     const api = getApiClient();
+    setLoading(true);
     try {
       const items = await api.listOrders({ limit: PAGE_SIZE, offset: 0 });
       if (reqId !== loadReqIdRef.current) return; // stale
@@ -59,9 +60,12 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
       const msg = e instanceof Error ? e.message : String(e);
       logEvent('orders.load_error', { error: msg });
       if (reqId === loadReqIdRef.current) {
-        setOrders([]);
+        // Preserve the last server-confirmed page. A failed refresh is not an
+        // empty order history; consumers can show stale data with a warning.
         setError(msg);
       }
+    } finally {
+      if (reqId === loadReqIdRef.current) setLoading(false);
     }
   }, []);
 

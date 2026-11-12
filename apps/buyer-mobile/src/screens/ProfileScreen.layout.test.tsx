@@ -1,0 +1,35 @@
+// Source-contract tests for the buyer Profile hub.
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+const source = readFileSync(new URL('./ProfileScreen.tsx', import.meta.url), 'utf8');
+const ordersSource = readFileSync(new URL('../state/OrdersContext.tsx', import.meta.url), 'utf8');
+
+describe('buyer profile data trust', () => {
+  it('does not convert an address read failure into an empty address book', () => {
+    expect(source).toContain('const loadAddresses = useCallback');
+    expect(source).toContain('setAddressError(errorMessage(e))');
+    expect(source).toContain('addressesLoaded');
+    expect(source).toContain('profile-addresses-retry');
+    expect(source).not.toContain("api.listDeliveryPins().catch(() => ({ items: [] }))");
+  });
+
+  it('shows an explicit retry when order history could not be loaded', () => {
+    expect(source).toContain('ordersError');
+    expect(source).toContain('profile-orders-load-error');
+    expect(source).toContain('profile-orders-retry');
+    expect(source).toContain('ordersHasMore ?');
+    expect(ordersSource).toContain('setLoading(true)');
+    expect(ordersSource).toContain('Preserve the last server-confirmed page');
+  });
+
+  it('keeps Customer Support first and does not expose an unbacked wallet row', () => {
+    const accountGroup = source.indexOf('<SettingsGroup>');
+    const support = source.indexOf('testID="profile-help"');
+    const orders = source.indexOf('testID="profile-orders"');
+    expect(support).toBeGreaterThan(accountGroup);
+    expect(orders).toBeGreaterThan(support);
+    expect(source).not.toContain('profile-wallet');
+  });
+});
