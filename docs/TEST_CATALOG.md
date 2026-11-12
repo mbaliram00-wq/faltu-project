@@ -77,8 +77,8 @@
 | `apps/buyer-mobile/src/i18n/account.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/i18n/navigation.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/infrastructure/biometric.test.ts` | buyer-mobile | 3 tests |
-| `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 9 tests |
-| `apps/buyer-mobile/src/infrastructure/replayCartQueue.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 10 tests |
+| `apps/buyer-mobile/src/infrastructure/replayCartQueue.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/infrastructure/jwtSubject.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
