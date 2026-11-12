@@ -1548,12 +1548,15 @@ function serviceabilityHit(
   city: CityConfig | undefined,
   now: Date,
 ): ServiceabilityHit | null {
-  const lat = row?.lat ?? city?.lat;
-  const lng = row?.lng ?? city?.lng;
+  // Coordinates are an atomic pair. A partial legacy row must not create a
+  // hybrid outlet/city point that shifts the service area unpredictably.
+  const hasOutletCoords = row?.lat != null && row.lng != null;
+  const lat = hasOutletCoords ? row.lat : city?.lat;
+  const lng = hasOutletCoords ? row.lng : city?.lng;
   if (lat == null || lng == null) return null;
 
   const distanceKm = Math.round(haversineKm(point, { lat, lng }) * 1000) / 1000;
-  const radiusKm = row?.radiusKm ?? city?.radiusKm ?? 5;
+  const radiusKm = (hasOutletCoords ? row?.radiusKm : city?.radiusKm) ?? 5;
   const partnerOpen = row ? row.isOpen !== false && (row.intakeMode ?? 'OPEN') === 'OPEN' : true;
   const cityHoursOpen = city
     ? isOpenAt(city.openLocal, city.closeLocal, now, city.timezone)
@@ -1678,8 +1681,33 @@ export async function checkServiceability(
     if (geoStores.length > 0) {
       const hits = geoStores
         .map((row) => serviceabilityHit(point, row, cityByStore.get(row.id), now))
-        .filter((hit): hit is ServiceabilityHit => hit != null)
-        .sort((a, b) => a.distanceKm - b.distanceKm);
+        .filter((hit): hit is ServiceabilityHit => hit != null);
+
+      // Mixed rollout is expected: restaurants may have outlet coordinates
+      // while a city's grocery dark store still relies on its legacy anchor.
+      // Include only real city-default Store rows with no outlet coordinates;
+      // never reintroduce geocoded outlets excluded by the GeoHash candidates.
+      const geocodedIds = new Set(geoStores.map((row) => row.id));
+      const fallbackStoreIds = cities
+        .map((city) => city.defaultStoreId)
+        .filter((id): id is string => Boolean(id) && !geocodedIds.has(id));
+      if (fallbackStoreIds.length > 0) {
+        const fallbackRows = await storeDb.findMany({
+          where: { id: { in: fallbackStoreIds }, lat: null, lng: null },
+          select: storeSelect,
+        });
+        const fallbackById = new Map(fallbackRows.map((row) => [row.id, row]));
+        for (const city of cities) {
+          const storeId = city.defaultStoreId;
+          if (!storeId) continue;
+          const row = fallbackById.get(storeId);
+          if (!row) continue;
+          const hit = serviceabilityHit(point, row, city, now);
+          if (hit) hits.push(hit);
+        }
+      }
+
+      hits.sort((a, b) => a.distanceKm - b.distanceKm);
       const best = hits.find((hit) => hit.serviceable) ?? null;
       return {
         lat,
