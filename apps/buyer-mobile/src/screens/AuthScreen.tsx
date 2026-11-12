@@ -139,7 +139,7 @@ export function AuthScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingBottom: bottomChrome }]} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingBottom: resumeCheckout ? 24 : bottomChrome }]} keyboardShouldPersistTaps="handled">
         {resumeCheckout ? (
           <TouchableOpacity
             style={styles.backToCart}
