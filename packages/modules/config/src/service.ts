@@ -1626,16 +1626,30 @@ export async function checkServiceability(
   // entry/deep links; checkout remains the final authoritative gate.
   if (opts.storeId?.trim()) {
     const storeId = opts.storeId.trim();
-    const row = storeDb?.findUnique
-      ? await storeDb.findUnique({ where: { id: storeId }, select: storeSelect })
-      : null;
     const city = cityByStore.get(storeId);
-    const hit = serviceabilityHit(point, row, city, now);
-    const scope: 'store' | 'city' = row?.lat != null && row.lng != null ? 'store' : 'city';
+    if (storeDb?.findUnique) {
+      const row = await storeDb.findUnique({ where: { id: storeId }, select: storeSelect });
+      // A city defaultStoreId is not proof that the Store row still exists.
+      if (!row) {
+        return { lat, lng, scope: 'store', serviceable: false, best: null, hits: [] };
+      }
+      const hit = serviceabilityHit(point, row, city, now);
+      const scope: 'store' | 'city' = row.lat != null && row.lng != null ? 'store' : 'city';
+      return {
+        lat,
+        lng,
+        scope,
+        serviceable: hit?.serviceable === true,
+        best: hit?.serviceable ? hit : null,
+        hits: hit ? [hit] : [],
+      };
+    }
+    // Legacy config-only deployments retain their city-anchor behavior.
+    const hit = serviceabilityHit(point, null, city, now);
     return {
       lat,
       lng,
-      scope,
+      scope: 'city',
       serviceable: hit?.serviceable === true,
       best: hit?.serviceable ? hit : null,
       hits: hit ? [hit] : [],
@@ -1702,6 +1716,9 @@ export async function checkServiceability(
 
   const hits = cities.map((city) => {
     const row = city.defaultStoreId ? storeById.get(city.defaultStoreId) ?? null : null;
+    // When persistence is available, a missing Store row cannot inherit
+    // serviceability from a stale city config defaultStoreId.
+    if (storeDb?.findMany && city.defaultStoreId && !row) return null;
     return serviceabilityHit(point, row, city, now);
   }).filter((hit): hit is ServiceabilityHit => hit != null);
 
