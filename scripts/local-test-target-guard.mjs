@@ -1,5 +1,7 @@
 import { pathToFileURL } from 'node:url';
 
+const PRODUCTION_HOSTS = new Set(['api.faltu.com', 'faltu.com', 'www.faltu.com']);
+
 const LOCAL_HOSTS = new Set([
   'localhost',
   '127.0.0.1',
@@ -33,6 +35,9 @@ export function assertLocalTestTarget(rawUrl, label, env = process.env) {
   }
 
   const hostname = target.hostname.toLowerCase();
+  if (PRODUCTION_HOSTS.has(hostname) || hostname.endsWith('.faltu.com')) {
+    throw new Error(`Refusing ${label}: documented Faltu production hosts are never valid E2E targets.`);
+  }
   const loopback = hostname.startsWith('127.');
   if (!LOCAL_HOSTS.has(hostname) && !loopback && env.ALLOW_REMOTE_E2E_TARGETS !== 'yes') {
     throw new Error(
