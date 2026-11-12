@@ -161,7 +161,7 @@ db-reset:
 	docker compose down -v && docker compose up -d && \
 		sleep 3 && \
 		DB_INIT_CONFIRM=yes pnpm db:init && \
-		pnpm --filter @faltu/db db:seed
+		ALLOW_DEMO_SEED=yes pnpm --filter @faltu/db db:seed
 
 clean:
 	rm -rf node_modules
