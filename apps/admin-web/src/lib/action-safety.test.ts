@@ -13,6 +13,7 @@ const KINDS: AdminActionKind[] = [
   'FLAG_ENABLE',
   'CITY_CONFIG',
   'OUTLET_GEO_UPDATE',
+  'REBUILD_GEO_INDEX',
   'PROMO_DISABLE',
   'PROMO_ENABLE',
   'AUTO_ASSIGN',
@@ -51,6 +52,7 @@ describe('actionImpact', () => {
   });
 
   it('leaves recoverable actions as primary', () => {
+    expect(actionImpact('REBUILD_GEO_INDEX', 'x').tone).toBe('primary');
     expect(actionImpact('FLAG_ENABLE', 'x').tone).toBe('primary');
     expect(actionImpact('PROMO_DISABLE', 'x').tone).toBe('primary');
     expect(actionImpact('PROMO_ENABLE', 'x').tone).toBe('primary');
