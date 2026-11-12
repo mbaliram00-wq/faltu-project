@@ -17,6 +17,9 @@ import {
   type Store,
   type InventoryLevel,
   type PromoCode,
+  type OrderTimeline,
+  type SupportCase,
+  type SupportTimelineEntry,
 } from '@faltu/api-client';
 import { darkModeDefault } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
@@ -45,6 +48,13 @@ let resendTimer: ReturnType<typeof setInterval> | null = null;
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let lookupOrder: (Order & { returnWindowMsRemaining?: number }) | null = null;
+let orderSearch = '';
+let orderServiceFilter: 'all' | 'food' | 'grocery' = 'all';
+let storeSearch = '';
+let storeServiceFilter: 'all' | 'food' | 'grocery' = 'all';
+let activeOrderTimelineId = '';
+let orderTimeline: OrderTimeline | null = null;
+let orderTimelineLoading = false;
 let returnsById = new Map<string, ReturnRequest>();
 let payments: Payment[] = [];
 let notifications: Notification[] = [];
@@ -67,6 +77,11 @@ let inventoryByStore = new Map<string, InventoryLevel[]>();
 let inventoryStoreId = '';
 let promos: PromoCode[] = [];
 let returnRequests: ReturnRequest[] = [];
+let supportCases: SupportCase[] = [];
+let activeSupportCase: SupportCase | null = null;
+let activeSupportTimeline: SupportTimelineEntry[] = [];
+let supportCaseLoadingId = '';
+let inventorySummary: { storeId: string; totalProducts: number; outCount: number; lowCount: number } | null = null;
 let svcLat = '';
 let svcLng = '';
 /** Timestamp of the last successful authoritative refresh (control-plane freshness). */
@@ -158,6 +173,11 @@ function clearAdminView(): void {
   me = null;
   orders = [];
   lookupOrder = null;
+  orderSearch = '';
+  orderServiceFilter = 'all';
+  activeOrderTimelineId = '';
+  orderTimeline = null;
+  orderTimelineLoading = false;
   returnsById.clear();
   payments = [];
   notifications = [];
@@ -175,6 +195,13 @@ function clearAdminView(): void {
   inventoryStoreId = '';
   promos = [];
   returnRequests = [];
+  supportCases = [];
+  activeSupportCase = null;
+  activeSupportTimeline = [];
+  supportCaseLoadingId = '';
+  inventorySummary = null;
+  storeSearch = '';
+  storeServiceFilter = 'all';
   loadedAt = 0;
 }
 
@@ -379,9 +406,20 @@ async function refresh() {
     returnRequests = [];
   }
   try {
+    supportCases = await api.listSupportCases({ limit: 100 });
+  } catch {
+    supportCases = [];
+  }
+  inventorySummary = null;
+  try {
     if (inventoryStoreId) {
       const inv = await api.listStoreInventory(inventoryStoreId, { limit: 200 });
       inventoryByStore.set(inventoryStoreId, inv);
+      try {
+        inventorySummary = await api.getStoreInventorySummary(inventoryStoreId);
+      } catch {
+        inventorySummary = null;
+      }
     }
   } catch {
     if (inventoryStoreId) inventoryByStore.delete(inventoryStoreId);
