@@ -716,6 +716,19 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
           : ''
       }
 
+      ${orderTimelineLoading ? `
+        <section class="card admin-order-timeline" aria-live="polite" aria-busy="true"><span class="admin-spinner" aria-hidden="true"></span> Loading order timeline…</section>` : ''}
+      ${orderTimeline && activeOrderTimelineId ? `
+        <section class="card admin-order-timeline">
+          <div class="admin-section-heading"><div><h2>Order timeline <code>${short(activeOrderTimelineId)}</code></h2><p class="muted">Authoritative status and event history</p></div><button type="button" class="ghost" id="closeOrderTimeline">Close</button></div>
+          <p><span class="badge">${escapeHtml(orderTimeline.status)}</span></p>
+          <ol class="admin-timeline">
+            ${orderTimeline.events.length ? orderTimeline.events.map((event) => `
+              <li><strong>${escapeHtml(event.toStatus)}</strong><time>${escapeHtml(new Date(event.createdAt).toLocaleString('en-IN'))}</time><p class="muted">${escapeHtml(event.fromStatus)} → ${escapeHtml(event.toStatus)}${event.note ? ` · ${escapeHtml(event.note)}` : ''}</p></li>
+            `).join('') : '<li class="muted">No events recorded for this order.</li>'}
+          </ol>
+        </section>` : ''}
+
       <section class="card admin-data-card admin-orders">
         <div class="admin-section-heading">
           <div><h2 style="margin:0;font-size:1.05rem" id="panel-orders">Orders</h2><p class="muted">Search loaded orders and separate food from grocery fulfilment</p></div>
@@ -1250,7 +1263,17 @@ bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
       .then(() => setStatus('Filing marked deposited'))
       .catch((e) => setStatus(String(e)));
   });
-bindEvent(document.querySelector('#applyBuyer'), 'click', () => {
+  bindEvent(document.querySelector('#applyOrderSearch'), 'click', () => {
+    orderSearch = (document.querySelector('#orderSearchQuery') as HTMLInputElement | null)?.value.trim() ?? '';
+    orderServiceFilter = (document.querySelector('#orderServiceFilter') as HTMLSelectElement | null)?.value as typeof orderServiceFilter ?? 'all';
+    render();
+  });
+  bindEvent(document.querySelector('#applyStoreSearch'), 'click', () => {
+    storeSearch = (document.querySelector('#storeSearchQuery') as HTMLInputElement | null)?.value.trim() ?? '';
+    storeServiceFilter = (document.querySelector('#storeServiceFilter') as HTMLSelectElement | null)?.value as typeof storeServiceFilter ?? 'all';
+    render();
+  });
+  bindEvent(document.querySelector('#applyBuyer'), 'click', () => {
     buyerFilter = (document.querySelector('#buyerFilter') as HTMLInputElement | null)?.value.trim() ?? '';
     void refresh()
       .then(() => setStatus(buyerFilter ? `Orders for buyer ${short(buyerFilter)}` : 'All orders'))
@@ -1331,15 +1354,14 @@ bindEvent(document.querySelector('#lookupBtn'), 'click', () => {
   document.querySelectorAll('[data-events]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['events']!;
-      void client()
-        .getOrderTimeline(id)
-        .then((tl) =>
-          setStatus(
-            `${tl.status} · ${tl.events.map((e) => `${e.fromStatus}→${e.toStatus}`).join(' · ')} · actions ${JSON.stringify(tl.actions)}`,
-          ),
-        )
-        .catch((e) => setStatus(String(e)));
+      void loadOrderTimeline(id);
     });
+  });
+  bindEvent(document.querySelector('#closeOrderTimeline'), 'click', () => {
+    activeOrderTimelineId = '';
+    orderTimeline = null;
+    orderTimelineLoading = false;
+    render();
   });
   document.querySelectorAll('[data-refund]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
