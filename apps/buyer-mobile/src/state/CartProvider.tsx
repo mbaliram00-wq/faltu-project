@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiClient } from '../infrastructure/apiClient';
 import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
-import { enqueueCartOp, replayCartQueue } from '../infrastructure/cartQueue';
+import { enqueueCartOp, replayCartQueue, isRetryableCartError } from '../infrastructure/cartQueue';
 import { runCheckoutCart } from '../domain/checkout';
 import RazorpayCheckout from 'react-native-razorpay';
 import type { CheckoutOptions } from '../domain/checkout';
@@ -17,11 +17,6 @@ const PENDING_ORDER_KEY = 'faltu_pending_order';
 // PG-22: time-to-cart-add SLO — captured once, logged on first cart addition
 let _firstCartAddLogged = false;
 const _appStartTime = Date.now();
-
-function isNetworkError(e: unknown): boolean {
-  const msg = String((e as Error)?.message ?? e).toLowerCase();
-  return msg.includes('network') || msg.includes('fetch') || msg.includes('econnrefused') || msg.includes('timeout') || msg.includes('aborted');
-}
 
 export type CheckoutPhase =
   | 'IDLE'
@@ -113,7 +108,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           }
           setCart(nextCart);
         },
-        isNetworkError,
+        isRetryableCartError,
         async (_op, error) => {
           // Server rejected this operation (stock/permission/etc.): remove
           // only this rejected intent, surface it, and reconcile server truth.
@@ -296,7 +291,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       logEvent('cart.add', { productId, storeId, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
     } catch (e) {
       // Offline: queue for replay
-      if (isNetworkError(e)) {
+      if (isRetryableCartError(e)) {
         await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1, customizations, idempotencyKey: mutationId });
         logEvent('cart.add_offline', { productId, storeId });
         // Optimistic local update
@@ -356,7 +351,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         if (!(productId in qtyTarget.current)) setCart(c);
       }
     } catch (e) {
-      if (isNetworkError(e)) {
+      if (isRetryableCartError(e)) {
         const pending = qtyTarget.current[productId] ?? attempted;
         if (pending > 0) await enqueueCartOp({ type: 'setQty', productId, quantity: pending });
         return;
@@ -416,7 +411,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setCart(c);
       logEvent('cart.remove', { productId, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
     } catch (e) {
-      if (isNetworkError(e)) {
+      if (isRetryableCartError(e)) {
         await enqueueCartOp({ type: 'remove', productId });
         setCart((prev) => {
           if (!prev) return prev;
@@ -438,7 +433,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setCart(c);
       logEvent('cart.clear', {});
     } catch (e) {
-      if (isNetworkError(e)) {
+      if (isRetryableCartError(e)) {
         await enqueueCartOp({ type: 'clear' });
         setCart((prev) => (prev ? { ...prev, items: [] } : prev));
         return;
