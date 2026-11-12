@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react';
-
 export interface AddressPinMapPoint {
   lat: number;
   lng: number;
@@ -15,6 +13,6 @@ export interface AddressPinMapProps {
  * Platform resolution keeps react-native-maps out of the web bundle.
  * Native iOS/Android implementation is AddressPinMap.native.tsx.
  */
-export default function AddressPinMap(_props: AddressPinMapProps): ReactNode {
+export default function AddressPinMap(_props: AddressPinMapProps): null {
   return null;
 }
