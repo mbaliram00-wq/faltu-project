@@ -120,6 +120,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         },
       );
     } catch (error) {
+      if (jwtSubject(tokenRef.current) !== buyerId) return;
       const message = error instanceof Error ? error.message : String(error);
       setLoadError(message);
       logEvent('cart.queue_replay_error', { error: message });
@@ -312,6 +313,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     const mutationId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     try {
       const c = await api.addCartItem(storeId, productId, 1, customizations, mutationId);
+      if (jwtSubject(tokenRef.current) !== buyerId) return;
       setCart(c);
       if (!_firstCartAddLogged) {
         _firstCartAddLogged = true;
@@ -327,6 +329,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           throw e;
         }
         await enqueueCartOp(buyerId, { type: 'add', storeId, productId, quantity: 1, customizations, idempotencyKey: mutationId });
+        if (jwtSubject(tokenRef.current) !== buyerId) return;
         logEvent('cart.add_offline', { productId, storeId });
         // Optimistic local update
         setCart((prev) => {
@@ -368,12 +371,21 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const runQty = useCallback(async (productId: string): Promise<void> => {
+    const targetKey = `${buyerId ?? 'guest'}:${productId}`;
     let attempted = 0;
     try {
       for (;;) {
-        if (!(productId in qtyTarget.current)) break;
-        attempted = qtyTarget.current[productId];
-        delete qtyTarget.current[productId];
+        if (buyerId && jwtSubject(tokenRef.current) !== buyerId) {
+          const pending = qtyTarget.current[targetKey];
+          delete qtyTarget.current[targetKey];
+          if (typeof pending === 'number') {
+            await enqueueCartOp(buyerId, { type: 'setQty', productId, quantity: pending });
+          }
+          return;
+        }
+        if (!(targetKey in qtyTarget.current)) break;
+        attempted = qtyTarget.current[targetKey];
+        delete qtyTarget.current[targetKey];
         const c = await api.setCartItemQuantity(productId, attempted);
         // One event per server mutation, not per tap (rapid taps coalesce).
         logEvent('cart.qty_change', {
@@ -382,24 +394,28 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0),
         });
         // A newer tap arrived while we were waiting — keep the optimistic view
-        if (!(productId in qtyTarget.current)) setCart(c);
+        if (jwtSubject(tokenRef.current) === buyerId && !(targetKey in qtyTarget.current)) setCart(c);
       }
     } catch (e) {
       if (isNetworkError(e)) {
-        const pending = qtyTarget.current[productId] ?? attempted;
+        const pending = qtyTarget.current[targetKey] ?? attempted;
+        delete qtyTarget.current[targetKey];
         if (!buyerId) {
-          setLoadError('Sign in to keep cart changes while offline.');
-          setCart(null);
+          if (jwtSubject(tokenRef.current) === null) {
+            setLoadError('Sign in to keep cart changes while offline.');
+            setCart(null);
+          }
           return;
         }
         await enqueueCartOp(buyerId, { type: 'setQty', productId, quantity: pending });
         return;
       }
+      if (jwtSubject(tokenRef.current) !== buyerId) return;
       const msg = e instanceof Error ? e.message : String(e);
       logEvent('cart.qty_error', { productId, error: msg });
       // Drop any queued targets for this product — the mutation failed, so
       // retrying stale targets would just re-fail (e.g. stock cap).
-      delete qtyTarget.current[productId];
+      delete qtyTarget.current[targetKey];
       setLoadError(msg);
       // Restore a server-consistent quantity (failed update must not linger).
       try {
@@ -410,43 +426,45 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       throw e;
     } finally {
-      delete qtyRunner.current[productId];
-      if (productId in qtyTarget.current) {
+      delete qtyRunner.current[targetKey];
+      if (targetKey in qtyTarget.current) {
         const p = runQty(productId).catch(() => {
           // error already surfaced through loadError
         });
-        qtyRunner.current[productId] = p;
+        qtyRunner.current[targetKey] = p;
       }
     }
   }, [api, buyerId]);
 
   const setQty = useCallback(async (productId: string, next: number) => {
+    const targetKey = `${buyerId ?? 'guest'}:${productId}`;
     const target = Math.min(Math.max(next, 0), 99);
-    qtyTarget.current[productId] = target;
+    qtyTarget.current[targetKey] = target;
     applyQtyLocal(productId, target);
-    const running = qtyRunner.current[productId];
+    const running = qtyRunner.current[targetKey];
     if (running) return running;
     const p = runQty(productId);
-    qtyRunner.current[productId] = p;
+    qtyRunner.current[targetKey] = p;
     return p;
-  }, [applyQtyLocal, runQty]);
+  }, [applyQtyLocal, runQty, buyerId]);
 
   // Delta-based quantity change: avoids stale-base lost updates on rapid taps
   // because the pending target is advanced relative to itself, not to a
   // possibly-stale rendered quantity.
   const adjustQty = useCallback(async (productId: string, delta: number) => {
     const base =
-      productId in qtyTarget.current
-        ? qtyTarget.current[productId]
+      `${buyerId ?? 'guest'}:${productId}` in qtyTarget.current
+        ? qtyTarget.current[`${buyerId ?? 'guest'}:${productId}`]
         : (cart?.items?.find((i) => String(i.productId) === productId)?.quantity ?? 0);
     return setQty(productId, base + delta);
-  }, [setQty, cart]);
+  }, [setQty, cart, buyerId]);
 
   const removeFromCart = useCallback(async (productId: string) => {
     if (removeFromCartRef.current) return;
     removeFromCartRef.current = true;
     try {
       const c = await api.removeCartItem(productId);
+      if (jwtSubject(tokenRef.current) !== buyerId) return;
       setCart(c);
       logEvent('cart.remove', { productId, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
     } catch (e) {
@@ -456,6 +474,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           throw e;
         }
         await enqueueCartOp(buyerId, { type: 'remove', productId });
+        if (jwtSubject(tokenRef.current) !== buyerId) return;
         setCart((prev) => {
           if (!prev) return prev;
           return { ...prev, items: prev.items.filter((i) => String(i.productId) !== productId) };
@@ -473,6 +492,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     clearCartRef.current = true;
     try {
       const c = await api.clearCart();
+      if (jwtSubject(tokenRef.current) !== buyerId) return;
       setCart(c);
       logEvent('cart.clear', {});
     } catch (e) {
@@ -482,6 +502,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           throw e;
         }
         await enqueueCartOp(buyerId, { type: 'clear' });
+        if (jwtSubject(tokenRef.current) !== buyerId) return;
         setCart((prev) => (prev ? { ...prev, items: [] } : prev));
         return;
       }
@@ -493,8 +514,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const reorder = useCallback(async (orderId?: string) => {
     const r = await api.reorderCart(orderId);
+    if (jwtSubject(tokenRef.current) !== buyerId) return;
     setCart(r.cart);
-  }, [api]);
+  }, [api, buyerId]);
 
   const checkout = useCallback(async (opts: CheckoutOptions): Promise<Order> => {
     if (!buyerId) throw new Error('Sign in to checkout.');
@@ -502,7 +524,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (pendingOrderId) {
       const existing = await api.getOrder(pendingOrderId).catch(() => null);
       if (existing) {
-        setCheckoutState({ phase: 'SUCCESS', orderId: pendingOrderId, error: null });
+        if (jwtSubject(tokenRef.current) === buyerId) {
+          setCheckoutState({ phase: 'SUCCESS', orderId: pendingOrderId, error: null });
+        }
         return existing;
       }
       // G2: stale pending order — clear it
@@ -533,13 +557,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         abort.signal,
       );
       // G2: persist pending order for recovery
-      setPendingOrderId(order.id);
       void AsyncStorage.setItem(pendingOrderKey(buyerId), order.id);
+      if (jwtSubject(tokenRef.current) !== buyerId) return order;
+      setPendingOrderId(order.id);
       setCheckoutState({ phase: 'SUCCESS', orderId: order.id, error: null });
       setCart(await api.getCart().catch(() => null));
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
       return order;
     } catch (e) {
+      if (jwtSubject(tokenRef.current) !== buyerId) throw e;
       const msg = e instanceof Error ? e.message : String(e);
       const phase = abort.signal.aborted || msg.includes('network') || msg.includes('timeout') || msg.includes('fetch') || msg.includes('abort')
         ? 'UNKNOWN'
