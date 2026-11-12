@@ -81,6 +81,7 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
   ```
 
 - The account is isolated from prior buyer order/profile history, but it is not automatically deleted after the run. Use a new tag/account for a fresh run. Catalog and inventory fixtures remain shared in the disposable local test stack.
+- Buyer offline mutations, cached carts and pending-checkout recovery are namespaced by the authenticated JWT subject. The old unscoped queue key from earlier app builds is intentionally not replayed because it cannot be safely attributed to an owner; any unsynced legacy operations must be reviewed rather than silently assigned to whichever account signs in first.
 - **Legacy shared buyer:** if `E2E_BUYER_ID` is omitted, fixtures use seed buyer `11111111-1111-4111-8111-111111111111` and print a warning. This mode is for legacy flows only; cart clearing does not isolate orders, addresses, notifications or sessions.
 - Never use real payment credentials. The backend must run with local development auth enabled; `EXPO_PUBLIC_DEV_LOGIN=1` only exposes the dev-login button in `__DEV__` builds.
 - E2E fixture endpoints are restricted to local/test targets. Remote staging requires `ALLOW_REMOTE_E2E_TARGETS=yes`; `NODE_ENV=production` is always refused.
