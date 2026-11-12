@@ -1,7 +1,7 @@
 # Buyer Mobile — Grocery Home
 
 **Status:** Implemented
-**Last updated:** 2026-10-05
+**Last updated:** 2026-11-12
 **Scope:** `apps/buyer-mobile` only. Grocery is not a route — it is the grocery
 branch of `HomeScreen` (`serviceMode === 'grocery'` from `ServiceContext`).
 Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
@@ -16,26 +16,45 @@ Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
 4. Search entry (`home-search-entry`) — visible copy "What do you need today?". Discover input keeps "Search products, brands & essentials…".
 5. Offline banner (`NetworkBanner`) — full-bleed, only when the network is
    down; cached shelves stay visible underneath.
-6. Categories — `Shop by category` + wrapped chips (no horizontal scroller). Tap filters in place, tap-again clears.
-7. Your usuals — `config.homeSections.primary` rail, `N from your orders`, Add all:
-   order history ∩ live catalog, **out-of-stock excluded** (P2: an OOS line
-   409s on add). No reorderable lines + prior orders → plain
-   `Buy again from your history` row.
-8. Stores delivering to you — vertical store cards into StoreDetail (no sideways rail).
-9. Hero (`home-hero-promo-*`) — rendered **below the shelves it used to bury**
-   (D2). Two slides in grocery: the store/promo slide and `promo-savings`,
-   whose title/subtitle quote the first enabled record from
-   `GET /config/promos` (`promoHeroCopy`) and fall back to the static
-   "Offers & promo codes" copy when none is live. Same `promo-savings` id
-   either way, so every deep link and E2E anchor still lands.
-10. Popular in your store (`home-popular-rail`) — wrapped grid, not a horizontal rail. Ranking from
-    `GET /stores/:id/recommendations`, minus anything Buy Again already shows.
-    Hidden unless ≥2 ranked items survive in the live catalog; an empty or
-    failed fetch hides this rail and nothing else.
-11. `Under ₹300` — only when `valueShelf()` narrows ≥3 (seed is uniformly
-    sub-₹300, so it usually does not render).
-12. Products — `N items` + first 10 `ProductCard`, `See all` → Search.
-13. Sticky cart bar + floating tab dock.
+6. Optional live-order strip — when an order is in an active status, links to
+   its tracking screen and uses the server timeline state; it is not a new ETA
+   estimate.
+7. Categories — `Shop by category` + wrapped chips (no horizontal scroller).
+   Tap filters in place; tap the selected category again to clear it. `See all`
+   opens the full Category browser (details below).
+8. Your usuals — `config.homeSections.primary` rail, `N from your orders`, Add all:
+   order history ∩ live catalog, **out-of-stock excluded**. No reorderable
+   lines + prior orders → plain `Buy again from your history` row.
+9. Popular in your store (`home-popular-rail`) — wrapped grid, not a horizontal
+   rail. Ranking from `GET /stores/:id/recommendations`, minus anything Buy
+   Again already shows. Hidden unless ≥2 ranked items survive in the live
+   catalog; an empty or failed fetch hides this rail and nothing else.
+10. `Under ₹300` — only when `valueShelf()` narrows ≥3 real catalog products.
+11. Products — `N items` + first 10 product tiles, `See all` → Search.
+12. Stores delivering to you — vertical store cards into StoreDetail (no
+    sideways rail).
+13. Hero (`home-hero-promo-*`) — rendered **after the grocery shelves**. The
+    daily-essentials slide is followed by `promo-savings`, whose copy quotes
+    the first enabled record from `GET /config/promos` (`promoHeroCopy`) or
+    falls back to honest static copy. It never invents a discount.
+14. Sticky cart bar + floating tab dock.
+
+
+## Category browser (`categories` route)
+
+- The category index is a responsive 2/3/4-column grid using the shared
+  `productGridColumns()` breakpoints. Category labels and item counts come
+  from the catalog facets; the icon and pastel tile are deterministic
+  fallbacks, not product/category photography.
+- A persistent **Search products & brands** entry opens the existing grocery
+  Discover screen. The same search action remains available after a category
+  is selected, so shoppers can change intent without backing out first.
+- Selecting a category fetches that category's products and reuses
+  `ProductTile`, store-scoped cart-conflict handling, favorites and the
+  existing sort/filter sheet.
+- When filters remove every visible product, the screen explains the empty
+  result and provides a one-tap **Clear filters** recovery action. A genuine
+  empty catalog and a failed request keep their separate browse/offline states.
 
 Not serviceable → `EmptyStateView kind=serviceable`; catalog loaded and empty →
 `kind=catalog` (D4: was `search`, which claimed a search that never happened);
@@ -135,9 +154,10 @@ falsification was ruled out. Rule: *show less, but show the truth.*
 
 - **Screenshots:** 52 PNGs under `e2e-artifacts/*/debug/*/screenshots/`
   (shelf order, hero, cart lines, OOS states, dark/light captures).
-- **`home-render` asserts the shelf order:** categories → Buy Again
-  (`from your orders`) → stores → hero → `home-popular-rail` → Products, plus
-  the StockBadge label (a clipped pill would read "In", not "In stock").
+- **Current source order:** categories → Buy Again → Popular in your store
+  → Under ₹300 (only when qualifying products exist) → first product rows
+  → stores → promo hero. The StockBadge label is also covered (a clipped pill
+  would read "In", not "In stock").
 - **§56 Device Test Matrix:** `scripts/e2e-shot-matrix.sh` resizes the emulator
   to 320/360/390/430dp and runs `.maestro/home/home-shot.yaml` once per width,
   capturing 3 shots each — hero, a crop of `home-popular-rail`, food shelf —
