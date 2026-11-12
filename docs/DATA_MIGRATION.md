@@ -22,7 +22,7 @@
 | `pnpm --filter @faltu/db exec prisma migrate dev` | Local: create + apply migration |
 | `pnpm --filter @faltu/db exec prisma migrate deploy` | CI/prod: apply existing migrations |
 | `pnpm --filter @faltu/db db:push` | Prototype only — avoid for shared envs |
-| `ALLOW_DEMO_SEED=yes pnpm --filter @faltu/db db:seed` / `ALLOW_DEMO_SEED=yes pnpm db:seed` (remote endpoints require `ALLOW_REMOTE_DEMO_SEED=yes`) | Local/demo data; remote PostgreSQL must be named as demo/test and remote Redis/Typesense also require `ALLOW_REMOTE_DEMO_SEED=yes` |
+| `ALLOW_DEMO_SEED=yes pnpm --filter @faltu/db db:seed` / `ALLOW_DEMO_SEED=yes pnpm db:seed` (remote endpoints require `ALLOW_REMOTE_DEMO_SEED=yes`) | Local/demo data; remote PostgreSQL must be named with a demo/dev/test marker and remote Redis/Typesense also require `ALLOW_REMOTE_DEMO_SEED=yes` |
 | `pnpm --filter @faltu/db exec prisma generate` | After schema change (also postinstall) |
 | `pnpm --filter @faltu/db exec prisma studio` | Local inspection |
 
