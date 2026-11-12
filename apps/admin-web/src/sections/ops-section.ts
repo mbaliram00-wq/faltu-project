@@ -205,11 +205,10 @@ export function createOpsSection(deps: OpsSectionDeps) {
         ${moneyExceptions.length > 10 ? `<p class="muted">+${moneyExceptions.length - 10} more</p>` : ''}`
             : '<p class="muted">none 🎉</p>'
         }
-        <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Fleet map <span class="muted">(ops:fleet live)</span></h3>
-        ${fleetSvg}
-        <p class="muted admin-services">Services · API ${serviceHealth.monolith ? 'healthy' : 'unavailable'} · Gateway ${serviceHealth.gateway === null ? 'unknown' : serviceHealth.gateway ? 'healthy' : 'unavailable'}</p>
+        <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Service health</h3>
+        <p class="muted admin-services">API ${serviceHealth.monolith ? 'healthy' : 'unavailable'} · Gateway ${serviceHealth.gateway === null ? 'unknown' : serviceHealth.gateway ? 'healthy' : 'unavailable'}</p>
           </div>
-          <aside class="admin-ops-side"><h3>Fleet availability</h3>${fleetSvg}<p class="muted">Idle and busy riders from the live fleet channel. Map pins are illustrative projections, not navigable routes.</p></aside>
+          <aside class="admin-ops-side"><h3>Fleet availability <span class="muted">(ops:fleet live)</span></h3>${fleetSvg}<p class="muted">Idle and busy riders from the live fleet channel. This is an approximate local projection, not a navigable map.</p></aside>
         </div>
       </section>`;
     },
