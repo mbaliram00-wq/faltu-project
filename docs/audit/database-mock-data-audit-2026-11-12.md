@@ -1,0 +1,55 @@
+# Database and mock-data audit — 2026-11-12
+
+**Status:** Execution branch prepared; automated checks must run in CI before merge.
+**Scope:** Prisma schema and migration chain, PostgreSQL/Redis seed, dark-store mobile mock data/client, development mock gate, and database setup documentation.
+
+## Changes executed
+
+| ID | Severity | Finding | Change |
+|---|---|---|---|
+| DB1 | P0 | `packages/db/prisma/seed.ts` globally deleted payout clawbacks, payouts, payout settlements, and financial settlements on every seed run. | Removed all global financial-ledger deletes. Seed is for fixed-ID demo upserts only; financial cleanup belongs in isolated disposable fixtures. |
+| DB2 | P0 | The demo seed had no in-code production/target guard. Documentation alone did not prevent an operator from running it against a shared database. | Added `assertDemoSeedAllowed`: explicit `ALLOW_DEMO_SEED=yes`, unconditional `NODE_ENV=production` refusal, PostgreSQL URL validation, local-host allowlist, and a second `ALLOW_REMOTE_DEMO_SEED=yes` opt-in for intentionally isolated remote demos. Guard executes before the pool is created. |
+| DB3 | P1 | `make setup`, `make db-reset`, and `db:dev:new` need to continue seeding local demo data under the new guard. | Added explicit opt-in only to these local development bootstrap paths; documented manual opt-in in `docs/modules/db.md`, `docs/DATA_MIGRATION.md`, and `.env.example`. |
+| DB4 | P1 | Mock generator used a global advancing PRNG/counter and import-time clock; repeated builds from the same seed could differ. | Added per-build seed reset and injectable `now`/seed options; scenario generation resets deterministically from its scenario key and inherits the base dataset clock. |
+| DB5 | P1 | Dark-store mock selection depended only on an Expo public environment variable and the dev-tools panel could also be surfaced by that variable. | Required `__DEV__` for mock selection and demo-scenario controls. Production cannot activate the mock client by setting `EXPO_PUBLIC_USE_MOCK`. |
+| DB6 | P2 | Mock dispatch and return-completion methods could report success without simulating backend state changes. | Unsupported methods now reject explicitly instead of falsely reporting success. Added regression tests. |
+
+## Existing controls confirmed
+
+- Prisma's active migration path is `prisma/migrations-baseline`; the archived migration history is intentionally separate.
+- `docs/scripts/check-migration-chains.mjs` checks naming, active/archive placement, duplicate timestamps, SQL presence, and the active migration lock.
+- The baseline contains foreign keys and unique indexes protecting order/payment/stock relationships and idempotency keys.
+- The active money/inventory migration adds non-negative checks for order/payment/refund amounts and stock quantity, plus positive order-item quantity and non-negative item price.
+- The integration DB guard requires a dedicated disposable `TEST_DATABASE_URL`, rejects production, and prevents using the working database.
+- Existing dark-store tests already cover delivery-fee calculation and legal order transition timelines; new tests cover repeatable builds, injected clocks, deterministic scenarios, and fail-closed demo seed policy.
+
+## Owner decisions not changed
+
+1. **Bihar default city:** current seed and store anchor remain Gurgaon-centric. Moving to Patna/Bihar changes serviceability, city fees, ETA and compliance inputs; this needs a coordinated product/data migration.
+2. **Compliance state:** the default Store state remains Karnataka. Do not change it to Bihar until state-specific welfare rules are implemented and reviewed.
+3. **Catalog commercial truth:** prior audit items N3/N4 (demo substitute and butter price policy), and frontend gourmet endpoint drift, remain separate owner/product decisions.
+4. **Broader mock parity:** this execution hardens the dark-store mock. Other app fixture factories and buyer/partner/rider/admin mock seams still need a cross-app inventory before claiming universal parity.
+
+## Verification status
+
+- Repository source and migration SQL were inspected through the GitHub connector.
+- New regression tests were added for seed guard decisions, repeatable dataset generation, scenario determinism, and unsupported mock operations.
+- No database was connected or mutated during this audit.
+- Local `pnpm verify`, Prisma generation/migration deployment, PostgreSQL integration tests, Redis verification, and physical-device flows were not executable through the GitHub connector. CI and a disposable local DB run remain required before merge.
+
+## Safe local verification
+
+```bash
+pnpm test -- packages/db/prisma/seed-guard.test.ts apps/dark-store-mobile/src/mock/mockData.test.ts
+pnpm --filter @faltu/db build
+pnpm check:migration-chains
+pnpm verify
+```
+
+To seed the local development database intentionally:
+
+```bash
+ALLOW_DEMO_SEED=yes pnpm db:seed
+```
+
+For an isolated remote demo database, additionally set `ALLOW_REMOTE_DEMO_SEED=yes`. Never set `NODE_ENV=production`; production seeding is rejected regardless of opt-ins.
