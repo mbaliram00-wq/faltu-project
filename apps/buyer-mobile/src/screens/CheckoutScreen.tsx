@@ -313,7 +313,7 @@ export function CheckoutScreen() {
       // require_pin flag is off by default, so it would otherwise place the
       // order against the city anchor with no delivery location.
       if (!pin) {
-        setError(NO_PIN_MESSAGE);
+        setError(t('checkout.required'));
         return;
       }
       if (serviceable === false) {
