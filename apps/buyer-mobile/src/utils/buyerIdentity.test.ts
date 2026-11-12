@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buyerIdFromAccessToken } from './buyerIdentity';
+import { buyerIdFromAccessToken, cartCacheKeyForBuyer, pendingOrderKeyForBuyer } from './buyerIdentity';
 
 function tokenFor(payload: Record<string, unknown>): string {
   const encoded = btoa(JSON.stringify(payload))
@@ -19,5 +19,13 @@ describe('buyerIdFromAccessToken', () => {
     expect(buyerIdFromAccessToken('not-a-jwt')).toBeNull();
     expect(buyerIdFromAccessToken(tokenFor({ role: 'buyer' }))).toBeNull();
     expect(buyerIdFromAccessToken(tokenFor({ sub: 123 }))).toBeNull();
+  });
+});
+
+describe('buyer-owned storage keys', () => {
+  it('isolates carts and pending orders by stable buyer id', () => {
+    expect(cartCacheKeyForBuyer('buyer-a')).not.toBe(cartCacheKeyForBuyer('buyer-b'));
+    expect(pendingOrderKeyForBuyer('buyer-a')).not.toBe(pendingOrderKeyForBuyer('buyer-b'));
+    expect(cartCacheKeyForBuyer('buyer-a')).toBe(cartCacheKeyForBuyer('buyer-a'));
   });
 });
