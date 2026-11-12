@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { createOpsSection } from './sections/ops-section.js';
+import type { OpsMetrics } from '@faltu/api-client';
 
 beforeAll(() => {
   document.body.innerHTML = '<div id="app"></div>';
@@ -21,5 +23,30 @@ describe('admin-web boot', () => {
     expect(html).not.toContain('panel-overview');
     expect(html).not.toContain('Dispatch queue');
     expect(html.length).toBeGreaterThan(100);
+  });
+});
+
+describe('admin operations dashboard', () => {
+  it('renders KPIs and fits the current rider set without a hard-coded city anchor', async () => {
+    const metrics = {
+      velocity: { perMinute: 3 },
+      fleet: { availableRiders: 4, poolSize: 7, surgeMultiplier: 1 },
+      activeByStatus: { PICKING: 2 },
+      topSurgeZones: [],
+      errors: null,
+    } as unknown as OpsMetrics;
+    const section = createOpsSection({
+      fetchMetrics: vi.fn(async () => metrics),
+      fetchAlerts: vi.fn(async () => ({ slaBreaches: [], moneyExceptions: [] })),
+    });
+    await section.load();
+    section.recordFix({ riderId: 'rider-1', lat: 25.6, lng: 85.1 });
+    const html = section.render(new Set());
+    expect(html).toContain('Orders / min');
+    expect(html).toContain('Available riders');
+    expect(html).toContain('Money exceptions');
+    expect(html).toContain('Fleet position spread');
+    expect(html).toContain('rider-1');
+    expect(html).not.toContain('Gurgaon');
   });
 });
