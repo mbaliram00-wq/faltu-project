@@ -136,7 +136,7 @@ export function HomeScreen() {
   const [compactSwitch, setCompactSwitch] = useState(false);
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
-  const { serviceable, serviceModes, loading: locLoading, delivery, serviceError, label: locationLabel, citySlug, lat: locationLat } = useLocation();
+  const { serviceable, serviceModes, serviceableStoreIds, loading: locLoading, delivery, serviceError, label: locationLabel, citySlug, lat: locationLat } = useLocation();
   const { unreadCount } = useInbox();
   const { city: feeCity } = useCityDelivery();
   const fee = cityFee(feeCity);
@@ -155,11 +155,17 @@ export function HomeScreen() {
   const buyAgain = serviceMode === 'grocery' ? buyAgainProducts(products, recentOrders) : [];
   // Store popularity (units sold server-side), minus anything Buy Again shows.
   const popular = serviceMode === 'grocery' ? popularShelf(products, popularIds, buyAgain) : [];
-  // Food discovery = real restaurants (cuisine set); grocery dark stores are
-  // not food content. ponytail: ETA/openNow are city-level, no per-store fee.
+  // Restaurant directory becomes delivery-aware when outlet-level geodata is
+  // available. City fallback intentionally keeps the historical directory:
+  // a city anchor is not proof that every restaurant in that city can deliver.
   const foodStores = useMemo(
-    () => (serviceMode === 'food' ? stores.filter((s: any) => s.cuisine) : stores),
-    [stores, serviceMode],
+    () => (serviceMode === 'food'
+      ? stores.filter((s: any) =>
+          Boolean(s.cuisine) &&
+          (serviceableStoreIds === null || serviceableStoreIds.includes(String(s.id))),
+        )
+      : stores),
+    [stores, serviceMode, serviceableStoreIds],
   );
   // Grocery shelf = dark stores (no cuisine) — entry into the full store page.
   const groceryStores = useMemo(
@@ -822,10 +828,12 @@ export function HomeScreen() {
         {!notServiceable && serviceMode === 'food' && foodStores.length > 0 ? (
           <>
             <SectionHeader
-              title="Restaurants on Faltu"
+              title={serviceableStoreIds === null ? "Restaurants on Faltu" : "Restaurants delivering here"}
               subtitle={
                 visibleFoodStores.length === foodStores.length
-                  ? `${foodStores.length} listed`
+                  ? serviceableStoreIds === null
+                    ? `${foodStores.length} listed`
+                    : `${foodStores.length} available for this address`
                   : `${visibleFoodStores.length} of ${foodStores.length} match filters`
               }
               actionLabel={`Sort: ${FOOD_SORT_LABELS[foodFilters.sort]}`}
@@ -869,7 +877,9 @@ export function HomeScreen() {
             </View>
             {visibleFoodStores.length === 0 ? (
               <Text style={[type.body, { color: colors.textMuted, textAlign: 'center', paddingVertical: space.lg }]} testID="home-filter-empty">
-                No restaurants match these filters yet.
+                {foodStores.length === 0 && serviceableStoreIds !== null
+                  ? "No restaurants can deliver to this address right now. Try another delivery address."
+                  : "No restaurants match these filters yet."}
               </Text>
             ) : (
               <FlatList
@@ -904,7 +914,10 @@ export function HomeScreen() {
                 .filter((s: any) => s.items?.some((i: any) => i.cuisine))
                 .filter((section: any) => {
                   const ids = (section.items as { id: string }[])
-                    .filter((i: { id: string }) => (i as any).cuisine)
+                    .filter((i: { id: string }) =>
+                      Boolean((i as any).cuisine) &&
+                      (serviceableStoreIds === null || serviceableStoreIds.includes(i.id)),
+                    )
                     .map((i) => i.id);
                   if (!ids.length) return false;
                   // Same store set in any order = the same rail.
@@ -924,7 +937,9 @@ export function HomeScreen() {
                 <FlatList
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  data={section.items.filter((i: any) => i.cuisine)}
+                  data={section.items.filter((i: any) =>
+                    i.cuisine && (serviceableStoreIds === null || serviceableStoreIds.includes(String(i.id))),
+                  )}
                   keyExtractor={(item: any) => String(item.id)}
                   accessibilityRole="list"
                   accessibilityLabel={section.title}
