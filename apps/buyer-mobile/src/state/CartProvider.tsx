@@ -76,6 +76,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [buyerId]);
 
   const api = getApiClient();
+  const isCurrentBuyer = useCallback(
+    (expectedBuyerId: string | null = buyerId) =>
+      buyerIdFromAccessToken(tokenRef.current) === expectedBuyerId,
+    [buyerId],
+  );
 
   // G7: AbortController for checkout — released on completion or unmount
   const checkoutAbortRef = useRef<AbortController | null>(null);
@@ -119,13 +124,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           } else {
             throw new Error(`Invalid queued cart operation: ${op.type}`);
           }
-          setCart(nextCart);
+          if (isCurrentBuyer()) setCart(nextCart);
         },
         isRetryableCartError,
         async (_op, error) => {
+          if (!isCurrentBuyer()) return;
           const msg = error instanceof Error ? error.message : String(error);
           setLoadError(msg);
-          try { setCart(await api.getCart()); } catch { /* keep last */ }
+          try {
+            const authoritativeCart = await api.getCart();
+            if (isCurrentBuyer()) setCart(authoritativeCart);
+          } catch { /* keep last */ }
         },
         queueScope,
         () => buyerIdFromAccessToken(tokenRef.current) === buyerId,
@@ -139,7 +148,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     };
     void run.then(clearReplayLock, clearReplayLock);
     return run;
-  }, [api, buyerId, queueScope]);
+  }, [api, buyerId, queueScope, isCurrentBuyer]);
   replayQueueRef.current = replayQueue;
 
   // Retry on startup and foreground. loadCart and every new cart mutation also
@@ -179,7 +188,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const c = await api.getCart();
-      if (reqId === loadCartReqId.current) {
+      if (reqId === loadCartReqId.current && isCurrentBuyer()) {
         setCart(c);
         setLoadError('');
         // P2-07: persist to cache after successful fetch
@@ -196,7 +205,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (reqId === loadCartReqId.current) setLoading(false);
     }
-  }, [api, buyerId, replayQueue]);
+  }, [api, buyerId, replayQueue, isCurrentBuyer]);
 
   // Cache and pending checkout recovery are namespaced by buyer subject.
   // While auth is still hydrating, render guest state rather than showing a
@@ -259,6 +268,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     const previousBuyerId = prevBuyerIdRef.current;
     prevBuyerIdRef.current = buyerId;
     if (previousBuyerId !== buyerId) {
+      checkoutAbortRef.current?.abort();
       setCart(null);
       setPendingOrderId(null);
       setCheckoutState(IDLE);
