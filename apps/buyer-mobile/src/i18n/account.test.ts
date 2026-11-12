@@ -8,6 +8,9 @@ describe('account i18n', () => {
     expect(t('en', 'addr.add')).toBe('Add Address');
     expect(t('en', 'addr.line1')).toBe('Address line 1');
     expect(t('en', 'addr.gps')).toBe('Use current location');
+    expect(t('en', 'addr.pinForAddress')).toBe('Pin this address with current location');
+    expect(t('hi', 'addr.locality')).toBe('गाँव / टोला / मोहल्ला');
+    expect(t('bho', 'addr.block')).toBe('प्रखंड / कस्बा');
     expect(t('en', 'addr.removeTitle')).toBe('Remove address?');
     expect(t('en', 'addr.remove')).toBe('Remove');
     expect(t('hi', 'checkout.deliverTo')).toBe('यहाँ डिलीवरी करें');
