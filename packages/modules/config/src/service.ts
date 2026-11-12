@@ -1533,6 +1533,7 @@ type ServiceStoreRow = {
   isOpen: boolean;
   intakeMode: string;
   cuisine: string | null;
+  approvedAt: Date | null;
 };
 
 function storeRecordApi(deps: ConfigServiceDeps) {
@@ -1557,7 +1558,12 @@ function serviceabilityHit(
 
   const distanceKm = Math.round(haversineKm(point, { lat, lng }) * 1000) / 1000;
   const radiusKm = (hasOutletCoords ? row?.radiusKm : city?.radiusKm) ?? 5;
-  const partnerOpen = row ? row.isOpen !== false && (row.intakeMode ?? 'OPEN') === 'OPEN' : true;
+  // Self-registered restaurants stay unavailable until an admin stamps
+  // approvedAt. Grocery/dark stores (cuisine=null) do not use this gate.
+  const approvalOpen = row?.cuisine == null || row.approvedAt != null;
+  const partnerOpen = row
+    ? row.isOpen !== false && (row.intakeMode ?? 'OPEN') === 'OPEN' && approvalOpen
+    : true;
   const cityHoursOpen = city
     ? isOpenAt(city.openLocal, city.closeLocal, now, city.timezone)
     : true;
@@ -1622,6 +1628,7 @@ export async function checkServiceability(
     isOpen: true,
     intakeMode: true,
     cuisine: true,
+    approvedAt: true,
   };
 
   // A store-specific probe must work for every restaurant outlet, not only
