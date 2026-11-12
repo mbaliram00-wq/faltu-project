@@ -1553,7 +1553,7 @@ function serviceabilityHit(
   if (lat == null || lng == null) return null;
 
   const distanceKm = Math.round(haversineKm(point, { lat, lng }) * 1000) / 1000;
-  const radiusKm = row?.radiusKm ?? city?.radiusKm ?? 0;
+  const radiusKm = row?.radiusKm ?? city?.radiusKm ?? 5;
   const partnerOpen = row ? row.isOpen !== false && (row.intakeMode ?? 'OPEN') === 'OPEN' : true;
   const cityHoursOpen = city
     ? isOpenAt(city.openLocal, city.closeLocal, now, city.timezone)
