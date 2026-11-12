@@ -15,6 +15,8 @@ SECRET="${PAYMENT_WEBHOOK_SECRET:-dev-webhook-secret-change-me}"
 
 fail() { echo "upi-failed fixture: $*" >&2; exit 2; }
 
+node "$ROOT/scripts/local-test-target-guard.mjs" "$BASE" E2E_API_BASE || fail "unsafe E2E API target"
+
 token() {
   curl -sf -X POST "$BASE/auth/dev-login" -H 'content-type: application/json' \
     -d "{\"userId\":\"$BUYER\"}" \
