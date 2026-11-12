@@ -20,6 +20,7 @@ export type AdminActionKind =
   | 'FLAG_ENABLE'
   | 'CITY_CONFIG'
   | 'OUTLET_GEO_UPDATE'
+  | 'REBUILD_GEO_INDEX'
   | 'PROMO_DISABLE'
   | 'PROMO_ENABLE'
   | 'AUTO_ASSIGN'
@@ -113,6 +114,13 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
         message: `The delivery center and radius for outlet ${target} will change immediately. New orders may become eligible or ineligible at this location.`,
         confirmLabel: 'Update coverage',
         tone: 'danger',
+      };
+    case 'REBUILD_GEO_INDEX':
+      return {
+        title: 'Rebuild all outlet coverage tiles?',
+        message: `The GeoHash candidate index for all configured city anchors and outlet delivery areas will be rebuilt. Buyer eligibility still uses exact outlet checks.`,
+        confirmLabel: 'Rebuild index',
+        tone: 'primary',
       };
     case 'PROMO_DISABLE':
       return {
