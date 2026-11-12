@@ -18,3 +18,41 @@ describe('saved delivery address selection', () => {
     expect(choose).not.toContain('.catch(() => {})');
   });
 });
+
+
+describe('new delivery address pin integrity', () => {
+  it('requires an explicit fresh GPS pin instead of reusing cached buyer coordinates', () => {
+    const start = source.indexOf('const addAddress = useCallback');
+    const end = source.indexOf('const removeAddress = useCallback', start);
+    const add = source.slice(start, end);
+    expect(add).toContain('if (!draftPin)');
+    expect(add).toContain('draftPin.lat');
+    expect(add).toContain('draftPin.lng');
+    expect(add).toContain('const activated = await api.useDeliveryPin(saved.id);');
+    expect(add).toContain('await setLocation(activated.pin.lat, activated.pin.lng');
+    expect(add).toContain("toast('error', `Address saved, but selection failed:");
+    expect(add).not.toContain('lat != null && lng != null');
+    expect(source).toContain('const fix = await requestLocation({ apply: false });');
+  });
+
+  it('offers native map pin adjustment and syncs explicit current GPS for signed-in buyers', () => {
+    expect(source).toContain("import AddressPinMap from '../components/AddressPinMap';");
+    expect(source).toContain('testID="address-adjust-map"');
+    expect(source).toContain('onConfirm={(point) => {');
+    expect(source).toContain('await api.setDeliveryPin(fix.lat, fix.lng);');
+    const map = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../components/AddressPinMap.native.tsx'), 'utf8');
+    expect(map).toContain('initialRegion={region}');
+    expect(map).toContain('onRegionChangeComplete=');
+    expect(map).toContain('onConfirm({ lat: region.latitude, lng: region.longitude })');
+    expect(map).toContain("Platform.OS !== 'android' || Boolean(androidMapKey)");
+  });
+
+  it('collects Bihar locality details without making PIN code mandatory', () => {
+    expect(source).toContain('setLocality');
+    expect(source).toContain('setLandmark');
+    expect(source).toContain('setBlockName');
+    expect(source).toContain('setDistrict');
+    expect(source).toContain('setPincode');
+    expect(source).toContain('if (pincode.trim() &&');
+  });
+});

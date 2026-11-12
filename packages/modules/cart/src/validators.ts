@@ -31,7 +31,7 @@ export const deliveryPinBodySchema = z.object({
   lng: z.number().min(-180).max(180),
   citySlug: z.string().trim().min(1).max(48).optional(),
   /** Stage 49: human label (max 80) */
-  label: z.string().trim().max(80).optional(),
+  label: z.string().trim().max(240).optional(),
 });
 
 /** Stage 50 lite — bulk set line quantities. */
