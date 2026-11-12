@@ -586,6 +586,9 @@ async function main() {
       lat: r.lat,
       lng: r.lng,
       partnerId: SEED.partnerId,
+      // Demo restaurants are curated fixtures, not pending partner signups.
+      // Keep them admin-approved so food discovery/E2E can place orders.
+      approvedAt: new Date(),
     };
     await prisma.store.upsert({
       where: { id: r.id },
