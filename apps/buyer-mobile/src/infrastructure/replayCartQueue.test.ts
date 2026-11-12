@@ -10,17 +10,19 @@ function makeQueue(initial: CartQueueOp[]) {
   const pending = [...initial];
   return {
     pending,
-    async dequeueNextCartOp() {
-      return pending.shift() ?? null;
+    async peekNextCartOp() {
+      return pending[0] ?? null;
     },
-    async prependCartOps(ops: CartQueueOp[]) {
-      pending.unshift(...ops);
+    async acknowledgeNextCartOp(expected: CartQueueOp) {
+      if (!pending[0] || JSON.stringify(pending[0]) !== JSON.stringify(expected)) return false;
+      pending.shift();
+      return true;
     },
   };
 }
 
 describe('replayCartQueue', () => {
-  it('stops on the first transient error and restores the failed op before later mutations', async () => {
+  it('keeps the failed head durable and resumes before later mutations', async () => {
     const first = op('add', {
       storeId: 'store-1',
       productId: 'product-1',
@@ -57,8 +59,10 @@ describe('replayCartQueue', () => {
     expect(addCartItem).toHaveBeenCalledTimes(1);
     expect(setCartItemQuantity).not.toHaveBeenCalled();
     expect(removeCartItem).not.toHaveBeenCalled();
+    // The failed operation was never dequeued, so a process restart can retry it.
     expect(queue.pending).toEqual([first, second, third]);
     expect(queue.pending[0].idempotencyKey).toBe('mutation-1');
+    expect(onCart).not.toHaveBeenCalled();
 
     const resumed = await replayCartQueue(
       {
@@ -118,10 +122,11 @@ describe('replayCartQueue', () => {
     expect(result).toEqual({ applied: 1, rejected: 0, paused: true });
     expect(onCart).not.toHaveBeenCalled();
     expect(removeCartItem).not.toHaveBeenCalled();
+    // The successful A mutation is acknowledged; the next A op remains stored.
     expect(queue.pending).toEqual([expect.objectContaining({ type: 'remove' })]);
   });
 
-  it('surfaces terminal rejections and continues with the next operation', async () => {
+  it('acknowledges terminal rejections, reports them and continues', async () => {
     const queue = makeQueue([
       op('setQty', { productId: 'product-1', quantity: 999 }),
       op('clear'),
@@ -152,5 +157,36 @@ describe('replayCartQueue', () => {
     expect(onCart).toHaveBeenNthCalledWith(1, { items: ['server-cart'] });
     expect(onCart).toHaveBeenNthCalledWith(2, { items: [] });
     expect(queue.pending).toEqual([]);
+  });
+
+  it('does not acknowledge an operation replaced by a newer intent during the request', async () => {
+    const first = op('setQty', { productId: 'product-1', quantity: 2 });
+    const newer = op('setQty', { productId: 'product-1', quantity: 7 });
+    const queue = makeQueue([first]);
+    const onCart = vi.fn();
+    const setCartItemQuantity = vi.fn().mockImplementation(async () => {
+      queue.pending[0] = newer;
+      return { items: ['superseded-result'] };
+    });
+
+    const result = await replayCartQueue(
+      {
+        addCartItem: vi.fn(),
+        setCartItemQuantity,
+        removeCartItem: vi.fn(),
+        clearCart: vi.fn(),
+        getCart: vi.fn(),
+      },
+      queue,
+      {
+        onCart,
+        onError: vi.fn(),
+        isNetworkError: () => false,
+      },
+    );
+
+    expect(result).toEqual({ applied: 1, rejected: 0, paused: false });
+    expect(queue.pending).toEqual([newer]);
+    expect(onCart).not.toHaveBeenCalled();
   });
 });
