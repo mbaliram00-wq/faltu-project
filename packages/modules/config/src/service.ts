@@ -1693,10 +1693,16 @@ export async function checkServiceability(
         .filter((id): id is string => id != null && !geocodedIds.has(id));
       if (fallbackStoreIds.length > 0) {
         const fallbackRows = await storeDb.findMany({
-          where: { id: { in: fallbackStoreIds }, lat: null, lng: null },
+          where: { id: { in: fallbackStoreIds } },
           select: storeSelect,
         });
-        const fallbackById = new Map(fallbackRows.map((row) => [row.id, row]));
+        // A partial coordinate pair is not a usable outlet location; the
+        // linked city anchor is the only coherent fallback point.
+        const fallbackById = new Map(
+          fallbackRows
+            .filter((row) => row.lat == null || row.lng == null)
+            .map((row) => [row.id, row]),
+        );
         for (const city of cities) {
           const storeId = city.defaultStoreId;
           if (!storeId) continue;
