@@ -49,7 +49,7 @@ export interface LocationState {
 
 interface LocationContextValue extends LocationState {
   /** Request GPS permission and acquire current position; null if unavailable */
-  requestLocation: (options?: { apply?: boolean }) => Promise<{ lat: number; lng: number } | null>;
+  requestLocation: (options?: { apply?: boolean; allowLastKnown?: boolean }) => Promise<{ lat: number; lng: number } | null>;
   /** Manually set location (from address picker / map) */
   setLocation: (lat: number, lng: number, label?: string) => Promise<void>;
   /** Clear persisted location */
@@ -226,8 +226,9 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const requestLocation = useCallback(async (options: { apply?: boolean } = {}) => {
+  const requestLocation = useCallback(async (options: { apply?: boolean; allowLastKnown?: boolean } = {}) => {
     const apply = options.apply !== false;
+    const allowLastKnown = options.allowLastKnown !== false;
     // Draft capture reads a fresh point without changing the active buyer pin.
     // It still observes the revision fence so a newer explicit selection wins.
     const requestId = apply ? ++locationRevisionRef.current : locationRevisionRef.current;
@@ -247,7 +248,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           return null;
         }
         // ponytail: getCurrentPositionAsync can hang indefinitely (cold GPS,
-        // flaky emulator fix) — bound it, then accept any last-known fix.
+        // flaky emulator fix) — bound it; last-known fallback is optional.
         // Balanced rides the GMS fused provider, which on emulators never
         // yields a fix (GNSS stays stopped, geo fixes go unconsumed); High
         // talks to the GNSS provider directly, so fall back to it before
@@ -260,7 +261,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         const fresh =
           (await bounded(Location.Accuracy.Balanced)) ??
           (await bounded(Location.Accuracy.High));
-        const loc = fresh ?? (await Location.getLastKnownPositionAsync());
+        const loc = fresh ?? (allowLastKnown ? await Location.getLastKnownPositionAsync() : null);
         if (!loc) {
           if (requestId === locationRevisionRef.current) {
             setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
