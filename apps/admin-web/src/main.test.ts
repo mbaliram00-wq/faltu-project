@@ -20,6 +20,7 @@ describe('admin-web boot', () => {
     expect(html).toContain('Secure administrator access');
     // Global operations data must stay hidden until an admin session is valid.
     expect(html).not.toContain('panel-overview');
+    expect(html).not.toContain('panel-support');
     expect(html).not.toContain('Dispatch queue');
     expect(html.length).toBeGreaterThan(100);
   });
