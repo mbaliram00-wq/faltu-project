@@ -12,6 +12,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const QUEUE_KEY = 'faltu:cart:queue';
 
+function queueStorageKey(scope = 'anonymous'): string {
+  return `${QUEUE_KEY}:${encodeURIComponent(scope)}`;
+}
+
 export interface CartQueueOp {
   /** Stable identity used to acknowledge one operation without clearing newer intent. */
   queueId?: string;
@@ -55,8 +59,9 @@ function newQueueId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-async function readQueue(): Promise<CartQueueOp[]> {
-  const raw = await AsyncStorage.getItem(QUEUE_KEY);
+async function readQueue(scope = 'anonymous'): Promise<CartQueueOp[]> {
+  const storageKey = queueStorageKey(scope);
+  const raw = await AsyncStorage.getItem(storageKey);
   if (!raw) return [];
 
   const parsed: unknown = JSON.parse(raw);
@@ -80,21 +85,22 @@ async function readQueue(): Promise<CartQueueOp[]> {
 
   // Older installs persisted entries without queueId. Migrate in place so
   // subsequent acknowledgements are safe across concurrent UI mutations.
-  if (migrated) await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+  if (migrated) await AsyncStorage.setItem(storageKey, JSON.stringify(queue));
   return queue;
 }
 
-async function writeQueue(queue: CartQueueOp[]): Promise<void> {
+async function writeQueue(queue: CartQueueOp[], scope = 'anonymous'): Promise<void> {
+  const storageKey = queueStorageKey(scope);
   if (queue.length === 0) {
-    await AsyncStorage.removeItem(QUEUE_KEY);
+    await AsyncStorage.removeItem(storageKey);
     return;
   }
-  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+  await AsyncStorage.setItem(storageKey, JSON.stringify(queue));
 }
 
-export async function enqueueCartOp(op: NewCartQueueOp): Promise<void> {
+export async function enqueueCartOp(op: NewCartQueueOp, scope = 'anonymous'): Promise<void> {
   await serializeMutation(async () => {
-    const queue = await readQueue();
+    const queue = await readQueue(scope);
     const stamped: CartQueueOp = {
       ...op,
       queueId: newQueueId(),
@@ -102,7 +108,7 @@ export async function enqueueCartOp(op: NewCartQueueOp): Promise<void> {
     };
 
     if (op.type === 'clear') {
-      await writeQueue([stamped]);
+      await writeQueue([stamped], scope);
       return;
     }
 
@@ -110,7 +116,7 @@ export async function enqueueCartOp(op: NewCartQueueOp): Promise<void> {
       // A remove supersedes every earlier queued mutation for this line.
       const filtered = queue.filter((queued) => queued.productId !== op.productId);
       filtered.push(stamped);
-      await writeQueue(filtered);
+      await writeQueue(filtered, scope);
       return;
     }
 
@@ -128,22 +134,22 @@ export async function enqueueCartOp(op: NewCartQueueOp): Promise<void> {
     // Adds are not coalesced: their request bodies and idempotency keys are
     // immutable across a lost response and the next replay attempt.
     queue.push(stamped);
-    await writeQueue(queue);
+    await writeQueue(queue, scope);
   });
 }
 
 /** Return the next persisted operation without removing it. */
-export async function peekCartOp(): Promise<CartQueueOp | null> {
+export async function peekCartOp(scope = 'anonymous'): Promise<CartQueueOp | null> {
   await mutationTail;
-  const queue = await readQueue();
+  const queue = await readQueue(scope);
   return queue[0] ?? null;
 }
 
 /** Acknowledge exactly one operation; newer replacements remain queued. */
-export async function acknowledgeCartOp(queueId: string): Promise<void> {
+export async function acknowledgeCartOp(queueId: string, scope = 'anonymous'): Promise<void> {
   await serializeMutation(async () => {
-    const queue = await readQueue();
-    await writeQueue(queue.filter((op) => op.queueId !== queueId));
+    const queue = await readQueue(scope);
+    await writeQueue(queue.filter((op) => op.queueId !== queueId), scope);
   });
 }
 
@@ -162,12 +168,13 @@ export async function replayCartQueue(
   apply: (op: CartQueueOp) => Promise<void>,
   isNetworkError: (error: unknown) => boolean,
   onRejected?: (op: CartQueueOp, error: unknown) => Promise<void> | void,
+  scope = 'anonymous',
 ): Promise<CartQueueReplayResult> {
   let replayed = 0;
   let rejected = 0;
 
   for (;;) {
-    const op = await peekCartOp();
+    const op = await peekCartOp(scope);
     if (!op) return { replayed, rejected, blocked: false };
 
     try {
@@ -176,7 +183,7 @@ export async function replayCartQueue(
       if (isNetworkError(error)) {
         return { replayed, rejected, blocked: true };
       }
-      await acknowledgeCartOp(op.queueId!);
+      await acknowledgeCartOp(op.queueId!, scope);
       rejected++;
       await onRejected?.(op, error);
       continue;
@@ -188,15 +195,15 @@ export async function replayCartQueue(
 }
 
 /** Legacy/test utility: atomically remove and return the complete queue. */
-export async function dequeueCartOps(): Promise<CartQueueOp[]> {
+export async function dequeueCartOps(scope = 'anonymous'): Promise<CartQueueOp[]> {
   return serializeMutation(async () => {
-    const queue = await readQueue();
-    await writeQueue([]);
+    const queue = await readQueue(scope);
+    await writeQueue([], scope);
     return queue;
   });
 }
 
-export async function cartQueueLength(): Promise<number> {
+export async function cartQueueLength(scope = 'anonymous'): Promise<number> {
   await mutationTail;
-  return (await readQueue()).length;
+  return (await readQueue(scope)).length;
 }
