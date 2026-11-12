@@ -468,30 +468,51 @@ function render() {
         ${!loading && !loadError && loadedAt ? `<span class="muted">Snapshot refreshed ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago</span>` : ''}
       </section>` : ''}
       <header class="admin-header">
-        <div class="admin-brand">
-          <div>
-            <h1>Faltu Admin</h1>
-            <p class="muted">Global operations control plane</p>
-          </div>
+        <a class="admin-brand" href="#panel-overview" aria-label="Faltu Admin home">
+          <span class="admin-brand-mark" aria-hidden="true">F</span>
+          <span><strong>faltu</strong><small>OPERATIONS CONSOLE</small></span>
+        </a>
+        <div class="admin-header-right">
           ${me ? '<span class="scope-label">GLOBAL SCOPE</span>' : ''}
-        </div>
-        <div class="admin-session">
-          <p class="muted">Privileged access · provisioned accounts only</p>
-          <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
+          <div class="admin-session">
+            <span class="admin-session-user">${me ? escapeHtml(me.role) : 'Secure administrator access'}</span>
+            <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
+            ${me ? '<button type="button" id="reload" class="ghost">Refresh</button><button type="button" id="signout" class="ghost">Sign out</button>' : ''}
+          </div>
         </div>
       </header>
 
-      ${me ? `<nav class="admin-nav" aria-label="Admin sections">
-        <a href="#panel-overview">Overview</a>
-        <a href="#panel-orders">Orders</a>
-        <a href="#panel-dispatch">Dispatch</a>
-        <a href="#panel-config">Configuration</a>
-        <a href="#panel-finance">Payments</a>
-        <a href="#panel-returns">Returns</a>
-        <a href="#panel-system">System</a>
-      </nav>` : ''}
-      <section class="card">
-        <h2 style="margin:0 0 .4rem;font-size:1rem">Admin sign-in</h2>
+      ${me ? `
+      <div class="admin-workspace">
+        <aside class="admin-sidebar" aria-label="Primary navigation">
+          <div class="admin-sidebar-label">WORKSPACE</div>
+          <a class="admin-nav-link is-active" href="#panel-overview"><span aria-hidden="true">◫</span> Overview</a>
+          <div class="admin-sidebar-label">FULFILMENT</div>
+          <a class="admin-nav-link" href="#panel-orders"><span aria-hidden="true">▤</span> Orders <b>${orders.length}</b></a>
+          <a class="admin-nav-link" href="#panel-dispatch"><span aria-hidden="true">⌁</span> Dispatch</a>
+          <a class="admin-nav-link" href="#panel-returns"><span aria-hidden="true">↩</span> Returns</a>
+          <div class="admin-sidebar-label">MARKETPLACE</div>
+          <a class="admin-nav-link" href="#panel-stores"><span aria-hidden="true">▦</span> Stores & outlets</a>
+          <a class="admin-nav-link" href="#panel-inventory"><span aria-hidden="true">▥</span> Inventory</a>
+          <a class="admin-nav-link" href="#panel-promos"><span aria-hidden="true">◇</span> Promotions</a>
+          <div class="admin-sidebar-label">FINANCE & CONTROL</div>
+          <a class="admin-nav-link" href="#panel-finance"><span aria-hidden="true">₹</span> Payments</a>
+          <a class="admin-nav-link" href="#panel-config"><span aria-hidden="true">⚙</span> Configuration</a>
+          <a class="admin-nav-link" href="#panel-system"><span aria-hidden="true">⌘</span> System health</a>
+          <div class="admin-sidebar-foot"><span class="admin-sidebar-dot"></span> Protected admin workspace</div>
+        </aside>
+        <div class="admin-content">
+          <div class="admin-page-intro">
+            <div><p class="admin-eyebrow">BIHAR-FIRST COMMERCE OPERATIONS</p><h1>Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, Admin</h1><p class="muted">Monitor food delivery, grocery fulfilment and marketplace reliability.</p></div>
+            <div class="admin-page-actions"><span class="admin-updated">${loadedAt ? `Updated ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago` : 'Waiting for data'}</span></div>
+          </div>
+          <nav class="admin-mobile-nav" aria-label="Admin sections">
+            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-finance">Payments</a><a href="#panel-system">System</a>
+          </nav>` : ''}
+      ${!me ? '<section class="card admin-login">' : ''}
+      ${!me ? '<div class="admin-login-copy"><span class="admin-eyebrow">SECURE CONTROL PLANE</span><h1>Administrator sign in</h1><p class="muted">Access is limited to provisioned administrator accounts. Customer accounts cannot enter this workspace.</p></div>' : ''}
+      ${!me ? '<section class="card admin-login-card">' : ''}
+        ${!me ? '<h2 style="margin:0 0 .4rem;font-size:1rem">Verify your identity</h2>' : ''}
         <p class="muted">We text a code to a provisioned admin number. A customer phone cannot become an admin here.</p>
         ${authError ? `<p role="alert" class="badge status-error">${escapeHtml(authError)}</p>` : ''}
         ${authPhase === 'phone' ? `
@@ -520,10 +541,12 @@ function render() {
           </div>
           <p class="muted">Never paste production credentials into shared devices or save them in browser storage.</p>
         </details>
-      </section>
+${!me ? '</section>' : ''}
+      ${!me ? '</section>' : ''}
 
       ${me ? `
-      <section class="card">
+      <section class="card admin-filterbar">
+        <div class="admin-filter-title"><div><strong>Order search & filters</strong><small class="muted">Narrow the global order queue</small></div></div>
         <div class="row" style="align-items:end">
           <div style="flex:1">
             <label>Order status filter</label>
@@ -543,7 +566,7 @@ function render() {
         </div>
       </section>
 
-      ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId))).replace('<section class="card">', '<section class="card" id="panel-overview">')}
+${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId)))}
 
       ${
         lookupOrder
@@ -921,7 +944,7 @@ function render() {
         </table>
       </section>
 
-      <section class="card">
+      <section class="card" id="panel-inventory">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Inventory</h2>
         <div class="row" style="gap:.35rem;align-items:end">
           <div style="flex:1">
@@ -959,7 +982,7 @@ function render() {
         }
       </section>
 
-      <section class="card">
+      <section class="card" id="panel-promos">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Promos (${promos.length})</h2>
         <p class="muted" style="margin:0 0 .5rem">Promo codes — toggle enabled/disabled</p>
         <table>
@@ -1038,7 +1061,9 @@ function render() {
       </section>
 
       ` : ''}
-      <p class="status" role="status" aria-live="polite">${escapeHtml(statusMsg)}</p>
+      <p class="status admin-status" role="status" aria-live="polite">${escapeHtml(statusMsg)}</p>
+        </div>
+      </div>` : ''}
     </main>
   `;
   if (modalHtml) root!.insertAdjacentHTML('beforeend', modalHtml);
