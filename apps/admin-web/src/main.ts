@@ -1274,7 +1274,9 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
                 <td><span class="badge">${escapeHtml(supportCase.status)}</span></td>
                 <td class="muted">${escapeHtml(new Date(supportCase.updatedAt).toLocaleString('en-IN'))}</td>
                 <td><button type="button" class="ghost" data-support-view="${escapeHtml(supportCase.id)}">Review</button></td>
-              </tr>`).join('') : '<tr><td colspan="6" class="muted admin-empty-state">No support cases in this queue.</td></tr>'}
+              </tr>`).join('') : supportCasesError
+                ? '<tr><td colspan="6" class="muted admin-empty-state">Support case rows could not be loaded. Use Retry above.</td></tr>'
+                : '<tr><td colspan="6" class="muted admin-empty-state">No support cases in this queue.</td></tr>'}
           </tbody>
         </table>
       </section>
