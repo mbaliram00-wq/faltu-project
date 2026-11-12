@@ -30,7 +30,7 @@ export function resolveApiBaseUrl(configuredUrl: string | undefined, isDevBuild:
     throw new Error('Buyer release builds cannot target a loopback API host.');
   }
 
-  return configuredUrl.replace(/\\/$/, '');
+  return configuredUrl.endsWith('/') ? configuredUrl.slice(0, -1) : configuredUrl;
 }
 
 export function apiBaseUrl(): string {
