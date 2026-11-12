@@ -980,7 +980,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
                 <td><code>${short(String(p.id))}</code></td>
                 <td><code>${short(String(p.orderId))}</code></td>
                 <td><span class="badge">${escapeHtml(String(p.status))}</span></td>
-                <td>${p.amountPaisa}</td>
+                <td class="admin-money">${fmtMoney(p.amountPaisa)}</td>
                 <td>
                   ${
                     p.status === 'CONFIRMED'
@@ -1342,7 +1342,14 @@ bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
     storeServiceFilter = (document.querySelector('#storeServiceFilter') as HTMLSelectElement | null)?.value as typeof storeServiceFilter ?? 'all';
     render();
   });
-    bindEvent(document.querySelector('#applySupportFilter'), 'click', () => {
+    document.querySelectorAll('.admin-nav-link, .admin-mobile-nav a').forEach((link) => {
+    bindEvent(link, 'click', () => {
+      document.querySelectorAll('.admin-nav-link').forEach((item) => item.classList.remove('is-active'));
+      const target = (link as HTMLAnchorElement).getAttribute('href');
+      document.querySelectorAll(`.admin-nav-link[href="${target}"]`).forEach((item) => item.classList.add('is-active'));
+    });
+  });
+  bindEvent(document.querySelector('#applySupportFilter'), 'click', () => {
     supportCaseFilter = (document.querySelector('#supportCaseFilter') as HTMLSelectElement | null)?.value as typeof supportCaseFilter ?? 'OPEN';
     render();
   });
