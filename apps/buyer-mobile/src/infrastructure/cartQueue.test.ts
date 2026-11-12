@@ -1,5 +1,5 @@
 /**
- * cartQueue — buyer-scoped persistence, FIFO restoration and safe coalescing.
+ * cartQueue — buyer-scoped durable persistence, FIFO acknowledgement and safe coalescing.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -15,8 +15,8 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 import {
   enqueueCartOp,
   dequeueCartOps,
-  dequeueNextCartOp,
-  prependCartOps,
+  peekNextCartOp,
+  acknowledgeNextCartOp,
   cartQueueLength,
 } from './cartQueue';
 
@@ -41,7 +41,7 @@ describe('cartQueue', () => {
     expect(await cartQueueLength(BUYER_A)).toBe(0);
   });
 
-  it('dequeues one operation and prepends it ahead of newer operations for the same buyer', async () => {
+  it('peeks without removing until the API result is acknowledged', async () => {
     const first = {
       type: 'add' as const,
       storeId: 's1',
@@ -51,15 +51,31 @@ describe('cartQueue', () => {
       idempotencyKey: 'k1',
     };
     store.set(keyFor(BUYER_A), JSON.stringify([first]));
-    expect(await dequeueNextCartOp(BUYER_A)).toEqual(first);
+    expect(await peekNextCartOp(BUYER_A)).toEqual(first);
+    expect(await cartQueueLength(BUYER_A)).toBe(1);
+
+    await enqueueCartOp(BUYER_A, { type: 'remove', productId: 'p2' });
+    expect(await acknowledgeNextCartOp(BUYER_A, first)).toBe(true);
+    expect(await dequeueCartOps(BUYER_A)).toHaveLength(1);
+  });
+
+  it('does not acknowledge a stale head after a newer remove replaced it', async () => {
+    const first = {
+      type: 'add' as const,
+      storeId: 's1',
+      productId: 'p1',
+      quantity: 1,
+      timestamp: 1,
+      idempotencyKey: 'k1',
+    };
+    store.set(keyFor(BUYER_A), JSON.stringify([first]));
+    expect(await peekNextCartOp(BUYER_A)).toEqual(first);
 
     await enqueueCartOp(BUYER_A, { type: 'remove', productId: 'p1' });
-    await prependCartOps(BUYER_A, [first]);
-
-    const restored = await dequeueCartOps(BUYER_A);
-    expect(restored).toHaveLength(2);
-    expect(restored[0]).toEqual(first);
-    expect(restored[1].type).toBe('remove');
+    expect(await acknowledgeNextCartOp(BUYER_A, first)).toBe(false);
+    const remaining = await dequeueCartOps(BUYER_A);
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].type).toBe('remove');
   });
 
   it('does not expose one buyer queued mutations to another buyer', async () => {
@@ -74,8 +90,10 @@ describe('cartQueue', () => {
 
   it('requires a UUID v4 buyer identity for every storage operation', () => {
     expect(() => enqueueCartOp('not-a-buyer', { type: 'clear' })).toThrow(/authenticated buyer UUID/);
-    expect(() => dequeueNextCartOp('not-a-buyer')).toThrow(/authenticated buyer UUID/);
-    expect(() => prependCartOps('not-a-buyer', [])).toThrow(/authenticated buyer UUID/);
+    expect(() => peekNextCartOp('not-a-buyer')).toThrow(/authenticated buyer UUID/);
+    expect(() => acknowledgeNextCartOp('not-a-buyer', {
+      type: 'clear', timestamp: 1,
+    })).toThrow(/authenticated buyer UUID/);
   });
 
   it('keeps distinct idempotency keys on repeated adds instead of merging them', async () => {
@@ -115,11 +133,11 @@ describe('cartQueue', () => {
     expect(ops[0].type).toBe('clear');
   });
 
-  it('coalesces repeated unkeyed adds for the same line', async () => {
+  it('keeps unkeyed adds separate so an in-flight head cannot be mutated', async () => {
     await enqueueCartOp(BUYER_A, { type: 'add', storeId: 's1', productId: 'p1', quantity: 1 });
     await enqueueCartOp(BUYER_A, { type: 'add', storeId: 's1', productId: 'p1', quantity: 2 });
     const ops = await dequeueCartOps(BUYER_A);
-    expect(ops).toHaveLength(1);
-    expect(ops[0].quantity).toBe(3);
+    expect(ops).toHaveLength(2);
+    expect(ops.map((item) => item.quantity)).toEqual([1, 2]);
   });
 });
