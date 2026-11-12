@@ -13,8 +13,9 @@
  * Held sockets are reset when the process exits, which is exactly what the
  * flows observe when the wrapper restores the real backend.
  *
- * The dev-login token is NOT verified anywhere while the fake runs — fixtures
- * only JSON.parse() it. Signature is real HS256 anyway for realism.
+ * Dev login signs the requested UUID-v4 buyer ID with the same effective
+ * local-only key as the restored monolith, so isolated E2E identities survive
+ * the outage/recovery boundary.
  */
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -60,17 +61,31 @@ const server = http.createServer((req, res) => {
       return;
     }
     if (url.startsWith('/auth/dev-login')) {
-      req.on('data', () => {});
+      const chunks = [];
+      req.on('data', (chunk) => chunks.push(chunk));
       req.on('end', () => {
+        let input;
+        try {
+          input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end('{"error":"invalid dev-login payload"}');
+          return;
+        }
+        const userId = typeof input?.userId === 'string' ? input.userId.trim() : '';
+        const isBuyerUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId);
+        if (!isBuyerUuid || input?.role !== 'buyer') {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end('{"error":"buyer UUID v4 required"}');
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            token: signToken('11111111-1111-4111-8111-111111111111', 'buyer'),
-            userId: '11111111-1111-4111-8111-111111111111',
-            role: 'buyer',
-            storeId: null,
-          }),
-        );
+        res.end(JSON.stringify({
+          token: signToken(userId, 'buyer'),
+          userId,
+          role: 'buyer',
+          storeId: null,
+        }));
       });
       return;
     }
