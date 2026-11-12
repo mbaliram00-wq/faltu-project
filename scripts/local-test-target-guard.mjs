@@ -1,0 +1,40 @@
+const LOCAL_HOSTS = new Set([
+  'localhost',
+  '127.0.0.1',
+  '::1',
+  '[::1]',
+  'host.docker.internal',
+  'postgres',
+  'monolith',
+  '10.0.2.2',
+]);
+
+/**
+ * Fail closed for scripts that mutate buyer E2E data through configurable
+ * endpoints. Remote staging requires explicit opt-in; production is never
+ * a valid test-fixture target.
+ */
+export function assertLocalTestTarget(rawUrl, label, env = process.env) {
+  if (env.NODE_ENV === 'production') {
+    throw new Error(`Refusing ${label}: NODE_ENV=production is never allowed for test fixtures.`);
+  }
+
+  let target;
+  try {
+    target = new URL(rawUrl);
+  } catch {
+    throw new Error(`Refusing ${label}: URL is invalid.`);
+  }
+
+  if (!['http:', 'https:'].includes(target.protocol)) {
+    throw new Error(`Refusing ${label}: only HTTP(S) targets are supported.`);
+  }
+
+  const hostname = target.hostname.toLowerCase();
+  const loopback = hostname.startsWith('127.');
+  if (!LOCAL_HOSTS.has(hostname) && !loopback && env.ALLOW_REMOTE_E2E_TARGETS !== 'yes') {
+    throw new Error(
+      `Refusing ${label}: non-local targets require ALLOW_REMOTE_E2E_TARGETS=yes (production remains blocked).`,
+    );
+  }
+}
