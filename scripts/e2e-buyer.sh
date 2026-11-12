@@ -19,6 +19,8 @@ cd "$ROOT"
 
 API="${API_URL:-${E2E_API_BASE:-http://localhost:3000}}"
 export API_URL="$API"
+E2E_BUYER_ID="${E2E_BUYER_ID:-${EXPO_PUBLIC_E2E_BUYER_ID:-11111111-1111-4111-8111-111111111111}}"
+export E2E_BUYER_ID
 STAMP="$(date +%Y%m%d_%H%M%S)"
 OUT="$ROOT/e2e-artifacts/$STAMP"
 TAG="${FLOWS_TAG:-}"
