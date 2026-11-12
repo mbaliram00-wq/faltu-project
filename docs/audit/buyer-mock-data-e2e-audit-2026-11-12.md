@@ -24,6 +24,23 @@
 - Buyer web promo offers are now API-backed according to the current buyer-data audit.
 - Maestro runs serially under a lock, clears the seed buyer cart between ordinary flows, and has wrappers for controlled backend outage / recovery and stock setup/undo. These mitigate interference but do not create isolated accounts or isolated databases.
 
+## Implementation update — 2026-11-12
+
+Implementation follow-up is committed in this draft PR:
+
+| Finding | Execution status | Change |
+|---|---|---|
+| BUYER-MOCK-01 | **Implemented; tests added** | Cart queue now retains each operation until acknowledgement, replays FIFO, stops at transient failures, preserves add idempotency keys and bodies, and uses queue IDs so a stale acknowledgement cannot erase a newer quantity target. HTTP 408/429/5xx after retry exhaustion are classified as retryable. |
+| BUYER-MOCK-02 | **Implemented; tests added** | Added a shared buyer E2E target guard. Runner, buyer fixture script, stock/pin/cart fixture helpers and direct-mutation wrappers invoke it. Remote test endpoints require `ALLOW_REMOTE_E2E_TARGETS=yes`; `NODE_ENV=production` and documented `*.faltu.com` production hosts are always refused. |
+| BUYER-MOCK-03 | **Partially implemented** | Dev E2E login and fixture commands accept a run-scoped buyer ID. The README documents creating a fresh buyer and restarting Metro with that ID. The shared seed buyer remains the fallback; full per-suite automatic provisioning and cleanup are not wired. |
+| BUYER-MOCK-04 | **Implemented** | Removed the monolith's shared JWT signing secret and crypto signing code from the search fake backend. Its fixture endpoint returns a non-authenticating sentinel token. |
+| BUYER-MOCK-05 | **Partially implemented** | Added queue-level replay, interruption, idempotency, concurrent-target and transient-status regression tests. Actual offline Maestro E2E remains blocked by emulator network-cut limitations. |
+| BUYER-MOCK-06 | **Documented / constrained** | The offline API stub remains a runner preflight fixture on port 3999; its token is a sentinel, not a usable JWT. The app's backend outage is driven through the separate device API mapping. |
+| BUYER-MOCK-07 | **Implemented; tests added** | Buyer release builds now require an absolute HTTPS API URL and reject loopback hosts. Missing URL fallback to localhost is development-only. |
+| BUYER-MOCK-08 | **No code change required in this pass** | The separate buyer-mobile TSX test runner remains a required gate alongside the app's regular tests and build; execution evidence is still pending. |
+
+**Important limitation:** this is source-level implementation only. No local workspace test, app build, CI test step, Maestro run, moto g85 session, or disposable backend integration was executed in this session. The regression tests are added but must still run successfully before merge. Shared seed-account history is still not fully isolated unless a run-scoped buyer is configured before Metro starts.
+
 ## Execution / verification limits
 
 - Repository inspection was performed via GitHub source reads; no local checkout or local test execution was available in this session.
