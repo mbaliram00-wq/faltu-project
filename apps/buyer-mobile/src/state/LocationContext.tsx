@@ -49,7 +49,7 @@ export interface LocationState {
 
 interface LocationContextValue extends LocationState {
   /** Request GPS permission and acquire current position; null if unavailable */
-  requestLocation: () => Promise<{ lat: number; lng: number } | null>;
+  requestLocation: (options?: { apply?: boolean }) => Promise<{ lat: number; lng: number } | null>;
   /** Manually set location (from address picker / map) */
   setLocation: (lat: number, lng: number, label?: string) => Promise<void>;
   /** Clear persisted location */
@@ -226,8 +226,11 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const requestLocation = useCallback(async () => {
-    const requestId = ++locationRevisionRef.current;
+  const requestLocation = useCallback(async (options: { apply?: boolean } = {}) => {
+    const apply = options.apply !== false;
+    // Draft capture reads a fresh point without changing the active buyer pin.
+    // It still observes the revision fence so a newer explicit selection wins.
+    const requestId = apply ? ++locationRevisionRef.current : locationRevisionRef.current;
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       let lat: number;
@@ -299,29 +302,30 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       }
       // A newer GPS request, saved-address selection or clear action wins.
       if (requestId !== locationRevisionRef.current) return null;
-      const citySlug = null;
-
-      // Persist
-      const persisted: PersistedLocation = { lat, lng, label, citySlug };
-      void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
-
-      setState((s) => ({
-        ...s,
-        lat,
-        lng,
-        label,
-        citySlug,
-        serviceable: null,
-        serviceModes: [],
-        serviceableStoreIds: null,
-        delivery: null,
-        loading: false,
-        error: null,
-      }));
-
-      // Check serviceability
-      void checkServiceability(lat, lng);
-      logEvent('location.gps_acquired', { lat, lng, label });
+      if (apply) {
+        const citySlug = null;
+        const persisted: PersistedLocation = { lat, lng, label, citySlug };
+        void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
+        setState((s) => ({
+          ...s,
+          lat,
+          lng,
+          label,
+          citySlug,
+          serviceable: null,
+          serviceModes: [],
+          serviceableStoreIds: null,
+          delivery: null,
+          loading: false,
+          error: null,
+        }));
+        // Only an explicitly applied location changes serviceability context.
+        void checkServiceability(lat, lng);
+      } else {
+        setState((s) => ({ ...s, loading: false, error: null }));
+      }
+      // Location telemetry must never contain raw coordinates or address text.
+      logEvent('location.gps_acquired', { source: apply ? 'active' : 'draft' });
       return { lat, lng };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
