@@ -23,7 +23,7 @@ import {
   REDIS_FLAGS_KEY,
 } from './service.js';
 import { haversineKm } from '@faltu/utils/geo';
-import { geoIndexStoreCoverages, findCoveredStoreIds, memStoreGeoKv } from './store-geo.js';
+import { geoIndexStoreCoverage, geoIndexStoreCoverages, findCoveredStoreIds, memStoreGeoKv } from './store-geo.js';
 import type { CityConfigKv } from './types.js';
 import type { ConfigServiceDeps } from './service.js';
 
@@ -635,6 +635,71 @@ describe('serviceability', () => {
     await expect(
       setStoreGeo('x', { lat: 200, lng: 0 }, { prisma: prisma as never }),
     ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('setStoreGeo updates GeoHash candidates without requiring a manual reload', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const kv = memStoreGeoKv();
+    await geoIndexStoreCoverage(
+      { storeId, lat: 28.6, lng: 77.2, radiusKm: 5 },
+      kv,
+    );
+    const update = vi.fn().mockResolvedValue({ id: storeId });
+    const findUnique = vi.fn().mockResolvedValue({
+      id: storeId,
+      lat: 28.6,
+      lng: 77.2,
+      radiusKm: 5,
+    });
+    const prisma = { store: { update, findUnique, findMany: vi.fn() } };
+
+    await setStoreGeo(
+      storeId,
+      { lat: 25.5941, lng: 85.1376, radiusKm: 4 },
+      { prisma: prisma as never, geoKv: kv },
+    );
+
+    const oldCandidates = await findCoveredStoreIds(kv, { lat: 28.6, lng: 77.2 });
+    const newCandidates = await findCoveredStoreIds(kv, { lat: 25.5941, lng: 85.1376 });
+    expect(oldCandidates).not.toContain(storeId);
+    expect(newCandidates).toContain(storeId);
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it('outlet radius default matches between exact serviceability and GeoHash coverage', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const kv = memStoreGeoKv();
+    const row = {
+      id: storeId,
+      lat: 28.4595,
+      lng: 77.0266,
+      radiusKm: null,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: null,
+      approvedAt: null,
+    };
+    const prisma = {
+      store: {
+        findMany: vi.fn().mockResolvedValue([row]),
+        findUnique: vi.fn().mockResolvedValue(row),
+        update: vi.fn(),
+      },
+    };
+    await rebuildServiceabilityIndex({ geoKv: kv, prisma: prisma as never });
+
+    // About 4 km north of the Gurgaon anchor: serviceable under the 5 km
+    // outlet default, and the coverage index must not truncate it to the
+    // linked city's 3 km radius.
+    const buyer = { lat: 28.4954, lng: 77.0266 };
+    expect(await findCoveredStoreIds(kv, buyer)).toContain(storeId);
+    const result = await checkServiceability(
+      { ...buyer, now: new Date('2026-07-25T12:00:00.000Z') },
+      { geoKv: kv, prisma: prisma as never },
+    );
+    expect(result.best?.storeId).toBe(storeId);
+    expect(result.best?.radiusKm).toBe(5);
+    expect(result.serviceable).toBe(true);
   });
 
   it('checkServiceability uses per-store coords override for storeId', async () => {
