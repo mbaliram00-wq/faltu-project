@@ -35,9 +35,26 @@ export function assertLocalTestTarget(rawUrl, label, env = process.env) {
 
   const hostname = target.hostname.toLowerCase();
   const loopback = hostname.startsWith('127.');
-  if (!LOCAL_HOSTS.has(hostname) && !loopback && env.ALLOW_REMOTE_E2E_TARGETS !== 'yes') {
-    throw new Error(
-      `Refusing ${label}: non-local targets require ALLOW_REMOTE_E2E_TARGETS=yes (production remains blocked).`,
+  if (!LOCAL_HOSTS.has(hostname) && !loopback) {
+    const labels = hostname.replace(/^\[|\]$/g, '').split(/[.-]/).filter(Boolean);
+    const explicitlyProduction = labels.some((part) =>
+      ['prod', 'production', 'live', 'primary'].includes(part),
     );
+    if (explicitlyProduction) {
+      throw new Error(`Refusing ${label}: production-like target hostnames are never allowed for E2E fixtures.`);
+    }
+    if (env.ALLOW_REMOTE_E2E_TARGETS !== 'yes') {
+      throw new Error(
+        `Refusing ${label}: non-local targets require ALLOW_REMOTE_E2E_TARGETS=yes (production remains blocked).`,
+      );
+    }
+    const nonProductionLabels = new Set([
+      'dev', 'development', 'test', 'testing', 'staging', 'stage', 'e2e', 'qa', 'sandbox',
+    ]);
+    if (!labels.some((part) => nonProductionLabels.has(part))) {
+      throw new Error(
+        `Refusing ${label}: remote E2E targets must include a dev/test/staging/e2e environment label.`,
+      );
+    }
   }
 }
