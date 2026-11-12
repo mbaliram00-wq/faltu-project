@@ -3,9 +3,10 @@
  *
  * A queue is partitioned by the authenticated buyer subject. A different
  * signed-in account can never dequeue or replay another buyer's pending ops.
+ * Replay peeks first and acknowledges only after the API operation succeeds;
+ * a process crash or transient failure therefore leaves the operation durable.
  * The legacy unscoped queue is deliberately not migrated: it has no owner
  * metadata, so assigning it to the current account could leak buyer data.
- * Storage access is serialized within this JS runtime.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -53,11 +54,8 @@ async function writeQueue(key: string, queue: CartQueueOp[]): Promise<void> {
   }
 }
 
-function sameCustomizations(
-  a?: CartQueueOp['customizations'],
-  b?: CartQueueOp['customizations'],
-): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+function sameOperation(a: CartQueueOp, b: CartQueueOp): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 export function enqueueCartOp(
@@ -90,46 +88,35 @@ export function enqueueCartOp(
       return;
     }
 
-    if (op.type === 'add' && op.storeId && op.productId) {
-      const last = queue[queue.length - 1];
-      if (
-        last &&
-        last.type === 'add' &&
-        last.storeId === op.storeId &&
-        last.productId === op.productId &&
-        last.idempotencyKey === op.idempotencyKey &&
-        sameCustomizations(last.customizations, op.customizations)
-      ) {
-        last.quantity = (last.quantity ?? 1) + (op.quantity ?? 1);
-        last.timestamp = Date.now();
-        await writeQueue(key, queue);
-        return;
-      }
-    }
-
+    // Do not merge adds. Each tap carries its own idempotency key and must
+    // survive retry independently; merging could change an in-flight head.
     queue.push(stamped);
     await writeQueue(key, queue);
   });
 }
 
-/** Remove and return only the next operation for this buyer, retaining FIFO order. */
-export function dequeueNextCartOp(buyerId: string): Promise<CartQueueOp | null> {
+/** Read the next operation without removing it; safe to retry after a crash. */
+export function peekNextCartOp(buyerId: string): Promise<CartQueueOp | null> {
   const key = storageKey(buyerId);
   return serialized(async () => {
     const queue = await readQueue(key);
-    const next = queue.shift() ?? null;
-    await writeQueue(key, queue);
-    return next;
+    return queue[0] ?? null;
   });
 }
 
-/** Restore failed operations ahead of newer operations for this same buyer. */
-export function prependCartOps(buyerId: string, ops: CartQueueOp[]): Promise<void> {
+/**
+ * Acknowledge only the exact queue head that was sent. If a newer user intent
+ * replaced it while the request was in flight, leave that newer head intact.
+ */
+export function acknowledgeNextCartOp(buyerId: string, expected: CartQueueOp): Promise<boolean> {
   const key = storageKey(buyerId);
-  if (ops.length === 0) return Promise.resolve();
   return serialized(async () => {
     const queue = await readQueue(key);
-    await writeQueue(key, [...ops, ...queue]);
+    const head = queue[0];
+    if (!head || !sameOperation(head, expected)) return false;
+    queue.shift();
+    await writeQueue(key, queue);
+    return true;
   });
 }
 
