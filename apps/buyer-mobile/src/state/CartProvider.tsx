@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { AppState } from 'react-native';
 import type { Cart, Order } from '@faltu/api-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -7,14 +7,14 @@ import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
 import { enqueueCartOp, dequeueNextCartOp, prependCartOps } from '../infrastructure/cartQueue';
 import { replayCartQueue } from '../infrastructure/replayCartQueue';
+import { jwtSubject } from '../infrastructure/jwtSubject';
 import { runCheckoutCart } from '../domain/checkout';
 import RazorpayCheckout from 'react-native-razorpay';
 import type { CheckoutOptions } from '../domain/checkout';
 
-// P2-07: AsyncStorage cart cache key
-const CART_CACHE_KEY = 'faltu_cart_cache';
-// G2: persist pending order for recovery after app kill
-const PENDING_ORDER_KEY = 'faltu_pending_order';
+// Persisted buyer state must be partitioned by authenticated subject.
+const cartCacheKey = (buyerId: string) => `faltu_cart_cache:${buyerId}`;
+const pendingOrderKey = (buyerId: string) => `faltu_pending_order:${buyerId}`;
 
 // PG-22: time-to-cart-add SLO — captured once, logged on first cart addition
 let _firstCartAddLogged = false;
@@ -79,6 +79,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [loading, setLoading] = useState(false);
   const { token } = useAuth();
+  const buyerId = useMemo(() => jwtSubject(token), [token]);
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
 
   const api = getApiClient();
 
@@ -89,17 +92,22 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // the next op is not removed until its request succeeds or is terminally rejected.
   const replayingRef = useRef(false);
   const replayQueue = useCallback(async () => {
-    // Never replay one buyer's pending mutations while signed out.
-    if (!token || replayingRef.current) return;
+    // Never replay while signed out or when the session does not contain a
+    // valid UUID buyer subject. The queue key itself is buyer-scoped.
+    if (!token || !buyerId || replayingRef.current) return;
     replayingRef.current = true;
     try {
       await replayCartQueue(
         api,
-        { dequeueNextCartOp, prependCartOps },
+        {
+          dequeueNextCartOp: () => dequeueNextCartOp(buyerId),
+          prependCartOps: (ops) => prependCartOps(buyerId, ops),
+        },
         {
           onCart: setCart,
           onError: setLoadError,
           isNetworkError,
+          isCurrentBuyer: () => jwtSubject(tokenRef.current) === buyerId,
         },
       );
     } catch (error) {
@@ -109,7 +117,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       replayingRef.current = false;
     }
-  }, [api, token]);
+  }, [api, buyerId, token]);
 
   // Retry pending mutations when the app returns to the foreground and
   // periodically while it remains open. This needs no extra network SDK.
@@ -155,77 +163,85 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (reqId === loadCartReqId.current) {
         setCart(c);
         setLoadError('');
-        // P2-07: persist to cache after successful fetch
-        try { await AsyncStorage.setItem(CART_CACHE_KEY, JSON.stringify(c)); } catch { /* non-fatal */ }
+        // P2-07: persist only under the authenticated buyer's cache key.
+        if (buyerId) {
+          try { await AsyncStorage.setItem(cartCacheKey(buyerId), JSON.stringify(c)); } catch { /* non-fatal */ }
+        }
       }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       logEvent('cart.load_error', { error: msg });
       // Keep whatever cart we already show: a failed refresh must not wipe it
-      if (reqId === loadCartReqId.current) setLoadError(msg);
+      if (reqId === loadCartReqId.current && jwtSubject(tokenRef.current) === buyerId) setLoadError(msg);
     } finally {
       if (reqId === loadCartReqId.current) setLoading(false);
     }
-  }, [api]);
+  }, [api, buyerId]);
 
-  // P2-07: load cached cart on boot for instant UI
-  // G2: also recover pending order from last session
-  const bootedRef = useRef(false);
+  // Hydrate only the currently authenticated buyer's cache and pending order.
+  // Switching account IDs clears the previous account from the visible state
+  // before the new buyer's cache is loaded.
   useEffect(() => {
     let live = true;
-    // Cache read runs once (guarded) so a token change re-fetches without
-    // letting a stale cache overwrite the fresh cart it just downloaded.
+    loadCartReqId.current += 1; // invalidate any prior buyer's in-flight response
+    setCart(null);
+    setPendingOrderId(null);
+    setCheckoutState(IDLE);
+    setLoadError('');
+
     const hydrate = async () => {
-      if (!bootedRef.current) {
-        bootedRef.current = true;
-        try {
-          const cached = await AsyncStorage.getItem(CART_CACHE_KEY);
-          if (live && cached) {
-            try {
-              setCart(JSON.parse(cached) as Cart);
-            } catch { /* corrupt cache — ignore */ }
-          }
-        } catch { /* cache unreadable — ignore */ }
+      if (!buyerId) {
         if (live) setHydrated(true);
+        return;
       }
-      if (live && token) await loadCart();
-    };
-    void hydrate();
-    if (!token) return;
-    // G2: recover pending order
-    void AsyncStorage.getItem(PENDING_ORDER_KEY).then((orderId) => {
-      if (orderId) {
-        void api.getOrder(orderId).then((order) => {
-          if (order.status === 'PENDING_PAYMENT') {
-            setPendingOrderId(orderId);
-            setCheckoutState({ phase: 'SUCCESS', orderId, error: null });
-          } else {
-            // Order progressed or cancelled — clear pending
-            void AsyncStorage.removeItem(PENDING_ORDER_KEY);
+
+      const cacheKey = cartCacheKey(buyerId);
+      const pendingKey = pendingOrderKey(buyerId);
+      const isCurrentBuyer = () => live && jwtSubject(tokenRef.current) === buyerId;
+
+      try {
+        const cached = await AsyncStorage.getItem(cacheKey);
+        if (isCurrentBuyer() && cached) {
+          try {
+            setCart(JSON.parse(cached) as Cart);
+          } catch {
+            await AsyncStorage.removeItem(cacheKey).catch(() => {});
           }
-        }).catch(() => {
-          // Order not found — clear pending
-          void AsyncStorage.removeItem(PENDING_ORDER_KEY);
+        }
+      } catch {
+        // Cache is best-effort; the server remains authoritative.
+      }
+      if (!isCurrentBuyer()) return;
+      setHydrated(true);
+
+      if (token) {
+        await loadCart();
+        if (!isCurrentBuyer()) return;
+
+        // G2: recover pending checkout only from this buyer's own record.
+        void AsyncStorage.getItem(pendingKey).then((orderId) => {
+          if (!orderId || !isCurrentBuyer()) return;
+          void api.getOrder(orderId).then((order) => {
+            if (!isCurrentBuyer()) return;
+            if (order.status === 'PENDING_PAYMENT') {
+              setPendingOrderId(orderId);
+              setCheckoutState({ phase: 'SUCCESS', orderId, error: null });
+            } else {
+              void AsyncStorage.removeItem(pendingKey);
+            }
+          }).catch(() => {
+            if (isCurrentBuyer()) void AsyncStorage.removeItem(pendingKey);
+          });
         });
       }
-    });
+    };
+
+    void hydrate();
     return () => {
       live = false;
+      loadCartReqId.current += 1;
     };
-  }, [token, loadCart, api]);
-
-  // Account switch: drop the previous buyer's cached cart (never show it to
-  // the next signed-in account). Mirrors clearCachedOrders() on auth changes.
-  const prevTokenRef = useRef(token);
-  useEffect(() => {
-    const was = prevTokenRef.current;
-    prevTokenRef.current = token;
-    if (was && !token) {
-      setCart(null);
-      setLoadError('');
-      void AsyncStorage.removeItem(CART_CACHE_KEY);
-    }
-  }, [token]);
+  }, [buyerId, token, loadCart, api]);
 
   // Cart lines are thin ({productId, quantity}); price them from the store's
   // catalog (once per store) so cartSubtotalPaisa is real on every screen —
@@ -292,7 +308,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       // Offline: queue for replay
       if (isNetworkError(e)) {
-        await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1, customizations, idempotencyKey: mutationId });
+        if (!buyerId) {
+          setLoadError('Sign in to keep cart changes while offline.');
+          throw e;
+        }
+        await enqueueCartOp(buyerId, { type: 'add', storeId, productId, quantity: 1, customizations, idempotencyKey: mutationId });
         logEvent('cart.add_offline', { productId, storeId });
         // Optimistic local update
         setCart((prev) => {
@@ -312,7 +332,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       addToCartInFlight.current.delete(productId);
     }
-  }, [api]);
+  }, [api, buyerId]);
 
   /**
    * Quantity changes are optimistic and coalesced: every tap updates the cart
@@ -353,7 +373,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       if (isNetworkError(e)) {
         const pending = qtyTarget.current[productId] ?? attempted;
-        await enqueueCartOp({ type: 'setQty', productId, quantity: pending });
+        if (!buyerId) {
+          setLoadError('Sign in to keep cart changes while offline.');
+          try {
+            const fresh = await api.getCart();
+            if (!buyerId && !tokenRef.current) setCart(fresh);
+          } catch {
+            setCart(null);
+          }
+          return;
+        }
+        await enqueueCartOp(buyerId, { type: 'setQty', productId, quantity: pending });
         return;
       }
       const msg = e instanceof Error ? e.message : String(e);
@@ -379,7 +409,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         qtyRunner.current[productId] = p;
       }
     }
-  }, [api]);
+  }, [api, buyerId]);
 
   const setQty = useCallback(async (productId: string, next: number) => {
     const target = Math.min(Math.max(next, 0), 99);
@@ -412,7 +442,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       logEvent('cart.remove', { productId, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
     } catch (e) {
       if (isNetworkError(e)) {
-        await enqueueCartOp({ type: 'remove', productId });
+        if (!buyerId) {
+          setLoadError('Sign in to keep cart changes while offline.');
+          throw e;
+        }
+        await enqueueCartOp(buyerId, { type: 'remove', productId });
         setCart((prev) => {
           if (!prev) return prev;
           return { ...prev, items: prev.items.filter((i) => String(i.productId) !== productId) };
@@ -423,7 +457,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       removeFromCartRef.current = false;
     }
-  }, [api]);
+  }, [api, buyerId]);
 
   const clearCart = useCallback(async () => {
     if (clearCartRef.current) return;
@@ -434,7 +468,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       logEvent('cart.clear', {});
     } catch (e) {
       if (isNetworkError(e)) {
-        await enqueueCartOp({ type: 'clear' });
+        if (!buyerId) {
+          setLoadError('Sign in to keep cart changes while offline.');
+          throw e;
+        }
+        await enqueueCartOp(buyerId, { type: 'clear' });
         setCart((prev) => (prev ? { ...prev, items: [] } : prev));
         return;
       }
@@ -442,7 +480,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       clearCartRef.current = false;
     }
-  }, [api]);
+  }, [api, buyerId]);
 
   const reorder = useCallback(async (orderId?: string) => {
     const r = await api.reorderCart(orderId);
