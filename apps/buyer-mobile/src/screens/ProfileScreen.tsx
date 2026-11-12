@@ -32,7 +32,6 @@ import { DialogModal } from '../components/DialogModal';
 import { toast } from '../components/ToastContainer';
 import { SettingsRow, SettingsGroup } from '../components/SettingsRow';
 import { StatusPill } from '../components/StatusPill';
-import { formatPaisa } from '../components/PriceText';
 import { useOrders } from '../state/OrdersContext';
 import { logEvent } from '../observability/logger';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -122,8 +121,8 @@ export function ProfileScreen() {
       logEvent('profile_viewed', {});
       void loadProfile();
       // ponytail: profile shows latest order status; only fetch when Orders screen hasn't yet.
-      if (orders.length === 0 || ordersError) void loadOrders();
-    }, [loadProfile, orders.length, ordersError, loadOrders]),
+      if (orders.length === 0 && !ordersError) void loadOrders();
+    }, [loadProfile, orders.length, loadOrders]),
   );
 
   const onRefresh = useCallback(() => {
