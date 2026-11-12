@@ -813,8 +813,8 @@ describe('serviceability', () => {
       kv,
     );
     const findMany = vi.fn(async (args: { where: Record<string, unknown> }) => {
-      if (args.where['lat'] === null && args.where['lng'] === null) return [groceryStore];
       const ids = (args.where['id'] as { in?: string[] } | undefined)?.in;
+      if (ids?.includes(groceryStore.id)) return [groceryStore];
       return [restaurant].filter((row) => !ids || ids.includes(row.id));
     });
     const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
