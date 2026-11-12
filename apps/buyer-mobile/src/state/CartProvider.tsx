@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiClient } from '../infrastructure/apiClient';
 import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
-import { enqueueCartOp, dequeueCartOps } from '../infrastructure/cartQueue';
+import { enqueueCartOp, replayCartQueue } from '../infrastructure/cartQueue';
 import { runCheckoutCart } from '../domain/checkout';
 import RazorpayCheckout from 'react-native-razorpay';
 import type { CheckoutOptions } from '../domain/checkout';
@@ -83,42 +83,45 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // G7: AbortController for checkout — released on completion or unmount
   const checkoutAbortRef = useRef<AbortController | null>(null);
 
-  // Offline cart queue replay
+  // Offline cart queue replay. Each operation remains persisted until its
+  // server call succeeds; a transient failure stops the FIFO replay without
+  // dropping the failed item, later items, or the original add idempotency key.
   const replayingRef = useRef(false);
   const replayQueue = useCallback(async () => {
     if (replayingRef.current) return;
     replayingRef.current = true;
     try {
-      const ops = await dequeueCartOps();
-      if (ops.length === 0) return;
-      for (const op of ops) {
-        try {
+      await replayCartQueue(
+        async (op) => {
+          let nextCart;
           if (op.type === 'add' && op.storeId && op.productId) {
-            const c = await api.addCartItem(op.storeId, op.productId, op.quantity ?? 1, op.customizations, op.idempotencyKey);
-            setCart(c);
+            nextCart = await api.addCartItem(
+              op.storeId,
+              op.productId,
+              op.quantity ?? 1,
+              op.customizations,
+              op.idempotencyKey,
+            );
           } else if (op.type === 'setQty' && op.productId) {
-            const c = await api.setCartItemQuantity(op.productId, op.quantity ?? 0);
-            setCart(c);
+            nextCart = await api.setCartItemQuantity(op.productId, op.quantity ?? 0);
           } else if (op.type === 'remove' && op.productId) {
-            const c = await api.removeCartItem(op.productId);
-            setCart(c);
+            nextCart = await api.removeCartItem(op.productId);
           } else if (op.type === 'clear') {
-            const c = await api.clearCart();
-            setCart(c);
-          }
-        } catch (e) {
-          if (isNetworkError(e)) {
-            // Still offline: re-queue for next reconnect.
-            await enqueueCartOp({ type: op.type, storeId: op.storeId, productId: op.productId, quantity: op.quantity, customizations: op.customizations });
+            nextCart = await api.clearCart();
           } else {
-            // Server rejected (stock/permission/etc.): do not retry blindly;
-            // surface and reconcile with the authoritative cart.
-            const msg = e instanceof Error ? e.message : String(e);
-            setLoadError(msg);
-            try { setCart(await api.getCart()); } catch { /* keep last */ }
+            throw new Error(`Invalid queued cart operation: ${op.type}`);
           }
-        }
-      }
+          setCart(nextCart);
+        },
+        isNetworkError,
+        async (_op, error) => {
+          // Server rejected this operation (stock/permission/etc.): remove
+          // only this rejected intent, surface it, and reconcile server truth.
+          const msg = error instanceof Error ? error.message : String(error);
+          setLoadError(msg);
+          try { setCart(await api.getCart()); } catch { /* keep last */ }
+        },
+      );
     } finally {
       replayingRef.current = false;
     }
