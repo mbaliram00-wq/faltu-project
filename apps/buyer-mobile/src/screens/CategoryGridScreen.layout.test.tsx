@@ -16,7 +16,9 @@ describe('grocery category discovery', () => {
   });
 
   it('uses the shared responsive column count for categories and products', () => {
-    expect(source).toContain('const cols = productGridColumns()');
+    expect(source).toContain('useWindowDimensions()');
+    expect(source).toContain('[viewportWidth]');
+    expect(source).toContain('const cols = useMemo(() => productGridColumns(), [viewportWidth])');
     expect(source).toContain('numColumns={cols}');
     expect(source).toContain('key={`category-grid-${cols}`}');
     expect(source).toContain('key={`category-products-${cols}`}');
