@@ -47,6 +47,9 @@ jobs:
         run: cd apps/${{ matrix.app }} && pnpm build
       - name: Unit tests
         run: cd apps/${{ matrix.app }} && pnpm test
+      - name: ESLint (buyer-mobile TS/TSX)
+        if: matrix.app == 'buyer-mobile'
+        run: pnpm exec eslint apps/buyer-mobile
 
   # Native Gradle debug builds for the seven apps that ship an android/ project.
   mobile-native-build:
