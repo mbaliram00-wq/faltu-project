@@ -120,6 +120,34 @@ describe('OrdersContext pull-to-refresh', () => {
     await waitFor(() => expect(ordersCtx.error).toBe('boom'));
   });
 
+  it('preserves the last confirmed order page when a refresh fails', async () => {
+    const confirmed = [{
+      id: 'confirmed-order',
+      status: 'DELIVERED',
+      totalPaisa: 100,
+      createdAt: new Date().toISOString(),
+      items: [],
+    } as any];
+    orderMocks.listOrders
+      .mockResolvedValueOnce(confirmed)
+      .mockRejectedValueOnce(new Error('offline'));
+
+    render(
+      <OrdersProvider>
+        <OrdersProbe />
+      </OrdersProvider>,
+    );
+
+    await act(async () => { await ordersCtx.load(); });
+    expect(ordersCtx.orders.map((order) => order.id)).toEqual(['confirmed-order']);
+    expect(ordersCtx.loading).toBe(false);
+
+    await act(async () => { await ordersCtx.load(); });
+    expect(ordersCtx.orders.map((order) => order.id)).toEqual(['confirmed-order']);
+    expect(ordersCtx.error).toBe('offline');
+    expect(ordersCtx.loading).toBe(false);
+  });
+
   it('rapid refresh calls do not crash and settle refreshing', async () => {
     render(
       <OrdersProvider>
