@@ -112,6 +112,27 @@ export async function geoRemoveStoreCoverage(
 }
 
 /**
+ * Replace one store's indexed coverage without dropping cells shared by the
+ * old and new shapes. New cells are written first; only old-only cells are
+ * removed. Exact serviceability remains the authority for every candidate.
+ */
+export async function geoReplaceStoreCoverage(
+  previous: StoreCoverage | null,
+  next: StoreCoverage,
+  kv: StoreGeoKv,
+  precision = STORE_GEO_PRECISION,
+): Promise<void> {
+  const nextCells = new Set(coveringCells(next.lat, next.lng, next.radiusKm, precision));
+  const previousCells = previous
+    ? coveringCells(previous.lat, previous.lng, previous.radiusKm, precision)
+    : [];
+  await geoIndexStoreCoverage(next, kv, precision);
+  for (const cell of previousCells) {
+    if (!nextCells.has(cell)) await kv.hdel(bucketKey(cell), next.storeId);
+  }
+}
+
+/**
  * Candidate storeIds whose coverage contains the point: point's cell + 8
  * neighbors (boundary-safe), falling back to the coarser resolution when the
  * default returns nothing.
