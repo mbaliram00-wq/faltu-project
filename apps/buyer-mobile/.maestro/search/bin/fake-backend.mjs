@@ -26,8 +26,13 @@ if (MODE !== 'destroy' && MODE !== 'hold') {
 }
 
 const PORT = 3000;
-// Same dev secret docker-compose.yml sets for the monolith (committed there).
-const SECRET = 'development-docker-secret-at-least-32-chars!!';
+// Use the exact resolved local Compose secret so the restored monolith accepts
+// the fixture token. Never duplicate the shared secret in this source file.
+const SECRET = process.env.OTP_HMAC_SECRET;
+if (typeof SECRET !== 'string' || SECRET.length < 32) {
+  console.error('fake-backend requires the resolved local OTP_HMAC_SECRET (min 32 chars).');
+  process.exit(78);
+}
 
 const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
 function signToken(sub, role) {
