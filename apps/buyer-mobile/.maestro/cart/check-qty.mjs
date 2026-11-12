@@ -12,7 +12,7 @@ import { assertLocalTestTarget } from '../../../../scripts/local-test-target-gua
 
 const API = process.env.API_URL ?? process.env.E2E_API_BASE ?? 'http://localhost:3000';
 assertLocalTestTarget(API, 'API_URL');
-const SEED_BUYER = '11111111-1111-4111-8111-111111111111';
+const SEED_BUYER = process.env.E2E_BUYER_ID ?? process.env.EXPO_PUBLIC_E2E_BUYER_ID ?? '11111111-1111-4111-8111-111111111111';
 const BUTTER = '33333333-3333-4333-8333-333333333302';
 
 const expected = Number(process.argv[2] ?? '');
