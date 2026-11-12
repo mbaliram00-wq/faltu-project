@@ -22,7 +22,9 @@ const _appStartTime = Date.now();
 
 function isNetworkError(e: unknown): boolean {
   const msg = String((e as Error)?.message ?? e).toLowerCase();
-  return msg.includes('network') || msg.includes('fetch') || msg.includes('econnrefused') || msg.includes('timeout') || msg.includes('aborted');
+  const retryableHttp = /\\bhttp\\s+(408|429|500|502|503|504)\\b/.test(msg);
+  return retryableHttp || msg.includes('network') || msg.includes('fetch')
+    || msg.includes('econnrefused') || msg.includes('timeout') || msg.includes('aborted');
 }
 
 export type CheckoutPhase =
