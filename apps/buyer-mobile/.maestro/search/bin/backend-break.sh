@@ -78,9 +78,32 @@ if [ -n "$P1" ]; then run_phase "$P1" || RC=$?; fi
 if [ "$RC" -ne 0 ]; then exit "$RC"; fi
 
 # --- break window: backend swapped (lock already held) ---------------------
+# Resolve the exact effective Compose env used by the monolith. The fake
+# backend mints a fixture JWT during the outage; the restored monolith must
+# verify it with the same local-only key. Keep the value out of logs/files.
+OTP_HMAC_SECRET="$(docker compose -f "$ROOT/docker-compose.yml" config --format json | node -e '
+let raw = "";
+process.stdin.on("data", (chunk) => { raw += chunk; });
+process.stdin.on("end", () => {
+  try {
+    const config = JSON.parse(raw);
+    const env = config.services?.monolith?.environment ?? {};
+    const value = Array.isArray(env)
+      ? env.find((entry) => entry.startsWith("OTP_HMAC_SECRET="))?.slice("OTP_HMAC_SECRET=".length)
+      : env.OTP_HMAC_SECRET;
+    if (typeof value !== "string" || value.length < 32) process.exit(2);
+    process.stdout.write(value);
+  } catch {
+    process.exit(2);
+  }
+});
+')" || { echo "cannot resolve monolith OTP_HMAC_SECRET from Compose config" >&2; exit 2; }
+[ "${#OTP_HMAC_SECRET}" -ge 32 ] || { echo "resolved OTP_HMAC_SECRET is too short" >&2; exit 2; }
+
 touch "$KEEP_DOCKER_FLAG"
 docker compose -f "$ROOT/docker-compose.yml" stop monolith >/dev/null
-node "$ROOT/apps/buyer-mobile/.maestro/search/bin/fake-backend.mjs" "$MODE" >"$FAKE_LOG" 2>&1 &
+OTP_HMAC_SECRET="$OTP_HMAC_SECRET" node "$ROOT/apps/buyer-mobile/.maestro/search/bin/fake-backend.mjs" "$MODE" >"$FAKE_LOG" 2>&1 &
+unset OTP_HMAC_SECRET
 FAKE_PID=$!
 sleep 1
 kill -0 "$FAKE_PID" 2>/dev/null || { echo "fake-backend failed to start:" >&2; cat "$FAKE_LOG" >&2; exit 2; }
