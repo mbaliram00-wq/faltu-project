@@ -18,7 +18,7 @@
 
 import { assertLocalTestTarget } from './local-test-target-guard.mjs';
 
-const API = process.env.API_URL ?? 'http://localhost:3000';
+const API = process.env.API_URL ?? process.env.E2E_API_BASE ?? 'http://localhost:3000';
 assertLocalTestTarget(API, 'API_URL');
 const SEED_BUYER = '11111111-1111-4111-8111-111111111111';
 
