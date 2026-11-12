@@ -71,7 +71,10 @@ vi.mock('./theme/ThemeProvider', () => ({
 vi.mock('@expo/vector-icons', () => {
   const Feather = () => null;
   (Feather as { __host?: boolean }).__host = true;
-  return { Feather };
+  const MaterialCommunityIcons = () => null;
+  MaterialCommunityIcons.displayName = 'MaterialCommunityIcons';
+  (MaterialCommunityIcons as { __host?: boolean }).__host = true;
+  return { Feather, MaterialCommunityIcons };
 });
 
 vi.mock('expo-haptics', () => ({
@@ -179,6 +182,8 @@ describe('every interactive node exposes label + role', () => {
         activeTab: 'home',
         onTabPress: () => undefined,
         accent: '#000',
+        navigationLabel: 'Primary navigation',
+        translate: (key: string) => ({ 'nav.foodCart': 'Food cart', 'nav.groceryCart': 'Grocery cart', 'nav.bothCarts': 'Food and grocery carts', 'nav.checkoutSeparate': 'Checkouts are separate.', 'nav.cart': 'Cart', 'nav.oneItem': '{count} item', 'nav.itemCount': '{count} items' }[key] ?? key),
         cartKind: 'grocery',
       }),
     ],
@@ -206,6 +211,8 @@ describe('TabBar', () => {
     activeTab: 'home',
     onTabPress: () => undefined,
     accent: '#000',
+    navigationLabel: 'Primary navigation',
+    translate: (key: string) => ({ 'nav.foodCart': 'Food cart', 'nav.groceryCart': 'Grocery cart', 'nav.bothCarts': 'Food and grocery carts', 'nav.checkoutSeparate': 'Checkouts are separate.', 'nav.cart': 'Cart', 'nav.oneItem': '{count} item', 'nav.itemCount': '{count} items' }[key] ?? key),
     cartKind: 'grocery',
   });
 
@@ -225,8 +232,9 @@ describe('TabBar', () => {
     expect(cart?.label).toBe('Grocery cart, 3 items');
   });
 
-  it('container exposes role=tablist', () => {
-    expect(render(element).some((n) => n.role === 'tablist')).toBe(true);
+  it('container exposes a labelled role=tablist', () => {
+    const list = render(element).find((n) => n.role === 'tablist');
+    expect(list?.label).toBe('Primary navigation');
   });
 });
 
