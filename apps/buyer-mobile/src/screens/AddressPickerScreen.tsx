@@ -31,6 +31,7 @@ import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { composePinLabel, pinLines } from '../utils/addressDisplay';
 import { useLocale } from '../i18n/LocaleProvider';
+import { useSecureAuth } from '../state/SecureAuthProvider';
 import AddressPinMap from '../components/AddressPinMap';
 
 const ADDR_SKELETON: SkeletonBlock[] = [
@@ -46,6 +47,7 @@ export function AddressPickerScreen() {
   const { t } = useLocale();
   const navigation = useNavigation();
   const api = useBuyerApi();
+  const { token } = useSecureAuth();
   const { lat, lng, requestLocation, setLocation } = useLocation();
 
   const [addresses, setAddresses] = useState<any[]>([]);
@@ -182,9 +184,20 @@ export function AddressPickerScreen() {
       <TouchableOpacity
         style={[styles.gpsBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
         onPress={() => {
-          void requestLocation().then((fix) => {
-            if (fix) navigation.goBack();
-          });
+          void (async () => {
+            const fix = await requestLocation();
+            if (!fix) return;
+            // Current location remains usable locally if account sync is offline;
+            // a signed-in buyer also updates the server-side primary pin.
+            if (token) {
+              try {
+                await api.setDeliveryPin(fix.lat, fix.lng);
+              } catch (e) {
+                toast('error', `Location selected on this device, but account sync failed: ${errorMessage(e)}`);
+              }
+            }
+            navigation.goBack();
+          })();
         }}
         accessibilityRole="button"
         accessibilityLabel={t('addr.gps')}
