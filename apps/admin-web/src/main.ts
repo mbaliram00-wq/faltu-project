@@ -78,6 +78,7 @@ let inventoryStoreId = '';
 let promos: PromoCode[] = [];
 let returnRequests: ReturnRequest[] = [];
 let supportCases: SupportCase[] = [];
+let supportCasesError = '';
 let supportCaseFilter: 'all' | 'OPEN' | 'RESOLVED' | 'CLOSED' = 'OPEN';
 let supportMutationBusy = false;
 let activeSupportCase: SupportCase | null = null;
@@ -198,6 +199,7 @@ function clearAdminView(): void {
   promos = [];
   returnRequests = [];
   supportCases = [];
+  supportCasesError = '';
   supportCaseFilter = 'OPEN';
   supportMutationBusy = false;
   activeSupportCase = null;
@@ -409,10 +411,12 @@ async function refresh() {
   } catch {
     returnRequests = [];
   }
+  supportCasesError = '';
   try {
     supportCases = await api.listSupportCases({ limit: 100 });
-  } catch {
+  } catch (error) {
     supportCases = [];
+    supportCasesError = error instanceof Error ? error.message : 'Support cases could not be loaded';
   }
   inventorySummary = null;
   try {
@@ -1218,6 +1222,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
           </select></label>
           <button type="button" id="applySupportFilter" class="ghost">Apply</button>
         </div>
+        ${supportCasesError ? `<div class="admin-load-error" role="alert"><strong>Support queue unavailable.</strong> ${escapeHtml(supportCasesError)} <button type="button" class="ghost" id="retrySupportCases">Retry</button></div>` : ''}
         <table>
           <thead><tr><th>Case</th><th>Intent</th><th>Order</th><th>Status</th><th>Last updated</th><th></th></tr></thead>
           <tbody>
@@ -1248,7 +1253,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
               </div>
               ${activeSupportCase.status !== 'CLOSED' ? `
                 <label for="support-reply-body">Reply to customer or rider</label>
-                <textarea id="support-reply-body" rows="3" maxlength="4000" placeholder="Write a clear response. Do not include internal-only notes."></textarea>
+                <textarea id="support-reply-body" rows="3" placeholder="Write a clear response. Do not include internal-only notes."></textarea>
                 <button type="button" id="sendSupportReply" ${supportMutationBusy ? 'disabled' : ''}>Send reply</button>` : '<p class="muted">This case is closed. Reopen it before sending another reply.</p>'}
             </div>
             <aside><h3>Order & case timeline</h3>
@@ -1348,6 +1353,9 @@ bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
       const target = (link as HTMLAnchorElement).getAttribute('href');
       document.querySelectorAll(`.admin-nav-link[href="${target}"]`).forEach((item) => item.classList.add('is-active'));
     });
+  });
+  bindEvent(document.querySelector('#retrySupportCases'), 'click', () => {
+    void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
   });
   bindEvent(document.querySelector('#applySupportFilter'), 'click', () => {
     supportCaseFilter = (document.querySelector('#supportCaseFilter') as HTMLSelectElement | null)?.value as typeof supportCaseFilter ?? 'OPEN';
