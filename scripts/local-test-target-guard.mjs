@@ -38,3 +38,16 @@ export function assertLocalTestTarget(rawUrl, label, env = process.env) {
     );
   }
 }
+
+import { pathToFileURL } from 'node:url';
+
+// CLI form for Bash wrappers: node scripts/local-test-target-guard.mjs <url> [label]
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [rawUrl, label = 'API_URL'] = process.argv.slice(2);
+  try {
+    assertLocalTestTarget(rawUrl ?? process.env.API_URL ?? 'http://localhost:3000', label);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 2;
+  }
+}
