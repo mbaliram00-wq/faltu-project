@@ -33,7 +33,7 @@ import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { maxContentWidth } from '../theme/adaptive';
-import { NO_GPS_MESSAGE, NO_PIN_MESSAGE, checkoutBlocked, serviceabilityLabel } from '../utils/checkoutGate';
+import { checkoutBlocked, serviceabilityLabel } from '../utils/checkoutGate';
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { checkoutErrorCopy } from '../utils/checkoutError';
 import { useLocale } from '../i18n/LocaleProvider';

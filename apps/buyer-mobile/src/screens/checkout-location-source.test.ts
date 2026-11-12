@@ -19,6 +19,6 @@ describe('checkout destination consistency', () => {
     expect(source).not.toContain('?? items[0]');
   });
   it('fences stale address/serviceability responses', () => {
-    expect(source).toContain('pinsRequestId.current === requestId');
+    expect(source).toContain('if (requestId !== pinsRequestId.current) return;');
   });
 });
