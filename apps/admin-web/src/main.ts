@@ -1095,8 +1095,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
             <div><small>Out of stock</small><strong>${inventorySummary.outCount}</strong></div>
             <div><small>Low stock</small><strong>${inventorySummary.lowCount}</strong><small class="muted">Uses server policy threshold</small></div>
           </div>` : ''}
-        $
-          {inventoryStoreId && inventoryByStore.has(inventoryStoreId)
+        ${inventoryStoreId && inventoryByStore.has(inventoryStoreId)
             ? (() => {
                 const inv = inventoryByStore.get(inventoryStoreId)!;
                 return `
