@@ -35,6 +35,18 @@ describe('new delivery address pin integrity', () => {
     expect(source).toContain('const fix = await requestLocation({ apply: false });');
   });
 
+  it('offers native map pin adjustment and syncs explicit current GPS for signed-in buyers', () => {
+    expect(source).toContain("import AddressPinMap from '../components/AddressPinMap';");
+    expect(source).toContain('testID="address-adjust-map"');
+    expect(source).toContain('onConfirm={(point) => {');
+    expect(source).toContain('await api.setDeliveryPin(fix.lat, fix.lng);');
+    const map = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../components/AddressPinMap.native.tsx'), 'utf8');
+    expect(map).toContain('initialRegion={region}');
+    expect(map).toContain('onRegionChangeComplete=');
+    expect(map).toContain('onConfirm({ lat: region.latitude, lng: region.longitude })');
+    expect(map).toContain("Platform.OS !== 'android' || Boolean(androidMapKey)");
+  });
+
   it('collects Bihar locality details without making PIN code mandatory', () => {
     expect(source).toContain('setLocality');
     expect(source).toContain('setLandmark');
