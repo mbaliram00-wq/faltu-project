@@ -19,6 +19,7 @@ import {
   peekCartOp,
   acknowledgeCartOp,
   replayCartQueue,
+  isRetryableCartError,
 } from './cartQueue';
 
 describe('cartQueue persistence', () => {
@@ -152,5 +153,29 @@ describe('cartQueue replay', () => {
     expect(result).toEqual({ replayed: 1, rejected: 1, blocked: false });
     expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ message: 'INSUFFICIENT_STOCK' }));
     expect(await cartQueueLength()).toBe(0);
+  });
+});
+
+describe('cart retry classification', () => {
+  it.each([
+    'Network request failed',
+    'fetch failed',
+    'ECONNRESET',
+    'ETIMEDOUT',
+    'HTTP 408 Request Timeout',
+    'HTTP 429 Too Many Requests',
+    'HTTP 500 Internal Server Error',
+    'HTTP 503 Service Unavailable',
+    'HTTP 504 Gateway Timeout',
+  ])('keeps transient failure retryable: %s', (message) => {
+    expect(isRetryableCartError(new Error(message))).toBe(true);
+  });
+
+  it.each([
+    'INSUFFICIENT_STOCK',
+    'HTTP 400 Bad Request',
+    'HTTP 403 Forbidden',
+  ])('does not retry permanent rejection: %s', (message) => {
+    expect(isRetryableCartError(new Error(message))).toBe(false);
   });
 });
