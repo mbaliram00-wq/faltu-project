@@ -26,6 +26,12 @@ describe('buyer E2E target guard', () => {
     })).toThrow(/NODE_ENV=production/);
   });
 
+  it('blocks documented production Faltu hosts even with remote opt-in', () => {
+    expect(() => assertLocalTestTarget('https://api.faltu.com', 'API_URL', {
+      ALLOW_REMOTE_E2E_TARGETS: 'yes',
+    })).toThrow(/production hosts/);
+  });
+
   it('requires explicit opt-in for remote test endpoints', () => {
     expect(() => assertLocalTestTarget('https://staging.example.test', 'API_URL', {}))
       .toThrow(/ALLOW_REMOTE_E2E_TARGETS=yes/);
