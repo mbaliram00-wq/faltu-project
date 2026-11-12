@@ -40,9 +40,7 @@ function weekToDateRange(week: string): { start: Date; end: Date } {
   return { start, end };
 }
 
-const RIDER_DROP_PAISA = 2500; // ponytail: flat drop fee, replace when ops has a rate card
-
-/** C1.2: Weekly batch - calculate settlements for all riders and partners with deliveries. */
+/** C1.2: Weekly batch - calculate settlements for partners after rider rate approval. */
 export async function calculateWeeklySettlements(
   week?: string,
 ): Promise<PayoutSettlement[]> {
@@ -52,7 +50,9 @@ export async function calculateWeeklySettlements(
 
   const byPayee = new Map<string, { payeeType: 'rider' | 'partner'; grossPaisa: number; orderIds: string[] }>();
 
-  // Rider leg: flat drop fee per delivered order, both modes.
+  // Do not manufacture rider earnings from an unapproved placeholder rate.
+  // Block the whole weekly batch before any settlement writes so partners are
+  // not partially settled while rider compensation is still undefined.
   const riderAssignments = await prisma.dispatchAssignment.findMany({
     where: {
       order: {
@@ -63,14 +63,15 @@ export async function calculateWeeklySettlements(
     },
     select: { riderId: true, order: { select: { id: true } } },
   });
-  for (const a of riderAssignments) {
-    const riderId = a.riderId;
-    if (!riderId) continue;
-    const key = `rider:${riderId}`;
-    const acc = byPayee.get(key) ?? { payeeType: 'rider' as const, grossPaisa: 0, orderIds: [] };
-    acc.grossPaisa += RIDER_DROP_PAISA;
-    acc.orderIds.push(a.order.id);
-    byPayee.set(key, acc);
+  if (riderAssignments.length > 0) {
+    throw conflict(
+      'Rider settlements are disabled until an approved rate card is configured',
+      {
+        code: 'RIDER_RATE_CARD_NOT_CONFIGURED',
+        week: targetWeek,
+        affectedDeliveryCount: riderAssignments.length,
+      },
+    );
   }
 
   // Partner leg: menu stores only (cuisine set). Dark stores (cuisine null) are
