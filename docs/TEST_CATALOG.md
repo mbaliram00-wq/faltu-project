@@ -80,6 +80,7 @@
 | `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 10 tests |
 | `apps/buyer-mobile/src/infrastructure/replayCartQueue.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/infrastructure/jwtSubject.test.ts` | buyer-mobile | 2 tests |
+| `apps/buyer-mobile/src/infrastructure/isRetryableCartError.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/nav/tabVisibility.test.ts` | buyer-mobile | 2 tests |
