@@ -44,7 +44,7 @@ Checkout quote flow:
 - **Durable demand layer (consolidation):** a quoted checkout first claims `(buyerId, quoteId)` in the `OrderCreationIdempotency` table (payload hash = cart+options fingerprints) before touching the TTL'd Redis quote. Commit after order creation; release on any pre-create failure; a committed claim replays the existing order instead of re-creating a duplicate after a crash between ORDER_COMMIT and the HTTP reply. Lost replies inside the 120s window also replay via the `faltu:checkout-quote-use:{quoteId}` marker (same intent) or fail `CHECKOUT_QUOTE_USED` (different intent / other buyer).
 
 
-**Stage 8 lite gate** (flag `serviceability_enforcement`): injected `assertCheckoutAllowed` rejects with **409** `NOT_SERVICEABLE` (pin out of radius) or `STORE_CLOSED` (outside city hours). Failed gate leaves cart intact.
+**Store-scoped serviceability gate** (flag `serviceability_enforcement`): shared quote/checkout preparation passes the server-owned final cart `storeId` (after any stock trim), city and pin to injected `assertCheckoutAllowed`. The composition root probes that exact outlet's per-store coordinates/radius, linked city hours and partner intake; a city/default-store hit cannot authorize a different restaurant. Missing/unconfigured outlets reject with **409** `NOT_SERVICEABLE`; out-of-range pins reject with `NOT_SERVICEABLE`; closed intake/hours reject with `STORE_CLOSED`. Failed gate leaves cart intact.
 
 **Stage 14 lite tip:** optional `tipPaisa` (0–50000) when flag `tips_enabled`. Included in order total and `pricing.tipPaisa`.
 
