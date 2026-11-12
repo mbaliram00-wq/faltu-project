@@ -22,6 +22,6 @@ describe('local test target guard', () => {
 
   it('rejects malformed and unsupported target URLs', () => {
     expect(() => assertLocalTestTarget('not-a-url', 'API_URL', {})).toThrow(/URL is invalid/);
-    expect(() => assertLocalTestTarget('ftp://localhost/file', 'API_URL', {})).toThrow(/HTTP\(S\) and WS\(S\)/);
+    expect(() => assertLocalTestTarget('ftp://localhost/file', 'API_URL', {})).toThrow(/HTTP\(S\), WS\(S\), and Redis/);
   });
 });
