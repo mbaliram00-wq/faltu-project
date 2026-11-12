@@ -278,7 +278,8 @@ export function StoreDetailScreen() {
     <>
       <View style={[styles.hero, styles.heroPlaceholder, { backgroundColor: colors.skeletonBase, borderRadius: radius.lg }]}>
         {!isPlaceholderImage(store?.imageUrl) ? (
-          <Image source={{ uri: apiBaseUrl() + store.imageUrl }} style={styles.heroImage} contentFit="cover" />
+          // The branch only renders for a loaded store with a real image URL.
+          <Image source={{ uri: apiBaseUrl() + store!.imageUrl }} style={styles.heroImage} contentFit="cover" />
         ) : (
           <Feather name="shopping-bag" size={40} color={colors.textMuted} />
         )}
