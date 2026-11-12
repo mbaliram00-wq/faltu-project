@@ -1,3 +1,5 @@
+// Source-grep test only (reads CheckoutScreen.tsx; no DOM needed).
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 

@@ -1525,7 +1525,7 @@ export async function storeGeoOf(
  * to lat/lng. With `geoKv` injected, candidates resolve via the tile index
  * (res 7, fallback 6); index miss or no geoKv → full haversine scan.
  */
-type ServiceStoreRow = {
+interface ServiceStoreRow {
   id: string;
   lat: number | null;
   lng: number | null;
@@ -1534,7 +1534,7 @@ type ServiceStoreRow = {
   intakeMode: string;
   cuisine: string | null;
   approvedAt: Date | null;
-};
+}
 
 function storeRecordApi(deps: ConfigServiceDeps) {
   return deps.prisma?.store as unknown as {

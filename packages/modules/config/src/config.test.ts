@@ -709,9 +709,13 @@ describe('serviceability', () => {
       { lat: 28.46, lng: 77.03, now: noonUtc },
       { geoKv: kv, prisma: prisma as never },
     );
-    expect(findMany).toHaveBeenCalledTimes(1);
+    // Two queries by design: the GeoHash-narrowed geocoded scan, then the
+    // city-default rows that have no outlet coordinates. Neither may be a
+    // full store scan.
+    expect(findMany).toHaveBeenCalledTimes(2);
     expect(findMany.mock.calls[0]?.[0].where.id?.in).toContain('restaurant-near');
     expect(findMany.mock.calls[0]?.[0].where.id?.in).not.toContain('restaurant-far');
+    expect(findMany.mock.calls[1]?.[0].where.id?.in).not.toContain('restaurant-far');
     expect(r.scope).toBe('store');
     expect(r.hits.map((hit) => hit.storeId)).toEqual(['restaurant-near']);
     expect(r.best?.cuisine).toBe('Biryani');
