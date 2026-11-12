@@ -13,6 +13,7 @@ const LOCAL_HOSTS = new Set([
   '::1',
   '[::1]',
   'postgres',
+  'host.docker.internal',
   'redis',
   'typesense',
 ]);
@@ -67,13 +68,13 @@ export function assertDemoSeedAllowed(env: DemoSeedEnvironment): void {
         'Refusing demo seed: remote DATABASE_URL targets require ALLOW_REMOTE_DEMO_SEED=yes in addition to ALLOW_DEMO_SEED=yes.',
       );
     }
+    if (/(^|[_-])(prod|production|live|primary)([_-]|$)/i.test(databaseName)) {
+      throw new Error('Refusing demo seed: production-like remote database names are not allowed.');
+    }
     if (!/(^|[_-])(demo|test)([_-]|$)/i.test(databaseName)) {
       throw new Error(
         'Refusing demo seed: remote database names must contain an explicit demo or test segment (for example faltudb_demo).',
       );
-    }
-    if (/(^|[_-])(prod|production|live|primary)([_-]|$)/i.test(databaseName)) {
-      throw new Error('Refusing demo seed: production-like remote database names are not allowed.');
     }
   }
 
