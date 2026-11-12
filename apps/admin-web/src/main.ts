@@ -465,6 +465,68 @@ function fmtWindow(ms: number): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
+function fmtMoney(amountPaisa: number): string {
+  if (!Number.isFinite(amountPaisa)) return '—';
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format(amountPaisa / 100);
+}
+
+function getStoreService(store: Store | undefined): 'food' | 'grocery' | 'unknown' {
+  if (!store) return 'unknown';
+  if (store.cuisine === null) return 'grocery';
+  if (typeof store.cuisine === 'string' && store.cuisine.trim()) return 'food';
+  return 'unknown';
+}
+
+async function loadOrderTimeline(id: string): Promise<void> {
+  activeOrderTimelineId = id;
+  orderTimeline = null;
+  orderTimelineLoading = true;
+  render();
+  try {
+    const timeline = await client().getOrderTimeline(id);
+    if (activeOrderTimelineId !== id) return;
+    orderTimeline = timeline;
+  } catch (error) {
+    if (activeOrderTimelineId === id) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    }
+  } finally {
+    if (activeOrderTimelineId === id) {
+      orderTimelineLoading = false;
+      render();
+    }
+  }
+}
+
+async function loadSupportCase(id: string): Promise<void> {
+  supportCaseLoadingId = id;
+  activeSupportCase = null;
+  activeSupportTimeline = [];
+  render();
+  try {
+    const [supportCase, timeline] = await Promise.all([
+      client().getSupportCase(id),
+      client().getSupportCaseTimeline(id),
+    ]);
+    if (supportCaseLoadingId !== id) return;
+    activeSupportCase = supportCase;
+    activeSupportTimeline = timeline.entries;
+  } catch (error) {
+    if (supportCaseLoadingId === id) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    }
+  } finally {
+    if (supportCaseLoadingId === id) {
+      supportCaseLoadingId = '';
+      render();
+    }
+  }
+}
+
 function recentQuarters(): string[] {
   const now = new Date();
   const y = now.getUTCFullYear();
@@ -498,6 +560,31 @@ async function pollServiceHealth(): Promise<void> {
 }
 
 function render() {
+  const storesById = new Map(stores.map((store) => [store.id, store]));
+  const orderNeedle = orderSearch.trim().toLowerCase();
+  const visibleOrders = orders.filter((order) => {
+    const store = storesById.get(order.storeId);
+    const service = getStoreService(store);
+    if (orderServiceFilter !== 'all' && service !== orderServiceFilter) return false;
+    if (!orderNeedle) return true;
+    const searchable = [
+      order.id,
+      order.status,
+      order.buyerId ?? '',
+      order.storeId,
+      store?.name ?? '',
+      ...(order.items ?? []).map((item) => item.name ?? item.productId),
+    ].join(' ').toLowerCase();
+    return searchable.includes(orderNeedle);
+  });
+  const storeNeedle = storeSearch.trim().toLowerCase();
+  const visibleStores = stores.filter((store) => {
+    const service = getStoreService(store);
+    if (storeServiceFilter !== 'all' && service !== storeServiceFilter) return false;
+    if (!storeNeedle) return true;
+    return [store.name, store.location ?? '', store.cuisine ?? ''].join(' ').toLowerCase().includes(storeNeedle);
+  });
+
   root!.innerHTML = `
     <main class="wrap">
       ${token ? `<section class="card admin-load-state" aria-live="polite" aria-busy="${loading}">
