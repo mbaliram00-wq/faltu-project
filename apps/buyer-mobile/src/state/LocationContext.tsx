@@ -34,6 +34,8 @@ export interface LocationState {
    *  "we don't deliver here" (see serviceError). */
   serviceable: boolean | null;
   serviceModes: ('food' | 'grocery')[];
+  /** Eligible outlet IDs when the backend used per-store coverage; null in city fallback or unknown state. */
+  serviceableStoreIds: string[] | null;
   /** Nearest city hit after a serviceability check; null before/without one. */
   delivery: DeliveryInfo | null;
   /** GPS permission granted but no fix yet, or fetching serviceability */
@@ -61,7 +63,11 @@ const LocationCtx = createContext<LocationContextValue | null>(null);
 /** Serviceability result shape (subset the delivery line reads). */
 export interface ServiceabilityLike {
   serviceable: boolean;
+  scope?: 'store' | 'city';
   hits?: Array<{
+    storeId?: string | null;
+    serviceable?: boolean;
+    cuisine?: string | null;
     cityName: string;
     etaMinutes: number | null;
     openNow: boolean;
@@ -104,6 +110,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     citySlug: null,
     serviceable: null,
     serviceModes: [],
+    serviceableStoreIds: null,
     delivery: null,
     loading: false,
     error: null,
@@ -142,6 +149,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           ...s,
           serviceable: null,
           serviceModes: [],
+          serviceableStoreIds: null,
           delivery: null,
           error: 'Invalid coordinates',
           serviceError: 'Invalid coordinates',
@@ -178,6 +186,11 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         ...s,
         serviceable: overallServiceable,
         serviceModes,
+        serviceableStoreIds: result.scope === 'store'
+          ? [...new Set((result.hits ?? [])
+              .filter((hit) => hit.serviceable && hit.storeId)
+              .map((hit) => String(hit.storeId)))]
+          : null,
         citySlug: citySlug ?? s.citySlug,
         delivery: toDeliveryInfo(result),
         error: null,
@@ -197,6 +210,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         ...s,
         serviceable: null,
         serviceModes: [],
+        serviceableStoreIds: null,
         delivery: null,
         serviceError: `Service check failed: ${msg}`,
       }));
@@ -278,6 +292,10 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         lng,
         label,
         citySlug,
+        serviceable: null,
+        serviceModes: [],
+        serviceableStoreIds: null,
+        delivery: null,
         loading: false,
         error: null,
       }));
@@ -313,6 +331,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       label: finalLabel,
       citySlug,
       serviceable: null, // re-check
+      serviceableStoreIds: null,
+      serviceModes: [],
       delivery: null,
       error: null,
       serviceError: null,
@@ -330,6 +350,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       citySlug: null,
       serviceable: null,
       serviceModes: [],
+      serviceableStoreIds: null,
       delivery: null,
       loading: false,
       error: null,
