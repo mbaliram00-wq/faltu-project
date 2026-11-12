@@ -160,7 +160,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const c = await api.getCart();
-      if (reqId === loadCartReqId.current) {
+      if (reqId === loadCartReqId.current && jwtSubject(tokenRef.current) === buyerId) {
         setCart(c);
         setLoadError('');
         // P2-07: persist only under the authenticated buyer's cache key.
@@ -214,7 +214,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (!isCurrentBuyer()) return;
       setHydrated(true);
 
-      if (token) {
+      if (buyerId) {
         await loadCart();
         if (!isCurrentBuyer()) return;
 
@@ -241,7 +241,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       live = false;
       loadCartReqId.current += 1;
     };
-  }, [buyerId, token, loadCart, api]);
+  }, [buyerId, loadCart, api]);
 
   // Cart lines are thin ({productId, quantity}); price them from the store's
   // catalog (once per store) so cartSubtotalPaisa is real on every screen —
@@ -375,12 +375,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const pending = qtyTarget.current[productId] ?? attempted;
         if (!buyerId) {
           setLoadError('Sign in to keep cart changes while offline.');
-          try {
-            const fresh = await api.getCart();
-            if (!buyerId && !tokenRef.current) setCart(fresh);
-          } catch {
-            setCart(null);
-          }
+          setCart(null);
           return;
         }
         await enqueueCartOp(buyerId, { type: 'setQty', productId, quantity: pending });
@@ -488,6 +483,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [api]);
 
   const checkout = useCallback(async (opts: CheckoutOptions): Promise<Order> => {
+    if (!buyerId) throw new Error('Sign in to checkout.');
     if (checkoutRef.current) throw new Error('checkout already in flight');
     if (pendingOrderId) {
       const existing = await api.getOrder(pendingOrderId).catch(() => null);
@@ -496,7 +492,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return existing;
       }
       // G2: stale pending order — clear it
-      void AsyncStorage.removeItem(PENDING_ORDER_KEY);
+      if (buyerId) void AsyncStorage.removeItem(pendingOrderKey(buyerId));
     }
     checkoutRef.current = true;
     // G7: create fresh AbortController for this checkout
@@ -524,7 +520,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       );
       // G2: persist pending order for recovery
       setPendingOrderId(order.id);
-      void AsyncStorage.setItem(PENDING_ORDER_KEY, order.id);
+      void AsyncStorage.setItem(pendingOrderKey(buyerId), order.id);
       setCheckoutState({ phase: 'SUCCESS', orderId: order.id, error: null });
       setCart(await api.getCart().catch(() => null));
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
@@ -542,7 +538,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       checkoutAbortRef.current = null;
       checkoutRef.current = false;
     }
-  }, [api, pendingOrderId]);
+  }, [api, pendingOrderId, buyerId]);
 
   return (
     <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadError, hydrated, loading, loadCart, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder, checkout }}>
