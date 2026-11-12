@@ -569,6 +569,35 @@ describe('serviceability', () => {
     expect(r.hits).toHaveLength(0);
   });
 
+  it('city-anchor fallback retains the real store intake state', async () => {
+    const pausedStore = {
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: null,
+      lng: null,
+      radiusKm: null,
+      isOpen: true,
+      intakeMode: 'PAUSED',
+      cuisine: null,
+    };
+    const findMany = vi.fn(async (args: { where: Record<string, unknown> }) =>
+      'id' in args.where ? [pausedStore] : [],
+    );
+    const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      {
+        lat: 28.46,
+        lng: 77.03,
+        now: new Date('2026-07-25T12:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.scope).toBe('city');
+    expect(r.hits[0]?.storeId).toBe(pausedStore.id);
+    expect(r.hits[0]?.openNow).toBe(false);
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+  });
+
   it('rebuildServiceabilityIndex builds coverage for all seeded cities', async () => {
     const kv = memStoreGeoKv();
     const res = await rebuildServiceabilityIndex({ geoKv: kv });
