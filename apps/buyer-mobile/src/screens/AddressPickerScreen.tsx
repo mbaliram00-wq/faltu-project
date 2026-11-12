@@ -111,11 +111,18 @@ export function AddressPickerScreen() {
     }
     setAdding(true);
     try {
-      await api.addDeliveryPin(
+      const book = await api.addDeliveryPin(
         draftPin.lat,
         draftPin.lng,
         composePinLabel(label, line1, { locality, landmark, block: blockName, district, pincode }),
       );
+      const saved = book.items?.[0];
+      if (!saved?.id) throw new Error('Address was saved, but its delivery pin could not be confirmed');
+      // Keep the primary server-side /cart/pin in sync with the new saved address.
+      // Checkout already uses the explicitly selected coordinates; this keeps
+      // other server-default consumers and future sessions consistent too.
+      const activated = await api.useDeliveryPin(saved.id);
+      await setLocation(activated.pin.lat, activated.pin.lng, activated.pin.label ?? undefined);
       setLine1('');
       setLabel('');
       setLocality('');
@@ -125,13 +132,13 @@ export function AddressPickerScreen() {
       setPincode('');
       setDraftPin(null);
       await load();
-      toast('success', 'Address added');
+      toast('success', 'Address added and selected');
     } catch (e) {
       toast('error', errorMessage(e));
     } finally {
       setAdding(false);
     }
-  }, [api, line1, label, locality, landmark, blockName, district, pincode, draftPin, load, t]);
+  }, [api, line1, label, locality, landmark, blockName, district, pincode, draftPin, load, setLocation, t]);
 
   const removeAddress = useCallback(async (id: string) => {
     try {
