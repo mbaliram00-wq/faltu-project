@@ -156,10 +156,10 @@ export function ProfileScreen() {
   }, [t]);
 
   const onShare = useCallback(() => {
-    void Share.share({ message: `Faltu — groceries and meals in 10 minutes. ${SHARE_URL}` }).catch(() => {
+    void Share.share({ message: `${t('profile.shareMessage')} ${SHARE_URL}` }).catch(() => {
       /* share sheet dismissed — not an error */
     });
-  }, []);
+  }, [t]);
 
   const onRate = useCallback(async () => {
     // Android deep-links straight to the listing; iOS has no store id in
