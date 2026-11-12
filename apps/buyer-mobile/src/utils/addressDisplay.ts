@@ -20,18 +20,21 @@ export function composePinLabel(
   details: PinAddressDetails = {},
 ): string {
   const title = label.trim();
-  const address = [
+  const parts = [
     line1,
     details.locality,
     details.landmark ? `Near ${details.landmark}` : '',
     details.block,
     details.district,
-    details.pincode,
-  ].map((part) => part?.trim() ?? '').filter(Boolean).join(', ');
-  const raw = title && address ? `${title} — ${address}` : title || address;
-  return raw.slice(0, MAX_PIN_LABEL_LEN);
+  ].map((part) => part?.trim() ?? '').filter(Boolean);
+  const main = title && parts.length ? `${title} — ${parts.join(', ')}` : title || parts.join(', ');
+  const pincode = details.pincode?.trim() ?? '';
+  // Preserve a supplied 6-digit PIN at the end even if a long locality/landmark
+  // string needs truncation; it is the most useful structured hint for sorting.
+  const suffix = pincode ? `, ${pincode}` : '';
+  const mainBudget = Math.max(0, MAX_PIN_LABEL_LEN - suffix.length);
+  return `${main.slice(0, mainBudget)}${suffix}`.slice(0, MAX_PIN_LABEL_LEN);
 }
-
 export function formatGeocode(
   row: {
     street?: string | null;
