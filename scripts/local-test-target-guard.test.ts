@@ -15,6 +15,17 @@ describe('buyer E2E target guard', () => {
     }
   });
 
+  it('does not allow hostnames that merely begin with 127', () => {
+    expect(() => assertLocalTestTarget('https://127.attacker.example', 'API_URL', {}))
+      .toThrow(/ALLOW_REMOTE_E2E_TARGETS=yes/);
+  });
+
+  it('blocks trailing-dot Faltu production host aliases', () => {
+    expect(() => assertLocalTestTarget('https://api.faltu.com.', 'API_URL', {
+      ALLOW_REMOTE_E2E_TARGETS: 'yes',
+    })).toThrow(/production hosts/);
+  });
+
   it('blocks all targets when NODE_ENV is production', () => {
     expect(() => assertLocalTestTarget('http://localhost:3000', 'API_URL', {
       NODE_ENV: 'production',
