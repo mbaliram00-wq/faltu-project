@@ -182,6 +182,7 @@ export async function replayCartQueue(
     if (!isCurrentScope()) return { replayed, rejected, blocked: true };
     try {
       await apply(op);
+      if (!isCurrentScope()) return { replayed, rejected, blocked: true };
     } catch (error) {
       if (!isCurrentScope() || isNetworkError(error)) {
         return { replayed, rejected, blocked: true };
