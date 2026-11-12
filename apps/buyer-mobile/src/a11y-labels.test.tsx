@@ -193,7 +193,6 @@ describe('every interactive node exposes label + role', () => {
         ],
         activeTab: 'home',
         onTabPress: () => undefined,
-        accent: '#000',
         navigationLabel: 'Primary navigation',
         translate: navigationTranslate,
         cartKind: 'grocery',
@@ -222,7 +221,6 @@ describe('TabBar', () => {
     ],
     activeTab: 'home',
     onTabPress: () => undefined,
-    accent: '#000',
     navigationLabel: 'Primary navigation',
     translate: navigationTranslate,
     cartKind: 'grocery',
@@ -249,7 +247,6 @@ describe('TabBar', () => {
       tabs: [{ key: 'cart', label: 'Cart', icon: 'shopping-cart', badge: 1 }],
       activeTab: 'cart',
       onTabPress: () => undefined,
-      accent: '#000',
       navigationLabel: 'Primary navigation',
       translate: navigationTranslate,
       cartKind: 'food',
@@ -257,6 +254,12 @@ describe('TabBar', () => {
     const nodes = render(food);
     expect(nodes.find((n) => n.name === 'MaterialCommunityIcons')?.iconName).toBe('food-takeout-box');
     expect(nodes.find((n) => n.testID === 'tab-cart')?.label).toBe('Food cart, 1 item');
+  });
+
+  it('shows a non-colour selected indicator only on the active tab', () => {
+    const nodes = render(element);
+    expect(nodes.find((n) => n.testID === 'tab-active-indicator-home')?.name).toBe('View');
+    expect(nodes.find((n) => n.testID === 'tab-active-indicator-cart')).toBeUndefined();
   });
 
   it('container exposes a labelled role=tablist', () => {

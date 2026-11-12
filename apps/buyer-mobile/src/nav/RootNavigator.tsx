@@ -16,7 +16,6 @@ import { logEvent } from '../observability/logger';
 import { AuthScreen } from '../screens/AuthScreen';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { HomeStack, SearchStack, CartStack, OrdersStack, ProfileStack } from './stacks';
-import { useService } from '../state/ServiceContext';
 import { useCatalog } from '../state/CatalogContext';
 import { useCart } from '../state/CartProvider';
 import { inferCartKind } from './cartKind';
@@ -44,7 +43,6 @@ function getLeafRouteName(state: NavigationState): string {
 export function RootNavigator({ cartCount = 0 }: { cartCount?: number }) {
   const { colors } = useTheme();
   const { t } = useLocale();
-  const { config } = useService();
   const { stores } = useCatalog();
   const { cart } = useCart();
   const { token, loading: authLoading } = useSecureAuth();
@@ -109,7 +107,6 @@ export function RootNavigator({ cartCount = 0 }: { cartCount?: number }) {
                 <TabBar
                   tabs={tabsWithBadges}
                   activeTab={tabRouteName}
-                  accent={config.tint}
                   cartKind={cartKind}
                   navigationLabel={t('nav.primary')}
                   translate={t}

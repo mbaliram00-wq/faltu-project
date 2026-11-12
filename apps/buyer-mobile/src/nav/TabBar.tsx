@@ -1,6 +1,6 @@
 /**
  * TabBar — Home · Discover · Cart · Orders · You
- * Route keys stay home/search/cart/orders/profile. Service tint from SoT.
+ * Route keys stay home/search/cart/orders/profile. Active destination uses the shared brand accent; service tints remain contextual.
  * ponytail: one server cart; "both" is reserved for a future dual-cart, never faked.
  */
 import React from 'react';
@@ -55,7 +55,6 @@ interface TabBarProps {
   tabs: Tab[];
   activeTab: string;
   onTabPress: (key: string) => void;
-  accent: string;
   navigationLabel: string;
   translate: (key: string) => string;
   cartKind?: CartKind;
@@ -64,7 +63,7 @@ interface TabBarProps {
 export const TAB_BAR_HEIGHT = 56;
 export const TAB_BAR_FLOAT_GAP = 10;
 
-export function TabBar({ tabs, activeTab, onTabPress, accent, navigationLabel, translate, cartKind = 'empty' }: TabBarProps) {
+export function TabBar({ tabs, activeTab, onTabPress, navigationLabel, translate, cartKind = 'empty' }: TabBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const padBottom = Math.max(insets.bottom, 8);
@@ -80,7 +79,7 @@ export function TabBar({ tabs, activeTab, onTabPress, accent, navigationLabel, t
           styles.tabBar,
           {
             backgroundColor: colors.surface,
-            borderColor: colors.border,
+            borderColor: colors.borderStrong,
           },
           elevation(colors.shadow, 'raised'),
         ]}
@@ -90,7 +89,7 @@ export function TabBar({ tabs, activeTab, onTabPress, accent, navigationLabel, t
         {tabs.map((tab) => {
           const isActive = activeTab === tab.key;
           const isCart = tab.key === 'cart';
-          const color = isActive ? accent : colors.textMuted;
+          const color = isActive ? colors.accent : colors.textMuted;
           const a11y = isCart ? cartA11y(cartKind, tab.badge, translate) : tab.label;
 
           return (
@@ -112,6 +111,12 @@ export function TabBar({ tabs, activeTab, onTabPress, accent, navigationLabel, t
                       {tab.badge > 99 ? '99+' : tab.badge}
                     </Text>
                   </View>
+                ) : null}
+                {isActive ? (
+                  <View
+                    testID={`tab-active-indicator-${tab.key}`}
+                    style={[styles.activeIndicator, { backgroundColor: colors.accent }]}
+                  />
                 ) : null}
               </View>
               <Text
@@ -155,6 +160,13 @@ const styles = StyleSheet.create({
     minWidth: 48,
     height: 32,
     borderRadius: 16,
+  },
+  activeIndicator: {
+    position: 'absolute',
+    bottom: 0,
+    width: 20,
+    height: 3,
+    borderRadius: 2,
   },
   label: { fontWeight: '500' },
   labelActive: { fontWeight: '700' },
