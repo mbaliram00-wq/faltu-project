@@ -1332,8 +1332,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
 
       ` : ''}
       <p class="status admin-status" role="status" aria-live="polite">${escapeHtml(statusMsg)}</p>
-        </div>
-      </div>` : ''}
+      ${me ? '</div></div>' : ''}
     </main>
   `;
   if (modalHtml) root!.insertAdjacentHTML('beforeend', modalHtml);
