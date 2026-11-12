@@ -12,7 +12,7 @@ Do not:
 - update `StockSlot` or `StockOperation` directly in a production database;
 - retry a generic order status transition to force the inventory hook to run;
 - issue release, consume, restock or count operations without confirming the intended physical and ledger effect;
-- treat `stuckOperations[].createdAt` as the inventory-hook attempt time. It is the latest matching terminal `OrderEvent.createdAt`, or `null` for legacy orders without a matching event;
+- infer the inventory-hook attempt time from `stuckOperations[].createdAt`; it is only the latest matching terminal `OrderEvent.createdAt`, or `null` for legacy orders without a matching event;
 - treat an empty report as proof that all reservations and order lines reconcile.
 
 The order transition and inventory mutation are separate commits. The status route returns an already-committed same-status order without executing the hook again. This prevents duplicate effects but means a request retry is not a repair procedure.
