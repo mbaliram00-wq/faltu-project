@@ -31,6 +31,7 @@ import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { composePinLabel, pinLines } from '../utils/addressDisplay';
 import { useLocale } from '../i18n/LocaleProvider';
+import AddressPinMap from '../components/AddressPinMap';
 
 const ADDR_SKELETON: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.7, heightPx: 16 },
@@ -60,6 +61,7 @@ export function AddressPickerScreen() {
   const [pincode, setPincode] = useState('');
   const [draftPin, setDraftPin] = useState<{ lat: number; lng: number } | null>(null);
   const [pinningDraft, setPinningDraft] = useState(false);
+  const [editingDraftPin, setEditingDraftPin] = useState(false);
   const [adding, setAdding] = useState(false);
   const [selectingAddressId, setSelectingAddressId] = useState<string | null>(null);
   const line1Ref = React.useRef<any>(null);
@@ -85,6 +87,7 @@ export function AddressPickerScreen() {
 
   const captureAddressPin = useCallback(async () => {
     setPinningDraft(true);
+    setEditingDraftPin(false);
     try {
       // Always acquire a fresh fix for a new address. Reusing the last cached
       // buyer location silently attached typed address text to stale coords.
@@ -128,6 +131,7 @@ export function AddressPickerScreen() {
       setDistrict('');
       setPincode('');
       setDraftPin(null);
+      setEditingDraftPin(false);
       await load();
       // Keep the primary server-side /cart/pin in sync with the new saved address.
       // Checkout already uses the explicitly selected coordinates; this keeps
@@ -268,6 +272,34 @@ export function AddressPickerScreen() {
             {draftPin ? t('addr.pinCaptured') : t('addr.pinForAddress')}
           </Text>
         </TouchableOpacity>
+        {draftPin && Platform.OS !== 'web' ? (
+          <View style={{ gap: 8 }}>
+            <TouchableOpacity
+              testID="address-adjust-map"
+              style={[styles.gpsBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
+              onPress={() => setEditingDraftPin((open) => !open)}
+              disabled={adding || pinningDraft}
+              accessibilityRole="button"
+              accessibilityLabel={t('addr.adjustPin')}
+              accessibilityState={{ selected: editingDraftPin, disabled: adding || pinningDraft }}
+            >
+              <Feather name="map" size={16} color={colors.accent} />
+              <Text style={[type.bodyStrong, { color: colors.accent }]}>{t('addr.adjustPin')}</Text>
+            </TouchableOpacity>
+            {editingDraftPin ? (
+              <AddressPinMap
+                key={`${draftPin.lat}:${draftPin.lng}`}
+                initialLocation={draftPin}
+                onCancel={() => setEditingDraftPin(false)}
+                onConfirm={(point) => {
+                  setDraftPin(point);
+                  setEditingDraftPin(false);
+                  toast('success', t('addr.pinAdjusted'));
+                }}
+              />
+            ) : null}
+          </View>
+        ) : null}
         <TouchableOpacity
           style={[styles.addBtn, { backgroundColor: colors.accent }, (adding || !line1.trim() || !draftPin) && { opacity: DISABLED_OPACITY }]}
           onPress={() => void addAddress()}
