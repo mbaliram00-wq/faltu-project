@@ -26,6 +26,23 @@ export interface CartQueueOp {
 
 type NewCartQueueOp = Omit<CartQueueOp, 'queueId' | 'timestamp'>;
 
+export function isRetryableCartError(error: unknown): boolean {
+  const message = String((error as Error)?.message ?? error).toLowerCase();
+  return [
+    'network',
+    'fetch',
+    'econnrefused',
+    'econnreset',
+    'enotfound',
+    'etimedout',
+    'timeout',
+    'socket',
+    'connect',
+    'aborted',
+  ].some((pattern) => message.includes(pattern))
+    || /\\bhttp\\s+(408|429|500|502|503|504)\\b/.test(message);
+}
+
 let mutationTail: Promise<void> = Promise.resolve();
 
 function serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
