@@ -57,7 +57,7 @@ setup:
 	@echo "==> Initializing database from baseline migrations..."
 	@DB_INIT_CONFIRM=yes pnpm db:init
 	@echo "==> Seeding data..."
-	@pnpm --filter @faltu/db db:seed
+	@ALLOW_DEMO_SEED=yes pnpm --filter @faltu/db db:seed
 	@echo "==> Done. Run 'make dev' to start the monolith."
 
 dev:
