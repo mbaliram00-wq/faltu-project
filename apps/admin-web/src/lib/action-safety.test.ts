@@ -12,6 +12,7 @@ const KINDS: AdminActionKind[] = [
   'FLAG_DISABLE',
   'FLAG_ENABLE',
   'CITY_CONFIG',
+  'OUTLET_GEO_UPDATE',
   'PROMO_DISABLE',
   'PROMO_ENABLE',
   'AUTO_ASSIGN',
@@ -42,6 +43,7 @@ describe('actionImpact', () => {
       'FLAG_KILL',
       'FLAG_DISABLE',
       'CITY_CONFIG',
+      'OUTLET_GEO_UPDATE',
     ];
     for (const kind of danger) {
       expect(actionImpact(kind, 'x').tone).toBe('danger');
