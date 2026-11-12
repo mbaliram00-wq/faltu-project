@@ -27,7 +27,8 @@ export type AdminActionKind =
   | 'FLAG_UNKILL'
   | 'RESOLVE_SUPPORT_CASE'
   | 'CLOSE_SUPPORT_CASE'
-  | 'REOPEN_SUPPORT_CASE';
+  | 'REOPEN_SUPPORT_CASE'
+  | 'REPLY_SUPPORT_CASE';
 
 export interface ActionImpact {
   title: string;
@@ -170,6 +171,13 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
         title: 'Reopen support case?',
         message: `Support case ${target} will return to the OPEN queue for follow-up.`,
         confirmLabel: 'Reopen case',
+        tone: 'primary',
+      };
+    case 'REPLY_SUPPORT_CASE':
+      return {
+        title: 'Send support reply?',
+        message: `A message will be sent to the customer or rider on support case ${target}.`,
+        confirmLabel: 'Send reply',
         tone: 'primary',
       };
   }
