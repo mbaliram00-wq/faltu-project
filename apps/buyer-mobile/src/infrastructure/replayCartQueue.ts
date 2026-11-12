@@ -74,6 +74,10 @@ export async function replayCartQueue<Cart>(
         case 'clear':
           cart = await api.clearCart();
           break;
+        default: {
+          const unreachable: never = op;
+          throw new Error(`Unsupported offline cart operation: ${String(unreachable)}`);
+        }
       }
       handlers.onCart(cart);
       applied += 1;
