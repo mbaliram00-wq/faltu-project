@@ -13,7 +13,7 @@ describe('shouldShowTabBar', () => {
     ['orders', 'ordersMain'],
     ['profile', 'profile'],
     ['profile', 'profileMain'],
-  ])('shows the dock at tab root %s/%s', (tab, leaf) => {
+  ] as const)('shows the dock at tab root %s/%s', (tab, leaf) => {
     expect(shouldShowTabBar(tab, leaf)).toBe(true);
   });
 
@@ -38,7 +38,7 @@ describe('shouldShowTabBar', () => {
     ['profile', 'help'],
     ['profile', 'privacy'],
     ['unknown', 'homeMain'],
-  ])('hides the dock on nested route %s/%s', (tab, leaf) => {
+  ] as const)('hides the dock on nested route %s/%s', (tab, leaf) => {
     expect(shouldShowTabBar(tab, leaf)).toBe(false);
   });
 });
