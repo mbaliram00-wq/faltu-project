@@ -24,7 +24,10 @@ export type AdminActionKind =
   | 'AUTO_ASSIGN'
   | 'ASSIGN_RIDER'
   | 'RESTOCK_INVENTORY'
-  | 'FLAG_UNKILL';
+  | 'FLAG_UNKILL'
+  | 'RESOLVE_SUPPORT_CASE'
+  | 'CLOSE_SUPPORT_CASE'
+  | 'REOPEN_SUPPORT_CASE';
 
 export interface ActionImpact {
   title: string;
@@ -147,6 +150,27 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
         message: `Flag ${target} will be removed from kill-switch state and enabled for its configured rollout scope.`,
         confirmLabel: 'Restore flag',
         tone: 'danger',
+      };
+    case 'RESOLVE_SUPPORT_CASE':
+      return {
+        title: 'Resolve support case?',
+        message: `Support case ${target} will be marked RESOLVED. Confirm the buyer or rider issue has been addressed.`,
+        confirmLabel: 'Mark resolved',
+        tone: 'primary',
+      };
+    case 'CLOSE_SUPPORT_CASE':
+      return {
+        title: 'Close support case?',
+        message: `Support case ${target} will be marked CLOSED and removed from the active support queue.`,
+        confirmLabel: 'Close case',
+        tone: 'primary',
+      };
+    case 'REOPEN_SUPPORT_CASE':
+      return {
+        title: 'Reopen support case?',
+        message: `Support case ${target} will return to the OPEN queue for follow-up.`,
+        confirmLabel: 'Reopen case',
+        tone: 'primary',
       };
   }
 }
