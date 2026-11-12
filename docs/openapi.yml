@@ -9354,11 +9354,15 @@ paths:
       tags:
       - Config
       summary: Check serviceability for lat/lng
-      description: 'City anchors + hours. With the GeoHash coverage index built (see
+      description: 'Per-outlet coverage when store coordinates are configured. GeoHash
 
-        POST /config/serviceability/reload), candidates resolve via tile lookup
+        tiles (resolution 7, fallback 6) narrow candidate stores; exact Haversine
 
-        (res 7, fallback 6); index miss fails open to full haversine scan.
+        distance, partner intake and linked city hours are checked per hit. An
+
+        empty/unavailable index falls back to the database scan. Without outlet
+
+        coordinates, the legacy city-anchor response is returned with scope=city.
 
         '
       operationId: checkServiceability
@@ -17433,11 +17437,16 @@ components:
           type: string
         closeLocal:
           type: string
+        cuisine:
+          type: string
+          nullable: true
+          description: null = grocery/dark store; string = restaurant cuisine
     ServiceabilityResult:
       type: object
       required:
       - lat
       - lng
+      - scope
       - serviceable
       - hits
       properties:
@@ -17445,6 +17454,12 @@ components:
           type: number
         lng:
           type: number
+        scope:
+          type: string
+          enum:
+          - store
+          - city
+          description: store = per-outlet coverage; city = legacy city-anchor fallback
         serviceable:
           type: boolean
         best:
