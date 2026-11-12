@@ -8,6 +8,7 @@ import type { PromoKind, UpdateCityInput, UpdateFlagInput, UpdatePromoInput } fr
 export type ConfigRouteDeps = ConfigServiceDeps;
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const STORE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function parseCityPatch(body: unknown): UpdateCityInput {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -715,7 +716,9 @@ export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeo
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req, res) => {
-      res.json(await service.storeGeoOf(String(req.params['storeId']), deps));
+      const storeId = String(req.params['storeId']);
+      if (!STORE_ID_RE.test(storeId)) throw badRequest('storeId must be a UUID');
+      res.json(await service.storeGeoOf(storeId, deps));
     }),
   );
 
@@ -725,14 +728,20 @@ export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeo
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req, res) => {
+      const storeId = String(req.params['storeId']);
+      if (!STORE_ID_RE.test(storeId)) throw badRequest('storeId must be a UUID');
       const body = req.body as { lat?: unknown; lng?: unknown; radiusKm?: unknown } | null;
       if (!body) throw badRequest('lat/lng required');
-      const lat = Number(body['lat']);
-      const lng = Number(body['lng']);
-      const radiusKm = body['radiusKm'] === undefined ? undefined : Number(body['radiusKm']);
-      res.json(
-        await service.setStoreGeo(String(req.params['storeId']), { lat, lng, radiusKm }, deps),
-      );
+      if (typeof body['lat'] !== 'number' || typeof body['lng'] !== 'number') {
+        throw badRequest('lat and lng must be numbers');
+      }
+      if (body['radiusKm'] !== undefined && typeof body['radiusKm'] !== 'number') {
+        throw badRequest('radiusKm must be a number');
+      }
+      const lat = body['lat'];
+      const lng = body['lng'];
+      const radiusKm = body['radiusKm'] as number | undefined;
+      res.json(await service.setStoreGeo(storeId, { lat, lng, radiusKm }, deps));
     }),
   );
 
