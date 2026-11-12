@@ -141,6 +141,22 @@ describe('cartQueue replay', () => {
     expect(remaining.map((op) => op.type)).toEqual(['setQty', 'remove']);
   });
 
+  it('stops after the in-flight operation when the active buyer changes', async () => {
+    await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'a-1' }, 'buyer:a');
+    await enqueueCartOp({ type: 'remove', productId: 'p2' }, 'buyer:a');
+    let current = true;
+    const seen: string[] = [];
+    const result = await replayCartQueue(async (op) => {
+      seen.push(op.type);
+      current = false;
+    }, () => false, undefined, 'buyer:a', () => current);
+
+    expect(result).toEqual({ replayed: 1, rejected: 0, blocked: true });
+    expect(seen).toEqual(['add']);
+    expect(await cartQueueLength('buyer:a')).toBe(1);
+    expect((await peekCartOp('buyer:a'))?.type).toBe('remove');
+  });
+
   it('preserves original add idempotency key after a lost response and retries the same payload', async () => {
     await enqueueCartOp({ type: 'add', storeId: 'store', productId: 'milk', quantity: 2, idempotencyKey: 'stable-request-1' });
     let attempts = 0;
