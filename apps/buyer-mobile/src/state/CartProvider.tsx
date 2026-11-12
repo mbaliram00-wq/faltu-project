@@ -352,7 +352,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       if (isNetworkError(e)) {
         const pending = qtyTarget.current[productId] ?? attempted;
-        if (pending > 0) await enqueueCartOp({ type: 'setQty', productId, quantity: pending });
+        await enqueueCartOp({ type: 'setQty', productId, quantity: pending });
         return;
       }
       const msg = e instanceof Error ? e.message : String(e);
