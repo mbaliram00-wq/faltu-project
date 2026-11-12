@@ -28,8 +28,11 @@ describe('new delivery address pin integrity', () => {
     expect(add).toContain('if (!draftPin)');
     expect(add).toContain('draftPin.lat');
     expect(add).toContain('draftPin.lng');
+    expect(add).toContain('const activated = await api.useDeliveryPin(saved.id);');
+    expect(add).toContain('await setLocation(activated.pin.lat, activated.pin.lng');
+    expect(add).toContain("toast('error', `Address saved, but selection failed:");
     expect(add).not.toContain('lat != null && lng != null');
-    expect(source).toContain('const fix = await requestLocation();');
+    expect(source).toContain('const fix = await requestLocation({ apply: false });');
   });
 
   it('collects Bihar locality details without making PIN code mandatory', () => {
