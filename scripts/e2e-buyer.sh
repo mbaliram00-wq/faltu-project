@@ -24,6 +24,24 @@ TAG="${FLOWS_TAG:-}"
 
 fail() { echo "E2E preflight FAIL: $*" >&2; exit 2; }
 
+# Refuse production/remote targets before health checks or fixture mutations.
+node --input-type=module - "$API" <<'NODE'
+import { assertLocalTestTarget } from './scripts/local-test-target-guard.mjs';
+assertLocalTestTarget(process.argv[2], 'API_URL');
+NODE
+
+# A per-run buyer must be shared by Metro's dev-login seam and the fixture
+# process. This prevents the runner from clearing one account while the app
+# signs into another.
+if [ -n "${E2E_BUYER_ID:-}" ]; then
+  [[ "$E2E_BUYER_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]] \
+    || fail "E2E_BUYER_ID must be a UUID v4"
+  [ "${EXPO_PUBLIC_E2E_BUYER_ID:-}" = "$E2E_BUYER_ID" ] \
+    || fail "EXPO_PUBLIC_E2E_BUYER_ID must match E2E_BUYER_ID and be set before Metro starts"
+else
+  echo "WARNING: using the shared Prisma seed buyer; use a fresh account for isolated runs." >&2
+fi
+
 # Flows that need a wrapper (backend down, stock patch, hours, pin-clear).
 # Only applied when expanding a directory — explicit paths always run.
 skip_auto() {
