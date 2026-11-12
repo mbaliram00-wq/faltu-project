@@ -60,7 +60,7 @@ export interface ConfigServiceDeps {
 
 /** Dirty marker: a non-empty but stale GeoHash index can omit newly moved outlets. */
 export const STORE_GEO_INDEX_DIRTY_KEY = 'faltu:geo:store:index_dirty';
-const STORE_GEO_INDEX_DIRTY_TTL_SEC = 86_400; // Match the 24h coverage-bucket TTL; missing marker forces a full scan.
+const STORE_GEO_INDEX_DIRTY_TTL_SEC = 82_800; // 23h, safely below 24h coverage-bucket TTL.
 
 async function markStoreGeoIndexDirty(deps: ConfigServiceDeps): Promise<void> {
   if (!deps.geoKv) return;
