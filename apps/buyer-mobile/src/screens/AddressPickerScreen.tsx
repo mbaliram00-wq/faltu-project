@@ -88,7 +88,7 @@ export function AddressPickerScreen() {
     try {
       // Always acquire a fresh fix for a new address. Reusing the last cached
       // buyer location silently attached typed address text to stale coords.
-      const fix = await requestLocation();
+      const fix = await requestLocation({ apply: false });
       if (!fix) {
         toast('error', 'Location unavailable — allow GPS or choose a saved address');
         return;
