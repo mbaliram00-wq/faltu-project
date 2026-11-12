@@ -13,8 +13,8 @@
  * Held sockets are reset when the process exits, which is exactly what the
  * flows observe when the wrapper restores the real backend.
  *
- * The dev-login token is NOT verified anywhere while the fake runs — fixtures
- * only JSON.parse() it. Signature is real HS256 anyway for realism.
+ * The dev-login token is only parsed by the fixture runner; no auth verifier
+ * runs while this fake is serving requests. It returns a sentinel, not a JWT.
  */
 import http from 'node:http';
 
@@ -25,7 +25,7 @@ if (MODE !== 'destroy' && MODE !== 'hold') {
 }
 
 const PORT = 3000;
-// Same dev secret docker-compose.yml sets for the monolith (committed there).
+// No signing key is needed: this stub only satisfies fixture preflight.
 
 const isWhitelisted = (url) =>
   url === '/health' ||
