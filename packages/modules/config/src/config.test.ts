@@ -799,6 +799,7 @@ describe('serviceability', () => {
       isOpen: true,
       intakeMode: 'OPEN',
       cuisine: 'Biryani',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
     };
     const groceryStore = {
       id: '22222222-2222-4222-8222-222222222222',
@@ -869,6 +870,7 @@ describe('serviceability', () => {
       isOpen: true,
       intakeMode: 'OPEN',
       cuisine: 'Biryani',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
     });
     const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
     const r = await checkServiceability(
