@@ -40,7 +40,7 @@ function weekToDateRange(week: string): { start: Date; end: Date } {
   return { start, end };
 }
 
-/** C1.2: Weekly batch - calculate settlements for partners after rider rate approval. */
+/** C1.2: Weekly batch - fail closed when a delivered rider order lacks an approved rate. */
 export async function calculateWeeklySettlements(
   week?: string,
 ): Promise<PayoutSettlement[]> {
