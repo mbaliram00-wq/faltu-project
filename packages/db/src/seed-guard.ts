@@ -36,7 +36,7 @@ export function assertDemoSeedAllowed(env: DemoSeedEnvironment): void {
   if (!databaseName) throw new Error('Refusing demo seed: DATABASE_URL must include a database name.');
 
   const hostname = databaseUrl.hostname.toLowerCase();
-  const localHosts = new Set(['localhost', '127.0.0.1', '::1', 'postgres']);
+  const localHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]', 'postgres']);
   if (!localHosts.has(hostname) && env.ALLOW_REMOTE_DEMO_SEED !== 'yes') {
     throw new Error(
       'Refusing demo seed: remote database targets require ALLOW_REMOTE_DEMO_SEED=yes in addition to ALLOW_DEMO_SEED=yes.',
