@@ -296,33 +296,40 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (addToCartInFlight.current.has(productId)) return;
     addToCartInFlight.current.add(productId);
     const mutationId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const queueOfflineAdd = async () => {
+      await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1, customizations, idempotencyKey: mutationId });
+      logEvent('cart.add_offline', { productId, storeId });
+      // Optimistic local update mirrors the action queued for the next sync.
+      setCart((prev) => {
+        if (!prev) return prev;
+        const items = [...prev.items];
+        const idx = items.findIndex((i) => String(i.productId) === productId);
+        if (idx >= 0) {
+          items[idx] = { ...items[idx], quantity: items[idx].quantity + 1 };
+        } else {
+          items.push({ productId, quantity: 1, customizations });
+        }
+        return { ...prev, items };
+      });
+    };
     try {
       await replayQueue();
-      const c = await api.addCartItem(storeId, productId, 1, customizations, mutationId);
-      setCart(c);
+      // Never send a newer mutation ahead of older unsynced intent.
+      if (await cartQueueLength() > 0) {
+        await queueOfflineAdd();
+        return;
+      }
+      const nextCart = await api.addCartItem(storeId, productId, 1, customizations, mutationId);
+      setCart(nextCart);
       if (!_firstCartAddLogged) {
         _firstCartAddLogged = true;
         const durationMs = Date.now() - _appStartTime;
         logEvent('app.time_to_cart_add', { durationMs });
       }
-      logEvent('cart.add', { productId, storeId, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
+      logEvent('cart.add', { productId, storeId, cartCount: nextCart.items.reduce((s: number, i: any) => s + i.quantity, 0) });
     } catch (e) {
-      // Offline: queue for replay
       if (isRetryableCartError(e)) {
-        await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1, customizations, idempotencyKey: mutationId });
-        logEvent('cart.add_offline', { productId, storeId });
-        // Optimistic local update
-        setCart((prev) => {
-          if (!prev) return prev;
-          const items = [...prev.items];
-          const idx = items.findIndex((i) => String(i.productId) === productId);
-          if (idx >= 0) {
-            items[idx] = { ...items[idx], quantity: items[idx].quantity + 1 };
-          } else {
-            items.push({ productId, quantity: 1, customizations });
-          }
-          return { ...prev, items };
-        });
+        await queueOfflineAdd();
         return;
       }
       throw e;
@@ -370,7 +377,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       if (isRetryableCartError(e)) {
         const pending = qtyTarget.current[productId] ?? attempted;
-        if (pending > 0) await enqueueCartOp({ type: 'setQty', productId, quantity: pending });
+        if (pending <= 0) await enqueueCartOp({ type: 'remove', productId });
+        else await enqueueCartOp({ type: 'setQty', productId, quantity: pending });
         return;
       }
       const msg = e instanceof Error ? e.message : String(e);
@@ -401,6 +409,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const setQty = useCallback(async (productId: string, next: number) => {
     await replayQueue();
     const target = Math.min(Math.max(next, 0), 99);
+    if (await cartQueueLength() > 0) {
+      if (target === 0) await enqueueCartOp({ type: 'remove', productId });
+      else await enqueueCartOp({ type: 'setQty', productId, quantity: target });
+      applyQtyLocal(productId, target);
+      return;
+    }
     qtyTarget.current[productId] = target;
     applyQtyLocal(productId, target);
     const running = qtyRunner.current[productId];
@@ -426,6 +440,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     removeFromCartRef.current = true;
     try {
       await replayQueue();
+      if (await cartQueueLength() > 0) {
+        await enqueueCartOp({ type: 'remove', productId });
+        setCart((prev) => prev
+          ? { ...prev, items: prev.items.filter((i) => String(i.productId) !== productId) }
+          : prev);
+        return;
+      }
       const c = await api.removeCartItem(productId);
       setCart(c);
       logEvent('cart.remove', { productId, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
@@ -449,6 +470,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     clearCartRef.current = true;
     try {
       await replayQueue();
+      if (await cartQueueLength() > 0) {
+        await enqueueCartOp({ type: 'clear' });
+        setCart((prev) => (prev ? { ...prev, items: [] } : prev));
+        return;
+      }
       const c = await api.clearCart();
       setCart(c);
       logEvent('cart.clear', {});
@@ -466,6 +492,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const reorder = useCallback(async (orderId?: string) => {
     await replayQueue();
+    if (await cartQueueLength() > 0) {
+      throw new Error('Your cart still has offline changes syncing. Reconnect before reordering.');
+    }
     const r = await api.reorderCart(orderId);
     setCart(r.cart);
   }, [api, replayQueue]);
