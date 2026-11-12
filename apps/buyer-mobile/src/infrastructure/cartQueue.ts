@@ -3,6 +3,8 @@
  *
  * A queue is partitioned by the authenticated buyer subject. A different
  * signed-in account can never dequeue or replay another buyer's pending ops.
+ * The legacy unscoped queue is deliberately not migrated: it has no owner
+ * metadata, so assigning it to the current account could leak buyer data.
  * Storage access is serialized within this JS runtime.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
