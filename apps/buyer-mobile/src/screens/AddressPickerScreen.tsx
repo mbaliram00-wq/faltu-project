@@ -118,11 +118,8 @@ export function AddressPickerScreen() {
       );
       const saved = book.items?.[0];
       if (!saved?.id) throw new Error('Address was saved, but its delivery pin could not be confirmed');
-      // Keep the primary server-side /cart/pin in sync with the new saved address.
-      // Checkout already uses the explicitly selected coordinates; this keeps
-      // other server-default consumers and future sessions consistent too.
-      const activated = await api.useDeliveryPin(saved.id);
-      await setLocation(activated.pin.lat, activated.pin.lng, activated.pin.label ?? undefined);
+      // Clear the draft as soon as the address book write succeeds, so a later
+      // activation failure cannot cause a duplicate address on the next tap.
       setLine1('');
       setLabel('');
       setLocality('');
@@ -132,7 +129,16 @@ export function AddressPickerScreen() {
       setPincode('');
       setDraftPin(null);
       await load();
-      toast('success', 'Address added and selected');
+      // Keep the primary server-side /cart/pin in sync with the new saved address.
+      // Checkout already uses the explicitly selected coordinates; this keeps
+      // other server-default consumers and future sessions consistent too.
+      try {
+        const activated = await api.useDeliveryPin(saved.id);
+        await setLocation(activated.pin.lat, activated.pin.lng, activated.pin.label ?? undefined);
+        toast('success', 'Address added and selected');
+      } catch (e) {
+        toast('error', `Address saved, but selection failed: ${errorMessage(e)}. Select it from the list to retry.`);
+      }
     } catch (e) {
       toast('error', errorMessage(e));
     } finally {
