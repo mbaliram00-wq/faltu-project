@@ -23,6 +23,8 @@ export interface CartReplayHandlers<Cart> {
   onCart(cart: Cart): void;
   onError(message: string): void;
   isNetworkError(error: unknown): boolean;
+  /** False once the authenticated buyer changes; the pass must stop immediately. */
+  isCurrentBuyer?: () => boolean;
 }
 
 export interface CartReplayResult {
@@ -45,6 +47,9 @@ export async function replayCartQueue<Cart>(
   let rejected = 0;
 
   while (true) {
+    if (handlers.isCurrentBuyer && !handlers.isCurrentBuyer()) {
+      return { applied, rejected, paused: true };
+    }
     const op = await queue.dequeueNextCartOp();
     if (!op) return { applied, rejected, paused: false };
 
@@ -79,14 +84,22 @@ export async function replayCartQueue<Cart>(
           throw new Error(`Unsupported offline cart operation: ${String(unreachable)}`);
         }
       }
-      handlers.onCart(cart);
+      // The mutation may have completed for the previous account while a
+      // session switch occurred. Do not publish its cart into the new account.
       applied += 1;
+      if (handlers.isCurrentBuyer && !handlers.isCurrentBuyer()) {
+        return { applied, rejected, paused: true };
+      }
+      handlers.onCart(cart);
     } catch (error) {
       if (handlers.isNetworkError(error)) {
         await queue.prependCartOps([op]);
         return { applied, rejected, paused: true };
       }
 
+      if (handlers.isCurrentBuyer && !handlers.isCurrentBuyer()) {
+        return { applied, rejected, paused: true };
+      }
       const message = error instanceof Error ? error.message : String(error);
       handlers.onError(message);
       rejected += 1;
