@@ -45,6 +45,7 @@ export {
   geoIndexStoreCoverage,
   geoIndexStoreCoverages,
   geoRemoveStoreCoverage,
+  geoReplaceStoreCoverage,
   findCoveredStoreIds,
   memStoreGeoKv,
 } from './store-geo.js';
