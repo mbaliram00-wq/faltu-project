@@ -80,8 +80,11 @@ export function AddressPickerScreen() {
     if (!line1.trim()) { toast('info', 'Enter an address'); return; }
     setAdding(true);
     try {
-      const fix = lat != null && lng != null ? { lat, lng } : await requestLocation();
-      if (!fix) { toast('error', 'Location unavailable — allow GPS to save a pin'); return; }
+      // Always acquire a fresh fix for a new saved address. Reusing the
+      // cached active pin can attach a newly typed Home/Work label to an
+      // unrelated address the buyer selected earlier.
+      const fix = await requestLocation();
+      if (!fix) { toast('error', 'Could not get a fresh GPS fix — enable location and retry'); return; }
       await api.addDeliveryPin(fix.lat, fix.lng, composePinLabel(label, line1));
       setLine1('');
       setLabel('');
@@ -92,7 +95,7 @@ export function AddressPickerScreen() {
     } finally {
       setAdding(false);
     }
-  }, [api, line1, label, load, lat, lng, requestLocation]);
+  }, [api, line1, label, load, requestLocation]);
 
   const removeAddress = useCallback(async (id: string) => {
     try {
@@ -139,6 +142,9 @@ export function AddressPickerScreen() {
 
       {/* Add form */}
       <View style={styles.form}>
+        <Text style={[type.caption, { color: colors.textMuted }]}>
+          The pin is saved at your fresh GPS position. Enter the house, village, tola or landmark details for the rider; typed text is not automatically geocoded.
+        </Text>
         <TextInput
           ref={line1Ref}
           style={styles.input}
