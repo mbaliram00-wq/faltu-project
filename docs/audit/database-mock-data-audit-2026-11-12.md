@@ -1,7 +1,7 @@
 # Database and mock-data audit — 2026-11-12
 
 **Status:** Execution branch prepared; automated checks must run in CI before merge.
-**Scope:** Prisma schema and migration chain, PostgreSQL/Redis seed, dark-store mobile mock data/client, development mock gate, and database setup documentation.
+**Scope:** Prisma schema and migration chain, PostgreSQL/Redis seed, dark-store mobile mock data/client, development mock gate, E2E fixture endpoint safety, and database setup documentation.
 
 ## Changes executed
 
@@ -12,7 +12,8 @@
 | DB3 | P1 | `make setup`, `make db-reset`, and `db:dev:new` need to continue seeding local demo data under the new guard. | Added explicit opt-in only to these local development bootstrap paths; documented manual opt-in in `docs/modules/db.md`, `docs/DATA_MIGRATION.md`, and `.env.example`. |
 | DB4 | P1 | Mock generator used a global advancing PRNG/counter and import-time clock; repeated builds from the same seed could differ. | Added per-build seed reset and injectable `now`/seed options; scenario generation resets deterministically from its scenario key and inherits the base dataset clock. |
 | DB5 | P1 | Dark-store mock selection depended only on an Expo public environment variable and the dev-tools panel could also be surfaced by that variable. | Required `__DEV__` for mock selection and demo-scenario controls. Production cannot activate the mock client by setting `EXPO_PUBLIC_USE_MOCK`. |
-| DB6 | P2 | Mock dispatch and return-completion methods could report success without simulating backend state changes. | Unsupported methods now reject explicitly instead of falsely reporting success. Added regression tests. |
+| DB6 | P1 | Mock client methods could apply store mutations to arbitrary store IDs, accept invalid picker/inventory quantities, or cancel orders outside the legal lifecycle. | Added seeded-store scoping, picker/inventory validation, legal cancellation checks, and explicit rejection of unsupported dispatch/return operations. Added regression tests. |
+| DB7 | P0 | E2E fixture scripts accepted arbitrary API, WebSocket and Redis URLs; a mistyped environment variable could direct cart clears or demo orders at shared/live infrastructure. | Added a shared target guard to buyer fixtures and demo E2E. Local endpoints are allowed by default, remote staging requires `ALLOW_REMOTE_E2E_TARGETS=yes`, and `NODE_ENV=production` is always rejected. API, WS and Redis targets are validated before Redis connections or fixture writes.
 
 ## Existing controls confirmed
 
@@ -21,7 +22,8 @@
 - The baseline contains foreign keys and unique indexes protecting order/payment/stock relationships and idempotency keys.
 - The active money/inventory migration adds non-negative checks for order/payment/refund amounts and stock quantity, plus positive order-item quantity and non-negative item price.
 - The integration DB guard requires a dedicated disposable `TEST_DATABASE_URL`, rejects production, and prevents using the working database.
-- Existing dark-store tests already cover delivery-fee calculation and legal order transition timelines; new tests cover repeatable builds, injected clocks, deterministic scenarios, and fail-closed demo seed policy.
+- Existing dark-store tests already cover delivery-fee calculation and legal order transition timelines; new tests cover repeatable builds, injected clocks, deterministic scenarios, store-scoped mutations, and fail-closed demo seed policy.
+- New E2E target-guard tests cover local API/WebSocket/Redis endpoints, remote-target opt-in, malformed URLs, and production refusal.
 
 ## Owner decisions not changed
 
@@ -34,7 +36,7 @@
 
 - Repository source and migration SQL were inspected through the GitHub connector.
 - New regression tests were added for seed guard decisions, repeatable dataset generation, scenario determinism, and unsupported mock operations.
-- No database was connected or mutated during this audit.
+- No database or remote API/Redis service was connected or mutated during this audit.
 - Local `pnpm verify`, Prisma generation/migration deployment, PostgreSQL integration tests, Redis verification, and physical-device flows were not executable through the GitHub connector. CI and a disposable local DB run remain required before merge.
 
 ## Safe local verification
