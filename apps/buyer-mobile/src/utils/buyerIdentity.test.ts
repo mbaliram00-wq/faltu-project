@@ -6,7 +6,7 @@ function tokenFor(payload: Record<string, unknown>): string {
     .replace(/=/g, '')
     .replace(/\+/g, '-')
     .replace(/\//g, '_');
-  return \`header.\${encoded}.signature\`;
+  return 'header.' + encoded + '.signature';
 }
 
 describe('buyerIdFromAccessToken', () => {
