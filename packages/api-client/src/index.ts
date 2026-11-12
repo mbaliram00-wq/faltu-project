@@ -1869,6 +1869,20 @@ export interface FaltuApiClient {
     citySlug?: string;
     storeId?: string;
   }) => Promise<ServiceabilityResult>;
+  /** Admin-only outlet coverage read; null means no explicit outlet geo override. */
+  getStoreGeo: (storeId: string) => Promise<{
+    storeId: string;
+    lat: number;
+    lng: number;
+    radiusKm: number | null;
+  } | null>;
+  /** Admin-only outlet coverage update; writes the GeoHash candidate index before the Store row. */
+  setStoreGeo: (
+    storeId: string,
+    geo: { lat: number; lng: number; radiusKm?: number },
+  ) => Promise<{ storeId: string; lat: number; lng: number; radiusKm: number | null }>;
+  /** Admin recovery path: rebuild all city-anchor and outlet coverage tiles. */
+  rebuildServiceabilityIndex: () => Promise<{ cities: number; tiles: number; at: string }>;
   listFlags: (opts?: {
     enabled?: boolean;
     q?: string;
@@ -3880,6 +3894,19 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts.storeId) q.set('storeId', opts.storeId);
       return request<ServiceabilityResult>('GET', `/config/serviceability?${q}`);
     },
+    getStoreGeo: (storeId) =>
+      request<{ storeId: string; lat: number; lng: number; radiusKm: number | null } | null>(
+        'GET',
+        `/config/stores/${encodeURIComponent(storeId)}/geo`,
+      ),
+    setStoreGeo: (storeId, geo) =>
+      request<{ storeId: string; lat: number; lng: number; radiusKm: number | null }>(
+        'PATCH',
+        `/config/stores/${encodeURIComponent(storeId)}/geo`,
+        geo,
+      ),
+    rebuildServiceabilityIndex: () =>
+      request<{ cities: number; tiles: number; at: string }>('POST', '/config/serviceability/reload'),
     listFlags: (opts) => {
       const params = new URLSearchParams();
       if (opts?.enabled !== undefined) params.set('enabled', String(opts.enabled));
