@@ -4,9 +4,9 @@ import { buyerIdFromAccessToken } from './buyerIdentity';
 function tokenFor(payload: Record<string, unknown>): string {
   const encoded = btoa(JSON.stringify(payload))
     .replace(/=/g, '')
-    .replace(/\\+/g, '-')
-    .replace(/\\//g, '_');
-  return `header.${encoded}.signature`;
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+  return \`header.\${encoded}.signature\`;
 }
 
 describe('buyerIdFromAccessToken', () => {
