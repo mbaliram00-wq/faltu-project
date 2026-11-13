@@ -39,7 +39,7 @@ Critical journeys + failure cases + acceptance criteria. Runs at three levels in
 | F10 | Feature flag flipped (e.g. `scan_pick`) off/on mid-run | config | behavior toggles without cache staleness >60s (Redis overlay invalidate pub/sub) |
 | F11 | Prometheus/verify floor breach regression guard | CI | `pnpm verify` covers: typecheck, tests, coverage floor, api-contract for any route change |
 
-## Coverage status (2026-10-22)
+## Coverage status — reviewed 2026-11-13 (execution not yet proven)
 
 | ID | Where it runs now |
 |---|---|
