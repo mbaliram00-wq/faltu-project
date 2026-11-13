@@ -107,6 +107,7 @@ function hasRule(rules, action, resource, effect) {
 function globMatches(pattern, candidate) {
   if (pattern === '*' || pattern === '**') return true;
   let source = '^';
+  const regexSpecial = new Set(['|', '\\', '{', '}', '(', ')', '[', ']', '^', '$', '+', '.']);
   for (let i = 0; i < pattern.length; i += 1) {
     const char = pattern[i];
     if (char === '*' && pattern[i + 1] === '*') {
@@ -122,130 +123,11 @@ function globMatches(pattern, candidate) {
     } else if (char === '?') {
       source += '[^/]';
     } else {
-      source += char.replace(/[|\\{}()[\]^$+?.]/g, '\\function lastEffect(rules, action, resource) {
-  const matches = rules.filter((rule) => rule.action === action && rule.resource === resource);
-  return matches.length > 0 ? matches[matches.length - 1].effect : null;
-}
-
-function expectLastEffect(agentId, rules, action, resource, expected) {
-  const actual = lastEffect(rules, action, resource);
-  if (actual !== expected) {
-    fail(`${agentId}: final ${action} permission for ${resource} must be ${expected} (got ${actual ?? 'no exact rule'})`);
-  } else {
-    pass(`${agentId}: final ${action} permission for ${resource} is ${expected}`);
-  }
-}');
+      source += regexSpecial.has(char) ? '\\' + char : char;
     }
   }
-  return new RegExp(`${source}#!/usr/bin/env node
-/**
- * Agent-instruction inventory and least-privilege policy-shape check.
- *
- * This is a static repository check, not an OpenCode runtime compatibility test.
- * It intentionally parses only the constrained YAML frontmatter shape used by
- * this repository's OpenCode V2 profiles; it does not try to implement YAML.
- */
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const AGENTS_DIR = join(ROOT, '.opencode/agents');
-const ROOT_GUIDE = join(ROOT, 'AGENTS.md');
-const AGENT_INDEX = join(AGENTS_DIR, 'README.md');
-const OPERATIONS = join(ROOT, 'docs/standards/AI_AGENT_OPERATIONS.md');
-const TEAM_STANDARD = join(ROOT, 'docs/standards/OPENCODE_AGENT_TEAM.md');
-const SKIP_DIRS = new Set([
-  '.git', 'node_modules', '.pnpm', 'dist', 'build', 'coverage',
-  '.expo', '.turbo', '.next',
-]);
-const VALID_MODES = new Set(['primary', 'subagent']);
-const VALID_ACTIONS = new Set([
-  'edit', 'read', 'shell', 'subagent', 'websearch', 'webfetch',
-  'external_directory',
-]);
-const VALID_EFFECTS = new Set(['allow', 'ask', 'deny']);
-
-let failures = 0;
-let passes = 0;
-
-function pass(message) {
-  console.log(`  PASS  ${message}`);
-  passes += 1;
+  return new RegExp(source + '$').test(candidate);
 }
-
-function fail(message) {
-  console.error(`  FAIL  ${message}`);
-  failures += 1;
-}
-
-function read(path) {
-  if (!existsSync(path)) {
-    fail(`Missing required file: ${relative(ROOT, path)}`);
-    return '';
-  }
-  return readFileSync(path, 'utf8');
-}
-
-function walk(root, output = []) {
-  if (!existsSync(root)) return output;
-  for (const entry of readdirSync(root, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) walk(join(root, entry.name), output);
-    } else if (entry.isFile() && /^(AGENTS|AGENT)\.md$/i.test(entry.name)) {
-      output.push(relative(ROOT, join(root, entry.name)).replaceAll('\\', '/'));
-    }
-  }
-  return output;
-}
-
-function parseFrontmatter(filePath, content) {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!match) {
-    fail(`${relative(ROOT, filePath)}: missing YAML frontmatter`);
-    return null;
-  }
-  return match[1];
-}
-
-/** Parse the simple ordered permission-list subset used by current profiles. */
-function parsePermissions(frontmatter) {
-  const start = frontmatter.indexOf('permissions:');
-  if (start < 0) return [];
-  const lines = frontmatter.slice(start + 'permissions:'.length).split(/\r?\n/);
-  const rules = [];
-  let current = null;
-
-  for (const line of lines) {
-    const actionMatch = line.match(/^\s{2}-\s+action:\s*([a-z_-]+)\s*$/);
-    if (actionMatch) {
-      if (current) rules.push(current);
-      current = { action: actionMatch[1], resource: '', effect: '' };
-      continue;
-    }
-    if (!current) continue;
-
-    const resourceMatch = line.match(/^\s{4}resource:\s*(.*?)\s*$/);
-    if (resourceMatch) {
-      current.resource = resourceMatch[1].replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
-      continue;
-    }
-    const effectMatch = line.match(/^\s{4}effect:\s*([a-z]+)\s*$/);
-    if (effectMatch) current.effect = effectMatch[1];
-  }
-  if (current) rules.push(current);
-  return rules;
-}
-
-function hasRule(rules, action, resource, effect) {
-  return rules.some((rule) =>
-    rule.action === action && rule.resource === resource && rule.effect === effect
-  );
-}
-
-).test(candidate);
-}
-
 function effectiveEffect(rules, action, candidatePath) {
   const matches = rules.filter((rule) =>
     rule.action === action && globMatches(rule.resource, candidatePath)
