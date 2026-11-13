@@ -104,6 +104,20 @@ function hasRule(rules, action, resource, effect) {
   );
 }
 
+function lastEffect(rules, action, resource) {
+  const matches = rules.filter((rule) => rule.action === action && rule.resource === resource);
+  return matches.length > 0 ? matches[matches.length - 1].effect : null;
+}
+
+function expectLastEffect(agentId, rules, action, resource, expected) {
+  const actual = lastEffect(rules, action, resource);
+  if (actual !== expected) {
+    fail(`${agentId}: final ${action} permission for ${resource} must be ${expected} (got ${actual ?? 'no exact rule'})`);
+  } else {
+    pass(`${agentId}: final ${action} permission for ${resource} is ${expected}`);
+  }
+}
+
 function main() {
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log('  Faltu Agent Instructions Check');
@@ -131,6 +145,7 @@ function main() {
   const profileIds = profileFiles.map((file) => file.replace(/\.md$/, ''));
   const primaryIds = [];
   const childIds = profileIds.filter((id) => id !== 'faltu-lead');
+  const profileRules = new Map();
 
   for (const file of profileFiles) {
     const id = file.replace(/\.md$/, '');
@@ -143,6 +158,7 @@ function main() {
     const mode = frontmatter.match(/^mode:\s*([a-z]+)\s*$/m)?.[1];
     const stepsRaw = frontmatter.match(/^steps:\s*(\d+)\s*$/m)?.[1];
     const rules = parsePermissions(frontmatter);
+    profileRules.set(id, rules);
 
     if (!description) fail(`${file}: description is required`);
     else pass(`${id}: description present`);
@@ -219,6 +235,44 @@ function main() {
     }
 
     pass(`${id}: ordered permission rules parsed (${rules.length})`);
+  }
+
+  // Critical paths are validated against the final exact matching rule,
+  // reflecting OpenCode V2's ordered last-match-wins permission semantics.
+  const permissionExpectations = [
+    ['faltu-lead', 'edit', '*', 'ask'],
+    ['faltu-lead', 'edit', 'packages/utils/src/auth.ts', 'ask'],
+    ['faltu-lead', 'edit', 'apps/backend/ws-gateway/src/authorization.ts', 'ask'],
+    ['faltu-lead', 'edit', 'packages/modules/returns/src/service.ts', 'ask'],
+
+    ['backend-data-engineer', 'edit', 'packages/api-client/**', 'allow'],
+    ['backend-data-engineer', 'edit', 'packages/types/**', 'allow'],
+    ['backend-data-engineer', 'edit', 'packages/utils/**', 'allow'],
+    ['backend-data-engineer', 'edit', 'packages/ai-gateway/**', 'allow'],
+    ['backend-data-engineer', 'edit', 'packages/modules/webhooks/**', 'allow'],
+    ['backend-data-engineer', 'edit', 'packages/modules/cart/**', 'ask'],
+    ['backend-data-engineer', 'edit', 'packages/modules/config/**', 'ask'],
+    ['backend-data-engineer', 'edit', 'packages/modules/event-bus/**', 'ask'],
+    ['backend-data-engineer', 'edit', 'packages/modules/returns/**', 'ask'],
+    ['backend-data-engineer', 'edit', 'packages/utils/src/auth.ts', 'ask'],
+    ['backend-data-engineer', 'edit', 'packages/utils/src/dpop.ts', 'ask'],
+    ['backend-data-engineer', 'edit', 'packages/utils/src/login-otp.ts', 'ask'],
+    ['backend-data-engineer', 'edit', 'apps/backend/ws-gateway/src/authorization.ts', 'ask'],
+
+    ['serviceability-marketplace-engineer', 'edit', 'packages/modules/config/**', 'allow'],
+    ['serviceability-marketplace-engineer', 'edit', 'packages/modules/cart/**', 'ask'],
+    ['commerce-fulfillment-engineer', 'edit', 'packages/modules/returns/**', 'ask'],
+    ['order-lifecycle-engineer', 'edit', 'packages/modules/returns/**', 'allow'],
+    ['order-lifecycle-engineer', 'edit', 'packages/modules/returns/src/service.ts', 'ask'],
+    ['payments-ledger-engineer', 'edit', 'packages/modules/returns/**', 'ask'],
+    ['payments-ledger-engineer', 'edit', 'packages/modules/webhooks/**', 'ask'],
+    ['analytics-experimentation-engineer', 'edit', 'packages/modules/event-bus/**', 'ask'],
+  ];
+
+  for (const [agentId, action, resource, expected] of permissionExpectations) {
+    const rules = profileRules.get(agentId);
+    if (!rules) fail(`Missing profile required for permission expectation: ${agentId}`);
+    else expectLastEffect(agentId, rules, action, resource, expected);
   }
 
   if (primaryIds.length !== 1 || primaryIds[0] !== 'faltu-lead') {
