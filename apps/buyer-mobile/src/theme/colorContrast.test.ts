@@ -25,28 +25,21 @@ function contrastRatio(foreground: string, background: string): number {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
-function whiteTextContrastOverWhiteImage(scrim: string): number {
-  const match = scrim.match(/^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)$/);
-  if (!match) throw new Error(`Expected an rgba scrim token, received: ${scrim}`);
-  const [, red, green, blue, alphaText] = match;
-  const alpha = Number(alphaText);
-  const composite = [red, green, blue].map((channelValue) =>
-    Math.round(Number(channelValue) * alpha + 255 * (1 - alpha))
-  );
-  const background = `#${composite.map((channelValue) => channelValue.toString(16).padStart(2, '0')).join('')}`;
-  return contrastRatio('#FFFFFF', background);
-}
-
 function compositeRgbaOverBackground(token: string, backgroundHex: string): string {
-  const match = token.match(/^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)$/);
-  if (!match) throw new Error(\`Expected an rgba foreground token, received: \${token}\`);
+  const match = /^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)$/.exec(token);
+  if (!match) throw new Error('Expected an rgba foreground token, received: ' + token);
   const [, red, green, blue, alphaText] = match;
   const alpha = Number(alphaText);
   const background = [0, 1, 2].map((index) => Number.parseInt(backgroundHex.slice(1 + index * 2, 3 + index * 2), 16));
   const composite = [red, green, blue].map((value, index) =>
     Math.round(Number(value) * alpha + background[index] * (1 - alpha))
   );
-  return \`#\${composite.map((value) => value.toString(16).padStart(2, '0')).join('')}\`;
+  return '#' + composite.map((value) => value.toString(16).padStart(2, '0')).join('');
+}
+
+function whiteTextContrastOverWhiteImage(scrim: string): number {
+  const background = compositeRgbaOverBackground(scrim, '#FFFFFF');
+  return contrastRatio('#FFFFFF', background);
 }
 
 const textOnFillPairs: Array<[string, string, string]> = [
