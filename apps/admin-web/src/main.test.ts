@@ -18,9 +18,12 @@ describe('admin-web boot', () => {
     expect(html).toContain('Administrator sign in');
     expect(html).toContain('Verify your identity');
     expect(html).toContain('Secure administrator access');
-    // Global operations data must stay hidden until an admin session is valid.
+    expect(html).toContain('class="admin-brand" href="#"');
+    // Global operations data and privileged controls stay hidden until an admin session is valid.
     expect(html).not.toContain('panel-overview');
     expect(html).not.toContain('panel-support');
+    expect(html).not.toContain('id="signout"');
+    expect(html).not.toContain('id="reload"');
     expect(html).not.toContain('Dispatch queue');
     expect(html.length).toBeGreaterThan(100);
   });
