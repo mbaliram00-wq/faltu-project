@@ -70,3 +70,34 @@ Reviewed `apps/admin-web`, `apps/admin-mobile`, the shared `docs/UI_UX_SYSTEM.md
 3. **Regional compliance:** the existing welfare panel still calls the Karnataka compliance contract. Bihar applicability and state-specific policy must be confirmed before changing the state code, fee model or filing workflow.
 4. **Fleet geography:** the new point spread avoids the false fixed-city anchor but has no streets, zone boundaries, geocoding or routing. A true Bihar service-area map requires a verified service-area/city-boundary source and a separate map implementation.
 5. **Runtime evidence:** verify with the monorepo's actual pnpm commands, DOM-level tests, desktop/tablet/mobile browser screenshots, keyboard/screen-reader checks and low-end Android browser profile before treating the redesign as release-ready.
+
+
+## Admin control-plane foundations — 2026-11-13
+
+**Status:** Backend and Admin Web implementation committed to a review branch. Build, tests and runtime verification remain outstanding.
+
+### Delivered
+
+- Added append-only `AdminAuditEvent` storage, indexes and a PostgreSQL trigger rejecting UPDATE/DELETE. There is deliberately no User foreign key so the audit survives account deletion.
+- Mounted admin audit capture after global session/authentication guards. Admin POST/PUT/PATCH/DELETE attempts write a `STARTED` row before the route handler runs. If the initial write fails, the operation is blocked with `503 AUDIT_UNAVAILABLE`. A second append-only event records the final HTTP outcome; if outcome recording fails, the original STARTED record remains. Reads and non-admin writes are excluded.
+- Added `GET /admin/audit` with bounded limit and actor/resource filters. The API only exposes normalized resource families; request bodies, query values, URL path identifiers and payout destination data are excluded.
+- Fixed `GET /payouts/settlements?attention=stale` so admin/support can call the global attention mode without a fake payee ID. The service returns a restricted projection without payee IDs, order IDs or payout details and excludes settlements with non-failed payouts. Unknown payee types are omitted.
+- Added Admin API-client methods and contract tests for stale settlements, PSP mismatches, audit events and moderation queue/review operations.
+- Added Admin Web Finance, Audit Log and Marketplace Moderation panels with bounded reads, empty/error/retry states, confirmation-gated moderation actions, and responsive table containers.
+- Extended signed-out boot assertions so audit and moderation workspaces are not rendered until an authenticated admin session exists.
+
+### Security / operational decisions
+
+- Audit capture fails closed for admin mutations when the initial durable event cannot be persisted. This may temporarily block admin writes during database/audit storage degradation; it is safer than silently permitting an unaudited privileged mutation.
+- Audit entries contain actor ID, HTTP method, normalized resource family/route, outcome/status, correlation ID and timestamp. They intentionally do not contain before/after payloads, customer PII, order/payment IDs embedded in paths, or sensitive financial data. This gives reliable operator attribution but does not yet identify the exact target row; request ID is the correlation seam to structured server logs.
+- Audit read route is admin-only. Moderation read/review routes keep the existing admin authorization; every review action requires explicit client confirmation.
+- Stale settlement queue is monitoring only. No payout creation, clawback, destination editing, PSP transfer or settlement mutation was added.
+- Retention/archival for append-only admin audit events is not yet implemented and must be reviewed before long-term high-volume operation.
+
+### Required verification
+
+- Run `pnpm --filter @faltu/db build`, Prisma validation/generation and the new migration against a dedicated disposable test database.
+- Run focused tests: `pnpm --filter @faltu/modules/payout-settlement test`, `pnpm --filter @faltu/monolith test` (confirm current script availability), `pnpm --filter @faltu/api-client test`, `pnpm --filter @faltu/admin-web test`.
+- Run app-specific builds for API client, monolith and admin-web, plus API contract checks.
+- Run authenticated browser QA for audit success/failure events, audit storage outage (503 blocks mutation), filter/read behavior, stale settlement privacy, moderation actions, session expiry, mobile table overflow and accessibility.
+- CI runner availability is an existing blocker; do not mark the PR ready or merged until the checks execute on the exact head revision.
