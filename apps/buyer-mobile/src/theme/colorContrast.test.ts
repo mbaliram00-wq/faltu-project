@@ -26,7 +26,7 @@ function contrastRatio(foreground: string, background: string): number {
 }
 
 function whiteTextContrastOverWhiteImage(scrim: string): number {
-  const match = scrim.match(/^rgba\\(\\s*(\\d+),\\s*(\\d+),\\s*(\\d+),\\s*([\\d.]+)\\s*\\)$/);
+  const match = scrim.match(/^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)$/);
   if (!match) throw new Error(`Expected an rgba scrim token, received: ${scrim}`);
   const [, red, green, blue, alphaText] = match;
   const alpha = Number(alphaText);
