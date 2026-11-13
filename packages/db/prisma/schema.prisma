@@ -688,6 +688,27 @@ model DispatchOffer {
 }
 
 /**
+ * Platform admin write audit. Append-only, PII-minimized and intentionally
+ * not foreign-keyed to User so security history survives account deletion.
+ */
+model AdminAuditEvent {
+  id             String   @id @default(uuid())
+  actorId        String
+  actorRole      String
+  method         String
+  resourceType   String
+  route          String
+  outcome        String
+  responseStatus Int
+  requestId      String?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt, id])
+  @@index([actorId, createdAt])
+  @@index([resourceType, createdAt])
+}
+
+/**
  * Tier-1 order fraud decision audit (FRAUD_DETECTION.md). Append-only.
  */
 model FraudScore {
