@@ -266,6 +266,12 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`research/AI_USE_CASES_EXPLORATION_2026-07-19.md`](research/AI_USE_CASES_EXPLORATION_2026-07-19.md) | AI use case exploration and feasibility assessment |
 | [`research/AI_SDK_LANDSCAPE_2026-07-19.md`](research/AI_SDK_LANDSCAPE_2026-07-19.md) | AI SDK landscape survey and recommendation |
 | [`research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md`](research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md) | Voice commerce exploration for AI Shopping Assistant |
+| [`research/swiggy-ecosystem/README.md`](research/swiggy-ecosystem/README.md) | **Swiggy ecosystem research & Faltu audit** — actor journeys, dated REA evidence, public sources and gap analysis |
+| [`research/swiggy-ecosystem/EVIDENCE_LEDGER.md`](research/swiggy-ecosystem/EVIDENCE_LEDGER.md) | Evidence ledger with source, confidence and unknowns |
+| [`research/swiggy-ecosystem/FALTU_GAP_MATRIX.md`](research/swiggy-ecosystem/FALTU_GAP_MATRIX.md) | Current qualified capability comparison and prioritized decisions |
+| [`standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](standards/SWIGGY_ARCHITECTURE_PATTERNS.md) | Public architecture patterns and Faltu adaptations |
+| [`standards/SWIGGY_BACKEND_PATTERNS.md`](standards/SWIGGY_BACKEND_PATTERNS.md) | Backend, fulfilment, reliability and search patterns |
+| [`standards/SWIGGY_UI_UX_PATTERNS.md`](standards/SWIGGY_UI_UX_PATTERNS.md) | Design-system, buyer and role-app UX evidence
 | [`research/swiggy-ecosystem/README.md`](research/swiggy-ecosystem/README.md) | **Swiggy ecosystem research & Faltu audit** — dated client evidence, public sources, actor journeys, gap matrix and recommendations |
 | [`research/swiggy-ecosystem/EVIDENCE_LEDGER.md`](research/swiggy-ecosystem/EVIDENCE_LEDGER.md) | REA artifact and public-web evidence with confidence/unknowns |
 | [`research/swiggy-ecosystem/FALTU_GAP_MATRIX.md`](research/swiggy-ecosystem/FALTU_GAP_MATRIX.md) | Initial capability comparison; read with the 2026-11-13 audit caveats |
