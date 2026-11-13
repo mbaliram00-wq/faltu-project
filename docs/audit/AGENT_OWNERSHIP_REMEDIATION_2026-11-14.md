@@ -23,9 +23,9 @@ The inventory is organized around Faltu's grocery/quick-commerce and restaurant-
 | Shared utilities and AI gateway | Backend & Data | Direct ownership of `packages/utils/**` and `packages/ai-gateway/**`, except auth/DPoP/OTP primitives which remain approval-gated. |
 | Serviceability | Serviceability & Marketplace | Direct ownership of `packages/modules/catalog/**` and `packages/modules/config/**`; the config serviceability endpoint and coverage index remain distinct from Dispatch H3 rider location. |
 | Cart and checkout | Backend & Data (generic cart plumbing) with Serviceability policy ownership | Whole `packages/modules/cart/**` remains approval-gated because generic basket operations and quote/checkout eligibility share the package. Do not grant package-wide direct edit until a clean file-level seam exists. |
-| Commercial returns orchestration | Order Lifecycle | The returns package is assigned to Order Lifecycle for commercial orchestration. `packages/modules/returns/src/service.ts` remains explicitly approval-gated because it computes refund amounts and coordinates physical restock callbacks. |
+| Commercial returns orchestration | Order Lifecycle | Owns return eligibility/resolution and the proposed partial-refund amount derived from returned purchase-price lines. `packages/modules/returns/src/service.ts` remains explicitly approval-gated because it coordinates the proposed amount with physical restock callbacks. |
 | Physical returns/restock | Commerce Fulfilment | Owns inspection, disposition and restock behavior. Its profile no longer has direct write access to the mixed returns package. |
-| Refund and financial correctness | Payments & Ledger | Owns PSP/financial refund amount validation and execution. It remains an approval/review role for the returns package and must review mixed return service changes. |
+| Refund and financial correctness | Payments & Ledger | Validates the proposed commercial refund against authoritative payment/order facts and owns financial refund execution and reconciliation. It remains an approval/review role for the returns package and must review mixed return service changes. |
 | Shared event transport | Backend & Data (accountable platform owner) | `packages/modules/event-bus/**` remains approval-gated until transport and domain event contracts are separable. Order owns order event meaning; Analytics owns analytics taxonomy and metrics. |
 | Outbound partner webhook delivery | Backend & Data | Owns `packages/modules/webhooks/**` (signed outbound delivery, leases and retry). Payments owns inbound PSP callback verification in the payment flow, not this outbound delivery package. |
 | Dispatch, mobile apps, Analytics and migrations | Existing respective specialists | Existing domain ownership is preserved; no new agent is introduced. |
@@ -47,7 +47,7 @@ OpenCode V2 uses ordered permissions and the last matching rule wins. See the [o
 
 ## Deferred structural work
 
-- Split `returns/src/service.ts` into a commercial return coordinator, refund contract/amount validation and physical disposition/restock boundary. Do this only with focused tests for partial returns, refund replay, stock restock idempotency and failure recovery.
+- Split `returns/src/service.ts` into commercial return eligibility/resolution and proposed-amount calculation, a financial refund validation/execution interface, and a physical disposition/restock boundary. Do this only with focused tests for partial returns, refund replay, stock restock idempotency and failure recovery.
 - Separate generic cart persistence from serviceability eligibility and quote/checkout policy before granting one agent package-wide direct edit.
 - Separate event-bus transport primitives from domain event schema/semantics before granting broad direct edit.
 - Keep the current agent count; do not create one agent per app, role or package.
