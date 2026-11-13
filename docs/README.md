@@ -1,6 +1,6 @@
 # Documentation Index
 
-**Last Updated:** 2026-11-14
+**Last Updated:** 2026-11-14 (agent inventory and ownership remediation)
 **Status: Implemented** — navigation index only; this page does not certify implementation status.
 
 > **For project overview and quick start, start with [`../README.md`](../README.md).**
