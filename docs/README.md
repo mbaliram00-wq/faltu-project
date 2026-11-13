@@ -5,7 +5,7 @@
 
 > **For project overview and quick start, start with [`../README.md`](../README.md).**
 > **Documentation is a first-class engineering artifact** — see [standards/documentation-excellence.md](standards/documentation-excellence.md).
-> **Gap analysis:** [audit/documentation-gap-analysis-2026-08-14.md](audit/documentation-gap-analysis-2026-08-14.md) (latest) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md).
+> **Current focused reconciliation:** [audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md). Earlier corpus audits: [2026-08-14](audit/documentation-gap-analysis-2026-08-14.md) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md).
 
 ### Truth hierarchy (read this first)
 
@@ -290,6 +290,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 
 | Document | Purpose |
 | --- | --- |
+| [`audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md`](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | **Current source inventory and documentation reconciliation** — modules, app workspaces, CI evidence and follow-up priorities |
 | [`audit/architecture-audit-2026-11-09.md`](audit/architecture-audit-2026-11-09.md) | Current-head architecture audit, release gates and prioritized phases |
 | [`audit/inventory-reconciliation-operator-runbook-2026-11-09.md`](audit/inventory-reconciliation-operator-runbook-2026-11-09.md) | Safe read-only inventory discrepancy investigation and escalation |
 | [`audit/serviceability-eta-measurement-plan-2026-11-09.md`](audit/serviceability-eta-measurement-plan-2026-11-09.md) | Current ETA baseline, stage metrics and measurement-first rollout |
