@@ -3,8 +3,21 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import pkg from 'pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { SEED, RESTAURANTS } from './seed-ids.js';
+import { assertSafeDemoSeedTarget } from '../src/seed-safety.js';
 
 const { Pool } = pkg;
+
+// Refuse unsafe targets before the database pool is created or any seed write runs.
+const seedTarget = assertSafeDemoSeedTarget({
+  databaseUrl: process.env['DATABASE_URL'],
+  redisUrl: process.env['REDIS_URL'],
+  nodeEnv: process.env['NODE_ENV'],
+  allowDemoSeed: process.env['FALTU_ALLOW_DEMO_SEED'],
+});
+console.log(
+  `[seed] approved local target: ${seedTarget.databaseHost}/${seedTarget.databaseName}` +
+    (seedTarget.redisHost ? `, Redis: ${seedTarget.redisHost}` : ''),
+);
 
 const pool = new Pool({ connectionString: process.env['DATABASE_URL'] });
 const adapter = new PrismaPg(pool);
@@ -149,11 +162,14 @@ async function seedVerticalKvs(redisUrl: string): Promise<void> {
 }
 
 async function main() {
-  // Payout tables are job/aggregate state, not seed data — wipe so weekly calc e2e stays deterministic.
-  await prisma.payoutClawback.deleteMany();
-  await prisma.payout.deleteMany();
-  await prisma.payoutSettlement.deleteMany();
-  await prisma.financialSettlement.deleteMany();
+  // Payout tables are job/aggregate state, not seed data. Clear these four
+  // demo aggregates atomically so a failed seed cannot leave a partial wipe.
+  await prisma.$transaction(async (tx) => {
+    await tx.payoutClawback.deleteMany();
+    await tx.payout.deleteMany();
+    await tx.payoutSettlement.deleteMany();
+    await tx.financialSettlement.deleteMany();
+  });
 
   // Partner must exist before Store.partnerId FK (fresh DB).
   await prisma.user.upsert({
