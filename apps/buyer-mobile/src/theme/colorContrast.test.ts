@@ -25,6 +25,18 @@ function contrastRatio(foreground: string, background: string): number {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
+function whiteTextContrastOverWhiteImage(scrim: string): number {
+  const match = scrim.match(/^rgba\\(\\s*(\\d+),\\s*(\\d+),\\s*(\\d+),\\s*([\\d.]+)\\s*\\)$/);
+  if (!match) throw new Error(`Expected an rgba scrim token, received: ${scrim}`);
+  const [, red, green, blue, alphaText] = match;
+  const alpha = Number(alphaText);
+  const composite = [red, green, blue].map((channelValue) =>
+    Math.round(Number(channelValue) * alpha + 255 * (1 - alpha))
+  );
+  const background = `#${composite.map((channelValue) => channelValue.toString(16).padStart(2, '0')).join('')}`;
+  return contrastRatio('#FFFFFF', background);
+}
+
 const textOnFillPairs: Array<[string, string, string]> = [
   ['light primary CTA', light.colors.textOnAccentPrimary, light.colors.accent],
   ['dark primary CTA', dark.colors.textOnAccentPrimary, dark.colors.accent],
@@ -194,5 +206,16 @@ describe('buyer-mobile semantic colour contrast', () => {
     expect(tracking).toContain("etaNum: { fontSize: 34, fontWeight: '800', color: colors.text }");
     expect(tracking).toContain("etaUnit: { fontSize: 15, fontWeight: '700', color: colors.text }");
     expect(tracking).toContain('color={colors.text}');
+  });
+
+  it('image scrim keeps white sold-out labels AA over a worst-case white photo', () => {
+    expect(whiteTextContrastOverWhiteImage(light.colors.imageScrim)).toBeGreaterThanOrEqual(4.5);
+    expect(whiteTextContrastOverWhiteImage(dark.colors.imageScrim)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('sold-out product overlay uses the dedicated image scrim and inverse foreground', () => {
+    const productTile = readFileSync(new URL('../components/ProductTile.tsx', import.meta.url), 'utf8');
+    expect(productTile).toContain('backgroundColor: colors.imageScrim');
+    expect(productTile).toContain('color: colors.textOnAccent');
   });
 });
