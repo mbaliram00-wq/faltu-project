@@ -119,7 +119,7 @@ The following points were inspected in the current feature branch. They describe
 - ADR-015 and ADR-043 accept a TypeScript Express modular monolith for Stage 1. Separate services or language runtimes are deferred to measured extraction thresholds.
 - apps/backend/monolith/src/server.ts is the HTTP composition root. It imports domain packages, constructs shared Redis/Prisma/provider dependencies, configures middleware and injects cross-domain operations.
 - apps/backend/ws-gateway is a separate realtime fan-out process using the existing Redis pub/sub path.
-- docs/modules/README.md records 23 module package directories and 22 imported package namespaces in the monolith source. Package presence/import does not prove every route is mounted or every feature is complete.
+- docs/modules/README.md records 24 package directories under `packages/modules/*`, of which 22 package namespaces are imported by the monolith. `rider-onboarding` is an unwired state-machine scaffold and `web-tokens` is a frontend package. Package presence/import does not prove a route is mounted or a feature is complete.
 - Domain packages must not import sibling domain packages. Composition-root injection preserves the accepted boundary.
 
 ### Data and mutation semantics
