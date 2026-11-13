@@ -117,7 +117,6 @@ export function HomeScreen() {
     // offset opens the new mode mid-shelf with the location bar and search
     // hidden — top is where the new mode actually begins.
     scrollRef.current?.scrollTo({ y: 0, animated: false });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serviceMode]);
 
   const { space, radius } = useTheme();
@@ -185,7 +184,7 @@ export function HomeScreen() {
   );
 
   useEffect(() => {
-    loadRecentSearches().then(setRecentSearches);
+    void loadRecentSearches().then(setRecentSearches);
   }, []);
 
   // `source` is the conversion signal `screen.view` can't carry — it knows
@@ -638,7 +637,7 @@ export function HomeScreen() {
                   body="This replaces your current cart with the previous order."
                   onClose={() => setReorderOpen(false)}
                   actions={[
-                    { label: 'Cancel', kind: 'secondary', onPress: () => {} },
+                    { label: 'Cancel', kind: 'secondary', onPress: () => undefined },
                     { label: 'Replace', kind: 'destructive', onPress: () => { void handleReorder(); } },
                   ]}
                 />

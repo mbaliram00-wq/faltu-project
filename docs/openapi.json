@@ -11410,7 +11410,7 @@
           "Cart"
         ],
         "summary": "Save delivery pin",
-        "description": "Stage 27 lite \u2014 upsert lat/lng and optional citySlug.\nStage 49: optional `label` (max 80) for a human-readable place name.\n",
+        "description": "Stage 27 lite \u2014 upsert lat/lng and optional citySlug.\nStage 49: optional `label` (max 240) for a human-readable place name.\n",
         "operationId": "setDeliveryPin",
         "security": [
           {

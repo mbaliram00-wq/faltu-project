@@ -28,6 +28,9 @@ import { useBottomChrome } from '../hooks/useBottomChrome';
 
 type Phase = 'phone' | 'otp';
 
+const SEED_BUYER_ID = '11111111-1111-4111-8111-111111111111';
+const E2E_BUYER_ID = process.env.EXPO_PUBLIC_E2E_BUYER_ID;
+
 export function AuthScreen() {
   const { colors } = useTheme();
   const { t } = useLocale();
@@ -58,7 +61,7 @@ export function AuthScreen() {
     return () => { if (cooldownRef.current) clearInterval(cooldownRef.current); };
   }, []);
 
-  const startCooldown = useCallback((seconds: number = 60) => {
+  const startCooldown = useCallback((seconds = 60) => {
     if (cooldownRef.current) clearInterval(cooldownRef.current);
     setCooldown(seconds > 0 ? seconds : 60);
     cooldownRef.current = setInterval(() => {
@@ -111,7 +114,12 @@ export function AuthScreen() {
       const res = await fetch(`${apiBaseUrl()}/auth/dev-login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: '11111111-1111-4111-8111-111111111111', role: 'buyer' }),
+        body: JSON.stringify({
+          userId: __DEV__ && E2E_BUYER_ID && E2E_BUYER_ID.trim()
+            ? E2E_BUYER_ID.trim()
+            : SEED_BUYER_ID,
+          role: 'buyer',
+        }),
       });
       if (!res.ok) throw new Error(`Dev login failed (${res.status})`);
       const { token, refreshToken } = await res.json();

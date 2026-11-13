@@ -64,7 +64,7 @@ export function SkeletonView({ blocks, count = 1 }: SkeletonViewProps) {
     let mounted = true;
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled: boolean) => { if (mounted) setReduceMotion(enabled); })
-      .catch(() => {});
+      .catch(() => undefined);
     return () => { mounted = false; };
   }, []);
 
