@@ -57,13 +57,13 @@ export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPre
             {cartCount} {cartCount === 1 ? 'item' : 'items'}
           </Text>
           {subtotalPaisa != null ? (
-            <Text style={[type.caption, { color: colors.textOnAccentPrimaryMutedPrimary }]} numberOfLines={1}>
+            <Text style={[type.caption, { color: colors.textOnAccentMutedPrimary }]} numberOfLines={1}>
               {formatPaisa(subtotalPaisa)}
             </Text>
           ) : null}
         </View>
         {nudge ? (
-          <Text style={[type.caption, { color: colors.textOnAccentPrimaryMutedPrimary }]} numberOfLines={1}>
+          <Text style={[type.caption, { color: colors.textOnAccentMutedPrimary }]} numberOfLines={1}>
             {nudge}
           </Text>
         ) : null}
