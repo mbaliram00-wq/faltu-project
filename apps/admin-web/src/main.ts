@@ -21,6 +21,8 @@ import {
   type ReconciliationReport,
   type SupportCase,
   type SupportTimelineEntry,
+  type ModerationQueueItem,
+  type ModerationQueueStatus,
   type PayoutSettlement,
   type FinancialMismatch,
 } from '@faltu/api-client';
@@ -83,6 +85,11 @@ let supportMutationBusy = false;
 let activeSupportCase: SupportCase | null = null;
 let activeSupportTimeline: SupportTimelineEntry[] = [];
 let supportCaseLoadingId = '';
+let moderationQueue: ModerationQueueItem[] = [];
+let moderationQueueError = '';
+let moderationQueueLoading = false;
+let moderationStatusFilter: ModerationQueueStatus = 'PENDING';
+let moderationQueueRequestId = 0;
 let inventorySummary: { storeId: string; totalProducts: number; outCount: number; lowCount: number } | null = null;
 let inventoryAdjustments: InventoryAdjustment[] = [];
 let inventoryReconciliation: ReconciliationReport | null = null;
@@ -205,6 +212,11 @@ function clearAdminView(): void {
   activeSupportCase = null;
   activeSupportTimeline = [];
   supportCaseLoadingId = '';
+  moderationQueueRequestId += 1;
+  moderationQueue = [];
+  moderationQueueError = '';
+  moderationQueueLoading = false;
+  moderationStatusFilter = 'PENDING';
   inventorySummary = null;
   inventoryAdjustments = [];
   inventoryReconciliation = null;
@@ -333,6 +345,28 @@ async function adminLogout() {
   render();
 }
 
+async function loadModerationQueue(api = client(), shouldRender = true): Promise<void> {
+  const requestId = ++moderationQueueRequestId;
+  const requestedStatus = moderationStatusFilter;
+  moderationQueueError = '';
+  moderationQueueLoading = true;
+  if (shouldRender) render();
+  try {
+    const rows = await api.listModerationQueue(requestedStatus);
+    if (requestId !== moderationQueueRequestId) return;
+    moderationQueue = rows;
+  } catch (error) {
+    if (requestId !== moderationQueueRequestId) return;
+    moderationQueue = [];
+    moderationQueueError = error instanceof Error ? error.message : 'Moderation queue could not be loaded';
+  } finally {
+    if (requestId === moderationQueueRequestId) {
+      moderationQueueLoading = false;
+      if (shouldRender) render();
+    }
+  }
+}
+
 async function refresh() {
   if (!token) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -414,6 +448,7 @@ async function refresh() {
     supportCases = [];
     supportCasesError = error instanceof Error ? error.message : 'Support cases could not be loaded';
   }
+  await loadModerationQueue(api, false);
   inventorySummary = null;
   inventoryReconciliation = null;
   try {
@@ -616,6 +651,8 @@ function render() {
           <a class="admin-nav-link" href="#panel-dispatch"><span aria-hidden="true">⌁</span> Dispatch</a>
           <a class="admin-nav-link" href="#panel-returns"><span aria-hidden="true">↩</span> Returns</a>
           <a class="admin-nav-link" href="#panel-support"><span aria-hidden="true">✉</span> Support cases <b>${supportCases.length}</b></a>
+          <div class="admin-sidebar-label">TRUST & SAFETY</div>
+          <a class="admin-nav-link" href="#panel-moderation"><span aria-hidden="true">⚑</span> Moderation <b>${moderationQueue.length}</b></a>
           <div class="admin-sidebar-label">MARKETPLACE</div>
           <a class="admin-nav-link" href="#panel-stores"><span aria-hidden="true">▦</span> Stores & outlets</a>
           <a class="admin-nav-link" href="#panel-inventory"><span aria-hidden="true">▥</span> Inventory</a>
@@ -631,7 +668,7 @@ function render() {
             <div class="admin-page-actions"><span class="admin-updated">${loadedAt ? `Updated ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago` : 'Waiting for data'}</span></div>
           </div>
           <nav class="admin-mobile-nav" aria-label="Admin sections">
-            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-returns">Returns</a><a href="#panel-support">Support</a><a href="#panel-stores">Stores</a><a href="#panel-inventory">Inventory</a><a href="#panel-promos">Promotions</a><a href="#panel-finance">Payments</a><a href="#panel-config">Configuration</a>
+            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-returns">Returns</a><a href="#panel-support">Support</a><a href="#panel-moderation">Moderation</a><a href="#panel-stores">Stores</a><a href="#panel-inventory">Inventory</a><a href="#panel-promos">Promotions</a><a href="#panel-finance">Payments</a><a href="#panel-config">Configuration</a>
           </nav>` : ''}
       ${!me ? '<section class="card admin-login">' : ''}
       ${!me ? '<div class="admin-login-copy"><span class="admin-eyebrow">SECURE CONTROL PLANE</span><h1>Administrator sign in</h1><p class="muted">Access is limited to provisioned administrator accounts. Customer accounts cannot enter this workspace.</p></div>' : ''}
@@ -1188,6 +1225,61 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
+      <section class="card admin-data-card" id="panel-moderation">
+        <div class="admin-section-heading">
+          <div>
+            <span class="admin-eyebrow">TRUST & SAFETY</span>
+            <h2 style="margin:0;font-size:1.05rem">Content moderation queue</h2>
+            <p class="muted">Admin-only review metadata for marketplace content and reports</p>
+          </div>
+          <span class="admin-count-label">${moderationQueue.length} loaded / up to 100</span>
+        </div>
+        <div class="admin-table-toolbar">
+          <label for="moderationStatusFilter">Queue status
+            <select id="moderationStatusFilter">
+              <option value="PENDING" ${moderationStatusFilter === 'PENDING' ? 'selected' : ''}>Pending</option>
+              <option value="ESCALATED" ${moderationStatusFilter === 'ESCALATED' ? 'selected' : ''}>Escalated</option>
+              <option value="APPROVED" ${moderationStatusFilter === 'APPROVED' ? 'selected' : ''}>Approved</option>
+              <option value="REJECTED" ${moderationStatusFilter === 'REJECTED' ? 'selected' : ''}>Rejected</option>
+              <option value="ALL" ${moderationStatusFilter === 'ALL' ? 'selected' : ''}>All statuses</option>
+            </select>
+          </label>
+          <button type="button" id="applyModerationFilter" class="ghost" ${moderationQueueLoading ? 'disabled' : ''}>Apply filter</button>
+          <button type="button" id="retryModerationQueue" class="ghost" ${moderationQueueLoading ? 'disabled' : ''}>Retry</button>
+        </div>
+        ${moderationQueueError ? `<div class="admin-load-error" role="alert"><strong>Moderation queue unavailable.</strong> ${escapeHtml(moderationQueueError)} Use Retry to reload.</div>` : ''}
+        <p class="admin-moderation-note muted">
+          This API currently returns metadata only (no original content or review context). This screen is read-only; approval, rejection and escalation actions are intentionally not exposed here.
+        </p>
+        ${moderationQueueLoading ? '<div class="admin-load-state" role="status"><span class="admin-spinner" aria-hidden="true"></span> Loading moderation queue…</div>' : ''}
+        <table>
+          <thead><tr><th>Created</th><th>Content reference</th><th>Priority</th><th>Status</th><th>Rule</th><th>Reason(s)</th><th>Reviewer / escalation</th></tr></thead>
+          <tbody>
+            ${moderationQueue.length ? moderationQueue.map((review) => {
+              const createdAt = new Date(review.createdAt);
+              const createdLabel = Number.isNaN(createdAt.getTime()) ? '—' : createdAt.toLocaleString('en-IN');
+              const escalatedAt = review.escalatedAt ? new Date(review.escalatedAt) : null;
+              const escalatedLabel = escalatedAt && !Number.isNaN(escalatedAt.getTime()) ? escalatedAt.toLocaleString('en-IN') : '';
+              const reasons = review.reasons.length ? review.reasons.join(' · ') : 'No reason supplied';
+              return `
+                <tr>
+                  <td class="muted">${escapeHtml(createdLabel)}</td>
+                  <td><strong><code title="${escapeHtml(review.contentId)}">${escapeHtml(short(review.contentId))}</code></strong><small class="muted admin-cell-sub">${escapeHtml(review.contentType)}</small></td>
+                  <td><span class="admin-moderation-priority">${escapeHtml(review.priority)}</span></td>
+                  <td><span class="badge">${escapeHtml(review.status)}</span></td>
+                  <td>${review.rule ? `<code>${escapeHtml(review.rule)}</code>` : '—'}</td>
+                  <td class="admin-moderation-reasons">${escapeHtml(reasons)}</td>
+                  <td>${review.reviewedBy ? `<code title="${escapeHtml(review.reviewedBy)}">${escapeHtml(short(review.reviewedBy))}</code>` : '—'}${escalatedLabel ? `<small class="muted admin-cell-sub">Escalated ${escapeHtml(escalatedLabel)}</small>` : ''}</td>
+                </tr>`;
+            }).join('') : moderationQueueError
+              ? '<tr><td colspan="7" class="muted admin-empty-state">Queue data could not be loaded. Use Retry above.</td></tr>'
+              : moderationQueueLoading
+                ? '<tr><td colspan="7" class="muted admin-empty-state">Loading moderation reviews…</td></tr>'
+                : '<tr><td colspan="7" class="muted admin-empty-state">No reviews match this status.</td></tr>'}
+          </tbody>
+        </table>
+      </section>
+
       ${supportCaseLoadingId ? `<section class="card admin-support-detail" aria-live="polite" aria-busy="true"><span class="admin-spinner" aria-hidden="true"></span> Loading support case…</section>` : ''}
       ${activeSupportCase ? `
         <section class="card admin-support-detail">
@@ -1292,6 +1384,15 @@ bindEvent(document.querySelector('#reload'), 'click', () => {
   });
   bindEvent(document.querySelector('#retrySupportCases'), 'click', () => {
     void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
+  });
+  bindEvent(document.querySelector('#retryModerationQueue'), 'click', () => {
+    void loadModerationQueue();
+  });
+  bindEvent(document.querySelector('#applyModerationFilter'), 'click', () => {
+    moderationStatusFilter =
+      (document.querySelector('#moderationStatusFilter') as HTMLSelectElement | null)?.value as ModerationQueueStatus ??
+      'PENDING';
+    void loadModerationQueue();
   });
   bindEvent(document.querySelector('#applySupportFilter'), 'click', () => {
     supportCaseFilter = (document.querySelector('#supportCaseFilter') as HTMLSelectElement | null)?.value as typeof supportCaseFilter ?? 'OPEN';

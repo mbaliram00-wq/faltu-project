@@ -653,3 +653,55 @@ describe('rider location telemetry contract', () => {
     expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({ lat: 26.7, lng: 85.1 });
   });
 });
+
+
+describe('admin moderation queue API contract', () => {
+  it('requests the selected moderation status and parses the metadata rows', async () => {
+    const rows = [{
+      id: 'review-1',
+      contentId: 'content-1',
+      contentType: 'REVIEW',
+      priority: 'P2',
+      status: 'ESCALATED',
+      rule: 'spam_pattern',
+      reasons: ['Repeated promotional text'],
+      reviewedBy: null,
+      escalatedAt: '2026-11-13T09:00:00.000Z',
+      createdAt: '2026-11-12T09:00:00.000Z',
+    }];
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify(rows),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'admin-token',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(client.listModerationQueue('ESCALATED')).resolves.toEqual(rows);
+
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:3000/moderation/queue?status=ESCALATED');
+    expect(init.method).toBe('GET');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer admin-token');
+  });
+
+  it('omits the filter when requesting the default queue', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify([]),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.listModerationQueue();
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('http://localhost:3000/moderation/queue');
+  });
+});
