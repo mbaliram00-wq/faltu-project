@@ -22,6 +22,9 @@ const KINDS: AdminActionKind[] = [
   'CLOSE_SUPPORT_CASE',
   'REOPEN_SUPPORT_CASE',
   'REPLY_SUPPORT_CASE',
+  'MODERATION_APPROVE',
+  'MODERATION_REJECT',
+  'MODERATION_ESCALATE',
 ];
 
 describe('actionImpact', () => {
@@ -64,6 +67,12 @@ describe('actionImpact', () => {
     expect(actionImpact('CLOSE_SUPPORT_CASE', 'x').tone).toBe('primary');
     expect(actionImpact('REOPEN_SUPPORT_CASE', 'x').tone).toBe('primary');
     expect(actionImpact('REPLY_SUPPORT_CASE', 'x').tone).toBe('primary');
+  });
+
+  it('requires explicit confirmation for marketplace moderation decisions', () => {
+    expect(actionImpact('MODERATION_APPROVE', 'r1').message).toMatch(/changed to ALLOW/i);
+    expect(actionImpact('MODERATION_REJECT', 'r1').tone).toBe('danger');
+    expect(actionImpact('MODERATION_ESCALATE', 'r1').message).toMatch(/ESCALATED/i);
   });
 
   it('warns that force-deliver skips real fulfilment', () => {
