@@ -701,7 +701,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/support/:id/timeline` | owner buyer / admin/support | Case timeline: messages + the order's authoritative event trail, time-ordered (W7) |
 | `POST` | `/support/:id/replies` | buyer (own, OPEN) / admin/support | Body `{ body }` → 201 message; agent replies stamp `agentId` |
 | `PATCH` | `/support/:id` | admin/support | Body `{ status?, intent? }`; `CLOSED` terminal; reopen sets `resolvedAt` null |
-| `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |
+| `POST` | `/payouts/weekly` | admin | C1.2 weekly batch; body `{ week? }` (ISO, default previous). If the selected week has delivered rider assignments and no approved rider rate card is configured, returns `409 RIDER_RATE_CARD_NOT_CONFIGURED` before writing rider or partner settlements. Partner settlement calculation resumes only for a batch with no unpriced rider deliveries. |
 | `GET` | `/payouts/earnings/me` | rider/partner | C1.4 read-only accrual snapshot |
 | `GET` | `/payouts/settlements` | self; admin/support w/ `payeeId`+`payeeType` | C1.3 settlement list; `?limit=` |
 | `POST` | `/payouts/payout` | admin | C1.6 create payout; settlement recipient is authoritative; idempotent on `idempotencyKey` |
