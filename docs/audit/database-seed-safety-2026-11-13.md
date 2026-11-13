@@ -35,7 +35,7 @@ $env:FALTU_ALLOW_DEMO_SEED = "1"
 pnpm db:seed
 ```
 
-The guard accepts only local PostgreSQL hosts (`localhost`, loopback, or Compose `postgres`) and the repository's `faltudb` / named dev, demo or test database families. If Redis is configured, it must use a local Redis host (`localhost`, loopback, `redis`, or Compose `redis-state`). It rejects missing/other `NODE_ENV`, production, missing opt-in, remote hosts and unapproved database names. Credentials are not included in guard error messages or its returned target.
+The guard accepts only local PostgreSQL hosts (`localhost`, loopback, or Compose `postgres`) and the repository's `faltudb` / named dev, demo or test database families. If Redis is configured, it must use a local Redis host (`localhost`, loopback, `redis`, or Compose `redis-state`). It rejects missing/other `NODE_ENV`, production, missing opt-in, remote hosts and unapproved database names; `NODE_ENV=test` additionally requires the database name to contain a `_test` segment. Credentials are not included in guard error messages or its returned target.
 
 ## Verification status
 
