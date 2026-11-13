@@ -35,7 +35,7 @@ Reviewed `apps/admin-web`, `apps/admin-mobile`, the shared `docs/UI_UX_SYSTEM.md
 ## Remaining P1/P2 work
 
 1. Split the 1,500-line admin web renderer into feature sections with per-surface loading/error/empty states. The current patch adds navigation but intentionally avoids a high-risk rewrite.
-2. Replace hardcoded Karnataka welfare compliance controls and prescription review flows with a Bihar/India-relevant policy decision. Do not silently change region codes or delete endpoints until backend product scope and legal requirements are confirmed.
+2. Keep state welfare policy separate from the Bihar-first admin console. The Karnataka-only fee/filing UI has been removed from admin-web; do not apply the Karnataka fee schedule to Bihar. Reintroduce state-specific filing controls only after legal/policy review and a backend per-state rate model.
 3. Request-identity guards for the order-detail timeline are implemented in this follow-up; inventory lookup request-identity guards remain open.
 4. Add web DOM-level tests for session expiry, stale-write blocking, confirmations and navigation. Existing boot coverage is intentionally shallow. The incident order deep-link/timeline path now has a source-contract regression test, but it still needs an executed test and emulator run.
 5. Verify evidence attachment URLs allow only HTTPS and expected storage hosts before using them as image/link sources.
@@ -70,3 +70,24 @@ Reviewed `apps/admin-web`, `apps/admin-mobile`, the shared `docs/UI_UX_SYSTEM.md
 3. **Regional compliance:** the existing welfare panel still calls the Karnataka compliance contract. Bihar applicability and state-specific policy must be confirmed before changing the state code, fee model or filing workflow.
 4. **Fleet geography:** the new point spread avoids the false fixed-city anchor but has no streets, zone boundaries, geocoding or routing. A true Bihar service-area map requires a verified service-area/city-boundary source and a separate map implementation.
 5. **Runtime evidence:** verify with the monorepo's actual pnpm commands, DOM-level tests, desktop/tablet/mobile browser screenshots, keyboard/screen-reader checks and low-end Android browser profile before treating the redesign as release-ready.
+
+
+## Follow-up implementation — 2026-11-13
+
+**Status:** Scope and action-safety corrections committed to a review branch. Build, unit, browser and device verification remain outstanding.
+
+### Delivered
+
+- Removed the admin-web welfare summary and filing controls that were hard-coded to Karnataka. The backend compliance module and its Karnataka rate contract were intentionally left unchanged; Bihar rates and filing policy must not be inferred from that schedule.
+- Removed admin-web controls for the deprecated DR module. `docs/modules/dr.md` marks the module removed/deprecated; no replacement API is assumed.
+- Removed the stale admin-web gourmet curation, experiment and prescription review panel. Backend/API-client contracts were not deleted as part of this UI cleanup.
+- Restricted the developer JWT form to Vite development builds. Production admin access remains on the existing OTP + HttpOnly-cookie + CSRF path.
+- Changed the serviceability checker's sample coordinates and explanatory copy to Patna/Bihar. This is sample input only; it does not change configured city coverage or the current city/serviceability contract.
+- Added an explicit, high-risk confirmation before rejecting a return. The confirmation states that the order becomes terminal `REJECTED` and no refund is issued; the existing online/fresh-snapshot gate still applies.
+
+### Verification and blockers
+
+- GitHub source inspection confirmed the admin-web no longer references the removed welfare, DR or prescription controls after the patch.
+- The rejection confirmation is covered in `action-safety.test.ts` source; tests have not been executed in this environment.
+- Latest CI run on the base `master` commit `414b763c76c0cb26f60a92d9f6b92fa45bd6e382` is [run 43394481260](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43394481260). Its `docker`, `integration`, and `gate (24)` jobs failed before runner execution (`runner_id: 0`, zero steps). This is not evidence of a test failure or a passing build; the cause remains unconfirmed.
+- A browser session, DOM runtime tests, full `pnpm verify`, screenshots and low-end Android checks have not been run. Do not mark this surface release-ready until those checks pass.
