@@ -1,6 +1,6 @@
 # Faltu API Reference
 
-**Last Updated:** 2026-10-04
+**Last Updated:** 2026-11-14
 **Status: Implemented (Stage 1)**
 **API surface:** Stage 1 modular monolith
 **OpenAPI:** [openapi.yml](./openapi.yml) · served at `/openapi.json` and `/openapi.yaml`
@@ -52,8 +52,8 @@ Examples in this document use **fixed UUIDs** created by `pnpm eco db:seed` (`pa
 
 | Entity | ID | Notes |
 | --- | --- | --- |
-| Buyer user | `11111111-1111-4111-8111-111111111111` | JWT `sub` / `role: buyer` |
-| Admin user | `99999999-9999-4999-8999-999999999999` | JWT `role: admin` |
+| Buyer user | `11111111-1111-4111-8111-111111111111` | authenticated user id (`sub`) / `role: buyer` |
+| Admin user | `99999999-9999-4999-8999-999999999999` | session `role: admin` |
 | Store | `22222222-2222-4222-8222-222222222222` | Faltu Demo Store |
 | Product | `33333333-3333-4333-8333-333333333333` | Amul Butter 100g @ **4500** paisa |
 | Product 2 | `44444444-4444-4444-8444-444444444444` | Toned Milk 1L |
@@ -61,8 +61,8 @@ Examples in this document use **fixed UUIDs** created by `pnpm eco db:seed` (`pa
 
 ```bash
 pnpm eco db:seed   # or: pnpm --filter @faltu/db db:seed
-# Issue a buyer token (OTP_HMAC_SECRET from .env):
-#   signToken({ sub: '11111111-1111-4111-8111-111111111111', role: 'buyer' })
+# In local development, create an opaque Redis-backed buyer session:
+#   export TOKEN="$(pnpm mint-token buyer)"
 ```
 
 Canonical constants: `packages/db/prisma/seed-ids.ts`.
@@ -149,8 +149,8 @@ All paths in this document are relative to the base URL (for example `POST /orde
 | Property | Value |
 | --- | --- |
 | Path versioning | **None** — paths are unversioned (`/orders`, not `/v1/orders`) |
-| Header versioning | **Not implemented** |
-| Document revision | 2026-07-24 (documentation date; not an API version identifier) |
+| Header versioning | Date-based `Accept-Version` negotiation is enforced; see [API_VERSIONING.md](./API_VERSIONING.md) |
+| Document revision | 2026-11-14 (documentation date; not an API version identifier) |
 | OpenAPI `info.version` | `0.1.0-stage1` |
 
 ---
@@ -165,64 +165,51 @@ All paths in this document are relative to the base URL (for example `POST /orde
 
 ### Mechanism
 
-| Property | Value |
+| Property | Current behavior |
 | --- | --- |
-| Scheme | HTTP Bearer JWT |
-| Header | `Authorization: Bearer <token>` |
-| Algorithm | HS256 (`jose` `jwtVerify` / `SignJWT`) |
-| Secret | `OTP_HMAC_SECRET` environment variable (minimum 32 characters in production) |
-| Claims used | `sub` (user id), `role` (string), optional `storeId` |
-| Default role claim | `buyer` if `role` is absent from the token |
-| Token lifetime (when signed via `signToken`) | 24 hours |
+| HTTP transport | `Authorization: Bearer <session-token>` |
+| Access token | Opaque, randomly generated session token; it is **not a JWT** |
+| Server-side session | Redis record keyed by the SHA-256 hash of the token |
+| Access-session lifetime | 24 hours by default |
+| Refresh token | Opaque, single-use token with a 7-day lifetime; successful refresh rotates it |
+| OTP protection | OTP digests use HMAC-SHA256 with `OTP_HMAC_SECRET`; this secret is not a JWT signing key |
 
-Global middleware `expressAuth` attempts to parse a Bearer token on every request. A missing header stays anonymous; an invalid or expired Bearer token returns `401` directly. Protected routes also call `requireAuth`, which returns `401` if no authenticated user is attached.
+The monolith's `expressAuth` middleware resolves bearer tokens against Redis-backed sessions. A missing credential remains anonymous until a route applies its authentication guard. An invalid or expired bearer session returns `401 UNAUTHORIZED`.
 
-### Obtaining a token
+Where supported by the route, browser clients can authenticate with the HttpOnly session cookie (`faltu_session` locally and `__Host-faltu_session` in production). Cookie-authenticated unsafe requests are subject to the CSRF guard and must send the matching `x-csrf-token` value. The exact cookie and bearer requirements are route-specific; use the route matrix rather than assuming every route in a mount has the same policy.
 
-Stage 1 does **not** expose login or refresh endpoints on the monolith. For local development and tests, issue a token with the shared secret (same algorithm as production signing):
+### Obtaining a session
 
-```bash
-# Example: use your test harness or a small script that calls signToken from @faltu/utils/auth
-# Payload shape: { sub: "<user-uuid>", role: "buyer" | "admin", storeId?: "<store-uuid>" }
-```
+For normal client sign-in, use the OTP flow:
 
-```typescript
-import { signToken } from '@faltu/utils/auth';
+1. `POST /auth/otp/send` requests an OTP for the normalized phone number. A configured SMS provider must accept the delivery request.
+2. `POST /auth/otp/verify` verifies and consumes the code, then returns the session credentials and persisted role/store scope.
+3. `POST /auth/refresh` consumes the one-time refresh token and rotates the session credentials.
+4. `POST /auth/logout` revokes the session and clears supported browser cookies.
 
-const token = await signToken({
-  sub: '11111111-1111-4111-8111-111111111111',
-  role: 'buyer',
-});
-```
+Restaurant partner onboarding starts with `POST /auth/partner/register`; the account and first outlet are completed by the partner OTP verification flow. See the authentication route rows below and [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md).
 
-```python
-# PyJWT example for local testing only
-import jwt, datetime
+For local development only, `pnpm mint-token [role]` creates a Redis-backed session for a seeded demo identity and prints an opaque access token. It requires Redis and built workspace packages. It bypasses OTP delivery and must not be used as a production login mechanism. Supported roles in the helper are `buyer`, `admin`, `partner`, `picker`, `packer`, `rider`, `kitchen`, `manager`, `support` and `supplier`.
 
-token = jwt.encode(
-    {
-        "sub": "11111111-1111-4111-8111-111111111111",
-        "role": "buyer",
-        "iat": datetime.datetime.utcnow(),
-        "exp": datetime.datetime.utcnow() + datetime.timedelta(hours=24),
-    },
-    os.environ["OTP_HMAC_SECRET"],
-    algorithm="HS256",
-)
-```
+The dev-only `POST /auth/dev-login` endpoint is enabled only when `NODE_ENV=development` and `AUTH_DEV_LOGIN=1`. It is unavailable in production.
 
 ### Public endpoints
+
+Health and specification endpoints do not require a session:
 
 | Endpoint | Auth |
 | --- | --- |
 | `GET /health` | Not required |
 | `GET /healthz` | Not required |
 | `GET /readyz` | Not required |
-| `POST /analytics/events` | Bearer — any authenticated user (global rate limit applies; @faltu/analytics SDK batch ingest) |
+| `GET /openapi.json` | Not required |
+| `GET /openapi.yaml` | Not required |
+
+The OTP registration/send/verify endpoints are also unauthenticated entry points; OTP delivery still depends on server-side provider configuration. Check the route matrix for exact endpoint semantics and rate limits.
 
 ### Protected endpoints
 
-All `/orders`, `/payments`, `/inventory`, `/webhooks`, and `/moderation` routes require a valid authenticated user (`requireAuth`); `/webhooks` and `/moderation` additionally require the `admin` role.
+Authentication and authorization are applied per route. Do not infer a uniform role or ownership rule for an entire mount such as `/orders`, `/inventory`, `/support` or `/payouts`. Use [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md) and the corresponding route validator/handler for the current requirement.
 
 ### Auth error shape
 
@@ -237,15 +224,12 @@ All `/orders`, `/payments`, `/inventory`, `/webhooks`, and `/moderation` routes 
 
 | Status | Code | Cause | Resolution | Retry |
 | --- | --- | --- | --- | --- |
-| 401 | `UNAUTHORIZED` | Missing or unauthenticated user on a protected route | Send a valid `Authorization: Bearer` JWT | After obtaining a new token |
-
-Invalid JWT signatures are treated as anonymous (middleware continues without `user`); protected routes still return `401`.
-
----
+| 401 | `UNAUTHORIZED` | Missing or invalid session on a protected route | Sign in or provide a valid bearer/session cookie | After obtaining a new session |
+| 403 | `FORBIDDEN` | Authenticated principal lacks the required role or permission | Use an account with the required persisted role and scope | Not by blind retry |
 
 ## 9. Authorization
 
-Authorization is role-based on the JWT `role` claim.
+Authorization is role-based on the session `role` claim.
 
 | Role | Behavior |
 | --- | --- |
@@ -305,7 +289,7 @@ X-Request-Id assignment (incoming header or new UUID)
 Request logging (on response finish)
   │
   ▼
-expressAuth (optional JWT parse → req.user)
+expressAuth (optional Redis session lookup → req.user)
   │
   ▼
 Global rate limiter (Redis store when available)
@@ -325,7 +309,7 @@ Error middleware (AppError → status + error body; else 500)
 
 | Header | Required | Description |
 | --- | --- | --- |
-| `Authorization` | Yes on protected routes | `Bearer <JWT>` |
+| `Authorization` | Yes on protected routes | `Bearer <session-token>` |
 | `Content-Type` | Yes on JSON bodies | `application/json` |
 | `X-Correlation-ID` | No | Canonical trace header. If omitted (and no `X-Request-Id`), the server generates a UUID, stores it on the request for logs, and echoes it back on the response |
 | `X-Request-Id` | No | Legacy alias of `X-Correlation-ID` — accepted, same value propagated and echoed |
@@ -409,7 +393,7 @@ All application errors use:
 | Code | Status | Cause | Resolution | Retry |
 | --- | --- | --- | --- | --- |
 | `VALIDATION_ERROR` | 400 | Body/params/query failed Zod schema | Fix fields listed in `error.details` | No — correct the request |
-| `UNAUTHORIZED` | 401 | Missing auth on protected route | Attach valid Bearer JWT | After new token |
+| `UNAUTHORIZED` | 401 | Missing auth on protected route | Attach valid Bearer session | After new token |
 | `FORBIDDEN` | 403 | Role not permitted | Use a principal with the required role | No |
 | `NOT_FOUND` | 404 | Resource missing, wrong owner, or failed status transition (see notes) | Verify id, ownership, and allowed transitions | No for bad id; yes after fixing transition |
 | `BAD_REQUEST` | 400 | Generic client error via `badRequest()` | Follow message/details | Depends |
@@ -445,7 +429,7 @@ All application errors use:
 
 | Endpoint | Parameter | Who | Behavior |
 | --- | --- | --- | --- |
-| `GET /orders` | `buyerId` (query, string) | `admin` only | Lists orders for that buyer. Non-admin callers ignore client `buyerId` and always use JWT `sub`. |
+| `GET /orders` | `buyerId` (query, string) | `admin` only | Lists orders for that buyer. Non-admin callers ignore client `buyerId` and always use authenticated user id (`sub`). |
 
 List endpoints support status filters and sort on `/payments` (and query filters on most others); cursor
 pagination, date ranges, and sparse fieldsets are not implemented.
@@ -475,7 +459,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/health` | No | Liveness/readiness of DB and Redis |
 | `GET` | `/healthz` | No | Liveness probe — process alive, no dependency check |
 | `GET` | `/readyz` | No | Readiness probe — DB + Redis gate, 503 when degraded |
-| `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) + profile fields (`name`, `phone`, `email`, best-effort) |
+| `GET` | `/me` | Yes | session principal (`sub`, `role`, optional `storeId`) + profile fields (`name`, `phone`, `email`, best-effort) |
 | `PATCH` | `/me` | Yes | Update own `name` (≤60) and/or `email` (validated); empty string clears; phone not updatable |
 | `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; phone is canonicalized to `+91…` E.164 (invalid rejected 400 `BAD_REQUEST`); 409 `ALREADY_REGISTERED` |
 | `POST` | `/auth/otp/send` | No | Send OTP `{ phone, role? }` → `{ ok, otpLength, expiresIn, resendAfter, remainingAttempts }` only after the configured SMS webhook returns 2xx (server-driven policy; phone canonicalized to `+91…` E.164 server-side); 5/phone/hour + 10/IP/min; `role: "partner"` on a phone with no restaurant → 404 `PARTNER_NOT_REGISTERED`; 502 `SMS_PROVIDER_REJECTED` / `SMS_DELIVERY_FAILED`; 503 `SMS_UNAVAILABLE` when production has no provider |
@@ -483,7 +467,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/auth/partner/register` | No | Register a restaurant `{ name, phone, restaurantName, location?, cuisine?, state? }` → 202 `{ ok, otpLength, expiresIn, resendAfter, remainingAttempts }` only after the configured SMS webhook returns 2xx (phone canonicalized); the account + first restaurant (closed, unapproved) are created on `/auth/otp/verify` with `role: "partner"`; 409 `ALREADY_REGISTERED`; 502 `SMS_PROVIDER_REJECTED` / `SMS_DELIVERY_FAILED`; 503 `SMS_UNAVAILABLE` when production has no provider |
 | `POST` | `/auth/refresh` | No | Exchange the single-use 7-day refresh token. Native clients send `{ token }`. Browsers send the HttpOnly `faltu_refresh` cookie and may omit the body. Sets a new session cookie and refresh cookie. Same session id. 401 `OTP_INVALID` |
 | `POST` | `/auth/logout` | No | End the session — revokes the session id server-side, drops the presented refresh token `{ token? }`, clears the session+CSRF cookies; read the access token from the `Authorization` header or the session cookie |
-| `POST` | `/auth/dev-login` | No | Dev-only JWT mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
+| `POST` | `/auth/dev-login` | No | Dev-only session mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
 | `GET` | `/auth/me` | Yes (bearer/cookie) | Current principal (`sub`, `role`, optional `restricted`) — ADR-024 cookie mode |
 | `DELETE` | `/auth/me` | Yes (bearer/cookie) | Play/DPDP account self-deletion — buyer only; anonymizes contact data + device tokens, orders/payments retained; clears session cookie |
 | `GET` | `/policy/decide` | admin | Policy enforcer probe: `?resource=&action=&role?` → `{ decision }` (internal enforcer; ROADMAP 150) |
@@ -541,7 +525,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/payments/:id/refund` | admin/support | Admin refunds omit `caseId`; Support must pass a buyer-owned, non-rider refund-intent case in OPEN/RESOLVED linked to the exact payment order. Durable PENDING ledger claim precedes bounded PSP I/O; Support audit message + ledger stamp follow processing. Only Support may attach `caseId` (R7) |
 | `GET` | `/payments/refunds` | admin/support | Refund ledger rows (payment, order, amount, status, PSP id, actor, reason) + window rollup (R4) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
-| `POST` | `/payments/webhook` | Webhook secret | Confirm without JWT (`x-webhook-secret` or `x-razorpay-signature` HMAC) |
+| `POST` | `/payments/webhook` | Webhook secret | Confirm without session (`x-webhook-secret` or `x-razorpay-signature` HMAC) |
 | `GET` | `/webhooks` | admin | List partner webhooks; optional `?storeId=` (secrets never returned) |
 | `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once; URL host must be public (SSRF guard) |
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
@@ -583,9 +567,9 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `PATCH` | `/stores/:storeId/open` | partner, manager, admin | Body `{ isOpen: boolean }`. Manual intake. Not Busy/Paused. 403 while the store is unapproved. |
 | `PATCH` | `/stores/:storeId/intake` | partner, manager, admin | Body `{ mode: 'OPEN'|'BUSY'|'PAUSED'|'CLOSED' }`. Non-OPEN pauses intake. 403 while the store is unapproved. |
 | `POST` | `/stores/:storeId/approve` | admin | Stamps `Store.approvedAt` — a self-registered restaurant (via `/auth/partner/register`) can then open intake. Idempotent. |
-| `GET` | `/stores/:storeId/scan?barcode=` | JWT | Exact GTIN → product, 404 unknown. |
-| `GET` | `/me/stores` | JWT | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt` — null = pending admin approval). |
-| `POST` | `/me/switch-store` | JWT | Body `{ storeId }` → new token scoped to that store. |
+| `GET` | `/stores/:storeId/scan?barcode=` | session | Exact GTIN → product, 404 unknown. |
+| `GET` | `/me/stores` | session | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt` — null = pending admin approval). |
+| `POST` | `/me/switch-store` | session | Body `{ storeId }` → new token scoped to that store. |
 | `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock · `includeUnlisted=true` also returns 86'd rows (`listed=false`) — partner/manager (own store) or admin only |
 | `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |
 | `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
@@ -684,13 +668,13 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }` |
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Assign all PACKED (load + distance when GPS known) |
 | `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }` — open top-N offers on a PACKED order (30s expiry) |
-| `GET` | `/dispatch/my-offers` | rider | Open offers for JWT rider; stale auto-EXPIRED on read |
+| `GET` | `/dispatch/my-offers` | rider | Open offers for session rider; stale auto-EXPIRED on read |
 | `GET` | `/dispatch/availability` | rider | Own online/offline availability (heartbeat TTL) |
 | `POST` | `/dispatch/availability` | rider | Set availability `{ online }`; offline riders excluded from offers |
 | `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
 | `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
-| `GET` | `/dispatch/surge/zones` | any JWT | H3 res-7 surge zones + per-zone multiplier (5-min cache) |
+| `GET` | `/dispatch/surge/zones` | any authenticated session | H3 res-7 surge zones + per-zone multiplier (5-min cache) |
 | `GET` | `/dispatch/nearest` | rider/ops | H3 res-9 kRing nearest riders; `k_ring` 0–4, `limit` 1–20 |
 | `GET` | `/dispatch/reposition-suggestions` | partner/manager/admin/support | Advisory pre-positioning suggestions; `?minDemandMultiplier=` (≥1) `?limit=` (1–100) |
 | `GET` | `/dispatch/escalations` | partner/manager/admin/support | Capped newest-first log; partner/manager see only events for orders in their DB-authorized store scope; admin/support global |
@@ -701,7 +685,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `PATCH` | `/dispatch/batch/peak` | admin | Body `{ peak: boolean }` — ops override of peak batching gate |
 | `GET` | `/compliance/welfare/:state/:quarter` | ops roles | Welfare fee summary (rides by class + fee + filing) |
 | `POST` | `/compliance/welfare/:state/:quarter/filing` | admin/support | Mark quarterly filing deposited `{ depositDate?, receiptUrl? }` |
-| `GET` | `/compliance/welfare/me` | any JWT | Rider transparency: own welfare accruals, totals, per-quarter breakdown |
+| `GET` | `/compliance/welfare/me` | any authenticated session | Rider transparency: own welfare accruals, totals, per-quarter breakdown |
 | `GET` | `/compliance/accruals` | ops roles | Per-ride welfare accruals; filters `riderId`/`state`/`quarter`/`limit` |
 | `POST` | `/returns` | buyer | Body `{ orderId, reasonCode, description?, evidenceUrls?, orderItemIds? }` → PENDING return; `orderItemIds` = partial-line return (validated ⊆ order, line-level refund at inspect) |
 | `GET` | `/returns` | buyer (own) / admin/support | Returns; filter `status`/`limit` |
@@ -843,7 +827,7 @@ python3 -c "import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.d
 | **Name** | Create order |
 | **Purpose** | Create a new order in `CREATED` status for the authenticated buyer |
 | **Method / URL** | `POST /orders` |
-| **Auth** | Bearer JWT required |
+| **Auth** | Bearer session token required |
 | **Side effects** | Prices from `Product.pricePaisa` (missing/wrong store → **400**); HARD-reserves stock via inventory `reserveLines` (**409** if insufficient) **only for grocery stores** — a store with `cuisine` set is a restaurant (Mode F, no `StockSlot` rows) and skips the reserve; then inserts `Order` + `OrderItem` |
 
 #### Request body
@@ -857,7 +841,7 @@ python3 -c "import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.d
 | `deliveryLat` | number | No | Drop-off latitude, −90…90. Send with `deliveryLng` or not at all — a half-specified destination is **400** |
 | `deliveryLng` | number | No | Drop-off longitude, −180…180 |
 
-`buyerId` is **not** accepted from the client; it is set from JWT `sub`.
+`buyerId` is **not** accepted from the client; it is set from authenticated user id (`sub`).
 `deliveryLat`/`deliveryLng` are the buyer's drop-off pin — the travel-time input for dispatch scoring (`etaToBuyer`) and the live customer ETA. Absent ⇒ the order has no geographic destination and those consumers degrade to an address-only estimate.
 
 #### Success response `201` — `Order`
@@ -887,7 +871,7 @@ python3 -c "import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.d
 #### Examples
 
 ```bash
-# After: pnpm eco db:seed  and TOKEN from signToken({ sub: buyer seed id, role: "buyer" })
+# After: pnpm eco db:seed  and TOKEN from `pnpm mint-token buyer`
 curl -sS -X POST http://localhost:3000/orders \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
@@ -969,7 +953,7 @@ Fee itemization (`DYNAMIC_PRICING.md`): `deliveryFeePaisa` = fee actually charge
 | **Name** | List orders |
 | **Purpose** | List orders for the authenticated buyer, newest first |
 | **Method / URL** | `GET /orders` |
-| **Auth** | Bearer JWT required |
+| **Auth** | Bearer session token required |
 
 #### Query parameters
 
@@ -1018,7 +1002,7 @@ print(r.json())
 | **Name** | Get order |
 | **Purpose** | Return a single order with items |
 | **Method / URL** | `GET /orders/:id` |
-| **Auth** | Bearer JWT required; owner or admin |
+| **Auth** | Bearer session token required; owner or admin |
 
 #### Path parameters
 
@@ -1070,7 +1054,7 @@ print(r.json())
 | **Name** | Transition order status |
 | **Purpose** | Move an order to a new status if the transition is allowed |
 | **Method / URL** | `PATCH /orders/:id/status` |
-| **Auth** | Bearer JWT; owner (`order.buyerId`) or `admin` |
+| **Auth** | Bearer session; owner (`order.buyerId`) or `admin` |
 | **Side effects** | Updates `Order.status`; appends `OrderEvent` with `actorId = user.sub` |
 
 #### Path parameters
@@ -1163,8 +1147,8 @@ print(r.status_code, r.json())
 | **Name** | Create payment checkout |
 | **Purpose** | Create a `PENDING` payment for an order |
 | **Method / URL** | `POST /payments/checkout` |
-| **Auth** | Bearer JWT required |
-| **Side effects** | Inserts `Payment` with `status: PENDING`, `userId` from JWT |
+| **Auth** | Bearer session token required |
+| **Side effects** | Inserts `Payment` with `status: PENDING`, `userId` from session |
 | **Idempotency** | Optional `Idempotency-Key` header (legacy alias `X-Idempotency-Key` accepted). See replay semantics below. |
 
 #### Request body
@@ -1291,7 +1275,7 @@ print(r.json())
 | **Name** | Get payment |
 | **Purpose** | Return a payment by id |
 | **Method / URL** | `GET /payments/:id` |
-| **Auth** | Bearer JWT; owner or admin |
+| **Auth** | Bearer session; owner or admin |
 
 #### Path parameters
 
@@ -1340,7 +1324,7 @@ print(r.json())
 | **Name** | Confirm payment |
 | **Purpose** | Mark a payment `CONFIRMED` with a gateway transaction id |
 | **Method / URL** | `POST /payments/:id/confirm` |
-| **Auth** | Bearer JWT; owner or admin |
+| **Auth** | Bearer session; owner or admin |
 | **Idempotency** | Same `gatewayTxId` returns the existing payment if already recorded |
 
 #### Path parameters
@@ -1405,7 +1389,7 @@ print(r.json())
 | **Name** | Get inventory level |
 | **Purpose** | Return available and reserved quantities for a product in a store |
 | **Method / URL** | `GET /inventory/:storeId/:productId` |
-| **Auth** | Bearer JWT required (any role) |
+| **Auth** | Bearer session token required (any role) |
 
 #### Path parameters
 
@@ -1475,7 +1459,7 @@ print(r.json())
 | **Name** | Create return request |
 | **Purpose** | Buyer requests a return for a DELIVERED order within the return window |
 | **Method / URL** | `POST /returns` |
-| **Auth** | Bearer JWT required (buyer role) |
+| **Auth** | Bearer session token required (buyer role) |
 
 #### Request body
 
@@ -1515,7 +1499,7 @@ print(r.json())
 | --- | --- | --- | --- |
 | 400 | `INVALID_RETURN_ITEMS` | `orderItemIds` references lines not on the order | Fix `orderItemIds` to valid lines |
 | 401 | `UNAUTHORIZED` | No auth | Send Bearer token |
-| 403 | `FORBIDDEN` | Not the order's buyer | Use buyer's JWT |
+| 403 | `FORBIDDEN` | Not the order's buyer | Use the buyer's session token |
 | 409 | `CONFLICT` | Return already requested for this order | Cannot create duplicate |
 | 429 | `RATE_LIMITED` | Global rate limit exceeded | Retry after `Retry-After` seconds |
 
@@ -1550,7 +1534,7 @@ const ret = await res.json();
 | **Name** | Inspect return request |
 | **Purpose** | Ops verifies or rejects a return; verified triggers refund+restock |
 | **Method / URL** | `POST /returns/:id/inspect` |
-| **Auth** | Bearer JWT required (admin/support role) |
+| **Auth** | Bearer session token required (admin/support role) |
 
 #### Request body
 
@@ -1569,7 +1553,7 @@ Same fields as `POST /returns` with `status: RESOLVED`, `verified`, `resolutionT
 | Status | Code | Cause | Resolution |
 | --- | --- | --- | --- |
 | 401 | `UNAUTHORIZED` | No auth | Send Bearer token |
-| 403 | `FORBIDDEN` | Role not admin/support | Use ops JWT |
+| 403 | `FORBIDDEN` | Role not admin/support | Use an ops session token |
 | 409 | `CONFLICT` | Return not in PENDING state | Inspect only PENDING returns |
 
 ---
@@ -1650,7 +1634,7 @@ Per-feature AI spend snapshot from the live `onCall` hook: `{ costs: [{ feature,
 | Status | Code | Cause | Resolution |
 | --- | --- | --- | --- |
 | 400 | `BAD_REQUEST` | Bad body / missing `payeeId`+`payeeType` for ops list | Fix the request |
-| 403 | `FORBIDDEN` | Role below admin/support (or buyer on earnings) | Use ops JWT |
+| 403 | `FORBIDDEN` | Role below admin/support (or buyer on earnings) | Use an ops session token |
 | 404 | `NOT_FOUND` | Payout/clawback missing | Check ids |
 | 409 | `CLAWBACK_NOT_PENDING` / `CLAWBACK_EXCEEDS_PAYOUT` / `CLAWBACK_DEMAND_REQUIRED` | Clawback state/amount/notice | Apply only PENDING clawbacks to a larger payout; add `demandNoticeRef` above ₹10,000 |
 
@@ -1663,7 +1647,7 @@ Per-feature AI spend snapshot from the live `onCall` hook: `{ costs: [{ feature,
 | **Name** | List / raise replenishment requests, receive goods |
 | **Purpose** | Hyperpure-shaped supply leg — receiving is the only writer of retail stock |
 | **Method / URL** | `GET /supplier/replenishments` · `POST /supplier/replenishments` · `POST /supplier/receipts` |
-| **Auth** | Bearer JWT, role `partner` or `admin` |
+| **Auth** | Bearer session, role `partner` or `admin` |
 
 **GET /supplier/replenishments** — query `storeId` (UUID), `status`
 (`OPEN|RECEIVED|CANCELLED`). Returns `{ replenishments: [...] }`, max 100 newest.
@@ -1694,7 +1678,7 @@ audit but no stock is added.
 | Status | Code | Cause | Resolution |
 | --- | --- | --- | --- |
 | 400 | `BAD_REQUEST` | `quantity` < 1 / not an integer, or missing ids | Fix the body |
-| 401 | `UNAUTHORIZED` | Missing or invalid JWT | Obtain a token |
+| 401 | `UNAUTHORIZED` | Missing or invalid session | Obtain a token |
 | 404 | `NOT_FOUND` | `requestId` unknown | Check the id |
 | 409 | `REPLENISHMENT_NOT_OPEN` | Request is already `RECEIVED`/`CANCELLED` | Raise a new request |
 | 409 | `RECEIPT_OVER_QUANTITY` | Receiving more than the request asked for | Receive split amounts |
@@ -1709,7 +1693,7 @@ audit but no stock is added.
 | **Name** | Ad campaigns, event ingest, ranking |
 | **Purpose** | Zomato-shaped retail media — sponsored slots for store products |
 | **Method / URL** | `GET/POST /ads/campaigns` · `PATCH /ads/campaigns/:id` · `POST /ads/events` · `GET /ads/rank` |
-| **Auth** | Bearer JWT; `partner` or `admin` for campaign CRUD, any authenticated caller for ingest |
+| **Auth** | Bearer session; `partner` or `admin` for campaign CRUD, any authenticated caller for ingest |
 
 **Campaigns** carry `storeId`, `productId` and `bidPaisa` — integer paisa only
 (ADR-005). `status` is `DRAFT | ACTIVE | PAUSED`; only ACTIVE campaigns rank.
@@ -1732,7 +1716,7 @@ bid-ordered list with all scores 0 — never a 500.
 | Status | Code | Cause | Resolution |
 | --- | --- | --- | --- |
 | 400 | `BAD_REQUEST` | Non-integer/negative `bidPaisa`, bad `type`, missing ids, bad `status` | Fix the body |
-| 401 | `UNAUTHORIZED` | Missing or invalid JWT | Obtain a token |
+| 401 | `UNAUTHORIZED` | Missing or invalid session | Obtain a token |
 | 404 | `NOT_FOUND` | `campaignId` unknown on PATCH | Check the id |
 
 ---
@@ -1820,9 +1804,9 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 
 ## 20. Deprecation Policy
 
-- **Stage 1** has no multi-version deprecation headers.
-- When an endpoint or field must change incompatibly, document it here and in OpenAPI before removal, and give clients a migration path.
-- Planned long-term policy: [API_VERSIONING.md](./API_VERSIONING.md) (date-based versions, minimum 12-month support). That policy activates only when version negotiation is implemented.
+- The monolith currently enforces date-based `Accept-Version` negotiation; public paths remain unversioned.
+- Current supported versions, response headers, deprecation dates and sunset behavior are documented in [API_VERSIONING.md](./API_VERSIONING.md).
+- For an incompatible contract change, add a versioned behavior and migration path before removing the older supported behavior.
 
 ---
 
@@ -1830,11 +1814,11 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 
 | Client expectation | Stage 1 reality |
 | --- | --- |
-| `/v1/...` paths | Not served — use `/orders`, `/payments`, `/inventory` |
+| `/v1/...` paths | Not served — public paths remain unversioned; use the `Accept-Version` header for date-based contract negotiation |
 | `{ "data": ... }` success envelope | Not used — bare resource objects |
 | RFC 9457 Problem Details | Not used — `{ error: { code, message } }` |
 | Prefixed ids (`ord_`, `pay_`) | Not used — UUID primary keys |
-| Firebase Auth | Not used on monolith — HS256 JWT with `OTP_HMAC_SECRET` |
+| Firebase Auth | Not used by the monolith; the API resolves opaque bearer sessions from Redis |
 
 ---
 
@@ -1844,7 +1828,7 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 | --- | --- |
 | Transport | Use TLS in all non-local environments |
 | Secrets | Never commit production `OTP_HMAC_SECRET`; minimum 32 characters |
-| JWT | Tokens are bearer secrets; store securely on clients; 24h expiry when issued via `signToken` |
+| Session token | Treat as a bearer secret; store securely and never log it. Access sessions expire after 24 hours by default. |
 | CORS | Restricted to `API_URL` origin; methods `GET`, `POST`, `PATCH`, `DELETE` |
 | Body size | 1mb JSON limit reduces oversized payload risk |
 | Helmet | Enabled on the monolith |
@@ -1858,7 +1842,7 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
-| 401 on every protected call | Missing/invalid `Authorization` | Issue JWT with correct `OTP_HMAC_SECRET` |
+| 401 on every protected call | Missing, invalid or expired session | Use OTP sign-in or the local-only session helper; verify Redis is available |
 | 400 with `VALIDATION_ERROR` | Schema mismatch | Read `error.details[].path` and fix payload |
 | 404 on status patch | Illegal transition or bad id | `GET` order; consult transition table |
 | 503 on `/health` | Postgres or Redis down | Check `DATABASE_URL`, `REDIS_URL` |
