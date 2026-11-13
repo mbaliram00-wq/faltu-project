@@ -29,7 +29,7 @@
 | `apps/admin-mobile/src/lib/refund-status.test.ts` | admin-mobile | 16 tests |
 | `apps/admin-mobile/src/lib/timeline.test.ts` | admin-mobile | 9 tests |
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
-| `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 6 tests |
+| `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 7 tests |
 | `apps/admin-web/src/lib/cookie-session-fetch.test.ts` | admin-web | 3 tests |
 | `apps/admin-web/src/main.test.ts` | admin-web | 2 tests |
 | `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 16 tests |
