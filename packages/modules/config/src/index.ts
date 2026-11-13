@@ -13,6 +13,7 @@ export {
   resolvePromo,
   updatePromo,
   checkServiceability,
+  STORE_GEO_INDEX_DIRTY_KEY,
   rebuildServiceabilityIndex,
   setStoreGeo,
   storeGeoOf,

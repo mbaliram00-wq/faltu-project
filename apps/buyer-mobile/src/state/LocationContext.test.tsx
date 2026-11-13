@@ -278,6 +278,25 @@ describe('location permission denial', () => {
     authState.loading = false;
     apiMock.checkServiceability.mockReset();
   });
+  it('captures a draft GPS point without changing the active buyer location', async () => {
+    render(
+      <LocationProvider>
+        <Probe />
+      </LocationProvider>,
+    );
+    let fix: { lat: number; lng: number } | null = null;
+    await act(async () => {
+      fix = await ctx.requestLocation({ apply: false });
+    });
+    expect(fix).toEqual({ lat: 28.46, lng: 77.01 });
+    expect(ctx.lat).toBeNull();
+    expect(ctx.lng).toBeNull();
+    expect(ctx.serviceable).toBeNull();
+    expect(apiMock.checkServiceability).not.toHaveBeenCalled();
+    expect(store['faltu_location']).toBeUndefined();
+    expect(ctx.loading).toBe(false);
+  });
+
   it('keeps manual address selection available when permission is denied', async () => {
     const Location = await import('expo-location');
     vi.mocked(Location.requestForegroundPermissionsAsync).mockResolvedValueOnce({ status: 'denied' } as any);
