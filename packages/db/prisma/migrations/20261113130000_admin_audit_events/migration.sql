@@ -9,7 +9,7 @@ CREATE TABLE "AdminAuditEvent" (
   "resourceType" TEXT NOT NULL,
   "route" TEXT NOT NULL,
   "outcome" TEXT NOT NULL,
-  "responseStatus" INTEGER NOT NULL,
+  "responseStatus" INTEGER,
   "requestId" TEXT,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "AdminAuditEvent_pkey" PRIMARY KEY ("id")
