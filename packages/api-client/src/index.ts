@@ -2539,8 +2539,8 @@ export interface AdminAuditEvent {
   method: string;
   resourceType: string;
   route: string;
-  outcome: 'SUCCESS' | 'FAILURE';
-  responseStatus: number;
+  outcome: 'STARTED' | 'SUCCESS' | 'FAILURE';
+  responseStatus: number | null;
   requestId: string | null;
   createdAt: string;
 }
