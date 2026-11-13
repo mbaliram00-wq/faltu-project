@@ -35,7 +35,7 @@ Reviewed `apps/admin-web`, `apps/admin-mobile`, the shared `docs/UI_UX_SYSTEM.md
 ## Remaining P1/P2 work
 
 1. Split the 1,500-line admin web renderer into feature sections with per-surface loading/error/empty states. The current patch adds navigation but intentionally avoids a high-risk rewrite.
-2. Replace hardcoded Karnataka welfare compliance controls and prescription review flows with a Bihar/India-relevant policy decision. Do not silently change region codes or delete endpoints until backend product scope and legal requirements are confirmed.
+2. Keep state welfare policy separate from the Bihar-first admin console. The Karnataka-only fee/filing UI has been removed from admin-web; do not apply the Karnataka fee schedule to Bihar. Reintroduce state-specific filing controls only after legal/policy review and a backend per-state rate model.
 3. Request-identity guards for the order-detail timeline are implemented in this follow-up; inventory lookup request-identity guards remain open.
 4. Add web DOM-level tests for session expiry, stale-write blocking, confirmations and navigation. Existing boot coverage is intentionally shallow. The incident order deep-link/timeline path now has a source-contract regression test, but it still needs an executed test and emulator run.
 5. Verify evidence attachment URLs allow only HTTPS and expected storage hosts before using them as image/link sources.
@@ -70,3 +70,75 @@ Reviewed `apps/admin-web`, `apps/admin-mobile`, the shared `docs/UI_UX_SYSTEM.md
 3. **Regional compliance:** the existing welfare panel still calls the Karnataka compliance contract. Bihar applicability and state-specific policy must be confirmed before changing the state code, fee model or filing workflow.
 4. **Fleet geography:** the new point spread avoids the false fixed-city anchor but has no streets, zone boundaries, geocoding or routing. A true Bihar service-area map requires a verified service-area/city-boundary source and a separate map implementation.
 5. **Runtime evidence:** verify with the monorepo's actual pnpm commands, DOM-level tests, desktop/tablet/mobile browser screenshots, keyboard/screen-reader checks and low-end Android browser profile before treating the redesign as release-ready.
+
+
+## Swiggy-inspired Admin product review — 2026-11-13
+**Scope:** Platform admin for Faltu grocery/quick-commerce and restaurant delivery only. This review uses public Swiggy partner documentation/store listings, the repository's existing static REA notes, and Faltu's current API route/type contracts. It does not claim access to Swiggy's private admin console or backend.
+
+### Reference patterns and Faltu disposition
+
+| Observable pattern | Faltu disposition | Reason |
+|---|---|---|
+| Partner order acceptance, prep and handover alerts | Keep in restaurant/kitchen partner surfaces; admin gets queue aging, SLA and escalation visibility | Admin should not perform kitchen fulfilment on behalf of outlets |
+| Menu editing, add-ons, item availability and menu photos | Keep partner-owned; admin should inspect marketplace-wide store state and moderation exceptions | Avoid duplicating partner authoring and store ownership |
+| Multi-outlet business reports, item-level sales, ratings and complaint response | Already represented in partner API/client surfaces (`getBusinessReport`, `dishRatings`, `listStoreRatings`, store support cases) | Not a reason to build a second partner dashboard in global admin |
+| Self-serve campaigns and discounts | Partner owns campaign creation; admin needs policy/abuse review, spend visibility and kill switch | Central console should govern policy, not create ads for merchants |
+| Payout/statement visibility | Admin finance exception desk should expose reconciliation anomalies and stale payables, not account destinations or money transfer | Existing payout route limits global attention visibility; PSP execution is intentionally disabled |
+| Central complaints/support handling | Keep buyer/rider cases in admin support queue; preserve linked order timeline, response history and SLA | Existing support APIs support this path |
+| Service/fleet health and operational incidents | Keep global ops overview, fleet freshness, stuck orders, dispatch queue, inventory discrepancies | Directly affects fulfilment reliability and buyer trust |
+
+Public reference sources checked:
+- Swiggy Partner App listing (updated 2026-09-09): menu/photos/add-ons, order management, complaints, ratings, outlet insights, finance, discounts and ads.
+- Swiggy corporate description: Food orders are prepared by restaurant partners; Instamart orders are fulfilled through dark stores and delivery partners.
+- Swiggy's FY 2024-25 annual report: expansion in Tier 2/3 cities and focus on dark-store utilisation/efficiency.
+- Repository REA artifacts: `docs/research/swiggy-ecosystem/RESTAURANT_PARTNER_WORKFLOWS.md`, `PARTNER_DELIVERY_OPERATIONS.md`, `DELIVERY_PARTNER_WORKFLOWS.md`. Treat APK string/manifest findings as observed static evidence, not proof of current runtime screens or private service behavior.
+
+### Delivered in this slice
+
+- Added typed API-client reads for the existing admin/support PSP mismatch endpoint.
+- Added a focused API-client test for the exact mismatch endpoint URL and response parsing.
+- Reworked the Admin Finance section into Payments + PSP reconciliation mismatches, with empty/error states and retry.
+- Added a visible contract-gap notice for stale settlements. The existing `GET /payouts/settlements?attention=stale` route still requires `payeeId` and `payeeType` before reaching its attention branch; the UI does not guess or submit those values.
+- Finance UI is read-only beyond the pre-existing refund action. No payout creation, clawback, account snapshot, PSP ingestion or settlement mutation has been added.
+- Added clear messaging that rider settlements remain disabled until a reviewed rate card is configured.
+
+### Admin features still worth adding, ranked
+
+1. **P1 — Immutable admin audit log and permission matrix:** define server-owned actor, action, resource, before/after summary, reason, request ID, timestamp and tenant scope. Add admin-only list/search/filter/export with explicit permission checks. Frontend-only logs are not acceptable.
+2. **P1 — Global stale-settlement endpoint:** add a dedicated ops route that queries stale READY settlements across payees, returns only minimal safe fields, supports paging/date filters, and tests role denial for non-ops. Do not reuse the self/payee-scoped statement endpoint.
+3. **P1 — Finance investigation lifecycle:** after the audit/event contract exists, let authorized finance admins attach a resolution note/reference to a mismatch. Keep reconciliation source rows immutable; resolution should be an audited separate record.
+4. **P1 — Marketplace moderation queue:** surface existing `GET /moderation/queue` and review actions only after confirming review policy, reason capture, evidence handling and authorization. Admin web currently does not expose it.
+5. **P2 — Outlet performance overview:** optional city/service/period aggregation only after data-quality, timezone, cancelled-order and dark-store-vs-restaurant definitions are stable. Do not duplicate partner owner reports.
+6. **P2 — Campaign governance:** aggregate spend/cap/active state and abnormal promotion review; partner remains campaign author. No autonomous spend increase or AI campaign launch.
+
+### Explicitly not recommended now
+
+- Do not add staff scheduling, merchant menu editor, partner invoices, restaurant ratings replies or item-level analytics to global Admin; partner app already owns these flows.
+- Do not add AI write actions for refunds, payouts, city configuration or kill switches. A read-only incident summary may be explored after the underlying event/audit contracts exist.
+- Do not add route maps, live ETA simulations or new map spend until verified Bihar geofences and service-area boundaries exist.
+- Do not add generic chatbot/analytics panels without a trusted source-of-truth metric, owner, freshness contract and operating action.
+
+### Verification status
+
+- Repository/API route inspection and source consistency checks: completed for this slice.
+- Unit/build/browser/device verification: not run in this environment. This branch must not be treated as release-ready until `pnpm --filter @faltu/api-client test`, `pnpm --filter @faltu/api-client build`, `pnpm --filter @faltu/admin-web test` and `pnpm --filter @faltu/admin-web build` pass, followed by responsive browser QA.
+
+## Follow-up implementation — 2026-11-13
+
+**Status:** Scope and action-safety corrections committed to a review branch. Build, unit, browser and device verification remain outstanding.
+
+### Delivered
+
+- Removed the admin-web welfare summary and filing controls that were hard-coded to Karnataka. The backend compliance module and its Karnataka rate contract were intentionally left unchanged; Bihar rates and filing policy must not be inferred from that schedule.
+- Removed admin-web controls for the deprecated DR module. `docs/modules/dr.md` marks the module removed/deprecated; no replacement API is assumed.
+- Removed the stale admin-web gourmet curation, experiment and prescription review panel. Backend/API-client contracts were not deleted as part of this UI cleanup.
+- Restricted the developer JWT form to Vite development builds. Production admin access remains on the existing OTP + HttpOnly-cookie + CSRF path.
+- Changed the serviceability checker's sample coordinates and explanatory copy to Patna/Bihar. This is sample input only; it does not change configured city coverage or the current city/serviceability contract.
+- Added an explicit, high-risk confirmation before rejecting a return. The confirmation states that the order becomes terminal `REJECTED` and no refund is issued; the existing online/fresh-snapshot gate still applies.
+
+### Verification and blockers
+
+- GitHub source inspection confirmed the admin-web no longer references the removed welfare, DR or prescription controls after the patch.
+- The rejection confirmation is covered in `action-safety.test.ts` source; tests have not been executed in this environment.
+- Latest CI run on the base `master` commit `414b763c76c0cb26f60a92d9f6b92fa45bd6e382` is [run 43394481260](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43394481260). Its `docker`, `integration`, and `gate (24)` jobs failed before runner execution (`runner_id: 0`, zero steps). This is not evidence of a test failure or a passing build; the cause remains unconfirmed.
+- A browser session, DOM runtime tests, full `pnpm verify`, screenshots and low-end Android checks have not been run. Do not mark this surface release-ready until those checks pass.

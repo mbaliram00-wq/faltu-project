@@ -281,7 +281,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   }, []);
 
   // Mock dev mode: replace the real client behind one env flag. No mock in prod.
-    const MOCK = typeof process !== 'undefined' && process.env.EXPO_PUBLIC_USE_MOCK === 'true';
+    const MOCK = __DEV__ && typeof process !== 'undefined' && process.env.EXPO_PUBLIC_USE_MOCK === 'true';
   const [mockScenario, setMockScenario] = useState<'normal' | 'quiet' | 'busy' | 'high-pressure' | 'no-orders-today' | 'offline' | 'error'>('normal');
   const api = useMemo(
     () => {
@@ -2442,7 +2442,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     </View>
   );
 
-  const isDevTools = __DEV__ || (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_USE_MOCK === 'true');
+  const isDevTools = __DEV__;
   const roleLabel =
     me?.role === 'partner' ? 'Dark Store' : me?.role === 'manager' ? 'Manager' : me?.role === 'admin' ? 'Owner' : me?.role ?? 'Dark Store';
   const displayName = me?.name?.trim() || 'Dark Store';
@@ -2737,7 +2737,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const renderDevTools = () => (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
-      {process?.env?.EXPO_PUBLIC_USE_MOCK === 'true' ? (
+      {__DEV__ && typeof process !== 'undefined' && process.env.EXPO_PUBLIC_USE_MOCK === 'true' ? (
         <Card>
           <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15, marginBottom: space.xs }}>Demo scenario</Text>
           <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.sm }}>Switches mock data across Home, Orders and Inventory.</Text>

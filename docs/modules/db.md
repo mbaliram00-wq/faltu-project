@@ -52,12 +52,23 @@ export type { Prisma } from './generated/prisma/client.js';
 | --- | --- |
 | `pnpm --filter @faltu/db db:push` | Dev schema push (throwaway DBs only — never shared/production) |
 | `pnpm --filter @faltu/db db:migrate` | Guarded migrate dev (same as `pnpm db:dev`; refuses legacy-ledger DBs, requires `--name`) |
-| `pnpm db:seed` | Demo data |
+| `ALLOW_DEMO_SEED=yes pnpm db:seed` | Demo data; guarded, local PostgreSQL targets only by default |
 | `pnpm --filter @faltu/db db:studio` | GUI |
 
 Policy: [DATA_MIGRATION.md](../DATA_MIGRATION.md). Prefer migrate for shared envs; avoid `migrate reset` off laptop.
 
 ## Seed contract
+
+Demo seeding requires `ALLOW_DEMO_SEED=yes`, rejects `NODE_ENV=production`, and
+accepts only local PostgreSQL, Redis, and Typesense hosts by default. A remote
+PostgreSQL database additionally must have a `demo`, `dev`, or `test` name segment and
+requires `ALLOW_REMOTE_DEMO_SEED=yes`; any configured remote Redis/Typesense
+endpoint requires the same explicit opt-in. `NODE_ENV=production` is always
+rejected.
+
+The seed never clears payout, clawback, or financial-settlement ledgers. Those
+records are operational financial data; repeatable e2e cleanup belongs in
+isolated disposable test fixtures.
 
 Fixed UUID v4s in `seed-ids.ts` must stay aligned with API.md / ONBOARDING examples (buyer, admin, store, products, stock).
 

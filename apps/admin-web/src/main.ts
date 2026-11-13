@@ -12,7 +12,6 @@ import {
   type DispatchQueueItem,
   type RiderLoad,
   type FeatureFlag,
-  type WelfareSummary,
   type CityConfig,
   type Store,
   type InventoryLevel,
@@ -24,6 +23,8 @@ import {
   type SupportTimelineEntry,
   type ModerationQueueItem,
   type ModerationQueueStatus,
+  type PayoutSettlement,
+  type FinancialMismatch,
 } from '@faltu/api-client';
 import { darkModeDefault } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
@@ -61,20 +62,16 @@ let orderTimeline: OrderTimeline | null = null;
 let orderTimelineLoading = false;
 let returnsById = new Map<string, ReturnRequest>();
 let payments: Payment[] = [];
+let staleSettlements: PayoutSettlement[] = [];
+let financialMismatches: FinancialMismatch[] = [];
+let financeQueueError = '';
 let notifications: Notification[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let featureFlags: FeatureFlag[] = [];
-let drStateVal: string | null = null;
-let drStreakVal: number | null = null;
-let drReasonVal: string | null = null;
-const platformMsg = '';
-let prescriptions: { id: string; userId: string; issuedBy: string; status: string }[] = [];
 let statusFilter = '';
 let buyerFilter = '';
 let statusMsg = '';
-let welfare: WelfareSummary | null = null;
-let welfareQuarter = currentQuarter();
 let cities: CityConfig[] = [];
 let stores: Store[] = [];
 let inventoryByStore = new Map<string, InventoryLevel[]>();
@@ -195,15 +192,13 @@ function clearAdminView(): void {
   orderTimelineLoading = false;
   returnsById.clear();
   payments = [];
+  staleSettlements = [];
+  financialMismatches = [];
+  financeQueueError = '';
   notifications = [];
   dispatchQueue = [];
   riderLoads = [];
   featureFlags = [];
-  drStateVal = null;
-  drStreakVal = null;
-  drReasonVal = null;
-  prescriptions = [];
-  welfare = null;
   cities = [];
   stores = [];
   inventoryByStore.clear();
@@ -396,6 +391,14 @@ async function refresh() {
     returnsById = new Map();
   }
   payments = await api.listPayments();
+  financeQueueError = '';
+  staleSettlements = [];
+  try {
+    financialMismatches = await api.listFinancialMismatches(50);
+  } catch (error) {
+    financialMismatches = [];
+    financeQueueError = error instanceof Error ? error.message : 'PSP mismatch queue could not be loaded';
+  }
   try {
     notifications = await api.listNotifications({ limit: 40 });
   } catch {
@@ -419,11 +422,6 @@ async function refresh() {
   await opsSection.load();
   await pollServiceHealth();
   try {
-    welfare = await api.getWelfareSummary('KARNATAKA', welfareQuarter);
-  } catch {
-    welfare = null;
-  }
-  try {
     cities = await api.listCities({});
   } catch {
     cities = [];
@@ -437,16 +435,6 @@ async function refresh() {
     promos = await api.listPromos({ limit: 100 });
   } catch {
     promos = [];
-  }
-  try {
-    const dr = await api.drStatus();
-    drStateVal = dr.state;
-    drStreakVal = dr.failureStreak;
-    drReasonVal = dr.reason ?? null;
-  } catch {
-    drStateVal = null;
-    drStreakVal = null;
-    drReasonVal = null;
   }
   try {
     returnRequests = await api.listReturnRequests({ limit: 200 });
@@ -587,23 +575,6 @@ async function loadSupportCase(id: string): Promise<void> {
   }
 }
 
-function recentQuarters(): string[] {
-  const now = new Date();
-  const y = now.getUTCFullYear();
-  const q = Math.floor(now.getUTCMonth() / 3) + 1;
-  return [0, 1, 2, 3].map((back) => {
-    const t = q - back - 1;
-    const yy = y + Math.floor(t / 4);
-    const qq = ((t % 4) + 4) % 4 + 1;
-    return `${yy}-Q${qq}`;
-  });
-}
-
-function currentQuarter(): string {
-  const now = new Date();
-  return `${now.getUTCFullYear()}-Q${Math.floor(now.getUTCMonth() / 3) + 1}`;
-}
-
 let renderTimer: ReturnType<typeof setTimeout> | null = null;
 /** Coalesce ping-driven re-renders — a full innerHTML rebuild per GPS frame thrashes the DOM. */
 function scheduleRender(): void {
@@ -689,7 +660,6 @@ function render() {
           <div class="admin-sidebar-label">FINANCE & CONTROL</div>
           <a class="admin-nav-link" href="#panel-finance"><span aria-hidden="true">₹</span> Payments</a>
           <a class="admin-nav-link" href="#panel-config"><span aria-hidden="true">⚙</span> Configuration</a>
-          <a class="admin-nav-link" href="#panel-system"><span aria-hidden="true">⌘</span> System health</a>
           <div class="admin-sidebar-foot"><span class="admin-sidebar-dot"></span> Protected admin workspace</div>
         </aside>
         <div class="admin-content">
@@ -698,7 +668,7 @@ function render() {
             <div class="admin-page-actions"><span class="admin-updated">${loadedAt ? `Updated ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago` : 'Waiting for data'}</span></div>
           </div>
           <nav class="admin-mobile-nav" aria-label="Admin sections">
-            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-returns">Returns</a><a href="#panel-support">Support</a><a href="#panel-moderation">Moderation</a><a href="#panel-stores">Stores</a><a href="#panel-inventory">Inventory</a><a href="#panel-promos">Promotions</a><a href="#panel-finance">Payments</a><a href="#panel-config">Configuration</a><a href="#panel-system">System</a>
+            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-returns">Returns</a><a href="#panel-support">Support</a><a href="#panel-moderation">Moderation</a><a href="#panel-stores">Stores</a><a href="#panel-inventory">Inventory</a><a href="#panel-promos">Promotions</a><a href="#panel-finance">Payments</a><a href="#panel-config">Configuration</a>
           </nav>` : ''}
       ${!me ? '<section class="card admin-login">' : ''}
       ${!me ? '<div class="admin-login-copy"><span class="admin-eyebrow">SECURE CONTROL PLANE</span><h1>Administrator sign in</h1><p class="muted">Access is limited to provisioned administrator accounts. Customer accounts cannot enter this workspace.</p></div>' : ''}
@@ -723,6 +693,7 @@ function render() {
           </div>
         `}
 
+        ${import.meta.env.DEV ? `
         <details class="dev-auth">
           <summary>Developer access (local development only)</summary>
           <label for="token">Short-lived admin JWT</label>
@@ -732,6 +703,7 @@ function render() {
           </div>
           <p class="muted">Never paste production credentials into shared devices or save them in browser storage.</p>
         </details>
+        ` : ''}
 ${!me ? '</section>' : ''}
       ${!me ? '</section>' : ''}
 
@@ -900,51 +872,9 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card admin-data-card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-system">DR controller</h2>
-        <p class="muted" style="margin:0 0 .5rem">
-          Active-passive failover · quorum of 3 probes · fencing before promotion
-        </p>
-        <p class="muted">State <span class="badge">${escapeHtml(drStateVal ?? '—')}</span> · streak ${escapeHtml(String(drStreakVal ?? '—'))}</p>
-        <p class="muted">${escapeHtml(drReasonVal ?? '')}</p>
-        <div class="row">
-          <button type="button" id="drStatus" class="ghost">Status</button>
-          <button type="button" id="drTick" class="ghost">Tick</button>
-        </div>
-      </section>
 
-      <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Platform (gourmet · experiments)</h2>
-        <div class="row" style="gap:.35rem;flex-wrap:wrap">
-          <input id="curatePid" placeholder="productId" style="flex:1" />
-          <input id="curateRank" type="number" value="1" style="max-width:4rem" aria-label="rank" />
-          <button type="button" id="curate" class="ghost">Curate gourmet</button>
-        </div>
-        <div class="row" style="gap:.35rem;flex-wrap:wrap;margin-top:.4rem">
-          <input id="expMetric" value="aov" style="max-width:7rem" aria-label="metric" />
-          <input id="expBaseline" type="number" value="550" style="max-width:5rem" aria-label="baseline" />
-          <input id="expVariant" value="gourmet-banner" style="flex:1" aria-label="variant" />
-          <button type="button" id="runExp" class="ghost">Run experiment</button>
-        </div>
-        <p class="muted">${platformMsg}</p>
-        <div class="row" style="gap:.35rem;flex-wrap:wrap;margin-top:.4rem">
-          <button type="button" id="loadRx" class="ghost">Load prescriptions</button>
-        </div>
-        <ul class="plain">
-          ${prescriptions
-            .map(
-              (rx) =>
-                `<li>${rx.status} · ${escapeHtml(rx.issuedBy)} · <code>${short(rx.id)}</code>
-                  ${
-                    rx.status === 'PENDING'
-                      ? `<button type="button" class="ghost" data-rx="${rx.id}" data-rx-s="APPROVED">Approve</button>
-                         <button type="button" class="ghost" data-rx="${rx.id}" data-rx-s="REJECTED">Reject</button>`
-                      : ''
-                  }</li>`,
-            )
-            .join('') || '<li class="muted">No prescriptions loaded</li>'}
-        </ul>
-      </section>
+
+
 
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Feature flags (${featureFlags.length})</h2>
@@ -1022,37 +952,47 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card admin-data-card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-finance">Payments (${payments.length})</h2>
+      <section class="card admin-data-card" id="panel-finance">
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem">Finance & reconciliation</h2><p class="muted">Payments and PSP report variances that need finance review</p></div>
+          <span class="admin-count-label">${payments.length} payments · ${financialMismatches.length} PSP exceptions</span>
+        </div>
+        ${financeQueueError ? `<div class="admin-load-error" role="alert"><strong>PSP mismatch queue unavailable.</strong> ${escapeHtml(financeQueueError)} <button type="button" class="ghost" id="retryFinanceQueue">Retry</button></div>` : ''}
+        <h3 class="admin-subheading">Payments (${payments.length})</h3>
         <table>
-          <thead>
-            <tr><th>Id</th><th>Order</th><th>Status</th><th>Amount</th><th></th></tr>
-          </thead>
+          <thead><tr><th>Payment</th><th>Order</th><th>Status</th><th>Amount</th><th></th></tr></thead>
           <tbody>
-            ${
-              payments.length
-                ? payments
-                    .map(
-                      (p) => `
+            ${payments.length ? payments.map((p) => `
               <tr>
                 <td><code>${short(String(p.id))}</code></td>
                 <td><code>${short(String(p.orderId))}</code></td>
                 <td><span class="badge">${escapeHtml(String(p.status))}</span></td>
                 <td class="admin-money">${fmtMoney(p.amountPaisa)}</td>
-                <td>
-                  ${
-                    p.status === 'CONFIRMED'
-                      ? `<button type="button" class="danger" data-refund="${p.id}">Refund</button>`
-                      : ''
-                  }
-                </td>
-              </tr>`,
-                    )
-                    .join('')
-                : '<tr><td colspan="5" class="muted">No payments</td></tr>'
-            }
+                <td>${p.status === 'CONFIRMED' ? `<button type="button" class="danger" data-refund="${escapeHtml(p.id)}">Refund</button>` : ''}</td>
+              </tr>`).join('') : '<tr><td colspan="5" class="muted">No payments returned for this snapshot.</td></tr>'}
           </tbody>
         </table>
+
+        <h3 class="admin-subheading">PSP reconciliation mismatches (${financialMismatches.length})</h3>
+        <table>
+          <thead><tr><th>Report date</th><th>Provider</th><th>Batch</th><th>Variance</th><th>Status</th></tr></thead>
+          <tbody>
+            ${financialMismatches.length ? financialMismatches.map((m) => `
+              <tr>
+                <td>${escapeHtml(m.reportDate)}</td>
+                <td>${escapeHtml(m.provider)}</td>
+                <td><code>${short(m.pspBatchId)}</code></td>
+                <td class="admin-money">${fmtMoney(m.variancePaisa)}</td>
+                <td><span class="badge ${m.status.startsWith('MISMATCH') ? 'status-error' : 'status-warning'}">${escapeHtml(m.status)}</span></td>
+              </tr>`).join('') : '<tr><td colspan="5" class="muted">No PSP mismatch or pending-review batches.</td></tr>'}
+          </tbody>
+        </table>
+
+        <div class="admin-finance-contract-gap" role="note">
+          <strong>Stale settlements are not available in this admin view yet.</strong>
+          <p class="muted">The existing attention=stale route also requires a payee ID and type, so it cannot safely return a platform-wide queue. Do not enter or guess a payee ID here. A dedicated admin-only global stale-settlement read endpoint is required.</p>
+        </div>
+        <p class="muted">Read-only reconciliation. This console does not create payouts, ingest PSP reports, change settlement status or expose bank/account snapshots.</p>
       </section>
 
       <section class="card">
@@ -1084,40 +1024,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card">
-        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
-          <h2 style="margin:0;font-size:1rem">Welfare compliance (${welfare?.quarter ?? '—'})</h2>
-          <div class="row" style="gap:.35rem">
-            <select id="welfareQuarter" style="padding:.25rem">
-              ${recentQuarters().map((q) => `<option value="${q}" ${q === welfareQuarter ? 'selected' : ''}>${q}</option>`).join('')}
-            </select>
-            <button type="button" id="applyWelfareQuarter" class="ghost">View</button>
-            <button type="button" id="markFiled" class="ghost" ${welfare?.filing?.deposited ? 'disabled' : ''}>
-              ${welfare?.filing?.deposited ? 'Filed ✓' : 'Mark filed'}
-            </button>
-          </div>
-        </div>
-        <p class="muted" style="margin:0 0 .5rem">
-          <code>GET /compliance/welfare/KARNATAKA/:quarter</code> · Karnataka act: ₹0.50/2W · ₹0.75/3W · ₹1.00/4W per ride
-        </p>
-        ${
-          welfare
-            ? `
-        <table>
-          <thead><tr><th>2W rides</th><th>3W rides</th><th>4W rides</th><th>Fee (paisa)</th><th>Deposited</th></tr></thead>
-          <tbody>
-            <tr>
-              <td>${welfare.rides2W}</td>
-              <td>${welfare.rides3W}</td>
-              <td>${welfare.rides4W}</td>
-              <td>${welfare.feePaisa}</td>
-              <td class="muted">${welfare.filing?.deposited ? new Date(welfare.filing.depositDate ?? '').toISOString().slice(0, 10) : '—'}</td>
-            </tr>
-          </tbody>
-        </table>`
-            : '<p class="muted">Load an admin token to see accruals.</p>'
-        }
-      </section>
+
 
       <section class="card admin-data-card" id="panel-stores">
         <div class="admin-section-heading">
@@ -1407,15 +1314,15 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
 
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Serviceability checker</h2>
-        <p class="muted" style="margin:0 0 .5rem">Test coordinates against city coverage</p>
+        <p class="muted" style="margin:0 0 .5rem">Test coordinates against configured Bihar city coverage (Patna example)</p>
         <div class="row" style="gap:.35rem;align-items:end">
           <div style="flex:1">
             <label>Latitude</label>
-            <input id="svcLat" type="number" step="any" value="${escapeHtml(svcLat)}" placeholder="12.9716" />
+            <input id="svcLat" type="number" step="any" value="${escapeHtml(svcLat)}" placeholder="25.5941" />
           </div>
           <div style="flex:1">
             <label>Longitude</label>
-            <input id="svcLng" type="number" step="any" value="${escapeHtml(svcLng)}" placeholder="77.5946" />
+            <input id="svcLng" type="number" step="any" value="${escapeHtml(svcLng)}" placeholder="85.1376" />
           </div>
           <button type="button" id="checkSvc" class="ghost">Check</button>
         </div>
@@ -1455,20 +1362,8 @@ bindEvent(document.querySelector('#reload'), 'click', () => {
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
-bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
-    welfareQuarter =
-      (document.querySelector('#welfareQuarter') as HTMLSelectElement | null)?.value ??
-      welfareQuarter;
-    void refresh()
-      .then(() => setStatus(`Welfare ${welfareQuarter}`))
-      .catch((e) => setStatus(String(e)));
-  });
-  bindEvent(document.querySelector('#markFiled'), 'click', () => {
-    void client()
-      .markWelfareFilingDeposited('KARNATAKA', welfareQuarter, {})
-      .then(() => refresh())
-      .then(() => setStatus('Filing marked deposited'))
-      .catch((e) => setStatus(String(e)));
+  bindEvent(document.querySelector('#retryFinanceQueue'), 'click', () => {
+    void refresh().then(() => setStatus('Finance queues refreshed')).catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
   });
   bindEvent(document.querySelector('#applyOrderSearch'), 'click', () => {
     orderSearch = (document.querySelector('#orderSearchQuery') as HTMLInputElement | null)?.value.trim() ?? '';
@@ -1676,20 +1571,6 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
     })();
   });
 
-  document.querySelectorAll('[data-rx]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['rx']!;
-      const status = (btn as HTMLElement).dataset['rxS'] as 'APPROVED' | 'REJECTED';
-      void client()
-        .reviewPrescription(id, status)
-        .then(() => client().listAllPrescriptions())
-        .then((rxs) => {
-          prescriptions = rxs;
-          setStatus(`Rx ${status}`);
-        })
-        .catch((e) => setStatus(String(e)));
-    });
-  });
   document.querySelectorAll('[data-city-save]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       void (async () => {
@@ -1888,6 +1769,7 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
       const notes = parts[0]?.trim() ?? '';
       const amountPaisa = type === 'REFUND' ? (Number(parts[1]) || 0) : 0;
       if (type === 'REFUND' && !(await confirmModal('REFUND_RETURN', id))) return;
+      if (type === 'REJECTED' && !(await confirmModal('REJECT_RETURN', id))) return;
       void client()
         .resolveReturnRequest(id, { type, notes, amountPaisa })
         .then(() => refresh())
@@ -1923,31 +1805,7 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
       .catch((e) => setStatus(String(e)));
   });
 
-  bindEvent(document.querySelector('#drStatus'), 'click', () => {
-    void client()
-      .drStatus()
-      .then((r) => {
-        drStateVal = r.state;
-        drStreakVal = r.failureStreak;
-        drReasonVal = r.reason ?? null;
-        setStatus(`DR: ${r.state} · streak ${r.failureStreak}${r.reason ? ` · ${r.reason}` : ''}`);
-        render();
-      })
-      .catch((e) => setStatus(String(e)));
-  });
 
-  bindEvent(document.querySelector('#drTick'), 'click', () => {
-    void client()
-      .drTick()
-      .then((r) => {
-        drStateVal = r.state;
-        drStreakVal = r.failureStreak;
-        drReasonVal = r.reason ?? null;
-        setStatus(`DR tick → ${r.state} · streak ${r.failureStreak}`);
-        render();
-      })
-      .catch((e) => setStatus(String(e)));
-  });
 }
 
 // S2.23 — dark mode default (ops app); stored 'light' override wins.

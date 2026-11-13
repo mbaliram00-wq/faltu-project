@@ -2257,6 +2257,10 @@ export interface FaltuApiClient {
   getMyEarnings: () => Promise<PayoutSummary>;
   /** Partner/rider: own weekly settlement history, newest week first. */
   listMySettlements: (limit?: number) => Promise<PayoutSettlement[]>;
+  /** Admin/support: ready settlements whose payout remains stale; no payee identifiers are exposed. */
+  listStaleSettlements: (opts?: { staleDays?: number; limit?: number }) => Promise<PayoutSettlement[]>;
+  /** Admin/support: PSP settlement batches requiring manual reconciliation. */
+  listFinancialMismatches: (limit?: number) => Promise<FinancialMismatch[]>;
   /** Phase 4: request a delivery OTP challenge (code goes to the buyer). */
   requestDeliveryOtp: (orderId: string) => Promise<{
     proof: DeliveryProof;
@@ -2484,6 +2488,16 @@ export interface PayoutSummary {
   currentWeek: { grossPaisa: number; netPaisa: number; orderCount: number };
   lastSettledWeek: { week: string; netPaisa: number } | null;
   pendingPayouts: number;
+}
+
+/** Minimal PSP reconciliation exception; no raw PSP report or payment identifiers. */
+export interface FinancialMismatch {
+  id: string;
+  reportDate: string;
+  provider: string;
+  pspBatchId: string;
+  variancePaisa: number;
+  status: string;
 }
 
 /** One weekly settlement row (partner/rider payout leg). */
@@ -4163,6 +4177,14 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     getMyEarnings: () => request<PayoutSummary>('GET', '/payouts/earnings/me'),
     listMySettlements: (limit) =>
       request<PayoutSettlement[]>('GET', `/payouts/settlements${limit !== undefined ? `?limit=${limit}` : ''}`),
+    listStaleSettlements: (opts) => {
+      const params = new URLSearchParams({ attention: 'stale' });
+      if (opts?.staleDays !== undefined) params.set('staleDays', String(opts.staleDays));
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      return request<PayoutSettlement[]>('GET', `/payouts/settlements?${params}`);
+    },
+    listFinancialMismatches: (limit) =>
+      request<FinancialMismatch[]>('GET', `/payouts/mismatches${limit !== undefined ? `?limit=${limit}` : ''}`),
     requestDeliveryOtp: (orderId) =>
       request<{ proof: DeliveryProof; delivered: boolean; devOtp?: string }>(
         'POST',

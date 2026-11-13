@@ -8,6 +8,7 @@ const KINDS: AdminActionKind[] = [
   'COMPLETE_RETURN',
   'REFUND_PAYMENT',
   'REFUND_RETURN',
+  'REJECT_RETURN',
   'FLAG_KILL',
   'FLAG_DISABLE',
   'FLAG_ENABLE',
@@ -43,6 +44,7 @@ describe('actionImpact', () => {
       'COMPLETE_RETURN',
       'REFUND_PAYMENT',
       'REFUND_RETURN',
+      'REJECT_RETURN',
       'FLAG_KILL',
       'FLAG_DISABLE',
       'CITY_CONFIG',
@@ -64,6 +66,13 @@ describe('actionImpact', () => {
     expect(actionImpact('CLOSE_SUPPORT_CASE', 'x').tone).toBe('primary');
     expect(actionImpact('REOPEN_SUPPORT_CASE', 'x').tone).toBe('primary');
     expect(actionImpact('REPLY_SUPPORT_CASE', 'x').tone).toBe('primary');
+  });
+
+  it('warns that return rejection is terminal and issues no refund', () => {
+    const impact = actionImpact('REJECT_RETURN', 'r1');
+    expect(impact.tone).toBe('danger');
+    expect(impact.message).toMatch(/no refund will be issued/i);
+    expect(impact.message).toContain('REJECTED');
   });
 
   it('warns that force-deliver skips real fulfilment', () => {
