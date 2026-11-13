@@ -91,6 +91,8 @@ export interface FaltuColors {
   focusRing: string;
   scrim: string;
   overlay: string;
+  /** Strong scrim for white labels rendered over arbitrary product photography. */
+  imageScrim: string;
   shadow: string;
   networkSlow: string;
   networkOffline: string;
@@ -214,6 +216,7 @@ export const light: FaltuTheme = {
     focusRing: '#0f766e',
     scrim: 'rgba(9, 9, 11, 0.4)',
     overlay: 'rgba(9, 9, 11, 0.5)',
+    imageScrim: 'rgba(9, 9, 11, 0.62)',
     shadow: '#0f172a',
     networkSlow: '#b45309',
     networkOffline: '#dc2626',
@@ -305,6 +308,7 @@ export const dark: FaltuTheme = {
     focusRing: '#2dd4bf',
     scrim: 'rgba(0, 0, 0, 0.6)',
     overlay: 'rgba(0, 0, 0, 0.5)',
+    imageScrim: 'rgba(0, 0, 0, 0.62)',
     shadow: '#000000',
     networkSlow: '#fbbf24',
     networkOffline: '#f87171',
