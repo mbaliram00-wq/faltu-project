@@ -366,7 +366,7 @@ export function OrderTrackingScreen() {
               testID="tracking-open-maps"
             >
               <View style={styles.avatar}>
-                <Feather name="navigation" size={18} color={colors.accentDeep} />
+                <Feather name="navigation" size={18} color={colors.text} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[type.bodyStrong, { color: colors.text }]}>
@@ -382,7 +382,7 @@ export function OrderTrackingScreen() {
           ) : riderMode === 'locating' ? (
             <View style={[styles.card, styles.row]}>
               <View style={styles.avatar}>
-                <Feather name="truck" size={18} color={colors.accentDeep} />
+                <Feather name="truck" size={18} color={colors.text} />
               </View>
               <Text style={[type.body, { color: colors.text, flex: 1 }]}>
                 Rider assigned — locating…
@@ -515,8 +515,8 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     headline: { fontSize: 22, fontWeight: '800', color: colors.text, letterSpacing: -0.3 },
     etaRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
-    etaNum: { fontSize: 34, fontWeight: '800', color: colors.accentDeep },
-    etaUnit: { fontSize: 15, fontWeight: '700', color: colors.accentDeep },
+    etaNum: { fontSize: 34, fontWeight: '800', color: colors.text },
+    etaUnit: { fontSize: 15, fontWeight: '700', color: colors.text },
     card: {
       backgroundColor: colors.surface,
       borderRadius: 16,
