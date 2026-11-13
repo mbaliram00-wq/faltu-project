@@ -31,18 +31,19 @@ For cross-domain or high-risk design, invoke `product-architect` before implemen
 
 ## Specialist selection
 
-- Pre-order store/product/menu eligibility, catalog/search relevance and customer-location coverage → `serviceability-marketplace-engineer`. The live serviceability route is in `config`; catalog owns product/search discovery and cart/composition enforces checkout. Dynamic capacity/traffic/road-time promises are not live merely because target docs mention them.
+- Pre-order store/product/menu eligibility, catalog/search relevance and customer-location coverage → `serviceability-marketplace-engineer`. Catalog and the `config` serviceability package are its direct implementation surfaces; cart/composition enforces quote/checkout and remains an approval-gated shared boundary with Backend & Data. Dynamic capacity/traffic/road-time promises are not live merely because target docs mention them.
 - Rider supply, candidate matching, GPS, offers, assignments, route/ETA and offline delivery → `dispatch-routing-engineer`.
 - Order creation/status/timeline, canonical transitions, OrderEvent, idempotency, menu-store acceptance timeout, dark-store auto-accept, delivery proof, cancellation and return recovery → `order-lifecycle-engineer`. Payment truth, stock operations and rider assignment remain separate owners.
-- Stock reservation, picking, substitution, packing, dark-store, supplier receiving or physical returns → `commerce-fulfillment-engineer`.
-- Payment, PSP, COD/UPI, refund execution, payout, ledger or webhook trust → `payments-ledger-engineer`.
+- Stock reservation, picking, substitution, packing, dark-store, supplier receiving or physical return inspection/restock → `commerce-fulfillment-engineer`; the returns package is approval-gated for this role because commercial return orchestration and refund amounts share its current service file.
+- Commercial return decisions, canonical return/order transitions and return recovery → `order-lifecycle-engineer`; `returns/src/service.ts` requires Payments + Fulfilment review and explicit approval.
+- Payment, PSP, COD/UPI, inbound PSP callbacks, refund amount/execution, payout and ledger → `payments-ledger-engineer`. Outbound partner webhook delivery in `packages/modules/webhooks` belongs to Backend & Data, not the PSP callback path.
 - Buyer support cases, case timeline, support/admin authorization, deterministic intent triage and support-role refund authorization → `support-resolution-engineer`; refunds remain Payments-owned and order facts remain Order Lifecycle-owned.
-- Shared backend/platform endpoints, Prisma data access, integrations or general modules not owned by a domain specialist → `backend-data-engineer` (inspect live wiring; cover auth/tenant scope, transactions/idempotency, event/retry safety, performance, API contracts and migrations; specialist domain paths stay approval-gated).
-- One assigned Expo/React Native app or mobile workflow needing UX design/implementation → `mobile-ux-engineer` (researches the task, audits current screens, designs states/hierarchy and implements only that mobile surface; native build/config and tests are separately owned).
+- Shared backend/platform APIs, Prisma data access, integrations and shared packages not owned by a domain specialist → `backend-data-engineer`: `apps/backend`, `packages/db/src`, `api-client`, `types`, non-sensitive `utils`, `ai-gateway`, general modules and outbound partner webhook delivery. Auth/session/DPoP/OTP and WebSocket authorization remain approval-gated.
+- One assigned mobile/web app or role workflow needing UX design/implementation → `mobile-ux-engineer` (researches the task, audits the live UI, designs states/hierarchy and implements only the assigned surface; shared tokens/components ask for approval).
 - One assigned Vite web app route, browser workflow, responsive layout or web interaction → `frontend-web-engineer` (implements only the named web app; shared API/tokens/contracts require approval).
 - Expo SDK/config plugins, Android/iOS native files, permissions/entitlements, EAS build profiles and native build troubleshooting → `mobile-platform-engineer` (no screen UX, production signing, OTA publication or store submission).
 - Vitest test implementation, deterministic fixtures, Maestro flows or existing E2E scripts → `test-automation-engineer`; use `qa-reliability` for a separate independent review.
-- Event taxonomy, metric definitions, funnel/data-quality work or experiment design → `analytics-experimentation-engineer`; keep analytics derived from business truth and account for shared-capacity experiment interference.
+- Event taxonomy, metric definitions, funnel/data-quality work or experiment design → `analytics-experimentation-engineer`; keep analytics derived from business truth and account for shared-capacity experiment interference. Shared event-bus transport is Backend & Data-accountable but stays approval-gated until transport and domain event contracts are split; Order owns order event semantics.
 
 Do not launch every agent for every issue. One bounded implementer plus QA is the default.
 
