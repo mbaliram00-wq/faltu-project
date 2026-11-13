@@ -13,7 +13,7 @@ Run `pnpm check:agent-instructions` to validate profile inventory and static lea
 
 ## Primary coordinator
 
-- `faltu-lead`: sole coordinator; scopes one measurable outcome, selects the minimum necessary specialists, assigns non-overlapping writers, resolves ownership seams, reviews diffs, requires independent QA and reports only verified evidence. No blanket fan-out.
+- `faltu-lead`: sole coordinator; scopes one measurable outcome, selects the minimum necessary specialists, assigns non-overlapping writers, resolves ownership seams, reviews diffs, requires independent QA and reports only verified evidence. Its catch-all edit rule is approval-gated; it is not a bypass around domain owners. No blanket fan-out.
 
 ## Core engineering roles
 
