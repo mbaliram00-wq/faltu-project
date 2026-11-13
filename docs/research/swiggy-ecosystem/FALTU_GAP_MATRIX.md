@@ -1,54 +1,74 @@
-# Faltu Gap Matrix (Swiggy patterns vs Faltu actual)
+# Faltu Gap Matrix — Swiggy patterns vs Faltu evidence
 
-Faltu status sourced from `docs/IMPLEMENTATION_STATUS.md` + `apps/backend/monolith/src/server.ts` mounts + module list (23 modules).
+**Status:** Partial  
+**Last reviewed:** 2026-11-13  
+**Scope:** Restaurant food delivery and grocery / quick commerce only.
 
-Scope note: Faltu implements only **restaurant food delivery** and **grocery/quick commerce**. Dine-in, table booking, train ordering, travel concierge, co-branded credit and other Swiggy businesses are research references only and are marked "Out of scope" below. They are not Faltu requirements.
+> This is a prioritization aid, not a runtime certification. The rows below preserve earlier comparison findings but do not imply that a feature is shipped, missing, secure or production-ready. Verify current source, composition-root wiring, route authorization, schema, callers and executed tests before acting on any row. For live state, use [IMPLEMENTATION_STATUS.md](../../IMPLEMENTATION_STATUS.md), [modules/README.md](../../modules/README.md), [API.md](../../API.md), [API_CONTRACT_MATRIX.md](../../API_CONTRACT_MATRIX.md) and the actual application source. Historical REA artifacts are not backend evidence.
 
-| Swiggy capability | Faltu status | Gap | Priority |
+## Evidence and status rules
+
+- **Verified source:** direct implementation exists in the current branch source. This alone does not prove operational correctness.
+- **Mounted / wired:** route or dependency is connected through the current runtime composition root.
+- **Test authored:** regression test exists; execution status must be recorded separately.
+- **Executed:** exact-head test/build/CI/device evidence exists and is linked.
+- **Unknown / partial:** the available documentation does not establish the capability end-to-end.
+- **Planned:** design or roadmap exists; no live capability should be implied.
+- **Out of scope:** intentionally excluded from Faltu's product boundary.
+
+Do not mark a row "live" without source + wiring and relevant executed verification. Treat integration, CI and physical-device verification as separate evidence levels.
+
+## In-scope capability review
+
+| Capability / workflow | Earlier comparison | Current audit interpretation | Priority / next evidence |
 |---|---|---|---|
-| Food delivery end-to-end | ✅ live (order/pay/pick/dispatch/deliver) | parity on spine | — |
-| Grocery quick commerce (Instamart) | ✅ live (dark-store Mode Q, inventory, soft holds) | parity on spine | — |
-| Dineout dining deals/reservations | ❌ absent | No dining-out module, no reservation, no bill-pay deals | Out of scope (reference only) |
-| IRCTC train food ordering | ❌ absent | No train/PNR/journey integration | Out of scope (reference only) |
-| toing value tier | ❌ absent | No separate value-tier app/experience | Out of scope (reference only) |
-| Multi-vertical single app (food+grocery+dining) | 🧪 partial (buyer-web + buyer-mobile) | Buyer surfaces exist; need vertical switching UX (food+grocery only) | Medium |
-| Shoppable reels/content commerce | ❌ absent | No reels feed | Out of scope (reference only) |
-| Scratch cards / gamification | ❌ absent | No scratch card module | Out of scope (reference only) |
-| Swiggy Money wallet | ❌ absent | No wallet/ledger for buyer | Out of scope (reference only) |
-| Orange card (co-branded credit) | ❌ absent | No co-branded card | Out of scope (reference only) |
-| Alcohol handling in picking | ❌ absent | No age/alcohol flow | Out of scope (reference only) |
-| Reels/media asset pipeline | ❌ absent | No media asset pipeline beyond images | Out of scope (reference only) |
-| Dineout QR bill pay | ❌ absent | No QR bill-pay flow | Out of scope (reference only) |
-| Swiggy One membership/loyalty | ❌ absent | No membership, free-delivery subscription, surge waiver | High |
-| Referral program | ❌ absent | No referral module | Medium |
-| HyperKYC partner onboarding | ❌ absent | Partner registration basic (`auth-partner.ts`); no KYC doc/face/NFC | High |
-| Partner overlay order bubble | ❌ absent | No floating bubble service | Medium |
-| Complaints polling service | ❌ absent | Support module exists (tickets) but no polling push to partner | Medium |
-| Rider KnowSDK training | ❌ absent | No in-app training nuggets | Low |
-| Smart push notifications (contextual) | 🧪 partial (FCM push + preference center) | Basic push live; contextual smart PN not | Low |
-| Juspay payment gateway | 🧪 partial (Razorpay mock + real refunds) | Razorpay wired; Juspay not; payment webviews not | Medium |
-| Voucher management | 🧪 partial (promos via config) | Basic promos; no voucher wallet | Medium |
-| Account statement webview | ❌ absent | No statement export | Low |
-| Multi-host API split | 🧪 monolith edge | Faltu is modular monolith (intentional, ADR-015) | — |
-| Analytics pipeline | 🧪 partial (Redpanda + Flink SQL unrun) | Bus + Flink jobs declared but unverified | Medium |
-| Dark store picker app | 🧪 partial (dark-store-web/mobile consoles) | Ops consoles exist; no dedicated picker mobile app | Medium |
-| Store media per vertical | 🧪 partial (image service) | Basic image serving; no vertical media CDN | Low |
-| Cart mutation transparency on store/branch switch | ❌ absent | No explicit handling; risk of silent item removal | High |
-| Cancellation fee policy clarity | ❌ absent | No documented cancellation fee rules in checkout | High |
-| Fraud tier-1/2/3 | ✅ live (rules + LLM advisory) | parity-ish | — |
-| Dispatch rider scoring | ✅ live (7-factor RiderScore + Hungarian) | parity-ish | — |
-| Substitution (grocery) | ✅ live (V2 rerank + dietary) | parity-ish | — |
-| Returns partial-line | ✅ live | parity | — |
-| Support case timeline | ✅ live | parity | — |
-| Ops dashboard live push | ✅ live (ws-gateway role-scoped) | parity | — |
-| Map-match daemon | ✅ live (Valhalla trace_route) | parity | — |
-| AI assistant plan | ✅ live (LLM + fallback) | parity | — |
+| Restaurant discovery → menu → cart → payment → partner prep → rider → delivery | Described as live | Backend modules and app surfaces are documented. Verify buyer and restaurant-client paths, order-state transitions, payment behavior and end-to-end receipts on current HEAD. | P0 — exact-head E2E and app/device evidence |
+| Grocery discovery → cart → stock reservation → picking → packing → rider handover → delivery | Described as live | Dark-store and inventory packages are documented. Do not infer accurate stock, safe substitutions or warehouse readiness from package presence. | P0 — concurrency, stock adjustment, pick/pack and handover verification |
+| Buyer Food/Grocery context switch | Partial | A two-vertical switch is a product requirement. Verify address/serviceability carry-over, cart isolation or conversion rules, selected mode persistence and empty/error states in both buyer clients. | P1 — explicit UX and automated flow tests |
+| Cart behavior when store/mode/address changes | Gap reported | High-impact correctness risk: no silent item removal, repricing or fulfilment change. Show the exact changes and require buyer confirmation before applying destructive cart mutations. | P0 — cart lifecycle contract and E2E tests |
+| Restaurant partner new-order alerts, accept/reject and prep-delay recovery | Partial/absent in older matrix | Current docs describe notification and partner order-board work, but the alert, lifecycle and closed-app delivery guarantees need exact runtime/device evidence. | P0 — alert delivery, timeout and duplicate-action tests |
+| Dark-store scan/pick, substitution, QC, packing and staging | Partial in older matrix | Current module inventory documents darkstore and inventory capabilities; separate picker/mobile workflow completeness remains unproven by that inventory alone. | P1 — role authorization, item accuracy, offline and exception tests |
+| Rider offer, assignment, GPS freshness, pickup, proof, COD and delivery | Described as live | `docs/SWIGGY_SYNC_MAP.md` records historical API/WS receipts. Re-run critical paths on current HEAD; stale location and offline/process-death behavior require device checks. | P0 — assignment races, entitlement, GPS and POD verification |
+| Support cases, cancellations, returns and refunds | Described as live | Support and returns modules exist; payment truth, refund authorization, case linkage, idempotency and finance reconciliation must be independently verified. | P0 — refund concurrency, policy and ledger reconciliation |
+| Partner onboarding and verification | Listed as absent | No conclusion from app screens or an old comparison. Verify current onboarding schema, approval state, tenant binding, evidence storage, access auditing and privacy policy. | P1 — security/privacy design review before implementation |
+| Partner complaint visibility and resolution | Listed as absent | Support module presence does not prove timely partner visibility or ownership. Verify assignment, notification, SLA, audit trail and closure. | P1 — support/partner E2E |
+| Notifications across buyer, partner and rider | Partial | Durable inbox, push and WebSocket have different guarantees. Verify each separately, including revoked tokens, retries, offline recovery and deduplication. | P0 — provider/device and replay tests |
+| Serviceability and customer ETA | Described as partial/live in different docs | Distinguish pre-order store eligibility from post-order rider dispatch and stage ETA. Show last confirmed update and avoid fabricated certainty during dependency failure. | P0 — measurement baseline and checkout revalidation |
+| Search and catalog relevance | Partial | Keep exact search deterministic and catalog-grounded. LLM search is not a prerequisite; model output must never create products, attributes, prices or stock. | P2 — query evaluation and latency baseline first |
+| Partner/rider/picker/admin reporting | Several surfaces listed | Workspace existence is not role workflow completeness. Validate data permissions, store scope, auditability, empty states and action outcomes per app. | P1 — role-by-role acceptance matrix |
+| Membership, ads, voucher wallet and referrals | Older list calls these gaps | These are commercial options, not parity requirements. First establish contribution margin, redemption economics, fraud exposure and operational cost. | P3 — defer until unit economics support it |
+| CI and release evidence | Historical runs reported runner allocation failures | Source/test presence must not be called a green build. Record current workflow run, runner, step-level results and app/device evidence. | P0 — restore actionable CI and exact-head gates |
 
-## Recommended priority (in-scope: food + grocery only)
-1. Cart mutation transparency on store/branch switch (prevent silent item removal + extra charges).
-2. Cancellation fee policy clarity in checkout (avoid 100%-fee surprises).
-3. HyperKYC partner onboarding (supply-side bottleneck).
-4. Voucher/wallet + account statement (retention/engagement).
-5. Complaints polling service to partners (ops responsiveness).
-6. Juspay payment gateway parity (payment reliability).
-7. Swiggy One-style membership (retention) — only if business scope approved.
+## Explicitly out of scope
+
+Do not create Faltu requirements from Swiggy businesses that are outside its product mandate:
+
+- Dine-in, restaurant reservations and bill splitting.
+- Events, ticketing and train/PNR food.
+- Rides, travel concierge or generic parcel pickup/drop.
+- Pharmacy or unrelated retail categories.
+- B2B distribution as a consumer-facing vertical.
+- Cloning proprietary Swiggy brand assets, naming, private APIs or internal architecture.
+
+## Prioritized decision queue
+
+1. **P0 — Prove the core lifecycle:** buyer, restaurant partner, picker/dark-store and rider paths with real authorization boundaries, money/stock invariants, idempotency and recovery.
+2. **P0 — Make failures observable:** exact-head CI execution, durable notification behavior, refund/payment reconciliation, dispatch/GPS freshness and inventory discrepancy signals.
+3. **P1 — Close role workflow gaps:** partner alerting and issue resolution, dark-store exception flows, rider offline/process-death recovery, admin/support audit trails.
+4. **P1 — Validate buyer cart and serviceability:** address/mode/store changes must be explicit; checkout must revalidate price, availability and serviceability.
+5. **P2 — Optimize only with evidence:** search relevance, picker batching and stage ETA should be measured before introducing new algorithms or infrastructure.
+6. **P3 — Defer monetization extras:** membership, ads and loyalty only after repeat-order economics, operational capacity and fraud controls are measured.
+
+## Source references
+
+- [Swiggy public business overview](https://www.swiggy.com/corporate/our-business/)
+- [Swiggy official grocery developer flow](https://mcp.swiggy.com/builders/docs/build/recipes/order-groceries/)
+- [Faltu implementation status](../../IMPLEMENTATION_STATUS.md)
+- [Faltu module inventory](../../modules/README.md)
+- [Faltu API reference](../../API.md)
+- [Faltu API contract matrix](../../API_CONTRACT_MATRIX.md)
+- [Faltu tri-app lifecycle evidence](../../SWIGGY_SYNC_MAP.md)
+
+## Audit limitation
+
+This review was GitHub/API and public-source based. It did not execute repository tests, local builds, staging flows or physical-device scenarios. It therefore does not certify implementation, CI health or release readiness.
