@@ -156,7 +156,7 @@
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/promo-offers.test.ts` | buyer-web | 2 tests |
 | `apps/dark-store-mobile/src/copy.test.ts` | dark-store-mobile | 2 tests |
-| `apps/dark-store-mobile/src/mock/mockData.test.ts` | dark-store-mobile | 4 tests |
+| `apps/dark-store-mobile/src/mock/mockData.test.ts` | dark-store-mobile | 11 tests |
 | `apps/dark-store-mobile/src/pickup-handover.test.ts` | dark-store-mobile | 8 tests |
 | `apps/dark-store-mobile/src/role-ownership-regression.test.ts` | dark-store-mobile | 4 tests |
 | `apps/dark-store-mobile/src/role-recovery-regression.test.ts` | dark-store-mobile | 3 tests |
@@ -243,6 +243,7 @@
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
 | `packages/api-client/src/api-client.test.ts` | api-client | 24 tests |
+| `packages/db/prisma/seed-guard.test.ts` | db | 8 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 99 tests |

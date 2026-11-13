@@ -14,9 +14,9 @@ const LOCAL_HOSTS = new Set([
 ]);
 
 /**
- * Fail closed for scripts that mutate buyer E2E data through configurable
- * endpoints. Remote staging requires explicit opt-in; production is never
- * a valid test-fixture target.
+ * Fail closed for scripts that mutate demo/test accounts, orders, or fixtures
+ * through HTTP(S), WS(S), or Redis endpoints. Remote staging targets require an
+ * explicit opt-in; production is never an allowed target.
  */
 export function assertLocalTestTarget(rawUrl, label, env = process.env) {
   if (env.NODE_ENV === 'production') {
@@ -30,8 +30,8 @@ export function assertLocalTestTarget(rawUrl, label, env = process.env) {
     throw new Error(`Refusing ${label}: URL is invalid.`);
   }
 
-  if (!['http:', 'https:'].includes(target.protocol)) {
-    throw new Error(`Refusing ${label}: only HTTP(S) targets are supported.`);
+  if (!['http:', 'https:', 'ws:', 'wss:', 'redis:', 'rediss:'].includes(target.protocol)) {
+    throw new Error(`Refusing ${label}: only HTTP(S), WS(S), and Redis targets are supported.`);
   }
 
   const hostname = target.hostname.toLowerCase().replace(/\.$/, '');
