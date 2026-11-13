@@ -149,9 +149,11 @@ jobs:
         run: pnpm --filter @faltu/db exec prisma migrate deploy
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
-      - run: pnpm --filter @faltu/db exec prisma db seed
+      - name: Seed guarded demo fixtures in the isolated CI database
+        run: pnpm --filter @faltu/db exec prisma db seed
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+          ALLOW_DEMO_SEED: yes
       - name: Start server
         run: |
           pnpm --filter @faltu/monolith build
