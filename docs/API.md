@@ -546,7 +546,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once; URL host must be public (SSRF guard) |
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
 | `DELETE` | `/webhooks/:id` | admin | Delete webhook |
-| `GET` | `/admin/audit` | admin | Append-only administrator mutation history; filters `?limit=` (1–200), `?actorId=` and `?resourceType=`. Includes STARTED and completed HTTP outcome events; request payloads, query values and path identifiers are excluded. Admin mutation endpoints are blocked with 503 if the STARTED audit event cannot be persisted |
+| `GET` | `/admin/audit` | admin | Append-only administrator mutation history; filters `?limit=` (1–200), `?actorId=` and `?resourceType=`. Includes STARTED and completed HTTP outcome events; request payloads, query values and path identifiers are excluded. Admin resource mutation endpoints are blocked with 503 if the STARTED audit event cannot be persisted; `/auth/*` session lifecycle routes are excluded to preserve logout and refresh |
 | `POST` | `/moderation/moderate` | admin | Moderate `{ contentId, contentType, text, category? }` → ALLOW/FLAG/BLOCK |
 | `POST` | `/moderation/classify` | admin | Advisory review-queue classify `{ text }` → `classes` + optional `llm` + `ticket` routing intent |
 | `GET` | `/moderation/blocklist` | admin | Enabled zero-ML blocklist rules |
