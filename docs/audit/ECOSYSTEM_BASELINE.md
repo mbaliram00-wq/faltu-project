@@ -66,3 +66,12 @@ PR #165 `docs/audit/PR_OVERLAP_MATRIX.md` details the supersession plan. Branch 
 - [x] Overlapping PRs identified: #164 superseded by #165; #166 disjoint — see `PR_OVERLAP_MATRIX.md`.
 - [x] No code changed in this phase (docs/audit files only).
 - [x] Untracked artifacts explained: `qa/` (device runbook), `apps/restaurant-mobile/android/.kotlin/` (exactly what PR #166 ignores).
+
+
+---
+
+## Superseding note — 2026-11-14
+
+The package-count observation above is retained as a dated Phase 0 finding on its original audit baseline; it is not a statement about the current root guide. On the current `master` snapshot audited for the agent-instruction remediation, root `AGENTS.md` does not hard-code a module-package count and directs readers to current source and `docs/IMPLEMENTATION_STATUS.md`.
+
+For current inventory interpretation, keep these measures separate: 24 `packages/modules/*` directories, 22 distinct module namespaces imported by the monolith, and 19 imported packages with router mounts, as reconciled in the 2026-11-13 implementation-status inventory. Refresh those figures from source before reusing them.
