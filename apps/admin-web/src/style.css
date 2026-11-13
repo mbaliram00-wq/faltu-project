@@ -298,3 +298,30 @@ body { background:var(--color-bg); color:var(--color-text); }
 .admin-data-card { min-width:0; overflow-x:auto; overscroll-behavior-x:contain; }
 .admin-ops-panel { overflow-x:auto; overscroll-behavior-x:contain; }
 .admin-content > .card { min-width:0; }
+
+
+/* Read-only moderation metadata queue. */
+.admin-moderation-note {
+  margin: .2rem 0 .7rem;
+  padding: .65rem .8rem;
+  border-inline-start: 3px solid var(--color-border);
+  background: var(--color-bg);
+  font-size: .78rem;
+}
+.admin-moderation-priority {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: .2rem .5rem;
+  font-size: .72rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.admin-moderation-reasons {
+  min-width: 180px;
+  max-width: 360px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: .78rem;
+}
