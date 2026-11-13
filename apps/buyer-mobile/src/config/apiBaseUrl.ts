@@ -3,7 +3,8 @@
 export const API_BASE =
   typeof process !== 'undefined' ? process.env.EXPO_PUBLIC_API_URL : undefined;
 
-const IS_DEV_BUILD = typeof __DEV__ !== 'undefined' && __DEV__;
+const IS_DEV_BUILD =
+  (typeof __DEV__ !== 'undefined' && __DEV__) || process.env.NODE_ENV === 'test';
 
 export function resolveApiBaseUrl(configuredUrl: string | undefined, isDevBuild: boolean): string {
   if (!configuredUrl || !configuredUrl.trim()) {

@@ -71,12 +71,13 @@
 | `apps/buyer-app/src/threshold-nudge.test.ts` | buyer-app | 6 tests |
 | `apps/buyer-mobile/src/components/RestaurantCard.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/components/TrackingTimelineView.test.ts` | buyer-mobile | 14 tests |
+| `apps/buyer-mobile/src/config/apiBaseUrl.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/domain/checkout.test.ts` | buyer-mobile | 14 tests |
 | `apps/buyer-mobile/src/hooks/useAI.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/i18n/account.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/i18n/navigation.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/infrastructure/biometric.test.ts` | buyer-mobile | 3 tests |
-| `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 7 tests |
+| `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 15 tests |
 | `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/nav/tabBarColors.test.ts` | buyer-mobile | 5 tests |
@@ -101,6 +102,7 @@
 | `apps/buyer-mobile/src/utils/addressDisplay.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/utils/applyFilters.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/authContinuation.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/utils/buyerIdentity.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/utils/cartControls.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/utils/cartPricing.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/utils/categoryIcon.test.ts` | buyer-mobile | 2 tests |

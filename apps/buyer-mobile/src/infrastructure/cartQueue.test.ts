@@ -189,7 +189,7 @@ describe('cartQueue replay', () => {
 
   it('acknowledges permanent failures, reports them and continues with later operations', async () => {
     await enqueueCartOp({ type: 'add', storeId: 's1', productId: 'p1', quantity: 1, idempotencyKey: 'add-1' });
-    await enqueueCartOp({ type: 'clear' });
+    await enqueueCartOp({ type: 'remove', productId: 'p2' });
     const rejected = vi.fn();
     const result = await replayCartQueue(async (op) => {
       if (op.type === 'add') throw new Error('INSUFFICIENT_STOCK');

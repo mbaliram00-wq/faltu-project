@@ -182,7 +182,6 @@ export async function replayCartQueue(
     if (!isCurrentScope()) return { replayed, rejected, blocked: true };
     try {
       await apply(op);
-      if (!isCurrentScope()) return { replayed, rejected, blocked: true };
     } catch (error) {
       if (!isCurrentScope() || isNetworkError(error)) {
         return { replayed, rejected, blocked: true };
@@ -193,6 +192,9 @@ export async function replayCartQueue(
       continue;
     }
 
+    // An op that applied successfully counts as replayed and is acknowledged
+    // even when the buyer switched mid-flight: success is success and the
+    // op must not be re-sent on the next replay.
     await acknowledgeCartOp(op.queueId!, scope);
     replayed++;
     if (!isCurrentScope()) return { replayed, rejected, blocked: true };
