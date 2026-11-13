@@ -18,8 +18,8 @@ Run `pnpm check:agent-instructions` to validate profile inventory and static lea
 ## Core engineering roles
 
 - `product-architect` (read-only principal architect): reconstructs as-is architecture from source, owns architecture decision quality, models end-to-end flows and quality attributes, compares alternatives, defines migration/rollout/rollback and converts public Swiggy patterns into Faltu-sized modular-monolith designs. No code edits or shell commands.
-- `backend-data-engineer` (Backend & Data): implements scoped shared backend/platform APIs, persistence, integrations and approved general modules. Enforces modular-monolith boundaries, Postgres/Prisma truth, Redis semantics, transactions/idempotency, event/retry safety, API/migration discipline, observability and measured performance; order, payments, serviceability, dispatch and fulfilment paths stay with their domain specialists.
-- `mobile-ux-engineer` (Mobile Product UI/UX + implementation): owns user/task research, current-state mobile UX audit, interaction/visual design, localization/accessibility, low-end Android performance and implementation for one assigned Expo/React Native surface. Native build/config is a separate role; shared tokens/components require approval.
+- `backend-data-engineer` (Backend & Data): owns shared backend/platform APIs, persistence, `packages/api-client`, `packages/types`, non-sensitive `packages/utils`, `packages/ai-gateway`, and outbound partner webhook delivery in `packages/modules/webhooks`. Auth primitives, config serviceability, mixed cart/checkout policy, returns, event-bus contracts, order/payment paths and schema integration remain approval-gated or with their domain owners.
+- `mobile-ux-engineer` (Product UI/UX Designer + implementation): owns user/task research, current-state UX audit, interaction and visual design, accessibility/localization, low-end performance and implementation for one assigned mobile/web role-app surface. Shared tokens/components require approval.
 - `frontend-web-engineer` (Web Frontend): implements one assigned Vite web app/surface, including React/TypeScript UI, routing, session-safe API integration, responsive behavior, browser accessibility and app-level performance. Test files and shared contracts are separately owned.
 - `mobile-platform-engineer` (Expo / Native Platform): owns app config, Expo config plugins, Android/iOS integration, permissions/entitlements, EAS build profiles, deep links, push and native build diagnostics. No screen UX, production signing or store submission.
 - `test-automation-engineer` (Test Implementation): owns Vitest test code, deterministic synthetic fixtures, existing Maestro flows and E2E scripts. It does not edit feature code or self-certify; QA independently reviews.
@@ -29,11 +29,11 @@ Run `pnpm check:agent-instructions` to validate profile inventory and static lea
 
 ## Domain specialists — invoke on demand
 
-- `serviceability-marketplace-engineer`: pre-order store/product/menu eligibility and delivery promise. Catalog/search is its direct edit surface; the mounted serviceability check is in config, checkout enforcement is in cart/composition wiring, and dispatch/ETA/inventory integration requires approval. It must separate current geo/hour checks from target dynamic-capacity designs.
+- `serviceability-marketplace-engineer`: pre-order store/product/menu eligibility and delivery promise. Catalog and the `config` serviceability package are its direct edit surfaces; the mixed `cart` quote/checkout package remains approval-gated with Backend & Data coordination. Dispatch/ETA/inventory integration requires approval. It must separate current geo/hour checks from target dynamic-capacity designs.
 - `dispatch-routing-engineer`: rider pool, H3 candidate lookup, GPS freshness, assignment/offers, map matching, route and stage ETA, offline/stuck-delivery recovery.
-- `order-lifecycle-engineer`: canonical commercial order graph, append-only OrderEvent history, idempotency, acceptance/timeout rules, proof gates and cancel/return recovery. Restaurant human acceptance and dark-store auto-accept/picking remain distinct; money, stock algorithms and rider matching stay with their owners.
-- `commerce-fulfillment-engineer`: stock reservation, picking/substitution, packing, dark-store, supplier receiving and physical returns/restock.
-- `payments-ledger-engineer`: UPI/COD/PSP, webhook trust, refunds, payout settlement, ledger and reconciliation. Financial code edits prompt for approval.
+- `order-lifecycle-engineer`: canonical commercial order graph, append-only OrderEvent history, idempotency, acceptance/timeout rules, proof gates and commercial return orchestration. It is the accountable returns owner; `returns/src/service.ts` remains approval-gated and needs Payments + Fulfilment review because it combines refund amount and physical restock effects. Restaurant human acceptance and dark-store auto-accept/picking remain distinct; PSP money movement, stock algorithms and rider matching stay with their owners.
+- `commerce-fulfillment-engineer`: stock reservation, picking/substitution, packing, dark-store, supplier receiving and physical return inspection/disposition/restock. It does not own commercial return transitions or refund amounts; returns package edits ask for coordinated approval.
+- `payments-ledger-engineer`: UPI/COD/PSP, inbound PSP callback trust, refunds, payout settlement, ledger and reconciliation. It does not own outbound partner webhook delivery in `packages/modules/webhooks`; financial and mixed returns edits prompt for approval.
 - `support-resolution-engineer`: buyer support cases, case transitions/messages, authoritative order timeline and support-role refund authorization gate. It cannot write order/payment/returns truth or buyer/partner/rider app UI.
 - `localization-accessibility-reviewer` (read-only): audits actual per-app language coverage (English/Hindi plus approved Bihar-language targets such as Bhojpuri, Maithili and Urdu), screen-reader/keyboard access, localization quality and low-end Android behavior. It does not certify compliance or implement fixes.
 - `analytics-experimentation-engineer`: decision-led, privacy-minimized event contracts, product/operations metric definitions, data-quality checks and marketplace experiments that account for shared rider/picker capacity and cohort interference.
@@ -44,13 +44,15 @@ Run `pnpm check:agent-instructions` to validate profile inventory and static lea
 
 | Faltu boundary | Owning role | Existing code/docs to inspect |
 |---|---|---|
-| Shared backend/platform modules not owned below | Backend & Data | `apps/backend`, selected `packages/modules/*` |
-| Pre-order catalog/search/serviceability | Serviceability & Marketplace | `catalog` for discovery; `config` for the mounted GeoHash/haversine + hours check; `cart`/composition root for quote/checkout revalidation; ETA/dispatch/inventory only through approved interfaces |
+| Shared backend/platform APIs and adapters | Backend & Data | `apps/backend`, `packages/db/src`, `api-client`, `types`, non-sensitive `utils`, `ai-gateway` |
+| Outbound partner webhook delivery | Backend & Data | `packages/modules/webhooks`; inbound PSP callbacks remain in the payment flow |
+| Pre-order catalog/search/serviceability | Serviceability & Marketplace | `catalog` and `config`; `cart`/checkout is a mixed approval-gated seam; ETA/dispatch/inventory only through approved interfaces |
 | Post-order rider matching/routing | Dispatch & Routing | `dispatch`, `eta`, `map-match` |
-| Commercial order lifecycle | Order Lifecycle | `order`, state machine, OrderEvent, timeline |
-| Stock/picking/packing/receiving/physical return | Commerce Fulfilment | `inventory`, `darkstore`, `supplier`, `returns` |
-| Money and financial truth | Payments & Ledger | `payment`, `webhooks`, `payout-settlement` |
-| Product/operational event quality | Analytics & Experimentation | `packages/analytics`, `event-bus` |
+| Commercial order lifecycle and return orchestration | Order Lifecycle | `order`, state machine, OrderEvent, timeline, returns (mixed service file gated) |
+| Stock/picking/packing/receiving/physical return | Commerce Fulfilment | `inventory`, `darkstore`, `supplier`, physical returns interface; shared returns service requires approval |
+| Money and financial truth | Payments & Ledger | `payment`, `payout-settlement`, PSP callbacks/refunds; not outbound partner webhook delivery |
+| Shared event transport | Backend & Data (accountable platform owner) | `event-bus` remains approval-gated; Order and Analytics own their event semantics |
+| Product/operational event quality | Analytics & Experimentation | `packages/analytics`, event taxonomy/metrics and derived event meaning |
 
 No specialist owns cross-domain integration alone: the monolith composition root wires dependencies. Preserve the modular-monolith rule that domain packages do not import sibling domain packages.
 
