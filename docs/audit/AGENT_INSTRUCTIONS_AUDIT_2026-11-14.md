@@ -31,6 +31,7 @@ The validator checks:
 - All profiles deny recursive subagent delegation.
 - Subagents default-deny edits and do not receive catch-all edit or shell allowances.
 - The lead's explicitly allowed child profiles match the discovered profile set.
+- Each discovered profile is listed exactly once in the human-readable directory index.
 - Every profile is referenced by the root guide, profile index and agent-team standard.
 - Agent operations links both the directory index and team standard.
 - The repository instruction-file discovery finds the root `AGENTS.md` and reports any nested `AGENTS.md` / `AGENT.md` files.
