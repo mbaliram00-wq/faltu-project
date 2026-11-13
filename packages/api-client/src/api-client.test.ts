@@ -136,6 +136,19 @@ describe('createApiClient', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2); // original + one retry
   });
 
+  it('loads PSP reconciliation mismatches through the admin finance endpoint', async () => {
+    const mismatches = [{ id: 'batch-1', reportDate: '2026-11-01', provider: 'razorpay',
+      pspBatchId: 'psp-1', variancePaisa: 2500, status: 'MISMATCH_OVER' }];
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify(mismatches),
+    });
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch });
+    await expect(client.listFinancialMismatches(50)).resolves.toEqual(mismatches);
+    expect(fetchImpl).toHaveBeenCalledWith('http://localhost:3000/payouts/mismatches?limit=50',
+      expect.objectContaining({ method: 'GET' }));
+  });
+
   it('createPaymentCheckout sends orderId only by default', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,
