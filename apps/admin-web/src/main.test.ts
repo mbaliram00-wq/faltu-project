@@ -22,6 +22,8 @@ describe('admin-web boot', () => {
     // Global operations data and privileged controls stay hidden until an admin session is valid.
     expect(html).not.toContain('panel-overview');
     expect(html).not.toContain('panel-support');
+    expect(html).not.toContain('panel-audit');
+    expect(html).not.toContain('panel-moderation');
     expect(html).not.toContain('id="signout"');
     expect(html).not.toContain('id="reload"');
     expect(html).not.toContain('Dispatch queue');
