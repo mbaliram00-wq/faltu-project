@@ -38,6 +38,20 @@ export interface PayoutSettlement {
   updatedAt: Date;
 }
 
+/** Safe operations projection for stale READY settlements; excludes payee IDs, order IDs and payout details. */
+export interface StalePayoutSettlement {
+  id: string;
+  payeeType: 'rider' | 'partner';
+  week: string;
+  grossPaisa: number;
+  deductionsPaisa: number;
+  netPaisa: number;
+  status: 'READY';
+  readiedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface PayoutSettlementPayoutSummary {
   id: string;
   amountPaisa: number;
