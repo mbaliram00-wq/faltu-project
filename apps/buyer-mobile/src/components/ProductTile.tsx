@@ -127,8 +127,8 @@ export function ProductTile({
         </TouchableOpacity>
 
         {outOfStock ? (
-          <View style={[styles.soldOut, { backgroundColor: colors.overlay, borderRadius: radius.md }]}>
-            <Text style={styles.soldOutText}>SOLD OUT</Text>
+          <View style={[styles.soldOut, { backgroundColor: colors.imageScrim, borderRadius: radius.md }]}>
+            <Text style={[styles.soldOutText, { color: colors.textOnAccent }]}>SOLD OUT</Text>
           </View>
         ) : null}
 
@@ -238,7 +238,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   soldOutText: {
-    color: '#ffffff',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
