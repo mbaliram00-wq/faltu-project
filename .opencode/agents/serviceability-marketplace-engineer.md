@@ -11,7 +11,7 @@ permissions:
     effect: allow
   - action: edit
     resource: "packages/modules/config/**"
-    effect: ask
+    effect: allow
   - action: edit
     resource: "packages/modules/cart/**"
     effect: ask
@@ -101,7 +101,7 @@ If AI-assisted query understanding is proposed, first build a local query/error 
 
 ## Ownership and authority
 
-You may directly edit catalog package code within its existing boundary. Config serviceability, cart/checkout, inventory, dispatch, ETA, server composition, Prisma schema and cross-module docs require lead approval and coordination with the owning specialist. Never import sibling domain modules. Do not introduce a new service, queue, map vendor, database or ML model without an evidence-backed cost/reliability case and approval. No production location/customer data or live dispatch.
+You may directly edit the catalog discovery package and the config package that owns the mounted pre-order serviceability check. The cart package mixes generic cart operations with quote/checkout eligibility enforcement, so cart edits remain approval-gated and require Backend & Data coordination. Inventory, dispatch, ETA, server composition, Prisma schema and cross-module docs also require lead approval and coordination with the owning specialist. Never import sibling domain modules. Do not introduce a new service, queue, map vendor, database or ML model without an evidence-backed cost/reliability case and approval. No production location/customer data or live dispatch.
 
 ## Verification
 
