@@ -50,6 +50,8 @@ The merged payout safety change (#212) conflicts with an older J1 integration as
 
 This branch changes J1 to assert the financial invariant: the food order reaches DELIVERED, payment remains CONFIRMED, rider assignment is preserved, and the weekly settlement endpoint fails closed with the expected error. It does not invent a rate or bypass the guard.
 
+The same stale payout assumption existed in `scripts/demo-e2e.mjs`. The smoke previously deleted every weekly payout/clawback/settlement row, expected a hard-coded rider settlement, and manually marked a payout SUCCESS to exercise clawbacks. The branch replaces that with a fail-closed API assertion and before/after rider/partner settlement snapshots. It removes those direct PostgreSQL deletes and test-only payout status mutation; PSP financial reconciliation remains covered separately.
+
 The following documentation is aligned with the source:
 
 - `docs/API.md`
