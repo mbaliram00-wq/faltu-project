@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dark, light } from '../../../../packages/modules/web-tokens/rn-tokens.js';
+import { mediaTint } from '../utils/mediaTint';
 
 function channel(hex: string, index: number): number {
   return Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255;
@@ -42,6 +43,17 @@ const mutedTextPairs: Array<[string, string, string]> = [
   ['dark muted text on page', dark.colors.textMuted, dark.colors.bg],
   ['dark muted text on card', dark.colors.textMuted, dark.colors.surface],
   ['dark muted text on elevated surface', dark.colors.textMuted, dark.colors.surfaceHigh],
+];
+
+const statusSurfacePairs: Array<[string, string, string]> = [
+  ['light success status', light.colors.statusSuccess, light.colors.statusSuccessSurface],
+  ['light warning status', light.colors.statusWarning, light.colors.statusWarningSurface],
+  ['light error status', light.colors.statusError, light.colors.statusErrorSurface],
+  ['light info status', light.colors.statusInfo, light.colors.statusInfoSurface],
+  ['dark success status', dark.colors.statusSuccess, dark.colors.statusSuccessSurface],
+  ['dark warning status', dark.colors.statusWarning, dark.colors.statusWarningSurface],
+  ['dark error status', dark.colors.statusError, dark.colors.statusErrorSurface],
+  ['dark info status', dark.colors.statusInfo, dark.colors.statusInfoSurface],
 ];
 
 const controlBorderPairs: Array<[string, string, string]> = [
@@ -105,5 +117,29 @@ describe('buyer-mobile semantic colour contrast', () => {
     expect(productCard).toContain('colors.textOnOffer');
     expect(restaurantCard).toContain('colors.textOnOffer');
     expect(restaurantCard).toContain('colors.textOnSuccessFill');
+  });
+
+  it.each(statusSurfacePairs)('%s text remains readable on its semantic surface', (_label, foreground, background) => {
+    expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('generated fallback media tiles keep readable monogram text in both themes', () => {
+    // Single-character seeds 0–5 cover every entry in mediaTint's six-colour palettes.
+    for (let index = 0; index < 6; index += 1) {
+      const seed = String(index);
+      expect(contrastRatio(light.colors.textMuted, mediaTint(seed, false))).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(dark.colors.textMuted, mediaTint(seed, true))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('sticky cart uses the existing muted-on-accent token spelling', () => {
+    const stickyCart = readFileSync(new URL('../components/StickyCartBar.tsx', import.meta.url), 'utf8');
+    expect(stickyCart).toContain('colors.textOnAccentMutedPrimary');
+    expect(stickyCart).not.toContain('textOnAccentPrimaryMutedPrimary');
+  });
+
+  it('destructive order cancellation uses the destructive foreground token', () => {
+    const orderDetail = readFileSync(new URL('../screens/OrderDetailScreen.tsx', import.meta.url), 'utf8');
+    expect(orderDetail).toContain('color: colors.textOnError }]}>Cancel Order</Text>');
   });
 });
