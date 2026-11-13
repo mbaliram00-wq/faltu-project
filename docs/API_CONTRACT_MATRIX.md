@@ -1,6 +1,6 @@
 # API Contract Matrix — Faltu Monolith
 
-**Last Updated:** 2026-10-29
+**Last Updated:** 2026-11-13
 **Status:** Evolving route inventory; verify against mounted handlers and OpenAPI
 **Human reference:** [API.md](./API.md)
 **Machine contract:** [openapi.yml](./openapi.yml)
@@ -423,21 +423,23 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 
 ---
 
-## Not on Stage 1 public surface
+## Exact paths not exposed by the current HTTP contract
 
-The following are **out of contract** until implemented and listed above:
+The following are **exact path forms that are not mounted**. This is not a claim that the corresponding business capability is absent. Use the routes listed in this matrix and `docs/openapi.yml` for the supported paths.
 
-| Area | Examples (do not call) |
+| Exact path or pattern | Current contract clarification |
 | --- | --- |
-| Versioned paths | `/v1/*` |
-| Catalog / cart / search | `/catalog`, `/cart`, `/search` |
-| Dispatch / picker / logistics | `/dispatch`, `/picker`, `/logistics` |
-| Users | `/users` |
-| Push providers | FCM/APNs/SMS (inbox only) |
-| Auth HTTP APIs | `/auth/refresh`, login endpoints |
-| WS control plane | WebSocket gateway is separate (`:3001`); not HTTP REST in this matrix |
+| `/v1/*` | No versioned prefix is mounted; current routes use root-level paths. |
+| `/catalog` (generic root) | No generic `GET /catalog` root is defined. Catalog routes include `/catalog/search`, `/stores` and store-scoped routes. |
+| `/search` (generic root) | No generic root search path; use the documented `/catalog/search` route. |
+| `/users` | No general users collection API; the current self-profile surface is `/me` (plus documented auth/account routes). |
+| `/picker`, `/logistics` | No separate root-level prefixes; picker actions and delivery operations are represented by documented order, dark-store and dispatch routes. |
 
-WebSocket gateway (`apps/backend/ws-gateway`): clients connect with `?token=` (JWT, `sub` = identity); not part of the OpenAPI HTTP contract.
+**Important correction:** `/cart`, `/favorites`, `/dispatch`, and `/auth/refresh` are mounted and documented. Do not treat them as out of contract. Likewise, the `/orders`, `/payments`, `/inventory`, `/supplier`, `/ads`, `/notifications`, `/compliance`, `/payouts`, `/returns`, `/support`, `/map-match`, `/darkstore`, `/config`, `/webhooks`, `/moderation`, and `/images` mounts are part of the current composition-root source.
+
+External push providers are server-side integrations, not public provider-management REST routes. The WebSocket control plane is separate: `apps/backend/ws-gateway` listens on `:3001` and is not part of this HTTP OpenAPI contract.
+
+WebSocket gateway clients connect with `?token=` (JWT, `sub` = identity); topic/channel authorization remains defined by the gateway implementation.
 
 ---
 
