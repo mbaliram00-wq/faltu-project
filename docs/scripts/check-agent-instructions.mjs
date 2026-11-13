@@ -178,6 +178,17 @@ function main() {
     if (!hasRule(rules, 'read', '.env.example', 'allow')) {
       fail(`${file}: .env.example must be the only explicit environment-file read exception`);
     }
+    const unsafeEnvReads = rules.filter((rule) =>
+      rule.action === 'read' &&
+      rule.effect === 'allow' &&
+      rule.resource.toLowerCase().includes('.env') &&
+      rule.resource !== '.env.example'
+    );
+    if (unsafeEnvReads.length > 0 ||
+        hasRule(rules, 'read', '*', 'allow') ||
+        hasRule(rules, 'read', '**', 'allow')) {
+      fail(`${file}: broad reads or additional environment-file read allowances are forbidden`);
+    }
 
     if (!hasRule(rules, 'subagent', '*', 'deny')) {
       fail(`${file}: recursive subagent delegation must be denied by default`);
