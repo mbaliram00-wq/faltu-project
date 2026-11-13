@@ -18,7 +18,7 @@ const OPERATIONS = join(ROOT, 'docs/standards/AI_AGENT_OPERATIONS.md');
 const TEAM_STANDARD = join(ROOT, 'docs/standards/OPENCODE_AGENT_TEAM.md');
 const SKIP_DIRS = new Set([
   '.git', 'node_modules', '.pnpm', 'dist', 'build', 'coverage',
-  '.expo', '.turbo', '.next', 'android', 'ios',
+  '.expo', '.turbo', '.next',
 ]);
 const VALID_MODES = new Set(['primary', 'subagent']);
 const VALID_ACTIONS = new Set([
