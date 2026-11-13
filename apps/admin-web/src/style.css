@@ -298,3 +298,15 @@ body { background:var(--color-bg); color:var(--color-text); }
 .admin-data-card { min-width:0; overflow-x:auto; overscroll-behavior-x:contain; }
 .admin-ops-panel { overflow-x:auto; overscroll-behavior-x:contain; }
 .admin-content > .card { min-width:0; }
+
+
+.admin-finance-contract-gap {
+  margin:.85rem 0;
+  padding:.8rem .9rem;
+  border:1px solid var(--color-status-warning, #b45309);
+  border-radius:var(--radius-md);
+  background:var(--color-bg);
+}
+.admin-finance-contract-gap strong { display:block; margin-bottom:.25rem; }
+.admin-finance-contract-gap p { margin:.25rem 0 0; font-size:.78rem; }
+.admin-subheading { margin:.85rem 0 .4rem; font-size:.9rem; }
