@@ -62,6 +62,11 @@ export function createAdminAuditMiddleware(
       next();
       return;
     }
+    // Auth lifecycle must remain usable during audit-store degradation; it is not a marketplace/admin resource mutation.
+    if (req.path === '/auth' || req.path.startsWith('/auth/')) {
+      next();
+      return;
+    }
 
     const principal = (req as Request & { user?: AuditPrincipal }).user;
     if (principal?.role !== 'admin' || typeof principal.sub !== 'string' || !principal.sub) {
