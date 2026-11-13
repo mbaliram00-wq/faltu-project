@@ -73,6 +73,7 @@ function makeDeps(overrides: Partial<ModerationServiceDeps> = {}): ModerationSer
   const reviews = new Map<string, ReviewRow>();
   const results = new Map<string, ResultRow>();
   const rules = new Map<string, RuleRow>();
+  let transactionTarget: unknown;
   const deps: ModerationServiceDeps & {
     blocklist: typeof blocklist;
     reviews: typeof reviews;
@@ -84,6 +85,19 @@ function makeDeps(overrides: Partial<ModerationServiceDeps> = {}): ModerationSer
     results,
     rules,
     prisma: {
+      $transaction: async (callback: (tx: unknown) => Promise<unknown>) => {
+        const reviewSnapshot = new Map(reviews);
+        const resultSnapshot = new Map(results);
+        try {
+          return await callback(transactionTarget);
+        } catch (error) {
+          reviews.clear();
+          for (const [id, row] of reviewSnapshot) reviews.set(id, row);
+          results.clear();
+          for (const [id, row] of resultSnapshot) results.set(id, row);
+          throw error;
+        }
+      },
       moderationResult: {
         upsert: async (args: {
           where: { contentId: string };
@@ -186,10 +200,21 @@ function makeDeps(overrides: Partial<ModerationServiceDeps> = {}): ModerationSer
           reviews.set(row.id, updated);
           return updated;
         },
+        updateMany: async (args: {
+          where: { id: string; status: string };
+          data: Record<string, unknown>;
+        }) => {
+          const row = reviews.get(args.where.id);
+          if (!row || row.status !== args.where.status) return { count: 0 };
+          reviews.set(row.id, { ...row, ...args.data } as ReviewRow);
+          return { count: 1 };
+        },
+        findUnique: async (args: { where: { id: string } }) => reviews.get(args.where.id) ?? null,
       },
     },
     ...overrides,
   };
+  transactionTarget = deps.prisma;
   return deps;
 }
 
@@ -409,6 +434,64 @@ describe('moderation service', () => {
     expect(review.status).toBe('APPROVED');
     const result = deps.results.get('res-1');
     expect(result?.decision).toBe('ALLOW');
+  });
+
+  it('rejects a second reviewer action after the review is decided', async () => {
+    const deps = makeDeps();
+    const out = await moderateText(deps, {
+      contentId: 'review-race-1',
+      contentType: 'product_description',
+      text: 'call +919876543210 for deals',
+    });
+    const approved = await reviewQueueItem(deps, out.reviewId as string, 'APPROVE', 'admin-1');
+    expect(approved.status).toBe('APPROVED');
+
+    await expect(reviewQueueItem(deps, out.reviewId as string, 'REJECT', 'admin-2'))
+      .rejects.toMatchObject({
+        code: 'CONFLICT',
+        details: expect.objectContaining({ code: 'MODERATION_REVIEW_NOT_PENDING' }),
+      });
+    expect(deps.reviews.get(out.reviewId as string)?.status).toBe('APPROVED');
+    expect(deps.results.get('res-1')?.decision).toBe('ALLOW');
+  });
+
+  it('rolls back the review approval when the moderation result write fails', async () => {
+    const deps = makeDeps();
+    const out = await moderateText(deps, {
+      contentId: 'review-rollback-1',
+      contentType: 'product_description',
+      text: 'call +919876543211 for deals',
+    });
+    deps.prisma!.moderationResult.upsert = async () => {
+      throw new Error('result store unavailable');
+    };
+
+    await expect(reviewQueueItem(deps, out.reviewId as string, 'APPROVE', 'admin-1'))
+      .rejects.toThrow('result store unavailable');
+    expect(deps.reviews.get(out.reviewId as string)?.status).toBe('PENDING');
+    expect(deps.results.get('res-1')?.decision).toBe('BLOCK');
+  });
+
+  it('does not let a stale SLA scan overwrite a concurrent reviewer decision', async () => {
+    const now = new Date('2026-08-07T12:00:00Z');
+    const deps = makeDeps({ now: () => now });
+    const out = await moderateText(deps, {
+      contentId: 'sla-race-1',
+      contentType: 'product_description',
+      text: 'call +919876543212',
+    });
+    const row = deps.reviews.get(out.reviewId as string) as ReviewRow;
+    deps.reviews.set(row.id, { ...row, createdAt: new Date('2026-08-05T12:00:00Z') });
+
+    // Model a reviewer winning between the SLA scan's read and conditional write.
+    deps.prisma!.moderationReview.updateMany = async () => {
+      const current = deps.reviews.get(row.id) as ReviewRow;
+      deps.reviews.set(row.id, { ...current, status: 'APPROVED', reviewedBy: 'admin-1' });
+      return { count: 0 };
+    };
+
+    await expect(escalateOverdueReviews(deps)).resolves.toEqual([]);
+    expect(deps.reviews.get(row.id)?.status).toBe('APPROVED');
   });
 
   it('review ESCALATE marks escalatedAt', async () => {
