@@ -371,17 +371,12 @@ async function refresh() {
   }
   payments = await api.listPayments();
   financeQueueError = '';
+  staleSettlements = [];
   try {
-    const [stale, mismatches] = await Promise.all([
-      api.listStaleSettlements({ staleDays: 7, limit: 50 }),
-      api.listFinancialMismatches(50),
-    ]);
-    staleSettlements = stale;
-    financialMismatches = mismatches;
+    financialMismatches = await api.listFinancialMismatches(50);
   } catch (error) {
-    staleSettlements = [];
     financialMismatches = [];
-    financeQueueError = error instanceof Error ? error.message : 'Finance exceptions could not be loaded';
+    financeQueueError = error instanceof Error ? error.message : 'PSP mismatch queue could not be loaded';
   }
   try {
     notifications = await api.listNotifications({ limit: 40 });
