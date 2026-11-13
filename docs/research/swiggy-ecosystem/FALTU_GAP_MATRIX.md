@@ -4,6 +4,8 @@
 **Last reviewed:** 2026-11-13  
 **Scope:** Restaurant food delivery and grocery / quick commerce only.
 
+> Detailed repository inventory and documentation reconciliation: [ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md](../../audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md).
+
 > This is a prioritization aid, not a runtime certification. The rows below preserve earlier comparison findings but do not imply that a feature is shipped, missing, secure or production-ready. Verify current source, composition-root wiring, route authorization, schema, callers and executed tests before acting on any row. For live state, use [IMPLEMENTATION_STATUS.md](../../IMPLEMENTATION_STATUS.md), [modules/README.md](../../modules/README.md), [API.md](../../API.md), [API_CONTRACT_MATRIX.md](../../API_CONTRACT_MATRIX.md) and the actual application source. Historical REA artifacts are not backend evidence.
 
 ## Evidence and status rules
