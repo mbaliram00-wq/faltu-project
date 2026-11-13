@@ -5778,7 +5778,20 @@ async function main() {
         deductionsPaisa: row.deductionsPaisa,
         netPaisa: row.netPaisa,
         orderIds: row.orderIds ?? null,
-        payoutId: row.payout?.id ?? null,
+        orderCount: row.orderCount ?? null,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        payout: row.payout
+          ? {
+              id: row.payout.id,
+              amountPaisa: row.payout.amountPaisa,
+              method: row.payout.method,
+              status: row.payout.status,
+              gatewayPayoutId: row.payout.gatewayPayoutId,
+              createdAt: row.payout.createdAt,
+              processedAt: row.payout.processedAt,
+            }
+          : null,
       }))
       .sort((a, b) => a.id.localeCompare(b.id));
     const riderSnapshotBefore = JSON.stringify(settlementSnapshot(riderSettlementsBefore));
@@ -5816,6 +5829,10 @@ async function main() {
       throw new Error(`payout-guard delivery proof failed: ${JSON.stringify(delivery)}`);
     }
     console.log('✓ payout-guard delivery with verified buyer OTP');
+    const assignment = await json('GET', `/dispatch/assignments/${payOrder.id}`, { token: admin });
+    if (assignment.riderId !== SEED.riderId) {
+      throw new Error(`payout-guard delivery assignment mismatch: ${JSON.stringify(assignment)}`);
+    }
 
     const weeklyResponse = await fetchWithTimeout(`${API}/payouts/weekly`, {
       method: 'POST',
