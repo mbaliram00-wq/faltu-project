@@ -53,7 +53,7 @@ Examples in this document use **fixed UUIDs** created by `pnpm eco db:seed` (`pa
 | Entity | ID | Notes |
 | --- | --- | --- |
 | Buyer user | `11111111-1111-4111-8111-111111111111` | authenticated user id (`sub`) / `role: buyer` |
-| Admin user | `99999999-9999-4999-8999-999999999999` | session `role: admin` |
+| Admin user | `99999999-9999-4999-8999-999999999999` | session identity / admin role |
 | Store | `22222222-2222-4222-8222-222222222222` | Faltu Demo Store |
 | Product | `33333333-3333-4333-8333-333333333333` | Amul Butter 100g @ **4500** paisa |
 | Product 2 | `44444444-4444-4444-8444-444444444444` | Toned Milk 1L |
@@ -229,7 +229,7 @@ Authentication and authorization are applied per route. Do not infer a uniform r
 
 ## 9. Authorization
 
-Authorization is role-based on the session `role` claim.
+Authorization uses the role and scope stored in the resolved server-side session and persisted account/staff records.
 
 | Role | Behavior |
 | --- | --- |
@@ -568,8 +568,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `PATCH` | `/stores/:storeId/intake` | partner, manager, admin | Body `{ mode: 'OPEN'|'BUSY'|'PAUSED'|'CLOSED' }`. Non-OPEN pauses intake. 403 while the store is unapproved. |
 | `POST` | `/stores/:storeId/approve` | admin | Stamps `Store.approvedAt` — a self-registered restaurant (via `/auth/partner/register`) can then open intake. Idempotent. |
 | `GET` | `/stores/:storeId/scan?barcode=` | session | Exact GTIN → product, 404 unknown. |
-| `GET` | `/me/stores` | session | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt` — null = pending admin approval). |
-| `POST` | `/me/switch-store` | session | Body `{ storeId }` → new token scoped to that store. |
+| `GET` | `/me/stores` | authenticated partner session | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt` — null = pending admin approval). |
+| `POST` | `/me/switch-store` | authenticated partner session | Body `{ storeId }` → new token scoped to that store. |
 | `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock · `includeUnlisted=true` also returns 86'd rows (`listed=false`) — partner/manager (own store) or admin only |
 | `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |
 | `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
@@ -668,7 +668,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }` |
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Assign all PACKED (load + distance when GPS known) |
 | `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }` — open top-N offers on a PACKED order (30s expiry) |
-| `GET` | `/dispatch/my-offers` | rider | Open offers for session rider; stale auto-EXPIRED on read |
+| `GET` | `/dispatch/my-offers` | rider | Open offers for the authenticated rider; stale offers auto-expire on read |
 | `GET` | `/dispatch/availability` | rider | Own online/offline availability (heartbeat TTL) |
 | `POST` | `/dispatch/availability` | rider | Set availability `{ online }`; offline riders excluded from offers |
 | `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
@@ -1818,7 +1818,7 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 | `{ "data": ... }` success envelope | Not used — bare resource objects |
 | RFC 9457 Problem Details | Not used — `{ error: { code, message } }` |
 | Prefixed ids (`ord_`, `pay_`) | Not used — UUID primary keys |
-| Firebase Auth | Not used by the monolith; the API resolves opaque bearer sessions from Redis |
+| Firebase Auth | Not used by the monolith; API authentication uses opaque bearer sessions resolved from Redis |
 
 ---
 
