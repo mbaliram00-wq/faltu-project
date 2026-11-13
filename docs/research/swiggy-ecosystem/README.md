@@ -1,6 +1,7 @@
 # Swiggy Ecosystem Research & Faltu Audit
 
-**Status:** Implemented
+**Status:** Partial
+**Last audited:** 2026-11-13 (documentation and public-source review; no Faltu code or runtime was changed)
 **Research-only audit — no Faltu source, config, or data was modified.**
 
 ## Scope
@@ -19,6 +20,14 @@ Key numbers (all evidence-based):
 - Partner app is React Native + OTA updates with self-serve ads, growth insights, multi-outlet acceptance, prep-delay alerts, rider-handover timers
 - IM Retails Tasks is a KnowNuggets-based shift-work app: attendance, shifts, barcode/inwarding, picker QC (expiry/quantity), packing, audit forms, training
 - Faltu already covers a large share of the required spine (23 modules, real order state machine, real dispatch with H3 + Hungarian batching) but has P0 correctness gaps listed in [FALTU_GAP_MATRIX.md](FALTU_GAP_MATRIX.md)
+
+## Current audit note — 2026-11-13
+
+The research corpus is substantial, but it is not yet a single current, authoritative Swiggy-to-Faltu specification. Treat the APK-derived observations as dated client-artifact evidence, engineering articles as dated public disclosures, and all internal Swiggy backend details as unknown unless directly published. Several older gap-matrix claims and broad status labels need reconciliation with current implementation evidence before they are used as engineering acceptance criteria.
+
+The current architecture references to start from are `docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md`, `SWIGGY_BACKEND_PATTERNS.md` and `SWIGGY_UI_UX_PATTERNS.md`. The Faltu runtime authority remains `docs/IMPLEMENTATION_STATUS.md`, `docs/modules/README.md`, `apps/backend/monolith/src/server.ts`, actual app routes/screens, tests and runtime verification. Do not infer that a capability is shipped because an app name, module, route, screen or test file exists.
+
+The two in-scope verticals are restaurant delivery and grocery/quick commerce. Dine-in, reservations, events, train ordering and other Swiggy business lines remain explicitly out of scope.
 
 ## Document map (mission-required, 2026-10-23)
 
