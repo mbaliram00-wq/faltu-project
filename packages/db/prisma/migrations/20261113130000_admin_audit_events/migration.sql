@@ -21,3 +21,17 @@ CREATE INDEX "AdminAuditEvent_actorId_createdAt_idx"
   ON "AdminAuditEvent"("actorId", "createdAt");
 CREATE INDEX "AdminAuditEvent_resourceType_createdAt_idx"
   ON "AdminAuditEvent"("resourceType", "createdAt");
+
+-- Enforce append-only semantics even if a future handler is accidentally added.
+CREATE FUNCTION reject_admin_audit_event_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION 'AdminAuditEvent is append-only';
+END;
+$$;
+
+CREATE TRIGGER "AdminAuditEvent_append_only"
+BEFORE UPDATE OR DELETE ON "AdminAuditEvent"
+FOR EACH ROW EXECUTE FUNCTION reject_admin_audit_event_mutation();
