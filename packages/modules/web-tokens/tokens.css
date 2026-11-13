@@ -109,7 +109,7 @@
 
   /* text on accent backgrounds */
   --color-text-on-accent: #ffffff;
-  --color-text-on-accent-muted: rgba(255, 255, 255, 0.78);
+  --color-text-on-accent-muted: rgba(255, 255, 255, 0.90);
 
   /* shadow (elevation shadows) */
   --color-shadow: #0f172a;
@@ -178,7 +178,7 @@ html.dark {
   --color-overlay: rgba(0, 0, 0, 0.5);
   --color-image-scrim: rgba(0, 0, 0, 0.62);
   --color-text-on-accent: #ffffff;
-  --color-text-on-accent-muted: rgba(255, 255, 255, 0.78);
+  --color-text-on-accent-muted: rgba(255, 255, 255, 0.90);
   --color-shadow: #000000;
   --color-network-slow: #fbbf24;
   --color-network-offline: #f87171;
