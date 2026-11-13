@@ -22,6 +22,8 @@ import {
   type ReconciliationReport,
   type SupportCase,
   type SupportTimelineEntry,
+  type PayoutSettlement,
+  type FinancialMismatch,
 } from '@faltu/api-client';
 import { darkModeDefault } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
@@ -59,6 +61,9 @@ let orderTimeline: OrderTimeline | null = null;
 let orderTimelineLoading = false;
 let returnsById = new Map<string, ReturnRequest>();
 let payments: Payment[] = [];
+let staleSettlements: PayoutSettlement[] = [];
+let financialMismatches: FinancialMismatch[] = [];
+let financeQueueError = '';
 let notifications: Notification[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
@@ -188,6 +193,9 @@ function clearAdminView(): void {
   orderTimelineLoading = false;
   returnsById.clear();
   payments = [];
+  staleSettlements = [];
+  financialMismatches = [];
+  financeQueueError = '';
   notifications = [];
   dispatchQueue = [];
   riderLoads = [];
@@ -362,6 +370,19 @@ async function refresh() {
     returnsById = new Map();
   }
   payments = await api.listPayments();
+  financeQueueError = '';
+  try {
+    const [stale, mismatches] = await Promise.all([
+      api.listStaleSettlements({ staleDays: 7, limit: 50 }),
+      api.listFinancialMismatches(50),
+    ]);
+    staleSettlements = stale;
+    financialMismatches = mismatches;
+  } catch (error) {
+    staleSettlements = [];
+    financialMismatches = [];
+    financeQueueError = error instanceof Error ? error.message : 'Finance exceptions could not be loaded';
+  }
   try {
     notifications = await api.listNotifications({ limit: 40 });
   } catch {
@@ -985,37 +1006,61 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card admin-data-card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-finance">Payments (${payments.length})</h2>
+      <section class="card admin-data-card" id="panel-finance">
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem">Finance & reconciliation</h2><p class="muted">Payments, stale partner/rider settlements and PSP report variances</p></div>
+          <span class="admin-count-label">\${payments.length} payments · \${staleSettlements.length + financialMismatches.length} exceptions</span>
+        </div>
+        \${financeQueueError ? \`<div class="admin-load-error" role="alert"><strong>Finance exception queues unavailable.</strong> \${escapeHtml(financeQueueError)} <button type="button" class="ghost" id="retryFinanceQueue">Retry</button></div>\` : ''}
+        <h3 class="admin-subheading">Payments (\${payments.length})</h3>
         <table>
-          <thead>
-            <tr><th>Id</th><th>Order</th><th>Status</th><th>Amount</th><th></th></tr>
-          </thead>
+          <thead><tr><th>Payment</th><th>Order</th><th>Status</th><th>Amount</th><th></th></tr></thead>
           <tbody>
-            ${
-              payments.length
-                ? payments
-                    .map(
-                      (p) => `
+            \${payments.length ? payments.map((p) => \`
               <tr>
-                <td><code>${short(String(p.id))}</code></td>
-                <td><code>${short(String(p.orderId))}</code></td>
-                <td><span class="badge">${escapeHtml(String(p.status))}</span></td>
-                <td class="admin-money">${fmtMoney(p.amountPaisa)}</td>
-                <td>
-                  ${
-                    p.status === 'CONFIRMED'
-                      ? `<button type="button" class="danger" data-refund="${p.id}">Refund</button>`
-                      : ''
-                  }
-                </td>
-              </tr>`,
-                    )
-                    .join('')
-                : '<tr><td colspan="5" class="muted">No payments</td></tr>'
-            }
+                <td><code>\${short(String(p.id))}</code></td>
+                <td><code>\${short(String(p.orderId))}</code></td>
+                <td><span class="badge">\${escapeHtml(String(p.status))}</span></td>
+                <td class="admin-money">\${fmtMoney(p.amountPaisa)}</td>
+                <td>\${p.status === 'CONFIRMED' ? \`<button type="button" class="danger" data-refund="\${escapeHtml(p.id)}">Refund</button>\` : ''}</td>
+              </tr>\`).join('') : '<tr><td colspan="5" class="muted">No payments returned for this snapshot.</td></tr>'}
           </tbody>
         </table>
+
+        <h3 class="admin-subheading">Stale settlements (\${staleSettlements.length})</h3>
+        <p class="muted">READY settlements at least 7 days old with no non-failed payout. Read-only; open a finance investigation before any manual action.</p>
+        <table>
+          <thead><tr><th>Settlement</th><th>Payee type</th><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th><th>Created</th></tr></thead>
+          <tbody>
+            \${staleSettlements.length ? staleSettlements.map((s) => \`
+              <tr>
+                <td><code>\${short(s.id)}</code></td>
+                <td>\${escapeHtml(s.payeeType)}</td>
+                <td>\${escapeHtml(s.week)}</td>
+                <td class="admin-money">\${fmtMoney(s.grossPaisa)}</td>
+                <td class="admin-money">\${fmtMoney(s.deductionsPaisa)}</td>
+                <td class="admin-money">\${fmtMoney(s.netPaisa)}</td>
+                <td><span class="badge">\${escapeHtml(s.status)}</span></td>
+                <td class="muted">\${escapeHtml(new Date(s.createdAt).toLocaleString('en-IN'))}</td>
+              </tr>\`).join('') : '<tr><td colspan="8" class="muted">No stale settlements in the selected window.</td></tr>'}
+          </tbody>
+        </table>
+
+        <h3 class="admin-subheading">PSP reconciliation mismatches (\${financialMismatches.length})</h3>
+        <table>
+          <thead><tr><th>Report date</th><th>Provider</th><th>Batch</th><th>Variance</th><th>Status</th></tr></thead>
+          <tbody>
+            \${financialMismatches.length ? financialMismatches.map((m) => \`
+              <tr>
+                <td>\${escapeHtml(m.reportDate)}</td>
+                <td>\${escapeHtml(m.provider)}</td>
+                <td><code>\${short(m.pspBatchId)}</code></td>
+                <td class="admin-money">\${fmtMoney(m.variancePaisa)}</td>
+                <td><span class="badge \${m.status.startsWith('MISMATCH') ? 'status-error' : 'status-warning'}">\${escapeHtml(m.status)}</span></td>
+              </tr>\`).join('') : '<tr><td colspan="5" class="muted">No PSP mismatch or pending-review batches.</td></tr>'}
+          </tbody>
+        </table>
+        <p class="muted">Read-only queue. It does not create payouts, ingest PSP reports, modify settlement status or expose bank/account snapshots. Rider settlements remain disabled until an approved rate card exists.</p>
       </section>
 
       <section class="card">
@@ -1377,6 +1422,9 @@ bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
       .then(() => refresh())
       .then(() => setStatus('Filing marked deposited'))
       .catch((e) => setStatus(String(e)));
+  });
+  bindEvent(document.querySelector('#retryFinanceQueue'), 'click', () => {
+    void refresh().then(() => setStatus('Finance queues refreshed')).catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
   });
   bindEvent(document.querySelector('#applyOrderSearch'), 'click', () => {
     orderSearch = (document.querySelector('#orderSearchQuery') as HTMLInputElement | null)?.value.trim() ?? '';
