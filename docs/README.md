@@ -62,6 +62,9 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`standards/api-documentation.md`](standards/api-documentation.md) | Public API documentation standard |
 | [`standards/module-documentation.md`](standards/module-documentation.md) | Module documentation excellence framework |
 | [`standards/SWIGGY_BACKEND_PATTERNS.md`](standards/SWIGGY_BACKEND_PATTERNS.md) | Public Swiggy backend patterns and Faltu-sized architecture adaptations |
+| [`standards/AI_AGENT_OPERATIONS.md`](standards/AI_AGENT_OPERATIONS.md) | Agent routing, execution and verification boundaries |
+| [`standards/OPENCODE_AGENT_TEAM.md`](standards/OPENCODE_AGENT_TEAM.md) | OpenCode role ownership and permission-governance model |
+| [`audit/AGENT_INSTRUCTIONS_AUDIT_2026-11-14.md`](audit/AGENT_INSTRUCTIONS_AUDIT_2026-11-14.md) | Agent-instruction audit, remediation and verification limits |
 | [`NAMING.md`](NAMING.md) | Faltu vs `@faltu/*` naming |
 | [`GOVERNANCE.md`](GOVERNANCE.md) | Decision rights, CoC, disclosure |
 
