@@ -136,6 +136,26 @@ describe('createApiClient', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2); // original + one retry
   });
 
+  it('loads stale admin settlements and PSP mismatch queue via their ops endpoints', async () => {
+    const stale = [{ id: 'settle-1', payeeId: 'internal-payee-id', payeeType: 'partner', week: '2026-W45',
+      grossPaisa: 10000, deductionsPaisa: 1500, netPaisa: 8500, status: 'READY', createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z' }];
+    const mismatches = [{ id: 'batch-1', reportDate: '2026-11-01', provider: 'razorpay',
+      pspBatchId: 'psp-1', variancePaisa: 2500, status: 'MISMATCH_OVER' }];
+    const fetchImpl = vi.fn(async (url: string) => ({
+      ok: true, status: 200, statusText: 'OK',
+      text: async () => JSON.stringify(String(url).includes('/mismatches') ? mismatches : stale),
+    }));
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch });
+    await expect(client.listStaleSettlements({ staleDays: 7, limit: 50 })).resolves.toEqual(stale);
+    await expect(client.listFinancialMismatches(50)).resolves.toEqual(mismatches);
+    expect(fetchImpl).toHaveBeenNthCalledWith(1, 'http://localhost:3000/payouts/settlements?attention=stale&staleDays=7&limit=50',
+      expect.objectContaining({ method: 'GET' }));
+    expect(fetchImpl).toHaveBeenNthCalledWith(2, 'http://localhost:3000/payouts/mismatches?limit=50',
+      expect.objectContaining({ method: 'GET' }));
+  });
+
   it('createPaymentCheckout sends orderId only by default', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,
