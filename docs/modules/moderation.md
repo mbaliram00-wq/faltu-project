@@ -1,6 +1,6 @@
 # moderation Module
 
-**Last Updated:** 2026-08-19
+**Last Updated:** 2026-11-13
 **Status: Implemented**
 **Package:** `@faltu/modules/moderation`
  · **Mount:** `/moderation`
