@@ -65,6 +65,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`standards/AI_AGENT_OPERATIONS.md`](standards/AI_AGENT_OPERATIONS.md) | Agent routing, execution and verification boundaries |
 | [`standards/OPENCODE_AGENT_TEAM.md`](standards/OPENCODE_AGENT_TEAM.md) | OpenCode role ownership and permission-governance model |
 | [`audit/AGENT_INSTRUCTIONS_AUDIT_2026-11-14.md`](audit/AGENT_INSTRUCTIONS_AUDIT_2026-11-14.md) | Agent-instruction audit, remediation and verification limits |
+| [`audit/AGENT_OWNERSHIP_REMEDIATION_2026-11-14.md`](audit/AGENT_OWNERSHIP_REMEDIATION_2026-11-14.md) | Agent inventory, domain ownership, permission fixes and remaining approval gates |
 | [`NAMING.md`](NAMING.md) | Faltu vs `@faltu/*` naming |
 | [`GOVERNANCE.md`](GOVERNANCE.md) | Decision rights, CoC, disclosure |
 
