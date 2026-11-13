@@ -16,6 +16,19 @@ Faltu's current boundary remains an Express modular monolith with domain package
 
 One primary coordinator, nine core platform/product/verification roles and ten on-demand domain specialists. Use the core roles to implement and validate surfaces; invoke domain specialists only for their explicitly owned business boundaries. Use only the roles required by the task.
 
+## Instruction authority and permission enforcement
+
+The policy layers are intentionally separate:
+
+1. Root `AGENTS.md` defines repository-wide engineering invariants and safety constraints.
+2. Each `.opencode/agents/<id>.md` profile owns its executable OpenCode V2 `mode`, `steps` and ordered `permissions` frontmatter, together with its role-specific task contract.
+3. `.opencode/agents/README.md` is the discovery and routing index.
+4. This document explains ownership and orchestration. Permission boundaries in the tables below are human-readable summaries; they do not replace or override profile frontmatter.
+
+If a summary and profile disagree, the profile controls OpenCode enforcement and the stricter safety interpretation applies until the docs are reconciled. Do not relax a permission to make delegation easier. Use `pnpm check:agent-instructions` to catch missing profiles, stale index references and unsafe policy-shape regressions. The validator is static; CLI loading and permission ordering require disposable runtime probes.
+
+
+
 The Product Architect is the independent architecture decision analyst: it reconstructs current behavior from source and runtime wiring; models buyer, partner, rider, picker and staff journeys; prepares context/container/sequence/data-flow views; challenges proposed complexity; compares alternatives against correctness, reliability, latency, security, cost, operability and reversibility; and returns a decision-ready design with migration, rollout and rollback. It remains read-only; the lead and domain owners implement the decision.
 
 ### Primary coordinator
