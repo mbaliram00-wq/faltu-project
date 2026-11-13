@@ -239,12 +239,12 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
 
     const raw = store.get('faltu_pending_logout_revocations');
     expect(raw).toBeDefined();
-    const pending = JSON.parse(raw!) as Array<{
+    const pending = JSON.parse(raw!) as {
       accessToken: string;
       refreshToken: string | null;
       deviceToken: string | null;
       expiresAt: number;
-    }>;
+    }[];
     expect(pending).toHaveLength(1);
     expect(pending[0]).toMatchObject({
       accessToken: 'valid-jwt',

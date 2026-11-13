@@ -31,7 +31,7 @@
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
 | `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 6 tests |
 | `apps/admin-web/src/lib/cookie-session-fetch.test.ts` | admin-web | 3 tests |
-| `apps/admin-web/src/main.test.ts` | admin-web | 1 tests |
+| `apps/admin-web/src/main.test.ts` | admin-web | 2 tests |
 | `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 16 tests |
 | `apps/backend/monolith/src/account-delete.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
@@ -79,6 +79,7 @@
 | `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/nav/tabBarColors.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/nav/tabVisibility.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/RestaurantDetailScreen.delivery.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/address-selection.test.ts` | buyer-mobile | 1 tests |
