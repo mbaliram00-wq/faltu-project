@@ -133,7 +133,7 @@ export async function flushPendingLogoutRevocations(): Promise<boolean> {
     }
   } catch {
     // Invalid records are discarded; credentials are never retained indefinitely.
-    await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => {});
+    await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => undefined);
     return true;
   }
 
@@ -186,7 +186,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     initApiClient(getToken);
     setOnUnauthorized(() => refreshAccessToken('unauthorized'));
     return () => { setOnUnauthorized(null); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     // Retry any offline logout before the notification provider can register a
@@ -215,7 +215,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       clearTimeout(t);
       appStateSubscription.remove();
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!parentToken) return;
@@ -267,7 +267,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         dying,
         refreshTokenRef.current,
         deviceToken,
-      ).catch(() => {});
+      ).catch(() => undefined);
       // Do not hold the UI on a network request. The saved queue retries on
       // resume, cold start and before the next account signs in.
       void flushPendingLogoutRevocations().catch(() => false);
@@ -290,7 +290,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         previous,
         refreshTokenRef.current,
         deviceToken,
-      ).catch(() => {});
+      ).catch(() => undefined);
       await flushPendingLogoutRevocations().catch(() => false);
     } else {
       await flushPendingLogoutRevocations().catch(() => false);

@@ -7,7 +7,7 @@ import React, { createContext, useContext, useState } from 'react';
 
 const AuthCtx = createContext<{ token: string; setToken: (t: string) => void }>({
   token: '',
-  setToken: () => {},
+  setToken: () => undefined,
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
