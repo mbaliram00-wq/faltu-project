@@ -41,7 +41,7 @@
     "check:agents": "node docs/scripts/check-agents.mjs"
   },
   "lint-staged": {
-    "*.ts": [
+    "*.{ts,tsx}": [
       "eslint --fix"
     ]
   },
