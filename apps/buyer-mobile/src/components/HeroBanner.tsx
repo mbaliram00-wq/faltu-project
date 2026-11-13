@@ -48,6 +48,7 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
 
   const bg = isDark ? colors.accentDeep : colors.accent;
   const highlight = isDark ? colors.accent : colors.accentStrong;
+  const actionForeground = colors.accent;
 
   return (
     <View style={{ marginTop: space.xs }}>
@@ -94,14 +95,14 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
               ) : null}
               {slide.cta ? (
                 <View style={[styles.cta, { backgroundColor: colors.surface, borderRadius: radius.sm }]}>
-                  <Text style={[type.label, { color: colors.accentDeep }]}>{slide.cta}</Text>
-                  <Feather name="arrow-right" size={14} color={colors.accentDeep} />
+                  <Text style={[type.label, { color: actionForeground }]}>{slide.cta}</Text>
+                  <Feather name="arrow-right" size={14} color={actionForeground} />
                 </View>
               ) : null}
             </View>
             {slide.icon ? (
               <View style={[styles.iconWrap, { backgroundColor: colors.surface }]}>
-                <Feather name={slide.icon} size={20} color={colors.accentDeep} />
+                <Feather name={slide.icon} size={20} color={actionForeground} />
               </View>
             ) : null}
           </TouchableOpacity>
