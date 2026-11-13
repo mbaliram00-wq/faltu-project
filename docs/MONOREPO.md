@@ -1,6 +1,6 @@
 # Monorepo Layout (Stage 1)
 
-**Last Updated:** 2026-08-14
+**Last Updated:** 2026-11-13
 **Status: Partial** — backend live; 9 Vite web UIs + Expo mobile (buyer-mobile is a real app; other `*-mobile` shells); only `buyer-app`/`delivery-app` TS domain shells remain
 
 > Canonical workspace map. Live HTTP: [API.md](./API.md). Backend mounts: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
@@ -27,11 +27,13 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/api-client` | `packages/api-client` | Fetch client |
 | `@faltu/analytics` | `packages/analytics` | Client analytics SDK (batched, offline-tolerant) + ingest validation — [ANALYTICS_INSTRUMENTATION.md](./ANALYTICS_INSTRUMENTATION.md) |
 | `@faltu/ai-gateway` | `packages/ai-gateway` | Cross-cutting seam (prototype-grade); `session-manager`, `feature-flags` + `mcp-gateway` never shipped/removed (zero consumers) |
-| `@faltu/modules/*` (36) | `packages/modules/*` | 8 spine (order, payment, inventory, notification, dispatch, catalog, cart, config — see [modules/README.md](./modules/README.md)) + prototypes per [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) |
+| `@faltu/modules/*` (24 directories) | `packages/modules/*` | 22 package namespaces are imported by the monolith composition root; two directories are `rider-onboarding` (unwired lifecycle scaffold) and `web-tokens` (frontend tokens). See [modules/README.md](./modules/README.md). |
 
-**Client apps:** `*-web` Vite UIs (buyer-web = React UI, vanilla actions) and `*-mobile` Expo apps are runnable; `buyer-app`/`delivery-app` hold TDD'd headless UX logic.
+**Client workspaces:** 20 direct `apps/*` package manifests are present: 9 `*-web`, 9 `*-mobile`, and the `buyer-app` / `delivery-app` TypeScript domain shells. Workspace presence does not certify every app's feature completeness or release readiness.
 
 ---
+
+**Current inventory note (2026-11-13):** The source tree has 24 `packages/modules/*` package directories; 22 are imported by `apps/backend/monolith/src/server.ts`. Import does not imply an HTTP mount. The exact list and dispositions are maintained in [modules/README.md](./modules/README.md).
 
 ## Package exports
 
@@ -58,9 +60,9 @@ Rules of thumb:
 | --- | --- |
 | `make setup` | First-time: install, docker, schema, seed, build packages |
 | `make dev` / `pnpm eco dev` | Build packages + monolith + WS gateway |
-| `pnpm verify` | typecheck → test → lint → build → **workspace** → api-contract → docs |
+| `pnpm verify` | build packages → typecheck → unit coverage → buyer-mobile TSX tests → app coverage → lint → build → workspace/API/hook/migration/docs checks (see root `package.json`) |
 | `pnpm check:workspace` | Package naming, private/module, exports→dist, no cross-module deps |
-| `pnpm check:monorepo` / `pnpm eco monorepo` | workspace + api-contract + env-docs + docs |
+| `pnpm check:monorepo` | workspace + API contract + env docs + hook order + docs + migration-chain checks |
 | `pnpm check:api-contract` | OpenAPI ↔ routes ↔ matrix ↔ API.md |
 | `pnpm check:env-docs` | Stage 1 `getEnv()` keys ↔ `.env.example` ↔ ENV.md |
 | `pnpm check:docs` | Docs quality (Status, links, fences, contract, env, workspace) |
@@ -71,7 +73,7 @@ Rules of thumb:
 | `pnpm db:seed` / `pnpm eco db:seed` | Demo seed (fixed UUIDs) |
 | `make db-reset` | Wipe volumes, push schema, re-seed |
 
-CI (`.github/workflows/ci.yml`) runs typecheck, lint, test, build, **api-contract**, and **docs** on every PR; integration job uses Postgres + Redis.
+CI (`.github/workflows/ci.yml`) defines a full `pnpm verify` gate, a PostgreSQL + Redis integration job, Docker builds and a required aggregate; the Expo Android matrix is conditional on SDK58 upgrade PRs. Workflow definitions are not execution evidence. Current runner allocation and exact-head results must be checked separately.
 
 ---
 
@@ -110,7 +112,7 @@ modules/* → @faltu/db, @faltu/types, @faltu/utils
 ## Adding a package
 
 1. Create under `packages/`, `packages/modules/`, or `apps/` with `package.json` (`@faltu/…`, `private: true`, `type: module`, `exports` → `dist` for libraries).
-2. Ensure path is covered by `pnpm-workspace.yaml` (`apps/backend/*`, `apps/*-app`, explicit `apps/*-web` / `apps/*-mobile` lines, `packages/modules/*`, explicit `packages/{db,types,utils,api-client,analytics,ai-gateway,session-manager}` — there is **no** bare `packages/*` glob; add a new top-level package explicitly).
+2. Ensure path is covered by the current `pnpm-workspace.yaml` globs: `apps/*`, `apps/backend/*` and `packages/**/*`.
 3. Client apps must depend on `@faltu/api-client`. Domain modules must not depend on sibling modules.
 4. `pnpm install` + `pnpm --filter <name> build` + `pnpm check:workspace`.
 5. Wire into monolith only when the HTTP surface is ready.
