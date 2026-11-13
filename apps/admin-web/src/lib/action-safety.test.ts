@@ -18,6 +18,10 @@ const KINDS: AdminActionKind[] = [
   'ASSIGN_RIDER',
   'RESTOCK_INVENTORY',
   'FLAG_UNKILL',
+  'RESOLVE_SUPPORT_CASE',
+  'CLOSE_SUPPORT_CASE',
+  'REOPEN_SUPPORT_CASE',
+  'REPLY_SUPPORT_CASE',
 ];
 
 describe('actionImpact', () => {
@@ -56,6 +60,10 @@ describe('actionImpact', () => {
     expect(actionImpact('ASSIGN_RIDER', 'x').tone).toBe('primary');
     expect(actionImpact('RESTOCK_INVENTORY', 'x').tone).toBe('primary');
     expect(actionImpact('FLAG_UNKILL', 'x').tone).toBe('danger');
+    expect(actionImpact('RESOLVE_SUPPORT_CASE', 'x').tone).toBe('primary');
+    expect(actionImpact('CLOSE_SUPPORT_CASE', 'x').tone).toBe('primary');
+    expect(actionImpact('REOPEN_SUPPORT_CASE', 'x').tone).toBe('primary');
+    expect(actionImpact('REPLY_SUPPORT_CASE', 'x').tone).toBe('primary');
   });
 
   it('warns that force-deliver skips real fulfilment', () => {
