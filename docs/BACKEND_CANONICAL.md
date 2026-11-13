@@ -1,11 +1,11 @@
 # Canonical Backend Layout
 
-**Last Updated:** 2026-07-25
-**Status: Implemented (Stage 1)** — matches `apps/backend/*` and `packages/modules/*` as mounted today.
+**Last Updated:** 2026-11-13
+**Status: Partial** — source-backed backend layout; tests, CI, staging and production readiness must be verified separately.
 
 > **Authority:** This document describes the **live** Stage 1 backend tree. Target multi-service extraction remains in [ARCHITECTURE.md](./ARCHITECTURE.md) and [adr/043-single-language-mvp.md](./adr/043-single-language-mvp.md).
 > **HTTP contract:** [API.md](./API.md) · [openapi.yml](./openapi.yml) · [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md)
-> **Module references:** [modules/](./modules/) (order · payment · inventory · utils · db)
+> **Module references:** [modules/README.md](./modules/README.md) (24 package directories; 22 imported by the monolith)
 > **Also:** [MONOREPO.md](./MONOREPO.md) · [ERROR_HANDLING.md](./ERROR_HANDLING.md) · [DATA_MIGRATION.md](./DATA_MIGRATION.md) · [AUTHENTICATION.md](./AUTHENTICATION.md)
 
 ---
@@ -46,44 +46,51 @@ Backend engineers, API consumers reading server layout, reviewers checking PR pl
 
 ---
 
-## 5. HTTP mounts (live)
+## 5. HTTP mounts (current source)
 
-Source: `apps/backend/monolith/src/server.ts`
+Source: `apps/backend/monolith/src/server.ts`. The API matrix and OpenAPI define the individual method/path/auth contract. These rows identify the router mount boundaries, not a blanket authorization rule.
 
-| Mount | Module package | Auth |
+| Mount / router | Package or owner | Source-level status |
 | --- | --- | --- |
-| `GET /health` | Monolith | None |
-| `GET /openapi.json` | Monolith | None |
-| `GET /openapi.yaml` | Monolith | None |
-| `/orders` | `@faltu/modules/order` | JWT (`requireAuth`) |
-| `/payments` | `@faltu/modules/payment` | JWT |
-| `/inventory` | `@faltu/modules/inventory` | JWT |
-| `/notifications` | `@faltu/modules/notification` | JWT |
-| `/dispatch` | `@faltu/modules/dispatch` | JWT (ops) |
+| `GET /health`, `/healthz`, `/readyz`, `/metrics`, `/openapi.json`, `/openapi.yaml` | Monolith | Direct monolith routes |
+| `/auth/*`, `/me` | Monolith | OTP/session, account and profile handlers |
+| `/orders` | `@faltu/modules/order` | Router mounted |
+| `/payments` | `@faltu/modules/payment` | Router mounted |
+| `/inventory` | `@faltu/modules/inventory` | Router mounted |
+| `/notifications` | `@faltu/modules/notification` | Router mounted |
+| `/compliance` | `@faltu/modules/compliance` | Router mounted |
+| `/payouts` | `@faltu/modules/payout-settlement` | Router mounted |
+| `/dispatch` | `@faltu/modules/dispatch` | Router mounted |
+| `/darkstore` | `@faltu/modules/darkstore` | Router mounted |
+| `/supplier` | `@faltu/modules/supplier` | Router mounted |
+| `/ads` | `@faltu/modules/ads` | Router mounted |
+| `/returns` | `@faltu/modules/returns` | Router mounted |
+| `/support` | `@faltu/modules/support` | Router mounted |
+| `/map-match` | `@faltu/modules/map-match` | Router mounted |
+| `/images` | `@faltu/modules/images` | Router mounted with public-image and private-proof checks |
+| `/config` | `@faltu/modules/config` | Router mounted |
+| `/webhooks` | `@faltu/modules/webhooks` | Router mounted |
+| `/moderation` | `@faltu/modules/moderation` | Router mounted |
+| `/cart`, `/favorites` | `@faltu/modules/cart` | Cart and favorites routers mounted |
+| Router mounted at root | `@faltu/modules/catalog` | Exposes documented paths including `/stores`, `/catalog/search` and store-scoped catalog/partner routes |
+| `/assistant`, `/ai`, `/spark` | Monolith-local route modules | Not separate `packages/modules/*` packages |
 
-There is **no** `/v1` prefix and no separate API gateway process in Stage 1.
+Per-route roles and ownership vary. Do not infer that a mount is wholly public or protected by one identical role rule. Use [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md) and [openapi.yml](./openapi.yml) for exact HTTP contracts.
 
-Also on monolith (not separate packages): `GET /me`, `GET /stores`, `GET /stores/:id/products`.
-
----
+There is **no** `/v1` prefix and no separate REST API-gateway process in the current monolith composition. The WebSocket gateway is a separate process on `:3001`.
 
 ## 6. Module inventory
 
-| Module | Path | Mounted | Doc |
-| --- | --- | --- | --- |
-| Order | `packages/modules/order/` | Yes `/orders` | [modules/order.md](./modules/order.md) |
-| Payment | `packages/modules/payment/` | Yes `/payments` | [modules/payment.md](./modules/payment.md) |
-| Inventory | `packages/modules/inventory/` | Yes `/inventory` | [modules/inventory.md](./modules/inventory.md) |
-| Notification | `packages/modules/notification/` | Yes `/notifications` | [modules/notification.md](./modules/notification.md) |
-| Dispatch | `packages/modules/dispatch/` | Yes `/dispatch` | [modules/dispatch.md](./modules/dispatch.md) |
-| Utils / DB / Types | `packages/{utils,db,types}/` | Library | [modules/](./modules/) |
-| Catalog | `packages/modules/catalog/` | Yes `/stores`, `/catalog/search` | [modules/catalog.md](./modules/catalog.md) |
-| Cart | `packages/modules/cart/` | Yes `/cart` | [modules/cart.md](./modules/cart.md) |
-| Picker, User | — | Planned | — |
+There are **24** package directories under `packages/modules/*`; **22** namespaces are imported by the monolith composition root. Import does not necessarily mean a dedicated HTTP router exists.
 
-**Normative module docs:** [modules/README.md](./modules/README.md) · [standards/module-documentation.md](./standards/module-documentation.md).
+| Package family | Packages | Source relationship |
+| --- | --- | --- |
+| Router-bearing domain packages | `order`, `payment`, `inventory`, `catalog`, `cart`, `dispatch`, `notification`, `darkstore`, `supplier`, `ads`, `compliance`, `payout-settlement`, `returns`, `support`, `map-match`, `moderation`, `webhooks`, `images`, `config` | Imported; router mounts are listed in §5 |
+| Injected/library capabilities | `eta`, `event-bus`, `risk-engine` | Imported into the composition root as providers, producers/consumers or rule capabilities; not standalone HTTP router mounts |
+| Unwired scaffold | `rider-onboarding` | Package-level lifecycle state-machine scaffold; not imported by the monolith or mounted as an onboarding API |
+| Shared frontend package | `web-tokens` | Design tokens and UI styles; not a backend domain router |
 
----
+**Canonical detailed inventory:** [modules/README.md](./modules/README.md). Keep this file aligned with `apps/backend/monolith/src/server.ts`; never infer a route from a package name or infer completion from a route mount.
 
 ## 7. Module layering pattern
 
