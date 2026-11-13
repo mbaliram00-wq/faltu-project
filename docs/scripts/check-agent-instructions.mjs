@@ -228,11 +228,16 @@ function main() {
   }
 
   for (const id of profileIds) {
-    if (!index.includes(`${id}`)) fail(`directory index does not mention profile ${id}`);
-    if (!rootGuide.includes(`${id}`)) fail(`root AGENTS.md does not mention profile ${id}`);
-    if (!teamStandard.includes(`${id}`)) fail(`agent-team standard does not mention profile ${id}`);
+    const indexMentions = index.split(id).length - 1;
+    if (indexMentions !== 1) {
+      fail(`directory index must list profile ${id} exactly once (found ${indexMentions})`);
+    }
+    if (!rootGuide.includes(id)) fail(`root AGENTS.md does not mention profile ${id}`);
+    if (!teamStandard.includes(id)) fail(`agent-team standard does not mention profile ${id}`);
   }
-  if (profileIds.every((id) => index.includes(id))) pass(`directory index covers all ${profileIds.length} profiles`);
+  if (profileIds.every((id) => index.split(id).length - 1 === 1)) {
+    pass(`directory index lists all ${profileIds.length} profiles exactly once`);
+  }
   if (profileIds.every((id) => rootGuide.includes(id))) pass('root AGENTS.md covers all discovered profiles');
   if (profileIds.every((id) => teamStandard.includes(id))) pass('agent-team standard covers all discovered profiles');
 
