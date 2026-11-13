@@ -38,7 +38,7 @@ export default function AddressPinMap({
             <MapView
               style={StyleSheet.absoluteFill}
               initialRegion={region}
-              onRegionChangeComplete={(next) => setRegion({
+              onRegionChangeComplete={(next: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }) => setRegion({
                 latitude: next.latitude,
                 longitude: next.longitude,
                 latitudeDelta: next.latitudeDelta,
