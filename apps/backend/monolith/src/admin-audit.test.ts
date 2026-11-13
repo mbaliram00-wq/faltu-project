@@ -92,6 +92,17 @@ describe('createAdminAuditMiddleware', () => {
     expect(next).toHaveBeenCalledTimes(2);
   });
 
+  it('does not put logout or refresh behind audit-store availability', () => {
+    const write = vi.fn();
+    const middleware = createAdminAuditMiddleware(write, vi.fn());
+    const next = vi.fn();
+    const res = { statusCode: 200, end: vi.fn(), status: vi.fn(), json: vi.fn() };
+    middleware({ method: 'POST', path: '/auth/logout', headers: {}, user: { sub: 'a', role: 'admin' } } as never, res as never, next);
+    middleware({ method: 'POST', path: '/auth/refresh', headers: {}, user: { sub: 'a', role: 'admin' } } as never, res as never, next);
+    expect(write).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledTimes(2);
+  });
+
   it('blocks the business route when the STARTED audit write fails', async () => {
     const write = vi.fn().mockRejectedValue(new Error('db unavailable'));
     const onError = vi.fn();
