@@ -699,7 +699,7 @@ model AdminAuditEvent {
   resourceType   String
   route          String
   outcome        String
-  responseStatus Int
+  responseStatus Int?
   requestId      String?
   createdAt      DateTime @default(now())
 
