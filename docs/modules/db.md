@@ -61,6 +61,15 @@ Policy: [DATA_MIGRATION.md](../DATA_MIGRATION.md). Prefer migrate for shared env
 
 Fixed UUID v4s in `seed-ids.ts` must stay aligned with API.md / ONBOARDING examples (buyer, admin, store, products, stock).
 
+**Safety:** `pnpm db:seed` is a destructive demo-fixture refresh, not a production data migration. It upserts fixed synthetic users/catalog/stock, deletes payout and settlement demo aggregates, and may delete known legacy Redis keys. It therefore refuses to run unless all conditions are met:
+
+- `NODE_ENV=development` or `NODE_ENV=test`;
+- `FALTU_ALLOW_DEMO_SEED=1` is explicitly set for that invocation;
+- `DATABASE_URL` uses local PostgreSQL (`localhost`, loopback, or Compose service `postgres`) and an allowlisted `faltudb`, `faltudb_demo`, or test/dev database name;
+- when `REDIS_URL` is configured, it points to local Redis (`localhost`, loopback, `redis`, or Compose service `redis-state`).
+
+Do not set the opt-in in staging or production. The guard rejects remote database/cache hosts and unapproved database names before the pool is created. The payout/settlement cleanup itself runs in one PostgreSQL transaction.
+
 ## How to change
 
 1. Edit `schema.prisma` → migrate/push → regenerate client.
