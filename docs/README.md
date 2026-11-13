@@ -1,6 +1,6 @@
 # Documentation Index
 
-**Last Updated:** 2026-08-14 (fresh gap analysis + AI-implementer entry point [`../AGENTS.md`](../AGENTS.md))
+**Last Updated:** 2026-11-13 (Swiggy ecosystem and documentation audit)
 **Status: Implemented** (navigation hub)
 
 > **For project overview and quick start, start with [`../README.md`](../README.md).**
@@ -266,6 +266,12 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`research/AI_USE_CASES_EXPLORATION_2026-07-19.md`](research/AI_USE_CASES_EXPLORATION_2026-07-19.md) | AI use case exploration and feasibility assessment |
 | [`research/AI_SDK_LANDSCAPE_2026-07-19.md`](research/AI_SDK_LANDSCAPE_2026-07-19.md) | AI SDK landscape survey and recommendation |
 | [`research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md`](research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md) | Voice commerce exploration for AI Shopping Assistant |
+| [`research/swiggy-ecosystem/README.md`](research/swiggy-ecosystem/README.md) | **Swiggy ecosystem research & Faltu audit** — dated client evidence, public sources, actor journeys, gap matrix and recommendations |
+| [`research/swiggy-ecosystem/EVIDENCE_LEDGER.md`](research/swiggy-ecosystem/EVIDENCE_LEDGER.md) | REA artifact and public-web evidence with confidence/unknowns |
+| [`research/swiggy-ecosystem/FALTU_GAP_MATRIX.md`](research/swiggy-ecosystem/FALTU_GAP_MATRIX.md) | Initial capability comparison; read with the 2026-11-13 audit caveats |
+| [`standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](standards/SWIGGY_ARCHITECTURE_PATTERNS.md) | Public engineering patterns and Faltu architecture adaptations |
+| [`standards/SWIGGY_BACKEND_PATTERNS.md`](standards/SWIGGY_BACKEND_PATTERNS.md) | Backend, fulfilment, resilience and search patterns |
+| [`standards/SWIGGY_UI_UX_PATTERNS.md`](standards/SWIGGY_UI_UX_PATTERNS.md) | UX/design-system evidence and role-specific adaptations |
 
 ### Architecture Decision Records
 
