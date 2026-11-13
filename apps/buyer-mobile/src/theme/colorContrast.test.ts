@@ -56,6 +56,23 @@ const statusSurfacePairs: Array<[string, string, string]> = [
   ['dark info status', dark.colors.statusInfo, dark.colors.statusInfoSurface],
 ];
 
+const themeVariantTextPairs: Array<[string, string, string]> = [
+  ['light hero CTA accent on card', light.colors.accent, light.colors.surface],
+  ['dark hero CTA accent on card', dark.colors.accent, dark.colors.surface],
+  ['light count label on accent-soft chip', light.colors.text, light.colors.accentSoft],
+  ['dark count label on accent-soft chip', dark.colors.text, dark.colors.accentSoft],
+  ['light tracking label on accent-soft hero', light.colors.text, light.colors.accentSoft],
+  ['dark tracking label on accent-soft hero', dark.colors.text, dark.colors.accentSoft],
+  ['light tracking label on info surface', light.colors.text, light.colors.statusInfoSurface],
+  ['dark tracking label on info surface', dark.colors.text, dark.colors.statusInfoSurface],
+  ['light tracking label on success surface', light.colors.text, light.colors.statusSuccessSurface],
+  ['dark tracking label on success surface', dark.colors.text, dark.colors.statusSuccessSurface],
+  ['light tracking label on warning surface', light.colors.text, light.colors.statusWarningSurface],
+  ['dark tracking label on warning surface', dark.colors.text, dark.colors.statusWarningSurface],
+  ['light tracking label on error surface', light.colors.text, light.colors.statusErrorSurface],
+  ['dark tracking label on error surface', dark.colors.text, dark.colors.statusErrorSurface],
+];
+
 const controlBorderPairs: Array<[string, string, string]> = [
   ['light strong border on page', light.colors.borderStrong, light.colors.bgRaised],
   ['light strong border on card', light.colors.borderStrong, light.colors.surface],
@@ -141,5 +158,41 @@ describe('buyer-mobile semantic colour contrast', () => {
   it('destructive order cancellation uses the destructive foreground token', () => {
     const orderDetail = readFileSync(new URL('../screens/OrderDetailScreen.tsx', import.meta.url), 'utf8');
     expect(orderDetail).toContain('color: colors.textOnError }]}>Cancel Order</Text>');
+  });
+
+  it.each(themeVariantTextPairs)('%s meets WCAG AA', (_label, foreground, background) => {
+    expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('hero actions use a theme-safe accent on their surface', () => {
+    const hero = readFileSync(new URL('../components/HeroBanner.tsx', import.meta.url), 'utf8');
+    expect(hero).toContain('const actionForeground = colors.accent');
+    expect(hero).toContain('color: actionForeground');
+  });
+
+  it('search and voice controls use theme-safe foregrounds', () => {
+    const search = readFileSync(new URL('../screens/SearchScreen.tsx', import.meta.url), 'utf8');
+    expect(search).toContain('backgroundColor: colors.accent,');
+    expect(search).toContain('voiceBtnText: { color: colors.textOnAccentPrimary');
+    expect(search).not.toContain('color={colors.accentDeep}');
+  });
+
+  it('profile action links stay readable on surface cards in dark mode', () => {
+    const profile = readFileSync(new URL('../screens/ProfileScreen.tsx', import.meta.url), 'utf8');
+    expect(profile).toContain("color: colors.accent }]}>{t('profile.retryOrders')");
+    expect(profile).toContain("color: colors.accent }]}>{t('profile.retryAddresses')");
+    expect(profile).toContain("color: colors.accent }]}>{t('profile.track')");
+  });
+
+  it('orders count chip uses a foreground distinct from accent-soft in both themes', () => {
+    const orders = readFileSync(new URL('../screens/OrdersScreen.tsx', import.meta.url), 'utf8');
+    expect(orders).toContain("countChipText: { fontSize: 13, fontWeight: '700', color: colors.text }");
+  });
+
+  it('tracking ETA and avatar icons remain legible over every phase surface', () => {
+    const tracking = readFileSync(new URL('../screens/OrderTrackingScreen.tsx', import.meta.url), 'utf8');
+    expect(tracking).toContain("etaNum: { fontSize: 34, fontWeight: '800', color: colors.text }");
+    expect(tracking).toContain("etaUnit: { fontSize: 15, fontWeight: '700', color: colors.text }");
+    expect(tracking).toContain('color={colors.text}');
   });
 });
