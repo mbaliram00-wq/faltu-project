@@ -2,7 +2,8 @@
 
 # Swiggy Backend Patterns — Public Evidence and Faltu Adaptation
 
-**Research date:** 2026-11-07
+**Research date:** 2026-11-07  
+**Faltu source inventory reconciled:** 2026-11-13
 **Scope:** Publicly documented backend architecture, commerce, fulfilment, event reliability, search and AI patterns relevant to Faltu's restaurant delivery and grocery / quick-commerce platform.
 
 > This is a pattern translation, not a reverse-engineering claim about Swiggy's private systems. Public engineering articles are dated snapshots written for particular systems and scales. Do not infer current internal topology, exact technology choices or undocumented guarantees.
