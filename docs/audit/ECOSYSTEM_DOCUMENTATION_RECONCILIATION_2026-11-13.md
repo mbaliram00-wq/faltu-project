@@ -46,6 +46,19 @@ The tree contains 2,540 file entries at the audited snapshot. Package and worksp
 
 Some imported packages are provider, library or injected capabilities (for example ETA, event-bus and risk-engine). Do not translate 22 imports into “22 mounted routes” or “22 completed domains.” Use the composition source and API contract matrix for exact routing.
 
+### 3.4 Mounted HTTP routers are not the same as module imports
+
+The current `server.ts` source composes router-bearing modules at these mount boundaries:
+
+- `/orders`, `/payments`, `/inventory`, `/notifications`, `/compliance`, `/payouts`, `/dispatch`
+- `/darkstore`, `/supplier`, `/ads`, `/returns`, `/support`, `/map-match`
+- `/images`, `/config`, `/webhooks`, `/moderation`, `/cart`, `/favorites`
+- Catalog router mounted at the root, exposing documented paths including `/stores`, `/catalog/search` and store-scoped routes.
+
+That is 19 router-bearing package imports. `eta`, `event-bus` and `risk-engine` are imported as capability/provider/producer-consumer packages, not standalone HTTP routers. The monolith also mounts local handlers such as `/assistant`, `/ai` and `/spark`; those are not extra `packages/modules/*` packages.
+
+The prior API matrix footer incorrectly listed `/cart`, `/dispatch` and `/auth/refresh` as out of contract even though they are mounted/documented. It has been corrected to distinguish exact absent path patterns (`/v1/*`, generic `/catalog` and `/search` roots, `/users`, `/picker` and `/logistics`) from the supported concrete routes. The canonical mount inventory is now in [BACKEND_CANONICAL.md](../BACKEND_CANONICAL.md); individual paths and auth rules remain in [API_CONTRACT_MATRIX.md](../API_CONTRACT_MATRIX.md) and [openapi.yml](../openapi.yml).
+
 ## 4. Application workspace inventory
 
 The 20 direct `apps/*` package manifests are:
