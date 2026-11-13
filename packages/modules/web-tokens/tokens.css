@@ -105,6 +105,7 @@
   /* overlay backdrop (modals, sheets, drawers) */
   --color-scrim: rgba(9, 9, 11, 0.4);
   --color-overlay: rgba(9, 9, 11, 0.5);
+  --color-image-scrim: rgba(9, 9, 11, 0.62);
 
   /* text on accent backgrounds */
   --color-text-on-accent: #ffffff;
@@ -175,6 +176,7 @@ html.dark {
   --color-focus-ring: #2dd4bf;
   --color-scrim: rgba(0, 0, 0, 0.6);
   --color-overlay: rgba(0, 0, 0, 0.5);
+  --color-image-scrim: rgba(0, 0, 0, 0.62);
   --color-text-on-accent: #ffffff;
   --color-text-on-accent-muted: rgba(255, 255, 255, 0.78);
   --color-shadow: #000000;
