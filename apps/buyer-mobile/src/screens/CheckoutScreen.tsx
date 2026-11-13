@@ -680,7 +680,7 @@ export function CheckoutScreen() {
           accessibilityState={{ disabled: blocked, busy: submitting }}
           accessibilityLabel={checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Checkout total not ready'}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{placing ? 'Placing…' : payStarting ? 'Authenticating…' : quoteLoading ? 'Calculating…' : checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Refresh total'}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{placing ? 'Placing…' : payStarting ? 'Authenticating…' : quoteLoading ? 'Calculating…' : checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Refresh total'}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>

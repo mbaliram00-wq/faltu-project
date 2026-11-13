@@ -413,7 +413,7 @@ export function HelpScreen() {
               accessibilityRole="button"
               accessibilityState={{ disabled: creatingCase || caseDraft.trim().length < 3, busy: creatingCase }}
             >
-              {creatingCase ? <ActivityIndicator color="#FFFFFF" /> : <Text style={[type.label, { color: '#FFFFFF' }]}>{t('help.caseSubmit')}</Text>}
+              {creatingCase ? <ActivityIndicator color={colors.textOnAccentPrimary} /> : <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>{t('help.caseSubmit')}</Text>}
             </TouchableOpacity>
           </View>
         </View>
@@ -525,7 +525,7 @@ export function HelpScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ disabled: sendingReply || replyDraft.trim().length < 3, busy: sendingReply }}
                   >
-                    {sendingReply ? <ActivityIndicator color="#FFFFFF" /> : <Text style={[type.label, { color: '#FFFFFF' }]}>{t('help.caseReplySend')}</Text>}
+                    {sendingReply ? <ActivityIndicator color={colors.textOnAccentPrimary} /> : <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>{t('help.caseReplySend')}</Text>}
                   </TouchableOpacity>
                 </>
               ) : (

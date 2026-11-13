@@ -67,7 +67,7 @@ export const CartStepper = React.memo(function CartStepper({
   };
 
   if (state.mode === 'add') {
-    const fg = disabled ? colors.textMuted : colors.textOnAccent;
+    const fg = disabled ? colors.textMuted : colors.textOnAccentPrimary;
     return (
       <TouchableOpacity
         style={[styles.addBtn, { backgroundColor: disabled ? colors.bgRaised : colors.accent, borderRadius: radius.sm, paddingHorizontal: space.sm }]}

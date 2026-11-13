@@ -413,7 +413,7 @@ export function RestaurantDetailScreen() {
           <Text
             style={[
               type.label,
-              { color: availability === 'unknown' ? colors.textSecondary : colors.textOnAccent },
+              { color: availability === 'unknown' ? colors.textSecondary : availability === 'closed' ? colors.textOnError : colors.textOnAccentPrimary },
             ]}
           >
             {availability === 'closed'
@@ -599,7 +599,7 @@ export function RestaurantDetailScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: !activeCategory }}
             >
-              <Text style={[type.label, { color: !activeCategory ? colors.textOnAccent : colors.text }]}>All</Text>
+              <Text style={[type.label, { color: !activeCategory ? colors.textOnAccentPrimary : colors.text }]}>All</Text>
             </TouchableOpacity>
             {categories.map((c) => (
               <TouchableOpacity
@@ -610,7 +610,7 @@ export function RestaurantDetailScreen() {
                 accessibilityRole="tab"
                 accessibilityState={{ selected: activeCategory === c.value }}
               >
-                <Text style={[type.label, { color: activeCategory === c.value ? colors.textOnAccent : colors.text }]}>{c.value}</Text>
+                <Text style={[type.label, { color: activeCategory === c.value ? colors.textOnAccentPrimary : colors.text }]}>{c.value}</Text>
               </TouchableOpacity>
             ))}
           </ScrollView>

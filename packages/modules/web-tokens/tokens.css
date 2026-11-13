@@ -19,14 +19,16 @@
   --color-text-strong: #1e293b;
   --color-text-secondary: #334155;
   --color-text-tertiary: #475569;
-  --color-text-muted: #64748b;
+  --color-text-muted: #596579;
 
   /* borders (hairline → strong — aligned to design-tokens.ts) */
   --color-border: #e2e8f0;
-  --color-border-strong: #cbd5e1;
+  --color-border-strong: #7f8a9d;
 
   /* single accent — action buttons, active states, links only (emerald-600/700/100 from design-tokens.ts) */
   --color-accent: #0f766e;
+  --color-text-on-accent-primary: #ffffff;
+  --color-text-on-accent-muted-primary: #e6fffb;
   --color-accent-strong: #14b8a6;
   --color-accent-soft: #5eead4;
   --color-accent-deep: #042f2e;
@@ -35,6 +37,9 @@
   /* destructive (error scale — AA ≥4.5:1 white text; UI_UX_SYSTEM.md §7) */
   --color-danger: #dc2626;
   --color-danger-hover: #b91c1c;
+  --color-offer: #c2410c;
+  --color-offer-surface: #fff7ed;
+  --color-text-on-offer: #ffffff;
 
   /* status (text-safe 600/700 shades; pair with *-surface for badges/banners — aligned to design-tokens.ts) */
   --color-status-success: #047857;
@@ -49,6 +54,7 @@
   /* text on colored backgrounds (guarantees 4.5:1+ contrast per WCAG AA) */
   --color-text-inverse: #ffffff;
   --color-text-on-success: #166534;
+  --color-text-on-success-fill: #ffffff;
   --color-text-on-error: #7f1d1d;
   --color-text-on-warning: #92400e;
 
@@ -61,7 +67,7 @@
   --color-skeleton-glow: #cbd5e1;
 
   /* rating stars (amber-500) */
-  --color-rating: #f59e0b;
+  --color-rating: #a16207;
   --color-rating-surface: rgba(255, 193, 7, 0.1);
 
   /* focus (WCAG 2.4.7 — 2px ring, 2px offset; primary/700 from design-tokens.ts) */
@@ -133,8 +139,13 @@ html.dark {
   --color-text-tertiary: #94a3b8;
   --color-text-muted: #94a3b8;
   --color-border: #334155;
-  --color-border-strong: #475569;
+  --color-border-strong: #718096;
   --color-accent: #2dd4bf;
+  --color-offer: #fb923c;
+  --color-offer-surface: #431407;
+  --color-text-on-offer: #431407;
+  --color-text-on-accent-primary: #042f2e;
+  --color-text-on-accent-muted-primary: #134e4a;
   --color-accent-strong: #5eead4;
   --color-accent-soft: #042f2e;
   --color-accent-deep: #042f2e;
@@ -151,13 +162,12 @@ html.dark {
   --color-status-info-surface: #172554;
   --color-text-inverse: #0f172a;
   --color-text-on-success: #ffffff;
+  --color-text-on-success-fill: #022c22;
   --color-text-on-error: #ffffff;
   --color-text-on-warning: #1a1a1a;
   --color-text-on-info: #e2e8f0;
   --color-warning-bestseller: #fb923c;
   --color-error-popular: #f87171;
-  --color-offer: #fb923c;
-  --color-offer-surface: #431407;
   --color-skeleton-base: #1e293b;
   --color-skeleton-glow: #334155;
   --color-rating: #fbbf24;

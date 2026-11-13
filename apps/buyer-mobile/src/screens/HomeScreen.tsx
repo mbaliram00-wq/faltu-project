@@ -628,7 +628,7 @@ export function HomeScreen() {
                     accessibilityLabel="Reorder last order"
                     hitSlop={8}
                   >
-                    <Text style={[type.label, { color: colors.textOnAccent }]}>Reorder</Text>
+                    <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>Reorder</Text>
                   </TouchableOpacity>
                 </View>
                 <DialogModal
@@ -870,7 +870,7 @@ export function HomeScreen() {
                   accessibilityState={{ selected: foodFilters[field] }}
                   accessibilityLabel={label}
                 >
-                  <Text style={[type.caption, { color: foodFilters[field] ? colors.textOnAccent : colors.text }]}>{label}</Text>
+                  <Text style={[type.caption, { color: foodFilters[field] ? colors.textOnAccentPrimary : colors.text }]}>{label}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -992,7 +992,7 @@ export function HomeScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Sign in"
               >
-                <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>Sign in</Text>
+                <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>Sign in</Text>
               </TouchableOpacity>
             </View>
           ) : (

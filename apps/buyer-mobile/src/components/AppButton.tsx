@@ -19,10 +19,10 @@ export function AppButton({
   disabled?: boolean;
   testID?: string;
 }) {
-  const { colors, radius, space } = useTheme();
+  const { colors, radius, space, isDark } = useTheme();
   const bg = variant === 'primary' ? colors.accent : variant === 'danger' ? colors.danger : 'transparent';
   const color =
-    variant === 'primary' ? colors.textOnAccent
+    variant === 'primary' ? (isDark ? colors.textOnAccentPrimary : colors.textOnAccent)
     : variant === 'danger' ? colors.textOnError
     : colors.textSecondary;
   return (

@@ -61,7 +61,7 @@ function AppShell() {
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.bg }}>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={colors.bg} />
       <NetworkBanner state={networkState} />
       {/* ponytail: HomeContext used to wrap only the Home stack, but OrdersScreen
           and SearchScreen call useHome() from their own stacks — that threw

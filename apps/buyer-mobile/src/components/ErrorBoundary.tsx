@@ -16,7 +16,7 @@ function ThemedFallback({ message, onRetry }: { message: string; onRetry: () => 
       <Text style={[styles.title, { color: colors.statusError }]}>Couldn’t load this screen</Text>
       <Text style={[styles.msg, { color: colors.textMuted }]}>Try again. Your cart is still here.</Text>
       <TouchableOpacity style={[styles.btn, { backgroundColor: colors.accent }]} onPress={onRetry} accessibilityRole="button">
-        <Text style={[styles.btnText, { color: colors.textOnAccent }]}>Try Again</Text>
+        <Text style={[styles.btnText, { color: colors.textOnAccentPrimary }]}>Try Again</Text>
       </TouchableOpacity>
     </View>
   );

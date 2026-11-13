@@ -76,7 +76,7 @@ export default function AddressPinMap({
               accessibilityRole="button"
               accessibilityLabel={t('addr.useMapPin')}
             >
-              <Text style={[type.label, { color: colors.textOnAccent }]}>{t('addr.useMapPin')}</Text>
+              <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>{t('addr.useMapPin')}</Text>
             </TouchableOpacity>
           </View>
         </>

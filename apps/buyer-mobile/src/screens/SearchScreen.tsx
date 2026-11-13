@@ -587,7 +587,7 @@ export function SearchScreen() {
               accessibilityState={{ selected: category === c.value }}
               style={[styles.catChip, { backgroundColor: category === c.value ? colors.accent : colors.surface, borderColor: colors.border }]}
             >
-              <Text style={[type.label, { color: category === c.value ? colors.textOnAccent : colors.text }]}>
+              <Text style={[type.label, { color: category === c.value ? colors.textOnAccentPrimary : colors.text }]}>
                 {c.value} ({c.count})
               </Text>
             </TouchableOpacity>
@@ -761,7 +761,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 8 },
     filterBtn: { width: 44, height: 44, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
     filterBadge: { position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
-    filterBadgeText: { color: '#ffffff', fontSize: 10, fontWeight: '700' },
+    filterBadgeText: { color: colors.textOnAccentPrimary, fontSize: 10, fontWeight: '700' },
     voicePanel: {
       marginTop: 8,
       borderWidth: 1,

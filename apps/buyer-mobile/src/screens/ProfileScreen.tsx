@@ -555,7 +555,7 @@ function makeStyles(
       alignItems: 'center',
       justifyContent: 'center',
     },
-    avatarText: { color: colors.textOnAccent, fontSize: 20, fontWeight: '700' },
+    avatarText: { color: colors.textOnAccentPrimary, fontSize: 20, fontWeight: '700' },
     editPill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
     rowIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
     statsRow: { flexDirection: 'row', gap: 8, marginTop: 12 },

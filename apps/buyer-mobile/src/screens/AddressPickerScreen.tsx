@@ -322,7 +322,7 @@ export function AddressPickerScreen() {
           accessibilityState={{ disabled: adding || !line1.trim() || !draftPin, busy: adding }}
         >
           {adding ? (
-            <ActivityIndicator size="small" color={colors.textOnAccent} />
+            <ActivityIndicator size="small" color={colors.textOnAccentPrimary} />
           ) : (
             <Text style={styles.addBtnText}>{t('addr.add')}</Text>
           )}
@@ -418,7 +418,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       minHeight: MIN_TAP_TARGET, backgroundColor: colors.surface, color: colors.text, fontSize: 14,
     },
     addBtn: { paddingVertical: 12, minHeight: MIN_TAP_TARGET, justifyContent: 'center', borderRadius: 10, alignItems: 'center' },
-    addBtnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 14 },
+    addBtnText: { color: colors.textOnAccentPrimary, fontWeight: '600', fontSize: 14 },
     card: {
       flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12,
       borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, marginBottom: 8,

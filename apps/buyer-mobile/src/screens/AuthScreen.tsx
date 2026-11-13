@@ -198,7 +198,7 @@ export function AuthScreen() {
               accessibilityLabel={t('auth.continue')}
               accessibilityState={{ disabled: loading || !phoneReady, busy: loading }}
             >
-              {loading ? <ActivityIndicator size="small" color={colors.textOnAccent} /> : <Text style={styles.btnText}>{t('auth.continue')}</Text>}
+              {loading ? <ActivityIndicator size="small" color={colors.textOnAccentPrimary} /> : <Text style={[styles.btnText, { color: colors.textOnAccentPrimary }]}>{t('auth.continue')}</Text>}
             </TouchableOpacity>
             <Text style={styles.legal}>
               By continuing, you agree to our Terms of Service and Privacy Policy.
@@ -243,7 +243,7 @@ export function AuthScreen() {
               accessibilityLabel={t('auth.verify')}
               accessibilityState={{ disabled: loading || otp.length < otpLength, busy: loading }}
             >
-              {loading ? <ActivityIndicator size="small" color={colors.textOnAccent} /> : <Text style={styles.btnText}>{t('auth.verify')}</Text>}
+              {loading ? <ActivityIndicator size="small" color={colors.textOnAccentPrimary} /> : <Text style={[styles.btnText, { color: colors.textOnAccentPrimary }]}>{t('auth.verify')}</Text>}
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.btn, { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border }, (cooldown > 0 || loading) && styles.btnDisabled]}

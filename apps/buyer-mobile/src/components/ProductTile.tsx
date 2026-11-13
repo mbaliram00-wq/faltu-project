@@ -109,7 +109,7 @@ export function ProductTile({
 
         {offerPct > 0 ? (
           <View style={[styles.offerBadge, { backgroundColor: colors.offer, borderBottomRightRadius: radius.sm }]}>
-            <Text style={[styles.offerText, { color: colors.textOnAccent }]}>{offerPct}% OFF</Text>
+            <Text style={[styles.offerText, { color: colors.textOnOffer }]}>{offerPct}% OFF</Text>
           </View>
         ) : null}
 

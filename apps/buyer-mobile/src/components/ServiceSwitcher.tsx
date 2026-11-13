@@ -51,9 +51,11 @@ export function ServiceSwitcher({ compact = false, available, loading = false, b
       {OPTIONS.map((opt) => {
         const isActive = opt.key === mode;
         const enabled = !available || available.includes(opt.key);
-        const iconColor = isActive ? opt.onTint : opt.tint;
+        const optionTint = isDark ? opt.tintDark : opt.tint;
+        const optionOnTint = isDark ? opt.onTintDark : opt.onTint;
+        const iconColor = isActive ? optionOnTint : optionTint;
         const pillBg = isActive
-          ? opt.tint
+          ? optionTint
           : (isDark ? 'transparent' : colors.surfaceLow);
         return (
           <TouchableOpacity
@@ -74,7 +76,7 @@ export function ServiceSwitcher({ compact = false, available, loading = false, b
           >
             <Feather name={opt.icon} size={16} color={iconColor} />
             <Text
-              style={[compact ? type.caption : type.label, { color: isActive ? opt.onTint : colors.text }]}
+              style={[compact ? type.caption : type.label, { color: isActive ? optionOnTint : colors.text }]}
               maxFontSizeMultiplier={1.2}
               numberOfLines={1}
             >

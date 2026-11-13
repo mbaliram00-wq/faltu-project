@@ -592,8 +592,8 @@ export function CartScreen() {
           }
           onPress={goCheckout}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{ctaLabel}</Text>
-          {!placing ? <Feather name="arrow-right" size={16} color={colors.textOnAccent} /> : null}
+          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{ctaLabel}</Text>
+          {!placing ? <Feather name="arrow-right" size={16} color={colors.textOnAccentPrimary} /> : null}
         </TouchableOpacity>
       </View>
     ) : null}
