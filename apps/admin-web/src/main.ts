@@ -1639,6 +1639,7 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
       const notes = parts[0]?.trim() ?? '';
       const amountPaisa = type === 'REFUND' ? (Number(parts[1]) || 0) : 0;
       if (type === 'REFUND' && !(await confirmModal('REFUND_RETURN', id))) return;
+      if (type === 'REJECTED' && !(await confirmModal('REJECT_RETURN', id))) return;
       void client()
         .resolveReturnRequest(id, { type, notes, amountPaisa })
         .then(() => refresh())
