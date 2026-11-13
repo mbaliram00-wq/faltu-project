@@ -30,10 +30,16 @@ function compositeRgbaOverBackground(token: string, backgroundHex: string): stri
   if (!match) throw new Error('Expected an rgba foreground token, received: ' + token);
   const [, red, green, blue, alphaText] = match;
   const alpha = Number(alphaText);
-  const background = [0, 1, 2].map((index) => Number.parseInt(backgroundHex.slice(1 + index * 2, 3 + index * 2), 16));
-  const composite = [red, green, blue].map((value, index) =>
-    Math.round(Number(value) * alpha + background[index] * (1 - alpha))
-  );
+  const background: [number, number, number] = [
+    Number.parseInt(backgroundHex.slice(1, 3), 16),
+    Number.parseInt(backgroundHex.slice(3, 5), 16),
+    Number.parseInt(backgroundHex.slice(5, 7), 16),
+  ];
+  const composite: [number, number, number] = [
+    Math.round(Number(red) * alpha + background[0] * (1 - alpha)),
+    Math.round(Number(green) * alpha + background[1] * (1 - alpha)),
+    Math.round(Number(blue) * alpha + background[2] * (1 - alpha)),
+  ];
   return '#' + composite.map((value) => value.toString(16).padStart(2, '0')).join('');
 }
 
