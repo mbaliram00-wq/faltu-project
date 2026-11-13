@@ -143,7 +143,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   text-decoration: underline;
 }
 #panel-overview, #panel-orders, #panel-dispatch, #panel-config,
-#panel-finance, #panel-returns, #panel-system { scroll-margin-top: 5.5rem; }
+#panel-finance, #panel-returns { scroll-margin-top: 5.5rem; }
 
 
 /* Admin operations workspace — semantic Faltu tokens only. */
@@ -203,7 +203,7 @@ body { background:var(--color-bg); color:var(--color-text); }
 .admin-login-copy h1 { margin:.5rem 0; font-size:clamp(1.7rem,3vw,2.3rem); }
 .admin-login-copy p { max-width:34rem; }
 .admin-login-card { border:1px solid var(--color-border); border-radius:var(--radius-lg); }
-#panel-overview, #panel-orders, #panel-dispatch, #panel-config, #panel-finance, #panel-returns, #panel-system, #panel-stores, #panel-inventory, #panel-promos { scroll-margin-top:84px; }
+#panel-overview, #panel-orders, #panel-dispatch, #panel-config, #panel-finance, #panel-returns, #panel-stores, #panel-inventory, #panel-promos { scroll-margin-top:84px; }
 .admin-workspace .card table { border-collapse:separate; border-spacing:0; min-width:660px; }
 .admin-workspace .card th { color:var(--color-text-muted); background:var(--color-bg-raised); font-size:.7rem; font-weight:800; letter-spacing:.04em; text-transform:uppercase; }
 .admin-workspace .card th, .admin-workspace .card td { padding:.7rem .8rem; border-bottom:1px solid var(--color-border); text-align:left; }

@@ -164,7 +164,7 @@ export interface ReconciliationReport {
   storeId: string;
   checkedAt: string;
   discrepancies: { kind: string; detail: string }[];
-  stuckOperations: { operationKey: string; kind: string; createdAt: string }[];
+  stuckOperations: { operationKey: string; kind: string; createdAt: string | null }[];
 }
 
 export interface StoreProduct {

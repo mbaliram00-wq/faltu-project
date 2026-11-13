@@ -159,10 +159,30 @@ describe('StockOperation journal (real PG)', () => {
 
     // Order whose release hook never ran (simulated crash-before-journal).
     const stuckOrder = randomUUID();
+    const sourceEventAt = new Date('2026-11-09T08:15:30.000Z');
     await prisma.order.create({ data: { id: stuckOrder, buyerId: buyer.id, storeId, status: 'CANCELLED' } });
+    await prisma.orderEvent.create({
+      data: {
+        orderId: stuckOrder,
+        fromStatus: 'PACKED',
+        toStatus: 'CANCELLED',
+        actorId: buyer.id,
+        createdAt: sourceEventAt,
+      },
+    });
+
+    // Legacy row without an OrderEvent must not receive a fabricated report time.
+    const legacyStuckOrder = randomUUID();
+    await prisma.order.create({ data: { id: legacyStuckOrder, buyerId: buyer.id, storeId, status: 'CANCELLED' } });
 
     const report = await svc.reconcileStore(storeId);
-    expect(report.stuckOperations.map((o) => o.operationKey)).toEqual([`${stuckOrder}:CANCELLED`]);
+    const stuckByKey = new Map(report.stuckOperations.map((operation) => [operation.operationKey, operation.createdAt]));
+    expect([...stuckByKey.keys()].sort()).toEqual([
+      `${legacyStuckOrder}:CANCELLED`,
+      `${stuckOrder}:CANCELLED`,
+    ].sort());
+    expect(stuckByKey.get(`${stuckOrder}:CANCELLED`)).toBe(sourceEventAt.toISOString());
+    expect(stuckByKey.get(`${legacyStuckOrder}:CANCELLED`)).toBeNull();
     expect(report.discrepancies).toEqual([]);
     // Read-only: the stuck order is still there and stock untouched.
     expect((await prisma.order.findUnique({ where: { id: stuckOrder }, select: { status: true } }))?.status).toBe('CANCELLED');

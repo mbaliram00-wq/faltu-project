@@ -63,6 +63,7 @@ After a verification failure and its fix, record a reusable lesson in [`docs/aud
 - **Packages:** follow current `@faltu/*`, ESM, `private: true`, export/build and `workspace:*` conventions in neighboring packages.
 - **HTTP change:** update OpenAPI, `docs/API.md` and `docs/API_CONTRACT_MATRIX.md`; run the API contract check.
 - **Environment change:** update `.env.example` and `docs/ENV.md`; never put secrets in source, docs, logs or examples.
+- **Destructive demo seeds:** any seed that overwrites fixed fixture rows or deletes durable tables/cache keys must fail closed by default, require an explicit invocation opt-in, reject production and remote targets, and have tests for both refusal and allowed local targets. Never treat `pnpm db:seed` as a safe production migration.
 - **Documentation:** every top-level `docs/*.md`, `docs/apps/*.md` and `docs/standards/*.md` requires `**Status:**` in the first 40 lines (`Implemented | Partial | Planned | Historical`) and must pass `pnpm check:docs`.
 - **New domain module:** follow [`docs/modules/README.md`](docs/modules/README.md) and add its module document and indexes.
 - **Errors/logging:** use the established `AppError` envelope and Pino structured logger. Do not add `console.log` in application paths.
