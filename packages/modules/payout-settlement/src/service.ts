@@ -244,7 +244,7 @@ export async function getSettlementsForPayee(
 export async function getStaleSettlements(
   days = 7,
   limit = 50,
-): Promise<PayoutSettlement[]> {
+): Promise<import('./types.js').StalePayoutSettlement[]> {
   const cut = new Date(Date.now() - days * 86400000);
   const rows = await prisma.payoutSettlement.findMany({
     where: {
@@ -253,6 +253,18 @@ export async function getStaleSettlements(
         { readiedAt: { lt: cut } },
         { readiedAt: null, createdAt: { lt: cut } },
       ],
+    },
+    select: {
+      id: true,
+      payeeType: true,
+      week: true,
+      grossPaisa: true,
+      deductionsPaisa: true,
+      netPaisa: true,
+      status: true,
+      readiedAt: true,
+      createdAt: true,
+      updatedAt: true,
     },
     orderBy: { createdAt: 'asc' },
     take: limit,
@@ -263,11 +275,15 @@ export async function getStaleSettlements(
   // settlements with a live payout (PENDING/PROCESSING/SUCCESS/REVERSED) in
   // one follow-up query. A FAILED payout is still money owed → stays stale.
   const paid = await prisma.payout.findMany({
-    where: { settlementId: { in: rows.map((r) => r.id) }, status: { not: 'FAILED' } },
+    where: { settlementId: { in: rows.map((row) => row.id) }, status: { not: 'FAILED' } },
     select: { settlementId: true },
   });
   const paidIds = new Set(paid.map((p) => p.settlementId).filter(Boolean) as string[]);
-  return rows.filter((r) => !paidIds.has(r.id)) as PayoutSettlement[];
+  return rows.filter((row) => !paidIds.has(row.id)).map((row) => ({
+    ...row,
+    status: 'READY' as const,
+    payeeType: row.payeeType === 'rider' ? 'rider' as const : 'partner' as const,
+  }));
 }
 
 /** C1.6: Create payout ledger entry (idempotent); unverified PSP destinations fail closed. */
