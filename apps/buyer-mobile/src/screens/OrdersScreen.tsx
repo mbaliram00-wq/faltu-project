@@ -441,7 +441,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
     title: { ...type.title, color: colors.text },
     countChip: { backgroundColor: colors.accentSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, minWidth: 32, alignItems: 'center' },
-    countChipText: { fontSize: 13, fontWeight: '700', color: colors.accentDeep },
+    countChipText: { fontSize: 13, fontWeight: '700', color: colors.text },
     card: {
       backgroundColor: colors.surface, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border, marginBottom: 12, overflow: 'hidden',
