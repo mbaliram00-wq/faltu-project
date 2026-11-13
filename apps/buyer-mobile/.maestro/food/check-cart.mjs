@@ -4,8 +4,11 @@
  * concurrent POSTs must merge (single line, qty ui+2).
  */
 
-const API = process.env.API_URL ?? 'http://localhost:3000';
-const SEED_BUYER = '11111111-1111-4111-8111-111111111111';
+import { assertLocalTestTarget } from '../../../../scripts/local-test-target-guard.mjs';
+
+const API = process.env.API_URL ?? process.env.E2E_API_BASE ?? 'http://localhost:3000';
+assertLocalTestTarget(API, 'API_URL');
+const SEED_BUYER = process.env.E2E_BUYER_ID ?? process.env.EXPO_PUBLIC_E2E_BUYER_ID ?? '11111111-1111-4111-8111-111111111111';
 const PRODUCT = '61000000-0000-4000-8000-000000000141';
 const STORE = '61000000-0000-4000-8000-000000000005';
 
