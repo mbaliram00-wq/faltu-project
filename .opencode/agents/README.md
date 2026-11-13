@@ -1,6 +1,15 @@
 # Faltu OpenCode agent directory
 
-These Markdown files define OpenCode V2 project agents. The filename is the agent ID. Profiles use V2 frontmatter (`mode`, `steps`, and ordered `permissions` rules); do not mix them with V1's legacy `permission` object. Confirm the local CLI version with `opencode --version` and validate discovery with `opencode agent list`.
+These Markdown files define OpenCode V2 project agents. The filename is the agent ID. Profiles use V2 frontmatter (`mode`, `steps`, and ordered `permissions` rules); do not mix them with V1's legacy `permission` object.
+
+## Source of truth
+
+- Root [`AGENTS.md`](../../AGENTS.md) defines repository-wide engineering invariants, safety rules and instruction precedence.
+- Each profile's frontmatter is the executable source of truth for that agent's OpenCode mode, step limit and ordered permissions. Its body defines the scoped role contract and required evidence.
+- This file is the discovery/routing index, not a second permission policy. Permission summaries in other documents are explanatory only and must not override profile frontmatter.
+- Keep the root guide, this index and [`docs/standards/OPENCODE_AGENT_TEAM.md`](../../docs/standards/OPENCODE_AGENT_TEAM.md) synchronized when adding, renaming or removing an agent.
+
+Run `pnpm check:agent-instructions` to validate profile inventory and static least-privilege conventions. This check does not load OpenCode or prove runtime permission behavior. For each supported local CLI version, also run `opencode --version`, `opencode agent list` and allow/ask/deny probes in a disposable repository or worktree.
 
 ## Primary coordinator
 
