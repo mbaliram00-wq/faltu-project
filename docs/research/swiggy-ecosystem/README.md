@@ -1,7 +1,7 @@
 # Swiggy Ecosystem Research & Faltu Audit
 
 **Status:** Partial
-**Last audited:** 2026-11-13 (documentation and public-source review; no Faltu code or runtime was changed)
+**Last documentation audit:** 2026-11-13 (source inventory and public-source review; no application code or runtime was changed). The on-device APK evidence below was captured on 2026-10-21 and was not freshly re-pulled in this documentation audit.
 **Research-only audit — no Faltu source, config, or data was modified.**
 
 ## Scope
@@ -19,7 +19,7 @@ Key numbers (all evidence-based):
 - Consumer app bundles food, Instamart, Dineout, Scenes, IRCTC train food, Bolt (10-min), One/One BLCK membership, Maxxsaver — one app, many modules
 - Partner app is React Native + OTA updates with self-serve ads, growth insights, multi-outlet acceptance, prep-delay alerts, rider-handover timers
 - IM Retails Tasks is a KnowNuggets-based shift-work app: attendance, shifts, barcode/inwarding, picker QC (expiry/quantity), packing, audit forms, training
-- Faltu already covers a large share of the required spine (23 modules, real order state machine, real dispatch with H3 + Hungarian batching) but has P0 correctness gaps listed in [FALTU_GAP_MATRIX.md](FALTU_GAP_MATRIX.md)
+- Faltu's current tree has 24 package directories under `packages/modules/*`; 22 are imported by the monolith composition root. Import is not proof of mounted routes, complete functionality or production readiness. See the current [implementation status](../../IMPLEMENTATION_STATUS.md) and [reconciled gap matrix](FALTU_GAP_MATRIX.md).
 
 ## Current audit note — 2026-11-13
 
@@ -62,6 +62,10 @@ The two in-scope verticals are restaurant delivery and grocery/quick commerce. D
 | [FALTU_RECOMMENDATIONS.md](FALTU_RECOMMENDATIONS.md) | P0–P3, justified, acceptance criteria |
 | [E2E_TEST_PLAN.md](E2E_TEST_PLAN.md) | Critical journeys + failure cases |
 | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | Staged plan (food + grocery only) |
+
+## Current Faltu evidence boundary
+
+The current source-tree reconciliation is recorded in [the 2026-11-13 ecosystem documentation audit](../../audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md). This page's Android APK and manifest evidence remains a 2026-10-21 snapshot. No fresh APK download, runtime interaction, network inspection, or current Swiggy app version check was part of the November 13 reconciliation. Do not describe artifact strings or permissions as proof of server behavior.
 
 ## Method and limits
 
