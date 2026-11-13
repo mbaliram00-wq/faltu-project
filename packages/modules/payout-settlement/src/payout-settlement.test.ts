@@ -321,6 +321,21 @@ describe('getStaleSettlements', () => {
     });
   });
 
+  it('omits unknown payee types from the admin attention projection', async () => {
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
+      { id: 'valid', payeeType: 'partner', week: '2026-W45', grossPaisa: 1000,
+        deductionsPaisa: 100, netPaisa: 900, status: 'READY', readiedAt: new Date(),
+        createdAt: new Date(), updatedAt: new Date() },
+      { id: 'unknown', payeeType: 'supplier', week: '2026-W45', grossPaisa: 1000,
+        deductionsPaisa: 100, netPaisa: 900, status: 'READY', readiedAt: new Date(),
+        createdAt: new Date(), updatedAt: new Date() },
+    ] as never);
+    vi.mocked(prisma.payout.findMany).mockResolvedValue([] as never);
+    const out = await getStaleSettlements(7);
+    expect(out.map((row) => row.id)).toEqual(['valid']);
+    expect(out[0]?.payeeType).toBe('partner');
+  });
+
   it('excludes settlements with a live payout but keeps ones whose payout FAILED', async () => {
     const oldReady = { id: 's1', payeeType: 'partner', week: '2026-W45', grossPaisa: 10000,
       deductionsPaisa: 1500, netPaisa: 8500, status: 'READY', readiedAt: new Date(Date.now() - 10 * 86400000),
