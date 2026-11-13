@@ -44,7 +44,8 @@ The guard accepts only local PostgreSQL hosts (`localhost`, loopback, or Compose
 - Unit tests authored: yes; not yet executed in a local checkout.
 - Prisma seed execution: not run; no database was connected or modified.
 - Production data: not accessed.
-- GitHub Actions: must be checked after the branch PR is opened; prior current-head workflows reported runner allocation failures, so source presence alone is not a passing result.
+- GitHub Actions PR run #1777: attempts 1 and 2 both failed before any step ran. The `gate`, `integration` and `docker` jobs have empty step lists; the SDK58 Android job was skipped. This is runner/infrastructure-blocked evidence, not a source/test pass or an observed code failure.
+- Automated PR review: unavailable because the connected code-review service reported its usage limit was reached; no completed independent automated review was obtained.
 
 ## Deferred audit items
 
