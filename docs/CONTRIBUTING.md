@@ -1,6 +1,6 @@
 # Contributing to Faltu
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-11-14
 **Status: Partial**
 
 > Rules for code and docs. Prefer linked live contracts when describing runtime behavior.
@@ -10,8 +10,7 @@
 
 ## Overview
 
-Faltu is a mission-critical q-commerce platform. Stage 1 changes primarily affect the modular monolith
-(`order` / `payment` / `inventory`), shared packages, and ops runbooks.
+Faltu is a Bihar-first delivery product for restaurant food delivery and grocery / quick commerce. The backend is a modular monolith with a separate WebSocket gateway; the repository also contains web, mobile and TypeScript domain-shell workspaces. Check [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) before describing a workspace or package as complete or production-ready.
 
 **Documentation is a first-class engineering artifact.** Follow
 [standards/documentation-excellence.md](./standards/documentation-excellence.md).
@@ -83,7 +82,7 @@ Gate: `pnpm verify` (includes `check:workspace`, `check:api-contract`, and `chec
 ```mermaid
 flowchart LR
     A[Create Branch] --> B[Implement]
-    B --> C[Test Locally<br/>pnpm eco test]
+    B --> C[Test Locally<br/>pnpm test]
     C --> D[Gate<br/>pnpm verify]
     D --> E{Pass?}
     E -->|Yes| F[Push & PR]
@@ -92,7 +91,7 @@ flowchart LR
     H -->|Yes| I[Review<br/>≥1 approval]
     H -->|No| F
     I --> J[Resolve Comments]
-    J --> K[Merge to main]
+    J --> K[Merge to master]
     K --> L[Deploy]
 ```
 
@@ -103,7 +102,7 @@ graph TB
     subgraph High_Cost["High Blast Radius — Gate Required"]
         T[packages/types] --> S[All services + apps]
         D[packages/db / Prisma] --> S
-        UI[packages/ui] --> A[All 11 apps]
+        UI[shared UI / client packages] --> A[All consuming apps]
     end
     subgraph Medium_Cost["Medium Blast Radius"]
         API[packages/api] --> A
@@ -123,7 +122,7 @@ graph TB
 | `packages/modules/*` | Mounted HTTP domain | Tests + OpenAPI/matrix/API.md if routes change |
 | `apps/backend/monolith` | Public HTTP edge | Integration path + contract checks |
 | `apps/backend/ws-gateway` | Realtime fan-out | Health + Redis pub/sub smoke |
-| Future apps (`docs/apps/*` only today) | N/A until packages exist | Specs stay **Planned** |
+| Existing app workspaces | 9 web, 9 mobile and 2 TypeScript domain shells | Presence in the workspace does not prove screen, build, role or production readiness; check implementation status and app-specific tests |
 
 ---
 
@@ -221,9 +220,9 @@ check. Accepted because payment safety > speed.
 | Tool                | What It Checks                                      | Run With         |
 | ------------------- | --------------------------------------------------- | ---------------- |
 | **ESLint**          | Code quality, import order, no `any`                | `pnpm lint`      |
-| **Prettier**        | Formatting consistency                              | `pnpm format`    |
+| **lint-staged**     | Pre-commit hook currently applies ESLint to `*.ts` files | `.husky/pre-commit` |
 | **TypeScript**      | Type safety, no implicit `any`                      | `pnpm typecheck` |
-| **AGENTS.md Audit** | Architecture invariants, env docs, service layering | `pnpm verify` |
+| **Repository gate** | Build, typecheck, coverage, lint and integrity checks | `pnpm verify` |
 
 ### Hard Invariants (Fail CI)
 
@@ -238,19 +237,15 @@ These are **not negotiable**. Violations block PRs:
 7. **Zero direct `fetch` in apps** — always use `@faltu/api` RTK Query
 8. **Zero card data in app bundle** — use Razorpay SDK (PCI DSS 4.0)
 
-### Pre-commit Hooks (Husky + lint-staged)
+### Git hooks (Husky + lint-staged)
 
-```text
-*.{js,ts,tsx} → prettier --write, eslint --fix
-*.{json,md}   → prettier --write
-```
+The checked-in hooks currently do the following:
 
-Hooks are installed automatically by `pnpm install`. If they're not running:
+- `.husky/pre-commit` runs `pnpm lint-staged`.
+- The root `lint-staged` configuration applies `eslint --fix` to `*.ts` files only; it does not run Prettier on Markdown, JSON, JavaScript or TSX.
+- `.husky/pre-push` runs `pnpm verify`.
 
-```bash
-pnpm rebuild husky
-npx husky install
-```
+`pnpm install` invokes the root `prepare` script (`husky`). No Markdown formatter is wired into the checked-in pre-commit hook.
 
 ---
 
@@ -276,7 +271,7 @@ flowchart TD
 pnpm verify
 ```
 
-This runs: `test → typecheck → lint → build → audit`
+The current root script runs: build shared packages → typecheck → unit tests with coverage → buyer-mobile TSX tests → app coverage → lint → full workspace build → workspace, API-contract, hook-order, migration-chain and documentation checks. PostgreSQL/Redis integration and Docker build jobs are separate CI jobs.
 
 **Critical rule:** If it fails on **ANY** app (not just yours), you own that regression. Do not push until it passes
 everywhere.
@@ -342,14 +337,13 @@ template covers:
 
 All must be satisfied before merging:
 
-1. `pnpm verify` passes on CI (not just locally) — includes coverage thresholds (85% service.ts, 90% validators.ts, 80% repository.ts), workspace conventions, API-contract, env-docs, docs hygiene
+1. `pnpm verify` passes on the exact PR head in an executable CI run. Vitest's current global coverage thresholds are 40% lines, 38% statements, 31% functions and 29% branches; integration and Docker jobs must also pass where applicable.
 2. At least **1 approval** (2 for financial-path, infrastructure, or Prisma changes)
 3. All review comments resolved
 4. No new SonarQube blocker or critical issues
-5. Branch is up-to-date with `main` (rebased, not merged — linear history)
+5. PR targets `master` and is up-to-date with the current target branch before merge.
 
-> **Merge strategy:** Always rebase and merge (`git rebase main`). No merge commits on `main`. This keeps a linear,
-> bisectable history.
+> **Branch update:** Rebase from `origin/master` when the PR needs updating. Follow the merge method selected in the repository settings; do not assume a linear-history policy unless it is enforced there.
 
 ---
 
@@ -390,33 +384,25 @@ flowchart LR
 4. Add to `AGENTS.md` Package Registry table
 5. Run `pnpm install` to link
 
-### New Service
+### New deployable backend process
 
-```mermaid
-flowchart LR
-    A[1. Create apps/backend/<name>] --> B[2. Add Dockerfile]
-    B --> C[3. Add to docker-compose.yml]
-    C --> D[4. Proxy route in API Gateway]
-    D --> E[5. Port to .env.example]
-    E --> F[6. Add to AGENTS.md]
-    F --> G[7. Add to API.md]
-    G --> H[8. Add to eco.js filter]
-```
+Faltu's current HTTP composition is the modular monolith; there is no separate API-gateway workspace in the current backend topology. Do not split a domain into a new process as a routine cleanup.
 
-1. Create directory in `apps/backend/`
-2. Add Dockerfile
-3. Add to `docker-compose.yml`
-4. Add proxy route in API Gateway (`apps/backend/api-gateway/src/app.ts`)
-5. Add port to `.env.example`
-6. Add to `AGENTS.md` Service Registry table
-7. Add to `docs/API.md`
-8. Add to `scripts/eco.js` filter list
+Before proposing a new deployable process:
+
+1. Write an ADR describing the operational need, data ownership, failure boundaries, security, observability, deployment and rollback plan.
+2. Measure the bottleneck or organizational constraint that a process boundary is intended to solve.
+3. Define its contract with the monolith and other consumers; avoid cross-service database access.
+4. Add a workspace, Docker/deployment configuration, environment contract, health checks and runbook only after the architecture decision is approved.
+5. Update the implementation inventory and test the integrated deployment path.
+
+New HTTP routes remain mounted through `apps/backend/monolith/src/server.ts` unless an approved architecture change explicitly moves the boundary.
 
 ### New Type
 
 1. Define in `packages/types/src/`
 2. Export from package index
-3. Run `pnpm eco typecheck` to verify downstream consumers compile
+3. Run `pnpm typecheck` to verify downstream consumers compile
 4. If Prisma-related: update schema, run `prisma generate` + `prisma migrate dev`
 
 ### New Architecture Decision (ADR)
@@ -446,12 +432,11 @@ Update the numbering map in `docs/DECISIONS.md`. See existing ADRs for format. E
 
 | Layer           | Tool               | Required For                       | Coverage Target              |
 | --------------- | ------------------ | ---------------------------------- | ---------------------------- |
-| **Unit**        | Vitest             | All business logic (`service.ts`)  | ≥ 85% line coverage          |
-| **Integration** | Testcontainers     | Repository layer (`repository.ts`) | All CRUD + edge cases        |
-| **PACT**        | PACT JS            | New/updated endpoints              | Every consumer contract      |
-| **E2E**         | Detox / Playwright | Mobile apps                        | Happy path + error states    |
-| **Load**        | k6                 | New endpoints on hot path          | Baselines in LOAD_TESTING.md |
-| **Chaos**       | Litmus             | Resilience changes                 | Failure mode validation      |
+| **Unit** | Vitest (`pnpm test`) | Business logic, validators and pure functions | Root Vitest config enforces global coverage thresholds |
+| **Integration** | Vitest integration config (`pnpm test:integration`) | PostgreSQL/Redis-backed routes, repositories and concurrency behavior | Use a separate disposable `TEST_DATABASE_URL`; never share development or production data |
+| **Mobile** | Workspace test/build scripts plus physical-device checks | Buyer and role-specific app journeys | A web preview or Metro startup is not device acceptance |
+| **End-to-end demo** | `pnpm demo:e2e` | Local API lifecycle smoke | Current master script must run only against a disposable local database |
+| **Load / resilience** | See [LOAD_TESTING.md](./LOAD_TESTING.md) and [FAILURE_MODES.md](./FAILURE_MODES.md) | Hot paths and failure behavior | Define a measurable scenario and retain execution evidence |
 
 ### Writing Tests
 
@@ -501,8 +486,7 @@ const order = buildOrder({ status: 'PAYMENT_CONFIRMED' });
 | Incident procedure     | `docs/RUNBOOK.md`                                                          |
 | Environment variable   | `docs/ENV.md` (auto-generated, update `.env.example`)                      |
 
-> **Automated docs updates:** Run `pnpm docs:update` to regenerate auto-generated sections (command tables, env vars,
-> dev setup). Commit the result alongside your code changes.
+Run `pnpm check:docs`, `pnpm check:api-contract` and `pnpm check:env-docs` as appropriate. No Markdown regeneration script is declared in the root package scripts at this revision; update maintained Markdown directly and regenerate machine-readable contracts using their documented tools.
 
 ---
 
@@ -542,14 +526,13 @@ pre-existing (not caused by your change), file a separate bug and rebase once it
 
 No. Zero exceptions. If you need to bypass TypeScript, it means your types are wrong — fix the types.
 
-**Q: My branch is behind `main`. Do I merge or rebase?**
+**Q: My branch is behind `master`. Do I merge or rebase?**
 
-Rebase. Linear history is required. `git rebase main` then force-push. Merge commits are not allowed on `main`.
+Rebase. Linear history is required. `git fetch origin && git rebase origin/master`, then push the updated branch. Follow the repository's configured merge policy; do not assume merge commits are disabled.
 
 **Q: How do I test a change that affects multiple services?**
 
-Start services locally with `pnpm eco dev` (monolith + WS gateway). Write integration tests that exercise the
-cross-service flow. PACT contract tests verify compatibility at the API level.
+Start the monolith and WebSocket gateway with `pnpm eco dev`. Add focused module tests and, where persistence or concurrency is involved, PostgreSQL/Redis integration tests. Keep OpenAPI, the route matrix and API reference synchronized for HTTP contract changes.
 
 **Q: Who reviews financial-path PRs?**
 
@@ -558,8 +541,7 @@ evidence for retry/duplicate scenarios.
 
 **Q: What if I need to add a new environment variable?**
 
-Add it to `.env.example` with a sensible default or placeholder. Add it to `docs/ENV.md` (auto-generated section is
-updated via `pnpm docs:update`). The AGENTS.md audit checks that all env vars in code are documented.
+Add it to `.env.example` with a safe placeholder and document it in `docs/ENV.md`. Then run `pnpm check:env-docs`; never commit a real secret.
 
 ---
 
