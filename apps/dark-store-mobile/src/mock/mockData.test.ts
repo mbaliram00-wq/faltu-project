@@ -84,7 +84,7 @@ describe('mock dataset', () => {
   it('validates picker quantities and inventory mutations', async () => {
     const { client } = makeMockClient('normal');
     const orders = await client.listOrders();
-    const order = orders.find((candidate) => candidate.items.length > 0);
+    const order = orders.find((candidate) => candidate.status === 'PICKING' && candidate.items.length > 0);
     expect(order).toBeDefined();
     const item = order!.items[0]!;
     await expect(client.setPickItemPickedQty(order!.id, item.productId, item.quantity + 1)).rejects.toThrow(/invalid picked quantity/);
