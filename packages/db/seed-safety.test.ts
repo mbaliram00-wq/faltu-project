@@ -69,6 +69,13 @@ describe('demo seed target safety', () => {
     })).toThrow(/NODE_ENV must be explicitly set/);
   });
 
+  it('requires test-mode seeds to target a database named as a test database', () => {
+    expect(() => assertSafeDemoSeedTarget({
+      ...BASE,
+      nodeEnv: 'test',
+    })).toThrow(/NODE_ENV=test requires a database name explicitly marked as test/);
+  });
+
   it('rejects remote PostgreSQL hosts', () => {
     expect(() => assertSafeDemoSeedTarget({
       ...BASE,
