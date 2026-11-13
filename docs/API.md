@@ -546,6 +546,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once; URL host must be public (SSRF guard) |
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
 | `DELETE` | `/webhooks/:id` | admin | Delete webhook |
+| `GET` | `/admin/audit` | admin | Append-only administrator mutation history; filters `?limit=` (1–200), `?actorId=` and `?resourceType=`. Includes STARTED and completed HTTP outcome events; request payloads, query values and path identifiers are excluded. Admin mutation endpoints are blocked with 503 if the STARTED audit event cannot be persisted |
 | `POST` | `/moderation/moderate` | admin | Moderate `{ contentId, contentType, text, category? }` → ALLOW/FLAG/BLOCK |
 | `POST` | `/moderation/classify` | admin | Advisory review-queue classify `{ text }` → `classes` + optional `llm` + `ticket` routing intent |
 | `GET` | `/moderation/blocklist` | admin | Enabled zero-ML blocklist rules |
@@ -717,7 +718,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `PATCH` | `/support/:id` | admin/support | Body `{ status?, intent? }`; `CLOSED` terminal; reopen sets `resolvedAt` null |
 | `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |
 | `GET` | `/payouts/earnings/me` | rider/partner | C1.4 read-only accrual snapshot |
-| `GET` | `/payouts/settlements` | self; admin/support w/ `payeeId`+`payeeType` | C1.3 settlement list; `?limit=` |
+| `GET` | `/payouts/settlements` | self; admin/support w/ `payeeId`+`payeeType` for statements | C1.3: self/admin per-payee statement; ops `?attention=stale&staleDays=7` works without payee IDs and returns a reduced projection (no payeeId, orderIds or payout/account details) |
 | `POST` | `/payouts/payout` | admin | C1.6 create payout; settlement recipient is authoritative; idempotent on `idempotencyKey` |
 | `POST` | `/payouts/clawbacks` | admin | C1.5 record fraud clawback (PENDING) |
 | `POST` | `/payouts/clawbacks/:id/apply` | admin | C1.5 apply clawback to next payout |
@@ -1574,6 +1575,12 @@ Same fields as `POST /returns` with `status: RESOLVED`, `verified`, `resolutionT
 
 ---
 
+### 17.11 Admin audit log
+
+`GET /admin/audit` is admin-only and returns the newest 50 audit events by default (maximum 200). Optional filters: `actorId` and normalized `resourceType`. Each admin mutation first writes a durable `STARTED` event; if that initial write fails, the mutation is blocked with `503 AUDIT_UNAVAILABLE`. A second append-only event records the final HTTP status (`SUCCESS` or `FAILURE`). Events contain the actor, HTTP method, resource family, normalized route, correlation/request ID and timestamp. Request/response bodies, query values, URL path identifiers, phone numbers and payout account data are not stored. The database rejects updates and deletes. Reads are not audited by this middleware.
+
+**Retention caveat:** records currently have no automated archival/retention workflow. Define a reviewed retention and archival policy before the event volume becomes material; do not add a normal application delete path.
+
 ### 17.12 Payout settlement (C1/C2)
 
 Weekly rider + partner payout settlement (CONTEXT.md: Payout Settlement / Payout / Payout Clawback / Financial Settlement; partner leg keyed on `Store.partnerId`). All endpoints under `/payouts`.
@@ -1595,6 +1602,8 @@ Read-only accrual: `{ currentWeek: { grossPaisa, netPaisa, orderCount }, lastSet
 #### `GET /payouts/settlements` (self; admin/support with `payeeId` + `payeeType` query)
 
 Settlement history, newest week first. `?limit=` max 200. Current self-scoped API rows include `orderCount` and `payout`. `orderCount: null` means a legacy settlement has no usable order ID list, not that it contains zero orders. `payout: null` means no linked payout row was found. During a rolling deployment, an omitted `payout` field means the server is an older version and payout state is unknown — clients must not treat omission as proof that no payout exists. The payout summary exposes only its ID, amount, method, status, gateway reference, created time and processed time; account snapshots and internal failure reasons are not returned. `PAYOUT_CREATED` means a payout record was created, not that money has arrived — use `payout.status` (`PENDING|PROCESSING|SUCCESS|FAILED|REVERSED`) for the actual disbursement state. Ops only: `?attention=stale&staleDays=7` returns READY settlements older than the cutoff with no live payout.
+
+Ops only: `GET /payouts/settlements?attention=stale&staleDays=7&limit=50` returns READY settlements whose READY timestamp (or legacy createdAt fallback) is at least seven days old and have no non-FAILED payout. The response deliberately omits payee ID, order IDs and payout/account details; it provides settlement ID, payee type, ISO week, gross/deductions/net paisa, READY status and timestamps. This is an attention queue, not a payout instruction.
 
 #### `POST /payouts/payout` (admin)
 
