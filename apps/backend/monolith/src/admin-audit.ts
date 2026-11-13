@@ -6,8 +6,8 @@ export interface AdminAuditEventInput {
   method: string;
   resourceType: string;
   route: string;
-  outcome: 'SUCCESS' | 'FAILURE';
-  responseStatus: number;
+  outcome: 'STARTED' | 'SUCCESS' | 'FAILURE';
+  responseStatus: number | null;
   requestId: string | null;
 }
 
@@ -25,7 +25,7 @@ export function buildAdminAuditEvent(input: {
   method: string;
   path: string;
   actorId: string;
-  responseStatus: number;
+  responseStatus: number | null;
   requestId?: string | null;
 }): AdminAuditEventInput {
   const resourceType = safeResourceType(input.path);
@@ -38,19 +38,19 @@ export function buildAdminAuditEvent(input: {
     method: input.method.toUpperCase(),
     resourceType,
     route: `/${resourceType}/*`,
-    outcome: input.responseStatus >= 400 ? 'FAILURE' : 'SUCCESS',
+    outcome: input.responseStatus === null ? 'STARTED' : input.responseStatus >= 400 ? 'FAILURE' : 'SUCCESS',
     responseStatus: input.responseStatus,
     requestId,
   };
 }
 
 /**
- * Records authenticated admin mutations after the handler has decided its
- * response but before the response is sent. It stores no request body, query
- * string, credentials, customer details, or payout destination data.
+ * Persists a STARTED event before an authenticated admin mutation is allowed
+ * to reach its route handler. If audit storage is down, the mutation is blocked.
+ * A second append-only event records the HTTP outcome before the response is sent.
  *
- * Global expressAuth runs before this middleware, so the principal is already
- * database/session validated. Admin GET requests are intentionally excluded.
+ * It stores no request body, query string, credentials, customer details, or
+ * payout destination data. Global expressAuth runs before this middleware.
  */
 export function createAdminAuditMiddleware(
   write: (event: AdminAuditEventInput) => Promise<unknown>,
@@ -69,32 +69,43 @@ export function createAdminAuditMiddleware(
       return;
     }
 
-    const originalEnd = res.end.bind(res);
-    let ending = false;
-    const auditedEnd: typeof res.end = (...args) => {
-      if (ending) return res;
-      ending = true;
-      const header = req.headers['x-correlation-id'];
-      const requestId = typeof header === 'string' ? header : null;
-      const event = buildAdminAuditEvent({
-        method: req.method,
-        path: req.path,
-        actorId: principal.sub,
-        responseStatus: res.statusCode,
-        requestId,
-      });
-
-      void write(event)
-        .then(() => originalEnd(...args))
-        .catch((error: unknown) => {
-          // The business operation may already have committed. Preserve its
-          // response and emit an operational error; never claim the write was audited.
-          onWriteError(error, event);
-          originalEnd(...args);
-        });
-      return res;
+    const header = req.headers['x-correlation-id'];
+    const requestId = typeof header === 'string' ? header : null;
+    const base = {
+      method: req.method,
+      path: req.path,
+      actorId: principal.sub,
+      requestId,
     };
-    res.end = auditedEnd;
-    next();
+    const started = buildAdminAuditEvent({ ...base, responseStatus: null });
+
+    void write(started).then(() => {
+      const originalEnd = res.end.bind(res);
+      let ending = false;
+      const auditedEnd: typeof res.end = (...args) => {
+        if (ending) return res;
+        ending = true;
+        const completed = buildAdminAuditEvent({ ...base, responseStatus: res.statusCode });
+        void write(completed)
+          .then(() => originalEnd(...args))
+          .catch((error: unknown) => {
+            // The STARTED row remains durable even if outcome persistence fails.
+            onWriteError(error, completed);
+            originalEnd(...args);
+          });
+        return res;
+      };
+      res.end = auditedEnd;
+      next();
+    }).catch((error: unknown) => {
+      onWriteError(error, started);
+      // Fail closed: the admin mutation handler is never reached.
+      res.status(503).json({
+        error: {
+          code: 'AUDIT_UNAVAILABLE',
+          message: 'Admin action blocked because the audit log is unavailable. Retry after service recovery.',
+        },
+      });
+    });
   };
 }
