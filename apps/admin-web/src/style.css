@@ -298,3 +298,23 @@ body { background:var(--color-bg); color:var(--color-text); }
 .admin-data-card { min-width:0; overflow-x:auto; overscroll-behavior-x:contain; }
 .admin-ops-panel { overflow-x:auto; overscroll-behavior-x:contain; }
 .admin-content > .card { min-width:0; }
+
+
+/* Admin trust and finance workspaces */
+.admin-audit-table td, .admin-moderation-table td { vertical-align:top; }
+.admin-audit-table code, .admin-moderation-table code { overflow-wrap:anywhere; }
+.admin-finance-contract-gap,
+.admin-audit-note {
+  margin:.85rem 0;
+  padding:.8rem .9rem;
+  border:1px solid var(--color-border);
+  border-radius:var(--radius-md);
+  background:var(--color-bg);
+}
+.admin-audit-note p,
+.admin-finance-contract-gap p { margin:.25rem 0 0; font-size:.78rem; }
+.admin-workspace table .status-error { color:var(--color-status-error, #dc2626); }
+.admin-moderation-reasons { min-width:180px; max-width:320px; white-space:normal; overflow-wrap:anywhere; }
+@media (max-width:720px) {
+  .admin-audit-note, .admin-finance-contract-gap { padding:.7rem; }
+}
