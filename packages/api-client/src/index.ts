@@ -2240,6 +2240,15 @@ export interface FaltuApiClient {
   getMyEarnings: () => Promise<PayoutSummary>;
   /** Partner/rider: own weekly settlement history, newest week first. */
   listMySettlements: (limit?: number) => Promise<PayoutSettlement[]>;
+  /** Admin/support global queue of stale READY settlements; server returns a safe projection. */
+  listStaleSettlements: (opts?: { staleDays?: number; limit?: number }) => Promise<StalePayoutSettlement[]>;
+  /** Admin/support PSP reconciliation exceptions. */
+  listFinancialMismatches: (limit?: number) => Promise<FinancialMismatch[]>;
+  /** Admin-only immutable audit event search. */
+  listAdminAuditEvents: (opts?: { limit?: number; actorId?: string; resourceType?: string }) => Promise<AdminAuditEvent[]>;
+  /** Admin-only marketplace moderation queue. */
+  listModerationReviews: (status?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'ESCALATED' | 'ALL') => Promise<ModerationReview[]>;
+  reviewModerationItem: (id: string, action: 'APPROVE' | 'REJECT' | 'ESCALATE') => Promise<ModerationReview>;
   /** Phase 4: request a delivery OTP challenge (code goes to the buyer). */
   requestDeliveryOtp: (orderId: string) => Promise<{
     proof: DeliveryProof;
@@ -2498,6 +2507,55 @@ export interface PayoutSettlement {
   payout?: PayoutSettlementPayout | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Safe operations projection for stale READY settlements; excludes payee/order identifiers. */
+export interface StalePayoutSettlement {
+  id: string;
+  payeeType: 'rider' | 'partner';
+  week: string;
+  grossPaisa: number;
+  deductionsPaisa: number;
+  netPaisa: number;
+  status: 'READY';
+  readiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinancialMismatch {
+  id: string;
+  reportDate: string;
+  provider: string;
+  pspBatchId: string;
+  variancePaisa: number;
+  status: string;
+}
+
+export interface AdminAuditEvent {
+  id: string;
+  actorId: string;
+  actorRole: 'admin';
+  method: string;
+  resourceType: string;
+  route: string;
+  outcome: 'SUCCESS' | 'FAILURE';
+  responseStatus: number;
+  requestId: string | null;
+  createdAt: string;
+}
+
+export interface ModerationReview {
+  id: string;
+  contentId: string;
+  contentType: string;
+  priority: string;
+  status: string;
+  rule: string | null;
+  reasons: string[];
+  reviewedBy: string | null;
+  escalatedAt: string | null;
+  createdAt: string;
 }
 
 /** One completed leg of a rider's dispatch history. */
@@ -4142,6 +4200,26 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     getMyEarnings: () => request<PayoutSummary>('GET', '/payouts/earnings/me'),
     listMySettlements: (limit) =>
       request<PayoutSettlement[]>('GET', `/payouts/settlements${limit !== undefined ? `?limit=${limit}` : ''}`),
+    listStaleSettlements: (opts) => {
+      const params = new URLSearchParams({ attention: 'stale' });
+      if (opts?.staleDays !== undefined) params.set('staleDays', String(opts.staleDays));
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      return request<StalePayoutSettlement[]>('GET', `/payouts/settlements?${params.toString()}`);
+    },
+    listFinancialMismatches: (limit) =>
+      request<FinancialMismatch[]>('GET', `/payouts/mismatches${limit !== undefined ? `?limit=${limit}` : ''}`),
+    listAdminAuditEvents: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.actorId) params.set('actorId', opts.actorId);
+      if (opts?.resourceType) params.set('resourceType', opts.resourceType);
+      const query = params.toString();
+      return request<AdminAuditEvent[]>('GET', `/admin/audit${query ? `?${query}` : ''}`);
+    },
+    listModerationReviews: (status = 'PENDING') =>
+      request<ModerationReview[]>('GET', `/moderation/queue?status=${encodeURIComponent(status)}`),
+    reviewModerationItem: (id, action) =>
+      request<ModerationReview>('PATCH', `/moderation/queue/${encodeURIComponent(id)}`, { action }),
     requestDeliveryOtp: (orderId) =>
       request<{ proof: DeliveryProof; delivered: boolean; devOtp?: string }>(
         'POST',
