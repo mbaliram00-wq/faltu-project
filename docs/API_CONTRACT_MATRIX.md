@@ -378,7 +378,7 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `payouts-weekly` | POST | `/payouts/weekly` | `packages/modules/payout-settlement/src/routes.ts` | admin | `calculateWeeklySettlements` | C1.2 weekly batch; rider flat ₹25/drop; partner 15% of food gross; READY upsert; READY/PAYOUT_CREATED never overwritten |
+| `payouts-weekly` | POST | `/payouts/weekly` | `packages/modules/payout-settlement/src/routes.ts` | admin | `calculateWeeklySettlements` | C1.2 weekly batch; fails closed with `409 RIDER_RATE_CARD_NOT_CONFIGURED` when the selected week includes delivered rider assignments and no approved rate card exists; no partial rider or partner settlement writes. Partner leg: 15% of food gross; existing READY/PAYOUT_CREATED snapshots are not overwritten. |
 | `payouts-earnings` | GET | `/payouts/earnings/me` | `packages/modules/payout-settlement/src/routes.ts` | rider/partner | `myEarnings` | C1.4 read-only accrual: current week, last settled week, pending payout total |
 | `payouts-list` | GET | `/payouts/settlements` | `packages/modules/payout-settlement/src/routes.ts` | self; admin/support w/ query | `listSettlementsForPayee` | C1.3 payee-scoped statement with order count and minimal linked payout status/reference; no account snapshot or failure reason |
 | `payouts-create` | POST | `/payouts/payout` | `packages/modules/payout-settlement/src/routes.ts` | admin | `createPayout` | C1.6 idempotent ledger-only create; rejects client-supplied destination; row remains PENDING; no PSP dependency; settlement → PAYOUT_CREATED (ledger state only) |
