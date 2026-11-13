@@ -15,6 +15,7 @@ export type AdminActionKind =
   | 'COMPLETE_RETURN'
   | 'REFUND_PAYMENT'
   | 'REFUND_RETURN'
+  | 'REJECT_RETURN'
   | 'FLAG_KILL'
   | 'FLAG_DISABLE'
   | 'FLAG_ENABLE'
@@ -73,6 +74,13 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
         title: 'Refund payment?',
         message: `Payment ${target} will be refunded through the PSP. This moves real money.`,
         confirmLabel: 'Refund',
+        tone: 'danger',
+      };
+    case 'REJECT_RETURN':
+      return {
+        title: 'Reject return request?',
+        message: `Return ${target} will be rejected, no refund will be issued, and the order will move to REJECTED. Confirm the inspection evidence and rejection reason.`,
+        confirmLabel: 'Reject return',
         tone: 'danger',
       };
     case 'REFUND_RETURN':
