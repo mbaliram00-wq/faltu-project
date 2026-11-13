@@ -114,6 +114,11 @@ export function assertSafeDemoSeedTarget(input: DemoSeedTargetInput): DemoSeedTa
       `DATABASE_URL database "${databaseName || '<empty>'}" is not an approved Faltu demo/test database; refusing to seed.`,
     );
   }
+  if (nodeEnv === 'test' && !/(?:^|_)test(?:_|$)/i.test(databaseName)) {
+    throw new DemoSeedSafetyError(
+      'NODE_ENV=test requires a database name explicitly marked as test; refusing to seed.',
+    );
+  }
 
   let redisHost: string | undefined;
   if (input.redisUrl) {
