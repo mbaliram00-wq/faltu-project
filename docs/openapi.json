@@ -21433,7 +21433,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Settlement history with a minimal payout summary for self-scoped payees; operations stale-attention rows remain settlement-only.",
+            "description": "Self-scoped payee history includes payeeId, orderCount and minimal payout summary. The admin/support attention=stale response omits payeeId, orderIds, orderCount and payout details; only id, payeeType, week, paisa totals, READY status and timestamps are returned.",
             "content": {
               "application/json": {
                 "schema": {
