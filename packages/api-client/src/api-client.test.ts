@@ -585,6 +585,47 @@ describe('support cancellation refund case contract', () => {
 
 });
 
+describe('admin control plane API contracts', () => {
+  it('calls stale-settlement, PSP mismatch, audit and moderation endpoints with bounded query inputs', async () => {
+    const stale = [{ id: 's1', payeeType: 'partner', week: '2026-W45', grossPaisa: 10000,
+      deductionsPaisa: 1500, netPaisa: 8500, status: 'READY', readiedAt: '2026-11-01T00:00:00.000Z',
+      createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }];
+    const mismatch = [{ id: 'm1', reportDate: '2026-11-01', provider: 'razorpay',
+      pspBatchId: 'batch-1', variancePaisa: 2500, status: 'MISMATCH_OVER' }];
+    const audit = [{ id: 'a1', actorId: 'admin-1', actorRole: 'admin', method: 'PATCH',
+      resourceType: 'stores', route: '/stores/*', outcome: 'SUCCESS', responseStatus: 200,
+      requestId: 'req-1', createdAt: '2026-11-13T09:00:00.000Z' }];
+    const queue = [{ id: 'r1', contentId: 'content-1', contentType: 'product', priority: 'P1',
+      status: 'PENDING', rule: 'unsafe_claim', reasons: ['policy hit'], reviewedBy: null,
+      escalatedAt: null, createdAt: '2026-11-13T09:00:00.000Z' }];
+    const responses = [stale, mismatch, audit, queue, { ...queue[0], status: 'APPROVED', reviewedBy: 'admin-1' }];
+    const fetchImpl = vi.fn(async () => ({
+      ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify(responses.shift()),
+    }));
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(client.listStaleSettlements({ staleDays: 7, limit: 50 })).resolves.toEqual(stale);
+    await expect(client.listFinancialMismatches(50)).resolves.toEqual(mismatch);
+    await expect(client.listAdminAuditEvents({ limit: 100, resourceType: 'stores' })).resolves.toEqual(audit);
+    await expect(client.listModerationReviews('PENDING')).resolves.toEqual(queue);
+    await expect(client.reviewModerationItem('r1', 'APPROVE')).resolves.toMatchObject({ status: 'APPROVED' });
+
+    expect(fetchImpl.mock.calls.map((call) => String(call[0]))).toEqual([
+      'http://localhost:3000/payouts/settlements?attention=stale&staleDays=7&limit=50',
+      'http://localhost:3000/payouts/mismatches?limit=50',
+      'http://localhost:3000/admin/audit?limit=100&resourceType=stores',
+      'http://localhost:3000/moderation/queue?status=PENDING',
+      'http://localhost:3000/moderation/queue/r1',
+    ]);
+    expect((fetchImpl.mock.calls[4]?.[1] as RequestInit).method).toBe('PATCH');
+    expect(JSON.parse(String((fetchImpl.mock.calls[4]?.[1] as RequestInit).body))).toEqual({ action: 'APPROVE' });
+  });
+});
+
 describe('rider location telemetry contract', () => {
   it('sends capture time and accuracy while preserving the optional vehicle type', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
