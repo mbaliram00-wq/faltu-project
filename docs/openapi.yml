@@ -14579,7 +14579,13 @@ paths:
       tags:
       - Payouts
       summary: Run weekly payout settlement calculation (admin)
-      description: 'C1.2 — aggregates DELIVERED orders per rider (15% fee) / partner (10% fee) for the week (default: previous ISO week) and upserts READY settlements. Idempotent: READY/PAYOUT_CREATED settlements are never overwritten.'
+      description: >-
+        C1.2 — weekly settlement batch. If the selected ISO week contains DELIVERED rider assignments and no
+        approved, effective-dated rider rate card is configured, returns 409 CONFLICT with
+        details.code RIDER_RATE_CARD_NOT_CONFIGURED before any rider or partner settlement rows are written.
+        No compensation rate is inferred or substituted. When no delivered rider assignments require an
+        unapproved rate, calculates menu-store partner settlements at 15% of food gross; dark-store inventory
+        is excluded. Existing READY/PAYOUT_CREATED settlements are never overwritten.
       operationId: calculateWeeklySettlements
       security:
       - bearerAuth: []
@@ -14606,6 +14612,20 @@ paths:
                     type: integer
                   settlements:
                     type: array
+        '409':
+          description: Rider rate card is not approved; no settlement rows are written
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+              example:
+                error:
+                  code: CONFLICT
+                  message: Rider settlement cannot be calculated without an approved rate card
+                  details:
+                    code: RIDER_RATE_CARD_NOT_CONFIGURED
+                    week: 2026-W31
+                    affectedDeliveryCount: 1
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
