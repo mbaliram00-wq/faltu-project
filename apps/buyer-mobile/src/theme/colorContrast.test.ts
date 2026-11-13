@@ -37,6 +37,18 @@ function whiteTextContrastOverWhiteImage(scrim: string): number {
   return contrastRatio('#FFFFFF', background);
 }
 
+function compositeRgbaOverBackground(token: string, backgroundHex: string): string {
+  const match = token.match(/^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)$/);
+  if (!match) throw new Error(\`Expected an rgba foreground token, received: \${token}\`);
+  const [, red, green, blue, alphaText] = match;
+  const alpha = Number(alphaText);
+  const background = [0, 1, 2].map((index) => Number.parseInt(backgroundHex.slice(1 + index * 2, 3 + index * 2), 16));
+  const composite = [red, green, blue].map((value, index) =>
+    Math.round(Number(value) * alpha + background[index] * (1 - alpha))
+  );
+  return \`#\${composite.map((value) => value.toString(16).padStart(2, '0')).join('')}\`;
+}
+
 const textOnFillPairs: Array<[string, string, string]> = [
   ['light primary CTA', light.colors.textOnAccentPrimary, light.colors.accent],
   ['dark primary CTA', dark.colors.textOnAccentPrimary, dark.colors.accent],
@@ -217,5 +229,17 @@ describe('buyer-mobile semantic colour contrast', () => {
     const productTile = readFileSync(new URL('../components/ProductTile.tsx', import.meta.url), 'utf8');
     expect(productTile).toContain('backgroundColor: colors.imageScrim');
     expect(productTile).toContain('color: colors.textOnAccent');
+  });
+
+  it('hero muted copy composites to WCAG AA contrast in light and dark mode', () => {
+    const lightRendered = compositeRgbaOverBackground(light.colors.textOnAccentMuted, light.colors.accent);
+    const darkRendered = compositeRgbaOverBackground(dark.colors.textOnAccentMuted, dark.colors.accentDeep);
+    expect(contrastRatio(lightRendered, light.colors.accent)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(darkRendered, dark.colors.accentDeep)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('hero banner uses the shared muted on-accent token', () => {
+    const hero = readFileSync(new URL('../components/HeroBanner.tsx', import.meta.url), 'utf8');
+    expect(hero).toContain('colors.textOnAccentMuted');
   });
 });
