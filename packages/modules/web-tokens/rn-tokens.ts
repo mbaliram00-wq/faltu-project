@@ -193,7 +193,7 @@ export const light: FaltuTheme = {
     /* On-accent text */
     textOnAccent: '#ffffff',
     textOnAccentPrimary: '#ffffff',
-    textOnAccentMuted: 'rgba(255, 255, 255, 0.78)',
+    textOnAccentMuted: 'rgba(255, 255, 255, 0.90)',
     textOnAccentMutedPrimary: '#e6fffb',
     textOnOffer: '#ffffff',
 
@@ -285,7 +285,7 @@ export const dark: FaltuTheme = {
        the Btn call site when isDark (mint accent + white = 1.9:1). */
     textOnAccent: '#ffffff',
     textOnAccentPrimary: '#042f2e',
-    textOnAccentMuted: 'rgba(255, 255, 255, 0.78)',
+    textOnAccentMuted: 'rgba(255, 255, 255, 0.90)',
     textOnAccentMutedPrimary: '#134e4a',
     textOnOffer: '#431407',
 
