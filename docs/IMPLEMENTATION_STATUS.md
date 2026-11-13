@@ -1,6 +1,6 @@
 # Implementation Status vs Architecture
 
-**Last Updated:** 2026-11-06
+**Last Updated:** 2026-11-13
 **Status: Partial** — honest map. Code wins over this file; this file wins over ROADMAP/ARCHITECTURE.
 > AI Phase A/B rows audited 2026-08-16 against code — claims now name real symbols only.
 
@@ -8,6 +8,27 @@
 > 🧪 = prototype (in-memory/`mem*Kv`, heuristic “AI”, shell UI).
 > ❌ = not built.
 > Stage theater (STAGE6–530 checklists) removed 2026-08-08 (recoverable from git history).
+
+## Repository inventory reconciliation — 2026-11-13
+
+**Evidence scope:** GitHub source-tree and source-file inspection on the current `master` snapshot. This corrects package/workspace counts; it does not certify every capability or run local tests.
+
+| Inventory | Current source fact | Interpretation |
+|---|---|---|
+| Backend workspaces | `apps/backend/monolith` and `apps/backend/ws-gateway` | Express modular monolith is the HTTP composition root; WS gateway is a separate process. |
+| Module package directories | **24** under `packages/modules/*` | Includes domain packages and the frontend `web-tokens` package; this is a directory count, not a count of live services. |
+| Monolith imports | **22** distinct `@faltu/modules/*` namespaces in `apps/backend/monolith/src/server.ts` | Import does not mean the package owns a route mount or that every function is operationally verified. |
+| Not imported by monolith | `rider-onboarding`, `web-tokens` | `rider-onboarding` is a policy-neutral state-machine scaffold, not an implemented onboarding API or dispatch/KYC eligibility gate. `web-tokens` is a frontend design-token package. |
+| App workspaces | **20** direct `apps/*` package manifests: 9 web, 9 mobile, 2 TypeScript domain shells (`buyer-app`, `delivery-app`) | Workspace presence does not establish screen completeness, production operation or device acceptance. |
+| Product scope | Restaurant delivery and grocery / quick commerce | Other Swiggy verticals remain out of scope. |
+
+The 22 monolith imports are: `ads`, `cart`, `catalog`, `compliance`, `config`, `darkstore`, `dispatch`, `eta`, `event-bus`, `images`, `inventory`, `map-match`, `moderation`, `notification`, `order`, `payment`, `payout-settlement`, `returns`, `risk-engine`, `supplier`, `support` and `webhooks`.
+
+**CI evidence:** the current workflow defines `pnpm verify`, PostgreSQL/Redis integration, Docker builds and a required aggregate, with the Expo Android matrix conditional on SDK58 upgrade PRs. The current-head commit-status lookup returned no statuses; the available PR-triggered workflow lookup returned no runs for the docs snapshot. This is not evidence of a successful run. Issue [#54 — CI runner allocation](https://github.com/mbaliram00-wq/faltu-project/issues/54) remains open; its recorded runner failures terminate before steps execute. Keep CI and all affected release gates unverified until an exact-head run produces runner and step evidence.
+
+**Verification limitation:** no local checkout, package install, test, build, staging request or physical-device run was performed for this documentation reconciliation. See [the detailed audit](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md).
+
+---
 
 ---
 
