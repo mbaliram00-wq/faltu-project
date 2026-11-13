@@ -42,6 +42,7 @@ Older Stage 1 / multi-service architecture prose is historical and must not be u
 | `analytics-ingest` | POST | `/analytics/events` | `apps/backend/monolith/src/server.ts` | Bearer — any authenticated user (global rate limit) | `ingestAnalyticsEvents` | @faltu/analytics SDK batch ingest; schema-validate + PII scrub + flat-prop strip (`validateEventBatch`), accepted events mirrored to `faltu.analytics` bus topic; 202 `{accepted, rejected}` |
 | `me` | GET | `/me` | `apps/backend/monolith/src/server.ts` | JWT | `getMe` | Current principal + profile fields `{ name?, phone?, email? }` (best-effort) |
 | `me-update` | PATCH | `/me` | `apps/backend/monolith/src/server.ts` | JWT | `updateMe` | Update own `{ name?, email? }` — validation on server; phone immutable |
+| `admin-audit-list` | GET | `/admin/audit` | `apps/backend/monolith/src/server.ts` | admin | `listAdminAuditEvents` | Latest-first append-only write history; `?limit=` 1–200, `?actorId=`, `?resourceType=`; STARTED written before admin mutation handlers; safe normalized resource family only |
 | `openapi-json` | GET | `/openapi.json` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiJson` | Serves `docs/openapi.json` |
 | `openapi-yaml` | GET | `/openapi.yaml` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiYaml` | Serves `docs/openapi.yml` |
 
@@ -380,7 +381,7 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | --- | --- | --- | --- | --- | --- | --- |
 | `payouts-weekly` | POST | `/payouts/weekly` | `packages/modules/payout-settlement/src/routes.ts` | admin | `calculateWeeklySettlements` | C1.2 weekly batch; rider flat ₹25/drop; partner 15% of food gross; READY upsert; READY/PAYOUT_CREATED never overwritten |
 | `payouts-earnings` | GET | `/payouts/earnings/me` | `packages/modules/payout-settlement/src/routes.ts` | rider/partner | `myEarnings` | C1.4 read-only accrual: current week, last settled week, pending payout total |
-| `payouts-list` | GET | `/payouts/settlements` | `packages/modules/payout-settlement/src/routes.ts` | self; admin/support w/ query | `listSettlementsForPayee` | C1.3 payee-scoped statement with order count and minimal linked payout status/reference; no account snapshot or failure reason |
+| `payouts-list` | GET | `/payouts/settlements` | `packages/modules/payout-settlement/src/routes.ts` | rider/partner self; admin/support per-payee with query; admin/support global attention mode | `listSettlementsForPayee` | C1.3 self/per-payee statement; `?attention=stale&staleDays=` skips payee validation and returns a safe projection without payeeId/orderIds/payout details |
 | `payouts-create` | POST | `/payouts/payout` | `packages/modules/payout-settlement/src/routes.ts` | admin | `createPayout` | C1.6 idempotent ledger-only create; rejects client-supplied destination; row remains PENDING; no PSP dependency; settlement → PAYOUT_CREATED (ledger state only) |
 | `payouts-clawback-create` | POST | `/payouts/clawbacks` | `packages/modules/payout-settlement/src/routes.ts` | admin | `createClawback` | C1.5 PENDING clawback; original payout immutable |
 | `payouts-clawback-apply` | POST | `/payouts/clawbacks/:id/apply` | `packages/modules/payout-settlement/src/routes.ts` | admin | `applyClawback` | C1.5 decrement next payout; APPLIED; 409 non-PENDING / exceeds amount |
