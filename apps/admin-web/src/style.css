@@ -292,3 +292,9 @@ body { background:var(--color-bg); color:var(--color-text); }
 .admin-recon-report .admin-inventory-summary { margin:.65rem 0; }
 .admin-issue-list { margin:.25rem 0; padding-left:1.1rem; }
 .admin-issue-list li { margin:.35rem 0; font-size:.8rem; overflow-wrap:anywhere; }
+
+
+/* Keep wide operational grids usable on narrow screens without page-level overflow. */
+.admin-data-card { min-width:0; overflow-x:auto; overscroll-behavior-x:contain; }
+.admin-ops-panel { overflow-x:auto; overscroll-behavior-x:contain; }
+.admin-content > .card { min-width:0; }
