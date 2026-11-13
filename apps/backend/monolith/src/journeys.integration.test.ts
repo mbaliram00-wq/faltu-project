@@ -370,7 +370,7 @@ describe('E2E journeys (optional, live server)', () => {
     rider = await mint(SEED.riderId, 'rider');
   });
 
-  it('J1 — food journey: pay → accept → prep → pack → assign → pick → deliver → settle', async (ctx) => {
+  it('J1 — food journey: pay → accept → prep → pack → assign → deliver; rider payout stays blocked without an approved rate card', async (ctx) => {
     if (!live || !buyer || !admin || !partner || !rider) {
       ctx.skip();
       return;
@@ -409,32 +409,22 @@ describe('E2E journeys (optional, live server)', () => {
     // Delivery closes only after verified proof of delivery (server-enforced).
     await proveDelivery(order.id, deliveryToken!, buyer);
 
-    // Money: the payment stays CONFIRMED (the order is delivered, not settled —
-    // SETTLED is the refund/return close-out state). The rider's money shows up
-    // in the weekly settlement, which is what a real payout runs on.
+    // The payment remains CONFIRMED after normal delivery. Rider weekly
+    // settlement is deliberately fail-closed until Finance/Operations approve
+    // a versioned rate card; never manufacture earnings from a placeholder.
     const pay = await call('GET', `/payments/${payment.id}`, { token: buyer });
     expect(pay.body.status).toBe('CONFIRMED');
     expect(pay.body.amountPaisa).toBe(order.totalPaisa);
 
     const week = isoWeek(new Date());
     const weekly = await call('POST', '/payouts/weekly', { token: admin, body: { week } });
-    expect([200, 201], JSON.stringify(weekly.body)).toContain(weekly.status);
-    const settlements = await call(
-      'GET',
-      `/payouts/settlements?payeeId=${assignedRiderId}&payeeType=rider`,
-      { token: admin },
-    );
-    expect(settlements.status, JSON.stringify(settlements.body)).toBe(200);
-    const mine = (settlements.body as { week: string; orderIds: string[]; grossPaisa: number }[]).find(
-      (s) => s.week === week,
-    );
-    // The weekly batch is a week-close SNAPSHOT: a settlement that was already
-    // readied is frozen (payout-settlement "does not overwrite READY"), so the
-    // order set of an existing settlement is not a reliable per-order probe.
-    // What must hold: the delivering rider carries a settlement for the week
-    // (the rider is on the payout ledger) with a non-zero gross.
-    expect(mine, 'no rider settlement for the delivery week').toBeTruthy();
-    expect(mine!.grossPaisa).toBeGreaterThan(0);
+    expect(weekly.status, JSON.stringify(weekly.body)).toBe(409);
+    expect(weekly.body.error?.code).toBe('CONFLICT');
+    expect(weekly.body.error?.details).toMatchObject({
+      code: 'RIDER_RATE_CARD_NOT_CONFIGURED',
+      week,
+    });
+    expect(weekly.body.error?.details?.affectedDeliveryCount).toBeGreaterThan(0);
     // The per-order money input: the delivery is attributed to that rider.
     const assignment = await call('GET', `/dispatch/assignments/${order.id}`, { token: admin });
     expect(assignment.status).toBe(200);
