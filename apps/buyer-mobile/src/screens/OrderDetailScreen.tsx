@@ -252,7 +252,7 @@ export function OrderDetailScreen() {
       <View style={styles.actions}>
         {CANCELLABLE.has(String(order.status)) ? (
           <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.danger }]} onPress={() => setCancelVisible(true)} accessibilityRole="button">
-            <Text style={styles.actionBtnText}>Cancel Order</Text>
+            <Text style={[styles.actionBtnText, { color: colors.textOnError }]}>Cancel Order</Text>
           </TouchableOpacity>
         ) : null}
 
