@@ -15,6 +15,7 @@ import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest
 import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
+import { createAdminAuditMiddleware } from './admin-audit.js';
 import { ordersListFork } from './versioned-handlers.js';
 import {
   parseOrderEventsCursor,
@@ -752,6 +753,15 @@ app.use(expressAuth(redisKv as unknown as SessionKv));
 app.use(attachCookieAuth(redisKv as unknown as SessionKv));
 app.use(revocationGuard(redisKv as unknown as Parameters<typeof revocationGuard>[0]));
 app.use(accountStatusGuard);
+// Auth is already attached here. Record admin mutations before the response
+// is sent; no body, query string, customer PII or financial destination is stored.
+app.use(createAdminAuditMiddleware(
+  (event) => prisma.adminAuditEvent.create({ data: event }),
+  (error, event) => logger.error(
+    { error, actorId: event.actorId, method: event.method, resourceType: event.resourceType },
+    'Admin audit event could not be persisted',
+  ),
+));
 app.use(csrfGuard);
 
 const limiter = rateLimit({
@@ -1761,6 +1771,52 @@ app.use('/notifications', createNotificationRoutes({
     !user.jti || !(await isSessionRevoked(redisKv, user.jti)),
 }));
 app.use('/compliance', createComplianceRoutes());
+
+app.get(
+  '/admin/audit',
+  adminLimiter,
+  requireAuth,
+  requireRole('admin'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const rawLimit = req.query['limit'];
+    const limit = rawLimit === undefined ? 50 : Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      throw badRequest('limit must be an integer between 1 and 200');
+    }
+    const rawActorId = req.query['actorId'];
+    const actorId = typeof rawActorId === 'string' ? rawActorId.trim() : undefined;
+    if (actorId !== undefined && (actorId.length === 0 || actorId.length > 128)) {
+      throw badRequest('actorId must be between 1 and 128 characters');
+    }
+    const rawResource = req.query['resourceType'];
+    const resourceType = typeof rawResource === 'string' ? rawResource.trim().toLowerCase() : undefined;
+    if (resourceType !== undefined && !/^[a-z0-9_-]{1,48}$/.test(resourceType)) {
+      throw badRequest('resourceType must be a valid resource family');
+    }
+    const events = await prisma.adminAuditEvent.findMany({
+      where: {
+        ...(actorId ? { actorId } : {}),
+        ...(resourceType ? { resourceType } : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit,
+      select: {
+        id: true,
+        actorId: true,
+        actorRole: true,
+        method: true,
+        resourceType: true,
+        route: true,
+        outcome: true,
+        responseStatus: true,
+        requestId: true,
+        createdAt: true,
+      },
+    });
+    res.json(events);
+  }),
+);
+
 app.use('/payouts', adminLimiter, createPayoutSettlementRoutes());
 /** Account registration (passkey enrollment starts from here). */
 app.post(
