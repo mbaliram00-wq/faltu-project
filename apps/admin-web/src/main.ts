@@ -621,7 +621,7 @@ function render() {
         ${!loading && !loadError && loadedAt ? `<span class="muted">Snapshot refreshed ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago</span>` : ''}
       </section>` : ''}
       <header class="admin-header">
-        <a class="admin-brand" href="#panel-overview" aria-label="Faltu Admin home">
+        <a class="admin-brand" href="${me ? '#panel-overview' : '#'}" aria-label="Faltu Admin home">
           <span class="admin-brand-mark" aria-hidden="true">F</span>
           <span><strong>faltu</strong><small>OPERATIONS CONSOLE</small></span>
         </a>
