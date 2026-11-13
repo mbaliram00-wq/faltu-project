@@ -280,11 +280,20 @@ export async function getStaleSettlements(
     select: { settlementId: true },
   });
   const paidIds = new Set(paid.map((p) => p.settlementId).filter(Boolean) as string[]);
-  return rows.filter((row) => !paidIds.has(row.id) && (row.payeeType === 'rider' || row.payeeType === 'partner')).map((row) => ({
-    ...row,
-    status: 'READY' as const,
-    payeeType: row.payeeType === 'rider' ? 'rider' as const : 'partner' as const,
-  }));
+  return rows
+    .filter((row) => !paidIds.has(row.id) && (row.payeeType === 'rider' || row.payeeType === 'partner'))
+    .map((row) => ({
+      id: row.id,
+      payeeType: row.payeeType === 'rider' ? 'rider' as const : 'partner' as const,
+      week: row.week,
+      grossPaisa: row.grossPaisa,
+      deductionsPaisa: row.deductionsPaisa,
+      netPaisa: row.netPaisa,
+      status: 'READY' as const,
+      readiedAt: row.readiedAt,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    }));
 }
 
 /** C1.6: Create payout ledger entry (idempotent); unverified PSP destinations fail closed. */
