@@ -37,7 +37,7 @@ vi.mock('../theme/ThemeProvider', () => ({
 
 import { BillSummary } from './BillSummary';
 
-type AnyEl = { type?: unknown; props?: Record<string, unknown> };
+interface AnyEl { type?: unknown; props?: Record<string, unknown> }
 
 /** Flatten the element tree into an ordered list of rendered strings. */
 function strings(node: unknown, out: string[] = []): string[] {

@@ -18,6 +18,8 @@ import {
   type InventoryLevel,
   type PromoCode,
   type OrderTimeline,
+  type InventoryAdjustment,
+  type ReconciliationReport,
   type SupportCase,
   type SupportTimelineEntry,
 } from '@faltu/api-client';
@@ -78,12 +80,16 @@ let inventoryStoreId = '';
 let promos: PromoCode[] = [];
 let returnRequests: ReturnRequest[] = [];
 let supportCases: SupportCase[] = [];
+let supportCasesError = '';
 let supportCaseFilter: 'all' | 'OPEN' | 'RESOLVED' | 'CLOSED' = 'OPEN';
 let supportMutationBusy = false;
 let activeSupportCase: SupportCase | null = null;
 let activeSupportTimeline: SupportTimelineEntry[] = [];
 let supportCaseLoadingId = '';
 let inventorySummary: { storeId: string; totalProducts: number; outCount: number; lowCount: number } | null = null;
+let inventoryAdjustments: InventoryAdjustment[] = [];
+let inventoryReconciliation: ReconciliationReport | null = null;
+let inventoryReconLoading = false;
 let svcLat = '';
 let svcLng = '';
 /** Timestamp of the last successful authoritative refresh (control-plane freshness). */
@@ -198,12 +204,16 @@ function clearAdminView(): void {
   promos = [];
   returnRequests = [];
   supportCases = [];
+  supportCasesError = '';
   supportCaseFilter = 'OPEN';
   supportMutationBusy = false;
   activeSupportCase = null;
   activeSupportTimeline = [];
   supportCaseLoadingId = '';
   inventorySummary = null;
+  inventoryAdjustments = [];
+  inventoryReconciliation = null;
+  inventoryReconLoading = false;
   storeSearch = '';
   storeServiceFilter = 'all';
   loadedAt = 0;
@@ -409,12 +419,15 @@ async function refresh() {
   } catch {
     returnRequests = [];
   }
+  supportCasesError = '';
   try {
     supportCases = await api.listSupportCases({ limit: 100 });
-  } catch {
+  } catch (error) {
     supportCases = [];
+    supportCasesError = error instanceof Error ? error.message : 'Support cases could not be loaded';
   }
   inventorySummary = null;
+  inventoryReconciliation = null;
   try {
     if (inventoryStoreId) {
       const inv = await api.listStoreInventory(inventoryStoreId, { limit: 200 });
@@ -424,9 +437,17 @@ async function refresh() {
       } catch {
         inventorySummary = null;
       }
+      try {
+        inventoryAdjustments = await api.listInventoryAdjustments(inventoryStoreId, { limit: 20 });
+      } catch {
+        inventoryAdjustments = [];
+      }
+    } else {
+      inventoryAdjustments = [];
     }
   } catch {
     if (inventoryStoreId) inventoryByStore.delete(inventoryStoreId);
+    inventoryAdjustments = [];
   }
   loadedAt = Date.now();
   } catch (e) {
@@ -600,7 +621,7 @@ function render() {
         ${!loading && !loadError && loadedAt ? `<span class="muted">Snapshot refreshed ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago</span>` : ''}
       </section>` : ''}
       <header class="admin-header">
-        <a class="admin-brand" href="#panel-overview" aria-label="Faltu Admin home">
+        <a class="admin-brand" href="${me ? '#panel-overview' : '#'}" aria-label="Faltu Admin home">
           <span class="admin-brand-mark" aria-hidden="true">F</span>
           <span><strong>faltu</strong><small>OPERATIONS CONSOLE</small></span>
         </a>
@@ -640,7 +661,7 @@ function render() {
             <div class="admin-page-actions"><span class="admin-updated">${loadedAt ? `Updated ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago` : 'Waiting for data'}</span></div>
           </div>
           <nav class="admin-mobile-nav" aria-label="Admin sections">
-            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-support">Support</a><a href="#panel-finance">Payments</a><a href="#panel-system">System</a>
+            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-returns">Returns</a><a href="#panel-support">Support</a><a href="#panel-stores">Stores</a><a href="#panel-inventory">Inventory</a><a href="#panel-promos">Promotions</a><a href="#panel-finance">Payments</a><a href="#panel-config">Configuration</a><a href="#panel-system">System</a>
           </nav>` : ''}
       ${!me ? '<section class="card admin-login">' : ''}
       ${!me ? '<div class="admin-login-copy"><span class="admin-eyebrow">SECURE CONTROL PLANE</span><h1>Administrator sign in</h1><p class="muted">Access is limited to provisioned administrator accounts. Customer accounts cannot enter this workspace.</p></div>' : ''}
@@ -1100,8 +1121,8 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card" id="panel-inventory">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Inventory</h2>
+      <section class="card admin-data-card" id="panel-inventory">
+        <div class="admin-section-heading"><div><h2 style="margin:0;font-size:1.05rem">Inventory & reconciliation</h2><p class="muted">Facility-scoped stock levels, adjustment history and discrepancy checks</p></div></div>
         <div class="row" style="gap:.35rem;align-items:end">
           <div style="flex:1">
             <label>Store ID</label>
@@ -1141,6 +1162,29 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
               })()
             : '<p class="muted" style="margin:.5rem 0">Enter a store ID to view inventory</p>'
         }
+        ${inventoryStoreId ? `
+          <div class="admin-inventory-recon-tools">
+            <button type="button" id="runInvReconciliation" class="ghost" ${inventoryReconLoading ? 'disabled' : ''}>${inventoryReconLoading ? 'Checking…' : 'Run reconciliation'}</button>
+            <span class="muted">Read-only check · ${inventoryAdjustments.length} recent adjustments loaded</span>
+          </div>` : ''}
+        ${inventoryReconciliation ? `
+          <div class="admin-recon-report">
+            <div class="admin-section-heading"><strong>Reconciliation result</strong><small class="muted">Checked ${escapeHtml(new Date(inventoryReconciliation.checkedAt).toLocaleString('en-IN'))}</small></div>
+            <div class="admin-inventory-summary">
+              <div><small>Discrepancies</small><strong>${inventoryReconciliation.discrepancies.length}</strong></div>
+              <div><small>Stuck operations</small><strong>${inventoryReconciliation.stuckOperations.length}</strong></div>
+            </div>
+            ${inventoryReconciliation.discrepancies.length ? `<h3>Discrepancies</h3><ul class="admin-issue-list">${inventoryReconciliation.discrepancies.map((item) => `<li><strong>${escapeHtml(item.kind)}</strong> · ${escapeHtml(item.detail)}</li>`).join('')}</ul>` : ''}
+            ${inventoryReconciliation.stuckOperations.length ? `<h3>Stuck stock operations</h3><ul class="admin-issue-list">${inventoryReconciliation.stuckOperations.map((item) => `<li><strong>${escapeHtml(item.kind)}</strong> · <code>${escapeHtml(item.operationKey)}</code> · ${item.createdAt === null ? 'no source event (legacy)' : escapeHtml(item.createdAt)}</li>`).join('')}</ul>` : ''}
+            ${inventoryReconciliation.discrepancies.length === 0 && inventoryReconciliation.stuckOperations.length === 0 ? '<p class="muted">No discrepancies or stuck operations were returned.</p>' : ''}
+          </div>` : ''}
+        ${inventoryStoreId ? `
+          <h3 class="admin-subheading">Recent inventory adjustments</h3>
+          <table><thead><tr><th>When</th><th>Product</th><th>From</th><th>To</th><th>Change</th></tr></thead>
+            <tbody>${inventoryAdjustments.length ? inventoryAdjustments.slice(0, 10).map((adjustment) => `
+              <tr><td class="muted">${escapeHtml(new Date(adjustment.createdAt).toLocaleString('en-IN'))}</td><td><code>${short(adjustment.productId)}</code></td><td>${adjustment.fromQty}</td><td>${adjustment.toQty}</td><td>${adjustment.delta > 0 ? '+' : ''}${adjustment.delta}</td></tr>
+            `).join('') : '<tr><td colspan="5" class="muted">No inventory adjustments returned for this facility.</td></tr>'}</tbody>
+          </table>` : ''}
       </section>
 
       <section class="card" id="panel-promos">
@@ -1218,6 +1262,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
           </select></label>
           <button type="button" id="applySupportFilter" class="ghost">Apply</button>
         </div>
+        ${supportCasesError ? `<div class="admin-load-error" role="alert"><strong>Support queue unavailable.</strong> ${escapeHtml(supportCasesError)} <button type="button" class="ghost" id="retrySupportCases">Retry</button></div>` : ''}
         <table>
           <thead><tr><th>Case</th><th>Intent</th><th>Order</th><th>Status</th><th>Last updated</th><th></th></tr></thead>
           <tbody>
@@ -1229,7 +1274,9 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
                 <td><span class="badge">${escapeHtml(supportCase.status)}</span></td>
                 <td class="muted">${escapeHtml(new Date(supportCase.updatedAt).toLocaleString('en-IN'))}</td>
                 <td><button type="button" class="ghost" data-support-view="${escapeHtml(supportCase.id)}">Review</button></td>
-              </tr>`).join('') : '<tr><td colspan="6" class="muted admin-empty-state">No support cases in this queue.</td></tr>'}
+              </tr>`).join('') : supportCasesError
+                ? '<tr><td colspan="6" class="muted admin-empty-state">Support case rows could not be loaded. Use Retry above.</td></tr>'
+                : '<tr><td colspan="6" class="muted admin-empty-state">No support cases in this queue.</td></tr>'}
           </tbody>
         </table>
       </section>
@@ -1248,7 +1295,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
               </div>
               ${activeSupportCase.status !== 'CLOSED' ? `
                 <label for="support-reply-body">Reply to customer or rider</label>
-                <textarea id="support-reply-body" rows="3" maxlength="4000" placeholder="Write a clear response. Do not include internal-only notes."></textarea>
+                <textarea id="support-reply-body" rows="3" placeholder="Write a clear response. Do not include internal-only notes."></textarea>
                 <button type="button" id="sendSupportReply" ${supportMutationBusy ? 'disabled' : ''}>Send reply</button>` : '<p class="muted">This case is closed. Reopen it before sending another reply.</p>'}
             </div>
             <aside><h3>Order & case timeline</h3>
@@ -1285,8 +1332,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
 
       ` : ''}
       <p class="status admin-status" role="status" aria-live="polite">${escapeHtml(statusMsg)}</p>
-        </div>
-      </div>` : ''}
+      ${me ? '</div></div>' : ''}
     </main>
   `;
   if (modalHtml) root!.insertAdjacentHTML('beforeend', modalHtml);
@@ -1348,6 +1394,9 @@ bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
       const target = (link as HTMLAnchorElement).getAttribute('href');
       document.querySelectorAll(`.admin-nav-link[href="${target}"]`).forEach((item) => item.classList.add('is-active'));
     });
+  });
+  bindEvent(document.querySelector('#retrySupportCases'), 'click', () => {
+    void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
   });
   bindEvent(document.querySelector('#applySupportFilter'), 'click', () => {
     supportCaseFilter = (document.querySelector('#supportCaseFilter') as HTMLSelectElement | null)?.value as typeof supportCaseFilter ?? 'OPEN';
@@ -1633,9 +1682,25 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
 
   bindEvent(document.querySelector('#loadInv'), 'click', () => {
     inventoryStoreId = (document.querySelector('#invStoreId') as HTMLInputElement | null)?.value.trim() ?? '';
+    inventoryReconciliation = null;
     void refresh()
       .then(() => setStatus(inventoryStoreId ? `Inventory loaded for ${short(inventoryStoreId)}` : 'Enter a store ID'))
       .catch((e) => setStatus(String(e)));
+  });
+  bindEvent(document.querySelector('#runInvReconciliation'), 'click', () => {
+    if (!inventoryStoreId) return;
+    inventoryReconLoading = true;
+    render();
+    void client().reconcileStore(inventoryStoreId)
+      .then((report) => {
+        inventoryReconciliation = report;
+        setStatus(`Reconciliation checked ${short(inventoryStoreId)} · ${report.discrepancies.length} discrepancy(s)`);
+      })
+      .catch((error) => setStatus(error instanceof Error ? error.message : String(error)))
+      .finally(() => {
+        inventoryReconLoading = false;
+        render();
+      });
   });
 
   document.querySelectorAll('[data-restock]').forEach((btn) => {

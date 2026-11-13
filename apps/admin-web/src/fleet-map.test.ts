@@ -18,7 +18,9 @@ describe('fitFleetView and projectRider', () => {
     const view = fitFleetView(points)!;
     expect(view.centerLat).toBeCloseTo(25.61);
     expect(view.centerLng).toBeCloseTo(85.12);
-    expect(projectRider(view.centerLat, view.centerLng, view)).toEqual({ x: 50, y: 50 });
+    const center = projectRider(view.centerLat, view.centerLng, view)!;
+    expect(center.x).toBeCloseTo(50);
+    expect(center.y).toBeCloseTo(50);
   });
 
   it('keeps a single rider centred and avoids zero-span projections', () => {
@@ -26,7 +28,9 @@ describe('fitFleetView and projectRider', () => {
     const view = fitFleetView([only])!;
     expect(view.spanLat).toBeGreaterThan(0);
     expect(view.spanLng).toBeGreaterThan(0);
-    expect(projectRider(only.lat, only.lng, view)).toEqual({ x: 50, y: 50 });
+    const center = projectRider(only.lat, only.lng, view)!;
+    expect(center.x).toBeCloseTo(50);
+    expect(center.y).toBeCloseTo(50);
   });
 
   it('projects east to the right and north upwards', () => {

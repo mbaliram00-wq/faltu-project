@@ -64,7 +64,7 @@ const LocationCtx = createContext<LocationContextValue | null>(null);
 export interface ServiceabilityLike {
   serviceable: boolean;
   scope?: 'store' | 'city';
-  hits?: Array<{
+  hits?: {
     storeId?: string | null;
     serviceable?: boolean;
     cuisine?: string | null;
@@ -73,7 +73,7 @@ export interface ServiceabilityLike {
     openNow: boolean;
     openLocal: string;
     closeLocal: string;
-  }>;
+  }[];
   best?: { cityName: string; etaMinutes: number | null; openNow: boolean; openLocal: string; closeLocal: string } | null;
 }
 

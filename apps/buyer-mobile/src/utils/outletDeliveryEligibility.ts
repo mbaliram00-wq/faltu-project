@@ -6,10 +6,10 @@
 export type OutletDeliveryEligibility = 'available' | 'unavailable';
 
 export interface OutletServiceabilityResult {
-  hits?: Array<{
+  hits?: {
     storeId?: string | null;
     serviceable?: boolean;
-  }>;
+  }[];
 }
 
 export function outletDeliveryEligibility(

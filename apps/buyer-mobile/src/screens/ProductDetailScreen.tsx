@@ -52,9 +52,9 @@ export function ProductDetailScreen() {
   const insets = useSafeAreaInsets();
   const network = useNetworkStatus();
 
-  const productId: string = String(route.params?.productId ?? '');
+  const productId = String(route.params?.productId ?? '');
   const routeProduct = (route.params?.product ?? null) as StoreProduct | null;
-  const routeStoreId: string = String(route.params?.storeId ?? '');
+  const routeStoreId = String(route.params?.storeId ?? '');
 
   const { products } = useCatalog();
   const catalogRef = useRef(products);
@@ -132,7 +132,6 @@ export function ProductDetailScreen() {
     setSiblings([]);
     setRelated([]);
     void refresh();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- productId+refresh cover param swaps (variant select)
   }, [productId, refresh]);
 
   // Revalidate when app returns to foreground (prices/stock drift).
@@ -599,21 +598,25 @@ export function ProductDetailScreen() {
                         if (!ok) logEvent('pdp.add_fail', { productId: rid, reason: 'api' });
                       })
                     }
-                    onDec={async () => {
-                      try {
-                        await adjustQty(rid, -1);
-                        logEvent('pdp.qty_change', { productId: rid, qty: Math.max(0, (cartItems[rid] ?? 0) - 1) });
-                      } catch {
-                        toast('error', 'Could not update quantity');
-                      }
+                    onDec={() => {
+                      void (async () => {
+                        try {
+                          await adjustQty(rid, -1);
+                          logEvent('pdp.qty_change', { productId: rid, qty: Math.max(0, (cartItems[rid] ?? 0) - 1) });
+                        } catch {
+                          toast('error', 'Could not update quantity');
+                        }
+                      })();
                     }}
-                    onInc={async () => {
-                      try {
-                        await adjustQty(rid, 1);
-                        logEvent('pdp.qty_change', { productId: rid, qty: (cartItems[rid] ?? 0) + 1 });
-                      } catch {
-                        toast('error', 'Could not update quantity');
-                      }
+                    onInc={() => {
+                      void (async () => {
+                        try {
+                          await adjustQty(rid, 1);
+                          logEvent('pdp.qty_change', { productId: rid, qty: (cartItems[rid] ?? 0) + 1 });
+                        } catch {
+                          toast('error', 'Could not update quantity');
+                        }
+                      })();
                     }}
                     onToggleFavorite={() => void toggleFavorite(String(r.storeId), rid)}
                     onPress={() =>

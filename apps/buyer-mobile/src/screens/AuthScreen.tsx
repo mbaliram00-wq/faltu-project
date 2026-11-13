@@ -58,7 +58,7 @@ export function AuthScreen() {
     return () => { if (cooldownRef.current) clearInterval(cooldownRef.current); };
   }, []);
 
-  const startCooldown = useCallback((seconds: number = 60) => {
+  const startCooldown = useCallback((seconds = 60) => {
     if (cooldownRef.current) clearInterval(cooldownRef.current);
     setCooldown(seconds > 0 ? seconds : 60);
     cooldownRef.current = setInterval(() => {
