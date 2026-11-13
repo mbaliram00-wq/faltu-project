@@ -28,7 +28,10 @@ export type AdminActionKind =
   | 'RESOLVE_SUPPORT_CASE'
   | 'CLOSE_SUPPORT_CASE'
   | 'REOPEN_SUPPORT_CASE'
-  | 'REPLY_SUPPORT_CASE';
+  | 'REPLY_SUPPORT_CASE'
+  | 'MODERATION_APPROVE'
+  | 'MODERATION_REJECT'
+  | 'MODERATION_ESCALATE';
 
 export interface ActionImpact {
   title: string;
@@ -171,6 +174,27 @@ export function actionImpact(kind: AdminActionKind, target: string): ActionImpac
         title: 'Reopen support case?',
         message: `Support case ${target} will return to the OPEN queue for follow-up.`,
         confirmLabel: 'Reopen case',
+        tone: 'primary',
+      };
+    case 'MODERATION_APPROVE':
+      return {
+        title: 'Approve marketplace content?',
+        message: `Review ${target} will be approved and the moderation result changed to ALLOW. Confirm that the content is appropriate for Faltu's grocery or restaurant-delivery marketplace.`,
+        confirmLabel: 'Approve content',
+        tone: 'danger',
+      };
+    case 'MODERATION_REJECT':
+      return {
+        title: 'Reject marketplace content?',
+        message: `Review ${target} will be marked REJECTED. Confirm the moderation reasons and applicable marketplace policy before proceeding.`,
+        confirmLabel: 'Reject content',
+        tone: 'danger',
+      };
+    case 'MODERATION_ESCALATE':
+      return {
+        title: 'Escalate marketplace content?',
+        message: `Review ${target} will be marked ESCALATED for further investigation. It will remain in the moderation history.`,
+        confirmLabel: 'Escalate review',
         tone: 'primary',
       };
     case 'REPLY_SUPPORT_CASE':
