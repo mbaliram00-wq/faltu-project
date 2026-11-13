@@ -8,6 +8,14 @@ Define how ChatGPT and the local OpenCode V2 team coordinate work in Faltu. GitH
 
 Faltu is a Bihar-first product for grocery/quick commerce and restaurant delivery only. Do not add dine-in, table booking, travel or unrelated services.
 
+## Agent instruction authority
+
+- Root `AGENTS.md` is the repository-wide invariant and safety layer.
+- `.opencode/agents/<id>.md` frontmatter is the executable source of truth for OpenCode V2 `mode`, `steps` and ordered `permissions`; the profile body is the role contract.
+- `.opencode/agents/README.md` is the human-readable discovery index. This operations guide and `OPENCODE_AGENT_TEAM.md` explain routing and ownership; their permission descriptions are summaries, not enforcement.
+- Resolve conflicts using the stricter safety interpretation, then reconcile the source files. Never loosen a profile solely to make a task proceed.
+- Add/remove/rename a profile together with the root guide, directory index and team standard. Run `pnpm check:agent-instructions`; `pnpm check:docs`, `pnpm check:monorepo` and `pnpm verify` include it through the docs gate.
+
 ## Entry points
 
 - Read root `AGENTS.md` before work.
@@ -87,6 +95,6 @@ Use the narrowest owner that matches the changed source and user workflow. This 
 
 ## Verification
 
-Use repository-supported Node/pnpm versions. Run `pnpm check:agents` and its focused test, then focused module tests and app-specific checks, `pnpm check:monorepo` and `pnpm verify` when feasible. `opencode --version` and `opencode agent list` remain local runtime checks; GitHub static inspection cannot prove them. Report exact commands, working directory, exit codes, CI links and untested areas. Do not guess why CI failed when steps/logs are unavailable.
+Use repository-supported Node/pnpm versions. Run `pnpm check:agents` and `pnpm check:agent-instructions` for agent policy shape, focused module tests and app-specific checks, then `pnpm check:monorepo` and `pnpm verify` when feasible. The docs gate runs the agent-instruction validator. Root `pnpm verify` is the configured local unit/build/static gate; it does not run `pnpm test:integration`, `pnpm demo:e2e`, Maestro flows or physical-device validation. The docs script also invokes environment-doc and workspace checks, so do not describe those checks as absent merely because they are not listed as direct `verify` subcommands. `opencode --version` and `opencode agent list` remain local runtime checks; GitHub static inspection cannot prove them. Report exact commands, working directory, exit codes, CI links and untested areas. Do not guess why CI failed when steps/logs are unavailable.
 
-OpenCode profiles target V2 Markdown frontmatter. Validate CLI compatibility with `opencode --version`, role discovery with `opencode agent list`, and delegation/permission behavior using disposable tasks. These checks cannot be proven by GitHub file inspection alone.
+OpenCode profiles target V2 Markdown frontmatter. Validate runtime compatibility with `opencode --version`, role discovery with `opencode agent list`, and ordered allow/ask/deny behavior using disposable tasks that cannot touch production resources. Static GitHub checks cannot prove CLI discovery or runtime permission enforcement; record the CLI version and probe results separately.
