@@ -26,7 +26,6 @@ export default tseslint.config(
             'apps/delivery-app/vitest.setup.ts',
             // Buyer Expo config/test runners are TypeScript but intentionally
             // outside the app tsconfig include list.
-            'apps/buyer-mobile/app.config.ts',
             'apps/buyer-mobile/vitest.config.ts',
             'apps/buyer-mobile/vitest.tsx.config.ts',
           ],
@@ -51,6 +50,13 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-misused-promises': 'error',
+    },
+  },
+  {
+    files: ['**/*.test.ts', '**/*.test.tsx'],
+    rules: {
+      // Intentional no-op stubs in test doubles are legitimate empty functions.
+      '@typescript-eslint/no-empty-function': 'off',
     },
   },
 )

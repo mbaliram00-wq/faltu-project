@@ -240,7 +240,13 @@ export function HomeProvider({ children }: { children: ReactNode }) {
           { text: 'Cancel', style: 'cancel' },
           {
             text: 'Clear & add',
-            onPress: async () => { await clearCart(); await addToCart(storeId, productId); toast('success', 'Added to cart'); },
+            onPress: () => {
+              void (async () => {
+                await clearCart();
+                await addToCart(storeId, productId);
+                toast('success', 'Added to cart');
+              })();
+            },
           },
         ]);
         return;

@@ -18,7 +18,7 @@ import { useAuth } from '../hooks/useAuth';
 import { parseDeepLink, isValidId } from './deepLinkRoute';
 
 /** Screens of HomeStack (see nav/stacks.tsx) — deep links land here nested. */
-type HomeStackParams = {
+type HomeStackParams = { // eslint-disable-line @typescript-eslint/consistent-type-definitions
   homeMain: undefined;
   restaurant: { storeId: string };
   storeDetail: { storeId: string };
@@ -27,7 +27,7 @@ type HomeStackParams = {
   addressPicker: undefined;
   offers: undefined;
 };
-type TabParamList = {
+type TabParamList = { // eslint-disable-line @typescript-eslint/consistent-type-definitions
   home: NavigatorScreenParams<HomeStackParams> | undefined;
   search: undefined; cart: undefined; orders: undefined; profile: undefined;
 };
