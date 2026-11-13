@@ -292,7 +292,7 @@ export function SearchScreen() {
           accessibilityLabel="Search by voice"
           style={[styles.filterBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
         >
-          <Feather name="mic" size={18} color={colors.accentDeep} />
+          <Feather name="mic" size={18} color={colors.accent} />
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => setFiltersOpen(true)}
@@ -319,7 +319,7 @@ export function SearchScreen() {
           >
             {voice.state.status === 'requesting_permission' || voice.state.status === 'starting' ? (
               <View style={styles.voiceRow} testID="voice-status">
-                <ActivityIndicator size="small" color={colors.accentDeep} />
+                <ActivityIndicator size="small" color={colors.accent} />
                 <Text style={styles.voiceText}>Getting ready…</Text>
               </View>
             ) : null}
@@ -327,7 +327,7 @@ export function SearchScreen() {
             {voice.state.status === 'listening' ? (
               <View testID="voice-status">
                 <View style={styles.voiceRow}>
-                  <Feather name="mic" size={16} color={colors.accentDeep} />
+                  <Feather name="mic" size={16} color={colors.accent} />
                   <Text
                     style={[styles.voiceText, voice.state.partial ? undefined : styles.voiceMuted]}
                     numberOfLines={2}
@@ -342,7 +342,7 @@ export function SearchScreen() {
                   accessibilityLabel="Stop voice search"
                   style={styles.voiceBtn}
                 >
-                  <Feather name="square" size={12} color="#ffffff" />
+                  <Feather name="square" size={12} color={colors.textOnAccentPrimary} />
                   <Text style={styles.voiceBtnText}>Stop</Text>
                 </TouchableOpacity>
               </View>
@@ -350,7 +350,7 @@ export function SearchScreen() {
 
             {voice.state.status === 'finalizing' ? (
               <View style={styles.voiceRow} testID="voice-status">
-                <ActivityIndicator size="small" color={colors.accentDeep} />
+                <ActivityIndicator size="small" color={colors.accent} />
                 <Text style={styles.voiceText}>Searching…</Text>
               </View>
             ) : null}
@@ -781,10 +781,10 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       minHeight: 36,
       paddingHorizontal: 12,
       borderRadius: 18,
-      backgroundColor: colors.accentDeep,
+      backgroundColor: colors.accent,
       justifyContent: 'center',
     },
-    voiceBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '600' },
+    voiceBtnText: { color: colors.textOnAccentPrimary, fontSize: 13, fontWeight: '600' },
     voiceBtnGhost: {
       minHeight: 36,
       paddingHorizontal: 12,
