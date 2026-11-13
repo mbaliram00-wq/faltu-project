@@ -1,6 +1,7 @@
 # Faltu domain module inventory
 
-**Verified against:** `master` at commit `2d91edca5577db9f40a3914d9ff44b25ba86872e` (2026-11-04).
+**Status:** Partial — inventory index, not a runtime certification.  
+**Verified against:** current `master` tree snapshot `cdf177b71ad67bb1a882a4e762629ff332b31f16` (2026-11-13); composition source blob `864af207c4ed2c44b6a60cfed5eadfc8bab8f7b3`.
 **Authority:** source imports and composition in `apps/backend/monolith/src/server.ts`; package manifests under `packages/modules/*`.
 **Product scope:** restaurant delivery and grocery / quick commerce only.
 
@@ -19,7 +20,7 @@ Do not introduce microservices or duplicate role-specific business rules as part
 
 ## Domain packages
 
-There are **23 package directories** under `packages/modules/*`. The monolith source currently imports **22** of those package namespaces. Importing a package does not automatically mean it owns an HTTP mount; some packages are libraries or injected capabilities.
+There are **24 package directories** under `packages/modules/*`. The current monolith composition source imports **22** package namespaces: `ads`, `cart`, `catalog`, `compliance`, `config`, `darkstore`, `dispatch`, `eta`, `event-bus`, `images`, `inventory`, `map-match`, `moderation`, `notification`, `order`, `payment`, `payout-settlement`, `returns`, `risk-engine`, `supplier`, `support` and `webhooks`. The two directories not imported by `apps/backend/monolith/src/server.ts` are `rider-onboarding` and `web-tokens`. Importing a package does not mean it owns an HTTP mount; some packages are libraries or injected capabilities.
 
 | Package | Current evidence in composition root | Cleanup disposition |
 | --- | --- | --- |
@@ -45,13 +46,14 @@ There are **23 package directories** under `packages/modules/*`. The monolith so
 | `webhooks` | Imported; `/webhooks` routes mounted | Keep — partner/provider integration delivery |
 | `images` | Imported by monolith | Keep required product and proof-image handling; verify each route and storage boundary |
 | `config` | Imported; `/config` routes mounted | Keep — serviceability and operational configuration |
-| `web-tokens` | Shared design-token package; consumed by buyer web/mobile and delivery mobile, with Metro package-export configuration | Keep — shared theme contract; not a monolith domain module |
+| `rider-onboarding` | Package exists with a policy-neutral lifecycle state-machine scaffold and tests; not imported by the monolith composition root and no `rider-onboarding-app` workspace exists | Keep isolated as a scaffold; do not treat as an onboarding API or dispatch/KYC eligibility gate |
+| `web-tokens` | Shared design-token package; consumed by frontend workspaces, with a React Native export | Keep — shared theme contract; not a monolith domain module |
 
 ### Important correction to previous documentation
 
 The previous version of this index contradicted itself: it listed `supplier` and `ads` as live, then also described them as removed prototypes; it described the 23 package directories as prototype modules mounted only behind `ENABLE_PROTOTYPES`. The current composition root imports 22 domain packages and mounts the supplier and ads routes unconditionally. The old claims are not a safe basis for deletion.
 
-The `web-tokens` directory is intentionally not imported as a backend domain module. It is actively consumed by frontend workspaces and must not be treated as dead code.
+The `rider-onboarding` package is a policy-neutral lifecycle scaffold only. The current monolith does not import or mount it, and a package-level state machine is not an implemented KYC workflow or rider eligibility gate. The `web-tokens` directory is intentionally not imported as a backend domain module; it is a frontend design-token package and must not be treated as dead code.
 
 ## Application surfaces
 
