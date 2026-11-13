@@ -22,6 +22,10 @@ import {
   type ReconciliationReport,
   type SupportCase,
   type SupportTimelineEntry,
+  type StalePayoutSettlement,
+  type FinancialMismatch,
+  type AdminAuditEvent,
+  type ModerationReview,
 } from '@faltu/api-client';
 import { darkModeDefault } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
@@ -59,6 +63,16 @@ let orderTimeline: OrderTimeline | null = null;
 let orderTimelineLoading = false;
 let returnsById = new Map<string, ReturnRequest>();
 let payments: Payment[] = [];
+let staleSettlements: StalePayoutSettlement[] = [];
+let financialMismatches: FinancialMismatch[] = [];
+let financeQueueError = '';
+let adminAuditEvents: AdminAuditEvent[] = [];
+let adminAuditError = '';
+let adminAuditResourceFilter = 'all';
+let moderationReviews: ModerationReview[] = [];
+let moderationError = '';
+let moderationFilter: 'PENDING' | 'APPROVED' | 'REJECTED' | 'ESCALATED' | 'ALL' = 'PENDING';
+let moderationBusyId = '';
 let notifications: Notification[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
@@ -188,6 +202,16 @@ function clearAdminView(): void {
   orderTimelineLoading = false;
   returnsById.clear();
   payments = [];
+  staleSettlements = [];
+  financialMismatches = [];
+  financeQueueError = '';
+  adminAuditEvents = [];
+  adminAuditError = '';
+  adminAuditResourceFilter = 'all';
+  moderationReviews = [];
+  moderationError = '';
+  moderationFilter = 'PENDING';
+  moderationBusyId = '';
   notifications = [];
   dispatchQueue = [];
   riderLoads = [];
@@ -362,6 +386,33 @@ async function refresh() {
     returnsById = new Map();
   }
   payments = await api.listPayments();
+  financeQueueError = '';
+  try {
+    staleSettlements = await api.listStaleSettlements({ staleDays: 7, limit: 50 });
+  } catch (error) {
+    staleSettlements = [];
+    financeQueueError = error instanceof Error ? error.message : 'Stale settlements could not be loaded';
+  }
+  try {
+    financialMismatches = await api.listFinancialMismatches(50);
+  } catch (error) {
+    financialMismatches = [];
+    financeQueueError = [financeQueueError, error instanceof Error ? error.message : 'PSP mismatches could not be loaded'].filter(Boolean).join('; ');
+  }
+  adminAuditError = '';
+  try {
+    adminAuditEvents = await api.listAdminAuditEvents({ limit: 100, ...(adminAuditResourceFilter !== 'all' ? { resourceType: adminAuditResourceFilter } : {}) });
+  } catch (error) {
+    adminAuditEvents = [];
+    adminAuditError = error instanceof Error ? error.message : 'Admin audit events could not be loaded';
+  }
+  moderationError = '';
+  try {
+    moderationReviews = await api.listModerationReviews(moderationFilter);
+  } catch (error) {
+    moderationReviews = [];
+    moderationError = error instanceof Error ? error.message : 'Moderation queue could not be loaded';
+  }
   try {
     notifications = await api.listNotifications({ limit: 40 });
   } catch {
@@ -645,6 +696,9 @@ function render() {
           <a class="admin-nav-link" href="#panel-dispatch"><span aria-hidden="true">⌁</span> Dispatch</a>
           <a class="admin-nav-link" href="#panel-returns"><span aria-hidden="true">↩</span> Returns</a>
           <a class="admin-nav-link" href="#panel-support"><span aria-hidden="true">✉</span> Support cases <b>${supportCases.length}</b></a>
+          <div class="admin-sidebar-label">TRUST & SAFETY</div>
+          <a class="admin-nav-link" href="#panel-moderation">Moderation <b>${moderationReviews.length}</b></a>
+          <a class="admin-nav-link" href="#panel-audit">Audit log</a>
           <div class="admin-sidebar-label">MARKETPLACE</div>
           <a class="admin-nav-link" href="#panel-stores"><span aria-hidden="true">▦</span> Stores & outlets</a>
           <a class="admin-nav-link" href="#panel-inventory"><span aria-hidden="true">▥</span> Inventory</a>
@@ -661,7 +715,7 @@ function render() {
             <div class="admin-page-actions"><span class="admin-updated">${loadedAt ? `Updated ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago` : 'Waiting for data'}</span></div>
           </div>
           <nav class="admin-mobile-nav" aria-label="Admin sections">
-            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-returns">Returns</a><a href="#panel-support">Support</a><a href="#panel-stores">Stores</a><a href="#panel-inventory">Inventory</a><a href="#panel-promos">Promotions</a><a href="#panel-finance">Payments</a><a href="#panel-config">Configuration</a><a href="#panel-system">System</a>
+            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-returns">Returns</a><a href="#panel-support">Support</a><a href="#panel-moderation">Moderation</a><a href="#panel-audit">Audit</a><a href="#panel-stores">Stores</a><a href="#panel-inventory">Inventory</a><a href="#panel-promos">Promotions</a><a href="#panel-finance">Finance</a><a href="#panel-config">Configuration</a><a href="#panel-system">System</a>
           </nav>` : ''}
       ${!me ? '<section class="card admin-login">' : ''}
       ${!me ? '<div class="admin-login-copy"><span class="admin-eyebrow">SECURE CONTROL PLANE</span><h1>Administrator sign in</h1><p class="muted">Access is limited to provisioned administrator accounts. Customer accounts cannot enter this workspace.</p></div>' : ''}
@@ -985,37 +1039,92 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
-      <section class="card admin-data-card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-finance">Payments (${payments.length})</h2>
+      <section class="card admin-data-card" id="panel-finance">
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem">Finance & reconciliation</h2><p class="muted">Payment status, overdue partner/rider settlements and PSP variances</p></div>
+          <span class="admin-count-label">${payments.length} payments · ${staleSettlements.length + financialMismatches.length} exceptions</span>
+        </div>
+        ${financeQueueError ? `<div class="admin-load-error" role="alert"><strong>Some finance queues are unavailable.</strong> ${escapeHtml(financeQueueError)} <button type="button" class="ghost" id="retryFinanceQueue">Retry</button></div>` : ''}
+        <h3 class="admin-subheading">Payments (${payments.length})</h3>
         <table>
-          <thead>
-            <tr><th>Id</th><th>Order</th><th>Status</th><th>Amount</th><th></th></tr>
-          </thead>
+          <thead><tr><th>Payment</th><th>Order</th><th>Status</th><th>Amount</th><th></th></tr></thead>
           <tbody>
-            ${
-              payments.length
-                ? payments
-                    .map(
-                      (p) => `
+            ${payments.length ? payments.map((p) => `
               <tr>
                 <td><code>${short(String(p.id))}</code></td>
                 <td><code>${short(String(p.orderId))}</code></td>
                 <td><span class="badge">${escapeHtml(String(p.status))}</span></td>
                 <td class="admin-money">${fmtMoney(p.amountPaisa)}</td>
-                <td>
-                  ${
-                    p.status === 'CONFIRMED'
-                      ? `<button type="button" class="danger" data-refund="${p.id}">Refund</button>`
-                      : ''
-                  }
-                </td>
-              </tr>`,
-                    )
-                    .join('')
-                : '<tr><td colspan="5" class="muted">No payments</td></tr>'
-            }
+                <td>${p.status === 'CONFIRMED' ? `<button type="button" class="danger" data-refund="${escapeHtml(p.id)}">Refund</button>` : ''}</td>
+              </tr>`).join('') : '<tr><td colspan="5" class="muted">No payments returned for this snapshot.</td></tr>'}
           </tbody>
         </table>
+
+        <h3 class="admin-subheading">Stale settlements (${staleSettlements.length})</h3>
+        <p class="muted">READY for at least 7 days with no non-failed payout. This is an attention queue, not a payout action.</p>
+        <table>
+          <thead><tr><th>Settlement</th><th>Payee type</th><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Ready since</th></tr></thead>
+          <tbody>
+            ${staleSettlements.length ? staleSettlements.map((s) => `
+              <tr>
+                <td><code>${short(s.id)}</code></td>
+                <td>${escapeHtml(s.payeeType)}</td>
+                <td>${escapeHtml(s.week)}</td>
+                <td class="admin-money">${fmtMoney(s.grossPaisa)}</td>
+                <td class="admin-money">${fmtMoney(s.deductionsPaisa)}</td>
+                <td class="admin-money">${fmtMoney(s.netPaisa)}</td>
+                <td class="muted">${escapeHtml(new Date(s.readiedAt ?? s.createdAt).toLocaleString('en-IN'))}</td>
+              </tr>`).join('') : '<tr><td colspan="7" class="muted">No stale READY settlements in the 7-day attention window.</td></tr>'}
+          </tbody>
+        </table>
+
+        <h3 class="admin-subheading">PSP reconciliation mismatches (${financialMismatches.length})</h3>
+        <table>
+          <thead><tr><th>Report date</th><th>Provider</th><th>Batch</th><th>Variance</th><th>Status</th></tr></thead>
+          <tbody>
+            ${financialMismatches.length ? financialMismatches.map((m) => `
+              <tr>
+                <td>${escapeHtml(m.reportDate)}</td>
+                <td>${escapeHtml(m.provider)}</td>
+                <td><code>${short(m.pspBatchId)}</code></td>
+                <td class="admin-money">${fmtMoney(m.variancePaisa)}</td>
+                <td><span class="badge ${m.status.startsWith('MISMATCH') ? 'status-error' : 'status-warning'}">${escapeHtml(m.status)}</span></td>
+              </tr>`).join('') : '<tr><td colspan="5" class="muted">No PSP mismatch or pending-review batches.</td></tr>'}
+          </tbody>
+        </table>
+        <p class="muted">Read-only finance queues. They cannot create payouts, change settlement status, ingest PSP reports or expose payout account snapshots.</p>
+      </section>
+
+      <section class="card admin-data-card" id="panel-audit">
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem">Admin audit log (${adminAuditEvents.length})</h2><p class="muted">Server-recorded administrator write attempts and outcomes. Request bodies and customer details are never shown.</p></div>
+          <button type="button" class="ghost" id="retryAdminAudit">Refresh log</button>
+        </div>
+        <div class="admin-table-toolbar">
+          <label for="adminAuditResourceFilter">Resource<select id="adminAuditResourceFilter">
+            <option value="all" ${adminAuditResourceFilter === 'all' ? 'selected' : ''}>All resources</option>
+            ${Array.from(new Set(adminAuditEvents.map((e) => e.resourceType))).sort().map((r) => `<option value="${escapeHtml(r)}" ${adminAuditResourceFilter === r ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}
+            ${adminAuditResourceFilter !== 'all' && !adminAuditEvents.some((e) => e.resourceType === adminAuditResourceFilter) ? `<option value="${escapeHtml(adminAuditResourceFilter)}" selected>${escapeHtml(adminAuditResourceFilter)}</option>` : ''}
+          </select></label>
+          <button type="button" id="applyAdminAuditFilter" class="ghost">Apply</button>
+        </div>
+        ${adminAuditError ? `<div class="admin-load-error" role="alert">Audit log unavailable: ${escapeHtml(adminAuditError)} <button type="button" class="ghost" id="retryAdminAuditError">Retry</button></div>` : ''}
+        <table>
+          <thead><tr><th>When</th><th>Administrator</th><th>Action</th><th>Resource</th><th>Outcome</th><th>HTTP</th><th>Request ID</th></tr></thead>
+          <tbody>
+            ${adminAuditEvents.length ? adminAuditEvents.map((event) => `
+              <tr>
+                <td class="muted">${escapeHtml(new Date(event.createdAt).toLocaleString('en-IN'))}</td>
+                <td><code title="${escapeHtml(event.actorId)}">${short(event.actorId)}</code></td>
+                <td>${escapeHtml(event.method)}</td>
+                <td><code>${escapeHtml(event.route)}</code></td>
+                <td><span class="badge ${event.outcome === 'FAILURE' ? 'status-error' : ''}">${escapeHtml(event.outcome)}</span></td>
+                <td>${event.responseStatus}</td>
+                <td><code>${event.requestId ? escapeHtml(event.requestId) : '—'}</code></td>
+              </tr>`).join('') : adminAuditError ? '<tr><td colspan="7" class="muted">Rows unavailable. Retry the audit request.</td></tr>' : '<tr><td colspan="7" class="muted">No admin write events found in the latest 100 records.</td></tr>'}
+          </tbody>
+        </table>
+        <p class="muted">Append-only database records. This list is read-only; it does not expose request payloads or provide event deletion.</p>
       </section>
 
       <section class="card">
@@ -1281,6 +1390,46 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         </table>
       </section>
 
+      <section class="card admin-data-card" id="panel-moderation">
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem">Marketplace moderation (${moderationReviews.length})</h2><p class="muted">Human review queue for grocery and restaurant-delivery marketplace content</p></div>
+          <button type="button" class="ghost" id="retryModeration">Refresh queue</button>
+        </div>
+        <div class="admin-table-toolbar">
+          <label for="moderationQueueFilter">Queue status<select id="moderationQueueFilter">
+            <option value="PENDING" ${moderationFilter === 'PENDING' ? 'selected' : ''}>Pending</option>
+            <option value="ESCALATED" ${moderationFilter === 'ESCALATED' ? 'selected' : ''}>Escalated</option>
+            <option value="ALL" ${moderationFilter === 'ALL' ? 'selected' : ''}>All statuses</option>
+            <option value="APPROVED" ${moderationFilter === 'APPROVED' ? 'selected' : ''}>Approved</option>
+            <option value="REJECTED" ${moderationFilter === 'REJECTED' ? 'selected' : ''}>Rejected</option>
+          </select></label>
+          <button type="button" id="applyModerationFilter" class="ghost">Apply</button>
+        </div>
+        ${moderationError ? `<div class="admin-load-error" role="alert">Moderation queue unavailable: ${escapeHtml(moderationError)} <button type="button" class="ghost" id="retryModerationError">Retry</button></div>` : ''}
+        <table>
+          <thead><tr><th>Content</th><th>Type</th><th>Priority</th><th>Policy</th><th>Reasons</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${moderationReviews.length ? moderationReviews.map((review) => `
+              <tr>
+                <td><code title="${escapeHtml(review.contentId)}">${short(review.contentId)}</code></td>
+                <td>${escapeHtml(review.contentType)}</td>
+                <td><span class="badge">${escapeHtml(review.priority)}</span></td>
+                <td>${review.rule ? escapeHtml(review.rule) : '—'}</td>
+                <td class="muted">${review.reasons.length ? review.reasons.map((reason) => escapeHtml(reason)).join(' · ') : 'No reason supplied'}</td>
+                <td><span class="badge">${escapeHtml(review.status)}</span></td>
+                <td class="muted">${escapeHtml(new Date(review.createdAt).toLocaleString('en-IN'))}</td>
+                <td class="admin-action-cell">
+                  ${review.status === 'PENDING' ? `
+                    <button type="button" class="ghost" data-moderation-action="APPROVE" data-moderation-id="${escapeHtml(review.id)}" ${moderationBusyId ? 'disabled' : ''}>Approve</button>
+                    <button type="button" class="danger" data-moderation-action="REJECT" data-moderation-id="${escapeHtml(review.id)}" ${moderationBusyId ? 'disabled' : ''}>Reject</button>
+                    <button type="button" class="ghost" data-moderation-action="ESCALATE" data-moderation-id="${escapeHtml(review.id)}" ${moderationBusyId ? 'disabled' : ''}>Escalate</button>
+                  ` : '—'}
+                </td>
+              </tr>`).join('') : moderationError ? '<tr><td colspan="8" class="muted">Queue rows unavailable. Retry the request.</td></tr>' : '<tr><td colspan="8" class="muted">No reviews in this status queue (the API returns the latest 100).</td></tr>'}
+          </tbody>
+        </table>
+      </section>
+
       ${supportCaseLoadingId ? `<section class="card admin-support-detail" aria-live="polite" aria-busy="true"><span class="admin-spinner" aria-hidden="true"></span> Loading support case…</section>` : ''}
       ${activeSupportCase ? `
         <section class="card admin-support-detail">
@@ -1377,6 +1526,53 @@ bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
       .then(() => refresh())
       .then(() => setStatus('Filing marked deposited'))
       .catch((e) => setStatus(String(e)));
+  });
+  bindEvent(document.querySelector('#retryFinanceQueue'), 'click', () => {
+    void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
+  });
+  bindEvent(document.querySelector('#retryAdminAudit'), 'click', () => {
+    void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
+  });
+  bindEvent(document.querySelector('#retryAdminAuditError'), 'click', () => {
+    void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
+  });
+  bindEvent(document.querySelector('#applyAdminAuditFilter'), 'click', () => {
+    adminAuditResourceFilter = (document.querySelector('#adminAuditResourceFilter') as HTMLSelectElement | null)?.value ?? 'all';
+    void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
+  });
+  bindEvent(document.querySelector('#retryModeration'), 'click', () => {
+    void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
+  });
+  bindEvent(document.querySelector('#retryModerationError'), 'click', () => {
+    void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
+  });
+  bindEvent(document.querySelector('#applyModerationFilter'), 'click', () => {
+    moderationFilter = (document.querySelector('#moderationQueueFilter') as HTMLSelectElement | null)?.value as typeof moderationFilter ?? 'PENDING';
+    void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
+  });
+  document.querySelectorAll('[data-moderation-action]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      void (async () => {
+        const element = btn as HTMLElement;
+        const id = element.dataset['moderationId'] ?? '';
+        const action = element.dataset['moderationAction'] as 'APPROVE' | 'REJECT' | 'ESCALATE' | undefined;
+        if (!id || !action || !(['APPROVE', 'REJECT', 'ESCALATE'] as const).includes(action)) return;
+        const actionKind = action === 'APPROVE' ? 'MODERATION_APPROVE' : action === 'REJECT' ? 'MODERATION_REJECT' : 'MODERATION_ESCALATE';
+        if (!(await confirmModal(actionKind, short(id)))) return;
+        moderationBusyId = id;
+        render();
+        try {
+          await client().reviewModerationItem(id, action);
+          await refresh();
+          setStatus(`Moderation review ${short(id)} marked ${action}`);
+        } catch (error) {
+          setStatus(error instanceof Error ? error.message : String(error));
+        } finally {
+          moderationBusyId = '';
+          render();
+        }
+      })();
+    });
   });
   bindEvent(document.querySelector('#applyOrderSearch'), 'click', () => {
     orderSearch = (document.querySelector('#orderSearchQuery') as HTMLInputElement | null)?.value.trim() ?? '';
