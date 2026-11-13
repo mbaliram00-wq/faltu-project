@@ -13,7 +13,7 @@ export interface DeliveryPin {
   updatedAt: string;
 }
 
-export const MAX_PIN_LABEL_LEN = 80;
+export const MAX_PIN_LABEL_LEN = 240;
 
 export type PinKv = TtlStringKvWithDel;
 

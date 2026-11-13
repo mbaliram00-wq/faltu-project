@@ -122,7 +122,7 @@ describe('ops-section', () => {
     const html = s.render(new Set());
     expect(html).toContain('metrics unavailable (admin token + API up required)');
     expect(html).not.toContain('Top surge zones');
-    expect(html).toContain('Fleet map');
+    expect(html).toContain('Fleet position spread');
   });
 
   it('recordFix draws a fresh fix; a fix older than 60s is pruned before drawing', async () => {
@@ -134,7 +134,7 @@ describe('ops-section', () => {
     s.recordFix(fix()); // stamps updatedAt internally
     let html = s.render(new Set());
     expect(html).toContain('<circle cx=');
-    expect(html).toContain('1 on map');
+    expect(html).toContain('1 fresh rider fixes');
 
     vi.setSystemTime(1_000_000 + 61_000);
     html = s.render(new Set());
@@ -166,7 +166,7 @@ describe('ops-section', () => {
       fetchAlerts: async () => ({ slaBreaches: [] }),
     });
     await s.pollServiceHealth({ apiBase: 'http://api', wsHttpBase: 'http://ws' });
-    expect(s.render(new Set())).toContain('monolith ✅ · gateway ✅');
+    expect(s.render(new Set())).toContain('API healthy · Gateway healthy');
   });
 
   it('monolith readyz 500 → red', async () => {
@@ -180,7 +180,7 @@ describe('ops-section', () => {
       fetchAlerts: async () => ({ slaBreaches: [] }),
     });
     await s.pollServiceHealth({ apiBase: 'http://api', wsHttpBase: 'http://ws' });
-    expect(s.render(new Set())).toContain('monolith ❌ · gateway ✅');
+    expect(s.render(new Set())).toContain('API unavailable · Gateway healthy');
   });
 
   it('renders incident titles when a breach is present', async () => {
@@ -270,7 +270,7 @@ describe('ops-section', () => {
       fetchAlerts: async () => ({ slaBreaches: [] }),
     });
     await s.pollServiceHealth({ apiBase: 'http://api', wsHttpBase: 'http://ws' });
-    expect(s.render(new Set())).toContain('monolith ✅ · gateway n/a');
+    expect(s.render(new Set())).toContain('API healthy · Gateway unknown');
     vi.unstubAllGlobals();
   });
 });

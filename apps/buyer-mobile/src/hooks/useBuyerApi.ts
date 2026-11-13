@@ -123,6 +123,8 @@ export function useBuyerApi() {
     favsToCart: (): Promise<{ cart: Cart; added: number }> => api.favoritesToCart(),
     // address
     listDeliveryPins: (): Promise<{ items: any[] }> => api.listDeliveryPins(),
+    setDeliveryPin: (lat: number, lng: number, label?: string) =>
+      api.setDeliveryPin({ lat, lng, ...(label ? { label } : {}) }),
     addDeliveryPin: (lat: number, lng: number, label: string) =>
       api.addDeliveryPin({ lat, lng, label }),
     removeDeliveryPin: (id: string): Promise<{ items: any[] }> => api.removeDeliveryPin(id),

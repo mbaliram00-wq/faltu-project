@@ -17,7 +17,9 @@ import { toast } from '../components/ToastContainer';
 import { getApiClient } from '../infrastructure/apiClient';
 import { logEvent, logError } from '../observability/logger';
 
-type TabParamList = { Home: undefined; Search: undefined; Cart: undefined; Orders: undefined; Profile: undefined };
+// type, not interface: type aliases carry the implicit index signature the
+// navigation ParamListBase constraint requires.
+type TabParamList = { Home: undefined; Search: undefined; Cart: undefined; Orders: undefined; Profile: undefined }; // eslint-disable-line @typescript-eslint/consistent-type-definitions
 
 export interface NotificationContextValue {
   pushToken: string | null;

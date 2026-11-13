@@ -462,7 +462,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     qtyTarget.current[productId] = target;
     applyQtyLocal(productId, target);
     const running = qtyRunner.current[productId];
-    if (running) return running;
+    if (running !== undefined) return running;
     const p = runQty(productId);
     qtyRunner.current[productId] = p;
     return p;

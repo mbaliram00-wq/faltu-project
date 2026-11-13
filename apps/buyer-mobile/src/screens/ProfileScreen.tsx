@@ -60,7 +60,7 @@ const PROFILE_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.5, heightPx: 16 },
 ];
 
-type DeliveryPin = { label?: string };
+interface DeliveryPin { label?: string }
 
 export function ProfileScreen() {
   const { colors, radius, space, appearance } = useTheme();
@@ -513,7 +513,7 @@ export function ProfileScreen() {
         body={t('profile.logoutBody')}
         onClose={() => setLogoutOpen(false)}
         actions={[
-          { label: t('profile.stay'), kind: 'secondary', onPress: () => {} },
+          { label: t('profile.stay'), kind: 'secondary', onPress: () => undefined },
           { label: t('profile.logout'), kind: 'destructive', onPress: () => void handleLogout() },
         ]}
       />

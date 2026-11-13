@@ -627,13 +627,13 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/cart/stock-check` | Yes | Stage 25 stock; Stage 101 `?shortOnly=` |
 | `POST` | `/cart/trim-stock` | Yes | Stage 26: reduce qtys / remove zero-stock lines |
 | `GET` | `/cart/pin` | Yes | Stage 27/49: saved pin + optional `label` (`404` if none) |
-| `PUT` | `/cart/pin` | Yes | Stage 27/49: save `{ lat, lng, citySlug?, label? }` |
+| `PUT` | `/cart/pin` | Yes | Stage 27/49: save `{ lat, lng, citySlug?, label? }` (label ≤240 characters) |
 | `DELETE` | `/cart/pin` | Yes | Stage 27: clear saved pin |
 | `GET` | `/cart/pins` | Yes | Stage 54/106/119/143/153 list/sort/citySlug/limit/offset |
-| `POST` | `/cart/pins` | Yes | Stage 54: add address (max 5) |
+| `POST` | `/cart/pins` | Yes | Stage 54: add address (max 5; label ≤240 characters) |
 | `DELETE` | `/cart/pins` | Yes | Stage 68: clear address book |
 | `DELETE` | `/cart/pins/:addressId` | Yes | Stage 54: remove address |
-| `PATCH` | `/cart/pins/:addressId` | Yes | Stage 57: edit address fields |
+| `PATCH` | `/cart/pins/:addressId` | Yes | Stage 57: edit address fields (label ≤240 characters) |
 | `POST` | `/cart/pins/:addressId/use` | Yes | Stage 54: copy to primary pin |
 | `PUT` | `/cart` | Yes | Replace cart `{ storeId, items }` — items support `customizations[]` |
 | `POST` | `/cart/items` | Yes | Add/merge line; optional `customizations[]` (`{ name, value, pricePaisa? }`; empty `value` = priced add-on line, folded into the line unit price at order creation); Stage 44 stock cap 409 |

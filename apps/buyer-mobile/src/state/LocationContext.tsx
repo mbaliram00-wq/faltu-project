@@ -49,7 +49,7 @@ export interface LocationState {
 
 interface LocationContextValue extends LocationState {
   /** Request GPS permission and acquire current position; null if unavailable */
-  requestLocation: () => Promise<{ lat: number; lng: number } | null>;
+  requestLocation: (options?: { apply?: boolean; allowLastKnown?: boolean }) => Promise<{ lat: number; lng: number } | null>;
   /** Manually set location (from address picker / map) */
   setLocation: (lat: number, lng: number, label?: string) => Promise<void>;
   /** Clear persisted location */
@@ -64,7 +64,7 @@ const LocationCtx = createContext<LocationContextValue | null>(null);
 export interface ServiceabilityLike {
   serviceable: boolean;
   scope?: 'store' | 'city';
-  hits?: Array<{
+  hits?: {
     storeId?: string | null;
     serviceable?: boolean;
     cuisine?: string | null;
@@ -73,7 +73,7 @@ export interface ServiceabilityLike {
     openNow: boolean;
     openLocal: string;
     closeLocal: string;
-  }>;
+  }[];
   best?: { cityName: string; etaMinutes: number | null; openNow: boolean; openLocal: string; closeLocal: string } | null;
 }
 
@@ -117,12 +117,19 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     serviceError: null,
   });
 
-  // Load cached location on boot
+  // A slow cache read must never overwrite a newer user-selected location.
+  const locationRevisionRef = useRef(0);
   useEffect(() => {
+    let active = true;
+    const bootRevision = locationRevisionRef.current;
     void AsyncStorage.getItem(LOCATION_CACHE_KEY).then((raw) => {
-      if (!raw) return;
+      if (!active || locationRevisionRef.current !== bootRevision || !raw) return;
       try {
         const cached = JSON.parse(raw) as PersistedLocation;
+        if (
+          !Number.isFinite(cached.lat) || cached.lat < -90 || cached.lat > 90 ||
+          !Number.isFinite(cached.lng) || cached.lng < -180 || cached.lng > 180
+        ) return;
         setState((s) => ({
           ...s,
           lat: cached.lat,
@@ -133,7 +140,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         // Re-check serviceability with cached coords
         void checkServiceability(cached.lat, cached.lng);
       } catch { /* corrupt cache */ }
-    });
+    }).catch(() => { /* cache failure never blocks manual location selection */ });
+    return () => { active = false; };
   }, []);
 
   const checkReqRef = useRef(0);
@@ -218,7 +226,12 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const requestLocation = useCallback(async () => {
+  const requestLocation = useCallback(async (options: { apply?: boolean; allowLastKnown?: boolean } = {}) => {
+    const apply = options.apply !== false;
+    const allowLastKnown = options.allowLastKnown !== false;
+    // Draft capture reads a fresh point without changing the active buyer pin.
+    // It still observes the revision fence so a newer explicit selection wins.
+    const requestId = apply ? ++locationRevisionRef.current : locationRevisionRef.current;
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       let lat: number;
@@ -229,11 +242,13 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         const Location = await import('expo-location');
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
-          setState((s) => ({ ...s, loading: false, error: 'Location permission denied' }));
+          if (requestId === locationRevisionRef.current) {
+            setState((s) => ({ ...s, loading: false, error: 'Location permission denied' }));
+          }
           return null;
         }
         // ponytail: getCurrentPositionAsync can hang indefinitely (cold GPS,
-        // flaky emulator fix) — bound it, then accept any last-known fix.
+        // flaky emulator fix) — bound it; last-known fallback is optional.
         // Balanced rides the GMS fused provider, which on emulators never
         // yields a fix (GNSS stays stopped, geo fixes go unconsumed); High
         // talks to the GNSS provider directly, so fall back to it before
@@ -246,19 +261,25 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         const fresh =
           (await bounded(Location.Accuracy.Balanced)) ??
           (await bounded(Location.Accuracy.High));
-        const loc = fresh ?? (await Location.getLastKnownPositionAsync());
+        const loc = fresh ?? (allowLastKnown ? await Location.getLastKnownPositionAsync() : null);
         if (!loc) {
-          setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
+          if (requestId === locationRevisionRef.current) {
+            setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
+          }
           return null;
         }
         lat = loc.coords.latitude;
         lng = loc.coords.longitude;
         if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
-          setState((st) => ({ ...st, loading: false, error: 'Invalid location fix' }));
+          if (requestId === locationRevisionRef.current) {
+            setState((st) => ({ ...st, loading: false, error: 'Invalid location fix' }));
+          }
           return null;
         }
       } catch {
-        setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
+        if (requestId === locationRevisionRef.current) {
+          setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
+        }
         return null;
       }
 
@@ -280,33 +301,38 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       } catch {
         label = null;
       }
-      const citySlug = null;
-
-      // Persist
-      const persisted: PersistedLocation = { lat, lng, label, citySlug };
-      void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
-
-      setState((s) => ({
-        ...s,
-        lat,
-        lng,
-        label,
-        citySlug,
-        serviceable: null,
-        serviceModes: [],
-        serviceableStoreIds: null,
-        delivery: null,
-        loading: false,
-        error: null,
-      }));
-
-      // Check serviceability
-      void checkServiceability(lat, lng);
-      logEvent('location.gps_acquired', { lat, lng, label });
+      // A newer GPS request, saved-address selection or clear action wins.
+      if (requestId !== locationRevisionRef.current) return null;
+      if (apply) {
+        const citySlug = null;
+        const persisted: PersistedLocation = { lat, lng, label, citySlug };
+        void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
+        setState((s) => ({
+          ...s,
+          lat,
+          lng,
+          label,
+          citySlug,
+          serviceable: null,
+          serviceModes: [],
+          serviceableStoreIds: null,
+          delivery: null,
+          loading: false,
+          error: null,
+        }));
+        // Only an explicitly applied location changes serviceability context.
+        void checkServiceability(lat, lng);
+      } else {
+        setState((s) => ({ ...s, loading: false, error: null }));
+      }
+      // Location telemetry must never contain raw coordinates or address text.
+      logEvent('location.gps_acquired', { source: apply ? 'active' : 'draft' });
       return { lat, lng };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setState((s) => ({ ...s, loading: false, error: msg }));
+      if (requestId === locationRevisionRef.current) {
+        setState((s) => ({ ...s, loading: false, error: msg }));
+      }
       logEvent('location.gps_error', { error: msg });
       return null;
     }
@@ -317,6 +343,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       setState((st) => ({ ...st, error: 'Invalid coordinates', serviceError: 'Invalid coordinates' }));
       return;
     }
+    // Explicit saved/manual selection supersedes any pending GPS/cache read.
+    ++locationRevisionRef.current;
     // No reverse geocoding exists, so only a caller-supplied label survives.
     const finalLabel = label ?? null;
     const citySlug = null;
@@ -334,6 +362,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       serviceableStoreIds: null,
       serviceModes: [],
       delivery: null,
+      loading: false,
       error: null,
       serviceError: null,
     }));
@@ -342,6 +371,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   }, [checkServiceability]);
 
   const clearLocation = useCallback(async () => {
+    ++locationRevisionRef.current;
     void AsyncStorage.removeItem(LOCATION_CACHE_KEY);
     setState({
       lat: null,

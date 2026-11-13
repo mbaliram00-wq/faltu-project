@@ -1,40 +1,63 @@
 import { describe, it, expect } from 'vitest';
-import { FLEET_VIEW, projectRider, pruneStale, type FleetPoint } from './fleet-map.js';
+import { fitFleetView, projectRider, pruneStale, type FleetPoint } from './fleet-map.js';
 
 const point = (over: Partial<FleetPoint> = {}): FleetPoint => ({
   riderId: 'r-1',
-  lat: FLEET_VIEW.lat,
-  lng: FLEET_VIEW.lng,
+  lat: 25.6,
+  lng: 85.1,
   updatedAt: 1000,
   ...over,
 });
 
-describe('projectRider', () => {
-  it('maps the anchor to the viewport center', () => {
-    expect(projectRider(FLEET_VIEW.lat, FLEET_VIEW.lng)).toEqual({ x: 50, y: 50 });
+describe('fitFleetView and projectRider', () => {
+  it('centres the current local fleet point set without a fixed city anchor', () => {
+    const points = [
+      point({ riderId: 'a', lat: 25.6, lng: 85.1 }),
+      point({ riderId: 'b', lat: 25.62, lng: 85.14 }),
+    ];
+    const view = fitFleetView(points)!;
+    expect(view.centerLat).toBeCloseTo(25.61);
+    expect(view.centerLng).toBeCloseTo(85.12);
+    const center = projectRider(view.centerLat, view.centerLng, view)!;
+    expect(center.x).toBeCloseTo(50);
+    expect(center.y).toBeCloseTo(50);
   });
 
-  it('runs x east and y north-up (SVG y inverted)', () => {
-    const east = projectRider(FLEET_VIEW.lat, FLEET_VIEW.lng + FLEET_VIEW.spanDeg / 4)!;
+  it('keeps a single rider centred and avoids zero-span projections', () => {
+    const only = point();
+    const view = fitFleetView([only])!;
+    expect(view.spanLat).toBeGreaterThan(0);
+    expect(view.spanLng).toBeGreaterThan(0);
+    const center = projectRider(only.lat, only.lng, view)!;
+    expect(center.x).toBeCloseTo(50);
+    expect(center.y).toBeCloseTo(50);
+  });
+
+  it('projects east to the right and north upwards', () => {
+    const points = [point({ lat: 25.6, lng: 85.1 }), point({ lat: 25.62, lng: 85.12 })];
+    const view = fitFleetView(points)!;
+    const east = projectRider(25.6, 85.12, view)!;
+    const north = projectRider(25.62, 85.1, view)!;
     expect(east.x).toBeGreaterThan(50);
-    const north = projectRider(FLEET_VIEW.lat + FLEET_VIEW.spanDeg / 4, FLEET_VIEW.lng)!;
     expect(north.y).toBeLessThan(50);
   });
 
-  it('clamps far-outside pings to the viewport edge', () => {
-    const p = projectRider(FLEET_VIEW.lat + 5, FLEET_VIEW.lng - 9)!;
-    expect(p.x).toBe(0);
-    expect(p.y).toBe(0);
-  });
-
-  it('rejects non-finite input', () => {
-    expect(projectRider(Number.NaN, FLEET_VIEW.lng)).toBeNull();
+  it('rejects junk coordinates and an absent view', () => {
+    const view = fitFleetView([point()])!;
+    expect(projectRider(Number.NaN, 85.1, view)).toBeNull();
+    expect(projectRider(25.6, 85.1, null)).toBeNull();
+    expect(fitFleetView([point({ lat: 200 })])).toBeNull();
   });
 });
 
 describe('pruneStale', () => {
-  it('drops riders whose last ping is older than the stale window', () => {
-    const pts = [point({ riderId: 'fresh', updatedAt: 59_000 }), point({ riderId: 'dark', updatedAt: -10_000 })];
-    expect(pruneStale(pts, 60_000).map((p) => p.riderId)).toEqual(['fresh']);
+  it('drops stale, invalid and future-timestamped rider fixes', () => {
+    const points = [
+      point({ riderId: 'fresh', updatedAt: 59_000 }),
+      point({ riderId: 'stale', updatedAt: -10_000 }),
+      point({ riderId: 'invalid', lat: 91, updatedAt: 59_000 }),
+      point({ riderId: 'future', updatedAt: 90_000 }),
+    ];
+    expect(pruneStale(points, 60_000).map((p) => p.riderId)).toEqual(['fresh']);
   });
 });

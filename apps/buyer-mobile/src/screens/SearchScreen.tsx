@@ -13,6 +13,7 @@ import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
@@ -114,7 +115,8 @@ export function SearchScreen() {
 
   // P2-13: prefetch images for first 5 visible products
   useEffect(() => {
-    const { Image: RNImage } = require('react-native');
+    // RN shim types `Image` loosely; prefetch exists at runtime.
+    const RNImage = Image as unknown as { prefetch?: (url: string) => Promise<boolean> };
     for (const p of products.slice(0, 5)) {
       if (p.imageUrl && typeof RNImage.prefetch === 'function') {
         void RNImage.prefetch(p.imageUrl);
@@ -250,7 +252,7 @@ export function SearchScreen() {
       .then((r) => {
         if (!cancelled && r.text) setAiSummary(r.text);
       })
-      .catch(() => {});
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
