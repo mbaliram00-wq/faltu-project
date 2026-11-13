@@ -60,6 +60,8 @@ are Stage 2 work.
 
 **Execution caveat (2026-11-13):** these are authored test suites, not proof of a current passing run. The latest master and remediation PR Actions jobs still terminate before runner allocation (`runner_id: 0`, zero steps); see [issue #54](https://github.com/mbaliram00-wq/faltu-project/issues/54). Re-run the exact head on an assigned runner before sign-off. The J1 payout expectation was corrected after the merged fail-closed rider rate-card change (PR #212).
 
+**Demo smoke payout guard (2026-11-13):** `scripts/demo-e2e.mjs` now creates a delivered rider order, expects `POST /payouts/weekly` to return `409 RIDER_RATE_CARD_NOT_CONFIGURED`, and verifies rider and partner settlement snapshots are unchanged. It no longer deletes all payout/clawback/settlement rows for the current week or mutates a payout row to simulate provider success. PSP financial reconciliation remains a separate smoke path.
+
 ## W6 access probe (live, 2026-10-22)
 
 Ran against the live monolith with seeded identities (buyer A, buyer B, partner, rider 1, rider 2,
