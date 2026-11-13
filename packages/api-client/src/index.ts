@@ -44,6 +44,21 @@ export interface ReplenishmentRecord {
   createdAt: string;
 }
 
+export type ModerationQueueStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ESCALATED' | 'ALL';
+
+export interface ModerationQueueItem {
+  id: string;
+  contentId: string;
+  contentType: string;
+  priority: string;
+  status: string;
+  rule: string | null;
+  reasons: string[];
+  reviewedBy: string | null;
+  escalatedAt: string | null;
+  createdAt: string;
+}
+
 export interface HealthResponse {
   status: string;
   service?: string;
@@ -2169,6 +2184,8 @@ export interface FaltuApiClient {
     exactDistanceKm?: number;
 }) => Promise<RiderLoad[]>;
   /** Ops dashboard snapshot (REALTIME_OPS_DASHBOARD.md; admin). */
+  /** Admin-only read surface. Returns at most 100 review metadata rows. */
+  listModerationQueue: (status?: ModerationQueueStatus) => Promise<ModerationQueueItem[]>;
   getOpsMetrics: () => Promise<OpsMetrics>;
   /** SLA breach list — open actives stuck > 45 min, worst first (admin). */
   getOpsAlerts: () => Promise<{ slaBreaches: SlaBreach[]; moneyExceptions?: MoneyException[] }>;
@@ -4073,6 +4090,10 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.exactDistanceKm !== undefined) params.set('exactDistanceKm', String(opts.exactDistanceKm));
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<RiderLoad[]>('GET', `/dispatch/loads${q}`);
+    },
+    listModerationQueue: (status) => {
+      const query = status ? `?status=${encodeURIComponent(status)}` : '';
+      return request<ModerationQueueItem[]>('GET', `/moderation/queue${query}`);
     },
     getOpsMetrics: () => request('GET', '/ops/metrics'),
     getOpsAlerts: () => request('GET', '/ops/alerts'),
