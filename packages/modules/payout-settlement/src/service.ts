@@ -4,6 +4,7 @@ import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import type {
   PayoutSettlement,
   PayoutSettlementStatement,
+  StalePayoutSettlement,
   Payout,
   PayoutClawback,
   FinancialDiscrepancies,
@@ -244,7 +245,7 @@ export async function getSettlementsForPayee(
 export async function getStaleSettlements(
   days = 7,
   limit = 50,
-): Promise<import('./types.js').StalePayoutSettlement[]> {
+): Promise<StalePayoutSettlement[]> {
   const cut = new Date(Date.now() - days * 86400000);
   const rows = await prisma.payoutSettlement.findMany({
     where: {
@@ -279,7 +280,7 @@ export async function getStaleSettlements(
     select: { settlementId: true },
   });
   const paidIds = new Set(paid.map((p) => p.settlementId).filter(Boolean) as string[]);
-  return rows.filter((row) => !paidIds.has(row.id)).map((row) => ({
+  return rows.filter((row) => !paidIds.has(row.id) && (row.payeeType === 'rider' || row.payeeType === 'partner')).map((row) => ({
     ...row,
     status: 'READY' as const,
     payeeType: row.payeeType === 'rider' ? 'rider' as const : 'partner' as const,
