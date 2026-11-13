@@ -1270,27 +1270,9 @@ bindEvent(document.querySelector('#reload'), 'click', () => {
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
-<<<<<<< HEAD
-bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
-    welfareQuarter =
-      (document.querySelector('#welfareQuarter') as HTMLSelectElement | null)?.value ??
-      welfareQuarter;
-    void refresh()
-      .then(() => setStatus(`Welfare ${welfareQuarter}`))
-      .catch((e) => setStatus(String(e)));
-  });
-  bindEvent(document.querySelector('#markFiled'), 'click', () => {
-    void client()
-      .markWelfareFilingDeposited('KARNATAKA', welfareQuarter, {})
-      .then(() => refresh())
-      .then(() => setStatus('Filing marked deposited'))
-      .catch((e) => setStatus(String(e)));
-  });
   bindEvent(document.querySelector('#retryFinanceQueue'), 'click', () => {
     void refresh().then(() => setStatus('Finance queues refreshed')).catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
   });
-=======
->>>>>>> origin/master
   bindEvent(document.querySelector('#applyOrderSearch'), 'click', () => {
     orderSearch = (document.querySelector('#orderSearchQuery') as HTMLInputElement | null)?.value.trim() ?? '';
     orderServiceFilter = (document.querySelector('#orderServiceFilter') as HTMLSelectElement | null)?.value as typeof orderServiceFilter ?? 'all';

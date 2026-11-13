@@ -29,7 +29,7 @@
 | `apps/admin-mobile/src/lib/refund-status.test.ts` | admin-mobile | 16 tests |
 | `apps/admin-mobile/src/lib/timeline.test.ts` | admin-mobile | 9 tests |
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
-| `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 6 tests |
+| `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 7 tests |
 | `apps/admin-web/src/lib/cookie-session-fetch.test.ts` | admin-web | 3 tests |
 | `apps/admin-web/src/main.test.ts` | admin-web | 2 tests |
 | `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 16 tests |
@@ -242,7 +242,7 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 24 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 25 tests |
 | `packages/db/prisma/seed-guard.test.ts` | db | 8 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
