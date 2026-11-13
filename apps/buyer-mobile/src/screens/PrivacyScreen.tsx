@@ -15,9 +15,9 @@ import { SkeletonView } from '../components/SkeletonView';
 import { useLocale } from '../i18n/LocaleProvider';
 import { maxContentWidth } from '../theme/adaptive';
 
-type Session = { sessionId: string; deviceType: string; lastActiveAt: string; revoked: boolean };
-type Credential = { credentialId: string; createdAt: string };
-type History = { deviceId: string; ip: string; at: string };
+interface Session { sessionId: string; deviceType: string; lastActiveAt: string; revoked: boolean }
+interface Credential { credentialId: string; createdAt: string }
+interface History { deviceId: string; ip: string; at: string }
 
 function maskIp(ip: string): string {
   const parts = ip.split('.');

@@ -12,7 +12,7 @@ function redact(obj: Record<string, unknown>): Record<string, unknown> {
 let _sentry: typeof import('@sentry/react-native') | null = null;
 function getSentry() {
   if (!_sentry && !isDev) {
-    try { _sentry = require('@sentry/react-native'); } catch { /* not installed */ }
+    try { _sentry = require('@sentry/react-native'); } catch { /* not installed */ } // eslint-disable-line @typescript-eslint/no-require-imports
   }
   return _sentry;
 }

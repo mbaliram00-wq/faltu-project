@@ -162,7 +162,6 @@ export function RestaurantDetailScreen() {
     };
     // load is intentionally keyed by the route's storeId; provider identity
     // changes must not restart the full screen load on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId]);
 
   const onRefresh = useCallback(() => {
@@ -281,7 +280,7 @@ export function RestaurantDetailScreen() {
 
   // Rail sync: first viewable item's section → active chip.
   // Callback identity must be stable for SectionList (RN requirement).
-  const onViewRef = useRef((info: { viewableItems: Array<{ section?: { key: string } }> }) => {
+  const onViewRef = useRef((info: { viewableItems: { section?: { key: string } }[] }) => {
     const key = info.viewableItems?.[0]?.section?.key;
     if (key) setActiveCategory(key);
   });

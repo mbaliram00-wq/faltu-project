@@ -90,7 +90,7 @@ if (init.status !== 0) process.exit(init.status ?? 1);
 console.log('[db:dev:new] seeding...');
 const seed = spawnSync('pnpm', ['--filter', '@faltu/db', 'db:seed'], {
   stdio: 'inherit',
-  env: { ...process.env, DATABASE_URL: databaseUrl },
+  env: { ...process.env, DATABASE_URL: databaseUrl, ALLOW_DEMO_SEED: 'yes' },
 });
 if (seed.status !== 0) process.exit(seed.status ?? 1);
 

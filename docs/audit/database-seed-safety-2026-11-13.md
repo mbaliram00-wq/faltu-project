@@ -1,51 +1,37 @@
 # Database seed safety execution — 2026-11-13
 
-**Status:** Partial — source guard, unit tests and documentation added on a dedicated branch; tests and runtime seed execution still require CI/local verification.
+**Status:** Historical — superseded on merge by PR #204's `seed-guard`; payout-cleanup proposal rejected.
 **Branch:** `fix/database-seed-safety-20261113`
 **Base:** current GitHub `master` at `414b763c76c0cb26f60a92d9f6b92fa45bd6e382`
 
-## Scope
+## Outcome (2026-11-13 merge)
 
-This change addresses the P0 seed-safety finding from the database/mock-data audit. It does not modify live data, migrations, the Bihar city model, compliance rates, catalogue prices or stable demo IDs.
+This branch ran in parallel with PR #204, which merged a fail-closed `packages/db/src/seed-guard.ts`
+first. On merge the two implementations overlapped, so the branch resolved in favor of the
+already-integrated guard:
 
-## Changes made
+- `packages/db/src/seed-safety.ts` and `packages/db/seed-safety.test.ts` were **removed** — they
+  duplicated `seed-guard.ts` with a different opt-in variable (`FALTU_ALLOW_DEMO_SEED`), which would
+  have broken `make setup` and `scripts/db-dev-new.mjs` that pass `ALLOW_DEMO_SEED=yes`.
+- The proposed payout/payout-settlement/financial-settlement `deleteMany` was **not merged**. Financial
+  ledgers are operational records (see the merged fail-closed payout design), not demo fixture state;
+  the seed never clears payout, clawback, or financial-settlement tables.
+- The repository-wide destructive-seed invariant in `AGENTS.md` (both branches added the same line) is in force.
 
-| File | Change |
-|---|---|
-| `packages/db/src/seed-safety.ts` | New fail-closed validator for environment, explicit opt-in, PostgreSQL URL/host/database-name and optional Redis URL/host. |
-| `packages/db/prisma/seed.ts` | Runs validation before creating the pool or writing data; prints only the validated host/database target. |
-| `packages/db/prisma/seed.ts` | Wraps payout-clawback, payout, payout-settlement and financial-settlement deletes in one PostgreSQL transaction. |
-| `packages/db/seed-safety.test.ts` | Adds allow/refuse tests, including production, unset opt-in, remote hosts, invalid DB names and credential redaction. |
-| `.env.example`, `docs/ENV.md`, `docs/modules/db.md` | Documents the explicit opt-in and supported local targets. |
-| `AGENTS.md` | Makes destructive-seed safeguards a repository-wide engineering invariant. |
+The operative seed contract is documented in `docs/modules/db.md` and `docs/ENV.md`:
+`ALLOW_DEMO_SEED=yes` (plus `ALLOW_REMOTE_DEMO_SEED=yes` for remote `*_demo/*_dev/*_test` targets),
+`NODE_ENV=production` always rejected, enforced by `assertDemoSeedAllowed` before any connection.
 
-## Seed invocation contract
+## Original scope
 
-The user must explicitly set:
-
-```bash
-NODE_ENV=development FALTU_ALLOW_DEMO_SEED=1 pnpm db:seed
-```
-
-PowerShell:
-
-```powershell
-$env:NODE_ENV = "development"
-$env:FALTU_ALLOW_DEMO_SEED = "1"
-pnpm db:seed
-```
-
-The guard accepts only local PostgreSQL hosts (`localhost`, loopback, or Compose `postgres`) and the repository's `faltudb` / named dev, demo or test database families. If Redis is configured, it must use a local Redis host (`localhost`, loopback, `redis`, or Compose `redis-state`). It rejects missing/other `NODE_ENV`, production, missing opt-in, remote hosts and unapproved database names; `NODE_ENV=test` additionally requires the database name to contain a `_test` segment. Credentials are not included in guard error messages or its returned target.
+This change addressed the P0 seed-safety finding from the database/mock-data audit. It did not modify live data, migrations, the Bihar city model, compliance rates, catalogue prices or stable demo IDs.
 
 ## Verification status
 
-- GitHub repository access and write permission: confirmed.
-- Dedicated branch created from the inspected current `master`: confirmed.
-- Unit tests authored: yes; not yet executed in a local checkout.
+- Local verification: full `pnpm verify` run on the merge resolution; see PR #216 evidence logs.
 - Prisma seed execution: not run; no database was connected or modified.
 - Production data: not accessed.
-- GitHub Actions: repeated PR CI runs failed before executing any steps. On the latest PR head (`55c1876e`), CI run `43396182799` has zero steps in `gate`, `integration` and `docker`; Mobile CI run `43396182803` has zero steps across all 18 jobs. The SDK58 Android job was skipped. Earlier attempts (run #1777 and subsequent sync runs) show the same immediate failure pattern. This is runner/infrastructure-blocked evidence, not a source/test pass or an observed code failure.
-- Automated PR review: unavailable because the connected code-review service reported its usage limit was reached; no completed independent automated review was obtained.
+- GitHub Actions: repeated PR CI runs failed before executing any steps (zero steps across jobs). This is runner/infrastructure-blocked evidence, not a source/test pass or an observed code failure.
 
 ## Deferred audit items
 
@@ -57,4 +43,4 @@ The guard accepts only local PostgreSQL hosts (`localhost`, loopback, or Compose
 
 ## Rollback
 
-Revert the branch commits to restore the previous seed behavior. This does not change database schema or production rows. Existing demo data may remain as it was; rerunning the new seed requires the explicit local opt-in and approved local target.
+Revert the branch commits to restore the previous seed behavior. This does not change database schema or production rows.

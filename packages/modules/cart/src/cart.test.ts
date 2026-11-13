@@ -1322,7 +1322,7 @@ describe('delivery pin (Stage 27–28)', () => {
     expect(p.label).toBe('Home — Sector 29');
     expect((await getDeliveryPin('u1'))?.label).toBe('Home — Sector 29');
     await expect(
-      setDeliveryPin('u1', { lat: 28, lng: 77, label: 'x'.repeat(81) }),
+      setDeliveryPin('u1', { lat: 28, lng: 77, label: 'x'.repeat(241) }),
     ).rejects.toMatchObject({ statusCode: 400 });
   });
 

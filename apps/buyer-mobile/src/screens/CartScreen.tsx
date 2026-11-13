@@ -540,7 +540,7 @@ export function CartScreen() {
         body="This replaces your current cart with the previous order."
         onClose={() => setReorderOpen(false)}
         actions={[
-          { label: 'Cancel', kind: 'secondary', onPress: () => {} },
+          { label: 'Cancel', kind: 'secondary', onPress: () => undefined },
           { label: 'Replace', kind: 'destructive', onPress: () => { void handleReorder(); } },
         ]}
       />
@@ -550,7 +550,7 @@ export function CartScreen() {
         body="This removes all items from your cart."
         onClose={() => setClearOpen(false)}
         actions={[
-          { label: 'Keep items', kind: 'secondary', onPress: () => {} },
+          { label: 'Keep items', kind: 'secondary', onPress: () => undefined },
           { label: 'Clear cart', kind: 'destructive', onPress: () => { void handleClearCart(); } },
         ]}
       />

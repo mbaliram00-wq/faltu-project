@@ -13,11 +13,10 @@
  * Held sockets are reset when the process exits, which is exactly what the
  * flows observe when the wrapper restores the real backend.
  *
- * The dev-login token is NOT verified anywhere while the fake runs — fixtures
- * only JSON.parse() it. Signature is real HS256 anyway for realism.
+ * The dev-login token is only parsed by the fixture runner; no auth verifier
+ * runs while this fake is serving requests. It returns a sentinel, not a JWT.
  */
 import http from 'node:http';
-import crypto from 'node:crypto';
 
 const MODE = process.argv[2];
 if (MODE !== 'destroy' && MODE !== 'hold') {
@@ -26,17 +25,7 @@ if (MODE !== 'destroy' && MODE !== 'hold') {
 }
 
 const PORT = 3000;
-// Same dev secret docker-compose.yml sets for the monolith (committed there).
-const SECRET = 'development-docker-secret-at-least-32-chars!!';
-
-const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-function signToken(sub, role) {
-  const now = Math.floor(Date.now() / 1000);
-  const h = b64({ alg: 'HS256', typ: 'JWT' });
-  const p = b64({ sub, role, iat: now, exp: now + 86400 });
-  const sig = crypto.createHmac('sha256', SECRET).update(`${h}.${p}`).digest('base64url');
-  return `${h}.${p}.${sig}`;
-}
+// No signing key is needed: this stub only satisfies fixture preflight.
 
 const isWhitelisted = (url) =>
   url === '/health' ||
@@ -60,7 +49,7 @@ const server = http.createServer((req, res) => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
-            token: signToken('11111111-1111-4111-8111-111111111111', 'buyer'),
+            token: 'fake-backend-session-stub',
             userId: '11111111-1111-4111-8111-111111111111',
             role: 'buyer',
             storeId: null,

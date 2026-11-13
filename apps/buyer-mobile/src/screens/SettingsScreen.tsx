@@ -249,7 +249,7 @@ export function SettingsScreen() {
         body={t('settings.logoutBody')}
         onClose={() => setLogoutOpen(false)}
         actions={[
-          { label: 'Stay signed in', kind: 'secondary', onPress: () => {} },
+          { label: 'Stay signed in', kind: 'secondary', onPress: () => undefined },
           { label: 'Log out', kind: 'destructive', onPress: () => void handleLogout() },
         ]}
       />

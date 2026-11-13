@@ -629,7 +629,7 @@ export interface ReconciliationReport {
   storeId: string;
   checkedAt: string;
   discrepancies: ReconciliationDiscrepancy[];
-  stuckOperations: { operationKey: string; kind: string; createdAt: string }[];
+  stuckOperations: { operationKey: string; kind: string; createdAt: string | null }[];
 }
 
 /**
@@ -669,6 +669,25 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       where: { storeId, status: { in: ['CANCELLED', 'DELIVERED', 'RETURNED'] } },
       select: { id: true, status: true },
     });
+    // Preserve the source order-status event time, rather than stamping every
+    // missing journal row with the time this reconciliation report was run.
+    // Legacy orders without a matching event are reported with a null time.
+    const sourceEvents = orders.length
+      ? await prisma.orderEvent.findMany({
+          where: {
+            orderId: { in: orders.map((order) => order.id) },
+            toStatus: { in: ['CANCELLED', 'DELIVERED', 'RETURNED'] },
+          },
+          select: { orderId: true, toStatus: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+        })
+      : [];
+    const sourceEventAt = new Map<string, Date>();
+    for (const event of sourceEvents) {
+      const key = `${event.orderId}:${event.toStatus}`;
+      // Rows are newest-first, so preserve the latest matching transition.
+      if (!sourceEventAt.has(key)) sourceEventAt.set(key, event.createdAt);
+    }
     for (const o of orders) {
       let opKey: string | null = null;
       let kind = '';
@@ -693,7 +712,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         op = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ id: string } | null> } }).stockOperation?.findUnique?.({ where: { operationKey: opKey }, select: { id: true } }) ?? null;
       }
       if (!op) {
-        stuckOperations.push({ operationKey: opKey, kind, createdAt: new Date().toISOString() });
+        stuckOperations.push({ operationKey: opKey, kind, createdAt: sourceEventAt.get(`${o.id}:${o.status}`)?.toISOString() ?? null });
       }
     }
   }

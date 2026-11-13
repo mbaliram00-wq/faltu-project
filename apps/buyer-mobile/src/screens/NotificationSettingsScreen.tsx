@@ -25,7 +25,7 @@ import { toast } from '../components/ToastContainer';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { maxContentWidth } from '../theme/adaptive';
 
-type Prefs = { push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null };
+type Prefs = { push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null }; // eslint-disable-line @typescript-eslint/consistent-type-definitions
 type Channel = 'push' | 'sms' | 'email';
 
 /** Read the common permission status without relying on incomplete SDK typings. */

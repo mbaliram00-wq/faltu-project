@@ -180,7 +180,7 @@ const navigationCopy: Record<string, string> = {
 const navigationTranslate = (key: string): string => navigationCopy[key] ?? key;
 
 describe('every interactive node exposes label + role', () => {
-  const cases: Array<[string, ReactElement]> = [
+  const cases: [string, ReactElement][] = [
     [
       'TabBar',
       React.createElement(TabBar, {

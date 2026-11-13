@@ -81,7 +81,7 @@ import { ProductCard } from './ProductCard';
 import { ProductTile } from './ProductTile';
 import type { StoreProduct } from '@faltu/api-client';
 
-type AnyEl = { props?: Record<string, unknown> };
+interface AnyEl { props?: Record<string, unknown> }
 
 /** Flatten the element tree into an ordered list of rendered strings. */
 function strings(node: unknown, out: string[] = []): string[] {

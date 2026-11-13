@@ -7,13 +7,16 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"
-BASE="${E2E_API_BASE:-http://localhost:3000}"
-BUYER='11111111-1111-4111-8111-111111111111'
+BASE="${API_URL:-${E2E_API_BASE:-http://localhost:3000}}"
+export API_URL="$BASE"
+BUYER="${E2E_BUYER_ID:-${EXPO_PUBLIC_E2E_BUYER_ID:-11111111-1111-4111-8111-111111111111}}"
 STORE='22222222-2222-4222-8222-222222222222'
 BUTTER='33333333-3333-4333-8333-333333333333'
 SECRET="${PAYMENT_WEBHOOK_SECRET:-dev-webhook-secret-change-me}"
 
 fail() { echo "upi-failed fixture: $*" >&2; exit 2; }
+
+node "$ROOT/scripts/local-test-target-guard.mjs" "$BASE" E2E_API_BASE || fail "unsafe E2E API target"
 
 token() {
   curl -sf -X POST "$BASE/auth/dev-login" -H 'content-type: application/json' \

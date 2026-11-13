@@ -7915,7 +7915,7 @@ paths:
       summary: Save delivery pin
       description: 'Stage 27 lite — upsert lat/lng and optional citySlug.
 
-        Stage 49: optional `label` (max 80) for a human-readable place name.
+        Stage 49: optional `label` (max 240) for a human-readable place name.
 
         '
       operationId: setDeliveryPin

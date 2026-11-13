@@ -22,7 +22,7 @@
 | `pnpm --filter @faltu/db exec prisma migrate dev` | Local: create + apply migration |
 | `pnpm --filter @faltu/db exec prisma migrate deploy` | CI/prod: apply existing migrations |
 | `pnpm --filter @faltu/db db:push` | Prototype only — avoid for shared envs |
-| `pnpm --filter @faltu/db db:seed` / `pnpm db:seed` | Local/demo data |
+| `ALLOW_DEMO_SEED=yes pnpm --filter @faltu/db db:seed` / `ALLOW_DEMO_SEED=yes pnpm db:seed` (remote endpoints require `ALLOW_REMOTE_DEMO_SEED=yes`) | Local/demo data; remote PostgreSQL must be named with a demo/dev/test marker and remote Redis/Typesense also require `ALLOW_REMOTE_DEMO_SEED=yes` |
 | `pnpm --filter @faltu/db exec prisma generate` | After schema change (also postinstall) |
 | `pnpm --filter @faltu/db exec prisma studio` | Local inspection |
 
@@ -80,7 +80,7 @@ Prisma does not emphasize automatic down migrations in production — plan **for
 
 | Environment | Seed? |
 | --- | --- |
-| Local dev | Yes — `pnpm eco` / `db:seed` |
+| Local dev | Yes — `pnpm eco`; run demo seed explicitly with `ALLOW_DEMO_SEED=yes pnpm db:seed` |
 | CI integration | Yes — fixed IDs |
 | Staging | Optional anonymized fixtures |
 | Production | **No** demo seed |
