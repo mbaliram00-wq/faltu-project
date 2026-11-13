@@ -263,7 +263,7 @@ function main() {
     pass(`${id}: ordered permission rules parsed (${rules.length})`);
   }
 
-  // Critical paths are validated against the final exact matching rule,
+  // Critical concrete paths are evaluated against every matching glob rule,
   // reflecting OpenCode V2's ordered last-match-wins permission semantics.
   const permissionExpectations = [
     ['faltu-lead', 'edit', 'packages/utils/src/auth.ts', 'ask'],
