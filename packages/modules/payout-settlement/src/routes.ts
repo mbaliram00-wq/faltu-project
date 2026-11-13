@@ -87,16 +87,18 @@ export function createPayoutSettlementRoutes(): ReturnType<typeof Router> {
     asyncHandler(async (req: Request, res: Response) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const isOps = user.role === 'admin' || user.role === 'support';
-      const payeeId = isOps ? String(req.query['payeeId'] ?? '') : user.sub;
-      const payeeType = isOps ? (req.query['payeeType'] as 'rider' | 'partner' | undefined) : (user.role as 'rider' | 'partner');
-      if (!payeeId || !payeeType) throw badRequest('payeeId and payeeType required');
       const limit = req.query['limit'] ? Number(req.query['limit']) : 50;
+      // The global attention queue must run before payee-scoped statement validation.
+      // It returns only a reduced projection and never exposes payee/order IDs.
       if (isOps && req.query['attention'] === 'stale') {
         const staleDays = req.query['staleDays'] ? Number(req.query['staleDays']) : 7;
         const stale = await service.getStaleSettlements(staleDays, limit);
         res.json(stale);
         return;
       }
+      const payeeId = isOps ? String(req.query['payeeId'] ?? '') : user.sub;
+      const payeeType = isOps ? (req.query['payeeType'] as 'rider' | 'partner' | undefined) : (user.role as 'rider' | 'partner');
+      if (!payeeId || !payeeType) throw badRequest('payeeId and payeeType required');
       const settlements = await service.getSettlementsForPayee(payeeId, payeeType, limit);
       res.json(settlements);
     }),
