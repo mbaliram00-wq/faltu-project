@@ -28,7 +28,8 @@
 | PostgreSQL | 5434 (host) | `@faltu/db` (Prisma) |
 | Redis | 6379 | Rate limit · WS pub/sub · **cart** |
 
-**Domain modules:** order · payment · inventory · notification · dispatch · catalog · cart  
+**Core domain modules:** order · payment · inventory · notification · dispatch · catalog · cart  
+**Current package inventory:** 24 directories under `packages/modules/*`; 22 are imported by the monolith composition root. Import does not imply a public route or production readiness; see [`docs/modules/README.md`](docs/modules/README.md).  
 
 **Live HTTP (summary):** health, OpenAPI, `/me`, `/orders/*`, `/payments/*`, `/inventory/*`, `/stores/*`, `/catalog/search`, `/cart/*`, `/dispatch/*`, `/notifications/*`.  
 
@@ -64,7 +65,7 @@ Full walkthrough with JWT mint and seed IDs: [`docs/ONBOARDING.md`](docs/ONBOARD
 | `make demo-e2e` | API smoke (order + cart + dispatch + notifs) |
 | `make ws-smoke` | WS subscribe + Redis broadcast |
 | `make buyer-mobile` … | Expo role shells |
-| `pnpm verify` / `pnpm verify` | Full quality gate (CI parity) |
+| `pnpm verify` | Full repository gate (see root `package.json`; requires executed CI/local evidence) |
 | `pnpm check:api-contract` | OpenAPI ↔ routes ↔ docs matrix |
 | `pnpm check:docs` | Documentation quality |
 | `pnpm test` | Unit tests |
