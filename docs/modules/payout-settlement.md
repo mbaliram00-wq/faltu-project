@@ -1,7 +1,7 @@
 # payout-settlement Module
 
-**Last Updated:** 2026-11-06
-**Status: Ledger implemented; live PSP payouts blocked**
+**Last Updated:** 2026-11-12
+**Status: Ledger implemented; rider weekly settlement blocked pending approved rate card; live PSP payouts blocked**
 **Package:** `@faltu/modules/payout-settlement`
  · **Mount:** `/payouts`
 
@@ -11,7 +11,7 @@ Payout ledger, clawbacks and financial settlement rows. `POST /payouts/payout` c
 
 ## Settlement formulas
 
-- **Rider** (both modes): flat `₹25` per delivered order, no deductions. Constant `RIDER_DROP_PAISA` in `service.ts`.
+- **Rider:** weekly rider settlement is deliberately blocked while there is no Finance/Operations-approved rate card. If the selected week contains delivered rider assignments, `POST /payouts/weekly` returns `409 RIDER_RATE_CARD_NOT_CONFIGURED` before writing any rider or partner settlement. Do not substitute a demo amount. Re-enable only with a versioned rate card, effective dates and immutable historical calculation inputs.
 - **Partner** (menu stores only, `Store.cuisine` set): 15% of `totalPaisa - deliveryFeePaisa`. Dark stores (`cuisine` null) get no partner line — platform owns the inventory.
 
 ## Partner statement response

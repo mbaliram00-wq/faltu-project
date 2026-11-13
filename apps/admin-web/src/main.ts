@@ -17,6 +17,11 @@ import {
   type Store,
   type InventoryLevel,
   type PromoCode,
+  type OrderTimeline,
+  type InventoryAdjustment,
+  type ReconciliationReport,
+  type SupportCase,
+  type SupportTimelineEntry,
 } from '@faltu/api-client';
 import { darkModeDefault } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
@@ -45,6 +50,13 @@ let resendTimer: ReturnType<typeof setInterval> | null = null;
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let lookupOrder: (Order & { returnWindowMsRemaining?: number }) | null = null;
+let orderSearch = '';
+let orderServiceFilter: 'all' | 'food' | 'grocery' = 'all';
+let storeSearch = '';
+let storeServiceFilter: 'all' | 'food' | 'grocery' = 'all';
+let activeOrderTimelineId = '';
+let orderTimeline: OrderTimeline | null = null;
+let orderTimelineLoading = false;
 let returnsById = new Map<string, ReturnRequest>();
 let payments: Payment[] = [];
 let notifications: Notification[] = [];
@@ -67,6 +79,17 @@ let inventoryByStore = new Map<string, InventoryLevel[]>();
 let inventoryStoreId = '';
 let promos: PromoCode[] = [];
 let returnRequests: ReturnRequest[] = [];
+let supportCases: SupportCase[] = [];
+let supportCasesError = '';
+let supportCaseFilter: 'all' | 'OPEN' | 'RESOLVED' | 'CLOSED' = 'OPEN';
+let supportMutationBusy = false;
+let activeSupportCase: SupportCase | null = null;
+let activeSupportTimeline: SupportTimelineEntry[] = [];
+let supportCaseLoadingId = '';
+let inventorySummary: { storeId: string; totalProducts: number; outCount: number; lowCount: number } | null = null;
+let inventoryAdjustments: InventoryAdjustment[] = [];
+let inventoryReconciliation: ReconciliationReport | null = null;
+let inventoryReconLoading = false;
 let svcLat = '';
 let svcLng = '';
 /** Timestamp of the last successful authoritative refresh (control-plane freshness). */
@@ -158,6 +181,11 @@ function clearAdminView(): void {
   me = null;
   orders = [];
   lookupOrder = null;
+  orderSearch = '';
+  orderServiceFilter = 'all';
+  activeOrderTimelineId = '';
+  orderTimeline = null;
+  orderTimelineLoading = false;
   returnsById.clear();
   payments = [];
   notifications = [];
@@ -175,6 +203,19 @@ function clearAdminView(): void {
   inventoryStoreId = '';
   promos = [];
   returnRequests = [];
+  supportCases = [];
+  supportCasesError = '';
+  supportCaseFilter = 'OPEN';
+  supportMutationBusy = false;
+  activeSupportCase = null;
+  activeSupportTimeline = [];
+  supportCaseLoadingId = '';
+  inventorySummary = null;
+  inventoryAdjustments = [];
+  inventoryReconciliation = null;
+  inventoryReconLoading = false;
+  storeSearch = '';
+  storeServiceFilter = 'all';
   loadedAt = 0;
 }
 
@@ -378,13 +419,35 @@ async function refresh() {
   } catch {
     returnRequests = [];
   }
+  supportCasesError = '';
+  try {
+    supportCases = await api.listSupportCases({ limit: 100 });
+  } catch (error) {
+    supportCases = [];
+    supportCasesError = error instanceof Error ? error.message : 'Support cases could not be loaded';
+  }
+  inventorySummary = null;
+  inventoryReconciliation = null;
   try {
     if (inventoryStoreId) {
       const inv = await api.listStoreInventory(inventoryStoreId, { limit: 200 });
       inventoryByStore.set(inventoryStoreId, inv);
+      try {
+        inventorySummary = await api.getStoreInventorySummary(inventoryStoreId);
+      } catch {
+        inventorySummary = null;
+      }
+      try {
+        inventoryAdjustments = await api.listInventoryAdjustments(inventoryStoreId, { limit: 20 });
+      } catch {
+        inventoryAdjustments = [];
+      }
+    } else {
+      inventoryAdjustments = [];
     }
   } catch {
     if (inventoryStoreId) inventoryByStore.delete(inventoryStoreId);
+    inventoryAdjustments = [];
   }
   loadedAt = Date.now();
   } catch (e) {
@@ -427,6 +490,68 @@ function fmtWindow(ms: number): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
+function fmtMoney(amountPaisa: number): string {
+  if (!Number.isFinite(amountPaisa)) return '—';
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format(amountPaisa / 100);
+}
+
+function getStoreService(store: Store | undefined): 'food' | 'grocery' | 'unknown' {
+  if (!store) return 'unknown';
+  if (store.cuisine === null) return 'grocery';
+  if (typeof store.cuisine === 'string' && store.cuisine.trim()) return 'food';
+  return 'unknown';
+}
+
+async function loadOrderTimeline(id: string): Promise<void> {
+  activeOrderTimelineId = id;
+  orderTimeline = null;
+  orderTimelineLoading = true;
+  render();
+  try {
+    const timeline = await client().getOrderTimeline(id);
+    if (activeOrderTimelineId !== id) return;
+    orderTimeline = timeline;
+  } catch (error) {
+    if (activeOrderTimelineId === id) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    }
+  } finally {
+    if (activeOrderTimelineId === id) {
+      orderTimelineLoading = false;
+      render();
+    }
+  }
+}
+
+async function loadSupportCase(id: string): Promise<void> {
+  supportCaseLoadingId = id;
+  activeSupportCase = null;
+  activeSupportTimeline = [];
+  render();
+  try {
+    const [supportCase, timeline] = await Promise.all([
+      client().getSupportCase(id),
+      client().getSupportCaseTimeline(id),
+    ]);
+    if (supportCaseLoadingId !== id) return;
+    activeSupportCase = supportCase;
+    activeSupportTimeline = timeline.entries;
+  } catch (error) {
+    if (supportCaseLoadingId === id) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    }
+  } finally {
+    if (supportCaseLoadingId === id) {
+      supportCaseLoadingId = '';
+      render();
+    }
+  }
+}
+
 function recentQuarters(): string[] {
   const now = new Date();
   const y = now.getUTCFullYear();
@@ -460,6 +585,34 @@ async function pollServiceHealth(): Promise<void> {
 }
 
 function render() {
+  const storesById = new Map(stores.map((store) => [store.id, store]));
+  const orderNeedle = orderSearch.trim().toLowerCase();
+  const visibleOrders = orders.filter((order) => {
+    const store = storesById.get(order.storeId);
+    const service = getStoreService(store);
+    if (orderServiceFilter !== 'all' && service !== orderServiceFilter) return false;
+    if (!orderNeedle) return true;
+    const searchable = [
+      order.id,
+      order.status,
+      order.buyerId ?? '',
+      order.storeId,
+      store?.name ?? '',
+      ...(order.items ?? []).map((item) => item.name ?? item.productId),
+    ].join(' ').toLowerCase();
+    return searchable.includes(orderNeedle);
+  });
+  const storeNeedle = storeSearch.trim().toLowerCase();
+  const visibleStores = stores.filter((store) => {
+    const service = getStoreService(store);
+    if (storeServiceFilter !== 'all' && service !== storeServiceFilter) return false;
+    if (!storeNeedle) return true;
+    return [store.name, store.location ?? '', store.cuisine ?? ''].join(' ').toLowerCase().includes(storeNeedle);
+  });
+  const visibleSupportCases = supportCases.filter((supportCase) =>
+    supportCaseFilter === 'all' || supportCase.status === supportCaseFilter,
+  );
+
   root!.innerHTML = `
     <main class="wrap">
       ${token ? `<section class="card admin-load-state" aria-live="polite" aria-busy="${loading}">
@@ -468,30 +621,52 @@ function render() {
         ${!loading && !loadError && loadedAt ? `<span class="muted">Snapshot refreshed ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago</span>` : ''}
       </section>` : ''}
       <header class="admin-header">
-        <div class="admin-brand">
-          <div>
-            <h1>Faltu Admin</h1>
-            <p class="muted">Global operations control plane</p>
-          </div>
+        <a class="admin-brand" href="${me ? '#panel-overview' : '#'}" aria-label="Faltu Admin home">
+          <span class="admin-brand-mark" aria-hidden="true">F</span>
+          <span><strong>faltu</strong><small>OPERATIONS CONSOLE</small></span>
+        </a>
+        <div class="admin-header-right">
           ${me ? '<span class="scope-label">GLOBAL SCOPE</span>' : ''}
-        </div>
-        <div class="admin-session">
-          <p class="muted">Privileged access · provisioned accounts only</p>
-          <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
+          <div class="admin-session">
+            <span class="admin-session-user">${me ? escapeHtml(me.role) : 'Secure administrator access'}</span>
+            <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
+            ${me ? '<button type="button" id="reload" class="ghost">Refresh</button><button type="button" id="signout" class="ghost">Sign out</button>' : ''}
+          </div>
         </div>
       </header>
 
-      ${me ? `<nav class="admin-nav" aria-label="Admin sections">
-        <a href="#panel-overview">Overview</a>
-        <a href="#panel-orders">Orders</a>
-        <a href="#panel-dispatch">Dispatch</a>
-        <a href="#panel-config">Configuration</a>
-        <a href="#panel-finance">Payments</a>
-        <a href="#panel-returns">Returns</a>
-        <a href="#panel-system">System</a>
-      </nav>` : ''}
-      <section class="card">
-        <h2 style="margin:0 0 .4rem;font-size:1rem">Admin sign-in</h2>
+      ${me ? `
+      <div class="admin-workspace">
+        <aside class="admin-sidebar" aria-label="Primary navigation">
+          <div class="admin-sidebar-label">WORKSPACE</div>
+          <a class="admin-nav-link is-active" href="#panel-overview"><span aria-hidden="true">◫</span> Overview</a>
+          <div class="admin-sidebar-label">FULFILMENT</div>
+          <a class="admin-nav-link" href="#panel-orders"><span aria-hidden="true">▤</span> Orders <b>${orders.length}</b></a>
+          <a class="admin-nav-link" href="#panel-dispatch"><span aria-hidden="true">⌁</span> Dispatch</a>
+          <a class="admin-nav-link" href="#panel-returns"><span aria-hidden="true">↩</span> Returns</a>
+          <a class="admin-nav-link" href="#panel-support"><span aria-hidden="true">✉</span> Support cases <b>${supportCases.length}</b></a>
+          <div class="admin-sidebar-label">MARKETPLACE</div>
+          <a class="admin-nav-link" href="#panel-stores"><span aria-hidden="true">▦</span> Stores & outlets</a>
+          <a class="admin-nav-link" href="#panel-inventory"><span aria-hidden="true">▥</span> Inventory</a>
+          <a class="admin-nav-link" href="#panel-promos"><span aria-hidden="true">◇</span> Promotions</a>
+          <div class="admin-sidebar-label">FINANCE & CONTROL</div>
+          <a class="admin-nav-link" href="#panel-finance"><span aria-hidden="true">₹</span> Payments</a>
+          <a class="admin-nav-link" href="#panel-config"><span aria-hidden="true">⚙</span> Configuration</a>
+          <a class="admin-nav-link" href="#panel-system"><span aria-hidden="true">⌘</span> System health</a>
+          <div class="admin-sidebar-foot"><span class="admin-sidebar-dot"></span> Protected admin workspace</div>
+        </aside>
+        <div class="admin-content">
+          <div class="admin-page-intro">
+            <div><p class="admin-eyebrow">BIHAR-FIRST COMMERCE OPERATIONS</p><h1>Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, Admin</h1><p class="muted">Monitor food delivery, grocery fulfilment and marketplace reliability.</p></div>
+            <div class="admin-page-actions"><span class="admin-updated">${loadedAt ? `Updated ${Math.max(0, Math.floor((Date.now() - loadedAt) / 1000))}s ago` : 'Waiting for data'}</span></div>
+          </div>
+          <nav class="admin-mobile-nav" aria-label="Admin sections">
+            <a href="#panel-overview">Overview</a><a href="#panel-orders">Orders</a><a href="#panel-dispatch">Dispatch</a><a href="#panel-returns">Returns</a><a href="#panel-support">Support</a><a href="#panel-stores">Stores</a><a href="#panel-inventory">Inventory</a><a href="#panel-promos">Promotions</a><a href="#panel-finance">Payments</a><a href="#panel-config">Configuration</a><a href="#panel-system">System</a>
+          </nav>` : ''}
+      ${!me ? '<section class="card admin-login">' : ''}
+      ${!me ? '<div class="admin-login-copy"><span class="admin-eyebrow">SECURE CONTROL PLANE</span><h1>Administrator sign in</h1><p class="muted">Access is limited to provisioned administrator accounts. Customer accounts cannot enter this workspace.</p></div>' : ''}
+      ${!me ? '<section class="card admin-login-card">' : ''}
+        ${!me ? '<h2 style="margin:0 0 .4rem;font-size:1rem">Verify your identity</h2>' : ''}
         <p class="muted">We text a code to a provisioned admin number. A customer phone cannot become an admin here.</p>
         ${authError ? `<p role="alert" class="badge status-error">${escapeHtml(authError)}</p>` : ''}
         ${authPhase === 'phone' ? `
@@ -510,7 +685,7 @@ function render() {
             <button type="button" id="auth-back" class="ghost">Change number</button>
           </div>
         `}
-        ${me ? '<div class="admin-session-actions"><span class="muted">Signed in as <strong>' + escapeHtml(me.role) + '</strong></span><button type="button" id="signout" class="ghost">Sign out</button><button type="button" id="reload" class="ghost">Refresh data</button></div>' : ''}
+
         <details class="dev-auth">
           <summary>Developer access (local development only)</summary>
           <label for="token">Short-lived admin JWT</label>
@@ -520,10 +695,12 @@ function render() {
           </div>
           <p class="muted">Never paste production credentials into shared devices or save them in browser storage.</p>
         </details>
-      </section>
+${!me ? '</section>' : ''}
+      ${!me ? '</section>' : ''}
 
       ${me ? `
-      <section class="card">
+      <section class="card admin-filterbar">
+        <div class="admin-filter-title"><div><strong>Order search & filters</strong><small class="muted">Narrow the global order queue</small></div></div>
         <div class="row" style="align-items:end">
           <div style="flex:1">
             <label>Order status filter</label>
@@ -543,7 +720,7 @@ function render() {
         </div>
       </section>
 
-      ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId))).replace('<section class="card">', '<section class="card" id="panel-overview">')}
+${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId)))}
 
       ${
         lookupOrder
@@ -567,59 +744,69 @@ function render() {
           : ''
       }
 
-      <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-orders">Orders (${orders.length})</h2>
+      ${orderTimelineLoading ? `
+        <section class="card admin-order-timeline" aria-live="polite" aria-busy="true"><span class="admin-spinner" aria-hidden="true"></span> Loading order timeline…</section>` : ''}
+      ${orderTimeline && activeOrderTimelineId ? `
+        <section class="card admin-order-timeline">
+          <div class="admin-section-heading"><div><h2>Order timeline <code>${short(activeOrderTimelineId)}</code></h2><p class="muted">Authoritative status and event history</p></div><button type="button" class="ghost" id="closeOrderTimeline">Close</button></div>
+          <p><span class="badge">${escapeHtml(orderTimeline.status)}</span></p>
+          <ol class="admin-timeline">
+            ${orderTimeline.events.length ? orderTimeline.events.map((event) => `
+              <li><strong>${escapeHtml(event.toStatus)}</strong><time>${escapeHtml(new Date(event.createdAt).toLocaleString('en-IN'))}</time><p class="muted">${escapeHtml(event.fromStatus)} → ${escapeHtml(event.toStatus)}${event.note ? ` · ${escapeHtml(event.note)}` : ''}</p></li>
+            `).join('') : '<li class="muted">No events recorded for this order.</li>'}
+          </ol>
+        </section>` : ''}
+
+      <section class="card admin-data-card admin-orders">
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem" id="panel-orders">Orders</h2><p class="muted">Search loaded orders and separate food from grocery fulfilment</p></div>
+          <span class="admin-count-label">${visibleOrders.length} shown / ${orders.length} loaded</span>
+        </div>
+        <div class="admin-table-toolbar">
+          <label class="admin-search-field" for="orderSearchQuery">Search orders<input id="orderSearchQuery" value="${escapeHtml(orderSearch)}" placeholder="Order ID, buyer, store or item" /></label>
+          <label for="orderServiceFilter">Service<select id="orderServiceFilter">
+            <option value="all" ${orderServiceFilter === 'all' ? 'selected' : ''}>All services</option>
+            <option value="food" ${orderServiceFilter === 'food' ? 'selected' : ''}>Food</option>
+            <option value="grocery" ${orderServiceFilter === 'grocery' ? 'selected' : ''}>Grocery</option>
+          </select></label>
+          <button type="button" id="applyOrderSearch" class="ghost">Apply</button>
+        </div>
+        <p class="muted admin-filter-hint">Food and grocery are classified from the linked store record. Unknown store types remain unclassified.</p>
         <table>
-          <thead>
-            <tr><th>Id</th><th>Status</th><th>Total</th><th>Actions</th></tr>
-          </thead>
+          <thead><tr><th>Order</th><th>Service</th><th>Store</th><th>Status</th><th>Items</th><th>Total</th><th>Actions</th></tr></thead>
           <tbody>
-            ${
-              orders.length
-                ? orders
-                    .map(
-                      (o) => `
+            ${visibleOrders.length
+              ? visibleOrders.map((o) => {
+                  const store = storesById.get(o.storeId);
+                  const service = getStoreService(store);
+                  const serviceLabel = service === 'grocery' ? 'Grocery' : service === 'food' ? 'Food' : 'Unknown';
+                  const isStuck = !['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED', 'SETTLED', 'FAILED_DELIVERY'].includes(String(o.status)) &&
+                    !!o.updatedAt && Date.now() - new Date(String(o.updatedAt)).getTime() > 45 * 60 * 1000;
+                  return `
               <tr>
-                <td><code title="${o.id}">${short(String(o.id))}</code></td>
-                <td>
-                  <span class="badge">${escapeHtml(String(o.status))}</span>
-                  ${
-                    !['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED', 'SETTLED', 'FAILED_DELIVERY'].includes(String(o.status)) &&
-                    Date.now() - new Date(String(o.updatedAt ?? '')).getTime() > 45 * 60 * 1000
-                      ? '<span class="badge">stuck</span>'
-                      : ''
-                  }
+                <td><strong><code title="${escapeHtml(o.id)}">${short(String(o.id))}</code></strong><small class="muted admin-cell-sub">${escapeHtml(String(o.createdAt ?? '').slice(0, 16).replace('T', ' ') || 'Date unavailable')}</small></td>
+                <td><span class="admin-service-tag ${service}">${serviceLabel}</span></td>
+                <td><strong>${escapeHtml(store?.name ?? 'Store unavailable')}</strong><small class="muted admin-cell-sub">${short(String(o.storeId))}</small></td>
+                <td><span class="badge">${escapeHtml(String(o.status))}</span>${isStuck ? '<span class="badge status-error">stuck</span>' : ''}</td>
+                <td>${(o.items ?? []).length}</td>
+                <td class="admin-money">${fmtMoney(o.totalPaisa)}</td>
+                <td class="admin-action-cell">
+                  <button type="button" class="ghost" data-events="${escapeHtml(o.id)}">Timeline</button>
+                  ${['CREATED','PENDING_PAYMENT','PAYMENT_CONFIRMED','STORE_ACCEPTED','PICKING','PACKED'].includes(String(o.status))
+                    ? `<button type="button" class="danger" data-cancel="${escapeHtml(o.id)}">Cancel</button>` : ''}
+                  ${String(o.status) === 'RETURN_REQUESTED'
+                    ? `${evidenceThumb(returnsById.get(String(o.id)))}<button type="button" data-complete-return="${escapeHtml(o.id)}">Complete return</button>` : ''}
+                  ${['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(o.status))
+                    ? `<button type="button" data-settle="${escapeHtml(o.id)}">Settle</button>` : ''}
                 </td>
-                <td>${o.totalPaisa ?? '—'}</td>
-                <td class="row">
-                  <button type="button" class="ghost" data-events="${o.id}">Events</button>
-                  ${
-                    ['CREATED','PENDING_PAYMENT','PAYMENT_CONFIRMED','STORE_ACCEPTED','PICKING','PACKED'].includes(String(o.status))
-                      ? `<button type="button" class="danger" data-cancel="${o.id}">Cancel</button>`
-                      : ''
-                  }
-                  ${
-                    String(o.status) === 'RETURN_REQUESTED'
-                      ? `${evidenceThumb(returnsById.get(String(o.id)))}
-                         <button type="button" data-complete-return="${o.id}">Complete return</button>`
-                      : ''
-                  }
-                  ${
-                    ['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(o.status))
-                      ? `<button type="button" data-settle="${o.id}">Settle</button>`
-                      : ''
-                  }
-                </td>
-              </tr>`,
-                    )
-                    .join('')
-                : '<tr><td colspan="4" class="muted">No orders</td></tr>'
-            }
+              </tr>`;
+                }).join('')
+              : '<tr><td colspan="7" class="muted admin-empty-state">No orders match these filters. Clear the search or change the service selection.</td></tr>'}
           </tbody>
         </table>
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-dispatch">Rider loads (${riderLoads.length})</h2>
         <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/loads</code> · load + km when GPS known</p>
         <table>
@@ -644,7 +831,7 @@ function render() {
         </table>
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-config">City config (hot-update · Redis overlay)</h2>
         <p class="muted" style="margin:0 0 .5rem">PATCH /config/cities/:slug — effective immediately, no restart. Anchors/timezone stay code-bound.</p>
         <table>
@@ -676,7 +863,7 @@ function render() {
         </table>
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-system">DR controller</h2>
         <p class="muted" style="margin:0 0 .5rem">
           Active-passive failover · quorum of 3 probes · fencing before promotion
@@ -798,7 +985,7 @@ function render() {
         </table>
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-finance">Payments (${payments.length})</h2>
         <table>
           <thead>
@@ -814,7 +1001,7 @@ function render() {
                 <td><code>${short(String(p.id))}</code></td>
                 <td><code>${short(String(p.orderId))}</code></td>
                 <td><span class="badge">${escapeHtml(String(p.status))}</span></td>
-                <td>${p.amountPaisa}</td>
+                <td class="admin-money">${fmtMoney(p.amountPaisa)}</td>
                 <td>
                   ${
                     p.status === 'CONFIRMED'
@@ -895,34 +1082,47 @@ function render() {
         }
       </section>
 
-      <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Stores (${stores.length})</h2>
-        <p class="muted" style="margin:0 0 .5rem">All registered stores</p>
+      <section class="card admin-data-card" id="panel-stores">
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem">Stores & outlets</h2><p class="muted">Food restaurants and grocery stores across the configured marketplace</p></div>
+          <span class="admin-count-label">${visibleStores.length} shown / ${stores.length} loaded</span>
+        </div>
+        <div class="admin-table-toolbar">
+          <label class="admin-search-field" for="storeSearchQuery">Find a store<input id="storeSearchQuery" value="${escapeHtml(storeSearch)}" placeholder="Store name, location or cuisine" /></label>
+          <label for="storeServiceFilter">Service<select id="storeServiceFilter">
+            <option value="all" ${storeServiceFilter === 'all' ? 'selected' : ''}>All services</option>
+            <option value="food" ${storeServiceFilter === 'food' ? 'selected' : ''}>Food</option>
+            <option value="grocery" ${storeServiceFilter === 'grocery' ? 'selected' : ''}>Grocery</option>
+          </select></label>
+          <button type="button" id="applyStoreSearch" class="ghost">Apply</button>
+        </div>
         <table>
-          <thead>
-            <tr><th>Id</th><th>Name</th><th>Rating</th><th>Cuisine</th><th>Open</th><th>Prep</th><th>Min</th></tr>
-          </thead>
+          <thead><tr><th>Outlet</th><th>Service</th><th>Rating</th><th>Availability</th><th>Intake mode</th><th>ETA</th><th>Delivery fee</th></tr></thead>
           <tbody>
-            ${
-              stores.length
-                ? stores.map((s) => `
+            ${visibleStores.length
+              ? visibleStores.map((s) => {
+                  const service = getStoreService(s);
+                  const serviceLabel = service === 'grocery' ? 'Grocery' : service === 'food' ? 'Food' : 'Unknown';
+                  const availability = s.openNow === true ? 'Open' : s.openNow === false ? 'Closed' : 'Unknown';
+                  const intakeMode = s.intakeMode ?? (s.isOpen === false ? 'MANUAL_PAUSE' : '—');
+                  return `
               <tr>
-                <td><code title="${s.id}">${short(String(s.id))}</code></td>
-                <td><strong>${escapeHtml(s.name)}</strong><br/><code class="muted">${escapeHtml(s.location ?? '—')}</code></td>
+                <td><strong>${escapeHtml(s.name)}</strong><small class="muted admin-cell-sub">${escapeHtml(s.location ?? short(String(s.id)))}</small></td>
+                <td><span class="admin-service-tag ${service}">${serviceLabel}</span></td>
                 <td>${s.rating ? `${s.rating.average.toFixed(1)} (${s.rating.count})` : '—'}</td>
-                <td class="muted">${escapeHtml(s.cuisine ?? '—')}</td>
-                <td><span class="badge">${s.openNow ? 'open' : 'closed'}</span></td>
-                <td class="muted">${s.prepMinutes ?? '—'}m</td>
-                <td class="muted">${s.minOrderPaisa ?? '—'}p</td>
-              </tr>`).join('')
-                : '<tr><td colspan="7" class="muted">No stores</td></tr>'
-            }
+                <td><span class="badge">${availability}</span></td>
+                <td><span class="admin-intake-mode">${escapeHtml(String(intakeMode).replaceAll('_', ' '))}</span></td>
+                <td>${s.etaMinutes != null ? `${s.etaMinutes} min` : '—'}</td>
+                <td class="admin-money">${s.deliveryFeePaisa != null ? fmtMoney(s.deliveryFeePaisa) : '—'}</td>
+              </tr>`;
+                }).join('')
+              : '<tr><td colspan="7" class="muted admin-empty-state">No stores match these filters, or no store data is available.</td></tr>'}
           </tbody>
         </table>
       </section>
 
-      <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Inventory</h2>
+      <section class="card admin-data-card" id="panel-inventory">
+        <div class="admin-section-heading"><div><h2 style="margin:0;font-size:1.05rem">Inventory & reconciliation</h2><p class="muted">Facility-scoped stock levels, adjustment history and discrepancy checks</p></div></div>
         <div class="row" style="gap:.35rem;align-items:end">
           <div style="flex:1">
             <label>Store ID</label>
@@ -930,8 +1130,13 @@ function render() {
           </div>
           <button type="button" id="loadInv" class="ghost">Load</button>
         </div>
-        ${
-          inventoryStoreId && inventoryByStore.has(inventoryStoreId)
+        ${inventorySummary ? `
+          <div class="admin-inventory-summary" aria-label="Inventory summary">
+            <div><small>Total SKUs</small><strong>${inventorySummary.totalProducts}</strong></div>
+            <div><small>Out of stock</small><strong>${inventorySummary.outCount}</strong></div>
+            <div><small>Low stock</small><strong>${inventorySummary.lowCount}</strong><small class="muted">Uses server policy threshold</small></div>
+          </div>` : ''}
+        ${inventoryStoreId && inventoryByStore.has(inventoryStoreId)
             ? (() => {
                 const inv = inventoryByStore.get(inventoryStoreId)!;
                 return `
@@ -957,9 +1162,32 @@ function render() {
               })()
             : '<p class="muted" style="margin:.5rem 0">Enter a store ID to view inventory</p>'
         }
+        ${inventoryStoreId ? `
+          <div class="admin-inventory-recon-tools">
+            <button type="button" id="runInvReconciliation" class="ghost" ${inventoryReconLoading ? 'disabled' : ''}>${inventoryReconLoading ? 'Checking…' : 'Run reconciliation'}</button>
+            <span class="muted">Read-only check · ${inventoryAdjustments.length} recent adjustments loaded</span>
+          </div>` : ''}
+        ${inventoryReconciliation ? `
+          <div class="admin-recon-report">
+            <div class="admin-section-heading"><strong>Reconciliation result</strong><small class="muted">Checked ${escapeHtml(new Date(inventoryReconciliation.checkedAt).toLocaleString('en-IN'))}</small></div>
+            <div class="admin-inventory-summary">
+              <div><small>Discrepancies</small><strong>${inventoryReconciliation.discrepancies.length}</strong></div>
+              <div><small>Stuck operations</small><strong>${inventoryReconciliation.stuckOperations.length}</strong></div>
+            </div>
+            ${inventoryReconciliation.discrepancies.length ? `<h3>Discrepancies</h3><ul class="admin-issue-list">${inventoryReconciliation.discrepancies.map((item) => `<li><strong>${escapeHtml(item.kind)}</strong> · ${escapeHtml(item.detail)}</li>`).join('')}</ul>` : ''}
+            ${inventoryReconciliation.stuckOperations.length ? `<h3>Stuck stock operations</h3><ul class="admin-issue-list">${inventoryReconciliation.stuckOperations.map((item) => `<li><strong>${escapeHtml(item.kind)}</strong> · <code>${escapeHtml(item.operationKey)}</code> · ${item.createdAt === null ? 'no source event (legacy)' : escapeHtml(item.createdAt)}</li>`).join('')}</ul>` : ''}
+            ${inventoryReconciliation.discrepancies.length === 0 && inventoryReconciliation.stuckOperations.length === 0 ? '<p class="muted">No discrepancies or stuck operations were returned.</p>' : ''}
+          </div>` : ''}
+        ${inventoryStoreId ? `
+          <h3 class="admin-subheading">Recent inventory adjustments</h3>
+          <table><thead><tr><th>When</th><th>Product</th><th>From</th><th>To</th><th>Change</th></tr></thead>
+            <tbody>${inventoryAdjustments.length ? inventoryAdjustments.slice(0, 10).map((adjustment) => `
+              <tr><td class="muted">${escapeHtml(new Date(adjustment.createdAt).toLocaleString('en-IN'))}</td><td><code>${short(adjustment.productId)}</code></td><td>${adjustment.fromQty}</td><td>${adjustment.toQty}</td><td>${adjustment.delta > 0 ? '+' : ''}${adjustment.delta}</td></tr>
+            `).join('') : '<tr><td colspan="5" class="muted">No inventory adjustments returned for this facility.</td></tr>'}</tbody>
+          </table>` : ''}
       </section>
 
-      <section class="card">
+      <section class="card" id="panel-promos">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Promos (${promos.length})</h2>
         <p class="muted" style="margin:0 0 .5rem">Promo codes — toggle enabled/disabled</p>
         <table>
@@ -987,7 +1215,7 @@ function render() {
         </table>
       </section>
 
-      <section class="card">
+      <section class="card admin-data-card">
         <h2 style="margin:0 0 .6rem;font-size:1rem" id="panel-returns">Returns (${returnRequests.length})</h2>
         <p class="muted" style="margin:0 0 .5rem">Return requests — inspect and resolve</p>
         <table>
@@ -1020,6 +1248,71 @@ function render() {
         </table>
       </section>
 
+      <section class="card admin-data-card" id="panel-support">
+        <div class="admin-section-heading">
+          <div><h2 style="margin:0;font-size:1.05rem">Support cases</h2><p class="muted">Buyer and rider complaints, linked order history and response trail</p></div>
+          <span class="admin-count-label">${visibleSupportCases.length} ${supportCaseFilter === 'all' ? 'cases' : supportCaseFilter.toLowerCase() + ' cases'}</span>
+        </div>
+        <div class="admin-table-toolbar">
+          <label for="supportCaseFilter">Queue status<select id="supportCaseFilter">
+            <option value="OPEN" ${supportCaseFilter === 'OPEN' ? 'selected' : ''}>Open</option>
+            <option value="RESOLVED" ${supportCaseFilter === 'RESOLVED' ? 'selected' : ''}>Resolved</option>
+            <option value="CLOSED" ${supportCaseFilter === 'CLOSED' ? 'selected' : ''}>Closed</option>
+            <option value="all" ${supportCaseFilter === 'all' ? 'selected' : ''}>All cases</option>
+          </select></label>
+          <button type="button" id="applySupportFilter" class="ghost">Apply</button>
+        </div>
+        ${supportCasesError ? `<div class="admin-load-error" role="alert"><strong>Support queue unavailable.</strong> ${escapeHtml(supportCasesError)} <button type="button" class="ghost" id="retrySupportCases">Retry</button></div>` : ''}
+        <table>
+          <thead><tr><th>Case</th><th>Intent</th><th>Order</th><th>Status</th><th>Last updated</th><th></th></tr></thead>
+          <tbody>
+            ${visibleSupportCases.length ? visibleSupportCases.map((supportCase) => `
+              <tr>
+                <td><strong>${escapeHtml(supportCase.subject)}</strong><small class="muted admin-cell-sub">${short(supportCase.id)}</small></td>
+                <td>${escapeHtml(supportCase.intent.replaceAll('_', ' '))}</td>
+                <td>${supportCase.orderId ? `<code>${short(supportCase.orderId)}</code>` : '—'}</td>
+                <td><span class="badge">${escapeHtml(supportCase.status)}</span></td>
+                <td class="muted">${escapeHtml(new Date(supportCase.updatedAt).toLocaleString('en-IN'))}</td>
+                <td><button type="button" class="ghost" data-support-view="${escapeHtml(supportCase.id)}">Review</button></td>
+              </tr>`).join('') : supportCasesError
+                ? '<tr><td colspan="6" class="muted admin-empty-state">Support case rows could not be loaded. Use Retry above.</td></tr>'
+                : '<tr><td colspan="6" class="muted admin-empty-state">No support cases in this queue.</td></tr>'}
+          </tbody>
+        </table>
+      </section>
+
+      ${supportCaseLoadingId ? `<section class="card admin-support-detail" aria-live="polite" aria-busy="true"><span class="admin-spinner" aria-hidden="true"></span> Loading support case…</section>` : ''}
+      ${activeSupportCase ? `
+        <section class="card admin-support-detail">
+          <div class="admin-section-heading"><div><span class="admin-eyebrow">CASE REVIEW</span><h2>${escapeHtml(activeSupportCase.subject)}</h2><p class="muted">Case ${short(activeSupportCase.id)} · ${escapeHtml(activeSupportCase.intent.replaceAll('_', ' '))}${activeSupportCase.orderId ? ` · Order ${short(activeSupportCase.orderId)}` : ''}</p></div><button type="button" class="ghost" id="closeSupportCaseDetail">Close panel</button></div>
+          <p><span class="badge">${escapeHtml(activeSupportCase.status)}</span></p>
+          <div class="admin-support-columns">
+            <div><h3>Conversation</h3>
+              <div class="admin-support-messages">
+                ${activeSupportCase.messages?.length ? activeSupportCase.messages.map((message) => `
+                  <article class="admin-support-message"><div><strong>${escapeHtml(message.authorRole)}</strong><time>${escapeHtml(new Date(message.createdAt).toLocaleString('en-IN'))}</time></div><p>${escapeHtml(message.body)}</p></article>
+                `).join('') : '<p class="muted">No message history was returned for this case.</p>'}
+              </div>
+              ${activeSupportCase.status !== 'CLOSED' ? `
+                <label for="support-reply-body">Reply to customer or rider</label>
+                <textarea id="support-reply-body" rows="3" placeholder="Write a clear response. Do not include internal-only notes."></textarea>
+                <button type="button" id="sendSupportReply" ${supportMutationBusy ? 'disabled' : ''}>Send reply</button>` : '<p class="muted">This case is closed. Reopen it before sending another reply.</p>'}
+            </div>
+            <aside><h3>Order & case timeline</h3>
+              <ol class="admin-timeline">
+                ${activeSupportTimeline.length ? activeSupportTimeline.map((entry) => `
+                  <li><strong>${escapeHtml(entry.label)}</strong><time>${escapeHtml(new Date(entry.at).toLocaleString('en-IN'))}</time><p class="muted">${escapeHtml(entry.kind)}${entry.note ? ` · ${escapeHtml(entry.note)}` : ''}</p></li>
+                `).join('') : '<li class="muted">No timeline entries returned.</li>'}
+              </ol>
+            </aside>
+          </div>
+          <div class="admin-support-actions">
+            ${activeSupportCase.status !== 'RESOLVED' ? `<button type="button" class="ghost" data-support-status="RESOLVED" ${supportMutationBusy ? 'disabled' : ''}>Mark resolved</button>` : ''}
+            ${activeSupportCase.status !== 'CLOSED' ? `<button type="button" class="ghost" data-support-status="CLOSED" ${supportMutationBusy ? 'disabled' : ''}>Close case</button>` : ''}
+            ${activeSupportCase.status !== 'OPEN' ? `<button type="button" class="ghost" data-support-status="OPEN" ${supportMutationBusy ? 'disabled' : ''}>Reopen case</button>` : ''}
+          </div>
+        </section>` : ''}
+
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Serviceability checker</h2>
         <p class="muted" style="margin:0 0 .5rem">Test coordinates against city coverage</p>
@@ -1038,7 +1331,8 @@ function render() {
       </section>
 
       ` : ''}
-      <p class="status" role="status" aria-live="polite">${escapeHtml(statusMsg)}</p>
+      <p class="status admin-status" role="status" aria-live="polite">${escapeHtml(statusMsg)}</p>
+      ${me ? '</div></div>' : ''}
     </main>
   `;
   if (modalHtml) root!.insertAdjacentHTML('beforeend', modalHtml);
@@ -1083,6 +1377,89 @@ bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
       .then(() => refresh())
       .then(() => setStatus('Filing marked deposited'))
       .catch((e) => setStatus(String(e)));
+  });
+  bindEvent(document.querySelector('#applyOrderSearch'), 'click', () => {
+    orderSearch = (document.querySelector('#orderSearchQuery') as HTMLInputElement | null)?.value.trim() ?? '';
+    orderServiceFilter = (document.querySelector('#orderServiceFilter') as HTMLSelectElement | null)?.value as typeof orderServiceFilter ?? 'all';
+    render();
+  });
+  bindEvent(document.querySelector('#applyStoreSearch'), 'click', () => {
+    storeSearch = (document.querySelector('#storeSearchQuery') as HTMLInputElement | null)?.value.trim() ?? '';
+    storeServiceFilter = (document.querySelector('#storeServiceFilter') as HTMLSelectElement | null)?.value as typeof storeServiceFilter ?? 'all';
+    render();
+  });
+    document.querySelectorAll('.admin-nav-link, .admin-mobile-nav a').forEach((link) => {
+    bindEvent(link, 'click', () => {
+      document.querySelectorAll('.admin-nav-link').forEach((item) => item.classList.remove('is-active'));
+      const target = (link as HTMLAnchorElement).getAttribute('href');
+      document.querySelectorAll(`.admin-nav-link[href="${target}"]`).forEach((item) => item.classList.add('is-active'));
+    });
+  });
+  bindEvent(document.querySelector('#retrySupportCases'), 'click', () => {
+    void refresh().catch((error) => setStatus(error instanceof Error ? error.message : String(error)));
+  });
+  bindEvent(document.querySelector('#applySupportFilter'), 'click', () => {
+    supportCaseFilter = (document.querySelector('#supportCaseFilter') as HTMLSelectElement | null)?.value as typeof supportCaseFilter ?? 'OPEN';
+    render();
+  });
+  document.querySelectorAll('[data-support-view]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['supportView']!;
+      void loadSupportCase(id);
+    });
+  });
+  bindEvent(document.querySelector('#closeSupportCaseDetail'), 'click', () => {
+    activeSupportCase = null;
+    activeSupportTimeline = [];
+    render();
+  });
+  bindEvent(document.querySelector('#sendSupportReply'), 'click', () => {
+    void (async () => {
+      const caseId = activeSupportCase?.id;
+      const body = (document.querySelector('#support-reply-body') as HTMLTextAreaElement | null)?.value.trim() ?? '';
+      if (!caseId || !body) {
+        setStatus('Enter a reply before sending.');
+        return;
+      }
+      if (!(await confirmModal('REPLY_SUPPORT_CASE', short(caseId)))) return;
+      supportMutationBusy = true;
+      render();
+      try {
+        await client().replySupportCase(caseId, { body });
+        await refresh();
+        await loadSupportCase(caseId);
+        setStatus(`Reply sent on case ${short(caseId)}`);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : String(error));
+      } finally {
+        supportMutationBusy = false;
+        render();
+      }
+    })();
+  });
+  document.querySelectorAll('[data-support-status]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      void (async () => {
+        const caseId = activeSupportCase?.id;
+        const status = (btn as HTMLElement).dataset['supportStatus'] as 'OPEN' | 'RESOLVED' | 'CLOSED';
+        if (!caseId || !['OPEN', 'RESOLVED', 'CLOSED'].includes(status)) return;
+        const kind = status === 'OPEN' ? 'REOPEN_SUPPORT_CASE' : status === 'RESOLVED' ? 'RESOLVE_SUPPORT_CASE' : 'CLOSE_SUPPORT_CASE';
+        if (!(await confirmModal(kind, short(caseId)))) return;
+        supportMutationBusy = true;
+        render();
+        try {
+          await client().updateSupportCase(caseId, { status });
+          await refresh();
+          await loadSupportCase(caseId);
+          setStatus(`Support case ${short(caseId)} → ${status}`);
+        } catch (error) {
+          setStatus(error instanceof Error ? error.message : String(error));
+        } finally {
+          supportMutationBusy = false;
+          render();
+        }
+      })();
+    });
   });
 bindEvent(document.querySelector('#applyBuyer'), 'click', () => {
     buyerFilter = (document.querySelector('#buyerFilter') as HTMLInputElement | null)?.value.trim() ?? '';
@@ -1165,15 +1542,14 @@ bindEvent(document.querySelector('#lookupBtn'), 'click', () => {
   document.querySelectorAll('[data-events]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['events']!;
-      void client()
-        .getOrderTimeline(id)
-        .then((tl) =>
-          setStatus(
-            `${tl.status} · ${tl.events.map((e) => `${e.fromStatus}→${e.toStatus}`).join(' · ')} · actions ${JSON.stringify(tl.actions)}`,
-          ),
-        )
-        .catch((e) => setStatus(String(e)));
+      void loadOrderTimeline(id);
     });
+  });
+  bindEvent(document.querySelector('#closeOrderTimeline'), 'click', () => {
+    activeOrderTimelineId = '';
+    orderTimeline = null;
+    orderTimelineLoading = false;
+    render();
   });
   document.querySelectorAll('[data-refund]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
@@ -1306,9 +1682,25 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
 
   bindEvent(document.querySelector('#loadInv'), 'click', () => {
     inventoryStoreId = (document.querySelector('#invStoreId') as HTMLInputElement | null)?.value.trim() ?? '';
+    inventoryReconciliation = null;
     void refresh()
       .then(() => setStatus(inventoryStoreId ? `Inventory loaded for ${short(inventoryStoreId)}` : 'Enter a store ID'))
       .catch((e) => setStatus(String(e)));
+  });
+  bindEvent(document.querySelector('#runInvReconciliation'), 'click', () => {
+    if (!inventoryStoreId) return;
+    inventoryReconLoading = true;
+    render();
+    void client().reconcileStore(inventoryStoreId)
+      .then((report) => {
+        inventoryReconciliation = report;
+        setStatus(`Reconciliation checked ${short(inventoryStoreId)} · ${report.discrepancies.length} discrepancy(s)`);
+      })
+      .catch((error) => setStatus(error instanceof Error ? error.message : String(error)))
+      .finally(() => {
+        inventoryReconLoading = false;
+        render();
+      });
   });
 
   document.querySelectorAll('[data-restock]').forEach((btn) => {

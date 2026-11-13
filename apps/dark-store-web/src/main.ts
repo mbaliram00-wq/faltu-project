@@ -1300,7 +1300,7 @@ function renderAudit(): string {
       <h3 style="margin:.4rem 0 .3rem;font-size:.9rem">Discrepancies (${disc.length})</h3>
       ${disc.length ? `<ul style="margin:0;padding-left:1.2rem">${disc.map((d) => `<li><span class="badge status-error">${escapeHtml(d.kind)}</span> ${escapeHtml(d.detail)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No discrepancies detected.</p>'}
       <h3 style="margin:.6rem 0 .3rem;font-size:.9rem">Stuck operations (${stuck.length})</h3>
-      ${stuck.length ? `<ul style="margin:0;padding-left:1.2rem">${stuck.map((s) => `<li><code>${escapeHtml(s.operationKey)}</code> · ${escapeHtml(s.kind)} · ${escapeHtml(relativeTime(s.createdAt) || s.createdAt)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No stuck operations.</p>'}
+      ${stuck.length ? `<ul style="margin:0;padding-left:1.2rem">${stuck.map((s) => `<li><code>${escapeHtml(s.operationKey)}</code> · ${escapeHtml(s.kind)} · ${s.createdAt === null ? 'no source event (legacy)' : escapeHtml(relativeTime(s.createdAt) || s.createdAt)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No stuck operations.</p>'}
       <p class="muted" style="margin:.6rem 0 0;font-size:.8rem">Recovery is manual — the UI never silently overwrites inventory to hide a discrepancy.</p>
     </section>
     <section class="card" aria-busy="${loading}">

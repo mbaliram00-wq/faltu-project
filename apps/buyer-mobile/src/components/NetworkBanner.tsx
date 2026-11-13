@@ -35,8 +35,8 @@ export function useNetworkStatus(): NetworkState {
         if (mounted) setState('offline');
       }
     };
-    check();
-    const id = setInterval(check, 30_000);
+    void check();
+    const id = setInterval(() => { void check(); }, 30_000);
     return () => { mounted = false; clearInterval(id); };
   }, []);
 

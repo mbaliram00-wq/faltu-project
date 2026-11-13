@@ -17,7 +17,10 @@
  * (canManageStore: role=admin always passes).
  */
 
-const API = process.env.API_URL ?? 'http://localhost:3000';
+import { assertLocalTestTarget } from '../../../../scripts/local-test-target-guard.mjs';
+
+const API = process.env.API_URL ?? process.env.E2E_API_BASE ?? 'http://localhost:3000';
+assertLocalTestTarget(API, 'API_URL');
 const STORE = '22222222-2222-4222-8222-222222222222'; // prisma seed store
 const ADMIN = '99999999-9999-4999-8999-999999999999'; // prisma seed admin
 

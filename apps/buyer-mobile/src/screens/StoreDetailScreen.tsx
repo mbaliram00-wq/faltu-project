@@ -219,7 +219,7 @@ export function StoreDetailScreen() {
     scrollTo: (opts: { y: number; animated?: boolean }) => void;
   } | null>(null);
 
-  const onViewRef = useRef((info: { viewableItems: Array<{ section?: { key: string } }> }) => {
+  const onViewRef = useRef((info: { viewableItems: { section?: { key: string } }[] }) => {
     const key = info.viewableItems?.[0]?.section?.key;
     if (key) setActiveCategory(key);
   });

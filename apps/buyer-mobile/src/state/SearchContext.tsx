@@ -326,7 +326,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     prepareReplacementSearch();
     void runSearch(query, category, filters, false);
     // ponytail: re-run catalog when Food/Grocery flips; recents stay
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // (query/category/filters intentionally omitted from deps)
   }, [mode, prepareReplacementSearch]);
 
   return (

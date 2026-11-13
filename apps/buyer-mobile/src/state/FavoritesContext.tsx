@@ -55,7 +55,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
       // Optimistic update
       setFavorites((prev) => {
         const next = new Set(prev);
-        wasFavorited ? next.delete(id) : next.add(id);
+        if (wasFavorited) next.delete(id); else next.add(id);
         return next;
       });
       try {
@@ -68,7 +68,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
         // Rollback
         setFavorites((prev) => {
           const next = new Set(prev);
-          wasFavorited ? next.add(id) : next.delete(id);
+          if (wasFavorited) next.add(id); else next.delete(id);
           return next;
         });
       }

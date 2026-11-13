@@ -106,7 +106,7 @@ export async function runCheckoutCart(
   } catch (e) {
     // Payment creation failed — order exists but payment doesn't.
     // Throw so caller can surface the error. Order may need manual resolution.
-    throw new Error(`Payment creation failed for order ${order.id}: ${e instanceof Error ? e.message : String(e)}`);
+    throw new Error(`Payment creation failed for order ${order.id}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
   }
 
   if (signal?.aborted) throw new Error('Checkout cancelled');
@@ -129,7 +129,7 @@ export async function runCheckoutCart(
         name: 'Faltu',
       });
     } catch (e) {
-      throw new Error(`Razorpay checkout failed: ${e instanceof Error ? e.message : String(e)}`);
+      throw new Error(`Razorpay checkout failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
     // Webhook confirms the order server-side; client does not call confirmPayment.
   } else {
@@ -137,7 +137,7 @@ export async function runCheckoutCart(
     try {
       await api.confirmPayment(payment.id, `confirm_${order.id}`);
     } catch (e) {
-      throw new Error(`Payment confirmation failed for order ${order.id}: ${e instanceof Error ? e.message : String(e)}`);
+      throw new Error(`Payment confirmation failed for order ${order.id}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
   }
 

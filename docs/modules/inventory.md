@@ -95,7 +95,7 @@ Other inventory movements, including add-item and substitution flows, have their
 
 - `storeId` and `checkedAt`;
 - `discrepancies` for negative aggregate quantities in the AVAILABLE, SOFT, HARD or CONSUMED slot buckets;
-- `stuckOperations` for missing expected journal rows on selected terminal grocery orders.
+- `stuckOperations` for missing expected journal rows on selected terminal grocery orders. Each `createdAt` is the latest matching `OrderEvent.createdAt` for the terminal status; it is `null` for legacy orders without that event. This is the status-transition time, not proof of when the inventory hook failed.
 
 The terminal order-hook scan applies only when the store is treated as a grocery/dark-store store (no cuisine). It scans orders in `CANCELLED`, `DELIVERED` and `RETURNED` states. For `RETURNED`, it accepts either the RTO release key or post-delivery restock key.
 
