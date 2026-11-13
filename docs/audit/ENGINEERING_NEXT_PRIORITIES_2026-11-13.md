@@ -35,6 +35,8 @@ Recorded latest evidence:
 | [43409958546](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43409958546) | master CI | gate, integration, Docker and aggregate fail before steps; zero runner / zero steps |
 | [43432863712](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43432863712) | PR #220 CI | same pre-runner failure |
 | [43433103094](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43433103094) | PR #221 CI | same pre-runner failure |
+| [43455798173](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43455798173) | PR #224 earlier head | gate, integration, Docker and aggregate fail before steps; Expo skipped |
+| [43456819928](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43456819928) | PR #224 latest head | gate, integration, Docker and aggregate fail before steps; Expo skipped |
 
 This is not evidence that TypeScript, tests, Docker or integration code passed or failed. Those commands did not run. The connected GitHub integration cannot inspect or change repository/account Actions billing, hosted-runner entitlement or settings.
 
