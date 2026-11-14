@@ -15,7 +15,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
-import { createOffers, acceptOffer, declineOffer, expireStaleOffers, listMyOffers, batchCollectorStatus, flushBatchAssignments, OFFER_TTL_MS, DEFAULT_STORE_ANCHOR } from './service.js';
+import { createOffers, acceptOffer, declineOffer, expireStaleOffers, listMyOffers, batchCollectorStatus, flushBatchAssignments, OFFER_TTL_MS, DEFAULT_STORE_ANCHOR, riderCandidateLookupAnchor } from './service.js';
 import { saveRiderLocation, type LocationKv } from './location.js';
 
 function memLocationKv(): LocationKv {
@@ -79,6 +79,14 @@ describe('expireStaleOffers', () => {
       where: { status: 'OFFERED', expiresAt: { lt: new Date() } },
       data: { status: 'EXPIRED' },
     });
+  });
+});
+
+describe('riderCandidateLookupAnchor', () => {
+  it('uses the actual outlet when it is known and keeps the legacy fallback otherwise', () => {
+    const patnaOutlet = { lat: 25.5941, lng: 85.1376 };
+    expect(riderCandidateLookupAnchor(patnaOutlet, DEFAULT_STORE_ANCHOR)).toEqual(patnaOutlet);
+    expect(riderCandidateLookupAnchor(null, DEFAULT_STORE_ANCHOR)).toEqual(DEFAULT_STORE_ANCHOR);
   });
 });
 
