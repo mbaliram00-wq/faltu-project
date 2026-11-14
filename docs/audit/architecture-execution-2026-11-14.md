@@ -39,7 +39,7 @@ This does **not** complete Bihar launch readiness. No Patna, Gaya, Dhanbad or ot
 
 - The schema change is additive and nullable. Existing rows remain `citySlug = null`; no city is inferred from `state`, free-text address or rough coordinates.
 - Admins must verify the outlet's city configuration and exact coordinates before setting `citySlug`.
-- A configured city mapping without outlet coordinates is not serviceable. An unknown city slug is not allowed to fall back to a different default city.
+- An outlet must resolve an explicit city or its legacy city-default association to be serviceable. An unknown city slug or a mapped outlet without coordinates is not allowed to fall back to a different default city.
 - After any outlet coordinate/radius/city mapping update, the coverage index remains on the full-scan path until rebuilt.
 - Do not run this migration against production or enable a city until the exact PR head has passed migration, integration and checkout verification.
 - No auto-correction of inventory is permitted. Any physical stock adjustment requires a verified count and operator/reviewer audit.
