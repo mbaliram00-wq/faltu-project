@@ -205,6 +205,12 @@ export function validateAgentProfile(id, source) {
     }
   } else {
     if (!hasRule('edit', '*', 'deny')) add('subagent must deny unrestricted edits');
+    if (hasRule('edit', '*', 'allow')) add('subagent must not allow unrestricted edits');
+    for (const resource of ['**', 'apps/**', 'packages/**']) {
+      if (hasRule('edit', resource, 'allow')) {
+        add('subagent must not grant broad write access to: ' + resource);
+      }
+    }
     if (!hasRule('subagent', '*', 'deny')) add('subagent must deny recursive delegation');
     if (profile.permissions.some((rule) => rule.action === 'subagent' && rule.effect === 'allow')) {
       add('subagent profiles must not allow child-agent launches');
@@ -235,6 +241,7 @@ export function validateAgentProfile(id, source) {
     requirePermission('edit', '**/*.test.*', 'deny');
     requirePermission('edit', '**/*.spec.*', 'deny');
     forbidAllow('apps/*-mobile/**');
+    forbidAllow('apps/**');
     forbidAllow('apps/backend/**');
     forbidAllow('packages/**');
   }
@@ -247,6 +254,8 @@ export function validateAgentProfile(id, source) {
     requirePermission('edit', '**/*.test.*', 'deny');
     requirePermission('edit', '**/*.spec.*', 'deny');
     requirePermission('edit', 'apps/*-mobile/.maestro/**', 'deny');
+    forbidAllow('apps/**');
+    forbidAllow('packages/**');
   }
 
   if (id === 'mobile-platform-engineer') {
@@ -271,6 +280,8 @@ export function validateAgentProfile(id, source) {
     requirePermission('shell', 'eas submit *', 'deny');
     requirePermission('shell', 'fastlane *', 'deny');
     forbidAllow('apps/*-mobile/src/**');
+    forbidAllow('apps/**');
+    forbidAllow('packages/**');
   }
 
   if (id === 'test-automation-engineer') {
@@ -291,6 +302,7 @@ export function validateAgentProfile(id, source) {
     }
     forbidAllow('apps/*-mobile/src/**');
     forbidAllow('apps/*-web/**');
+    forbidAllow('apps/**');
     forbidAllow('packages/**');
   }
 
