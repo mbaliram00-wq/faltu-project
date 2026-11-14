@@ -20,10 +20,10 @@ These Markdown files define OpenCode V2 project agents. The filename is the agen
 
 ## Domain specialists — invoke on demand
 
-- `serviceability-marketplace-engineer`: pre-order store/product/menu eligibility and delivery promise. Catalog/search is its direct edit surface; the mounted serviceability check is in config, checkout enforcement is in cart/composition wiring, and dispatch/ETA/inventory integration requires approval. It must separate current geo/hour checks from target dynamic-capacity designs.
+- `serviceability-marketplace-engineer`: pre-order buyer discovery/sellability: restaurant menu representation and item availability, grocery catalogue/product representation, store eligibility, locality coverage and checkout promise. It owns catalog/search, not grocery stock counts/reservations. Restaurant menu availability and grocery inventory are distinct truth sources. The mounted serviceability check is in config, checkout enforcement is in cart/composition wiring, and dispatch/ETA/inventory integration requires approval. It must separate current geo/hour checks from target dynamic-capacity designs.
 - `dispatch-routing-engineer`: rider pool, H3 candidate lookup, GPS freshness, assignment/offers, map matching, route and stage ETA, offline/stuck-delivery recovery.
 - `order-lifecycle-engineer`: canonical commercial order graph, append-only OrderEvent history, idempotency, acceptance/timeout rules, proof gates and cancel/return recovery. Restaurant human acceptance and dark-store auto-accept/picking remain distinct; money, stock algorithms and rider matching stay with their owners.
-- `commerce-fulfillment-engineer`: stock reservation, picking/substitution, packing, dark-store, supplier receiving and physical returns/restock.
+- `commerce-fulfillment-engineer`: grocery stock counts/adjustments, reservation/release/consume, picking/substitution, packing, dark-store, supplier receiving and physical returns/restock; coordinates restaurant kitchen readiness through Order Lifecycle. Supplier receiving is not vendor onboarding/commercial approval.
 - `payments-ledger-engineer`: UPI/COD/PSP, webhook trust, refunds, payout settlement, ledger and reconciliation. Financial code edits prompt for approval.
 - `support-resolution-engineer`: buyer support cases, case transitions/messages, authoritative order timeline and support-role refund authorization gate. It cannot write order/payment/returns truth or buyer/partner/rider app UI.
 - `localization-accessibility-reviewer` (read-only): audits actual per-app language coverage (English/Hindi plus approved Bihar-language targets such as Bhojpuri, Maithili and Urdu), screen-reader/keyboard access, localization quality and low-end Android behavior. It does not certify compliance or implement fixes.
@@ -46,6 +46,9 @@ These Markdown files define OpenCode V2 project agents. The filename is the agen
 No specialist owns cross-domain integration alone: the monolith composition root wires dependencies. Preserve the modular-monolith rule that domain packages do not import sibling domain packages.
 
 ## Deliberately not separate agents
+
+- No standalone merchant/restaurant onboarding or compliance agent yet: the merchant-onboarding portal is documented as missing, and `rider-onboarding` is not imported by the current backend composition. Do not infer live onboarding/KYC from roadmap entries or package presence. Route domain design through Product Architect, then bounded Backend & Data implementation with Security/Migration Review as required. Revisit a dedicated role only after a durable module, stable contracts and recurring ownership workload exist.
+- No separate catalogue-operations agent: Serviceability & Marketplace owns catalogue representation/search and pre-order sellability; Commerce Fulfilment owns grocery stock and supplier receiving. Prevent competing writers for one availability truth.
 
 - Privacy/legal remains in Security; legal conclusions require qualified human review.
 - Cloud cost remains in DevOps; release infrastructure stays with Mobile Platform/DevOps; independent code quality/static analysis remains in QA.
