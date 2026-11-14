@@ -13600,7 +13600,7 @@
           "Config"
         ],
         "summary": "Per-store serviceability coords (admin)",
-        "description": "SERVICEABILITY.md: set per-store delivery coverage center/radius.\nOverrides the city anchor for distance checks and the GeoHash index\n(reload to re-index). radiusKm optional \u2014 falls back to city radius.\n",
+        "description": "Set outlet coordinates/radius and optional configured citySlug.\\nA supplied citySlug must exist and requires real outlet coordinates. It controls the outlet's city hours and SLA.\\nThe coverage index stays dirty until an admin rebuilds it.\\n",
         "operationId": "setStoreGeo",
         "security": [
           {
