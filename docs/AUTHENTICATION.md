@@ -68,7 +68,7 @@ Swiggy's owner app: registered phone → OTP → "enter restaurant details" → 
 
 | Step | Endpoint | Notes |
 | --- | --- | --- |
-| 1 | `POST /auth/partner/register` `{ name, phone, restaurantName, location?, cuisine?, state? }` | Stages the details in Redis for 15 min (`faltu:auth:partner:pending:<phone>`) and sends the OTP. 202 with the OTP policy. 409 `ALREADY_REGISTERED` when the phone already has a non-partner account — `User.role` holds a single role, so a buyer is never silently promoted (support promotes them). An existing partner may register another outlet. |
+| 1 | `POST /auth/partner/register` `{ name, phone, restaurantName, location?, cuisine?, state? }` (new outlet state defaults to `BIHAR`; city assignment remains an admin-controlled pre-launch step) | Stages the details in Redis for 15 min (`faltu:auth:partner:pending:<phone>`) and sends the OTP. 202 with the OTP policy. 409 `ALREADY_REGISTERED` when the phone already has a non-partner account — `User.role` holds a single role, so a buyer is never silently promoted (support promotes them). An existing partner may register another outlet. |
 | 2 | `POST /auth/otp/verify` `{ phone, code, role: "partner" }` | Creates `User(role=partner)` + the first `Store` — closed (`isOpen=false`, `intakeMode=CLOSED`) and **unapproved** (`approvedAt = null`). Response: `{ token, refreshToken, userId, role, storeId, outlets[] }`. |
 | 3 | `POST /stores/:storeId/approve` (admin) | Stamps `Store.approvedAt`. Until then the partner gets 403 on `PATCH /stores/:storeId/open` and `.../intake` — a restaurant cannot approve itself. |
 | 4 | `GET /me/stores` | The partner's outlets (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt`). |
