@@ -715,13 +715,24 @@ export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeo
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req, res) => {
-      const body = req.body as { lat?: unknown; lng?: unknown; radiusKm?: unknown } | null;
+      const body = req.body as { lat?: unknown; lng?: unknown; radiusKm?: unknown; citySlug?: unknown } | null;
       if (!body) throw badRequest('lat/lng required');
       const lat = Number(body['lat']);
       const lng = Number(body['lng']);
       const radiusKm = body['radiusKm'] === undefined ? undefined : Number(body['radiusKm']);
+      let citySlug: string | undefined;
+      if (body['citySlug'] !== undefined) {
+        if (typeof body['citySlug'] !== 'string' || !body['citySlug'].trim()) {
+          throw badRequest('citySlug must be a non-empty string');
+        }
+        citySlug = body['citySlug'].trim().toLowerCase();
+      }
       res.json(
-        await service.setStoreGeo(String(req.params['storeId']), { lat, lng, radiusKm }, deps),
+        await service.setStoreGeo(
+          String(req.params['storeId']),
+          { lat, lng, radiusKm, ...(citySlug ? { citySlug } : {}) },
+          deps,
+        ),
       );
     }),
   );
