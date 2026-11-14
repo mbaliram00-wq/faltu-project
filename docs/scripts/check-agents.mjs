@@ -17,6 +17,7 @@ export const EXPECTED_AGENT_IDS = Object.freeze([
   'serviceability-marketplace-engineer',
   'dispatch-routing-engineer',
   'order-lifecycle-engineer',
+  'support-resolution-engineer',
   'commerce-fulfillment-engineer',
   'payments-ledger-engineer',
   'localization-accessibility-reviewer',
@@ -288,6 +289,25 @@ export function validateAgentProfile(id, source) {
     forbidAllow('packages/**');
   }
 
+  if (id === 'support-resolution-engineer') {
+    requirePermission('edit', 'packages/modules/support/**', 'allow');
+    for (const resource of [
+      'packages/modules/moderation/**',
+      'packages/modules/order/**',
+      'packages/modules/payment/**',
+      'packages/modules/returns/**',
+      'packages/modules/notification/**',
+      'apps/backend/monolith/src/**',
+      'packages/db/prisma/**',
+    ]) {
+      requirePermission('edit', resource, 'ask');
+    }
+    requirePermission('edit', 'apps/*-web/**', 'deny');
+    requirePermission('edit', 'apps/*-mobile/**', 'deny');
+    forbidAllow('apps/**');
+    forbidAllow('packages/**');
+  }
+
   if (id === 'test-automation-engineer') {
     for (const resource of [
       '**/*.test.ts',
@@ -392,7 +412,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  console.log('Agent policy check passed: 19 profiles, permission boundaries and role indexes are consistent.');
+  console.log('Agent policy check passed: 20 profiles, permission boundaries and role indexes are consistent.');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
