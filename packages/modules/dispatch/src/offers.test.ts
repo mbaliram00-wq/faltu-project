@@ -17,6 +17,7 @@ vi.mock('@faltu/db', () => {
 import { prisma } from '@faltu/db';
 import { createOffers, acceptOffer, declineOffer, expireStaleOffers, listMyOffers, batchCollectorStatus, flushBatchAssignments, OFFER_TTL_MS, DEFAULT_STORE_ANCHOR } from './service.js';
 import { saveRiderLocation, type LocationKv } from './location.js';
+import { geoIndexUpsert, memGeoBucketKv } from './geo-index.js';
 
 function memLocationKv(): LocationKv {
   const m = new Map<string, string>();
@@ -138,6 +139,41 @@ describe('createOffers', () => {
     // near rider score with dynamic weights (base weights at hour=12, fleetUtil=0, surge=1.0)
     expect(offers[0]!.score).toBeCloseTo(0.705, 2);
     expect(offers[1]!.score).toBeCloseTo(0.295, 2);
+    expect((offers[0]!.factors as { etaToStoreMin: number }).etaToStoreMin).toBeCloseTo(0, 1);
+  });
+
+  it('centers indexed rider discovery on the actual outlet instead of the demo city anchor', async () => {
+    const outletPoint = { lat: 25.6, lng: 85.1 };
+    const geoIndexKv = memGeoBucketKv();
+    await geoIndexUpsert({
+      riderId: RIDER_A,
+      ...outletPoint,
+      updatedAt: new Date().toISOString(),
+    }, geoIndexKv);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: ORDER_ID,
+      status: 'PACKED',
+      dispatch: null,
+      deliveryLat: 25.61,
+      deliveryLng: 85.11,
+      store: outletPoint,
+    } as never);
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockImplementation(
+      (async ({ data }: { data: Record<string, unknown>[] }) =>
+        (data as Record<string, unknown>[]).map((d, i) => ({
+          id: `outlet-offer-${i}`,
+          status: 'OFFERED',
+          createdAt: new Date(),
+          ...d,
+        }))) as never,
+    );
+
+    const offers = await createOffers(ORDER_ID, [RIDER_A], {
+      geoIndexKv,
+      locationKv: memLocationKv(),
+    });
+
+    expect(offers).toHaveLength(1);
     expect((offers[0]!.factors as { etaToStoreMin: number }).etaToStoreMin).toBeCloseTo(0, 1);
   });
 
