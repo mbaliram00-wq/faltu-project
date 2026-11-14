@@ -216,11 +216,28 @@ describe('agent profile policy parser', () => {
     expect(validateAgentProfile('test-automation-engineer', profile)).toEqual([]);
   });
 
-  it('registers exactly 19 agent profiles including the three engineering specialists', () => {
-    expect(EXPECTED_AGENT_IDS).toHaveLength(19);
+  it('registers exactly 20 agent profiles including the new implementation and support specialists', () => {
+    expect(EXPECTED_AGENT_IDS).toHaveLength(20);
     expect(EXPECTED_AGENT_IDS).toContain('frontend-web-engineer');
     expect(EXPECTED_AGENT_IDS).toContain('mobile-platform-engineer');
     expect(EXPECTED_AGENT_IDS).toContain('test-automation-engineer');
+    expect(EXPECTED_AGENT_IDS).toContain('support-resolution-engineer');
+  });
+
+  it('keeps support-case implementation separate from order, money and app UI truth', () => {
+    const profile = profileWithRules('support-resolution-engineer', [
+      permission('edit', 'packages/modules/support/**', 'allow'),
+      permission('edit', 'packages/modules/moderation/**', 'ask'),
+      permission('edit', 'packages/modules/order/**', 'ask'),
+      permission('edit', 'packages/modules/payment/**', 'ask'),
+      permission('edit', 'packages/modules/returns/**', 'ask'),
+      permission('edit', 'packages/modules/notification/**', 'ask'),
+      permission('edit', 'apps/backend/monolith/src/**', 'ask'),
+      permission('edit', 'packages/db/prisma/**', 'ask'),
+      permission('edit', 'apps/*-web/**', 'deny'),
+      permission('edit', 'apps/*-mobile/**', 'deny'),
+    ]);
+    expect(validateAgentProfile('support-resolution-engineer', profile)).toEqual([]);
   });
 
   it('requires global external-directory denial in root OpenCode config', () => {
