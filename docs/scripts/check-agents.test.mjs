@@ -42,6 +42,12 @@ const permission = (action, resource, effect) =>
     '    effect: ' + effect,
   ].join('\n');
 
+function profileWithRules(id, rules) {
+  const header = validSubagent.replace('description: Test role', 'description: ' + id);
+  const marker = '\n---\n\nRead-only test profile.';
+  return header.replace(marker, '\n' + rules.join('\n') + marker);
+}
+
 function validLeadProfile() {
   const rules = [
     permission('edit', '*', 'allow'),
@@ -151,6 +157,70 @@ describe('agent profile policy parser', () => {
     expect(validateAgentProfile('faltu-lead', unsafeOrder).join('\n')).toContain(
       'sensitive edit approval must follow broad edit allow',
     );
+  });
+
+  it('keeps web implementation separate from mobile and shared-package ownership', () => {
+    const valid = profileWithRules('frontend-web-engineer', [
+      permission('edit', 'apps/*-web/**', 'allow'),
+      permission('edit', '**/*.test.*', 'deny'),
+      permission('edit', '**/*.spec.*', 'deny'),
+    ]);
+    expect(validateAgentProfile('frontend-web-engineer', valid)).toEqual([]);
+
+    const webWithMobileWrite = profileWithRules('frontend-web-engineer', [
+      permission('edit', 'apps/*-web/**', 'allow'),
+      permission('edit', 'apps/*-mobile/**', 'allow'),
+      permission('edit', '**/*.test.*', 'deny'),
+      permission('edit', '**/*.spec.*', 'deny'),
+    ]);
+    expect(validateAgentProfile('frontend-web-engineer', webWithMobileWrite).join('\n')).toContain(
+      'role must not have write access to: apps/*-mobile/**',
+    );
+  });
+
+  it('keeps native platform work out of screen and feature implementation', () => {
+    const profile = profileWithRules('mobile-platform-engineer', [
+      permission('edit', 'apps/*-mobile/app.config.*', 'allow'),
+      permission('edit', 'apps/*-mobile/app.json', 'allow'),
+      permission('edit', 'apps/*-mobile/eas.json', 'allow'),
+      permission('edit', 'apps/*-mobile/android/**', 'allow'),
+      permission('edit', 'apps/*-mobile/ios/**', 'allow'),
+      permission('edit', 'apps/*-mobile/src/**', 'deny'),
+      permission('edit', 'apps/*-mobile/package.json', 'ask'),
+      permission('edit', 'pnpm-lock.yaml', 'ask'),
+      permission('edit', 'package.json', 'ask'),
+      permission('edit', '.github/workflows/**', 'ask'),
+      permission('shell', 'eas submit *', 'deny'),
+      permission('shell', 'fastlane *', 'deny'),
+    ]);
+    expect(validateAgentProfile('mobile-platform-engineer', profile)).toEqual([]);
+  });
+
+  it('limits test automation to test code and the existing mobile E2E harness', () => {
+    const testRules = [
+      '**/*.test.ts',
+      '**/*.test.tsx',
+      '**/*.test.mjs',
+      '**/*.spec.ts',
+      '**/*.spec.tsx',
+      '**/*.spec.mjs',
+      'apps/*-mobile/.maestro/**',
+      'scripts/e2e-*',
+    ].map((rule) => permission('edit', rule, 'allow'));
+    testRules.push(
+      permission('edit', '.github/workflows/**', 'ask'),
+      permission('edit', 'package.json', 'ask'),
+      permission('edit', 'pnpm-lock.yaml', 'ask'),
+    );
+    const profile = profileWithRules('test-automation-engineer', testRules);
+    expect(validateAgentProfile('test-automation-engineer', profile)).toEqual([]);
+  });
+
+  it('registers exactly 19 agent profiles including the three engineering specialists', () => {
+    expect(EXPECTED_AGENT_IDS).toHaveLength(19);
+    expect(EXPECTED_AGENT_IDS).toContain('frontend-web-engineer');
+    expect(EXPECTED_AGENT_IDS).toContain('mobile-platform-engineer');
+    expect(EXPECTED_AGENT_IDS).toContain('test-automation-engineer');
   });
 
   it('requires global external-directory denial in root OpenCode config', () => {
