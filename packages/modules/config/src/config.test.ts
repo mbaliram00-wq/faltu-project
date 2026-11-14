@@ -782,7 +782,19 @@ describe('serviceability', () => {
       expect(await kv.get(STORE_GEO_INDEX_DIRTY_KEY)).toBe('1');
       return { id: storeId };
     });
-    const prisma = { store: { update, findUnique: vi.fn(), findMany: vi.fn() } };
+    const prisma = {
+      store: {
+        update,
+        findUnique: vi.fn().mockResolvedValue({
+          id: storeId,
+          lat: 12.9716,
+          lng: 77.5946,
+          radiusKm: 4,
+          citySlug: 'bangalore',
+        }),
+        findMany: vi.fn(),
+      },
+    };
     await setStoreGeo(storeId, {
       lat: 12.9716,
       lng: 77.5946,
