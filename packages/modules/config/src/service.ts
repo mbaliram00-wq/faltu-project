@@ -1684,6 +1684,7 @@ export async function checkServiceability(
   // entry/deep links; checkout remains the final authoritative gate.
   if (opts.storeId?.trim()) {
     const storeId = opts.storeId.trim();
+    const city = cityByStore.get(storeId);
     if (storeDb?.findUnique) {
       const row = await storeDb.findUnique({ where: { id: storeId }, select: storeSelect });
       // A city defaultStoreId is not proof that the Store row still exists.
