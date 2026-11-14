@@ -722,8 +722,9 @@ describe('serviceability', () => {
     // city-default rows that have no outlet coordinates. Neither may be a
     // full store scan.
     expect(findMany).toHaveBeenCalledTimes(2);
-    expect(findMany.mock.calls[0]?.[0].where.id?.in).toContain('restaurant-near');
-    expect(findMany.mock.calls[0]?.[0].where.id?.in).not.toContain('restaurant-far');
+    const candidateIds = (findMany.mock.calls[0]?.[0].where['id'] as { in?: string[] } | undefined)?.in;
+    expect(candidateIds).toContain('restaurant-near');
+    expect(candidateIds).not.toContain('restaurant-far');
     const fallbackScopes = findMany.mock.calls[1]?.[0].where.OR as Record<string, unknown>[];
     expect(fallbackScopes.some((scope) =>
       (scope.id as { in?: string[] } | undefined)?.in?.includes('22222222-2222-4222-8222-222222222222'),
