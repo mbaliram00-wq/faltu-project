@@ -1271,11 +1271,10 @@ const orderStock: OrderServiceDeps = {
         listCities({ kv: configKv }),
         prisma.store.findUnique({ where: { id: storeId }, select: { citySlug: true } }),
       ]);
-      const explicit = store?.citySlug
+      const hit = store?.citySlug
         ? cities.find((city) => city.slug === store.citySlug)
-        : undefined;
-      const legacy = cities.find((city) => city.defaultStoreId === storeId);
-      return (explicit ?? legacy)?.slaMinutes ?? 10;
+        : cities.find((city) => city.defaultStoreId === storeId);
+      return hit?.slaMinutes ?? 10;
     } catch {
       return 10;
     }
@@ -2657,9 +2656,9 @@ async function getStoreFulfillment(storeId: string, citySlug?: string | null) {
     if (!storeFulfillCache || now - storeFulfillCache.at > 30_000) {
       storeFulfillCache = { at: now, cities: await listCities({ kv: configKv }) };
     }
-    const city = (citySlug
+    const city = citySlug
       ? storeFulfillCache.cities.find((candidate) => candidate.slug === citySlug)
-      : undefined) ?? storeFulfillCache.cities.find((candidate) => candidate.defaultStoreId === storeId);
+      : storeFulfillCache.cities.find((candidate) => candidate.defaultStoreId === storeId);
     if (!city) return null;
     return {
       etaMinutes: city.slaMinutes,
