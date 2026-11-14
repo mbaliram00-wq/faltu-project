@@ -14,7 +14,7 @@ Faltu's current boundary remains an Express modular monolith with domain package
 
 ## Team model
 
-One primary coordinator, six core delivery/review roles and nine on-demand specialist roles. Use only the roles required by the task.
+One primary coordinator, nine core platform/product/verification roles and nine on-demand domain specialists. Use the core roles to implement and validate surfaces; invoke domain specialists only for their explicitly owned business boundaries. Use only the roles required by the task.
 
 The Product Architect is the independent architecture decision analyst: it reconstructs current behavior from source and runtime wiring; models buyer, partner, rider, picker and staff journeys; prepares context/container/sequence/data-flow views; challenges proposed complexity; compares alternatives against correctness, reliability, latency, security, cost, operability and reversibility; and returns a decision-ready design with migration, rollout and rollback. It remains read-only; the lead and domain owners implement the decision.
 
@@ -30,7 +30,10 @@ The Product Architect is the independent architecture decision analyst: it recon
 |---|---|---|
 | `product-architect` | Read-only principal architect; public web research allowed | Reconstructing as-is architecture, end-to-end user/role flows, domain/data/API contracts, quality attributes, alternatives, ADRs and transition strategy |
 | `backend-data-engineer` | Scoped shared backend/platform APIs, persistence, integrations and explicitly allowed general modules; specialist domain paths are approval-gated | Secure API/data implementation, Postgres/Prisma transaction and migration discipline, Redis semantics, idempotency/concurrency, event and worker reliability, dependency resilience, measured performance, observability and contract tests |
-| `mobile-ux-engineer` | Product UI/UX design + implementation; one assigned app/package | User/task research, as-is screen audit, journey and interaction design, visual hierarchy, token/component reuse, localization/accessibility, low-end performance and verification for a buyer, partner, rider or staff workflow; shared design-system edits ask for approval |
+| `mobile-ux-engineer` | Mobile Product UI/UX design + Expo/React Native implementation; one assigned mobile app surface | User/task research, current mobile screen audit, journey/interaction design, visual hierarchy, localization/accessibility and low-end Android performance; native config and tests are separate owners |
+| `frontend-web-engineer` | Write-limited to one Vite web app; tests and shared packages excluded | React/TypeScript web routes, session-safe API integration, responsive operations consoles, browser accessibility and performance |
+| `mobile-platform-engineer` | Write-limited to native app config and Android/iOS trees; dependency/CI changes ask | Expo config/plugins, permissions, native integration, EAS build profiles and build/release-readiness diagnostics; no production release actions |
+| `test-automation-engineer` | Write-limited to tests, deterministic fixtures and existing E2E flows; CI/config changes ask | Vitest tests, Maestro journeys, test fixtures and E2E orchestration; no feature code and no self-approval |
 | `qa-reliability` | Review-only; test edits ask | Independent regression, integration, failure, load and release evidence |
 | `security-reviewer` | Strictly read-only | AuthN/Z, tenant scope, payments, PII, uploads, webhooks and supply-chain review |
 | `devops-observability` | Read-only; destructive operational commands denied | CI/CD, latency/failure budgets, dependency resilience, telemetry, rollback and cost |
@@ -55,7 +58,7 @@ The Product Architect is the independent architecture decision analyst: it recon
 - **Order vs payment:** Order owns the commercial lifecycle and canonical state machine. Payments owns PSP truth, payment/refund state and financial ledger. Neither may infer completion from the other's request acceptance.
 - **Order vs fulfilment:** Order owns status/timeline. Commerce Fulfilment owns stock/picking/packing operations. Stock and picking effects remain injected into the order flow through the composition root.
 - **Search vs analytics:** Catalog/search owns deterministic retrieval and catalog constraints. Analytics owns event definitions, evaluation and experiment methodology. LLM output is never catalog truth.
-- **Partner/rider/staff apps:** Mobile UX owns the assigned screen/workflow implementation; domain specialists own backend contracts. Do not create one agent per app role.
+- **Partner/rider/staff apps:** Mobile UX owns native screen design/implementation; Web Frontend owns Vite browser surfaces; Mobile Platform owns native build/config; Test Automation owns tests/fixtures; QA independently reviews. Domain specialists own backend contracts. Do not create one agent per app role.
 
 ### Current serviceability truth and target boundary
 
@@ -122,8 +125,8 @@ The lead rejects vague or mixed-scope tasks and splits them before dispatch. Chi
 | `codebase-memory-mcp` | Lead, Architect, Backend, Serviceability, Order | Memory can be stale; verify current source/branch |
 | `code-review-graph` | Lead, Architect, QA and all domain engineers | Navigation evidence only; inspect actual code paths |
 | `rea` | REA Research | Authorized observable flows/public sources only |
-| `maestro` | Mobile UX, QA, Localization/Accessibility | Requires configured device/app/test flow |
-| `chrome-devtools` | Mobile/Web UX, QA, Localization/Accessibility | Authorized local/staging surfaces only |
+| `maestro` | Test Automation, Mobile Platform, Mobile UX, QA, Localization/Accessibility | Requires configured device/app/test flow |
+| `chrome-devtools` | Web Frontend, Mobile UX, Test Automation, QA, Localization/Accessibility | Authorized local/staging surfaces only |
 | `claude-mem` | Lead | Context can be stale; verify repository truth |
 | `opencode_console` | Lead | Session diagnostics only; connection presence is not execution evidence |
 
@@ -159,9 +162,9 @@ Its design review must cover server-side auth and tenant scope, Zod boundary val
 
 Order, payment/ledger, pre-order catalog/serviceability, dispatch/routing and inventory/fulfilment remain owned by their domain specialists. Server composition, auth/authorization, payments, order state, Prisma schema/migration and event-bus contract changes are approval-gated. Public Swiggy backend findings and Faltu-specific translation are recorded in [SWIGGY_BACKEND_PATTERNS.md](SWIGGY_BACKEND_PATTERNS.md).
 
-## Product UI/UX design contract
+## Product UI/UX and client engineering contracts
 
-`mobile-ux-engineer` owns both design reasoning and the assigned app implementation; it is not a generic visual-polish agent. It works one app/surface at a time, reconstructs actual behavior before proposing a redesign, and distinguishes shipped UI from design targets. It must check the live token package at `packages/modules/web-tokens` (including the React Native export where relevant), while treating `docs/UI_UX_SYSTEM.md` as a design reference whose runtime status must be verified.
+`mobile-ux-engineer` owns design reasoning and implementation for one native app surface at a time; it is not a generic visual-polish agent. It reconstructs actual behavior before proposing a redesign and distinguishes shipped UI from design targets. `frontend-web-engineer` owns implementation of one named Vite web app and consumes an agreed UX brief. `mobile-platform-engineer` owns Expo/native configuration and build integrity, not screens. `test-automation-engineer` owns test code and existing automation harnesses, not product features; QA remains independent. It must check the live token package at `packages/modules/web-tokens` (including the React Native export where relevant), while treating `docs/UI_UX_SYSTEM.md` as a design reference whose runtime status must be verified.
 
 Its deliverable covers the user/task, current journey, information hierarchy, interaction rules, important loading/empty/error/offline/permission/payment states, token/component reuse, localization, accessibility, low-end-device behavior, tests and a measurable success criterion. Shared tokens/components are approval-gated. It must not clone competitor branding or introduce unsupported backend behavior.
 
@@ -169,7 +172,7 @@ For Swiggy UX evidence and Faltu-specific adaptations, see [SWIGGY_UI_UX_PATTERN
 
 ## Verification and evidence
 
-Use repository-supported Node/pnpm versions. Run `pnpm check:agents` to validate the exact 16-profile inventory, frontmatter, permission invariants, global external-directory denial and role-index synchronization. Its focused test is `pnpm test -- docs/scripts/check-agents.test.mjs`. Current root scripts include:
+Use repository-supported Node/pnpm versions. Run `pnpm check:agents` to validate the exact 19-profile inventory, frontmatter, permission invariants, global external-directory denial and role-index synchronization. Its focused test is `pnpm test -- docs/scripts/check-agents.test.mjs`. Current root scripts include:
 - `pnpm check:agents` for agent-policy validation.
 - `pnpm check:monorepo` for workspace/API/env/docs checks.
 - `pnpm verify` for full build, typecheck, tests, coverage, lint and repository gates.
@@ -189,7 +192,7 @@ Official references:
 
 - [ ] Run `pnpm check:agents` and `pnpm test -- docs/scripts/check-agents.test.mjs`.
 - [ ] Run `opencode --version`; confirm V2 support.
-- [ ] Run `opencode agent list`; verify all 16 profiles are discoverable.
+- [ ] Run `opencode agent list`; verify all 19 profiles are discoverable.
 - [ ] Test one primary-to-specialist delegation for serviceability, order lifecycle and dispatch using disposable tasks.
 - [ ] Confirm a child cannot launch another subagent.
 - [ ] Confirm financial/schema/state-machine/server-composition edits prompt for approval.
