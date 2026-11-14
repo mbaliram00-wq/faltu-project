@@ -81,4 +81,4 @@ The association is an outlet-to-city configuration link, not a buyer location, s
 - [Serviceability and location architecture](../SERVICEABILITY.md)
 - [Multi-city configuration](../MULTI_CITY_CONFIG.md)
 - [API contract](../API.md)
-- [Migration](../../packages/db/prisma/migrations/20261114090000_store_city_slug/migration.sql)
+- [Migration](../../packages/db/prisma/migrations-baseline/20261114120000_store_city_slug/migration.sql)
