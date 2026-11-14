@@ -83,7 +83,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
         {isClosed ? <View style={styles.closedDim} pointerEvents="none" /> : null}
         {!isRow && store.freeDeliveryAbovePaisa ? (
           <View style={[styles.offerRibbon, { backgroundColor: colors.offer }]} pointerEvents="none">
-            <Text style={[styles.ribbonText, { color: colors.textOnAccent }]} numberOfLines={1}>
+            <Text style={[styles.ribbonText, { color: colors.textOnOffer }]} numberOfLines={1}>
               Free above {formatPaisa(store.freeDeliveryAbovePaisa)}
             </Text>
           </View>
@@ -123,11 +123,11 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
                 rating >= 4 && { backgroundColor: colors.statusSuccess },
               ]}
             >
-              <Feather name="star" size={12} color={rating >= 4 ? colors.textOnAccent : colors.rating} />
+              <Feather name="star" size={12} color={rating >= 4 ? colors.textOnSuccessFill : colors.rating} />
               <Text
                 style={[
                   styles.ratingText,
-                  { color: rating >= 4 ? colors.textOnAccent : colors.text },
+                  { color: rating >= 4 ? colors.textOnSuccessFill : colors.text },
                 ]}
               >
                 {rating.toFixed(1)}
@@ -136,7 +136,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
                 <Text
                   style={[
                     styles.ratingCount,
-                    { color: rating >= 4 ? colors.textOnAccentMuted : colors.textMuted },
+                    { color: rating >= 4 ? colors.textOnSuccessFill : colors.textMuted },
                   ]}
                 >
                   ({ratingCount})

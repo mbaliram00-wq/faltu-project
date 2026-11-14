@@ -252,7 +252,7 @@ export function OrderDetailScreen() {
       <View style={styles.actions}>
         {CANCELLABLE.has(String(order.status)) ? (
           <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.danger }]} onPress={() => setCancelVisible(true)} accessibilityRole="button">
-            <Text style={styles.actionBtnText}>Cancel Order</Text>
+            <Text style={[styles.actionBtnText, { color: colors.textOnError }]}>Cancel Order</Text>
           </TouchableOpacity>
         ) : null}
 
@@ -277,7 +277,7 @@ export function OrderDetailScreen() {
                 accessibilityLabel={`${s} star${s > 1 ? 's' : ''}`}
                 accessibilityState={{ selected: ratingStars >= s }}
               >
-                <Text style={[type.label, { color: ratingStars >= s ? colors.textOnAccent : colors.textMuted }]}>{s}★</Text>
+                <Text style={[type.label, { color: ratingStars >= s ? colors.textOnAccentPrimary : colors.textMuted }]}>{s}★</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -336,7 +336,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     itemRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
     actions: { flexDirection: 'row', gap: 8, marginTop: 16, flexWrap: 'wrap' },
     actionBtn: { paddingHorizontal: 16, minHeight: MIN_TAP_TARGET, justifyContent: 'center', borderRadius: 8 },
-    actionBtnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 14 },
+    actionBtnText: { color: colors.textOnAccentPrimary, fontWeight: '600', fontSize: 14 },
     stars: { flexDirection: 'row', gap: 6 },
     starBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, borderRadius: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'transparent' },
     tipRow: { flexDirection: 'row', gap: 8 },

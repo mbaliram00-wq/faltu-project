@@ -299,7 +299,7 @@ export function CategoryGridScreen() {
             accessibilityRole="button"
             accessibilityLabel="Clear filters"
           >
-            <Text style={[type.label, { color: colors.textOnAccent }]}>Clear filters</Text>
+            <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>Clear filters</Text>
           </TouchableOpacity>
         </View>
       ) : (

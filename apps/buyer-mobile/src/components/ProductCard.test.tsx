@@ -54,6 +54,7 @@ vi.mock('../theme/ThemeProvider', () => ({
       offer: '#c60',
       danger: '#e00',
       textOnAccent: '#fff',
+      textOnOffer: '#fff',
       ratingSurface: '#ffd',
       rating: '#e80',
       stockUnavailable: '#c00',

@@ -23,7 +23,7 @@ interface DialogModalProps {
 
 // ponytail: theme-resolved at render, not hardcoded hex
 const btnStyle = (colors: ReturnType<typeof useTheme>['colors'], kind: DialogAction['kind']) =>
-  ({ primary: { bg: colors.accent, text: colors.textOnAccent }, secondary: { bg: 'transparent', text: colors.textMuted }, destructive: { bg: colors.danger, text: colors.textOnAccent } })[kind];
+  ({ primary: { bg: colors.accent, text: colors.textOnAccentPrimary }, secondary: { bg: 'transparent', text: colors.textMuted }, destructive: { bg: colors.danger, text: colors.textOnError } })[kind];
 
 export function DialogModal({ visible, title, body, actions, onClose, loading }: DialogModalProps) {
   const { colors, radius, space } = useTheme();

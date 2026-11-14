@@ -135,7 +135,7 @@ export function EmptyStateView({ kind, onCTA, ctaLabel, body }: EmptyStateViewPr
           accessibilityLabel={cta}
           testID="empty-state-cta"
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{cta}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{cta}</Text>
         </TouchableOpacity>
       ) : null}
     </View>

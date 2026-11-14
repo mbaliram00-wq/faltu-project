@@ -54,7 +54,7 @@ export function OrderSuccessScreen() {
         accessibilityRole="button"
         accessibilityLabel="Track order"
       >
-        <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>Track order</Text>
+        <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>Track order</Text>
       </TouchableOpacity>
       <TouchableOpacity
         style={[styles.btn, { borderColor: colors.border, borderWidth: 1, borderRadius: radius.sm }]}

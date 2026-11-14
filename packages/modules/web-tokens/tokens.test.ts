@@ -29,6 +29,12 @@ const VARS = [
   '--color-danger-hover',
   '--color-rating',
   '--color-rating-surface',
+  '--color-offer',
+  '--color-offer-surface',
+  '--color-text-on-offer',
+  '--color-text-on-accent-primary',
+  '--color-text-on-accent-muted-primary',
+  '--color-text-on-success-fill',
   '--color-focus-ring',
   '--color-scrim',
   '--color-status-success',
@@ -42,6 +48,7 @@ const VARS = [
   '--color-skeleton-base',
   '--color-skeleton-glow',
   '--color-overlay',
+  '--color-image-scrim',
   '--color-text-on-accent',
   '--color-text-on-accent-muted',
   '--color-shadow',
@@ -110,11 +117,11 @@ describe('web design tokens (@faltu/web-tokens)', () => {
     }
   });
 
-  it('muted text meets WCAG AA (#64748b, not #94a3b8) in the light palette', () => {
+  it('muted text meets WCAG AA (#596579) on the light raised surface', () => {
     const css = readFileSync(tokensCss, 'utf8');
     const lightBlock = css.slice(0, css.indexOf('html.dark'));
-    expect(lightBlock).toMatch(/--color-text-muted:\s*#64748b/);
-    expect(lightBlock).not.toMatch(/--color-text-muted:\s*#94a3b8/);
+    expect(lightBlock).toMatch(/--color-text-muted:\s*#596579/);
+    expect(contrast('#596579', '#f1f5f9')).toBeGreaterThanOrEqual(4.5);
   });
 
   it('tokens.css ships a global :focus-visible rule', () => {
@@ -272,7 +279,13 @@ describe('web design tokens (@faltu/web-tokens)', () => {
       ['--color-focus-ring', light.colors.focusRing],
       ['--color-scrim', light.colors.scrim],
       ['--color-overlay', light.colors.overlay],
+      ['--color-image-scrim', light.colors.imageScrim],
       ['--color-rating', light.colors.rating],
+      ['--color-offer', light.colors.offer],
+      ['--color-text-on-offer', light.colors.textOnOffer],
+      ['--color-text-on-accent-primary', light.colors.textOnAccentPrimary],
+      ['--color-text-on-accent-muted-primary', light.colors.textOnAccentMutedPrimary],
+      ['--color-text-on-success-fill', light.colors.textOnSuccessFill],
       ['--color-rating-surface', light.colors.ratingSurface],
       ['--color-text-on-accent', light.colors.textOnAccent],
       ['--color-text-on-accent-muted', light.colors.textOnAccentMuted],
@@ -315,7 +328,13 @@ describe('web design tokens (@faltu/web-tokens)', () => {
       ['--color-focus-ring', dark.colors.focusRing],
       ['--color-scrim', dark.colors.scrim],
       ['--color-overlay', dark.colors.overlay],
+      ['--color-image-scrim', dark.colors.imageScrim],
       ['--color-rating', dark.colors.rating],
+      ['--color-offer', dark.colors.offer],
+      ['--color-text-on-offer', dark.colors.textOnOffer],
+      ['--color-text-on-accent-primary', dark.colors.textOnAccentPrimary],
+      ['--color-text-on-accent-muted-primary', dark.colors.textOnAccentMutedPrimary],
+      ['--color-text-on-success-fill', dark.colors.textOnSuccessFill],
       ['--color-rating-surface', dark.colors.ratingSurface],
       ['--color-text-on-accent', dark.colors.textOnAccent],
       ['--color-text-on-accent-muted', dark.colors.textOnAccentMuted],

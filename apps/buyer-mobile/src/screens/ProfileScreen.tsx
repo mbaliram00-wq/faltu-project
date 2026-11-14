@@ -294,7 +294,7 @@ export function ProfileScreen() {
             accessibilityState={{ disabled: ordersLoading }}
             style={styles.noticeAction}
           >
-            <Text style={[type.label, { color: colors.accentDeep }]}>{t('profile.retryOrders')}</Text>
+            <Text style={[type.label, { color: colors.accent }]}>{t('profile.retryOrders')}</Text>
           </TouchableOpacity>
         </View>
       ) : null}
@@ -313,7 +313,7 @@ export function ProfileScreen() {
             accessibilityState={{ disabled: addressLoading }}
             style={styles.noticeAction}
           >
-            <Text style={[type.label, { color: colors.accentDeep }]}>{t('profile.retryAddresses')}</Text>
+            <Text style={[type.label, { color: colors.accent }]}>{t('profile.retryAddresses')}</Text>
           </TouchableOpacity>
         </View>
       ) : null}
@@ -343,7 +343,7 @@ export function ProfileScreen() {
               </View>
             ) : null}
           </View>
-          <Text style={[type.label, { color: colors.accentDeep }]}>{t('profile.track')}</Text>
+          <Text style={[type.label, { color: colors.accent }]}>{t('profile.track')}</Text>
         </TouchableOpacity>
       ) : null}
 
@@ -555,7 +555,7 @@ function makeStyles(
       alignItems: 'center',
       justifyContent: 'center',
     },
-    avatarText: { color: colors.textOnAccent, fontSize: 20, fontWeight: '700' },
+    avatarText: { color: colors.textOnAccentPrimary, fontSize: 20, fontWeight: '700' },
     editPill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
     rowIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
     statsRow: { flexDirection: 'row', gap: 8, marginTop: 12 },

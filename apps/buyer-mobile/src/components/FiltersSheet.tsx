@@ -66,7 +66,7 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
       accessibilityState={{ selected: active }}
       accessibilityLabel={label}
     >
-      <Text style={[type.label, { color: active ? colors.textOnAccent : colors.text }]}>{label}</Text>
+      <Text style={[type.label, { color: active ? colors.textOnAccentPrimary : colors.text }]}>{label}</Text>
     </TouchableOpacity>
   );
 
@@ -140,7 +140,7 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
               accessibilityRole="button"
               accessibilityLabel="Apply filters"
             >
-              <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>Apply</Text>
+              <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>Apply</Text>
             </TouchableOpacity>
           </View>
         </View>

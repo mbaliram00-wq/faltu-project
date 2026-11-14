@@ -81,7 +81,7 @@ export default {
         'expo-notifications',
         {
           icon: './assets/icon.png',
-          color: '#6366f1',
+          color: '#0f766e',
           sounds: [],
         },
       ],

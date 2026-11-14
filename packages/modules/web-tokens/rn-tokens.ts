@@ -52,6 +52,8 @@ export interface FaltuColors {
 
   /* ── On-status text (accessible contrast on status bgs) ── */
   textOnSuccess: string;
+  /** Foreground on a solid success fill (not the pale success surface). */
+  textOnSuccessFill: string;
   textOnWarning: string;
   textOnError: string;
   textOnInfo: string;
@@ -65,6 +67,10 @@ export interface FaltuColors {
    */
   textOnAccentPrimary: string;
   textOnAccentMuted: string;
+  /** Muted foreground on a filled brand-accent surface. */
+  textOnAccentMutedPrimary: string;
+  /** Foreground on an offer badge/ribbon fill. */
+  textOnOffer: string;
 
   /* ── Commerce ───────────────────────────────────────────── */
   offer: string;
@@ -85,6 +91,8 @@ export interface FaltuColors {
   focusRing: string;
   scrim: string;
   overlay: string;
+  /** Strong scrim for white labels rendered over arbitrary product photography. */
+  imageScrim: string;
   shadow: string;
   networkSlow: string;
   networkOffline: string;
@@ -146,12 +154,12 @@ export const light: FaltuTheme = {
     textStrong: '#1e293b',
     textSecondary: '#334155',
     textTertiary: '#475569',
-    textMuted: '#64748b',
+    textMuted: '#596579',
     textDisabled: '#94a3b8',
 
     /* Border */
     border: '#e2e8f0',
-    borderStrong: '#cbd5e1',
+    borderStrong: '#7f8a9d',
     borderSubtle: '#f1f5f9',
 
     /* Brand accent */
@@ -177,6 +185,7 @@ export const light: FaltuTheme = {
 
     /* On-status text */
     textOnSuccess: '#ffffff',
+    textOnSuccessFill: '#ffffff',
     textOnWarning: '#ffffff',
     textOnError: '#ffffff',
     textOnInfo: '#0f172a',
@@ -184,19 +193,21 @@ export const light: FaltuTheme = {
     /* On-accent text */
     textOnAccent: '#ffffff',
     textOnAccentPrimary: '#ffffff',
-    textOnAccentMuted: 'rgba(255, 255, 255, 0.78)',
+    textOnAccentMuted: 'rgba(255, 255, 255, 0.90)',
+    textOnAccentMutedPrimary: '#e6fffb',
+    textOnOffer: '#ffffff',
 
     /* Commerce */
-    offer: '#ea580c',
+    offer: '#c2410c',
     offerSurface: '#fff7ed',
     price: '#0f172a',
-    priceOld: '#94a3b8',
+    priceOld: '#596579',
     priceSavings: '#047857',
     stockAvailable: '#047857',
     stockUnavailable: '#dc2626',
 
     /* Rating */
-    rating: '#f59e0b',
+    rating: '#a16207',
     ratingSurface: 'rgba(255, 193, 7, 0.1)',
 
     /* Utility */
@@ -205,6 +216,7 @@ export const light: FaltuTheme = {
     focusRing: '#0f766e',
     scrim: 'rgba(9, 9, 11, 0.4)',
     overlay: 'rgba(9, 9, 11, 0.5)',
+    imageScrim: 'rgba(9, 9, 11, 0.62)',
     shadow: '#0f172a',
     networkSlow: '#b45309',
     networkOffline: '#dc2626',
@@ -237,7 +249,7 @@ export const dark: FaltuTheme = {
 
     /* Border */
     border: '#334155',
-    borderStrong: '#475569',
+    borderStrong: '#718096',
     borderSubtle: '#1e293b',
 
     /* Brand accent */
@@ -263,6 +275,7 @@ export const dark: FaltuTheme = {
 
     /* On-status text */
     textOnSuccess: '#ffffff',
+    textOnSuccessFill: '#022c22',
     textOnWarning: '#1a1a1a',
     textOnError: '#450a0a', /* dark danger is light red — dark text = 5.9:1 (white was 2.8:1) */
     textOnInfo: '#e2e8f0',
@@ -272,13 +285,15 @@ export const dark: FaltuTheme = {
        the Btn call site when isDark (mint accent + white = 1.9:1). */
     textOnAccent: '#ffffff',
     textOnAccentPrimary: '#042f2e',
-    textOnAccentMuted: 'rgba(255, 255, 255, 0.78)',
+    textOnAccentMuted: 'rgba(255, 255, 255, 0.90)',
+    textOnAccentMutedPrimary: '#134e4a',
+    textOnOffer: '#431407',
 
     /* Commerce */
     offer: '#fb923c',
     offerSurface: '#431407',
     price: '#f1f5f9',
-    priceOld: '#64748b',
+    priceOld: '#94a3b8',
     priceSavings: '#34d399',
     stockAvailable: '#34d399',
     stockUnavailable: '#f87171',
@@ -293,6 +308,7 @@ export const dark: FaltuTheme = {
     focusRing: '#2dd4bf',
     scrim: 'rgba(0, 0, 0, 0.6)',
     overlay: 'rgba(0, 0, 0, 0.5)',
+    imageScrim: 'rgba(0, 0, 0, 0.62)',
     shadow: '#000000',
     networkSlow: '#fbbf24',
     networkOffline: '#f87171',

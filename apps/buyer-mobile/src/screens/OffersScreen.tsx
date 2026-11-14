@@ -90,7 +90,7 @@ export function OffersScreen() {
               accessibilityRole="button"
               accessibilityLabel={`Apply ${item.code}`}
             >
-              <Text style={[type.label, { color: colors.textOnAccent }]}>Apply at checkout</Text>
+              <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>Apply at checkout</Text>
             </TouchableOpacity>
           </View>
         )}

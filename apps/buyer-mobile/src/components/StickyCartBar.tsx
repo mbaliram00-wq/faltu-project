@@ -52,18 +52,18 @@ export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPre
     >
       <View style={styles.info}>
         <View style={styles.infoRow}>
-          <Feather name="shopping-cart" size={18} color={colors.textOnAccent} />
-          <Text style={[type.label, { color: colors.textOnAccent }]} numberOfLines={1}>
+          <Feather name="shopping-cart" size={18} color={colors.textOnAccentPrimary} />
+          <Text style={[type.label, { color: colors.textOnAccentPrimary }]} numberOfLines={1}>
             {cartCount} {cartCount === 1 ? 'item' : 'items'}
           </Text>
           {subtotalPaisa != null ? (
-            <Text style={[type.caption, { color: colors.textOnAccentMuted }]} numberOfLines={1}>
+            <Text style={[type.caption, { color: colors.textOnAccentMutedPrimary }]} numberOfLines={1}>
               {formatPaisa(subtotalPaisa)}
             </Text>
           ) : null}
         </View>
         {nudge ? (
-          <Text style={[type.caption, { color: colors.textOnAccentMuted }]} numberOfLines={1}>
+          <Text style={[type.caption, { color: colors.textOnAccentMutedPrimary }]} numberOfLines={1}>
             {nudge}
           </Text>
         ) : null}
@@ -73,7 +73,7 @@ export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPre
               style={[
                 styles.progressFill,
                 {
-                  backgroundColor: colors.textOnAccent,
+                  backgroundColor: colors.textOnAccentPrimary,
                   width: `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`,
                 },
               ]}
@@ -82,8 +82,8 @@ export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPre
         ) : null}
       </View>
       <View style={styles.cta}>
-        <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>View Cart</Text>
-        <Feather name="chevron-right" size={16} color={colors.textOnAccent} />
+        <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>View Cart</Text>
+        <Feather name="chevron-right" size={16} color={colors.textOnAccentPrimary} />
       </View>
     </TouchableOpacity>
   );

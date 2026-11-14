@@ -348,7 +348,7 @@ export function StoreDetailScreen() {
             style={[styles.statusPill, { backgroundColor: status.isOpen ? colors.accent : colors.danger }]}
             testID="store-status"
           >
-            <Text style={[type.label, { color: colors.textOnAccent }]}>
+            <Text style={[type.label, { color: status.isOpen ? colors.textOnAccentPrimary : colors.textOnError }]}>
               {status.isOpen
                 ? 'Open now'
                 : `Closed${status.opensAt ? ` · Opens ${status.opensAt}` : ''}`}
@@ -477,7 +477,7 @@ export function StoreDetailScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: !activeCategory }}
             >
-              <Text style={[type.label, { color: !activeCategory ? colors.textOnAccent : colors.text }]}>All</Text>
+              <Text style={[type.label, { color: !activeCategory ? colors.textOnAccentPrimary : colors.text }]}>All</Text>
             </TouchableOpacity>
             {categories.map((c) => (
               <TouchableOpacity
@@ -488,7 +488,7 @@ export function StoreDetailScreen() {
                 accessibilityRole="tab"
                 accessibilityState={{ selected: activeCategory === c.value }}
               >
-                <Text style={[type.label, { color: activeCategory === c.value ? colors.textOnAccent : colors.text }]}>{c.value}</Text>
+                <Text style={[type.label, { color: activeCategory === c.value ? colors.textOnAccentPrimary : colors.text }]}>{c.value}</Text>
               </TouchableOpacity>
             ))}
           </ScrollView>

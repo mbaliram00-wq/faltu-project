@@ -99,6 +99,7 @@
 | `apps/buyer-mobile/src/state/deepLinkRoute.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/state/recentSearches.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/theme/adaptive.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/theme/colorContrast.test.ts` | buyer-mobile | 22 tests |
 | `apps/buyer-mobile/src/utils/addressDisplay.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/utils/applyFilters.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/authContinuation.test.ts` | buyer-mobile | 3 tests |
