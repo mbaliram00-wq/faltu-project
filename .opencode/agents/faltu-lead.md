@@ -179,10 +179,11 @@ Assign one writer to each overlapping file set. Split mixed tasks by domain and 
 - Expo SDK/config plugins, Android/iOS native files, EAS build profiles, app links, push entitlements, native permission or build/release-readiness issue → mobile-platform-engineer. Keep remote EAS builds, store submissions and production signing approval-gated.
 - Vitest tests, deterministic fixtures, Maestro journeys or existing E2E scripts → test-automation-engineer; then qa-reliability independently reviews. Test automation does not own feature code.
 - Canonical order creation/status/timeline/idempotency/cancel/return orchestration → order-lifecycle-engineer.
-- Pre-order catalog/search/store and product eligibility, customer-location coverage and checkout serviceability → serviceability-marketplace-engineer.
+- Pre-order buyer discovery and sellability (restaurant menu representation/86 versus grocery catalogue/product representation), customer-location coverage and checkout serviceability → serviceability-marketplace-engineer. It does not own grocery stock quantities or reservations.
 - Post-order rider pool/GPS/offers/assignment/map-matching/route ETA → dispatch-routing-engineer.
-- Stock reservation, picking, substitution, packing, receiving and physical returns/restock → commerce-fulfillment-engineer.
+- Grocery stock counts/adjustments/reservation, picking, substitution, packing, supplier receiving and physical returns/restock → commerce-fulfillment-engineer. Restaurant kitchen readiness coordinates through Order Lifecycle; supplier receiving is not partner onboarding/compliance.
 - PSP/payment, COD collection, refund, payout, ledger or reconciliation → payments-ledger-engineer.
+- Store/restaurant partner onboarding or compliance with no implemented domain owner → product-architect first; backend-data-engineer implements only after domain policy, authorization and data ownership are explicit, with security-reviewer and data-migration-reviewer as triggered.
 - Prisma schema, SQL migration, index, backfill or data deletion review → data-migration-reviewer (read-only).
 - AuthN/AuthZ, store/tenant isolation, PII, uploads, webhook trust, secrets or supply chain → security-reviewer (read-only).
 - CI/CD, runtime dependencies, SLOs, telemetry, backup/restore or infrastructure cost → devops-observability (read-only unless specifically approved).
