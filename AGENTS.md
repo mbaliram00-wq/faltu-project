@@ -41,7 +41,8 @@ make setup            # install, start local dependencies, prepare schema/seed/b
 make dev              # monolith :3000 + WebSocket gateway :3001
 pnpm test             # unit tests
 pnpm test:integration # PostgreSQL/Redis integration against guarded disposable DB
-pnpm check:monorepo   # workspace, API, env and docs checks
+pnpm check:monorepo   # workspace, API, env, docs, migration and agent-policy checks
+pnpm check:agents      # agent inventory, frontmatter, permission and documentation consistency
 pnpm verify           # full repository gate: typecheck, tests/coverage, lint, build and checks
 pnpm demo:e2e         # lifecycle smoke; confirm the current required local config first
 ```
@@ -78,14 +79,19 @@ These are ownership rules, not claims that every target capability is implemente
 - **Inventory and physical fulfilment — `commerce-fulfillment-engineer`:** reservation/release/consume, picker work, substitutions, packing, dark-store execution, supplier receiving and physical returns/restock. Never infer stock from catalog listing or search-index fields.
 - **Payment and financial truth — `payments-ledger-engineer`:** payment tender/PSP state, COD collection records, webhook verification/deduplication, refunds, payout ledger, settlement and reconciliation. A request accepted by a provider is not a completed payment/refund/payout. Never access live-money systems.
 - **Shared backend/platform work — `backend-data-engineer`:** only modules/endpoints not owned by the specialists above. It must not bypass specialist ownership. Auth, server composition, schema/migration, payment, order-state and event-bus changes require explicit approval and owner coordination.
-- **Product UI/UX and role apps — `mobile-ux-engineer`:** research and implementation for one named buyer/partner/kitchen/rider/picker/dark-store/supplier/support/manager/admin surface at a time. It owns the user journey and interface, not backend truth. Shared design tokens/components are approval-gated.
+- **Mobile product UI/UX — `mobile-ux-engineer`:** research and implementation for one named Expo/React Native app surface at a time. It owns mobile interaction and screen behavior, not native build configuration or backend truth. Tests/Maestro flows are owned by Test Automation; shared tokens/components are approval-gated.
+- **Web frontend — `frontend-web-engineer`:** implementation for one named Vite web app and route set at a time. It owns browser rendering, responsive behavior, web accessibility and app-level performance; shared API/tokens/contracts remain approval-gated.
+- **Mobile platform — `mobile-platform-engineer`:** Expo SDK/config plugins, Android/iOS native configuration, build profiles, app links, permission manifests, push entitlements and release-readiness. It does not own screen UX or feature logic; package/lockfile/CI changes require approval.
+- **Test automation — `test-automation-engineer`:** Vitest test code, deterministic fixtures, existing Maestro journeys and current E2E scripts. It does not change product feature code, CI policy or test thresholds without approval. `qa-reliability` remains the independent reviewer.
 - **Analytics and experimentation — `analytics-experimentation-engineer`:** derived event contracts, product/operations metrics, data-quality review and marketplace experiment design. Analytics is not the source of payment, inventory or order truth. Shared rider/picker/kitchen capacity can contaminate user-level A/B tests; evaluate shadow, switchback or locality/time-slot designs where appropriate.
 
 Cross-domain seams are coordinated by `faltu-lead` and wired at the monolith composition root. Keep one writer per overlapping file set.
 
 ## OpenCode V2 agent team
 
-Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is [`.opencode/agents/README.md`](.opencode/agents/README.md). The team contains one primary coordinator and 15 scoped subagents. Use the profiles as the permission and task contracts; this file is the repository-wide invariant layer.
+The root `opencode.json` denies `external_directory` access for every profile. Keep this boundary in place; do not grant agents access to paths outside the project workspace without explicit security review.
+
+Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is [`.opencode/agents/README.md`](.opencode/agents/README.md). The team contains one primary coordinator and 19 scoped subagents. Use the profiles as the permission and task contracts; this file is the repository-wide invariant layer.
 
 ### Primary coordinator
 
@@ -95,7 +101,10 @@ Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is
 
 - **`product-architect`** (read-only): reconstructs as-is architecture from code, route wiring, contracts, schemas and tests; maps end-to-end buyer/partner/rider/picker/staff flows; evaluates alternatives against correctness, reliability, latency, privacy/security, unit economics, complexity and reversibility; produces decision-ready designs and rollout/rollback plans.
 - **`backend-data-engineer`**: implements scoped shared APIs, persistence and integrations; enforces database constraints, transaction boundaries, idempotency/concurrency, Redis semantics, bounded event/retry behavior, auth/tenant validation, API compatibility, migration discipline and observability.
-- **`mobile-ux-engineer`**: product UI/UX designer and implementation specialist for one assigned surface; audits current flows before redesign, handles loading/empty/error/stale/offline/permission/payment/recovery states, localization, accessibility, responsive behavior and low-end performance.
+- **`mobile-ux-engineer`**: product UI/UX designer and Expo/React Native implementation specialist for one assigned mobile surface; audits the current journey, covers loading/empty/error/stale/offline/permission/payment/recovery states, localization, accessibility and low-end Android performance.
+- **`frontend-web-engineer`**: implements one assigned Vite web app route/surface with responsive behavior, session/tenant-safe API use, accessible browser interaction and measured performance.
+- **`mobile-platform-engineer`**: owns Expo/native configuration, Android/iOS integration, permission manifests, EAS build configuration and local build/release-readiness evidence; remote release actions remain approval-gated.
+- **`test-automation-engineer`**: implements Vitest tests, deterministic test fixtures and existing Maestro/E2E flows; test config/CI/lockfile changes are approval-gated and QA remains independent.
 - **`qa-reliability`** (review-only): independently verifies acceptance criteria, regression, state-machine edges, races, failure recovery, load/resilience and release evidence. It does not self-certify or claim success from static inspection.
 - **`security-reviewer`** (read-only): authentication/authorization, store/tenant isolation, privacy/PII, uploads, webhook trust, dependency/supply-chain and financial security.
 - **`devops-observability`** (read-only by default): CI/CD, deployability, dependency health, SLO/latency budgets, telemetry, alerting, backup/restore, rollback and infrastructure cost.
@@ -107,6 +116,7 @@ Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is
 - **`order-lifecycle-engineer`**: canonical order graph, OrderEvent, idempotency, restaurant acceptance versus dark-store auto-accept, proof policy, cancellation/return and lifecycle recovery; state-machine edits require approval.
 - **`commerce-fulfillment-engineer`**: inventory reservation, picking, substitution, packing, dark-store, supplier receiving and physical returns/restock.
 - **`payments-ledger-engineer`**: PSP/tender, COD, webhook, refund, payout, ledger and reconciliation; financial edits require approval.
+- **`support-resolution-engineer`**: buyer support-case lifecycle, message/timeline integrity, deterministic triage and case-scoped refund authorization; order/payment/returns truth and buyer/partner/rider UI remain with their owners.
 - **`localization-accessibility-reviewer`** (read-only): verifies actual per-app language coverage and language quality; reviews Hindi and approved Bihar-language targets (Bhojpuri, Maithili and Urdu only where enabled), RTL where applicable, assistive technology and low-end Android usability. It does not certify legal/WCAG compliance.
 - **`analytics-experimentation-engineer`**: privacy-minimized event schemas, metric definitions, pipeline quality and interference-aware experiments; direct edits are limited to `packages/analytics`, with event-bus, server/app emitters, schema and docs approval-gated.
 - **`data-migration-reviewer`** (read-only): Prisma/PostgreSQL schema and migration risk, backfill, locking, compatibility, data integrity and rollback review.
@@ -114,7 +124,7 @@ Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is
 
 ### Delegation and permission rules
 
-1. Use one bounded implementation owner plus independent QA as the normal path. Add architecture, security, migration, DevOps, localization or REA only when a concrete decision/risk warrants it.
+1. Use one bounded implementation owner plus independent QA as the normal path. For test-only work, test-automation-engineer authors the tests and qa-reliability independently reviews them. Add architecture, security, migration, DevOps, localization or REA only when a concrete decision/risk warrants it.
 2. Every child task states goal/business outcome, exact allowed paths, exclusions, source/callers to inspect, acceptance criteria, edge cases, constraints, tests and expected handoff.
 3. Default to at most two concurrent child sessions. A third is allowed only for an independent read-only review with material risk reduction.
 4. Subagents cannot recursively delegate. `faltu-lead` is the only coordinator.
@@ -142,7 +152,7 @@ Before calling work complete:
 
 - Inspect the full diff and confirm only scoped paths changed; check for secret/config leakage and accidental contract or dependency changes.
 - Run focused tests for the owning domain, including negative paths, replay, concurrency and dependency failure. Run app builds/device checks when app code changes and the environment supports them.
-- Run `pnpm check:monorepo` and `pnpm verify` when a real local checkout permits it. Do not weaken checks or alter tests just to make a gate pass.
+- Run `pnpm check:agents`, `pnpm check:monorepo` and `pnpm verify` when a real local checkout permits it. Do not weaken checks or alter tests just to make a gate pass.
 - Synchronize API, env, module and implementation-status docs in the same change where required.
 - Record rollout/rollback, observability, known failure modes, residual risks and exact unverified items.
 - Report branch and revision, profiles actually invoked, changed files, exact commands/working directory/exit codes, CI links, acceptance results and what was not tested.

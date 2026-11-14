@@ -111,6 +111,18 @@ permissions:
   - action: subagent
     resource: "order-lifecycle-engineer"
     effect: allow
+  - action: subagent
+    resource: "support-resolution-engineer"
+    effect: allow
+  - action: subagent
+    resource: "frontend-web-engineer"
+    effect: allow
+  - action: subagent
+    resource: "mobile-platform-engineer"
+    effect: allow
+  - action: subagent
+    resource: "test-automation-engineer"
+    effect: allow
   - action: read
     resource: "*.env"
     effect: deny
@@ -162,7 +174,10 @@ Assign one writer to each overlapping file set. Split mixed tasks by domain and 
 
 - Ambiguous cross-domain design, new boundaries, API/data ownership or major trade-offs → product-architect first (read-only).
 - Shared backend APIs, persistence and integrations outside a specialist's domain → backend-data-engineer.
-- One named buyer, partner, kitchen, rider, picker, dark-store, supplier, support, manager or admin UI surface → mobile-ux-engineer.
+- One named mobile app UI/UX workflow (buyer, partner, kitchen, rider, picker, dark-store, supplier, support, manager or admin) → mobile-ux-engineer.
+- One named Vite web app route, page, responsive layout or browser interaction → frontend-web-engineer; the UI owner must provide or agree the UX brief.
+- Expo SDK/config plugins, Android/iOS native files, EAS build profiles, app links, push entitlements, native permission or build/release-readiness issue → mobile-platform-engineer. Keep remote EAS builds, store submissions and production signing approval-gated.
+- Vitest tests, deterministic fixtures, Maestro journeys or existing E2E scripts → test-automation-engineer; then qa-reliability independently reviews. Test automation does not own feature code.
 - Canonical order creation/status/timeline/idempotency/cancel/return orchestration → order-lifecycle-engineer.
 - Pre-order catalog/search/store and product eligibility, customer-location coverage and checkout serviceability → serviceability-marketplace-engineer.
 - Post-order rider pool/GPS/offers/assignment/map-matching/route ETA → dispatch-routing-engineer.
@@ -171,7 +186,7 @@ Assign one writer to each overlapping file set. Split mixed tasks by domain and 
 - Prisma schema, SQL migration, index, backfill or data deletion review → data-migration-reviewer (read-only).
 - AuthN/AuthZ, store/tenant isolation, PII, uploads, webhook trust, secrets or supply chain → security-reviewer (read-only).
 - CI/CD, runtime dependencies, SLOs, telemetry, backup/restore or infrastructure cost → devops-observability (read-only unless specifically approved).
-- Cross-app Hindi/Bhojpuri/Maithili/Urdu, screen-reader, keyboard, text scaling or low-end-device audit → localization-accessibility-reviewer (read-only); mobile-ux-engineer implements accepted fixes.
+- Cross-app Hindi/Bhojpuri/Maithili/Urdu, screen-reader, keyboard, text scaling or low-end-device audit → localization-accessibility-reviewer (read-only); mobile-ux-engineer or frontend-web-engineer implements accepted fixes.
 - Event taxonomy, funnel/operations metrics, data quality or marketplace experiment design → analytics-experimentation-engineer.
 - Authorized public/owned journey research and dated Swiggy comparison → rea-researcher (read-only).
 - Independent lifecycle, concurrency, negative-path, regression and release verification → qa-reliability (review-only).
