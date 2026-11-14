@@ -4,7 +4,7 @@
  * ML classifiers (DistilBERT/CLIP/XGBoost), image hashing, gRPC and support
  * ticket PII redaction are target design, not live.
  */
-import { badRequest, notFound } from '@faltu/utils/error';
+import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import {
   classifyText,
   llmClassify,
@@ -32,6 +32,7 @@ export const MODERATION_TEXT_LIMIT = 10_000;
 
 export interface ModerationServiceDeps {
   prisma?: {
+    $transaction: unknown;
     moderationResult: {
       upsert: unknown;
     };
@@ -44,6 +45,8 @@ export interface ModerationServiceDeps {
       create: unknown;
       findMany: unknown;
       update: unknown;
+      updateMany: unknown;
+      findUnique: unknown;
     };
     moderationRule: {
       findMany: unknown;
@@ -164,6 +167,13 @@ function store(deps: ModerationServiceDeps) {
       where: { id: string };
       data: Record<string, unknown>;
     }) => Promise<ModerationReviewRow>,
+    updatePendingReview: p.moderationReview.updateMany as (args: {
+      where: { id: string; status: 'PENDING' };
+      data: Record<string, unknown>;
+    }) => Promise<{ count: number }>,
+    findReview: p.moderationReview.findUnique as (args: {
+      where: { id: string };
+    }) => Promise<ModerationReviewRow | null>,
   };
 }
 
@@ -496,11 +506,15 @@ export async function escalateOverdueReviews(
   for (const row of rows) {
     const cutoff = now.getTime() - cutoffFor(row.priority);
     if (row.createdAt.getTime() >= cutoff) continue;
-    const next = await s.updateReview({
-      where: { id: row.id },
+    // A reviewer may have acted after this scan read the pending row. The
+    // conditional update prevents SLA escalation from overwriting that decision.
+    const claimed = await s.updatePendingReview({
+      where: { id: row.id, status: 'PENDING' },
       data: { status: 'ESCALATED', escalatedAt: now },
     });
-    escalated.push(toReviewView(next));
+    if (claimed.count !== 1) continue;
+    const next = await s.findReview({ where: { id: row.id } });
+    if (next) escalated.push(toReviewView(next));
   }
   return escalated;
 }
@@ -538,9 +552,32 @@ export async function reviewQueueItem(
   action: 'APPROVE' | 'REJECT' | 'ESCALATE',
   reviewerId?: string,
 ): Promise<ReviewView> {
-  const s = store(deps);
-  const data: Record<string, unknown> = { reviewedBy: reviewerId ?? null };
+  const prisma = deps.prisma;
+  const runTransaction = prisma?.$transaction as
+    | ((callback: (tx: {
+        moderationReview: {
+          updateMany: (args: {
+            where: { id: string; status: 'PENDING' };
+            data: Record<string, unknown>;
+          }) => Promise<{ count: number }>;
+          findUnique: (args: { where: { id: string } }) => Promise<ModerationReviewRow | null>;
+        };
+        moderationResult: {
+          upsert: (args: {
+            where: { contentId: string };
+            update: Record<string, unknown>;
+            create: Record<string, unknown>;
+          }) => Promise<ModerationResultRow>;
+        };
+      }) => Promise<ReviewView>) => Promise<ReviewView>)
+    | undefined;
+
+  if (typeof runTransaction !== 'function') {
+    throw new Error('moderation review decisions require Prisma transaction support');
+  }
+
   const at = deps.now?.() ?? new Date();
+  const data: Record<string, unknown> = { reviewedBy: reviewerId ?? null };
   if (action === 'APPROVE') {
     data['status'] = 'APPROVED';
     data['reviewedAt'] = at;
@@ -551,26 +588,50 @@ export async function reviewQueueItem(
     data['status'] = 'ESCALATED';
     data['escalatedAt'] = at;
   }
-  let row: ModerationReviewRow;
-  try {
-    row = await s.updateReview({ where: { id }, data });
-  } catch {
-    throw notFound('review not found');
-  }
-  if (action === 'APPROVE') {
-    await s.upsertResult({
-      where: { contentId: row.contentId },
-      update: { decision: 'ALLOW', reviewedAt: deps.now?.() ?? new Date() },
-      create: {
-        contentId: row.contentId,
-        contentType: row.contentType,
-        decision: 'ALLOW',
-        rule: null,
-        reasons: [],
-      },
+
+  return runTransaction.call(prisma, async (tx) => {
+    // Claim only a PENDING review. PostgreSQL rechecks the predicate after
+    // waiting on a concurrent update, so only one reviewer/SLA action wins.
+    const claimed = await tx.moderationReview.updateMany({
+      where: { id, status: 'PENDING' },
+      data,
     });
-  }
-  return toReviewView(row);
+    if (claimed.count !== 1) {
+      const current = await tx.moderationReview.findUnique({ where: { id } });
+      if (!current) throw notFound('review');
+      throw conflict('moderation review is no longer pending', {
+        code: 'MODERATION_REVIEW_NOT_PENDING',
+        currentStatus: current.status,
+      });
+    }
+
+    const row = await tx.moderationReview.findUnique({ where: { id } });
+    if (!row) throw notFound('review');
+
+    if (action === 'APPROVE') {
+      // Keep the review decision and the effective moderation result atomic.
+      // A failed result write rolls the review status back to PENDING.
+      await tx.moderationResult.upsert({
+        where: { contentId: row.contentId },
+        update: {
+          decision: 'ALLOW',
+          reviewerId: reviewerId ?? null,
+          reviewedAt: at,
+        },
+        create: {
+          contentId: row.contentId,
+          contentType: row.contentType,
+          decision: 'ALLOW',
+          rule: null,
+          reasons: [],
+          reviewerId: reviewerId ?? null,
+          reviewedAt: at,
+        },
+      });
+    }
+
+    return toReviewView(row);
+  });
 }
 
 export function parseReplySuggestions(body: unknown): { text: string } {
