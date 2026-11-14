@@ -8,6 +8,9 @@ export const EXPECTED_AGENT_IDS = Object.freeze([
   'product-architect',
   'backend-data-engineer',
   'mobile-ux-engineer',
+  'frontend-web-engineer',
+  'mobile-platform-engineer',
+  'test-automation-engineer',
   'qa-reliability',
   'security-reviewer',
   'devops-observability',
@@ -212,6 +215,85 @@ export function validateAgentProfile(id, source) {
     if (hasRule('shell', '*', 'allow')) add('subagent must not allow all shell commands');
   }
 
+  const hasPermission = (action, resource, effect) =>
+    profile.permissions.some(
+      (rule) => rule.action === action && rule.resource === resource && rule.effect === effect,
+    );
+  const requirePermission = (action, resource, effect) => {
+    if (!hasPermission(action, resource, effect)) {
+      add('missing role boundary: ' + action + ' ' + resource + ' ' + effect);
+    }
+  };
+  const forbidAllow = (resource) => {
+    if (hasPermission('edit', resource, 'allow')) {
+      add('role must not have write access to: ' + resource);
+    }
+  };
+
+  if (id === 'frontend-web-engineer') {
+    requirePermission('edit', 'apps/*-web/**', 'allow');
+    requirePermission('edit', '**/*.test.*', 'deny');
+    requirePermission('edit', '**/*.spec.*', 'deny');
+    forbidAllow('apps/*-mobile/**');
+    forbidAllow('apps/backend/**');
+    forbidAllow('packages/**');
+  }
+
+  if (id === 'mobile-ux-engineer') {
+    requirePermission('edit', 'apps/*-mobile/**', 'allow');
+    requirePermission('edit', 'apps/*-web/**', 'deny');
+    requirePermission('edit', 'apps/buyer-app/**', 'ask');
+    requirePermission('edit', 'apps/delivery-app/**', 'ask');
+    requirePermission('edit', '**/*.test.*', 'deny');
+    requirePermission('edit', '**/*.spec.*', 'deny');
+    requirePermission('edit', 'apps/*-mobile/.maestro/**', 'deny');
+  }
+
+  if (id === 'mobile-platform-engineer') {
+    for (const resource of [
+      'apps/*-mobile/app.config.*',
+      'apps/*-mobile/app.json',
+      'apps/*-mobile/eas.json',
+      'apps/*-mobile/android/**',
+      'apps/*-mobile/ios/**',
+      'apps/*-mobile/src/**',
+      'apps/*-mobile/package.json',
+      'pnpm-lock.yaml',
+      'package.json',
+      '.github/workflows/**',
+    ]) {
+      const effect = resource === 'apps/*-mobile/src/**' ? 'deny' :
+        ['apps/*-mobile/package.json', 'pnpm-lock.yaml', 'package.json', '.github/workflows/**'].includes(resource)
+          ? 'ask'
+          : 'allow';
+      requirePermission('edit', resource, effect);
+    }
+    requirePermission('shell', 'eas submit *', 'deny');
+    requirePermission('shell', 'fastlane *', 'deny');
+    forbidAllow('apps/*-mobile/src/**');
+  }
+
+  if (id === 'test-automation-engineer') {
+    for (const resource of [
+      '**/*.test.ts',
+      '**/*.test.tsx',
+      '**/*.test.mjs',
+      '**/*.spec.ts',
+      '**/*.spec.tsx',
+      '**/*.spec.mjs',
+      'apps/*-mobile/.maestro/**',
+      'scripts/e2e-*',
+    ]) {
+      requirePermission('edit', resource, 'allow');
+    }
+    for (const resource of ['.github/workflows/**', 'package.json', 'pnpm-lock.yaml']) {
+      requirePermission('edit', resource, 'ask');
+    }
+    forbidAllow('apps/*-mobile/src/**');
+    forbidAllow('apps/*-web/**');
+    forbidAllow('packages/**');
+  }
+
   return errors;
 }
 
@@ -294,7 +376,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  console.log('Agent policy check passed: 16 profiles, permission boundaries and role indexes are consistent.');
+  console.log('Agent policy check passed: 19 profiles, permission boundaries and role indexes are consistent.');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
