@@ -74,3 +74,27 @@ Run on a disposable worktree/repository with no production credentials or data:
 - [ ] OpenCode CLI discovery and disposable permission probes executed.
 
 Do not mark the remaining runtime and CI items complete until their exact evidence is available.
+
+
+## Follow-up validator repair — 2026-11-14
+
+A subsequent inspection found that the first version of `docs/scripts/check-agent-instructions.mjs` on this remediation branch had a truncated `globMatches()` declaration. The repository checker therefore could not parse, despite the earlier independent permission simulation. This defect is corrected in the follow-up commit by replacing the checker with a clean implementation and adding matcher, policy, inventory and script-wiring checks.
+
+### Follow-up source-level verification
+
+- The rewritten validator passes a V8 syntax-compilation check after isolating its ESM entry-point imports.
+- The actual matcher implementation passes **9/9** extracted regression cases, including cross-slash wildcards, one-character wildcards and regex metacharacter escaping.
+- Independent parsing of the current 16 profile frontmatters matches **31/31** targeted effective permission expectations.
+- Nested secret-file and environment-example permissions match **48/48** checks (three paths across 16 profiles).
+- The seven review-only profiles have no edit-allow rules; all 15 subagents deny recursive delegation; the coordinator's child allow-list matches all 15 subagents.
+
+These are source-level checks performed through the connected tooling. They are **not** execution of `pnpm check:agent-instructions`, `pnpm check:docs`, `pnpm verify`, or OpenCode's runtime permission engine.
+
+### Remaining blockers
+
+- The prior CI run `43531276100` targeted the previous PR head, not the follow-up validator commit. Its jobs failed before runner allocation with zero steps. No CI result exists for the current follow-up head.
+- The repository owner must resolve the hosted-runner allocation blocker, then run CI against the exact current PR head.
+- Local Node/pnpm execution and disposable OpenCode discovery/allow/ask/deny probes remain required.
+- `master` branch protection and required checks remain disabled according to the last GitHub branch metadata read. The connected GitHub actions expose read-only access to branch-protection/ruleset endpoints, so this session cannot enable repository settings.
+
+The PR must remain draft until these external checks are completed.
