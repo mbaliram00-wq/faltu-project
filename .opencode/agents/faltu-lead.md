@@ -5,7 +5,7 @@ steps: 40
 permissions:
   - action: edit
     resource: "*"
-    effect: ask
+    effect: allow
   - action: edit
     resource: "apps/backend/monolith/src/auth*"
     effect: ask
@@ -41,6 +41,9 @@ permissions:
     effect: ask
   - action: edit
     resource: "packages/modules/returns/src/service.ts"
+    effect: ask
+  - action: edit
+    resource: "packages/modules/catalog/**"
     effect: ask
   - action: edit
     resource: "packages/modules/cart/**"
