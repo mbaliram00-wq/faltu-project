@@ -2652,22 +2652,31 @@ app.get(
 // ponytail: city list cached 30s; openNow is computed per call from the
 // cached hours so it never lies across an open/close boundary — checkout
 // re-checks hours authoritatively (assertCheckoutAllowed below).
-let storeFulfillCache: { at: number; cities: Awaited<ReturnType<typeof listCities>> } | null = null;
+let storeFulfillCache: {
+  at: number;
+  cities: Awaited<ReturnType<typeof listCities>>;
+  citySlugByStoreId: Map<string, string | null>;
+} | null = null;
 async function getStoreFulfillment(storeId: string) {
   try {
     const now = Date.now();
     if (!storeFulfillCache || now - storeFulfillCache.at > 30_000) {
-      storeFulfillCache = { at: now, cities: await listCities({ kv: configKv }) };
+      const [cities, stores] = await Promise.all([
+        listCities({ kv: configKv }),
+        prisma.store.findMany({ select: { id: true, citySlug: true } }),
+      ]);
+      storeFulfillCache = {
+        at: now,
+        cities,
+        citySlugByStoreId: new Map(stores.map((store) => [store.id, store.citySlug])),
+      };
     }
-    const outlet = await prisma.store.findUnique({
-      where: { id: storeId },
-      select: { citySlug: true },
-    });
-    const city =
-      (outlet?.citySlug
-        ? storeFulfillCache.cities.find((candidate) => candidate.slug === outlet.citySlug)
-        : undefined) ??
-      storeFulfillCache.cities.find((candidate) => candidate.defaultStoreId === storeId);
+    const citySlug = storeFulfillCache.citySlugByStoreId.get(storeId);
+    // A configured-but-unresolvable city association must not fall through to
+    // a different legacy default city; the admin must repair the mapping.
+    const city = citySlug
+      ? storeFulfillCache.cities.find((candidate) => candidate.slug === citySlug)
+      : storeFulfillCache.cities.find((candidate) => candidate.defaultStoreId === storeId);
     if (!city) return null;
     return {
       etaMinutes: city.slaMinutes,
