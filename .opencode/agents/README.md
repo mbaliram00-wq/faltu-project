@@ -62,3 +62,19 @@ No specialist owns cross-domain integration alone: the monolith composition root
 ## Research basis
 
 The public-pattern adaptation is documented in [`docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](../../docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md). Public architecture sources are dated snapshots, not evidence of Swiggy's private current system. Faltu should adopt relevant patterns, not its microservice count or proprietary implementation.
+
+
+## Static policy validation
+
+The root `opencode.json` denies `external_directory` access for every agent. This prevents a profile from reading or changing files outside the repository workspace; web research still uses the explicitly granted web tools.
+
+Before changing the roster or any profile permission, run:
+
+```bash
+pnpm check:agents
+pnpm test -- docs/scripts/check-agents.test.mjs
+opencode --version
+opencode agent list
+```
+
+The static check enforces the expected 16-profile inventory, primary/subagent modes, positive step limits, secret-file protections, external-directory policy, the lead's explicit child allowlist, non-recursive subagents, push restrictions and synchronized role indexes. It does **not** prove local CLI discovery or runtime permission prompts; verify those with the OpenCode commands above and disposable delegation tests.
