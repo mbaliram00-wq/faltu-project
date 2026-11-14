@@ -58,6 +58,38 @@ Swiggy's November 13, 2019 Delivery Partner app article documents a client desig
 
 **Implication:** role apps are operational clients, not thin forms. For Faltu, local storage can support continuity, but the server remains authoritative for order state, money, stock and permissions. Offline commands need durable pending state, idempotency, server acknowledgement, bounded retry, conflict handling and explicit recovery UI. Rider/picker flows also need design for process death, background location, permission revocation, battery/network limits, stale GPS and duplicate/out-of-order events. Do not copy Swiggy's historical native/Redux stack; solve the same class of problem using Faltu's current Expo/React Native architecture and measured device constraints.
 
+### 1.8 Publicly observable commerce journeys and operating actors (2026 review)
+
+Swiggy's official business description separates two relevant delivery journeys:
+
+- **Food Delivery:** customer searches and discovers restaurants, browses menus, places and pays for an order, then tracks delivery. Restaurant partners receive and prepare the order; delivery partners deliver it. This is a public product-level description, not an internal service map. [Swiggy — Our Businesses](https://www.swiggy.com/corporate/our-business/).
+- **Instamart:** customers browse grocery/household assortment; merchant partners' orders are processed through dark stores and delivered by delivery partners. The FY2024–25 annual report describes a broadening assortment and dark-store network; its numbers are a dated historical snapshot, not current Faltu targets. [Swiggy Annual Report FY2024–25](https://www.swiggy.com/corporate/wp-content/uploads/2025/07/Swiggy-Annual-Report-FY-2024-25.pdf).
+- **Public transactional surfaces:** Swiggy's 2024 prospectus describes food discovery/listing, restaurant partner page, billing/payment, live tracking and support; its food transactional flow also distinguishes customer charges, restaurant settlement components and delivery-partner fees. [Swiggy RHP, October 28, 2024](https://www.swiggy.com/corporate/wp-content/uploads/2024/10/Swiggy-Limited-RHP-Final-Filing-Version-October-28-2024.pdf).
+- **Public developer workflow:** Swiggy's developer portal documents Food search → menu → cart → place order → track and Instamart product search → cart → checkout → track. This confirms the externally exposed commerce sequence, not Swiggy's private implementation or every in-app edge case. [Swiggy Builders Club developer docs](https://mcp.swiggy.com/builders/developers/).
+- **Dark-store operating scale:** Swiggy's Q3 FY2026 shareholder letter describes 1,136 active dark stores across 131 cities and 4.8 million sq. ft. at Q3 FY2026. Treat this as a dated company-reported operating snapshot, not a benchmark for Faltu's Bihar-first launch density. [Q3 FY2026 Shareholder Letter](https://www.swiggy.com/corporate/wp-content/uploads/2026/01/Q3-FY2026-Shareholder-letter.pdf).
+
+#### Workflow map for Faltu learning
+
+| Actor / surface | Observable or publicly documented journey | Faltu engineering owner(s) |
+|---|---|---|
+| Buyer — restaurant delivery | Address/serviceability → restaurant discovery/search → menu/item availability → cart/quote → payment → partner acceptance/preparation → rider assignment → pickup/drop → support | Mobile UX or Web Frontend; Serviceability & Marketplace; Order Lifecycle; Payments & Ledger; Dispatch & Routing; Support Resolution |
+| Buyer — grocery/quick commerce | Address/serviceability → product/category/search → stock-aware cart/quote → payment → store auto-accept → pick/shortage/substitution → pack → rider handoff → delivery → support | Mobile UX or Web Frontend; Serviceability & Marketplace; Order Lifecycle; Payments & Ledger; Commerce Fulfilment; Dispatch & Routing; Support Resolution |
+| Restaurant partner / kitchen | Store hours and item availability → receive order → accept/reject → preparation progress → ready for pickup → handoff → operational issue/payout follow-up | Web Frontend or Mobile UX; Serviceability & Marketplace for menu eligibility; Order Lifecycle for canonical acceptance/status; Commerce Fulfilment for operational readiness; Payments & Ledger for settlement |
+| Brand / merchant / dark-store team | Assortment and stock → replenishment/receiving → picklist → item scan/pick → shortage/substitution → pack → rider handoff → stock reconciliation | Commerce Fulfilment; Serviceability & Marketplace for sellability; Order Lifecycle for commercial transitions |
+| Delivery partner | Eligibility/onboarding → availability/online state → order offer/acceptance → pickup navigation → pickup confirmation → drop navigation/proof → COD/earnings/payout → support | Dispatch & Routing; Order Lifecycle; Payments & Ledger; Support Resolution; Mobile Platform for native/background behavior |
+| Support / admin / operations | Case triage → buyer/order context → authoritative timeline → resolution or escalation → refund request through controlled authorization → audit/closure; operational controls for serviceability/store/dispatch | Support Resolution; Order Lifecycle; Payments & Ledger; Serviceability & Marketplace; Dispatch & Routing; Security; Web Frontend/Mobile UX |
+| Platform / reliability | Event and state consistency → queue/provider failure → bounded retries/fallback → monitoring → reconciliation and incident recovery | Backend & Data; DevOps; QA; Security; relevant domain owner |
+
+#### Facts, inferences and unknowns
+
+- **Fact:** Swiggy publicly describes the Food and Instamart participants and the buyer-level transaction sequences cited above.
+- **Fact:** its public filings describe separate financial flows to restaurant partners and delivery partners, and its public developer docs expose search/cart/order/track capabilities for Food and Instamart.
+- **Inference for Faltu:** role-based apps need distinct operational states and permissions. Restaurant human acceptance/preparation is not the same workflow as dark-store auto-accept/picking; rider assignment and payment/refund truth remain separate domains.
+- **Inference for Faltu:** support is a separate domain because Faltu already has a mounted support module, durable case/message records, order-event timeline composition and a support-case refund authorization gate. Support must not own refund execution.
+- **Unknown:** Swiggy's current private service graph, database schemas, dispatch/assignment algorithms, staff tooling, partner acceptance timers, refund rules, fraud thresholds, exact operational SLAs and internal admin console implementation are not established by these public pages. Do not invent or attribute such internals to Swiggy.
+
+Faltu must not copy Swiggy's unrelated verticals (Dineout, table reservations, events, Genie, or other services). The relevant reference boundary is restaurant delivery plus grocery/quick commerce.
+
 ## 2. What is verified in Faltu's current repository
 
 Repository facts below are based on the branch source/docs inspected for this change; they describe Faltu, not Swiggy.
@@ -90,9 +122,10 @@ The module inventory and implementation-status documents are navigation aids; cu
 - `serviceability-marketplace-engineer`: pre-order catalog/search, outlet eligibility, location/travel promise, stock-aware discovery and demand/supply-aware serviceability.
 - `dispatch-routing-engineer`: rider candidate pool, location freshness, assignment/offers, route/ETA legs and stuck/offline delivery recovery.
 - `order-lifecycle-engineer`: canonical order state machine, events/timeline, acceptance SLA, idempotency, cancellation and cross-domain orchestration.
-- `commerce-fulfillment-engineer`: stock reservation, picking/substitution, packing, dark-store, supplier receiving and physical returns/restock.
-- `payments-ledger-engineer`: payment intents, tender, webhooks, refunds, payout and reconciliation.
+- `commerce-fulfillment-engineer`: grocery stock reservation, picking/substitution, packing, dark-store, supplier receiving and physical returns/restock; coordinate restaurant preparation/readiness through Order Lifecycle rather than creating a second order graph.
+- `payments-ledger-engineer`: payment intents, tender, webhooks, refund execution, partner/rider payout and reconciliation.
 - `analytics-experimentation-engineer`: regional serviceability/ETA/dispatch metrics, picker productivity, funnel/retention and marketplace-safe experiment design.
+- `support-resolution-engineer`: buyer support-case lifecycle, case timeline, triage, escalation boundaries and case-scoped refund authorization; never owns order/payment/return truth.
 - `qa-reliability`: independent cross-stage lifecycle, capacity, concurrency, fallback and failure testing.
 - `devops-observability`: latency budgets, dependency health, retry/circuit-breaker/caching safety, CI/CD and cost.
 - `rea-researcher`: authorized observation and source-led comparison; facts/inferences/unknowns kept separate.
