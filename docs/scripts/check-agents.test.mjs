@@ -224,6 +224,39 @@ describe('agent profile policy parser', () => {
     expect(EXPECTED_AGENT_IDS).toContain('support-resolution-engineer');
   });
 
+  it('keeps shared backend implementation from bypassing domain-owned modules', () => {
+    const rules = [
+      permission('edit', 'apps/backend/**', 'allow'),
+      permission('edit', 'packages/modules/**', 'deny'),
+      permission('edit', 'packages/modules/cart/**', 'allow'),
+      permission('edit', 'packages/modules/compliance/**', 'allow'),
+      permission('edit', 'packages/modules/config/**', 'allow'),
+      permission('edit', 'packages/modules/moderation/**', 'allow'),
+      permission('edit', 'packages/modules/notification/**', 'allow'),
+      permission('edit', 'packages/modules/support/**', 'ask'),
+      permission('edit', 'packages/modules/catalog/**', 'ask'),
+      permission('edit', 'packages/modules/inventory/**', 'ask'),
+      permission('edit', 'packages/modules/order/**', 'ask'),
+      permission('edit', 'packages/modules/payment/**', 'ask'),
+      permission('edit', 'packages/modules/dispatch/**', 'ask'),
+      permission('edit', 'packages/modules/returns/**', 'ask'),
+      permission('edit', 'packages/modules/supplier/**', 'ask'),
+      permission('edit', 'packages/db/prisma/**', 'ask'),
+    ];
+    expect(validateAgentProfile('backend-data-engineer', profileWithRules('backend-data-engineer', rules))).toEqual([]);
+
+    const backendWithSupportWrite = profileWithRules(
+      'backend-data-engineer',
+      rules.map((rule) => rule.replace(
+        'resource: "packages/modules/support/**"\\n    effect: ask',
+        'resource: "packages/modules/support/**"\\n    effect: allow',
+      )),
+    );
+    expect(validateAgentProfile('backend-data-engineer', backendWithSupportWrite).join('\\n')).toContain(
+      'role must not have write access to: packages/modules/support/**',
+    );
+  });
+
   it('keeps support-case implementation separate from order, money and app UI truth', () => {
     const profile = profileWithRules('support-resolution-engineer', [
       permission('edit', 'packages/modules/support/**', 'allow'),
