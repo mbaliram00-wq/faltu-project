@@ -1267,11 +1267,15 @@ const orderStock: OrderServiceDeps = {
   /** Stage 13: SLA from city config for store (default city when store unmatched). */
   getSlaMinutes: async (storeId: string) => {
     try {
-      const cities = await listCities({ kv: configKv });
-      const hit = cities.find((c) => c.defaultStoreId === storeId);
-      if (hit) return hit.slaMinutes;
-      const ggn = cities.find((c) => c.slug === 'gurgaon');
-      return ggn?.slaMinutes ?? 10;
+      const [cities, store] = await Promise.all([
+        listCities({ kv: configKv }),
+        prisma.store.findUnique({ where: { id: storeId }, select: { citySlug: true } }),
+      ]);
+      const explicit = store?.citySlug
+        ? cities.find((city) => city.slug === store.citySlug)
+        : undefined;
+      const legacy = cities.find((city) => city.defaultStoreId === storeId);
+      return (explicit ?? legacy)?.slaMinutes ?? 10;
     } catch {
       return 10;
     }
@@ -2647,13 +2651,15 @@ app.get(
 // cached hours so it never lies across an open/close boundary — checkout
 // re-checks hours authoritatively (assertCheckoutAllowed below).
 let storeFulfillCache: { at: number; cities: Awaited<ReturnType<typeof listCities>> } | null = null;
-async function getStoreFulfillment(storeId: string) {
+async function getStoreFulfillment(storeId: string, citySlug?: string | null) {
   try {
     const now = Date.now();
     if (!storeFulfillCache || now - storeFulfillCache.at > 30_000) {
       storeFulfillCache = { at: now, cities: await listCities({ kv: configKv }) };
     }
-    const city = storeFulfillCache.cities.find((c) => c.defaultStoreId === storeId);
+    const city = (citySlug
+      ? storeFulfillCache.cities.find((candidate) => candidate.slug === citySlug)
+      : undefined) ?? storeFulfillCache.cities.find((candidate) => candidate.defaultStoreId === storeId);
     if (!city) return null;
     return {
       etaMinutes: city.slaMinutes,
