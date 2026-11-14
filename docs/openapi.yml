@@ -9493,6 +9493,10 @@ paths:
                   type: number
                   exclusiveMinimum: 0
                   maximum: 100
+                citySlug:
+                  type: string
+                  pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+                  description: Optional slug of an existing configured city; binds outlet hours and SLA.
       responses:
         '200':
           description: Updated store geo
@@ -9513,6 +9517,9 @@ paths:
                     type: number
                   radiusKm:
                     type: number
+                    nullable: true
+                  citySlug:
+                    type: string
                     nullable: true
         '400':
           $ref: '#/components/responses/BadRequest'
