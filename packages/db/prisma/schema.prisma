@@ -11,7 +11,7 @@ model Store {
   id                   String                 @id @default(uuid())
   name                 String
   location             String?
-  state                String                 @default("KARNATAKA")
+  state                String                 @default("BIHAR")
   /** City-config key used for outlet-specific hours, fees and serviceability. */
   citySlug             String?
   /**
