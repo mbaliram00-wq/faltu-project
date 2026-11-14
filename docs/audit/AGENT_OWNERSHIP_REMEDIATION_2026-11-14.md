@@ -41,9 +41,9 @@ The inventory is organized around Faltu's grocery/quick-commerce and restaurant-
 
 ## Static protection
 
-Extended `docs/scripts/check-agent-instructions.mjs` to validate effective permission outcomes for concrete repository paths using ordered glob matching and last-match-wins behavior. The check covers the final matching rule (not merely the presence of an earlier allow/ask rule), including the lead, authentication exceptions, returns overlap, shared packages, config/cart, event-bus and webhook ownership.
+Extended `docs/scripts/check-agent-instructions.mjs` to validate effective permission outcomes for concrete repository paths using OpenCode V2's whole-value wildcard semantics and ordered last-match-wins behavior. In OpenCode V2, `*` matches across path separators and `?` matches one character; the validator deliberately does not use filesystem path-segment glob semantics. The targeted cases cover the lead, nested authentication paths, nested environment files, shell command resources with slash-containing refs, returns overlap, shared packages, config/cart, event-bus and webhook ownership.
 
-OpenCode V2 uses ordered permissions and the last matching rule wins. See the [official OpenCode Permissions documentation](https://opencode.ai/docs/permissions/). The static validator checks exact policy declarations; it does not run the OpenCode permission engine.
+See the [official OpenCode Permissions documentation](https://opencode.ai/docs/permissions/). The validator checks source-declared policy outcomes; it does not execute the OpenCode permission engine.
 
 ## Deferred structural work
 
