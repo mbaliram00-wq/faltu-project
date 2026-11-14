@@ -139,12 +139,17 @@ describe('agent profile policy parser', () => {
   });
 
   it('rejects a sensitive-path ask rule placed before a broad edit allow', () => {
-    const unsafeOrder = validLeadProfile().replace(
-      permission('edit', '*', 'allow') + '\n',
-      '',
-    );
+    const unsafeOrder = validLeadProfile()
+      .replace(permission('edit', '*', 'allow') + '\n', '')
+      .replace(
+        permission('read', '.env.example', 'allow') + '\n',
+        permission('read', '.env.example', 'allow') +
+          '\n' +
+          permission('edit', '*', 'allow') +
+          '\n',
+      );
     expect(validateAgentProfile('faltu-lead', unsafeOrder).join('\n')).toContain(
-      'lead must have an explicit workspace edit policy',
+      'sensitive edit approval must follow broad edit allow',
     );
   });
 
