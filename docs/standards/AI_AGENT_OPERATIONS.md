@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Define how ChatGPT and the local OpenCode V2 team coordinate work in Faltu. GitHub is the durable record for issues, branches, pull requests and CI. OpenCode subagents are local child sessions; actual model, MCP access and tool availability depend on the active developer configuration.
+Define how ChatGPT and the local OpenCode V2 team coordinate work in Faltu. GitHub is the durable record for issues, branches, pull requests and CI. OpenCode subagents are local child sessions; actual model, MCP access and tool availability depend on the active developer configuration. The root `opencode.json` denies `external_directory` access for all profiles, keeping agent file operations inside the project workspace.
 
 Faltu is a Bihar-first product for grocery/quick commerce and restaurant delivery only. Do not add dine-in, table booking, travel or unrelated services.
 
@@ -34,6 +34,30 @@ For cross-domain or high-risk design, invoke `product-architect` before implemen
 
 Do not launch every agent for every issue. One bounded implementer plus QA is the default.
 
+
+## Full role directory
+
+Use the narrowest owner that matches the changed source and user workflow. This index is kept in sync with the profile directory by `pnpm check:agents`.
+
+| Profile | Primary responsibility |
+|---|---|
+| `faltu-lead` | Sole coordinator, scoped delegation, integration and evidence report |
+| `product-architect` | Read-only current-state architecture, trade-offs and rollout design |
+| `backend-data-engineer` | Shared backend/platform implementation outside specialist ownership |
+| `mobile-ux-engineer` | One assigned buyer or operational app surface at a time |
+| `qa-reliability` | Independent functional, regression, failure and release verification |
+| `security-reviewer` | Read-only authentication, authorization, privacy and supply-chain review |
+| `devops-observability` | Read-only CI/CD, runtime reliability, observability and cost review |
+| `serviceability-marketplace-engineer` | Pre-order catalog, search, location coverage and checkout eligibility |
+| `dispatch-routing-engineer` | Post-order rider supply, assignment, GPS, routing and delivery ETA |
+| `order-lifecycle-engineer` | Canonical order transitions, timeline, idempotency and recovery |
+| `commerce-fulfillment-engineer` | Inventory, picking, packing, supplier receiving and physical returns |
+| `payments-ledger-engineer` | Payment, COD, webhook, refund, payout and ledger integrity |
+| `localization-accessibility-reviewer` | Read-only Indian-language, assistive-technology and low-end-device review |
+| `analytics-experimentation-engineer` | Privacy-safe events, metric definitions and marketplace experiments |
+| `data-migration-reviewer` | Read-only schema, migration, backfill and rollback risk review |
+| `rea-researcher` | Read-only authorized observable flows and dated public evidence |
+
 ## Current-state guardrails for the refined roles
 
 - **Serviceability:** inspect `packages/modules/config/src/service.ts` and routes, `packages/modules/catalog`, cart quote/checkout and `apps/backend/monolith/src/server.ts`. Current geo/hours checks and an optional GeoHash index must not be described as dynamic traffic/rider-capacity optimization. GeoHash store coverage and H3 rider lookup are different indexes.
@@ -55,6 +79,6 @@ Do not launch every agent for every issue. One bounded implementer plus QA is th
 
 ## Verification
 
-Use repository-supported Node/pnpm versions. Run focused module tests and app-specific checks, then `pnpm check:monorepo` and `pnpm verify` when feasible. Report exact commands, working directory, exit codes, CI links and untested areas. Do not guess why CI failed when steps/logs are unavailable.
+Use repository-supported Node/pnpm versions. Run `pnpm check:agents` and its focused test, then focused module tests and app-specific checks, `pnpm check:monorepo` and `pnpm verify` when feasible. `opencode --version` and `opencode agent list` remain local runtime checks; GitHub static inspection cannot prove them. Report exact commands, working directory, exit codes, CI links and untested areas. Do not guess why CI failed when steps/logs are unavailable.
 
 OpenCode profiles target V2 Markdown frontmatter. Validate CLI compatibility with `opencode --version`, role discovery with `opencode agent list`, and delegation/permission behavior using disposable tasks. These checks cannot be proven by GitHub file inspection alone.
