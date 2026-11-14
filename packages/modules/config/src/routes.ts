@@ -726,6 +726,20 @@ export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeo
     }),
   );
 
+  /** Assign an outlet to a configured city (admin); marks the candidate index dirty. */
+  configRoutes.patch(
+    '/stores/:storeId/city',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const body = req.body as { citySlug?: unknown } | null;
+      if (!body || typeof body.citySlug !== 'string') {
+        throw badRequest('citySlug is required');
+      }
+      res.json(await service.setStoreCity(String(req.params['storeId']), body.citySlug, deps));
+    }),
+  );
+
   /** Stage 15 lite: list enabled promo codes. Stage 66: ?includeDisabled=true. Stage 73: ?q=. */
   configRoutes.get(
     '/promos',
