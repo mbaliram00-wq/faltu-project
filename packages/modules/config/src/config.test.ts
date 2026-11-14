@@ -680,6 +680,37 @@ describe('serviceability', () => {
     expect(r.best?.distanceKm).toBeLessThan(2);
   });
 
+  it('includes explicitly city-linked outlets without coordinates when no geocoded outlets exist', async () => {
+    const explicitOutlet = {
+      id: 'restaurant-city-linked-no-geo',
+      citySlug: 'gurgaon',
+      lat: null,
+      lng: null,
+      radiusKm: null,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: null,
+      approvedAt: null,
+    };
+    const findMany = vi.fn(async (args: { where: Record<string, unknown> }) => {
+      // First query is the geocoded candidate scan; the second resolves
+      // city-linked outlets that still rely on their configured city anchor.
+      if ('lat' in args.where) return [];
+      return [explicitOutlet];
+    });
+    const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
+
+    const result = await checkServiceability(
+      { lat: 28.46, lng: 77.03, now: new Date('2026-07-25T12:00:00.000Z') },
+      { prisma: prisma as never },
+    );
+
+    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(result.scope).toBe('store');
+    expect(result.serviceable).toBe(true);
+    expect(result.hits.map((hit) => hit.storeId)).toContain(explicitOutlet.id);
+  });
+
   it('GeoHash candidates pre-filter the per-store database query', async () => {
     const kv = memStoreGeoKv();
     const noonUtc = new Date('2026-07-25T12:00:00.000Z');
