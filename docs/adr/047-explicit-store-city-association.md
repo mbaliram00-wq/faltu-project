@@ -21,8 +21,9 @@ Add nullable `Store.citySlug` as the explicit association between an outlet and 
 - Admins may set outlet coordinates, optional radius and `citySlug` through the existing admin-only `PATCH /config/stores/:storeId/geo` operation.
 - A supplied city slug must resolve to an existing city configuration before it is persisted.
 - Store-specific serviceability resolves opening hours and city identity from `Store.citySlug`, not the buyer's city label.
-- An explicitly city-mapped store without a complete outlet coordinate pair, or with an unknown city slug, fails closed for serviceability.
-- Existing rows with `citySlug = null` retain the legacy `CityConfig.defaultStoreId` compatibility path. No automatic backfill is performed because a store's city must not be guessed from its state string, address text or coordinates.
+- A persisted store that cannot resolve an explicit city mapping or a legacy `CityConfig.defaultStoreId` association fails closed for serviceability.
+- An explicitly city-mapped store without a complete outlet coordinate pair, or with an unknown city slug, also fails closed.
+- Existing rows with `citySlug = null` retain the legacy `CityConfig.defaultStoreId` compatibility path only when the store is that city's configured default. No automatic backfill is performed because a store's city must not be guessed from its state string, address text or coordinates.
 - The GeoHash candidate index is marked dirty before coordinate/city changes; serviceability falls back to the full database scan until an admin rebuild completes.
 - Store-facing SLA/fulfilment lookup uses the explicit city association where present. Dispatch candidate GPS lookup uses the order's actual outlet coordinate when available, with the old city anchor retained as a fallback for legacy stores.
 
