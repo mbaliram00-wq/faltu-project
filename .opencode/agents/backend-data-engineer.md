@@ -38,7 +38,7 @@ permissions:
     effect: allow
   - action: edit
     resource: "packages/modules/support/**"
-    effect: allow
+    effect: ask
   - action: edit
     resource: "packages/modules/ads/**"
     effect: ask
