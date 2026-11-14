@@ -202,6 +202,7 @@ Health and specification endpoints do not require a session:
 | `GET /health` | Not required |
 | `GET /healthz` | Not required |
 | `GET /readyz` | Not required |
+| `POST /analytics/events` | Bearer — any authenticated user (global rate limit applies; @faltu/analytics SDK batch ingest) |
 | `GET /openapi.json` | Not required |
 | `GET /openapi.yaml` | Not required |
 
@@ -459,6 +460,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/health` | No | Liveness/readiness of DB and Redis |
 | `GET` | `/healthz` | No | Liveness probe — process alive, no dependency check |
 | `GET` | `/readyz` | No | Readiness probe — DB + Redis gate, 503 when degraded |
+| `POST` | `/analytics/events` | Yes | Batched client analytics events from the @faltu/analytics SDK; any authenticated user, global rate limit |
 | `GET` | `/me` | Yes | session principal (`sub`, `role`, optional `storeId`) + profile fields (`name`, `phone`, `email`, best-effort) |
 | `PATCH` | `/me` | Yes | Update own `name` (≤60) and/or `email` (validated); empty string clears; phone not updatable |
 | `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; phone is canonicalized to `+91…` E.164 (invalid rejected 400 `BAD_REQUEST`); 409 `ALREADY_REGISTERED` |
