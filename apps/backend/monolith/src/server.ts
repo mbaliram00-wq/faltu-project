@@ -1275,7 +1275,7 @@ const orderStock: OrderServiceDeps = {
       // An explicit but missing city configuration must not inherit a
       // different legacy city's promise. Keep only a neutral fallback for
       // displaying an old timeline while the mapping is repaired.
-      if (outlet?.citySlug) {
+      if (outlet?.citySlug != null) {
         return cities.find((city) => city.slug === outlet.citySlug)?.slaMinutes ?? 10;
       }
       const hit = cities.find((city) => city.defaultStoreId === storeId);
@@ -2678,7 +2678,7 @@ async function getStoreFulfillment(storeId: string) {
     const citySlug = storeFulfillCache.citySlugByStoreId.get(storeId);
     // A configured-but-unresolvable city association must not fall through to
     // a different legacy default city; the admin must repair the mapping.
-    const city = citySlug
+    const city = citySlug != null
       ? storeFulfillCache.cities.find((candidate) => candidate.slug === citySlug)
       : storeFulfillCache.cities.find((candidate) => candidate.defaultStoreId === storeId);
     if (!city) return null;
