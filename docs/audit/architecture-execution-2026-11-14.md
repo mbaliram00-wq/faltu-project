@@ -18,11 +18,22 @@ This does **not** complete Bihar launch readiness. No Patna, Gaya, Dhanbad or ot
 |---|---|---|
 | P0 — Protect `master` | **Blocked: owner action** | Branch API still reports `protected=false`. Private-repository rulesets endpoint returned GitHub's plan-related 403; the available connector has no branch-protection write action. Issue [#154](https://github.com/mbaliram00-wq/faltu-project/issues/154) tracks the work. Keep the repository private; do not make it public as a shortcut. |
 | P0 — Restore CI | **Blocked: owner action** | Latest inspected master CI run [#1833](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43453968879) has gate, integration, Docker and required aggregate jobs failing with `runner_id=0`, empty runner names and zero steps. No project command ran. Issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) tracks account/repository Actions policy, hosted-runner availability and billing/spending checks. |
-| P1 — Bihar / multi-city outlet mapping | **Implemented on branch; unverified** | Adds `Store.citySlug`, additive migration, admin geo update input, outlet-specific city resolution, fail-closed behavior for invalid/missing mapped locations, store SLA/fulfilment lookup and outlet-centered rider candidate lookup. Tests are authored; not executed. |
-| P1 — Inventory reconciliation | **Not executed; existing issue remains** | Issue [#172](https://github.com/mbaliram00-wq/faltu-project/issues/172) documents missing open-order reservation reconciliation, add-item/substitution effect coverage and journal kind/hash/quantity validation. No stock repair or production reconciliation was attempted. |
+| P1 — Bihar / multi-city outlet mapping | **Implemented on branch; unverified** | Adds `Store.citySlug`, additive migration, admin geo update input, outlet-specific city resolution, fail-closed behavior for outlets without resolvable city ownership, store SLA/fulfilment lookup and outlet-centered rider candidate lookup. Tests are authored; not executed. New city provisioning remains unimplemented because the registry is limited to code-defined cities; tracked in [#228](https://github.com/mbaliram00-wq/faltu-project/issues/228). |
+| P1 — Inventory reconciliation | **Verified gaps; not implemented** | Issue [#172](https://github.com/mbaliram00-wq/faltu-project/issues/172) covers incomplete open-order reservation reconciliation, add-item/substitution effect coverage and journal validation. A separate source-backed add-items idempotency defect is tracked in [#229](https://github.com/mbaliram00-wq/faltu-project/issues/229). No stock repair or production reconciliation was attempted. |
 | P1 — Capacity-aware ETA | **Not executed** | Current configured city SLA and optional route ETA are not a measured prep + queue + rider-capacity promise. Baseline data and a shadow evaluation plan are still required. |
 | P2 — Composition-root extraction | **Deferred** | Keep the modular monolith. Extract internal composition modules only after CI is runnable and focused integration tests can protect the existing behavior. No microservices or new infrastructure were introduced. |
 | P2 — Architecture documentation | **Partially updated** | API, API contract matrix, OpenAPI, serviceability, multi-city documentation and ADR are being aligned to the new contract. |
+
+## Additional inventory integrity findings
+
+The current source separates order mutations and stock effects across database transactions:
+
+- Initial `createOrder` reserves stock before the order row is created and does not pass a durable `StockOperation` key to `reserveLines`; its compensating release is best-effort and also has no operation key.
+- Add-items uses the fixed `${orderId}:ADD_ITEMS` key for every call. The inventory module stores request hashes and replays a committed operation when the hash matches, but rejects a changed payload on the same key. The route has no request-scoped idempotency contract, while the service continues to update payment amount and append order lines after a successful stock replay.
+- Substitution reserves the replacement, updates the order item and releases the old stock in separate steps. The per-item keys are deterministic, but order-stock reconciliation does not replay incomplete substitution legs.
+- Order status and `OrderEvent` are transactional; their inventory effects commit separately. `reconcileCommittedStockEffects` replays selected terminal transitions. `reconcileStore` does not yet compare open-order demand or fully validate effect kind/hash/quantity.
+
+These are not safe to repair by blindly changing quantities. Keep [#172](https://github.com/mbaliram00-wq/faltu-project/issues/172) and [#229](https://github.com/mbaliram00-wq/faltu-project/issues/229) open until request-scoped durable mutations and read-only reconciliation have PostgreSQL fault-injection proof. Do not auto-correct stock; physical adjustments require a verified count and audited operator action.
 
 ## Source changes on the review branch
 
@@ -52,13 +63,13 @@ This does **not** complete Bihar launch readiness. No Patna, Gaya, Dhanbad or ot
 4. Verify `POST /cart/quote` and `POST /cart/checkout` revalidate the correct outlet city and buyer pin.
 5. Rebuild the serviceability index in a disposable environment and verify dirty-marker fallback.
 6. Validate admin authorization for `PATCH /config/stores/:storeId/geo`.
-7. Keep #54, #154 and #172 open until their explicit acceptance criteria pass.
+7. Keep #54, #154, #172, #173, #228 and #229 open until their explicit acceptance criteria pass.
 
 ## Owner actions outside this code change
 
 - **GitHub owner:** inspect account/org Actions billing, spending caps, hosted runner availability and repository Actions policy; restore a real runner. Enable eligible private-repository branch protection after the plan/access issue is resolved. Add required status checks only after their exact successful contexts are observed.
-- **Product / operations:** confirm which Bihar launch city and outlets are in scope, then provide actual city hours, fees, SLA, radius, timezone, store coordinates and service capacity.
-- **Inventory owner:** complete issue #172 with order-to-stock effect identity and PostgreSQL fault-injection proof before building automatic reconciliation or repairs.
+- **Product / operations:** confirm which Bihar launch city and outlets are in scope, then provide actual city hours, fees, SLA, radius, timezone, store coordinates and service capacity. Issue [#228](https://github.com/mbaliram00-wq/faltu-project/issues/228) tracks durable city provisioning; issue [#173](https://github.com/mbaliram00-wq/faltu-project/issues/173) tracks city/vertical-calibrated serviceability and ETA measurement. The current surge timezone/citywide demand path still has Gurgaon assumptions.
+- **Inventory owner:** complete issue #172 and fix request-scoped add-items idempotency in #229 with PostgreSQL fault-injection proof before building automatic reconciliation or repairs.
 
 ## Verification honesty
 
