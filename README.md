@@ -1,102 +1,100 @@
-# Faltu — Hyperlocal 10-Minute Delivery Platform
+# Faltu — Bihar-first food and grocery delivery
 
-> Instant q-commerce constrained by one SLO: **10 minutes order-to-doorstep, p95** (product target).  
-> **Stage 1 (live spine):** modular monolith — order/payment/inventory/cart/catalog/dispatch/notification + WS.  
-> Prototypes exist beyond spine; trust [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md).
+Faltu is a Bihar-first hyperlocal commerce product for **restaurant food delivery** and **grocery / quick commerce**. The product does not include dine-in, table booking, pharmacy, travel, events, or unrelated service verticals.
 
-| Start here | Link |
+> **Delivery objective, not a measured SLO:** 10 minutes order-to-doorstep at p95 is a product target. Do not describe it as an achieved service level until production telemetry demonstrates it.
+
+The backend is currently composed as a modular monolith plus a separate WebSocket gateway. Product specifications, prototypes, package imports and workspace presence do not prove a feature is complete or production-ready. Use [implementation status](docs/IMPLEMENTATION_STATUS.md) and source code for current truth.
+
+## Start here
+
+| Need | Document |
 | --- | --- |
-| **New engineer (short path)** | [`docs/STAGE1_READING_LIST.md`](docs/STAGE1_READING_LIST.md) |
-| **Stage 1 freeze / sign-off** | [`docs/STAGE1_CHECKLIST.md`](docs/STAGE1_CHECKLIST.md) |
-| **Stage 2–5 lite** | [`STAGE2`](docs/STAGE2_CHECKLIST.md) · [`STAGE3`](docs/STAGE3_CHECKLIST.md) · [`STAGE4`](docs/STAGE4_CHECKLIST.md) · [`STAGE5`](docs/STAGE5_CHECKLIST.md) |
-| Clone → first API call | [`docs/ONBOARDING.md`](docs/ONBOARDING.md) |
-| Live vs planned | [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) |
-| Forward stages (A–E) | [`docs/IMPLEMENTATION_STAGES.md`](docs/IMPLEMENTATION_STAGES.md) |
-| HTTP API | [`docs/API.md`](docs/API.md) · [`docs/openapi.yml`](docs/openapi.yml) |
-| Docs index | [`docs/README.md`](docs/README.md) |
-| **AI agent entry** | [`AGENTS.md`](AGENTS.md) |
-| Security disclosure | [`SECURITY.md`](SECURITY.md) · License: [`LICENSE`](LICENSE) |
+| New engineer | [Engineer onboarding](docs/ONBOARDING.md) |
+| Local development setup | [Setup guide](docs/SETUP.md) |
+| Live vs planned capabilities | [Implementation status](docs/IMPLEMENTATION_STATUS.md) |
+| Current HTTP contract | [API reference](docs/API.md) · [OpenAPI](docs/openapi.yml) · [API contract matrix](docs/API_CONTRACT_MATRIX.md) |
+| Workspace and package map | [Monorepo guide](docs/MONOREPO.md) · [Module inventory](docs/modules/README.md) |
+| Contributing | [Contributing guide](docs/CONTRIBUTING.md) |
+| Documentation index | [docs/README.md](docs/README.md) |
+| Agent instructions | [AGENTS.md](AGENTS.md) |
+| Security disclosure | [SECURITY.md](SECURITY.md) |
+| License | [LICENSE](LICENSE) |
 
----
+## Current system at a glance
 
-## Stage 1 at a glance
-
-| Process | Port | Package |
+| Component | Local address | Responsibility |
 | --- | --- | --- |
-| HTTP monolith | 3000 | `@faltu/monolith` |
-| WebSocket gateway | 3001 | `@faltu/ws-gateway` |
-| PostgreSQL | 5434 (host) | `@faltu/db` (Prisma) |
-| Redis | 6379 | Rate limit · WS pub/sub · **cart** |
+| HTTP monolith | `http://localhost:3000` | API composition root and domain routing |
+| WebSocket gateway | `http://localhost:3001` | Authenticated real-time delivery |
+| PostgreSQL | `localhost:5434` | Durable application data |
+| Redis | `localhost:6379` | Sessions, rate limits, real-time fan-out and ephemeral state |
 
-**Core domain modules:** order · payment · inventory · notification · dispatch · catalog · cart  
-**Current package inventory:** 24 directories under `packages/modules/*`; 22 are imported by the monolith composition root. Import does not imply a public route or production readiness; see [`docs/modules/README.md`](docs/modules/README.md).  
+**Source inventory:** 24 directories exist under `packages/modules/*`; 22 package namespaces are imported by the monolith composition root. Of these, 19 packages provide HTTP routers; `eta`, `event-bus` and `risk-engine` are imported capabilities, not standalone HTTP routers. `rider-onboarding` is an unwired scaffold and `web-tokens` is a frontend token package. See [the module inventory](docs/modules/README.md). Importing a package does not establish feature completion.
 
-**Live HTTP (summary):** health, OpenAPI, `/me`, `/orders/*`, `/payments/*`, `/inventory/*`, `/stores/*`, `/catalog/search`, `/cart/*`, `/dispatch/*`, `/notifications/*`.  
+**Application workspaces:** 20 direct application workspaces are present: 9 web, 9 mobile and 2 TypeScript domain shells (`buyer-app`, `delivery-app`). Workspace presence is not proof of screen completeness, successful builds, role acceptance or production readiness.
 
-**Roles:** buyer · admin · support · supplier · partner · picker · rider · kitchen · manager (`pnpm mint-token <role>`).  
-
-**Lifecycle:** cart/order create (HARD reserve) → pay → kitchen/picker → **dispatch assign** → rider → deliver (consume) or fail→return (release).  
-
-**Clients:** `@faltu/api-client` · **9 Vite UIs** (:5173–:5181) · **Expo** (`make buyer-mobile` is a real app; other `*-mobile` are shells).
-
----
+**Web UI ports:** Buyer 5173 · Admin 5174 · Dark Store 5175 · Support 5176 · Picker 5177 · Rider 5178 · Manager 5180 · Supplier 5181 · Restaurant Partner 5182. Port 5179 is not assigned by the current Vite configurations. See [the full workspace map](docs/MONOREPO.md).
 
 ## Quick start
 
+Prerequisites: Node.js `>=24.3.0`, pnpm `10.33.0` (Corepack), Docker Engine/Desktop with Compose v2, and Git.
+
 ```bash
-# Prerequisites: Node 24+, pnpm 10.33 (Corepack), Docker
-make setup          # install, docker up, schema, seed, build packages
-make dev            # monolith + ws-gateway
-curl -sS http://localhost:3000/health
-pnpm demo:e2e       # full lifecycle smoke
-pnpm ws:smoke       # WebSocket + Redis fanout
+# Create your local environment file and set OTP_HMAC_SECRET first.
+cp .env.example .env
+openssl rand -hex 32
+# Put the generated value in .env as OTP_HMAC_SECRET=<generated-value>.
+
+make setup
+make dev
+curl -fsS http://localhost:3000/health
+curl -fsS http://localhost:3001/health
 ```
 
-Full walkthrough with JWT mint and seed IDs: [`docs/ONBOARDING.md`](docs/ONBOARDING.md).
+Full setup, environment and app commands are in [docs/SETUP.md](docs/SETUP.md). First authenticated local API call: [docs/ONBOARDING.md](docs/ONBOARDING.md).
 
----
+> **Data safety:** `make db-reset` removes Docker volumes and destroys local database data. The current `pnpm demo:e2e` script performs payout-ledger cleanup and fixture mutations; run it only against a disposable local database, never a shared, staging or production database. Re-check this warning after the demo script's safety fix is merged and verified.
 
 ## Common commands
 
 | Command | Purpose |
 | --- | --- |
-| `make dev` / `pnpm eco dev` | Run API + WS gateway |
-| `make buyer-web` … `supplier-web` | Vite UIs :5173–:5181 |
-| `make demo-e2e` | API smoke (order + cart + dispatch + notifs) |
-| `make ws-smoke` | WS subscribe + Redis broadcast |
-| `make buyer-mobile` … | Expo role shells |
-| `pnpm verify` | Full repository gate (see root `package.json`; requires executed CI/local evidence) |
-| `pnpm check:api-contract` | OpenAPI ↔ routes ↔ docs matrix |
-| `pnpm check:docs` | Documentation quality |
-| `pnpm test` | Unit tests |
-| `make db-reset` | Wipe DB volumes and re-seed |
+| `make setup` | Install dependencies, build workspace packages, start Compose services, initialize and seed the local database |
+| `make dev` / `pnpm eco dev` | Build shared packages and start the HTTP monolith plus WebSocket gateway |
+| `pnpm test` | Run unit tests |
+| `pnpm test:integration` | Run PostgreSQL/Redis integration tests; requires a separate disposable `TEST_DATABASE_URL` |
+| `pnpm verify` | Full repository gate: build, typecheck, unit coverage, buyer-mobile TSX tests, lint and integrity checks |
+| `pnpm check:monorepo` | Workspace, API, environment-doc, hook-order, docs and migration-chain checks |
+| `pnpm check:api-contract` | Compare OpenAPI, routes, matrix and API reference |
+| `pnpm check:docs` | Documentation integrity and consistency checks |
+| `pnpm ws:smoke` | WebSocket + Redis smoke test; requires running services |
+| `pnpm demo:e2e` | End-to-end demo smoke; disposable local database only (see warning above) |
 
-Workspace map: [`docs/MONOREPO.md`](docs/MONOREPO.md). Contributing: [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).
-
----
+Use `make <role>-web` or `make <role>-mobile` to start the matching app where a Make target exists.
 
 ## Repository layout
 
 ```text
-apps/backend/monolith/     # Express HTTP edge
-apps/backend/ws-gateway/   # WebSocket fan-out
-apps/*-web/                # Vite role UIs (9); buyer-web = React UI
-apps/*-mobile/             # Expo; buyer-mobile real app, others shells
-apps/buyer-app, delivery-app/  # TS domain shells (others removed 2026-08)
-packages/modules/          # order, payment, inventory, notification,
-                           # dispatch, catalog, cart
-packages/api-client/       # Stage 1 fetch client
-packages/db/               # Prisma
-packages/utils/            # auth, env, error, logger, validate
-packages/types/            # shared types
-docs/                      # engineering knowledge base
+apps/backend/monolith/      # Express HTTP composition root
+apps/backend/ws-gateway/    # WebSocket gateway
+apps/*-web/                 # Nine Vite web workspaces
+apps/*-mobile/              # Nine Expo mobile workspaces
+apps/buyer-app/             # TypeScript domain shell
+apps/delivery-app/          # TypeScript domain shell
+packages/modules/           # Domain modules and shared capabilities
+packages/api-client/        # Shared client-to-backend transport
+packages/db/                # Prisma schema, migrations and client
+packages/utils/              # Auth, environment, errors, logging and utilities
+packages/types/              # Shared types
+docs/                        # Engineering docs, standards, research and audits
 ```
 
----
+## Documentation and implementation authority
 
-## Truth hierarchy
+1. **Current code and configuration** — behavior that is actually implemented.
+2. [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) — source-backed live, partial, planned and blocked status.
+3. [API.md](docs/API.md), [openapi.yml](docs/openapi.yml) and [API_CONTRACT_MATRIX.md](docs/API_CONTRACT_MATRIX.md) — HTTP contract.
+4. Architecture, product, roadmap and research documents — design intent or evidence snapshots unless explicitly marked as implemented.
 
-1. **Code**  
-2. [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)  
-3. [API.md](docs/API.md) + [openapi.yml](docs/openapi.yml)  
-4. Everything else (ARCHITECTURE / apps/* product specs may be aspirational)
+A test file, CI workflow definition, package import, mock screen or design specification is not execution evidence. Record the exact revision and successful command output before calling a build, test or release gate passed.

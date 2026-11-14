@@ -1,162 +1,133 @@
-# Engineer Onboarding (Stage 1)
+# Engineer onboarding
 
-**Last Updated:** 2026-07-25
-**Status: Implemented**
+**Last Updated:** 2026-11-14  
+**Status: Partial** — covers the current local backend path; mobile, app-role and production acceptance remain separate workflows.
 
-> **Purpose:** Get a new engineer from clone to a successful API call using documentation alone.
-> **Audience:** Backend, full-stack, and platform engineers.
-> **Reading path:** [STAGE1_READING_LIST.md](./STAGE1_READING_LIST.md) ·
-> **Truth hierarchy:** [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) → [API.md](./API.md) → [MONOREPO.md](./MONOREPO.md).
-> **Stuck?** [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) · **Auth:** [AUTHENTICATION.md](./AUTHENTICATION.md) ·
-> **Contribute:** [CONTRIBUTING.md](./CONTRIBUTING.md) · **Index:** [README.md](./README.md).
+> **Audience:** backend and full-stack engineers.  
+> **Reading path:** [STAGE1_READING_LIST.md](./STAGE1_READING_LIST.md) → this guide → [API.md](./API.md) → [CONTRIBUTING.md](./CONTRIBUTING.md).  
+> **Truth hierarchy:** current code → [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) → [API.md](./API.md) / [openapi.yml](./openapi.yml).
 
----
+## 1. Understand the product and runtime
 
-## 1. What Faltu is (Stage 1)
+Faltu's product scope is restaurant food delivery and grocery / quick commerce. The current backend uses a modular monolith for HTTP and a separate WebSocket gateway.
 
-Faltu is a hyperlocal delivery platform. **Stage 1** is a modular monolith:
-
-| Process | Port | Responsibility |
+| Process | Local address | Responsibility |
 | --- | --- | --- |
-| `@faltu/monolith` | 3000 | HTTP API: health, OpenAPI, orders, payments, inventory |
-| `@faltu/ws-gateway` | 3001 | WebSocket fan-out + `GET /health` |
-| PostgreSQL | 5434 | Source of truth (Prisma) |
-| Redis | 6379 | Rate limit + WS pub/sub |
+| HTTP monolith | `localhost:3000` | API composition root and domain routes |
+| WebSocket gateway | `localhost:3001` | Realtime delivery |
+| PostgreSQL | `localhost:5434` | Durable application data |
+| Redis | `localhost:6379` | Sessions, rate limits and ephemeral state |
 
-**Live modules:** `order`, `payment`, `inventory` under `packages/modules/`. Everything else in architecture docs is **Planned** until listed in IMPLEMENTATION_STATUS.
-
----
+There are 24 module package directories and 22 imported package namespaces; 19 packages provide HTTP routers. Other imports are shared capabilities. The app workspace inventory contains 9 web, 9 mobile and 2 TypeScript domain-shell workspaces. These counts describe source structure, not feature completion or release status. Read [modules/README.md](./modules/README.md) and [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) before assuming a workflow is implemented.
 
 ## 2. Prerequisites
 
-| Tool | Version |
-| --- | --- |
-| Node.js | 24 LTS |
-| pnpm | 10.33.0 (via Corepack) |
-| Docker + Compose | 24+ / v2 |
+- Node.js `>=24.3.0`
+- pnpm `10.33.0` through Corepack
+- Docker Engine/Desktop with Compose v2
+- Git
+- A local `.env` with a generated `OTP_HMAC_SECRET`
 
----
-
-## 3. Setup (first time)
+Prepare the environment:
 
 ```bash
-git clone <repo-url> faltu && cd faltu
-make setup          # install, docker up, schema push, seed, build packages
-pnpm eco dev        # build libs + monolith + WS gateway
+corepack enable
+corepack prepare pnpm@10.33.0 --activate
+cp .env.example .env
+openssl rand -hex 32
+# Copy the generated value into .env as OTP_HMAC_SECRET=<generated-value>.
 ```
 
-Verify:
+The placeholder in `.env.example` is not a valid secret. See [SETUP.md](./SETUP.md) and [ENV.md](./ENV.md).
+
+## 3. Start the local system
 
 ```bash
-curl -sS http://localhost:3000/health
-curl -sS http://localhost:3001/health
-curl -sS http://localhost:3000/openapi.json | head -c 120
+make setup
+make dev
 ```
 
----
+Verify the backend:
 
-## 4. Demo seed IDs (must match API.md)
+```bash
+curl -fsS http://localhost:3000/health
+curl -fsS http://localhost:3001/health
+curl -fsS http://localhost:3000/openapi.json
+```
 
-Created by `pnpm eco db:seed` (`packages/db/prisma/seed-ids.ts`):
+## 4. Create a local development session
 
-| Entity | UUID |
+The local helper creates a Redis-backed session for a seeded demo identity. It does not issue a JWT and it does not exercise the public OTP flow.
+
+```bash
+export TOKEN="$(pnpm mint-token buyer)"
+```
+
+The helper requires Redis and built workspace packages. Its default buyer identity is the seeded buyer. Supported helper roles are `buyer`, `admin`, `partner`, `picker`, `packer`, `rider`, `kitchen`, `manager`, `support` and `supplier`. Use it only in local development; do not use demo identities or mint-token in production.
+
+For the real client authentication flow, the monolith exposes OTP registration/send/verify, partner registration, refresh, logout and current-session routes. The SMS provider must be configured for OTP delivery. The dev-only `POST /auth/dev-login` route is enabled only when `NODE_ENV=development` and `AUTH_DEV_LOGIN=1`; it is disabled in production. Consult the exact route/auth rows in [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md) and [API.md](./API.md).
+
+## 5. Make your first authenticated API request
+
+The demo seed creates these records:
+
+| Entity | ID |
 | --- | --- |
 | Buyer | `11111111-1111-4111-8111-111111111111` |
 | Admin | `99999999-9999-4999-8999-999999999999` |
 | Store | `22222222-2222-4222-8222-222222222222` |
-| Product (Amul Butter, 4500 paisa) | `33333333-3333-4333-8333-333333333333` |
+| Product | `33333333-3333-4333-8333-333333333333` |
 
-Inventory for store+product: **available 42**, **reserved 3**.
+Canonical IDs are in `packages/db/prisma/seed-ids.ts`. The example product is priced at 4,500 paisa (₹45.00); money values in the API are integer paisa.
 
----
-
-## 5. First authenticated API call
-
-Stage 1 has no login endpoint. Mint a JWT with `OTP_HMAC_SECRET` from `.env`:
+With the monolith running and `TOKEN` set:
 
 ```bash
-export TOKEN=$(pnpm mint-token)   # buyer|admin|partner|picker|rider|kitchen|manager|support|supplier
-```
-
-```bash
-export TOKEN='<paste token>'
-
-# Create order (2 × 4500 = 9000 paisa)
 curl -sS -X POST http://localhost:3000/orders \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "storeId": "22222222-2222-4222-8222-222222222222",
-    "items": [{"productId": "33333333-3333-4333-8333-333333333333", "quantity": 2}]
+    "items": [
+      {
+        "productId": "33333333-3333-4333-8333-333333333333",
+        "quantity": 2
+      }
+    ]
   }'
-
-# Inventory level
-curl -sS "http://localhost:3000/inventory/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333" \
-  -H "Authorization: Bearer $TOKEN"
 ```
 
-Full contract: [API.md](./API.md). Machine contract: `GET /openapi.json`.
+This is a local seed-backed example. Use [API.md](./API.md) and the served OpenAPI document for the current schema, response shape and route-specific authorization rules.
 
-**Faster path:** with `make dev` running, `pnpm demo:e2e` walks buy→pay→ops→dispatch→deliver, fail→return, **cart checkout**, catalog search, and notifications.
-
----
-
-
-
-Checkout + confirm (amount defaults to order total; confirm advances status):
+## 6. Tests and verification
 
 ```bash
-# ORDER_ID from previous response
-curl -sS -X POST http://localhost:3000/payments/checkout \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d "{\"orderId\":\"$ORDER_ID\"}"
-# then POST /payments/$PAY_ID/confirm with { "gatewayTxId": "sim_1" }
-# webhook alt: POST /payments/webhook + header x-webhook-secret
+pnpm test
+pnpm check:api-contract
+pnpm check:docs
+pnpm verify
 ```
 
-## 6. Day-to-day commands
+For PostgreSQL/Redis integration tests, configure a separate disposable `TEST_DATABASE_URL` whose database name contains `test` and differs from `DATABASE_URL`, then run `pnpm test:integration`.
 
-| Command | Purpose |
-| --- | --- |
-| `pnpm eco dev` / `make dev` | Local servers (monolith + WS gateway) |
-| `pnpm demo:e2e` | Full lifecycle API smoke (+ notifs, fail→return) |
-| `pnpm ws:smoke` | WebSocket subscribe + Redis fanout |
-| `pnpm verify` | Full gate (typecheck, test, lint, build, api-contract, docs) |
-| `pnpm check:api-contract` | OpenAPI ↔ routes ↔ matrix ↔ API.md |
-| `pnpm check:docs` | Docs Status, links, excellence checks |
-| `pnpm eco db:seed` | Re-apply demo data |
-| `make db-reset` | Wipe Docker volumes + re-seed |
-| `pnpm test` / `pnpm test:integration` | Unit / integration ([TEST_CATALOG.md](./TEST_CATALOG.md)) |
-
----
+> **Data safety:** `make db-reset` removes Docker volumes. The current `pnpm demo:e2e` script mutates payout fixtures and must be used only with a disposable local database. Never run either against shared, staging or production data.
 
 ## 7. Where to change what
 
-| Change | Primary code | Docs to update |
+| Change | Primary source | Contract/docs to review |
 | --- | --- | --- |
-| New HTTP endpoint | `packages/modules/<domain>/` + monolith mount | `openapi.yml`, `API.md`, `API_CONTRACT_MATRIX.md` |
-| Seed / demo IDs | `packages/db/prisma/seed-ids.ts` + `seed.ts` | API.md seed table + examples |
-| Env vars | `packages/utils/src/env.ts` | `ENV.md`, `.env.example` |
-| Architecture decision | `docs/adr/` | `DECISIONS.md` index |
+| HTTP route or validation | `apps/backend/monolith/src/server.ts`, `packages/modules/<domain>/src/` | `API.md`, `openapi.yml`, `API_CONTRACT_MATRIX.md` |
+| Domain behavior | `packages/modules/<domain>/src/service.ts` | Module guide, tests, `IMPLEMENTATION_STATUS.md` if live status changes |
+| Environment variable | `packages/utils/src/env.ts`, `.env.example` | `ENV.md` |
+| Database schema | Prisma schema and migrations under `packages/db/` | `DATA_MODEL.md`, `DATA_MIGRATION.md` |
+| Shared client transport | `packages/api-client/` | Client/API documentation and affected app tests |
+| Architecture decision | `docs/adr/` | `DECISIONS.md`, architecture docs and relevant runbooks |
 
----
+## 8. Essential references
 
-## 8. Assumptions and limitations
-
-| Assumption | Limitation |
-| --- | --- |
-| Local JWT with shared secret is enough for Stage 1 | No Firebase/login HTTP API yet |
-| Seed data is safe for demos | Not production data |
-| Single monolith process | No multi-service mesh |
-| Global rate limit | Not per-endpoint buckets |
-
----
-
-## 9. References
-
-- [SETUP.md](./SETUP.md) — detailed environment
-- [API.md](./API.md) — full API reference
-- [MONOREPO.md](./MONOREPO.md) — workspace layout
-- [CONTRIBUTING.md](./CONTRIBUTING.md) — PR and quality rules
-- [RUNBOOK.md](./RUNBOOK.md) — incidents
-- [standards/documentation-excellence.md](./standards/documentation-excellence.md) — how we write docs
+- [SETUP.md](./SETUP.md) — complete local setup and safety notes
+- [MONOREPO.md](./MONOREPO.md) — workspaces, package exports and commands
+- [API.md](./API.md) — public HTTP contract
+- [TEST_CATALOG.md](./TEST_CATALOG.md) — current test-file inventory
+- [CONTRIBUTING.md](./CONTRIBUTING.md) — branch, review and documentation rules
+- [RUNBOOK.md](./RUNBOOK.md) — operational procedures

@@ -1,9 +1,10 @@
 # Documentation Index
 
-**Last Updated:** 2026-11-13 (Swiggy ecosystem and documentation audit)
-**Status: Implemented** (navigation hub)
+**Last Updated:** 2026-11-14
+**Status: Implemented** — navigation index only; this page does not certify implementation status.
 
 > **For project overview and quick start, start with [`../README.md`](../README.md).**
+> **Product boundary:** restaurant food delivery and grocery / quick commerce only. Research and proposals for other verticals are not Faltu product scope.
 > **Documentation is a first-class engineering artifact** — see [standards/documentation-excellence.md](standards/documentation-excellence.md).
 > **Current focused reconciliation:** [audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md). Earlier corpus audits: [2026-08-14](audit/documentation-gap-analysis-2026-08-14.md) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md).
 
@@ -271,13 +272,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`research/swiggy-ecosystem/FALTU_GAP_MATRIX.md`](research/swiggy-ecosystem/FALTU_GAP_MATRIX.md) | Current qualified capability comparison and prioritized decisions |
 | [`standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](standards/SWIGGY_ARCHITECTURE_PATTERNS.md) | Public architecture patterns and Faltu adaptations |
 | [`standards/SWIGGY_BACKEND_PATTERNS.md`](standards/SWIGGY_BACKEND_PATTERNS.md) | Backend, fulfilment, reliability and search patterns |
-| [`standards/SWIGGY_UI_UX_PATTERNS.md`](standards/SWIGGY_UI_UX_PATTERNS.md) | Design-system, buyer and role-app UX evidence
-| [`research/swiggy-ecosystem/README.md`](research/swiggy-ecosystem/README.md) | **Swiggy ecosystem research & Faltu audit** — dated client evidence, public sources, actor journeys, gap matrix and recommendations |
-| [`research/swiggy-ecosystem/EVIDENCE_LEDGER.md`](research/swiggy-ecosystem/EVIDENCE_LEDGER.md) | REA artifact and public-web evidence with confidence/unknowns |
-| [`research/swiggy-ecosystem/FALTU_GAP_MATRIX.md`](research/swiggy-ecosystem/FALTU_GAP_MATRIX.md) | Initial capability comparison; read with the 2026-11-13 audit caveats |
-| [`standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](standards/SWIGGY_ARCHITECTURE_PATTERNS.md) | Public engineering patterns and Faltu architecture adaptations |
-| [`standards/SWIGGY_BACKEND_PATTERNS.md`](standards/SWIGGY_BACKEND_PATTERNS.md) | Backend, fulfilment, resilience and search patterns |
-| [`standards/SWIGGY_UI_UX_PATTERNS.md`](standards/SWIGGY_UI_UX_PATTERNS.md) | UX/design-system evidence and role-specific adaptations |
+| [`standards/SWIGGY_UI_UX_PATTERNS.md`](standards/SWIGGY_UI_UX_PATTERNS.md) | Design-system, buyer and role-app UX evidence |
 
 ### Architecture Decision Records
 
