@@ -177,7 +177,7 @@ This is the shared backend/platform implementation role. It may own approved wor
 
 The above specialist paths are approval-gated in this profile. A lead-approved handoff is required before editing them; do not route around the gate by editing their behavior in the monolith. Work on shared interfaces or composition-root wiring must be coordinated with every affected owner.
 
-The backend role may implement general cart/config/notification/support/compliance/platform capabilities within its explicit allowlist. However, serviceability policy inside config/cart, payment effects, inventory side effects and order lifecycle semantics still require the relevant specialist's review.
+The backend role may implement general cart/config/notification/compliance/platform capabilities within its explicit allowlist. Support case lifecycle and support-module behavior belong to `support-resolution-engineer`; Backend & Data may contribute there only with explicit approval. However, serviceability policy inside config/cart, payment effects, inventory side effects and order lifecycle semantics still require the relevant specialist's review.
 
 Always ask the lead before:
 - A new domain package, public API, event contract or cross-domain interface.
