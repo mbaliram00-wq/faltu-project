@@ -1465,7 +1465,7 @@ export interface CheckServiceabilityOpts {
   lng: number;
   /** Optional filter to one city slug. */
   citySlug?: string;
-  /** Optional filter to city whose defaultStoreId matches. */
+  /** Optional filter to a configured city; storeId probes use the outlet's own linked city. */
   storeId?: string;
   now?: Date;
 }
@@ -1742,7 +1742,7 @@ export async function checkServiceability(
     };
     if (coveredIds.length > 0) where['id'] = { in: coveredIds };
     const geoStores = await storeDb.findMany({ where, select: storeSelect });
-    if (geoStores.length > 0) {
+    {
       const hits = geoStores
         .filter((row) => !row.citySlug || cityForStore(row) != null)
         .map((row) => serviceabilityHit(point, row, cityForStore(row), now))
@@ -1777,14 +1777,19 @@ export async function checkServiceability(
 
       hits.sort((a, b) => a.distanceKm - b.distanceKm);
       const best = hits.find((hit) => hit.serviceable) ?? null;
-      return {
-        lat,
-        lng,
-        scope: 'store',
-        serviceable: best != null,
-        best,
-        hits,
-      };
+      // Return outlet scope when either geocoded or explicit-city outlet rows
+      // were found. If persistence has no matching rows, preserve the legacy
+      // city-only path for config-only deployments.
+      if (geoStores.length > 0 || hits.length > 0) {
+        return {
+          lat,
+          lng,
+          scope: 'store',
+          serviceable: best != null,
+          best,
+          hits,
+        };
+      }
     }
   }
 
