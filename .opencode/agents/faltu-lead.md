@@ -112,6 +112,9 @@ permissions:
     resource: "order-lifecycle-engineer"
     effect: allow
   - action: subagent
+    resource: "support-resolution-engineer"
+    effect: allow
+  - action: subagent
     resource: "frontend-web-engineer"
     effect: allow
   - action: subagent
