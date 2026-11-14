@@ -664,10 +664,11 @@ describe('serviceability', () => {
   it('no storeId → nearest store with own coords, not city default', async () => {
     const noonUtc = new Date('2026-07-25T12:00:00.000Z');
     const findMany = vi.fn().mockResolvedValue([
+      // Both outlets are explicitly linked to the Gurgaon city schedule.
       // Close store, in range, open → should win
-      { id: 'store-b', lat: 28.461, lng: 77.031, radiusKm: 5, isOpen: true, intakeMode: 'OPEN' },
+      { id: 'store-b', citySlug: 'gurgaon', lat: 28.461, lng: 77.031, radiusKm: 5, isOpen: true, intakeMode: 'OPEN' },
       // Far store, out of range for this pin
-      { id: 'store-a', lat: 28.5, lng: 77.1, radiusKm: 1, isOpen: true, intakeMode: 'OPEN' },
+      { id: 'store-a', citySlug: 'gurgaon', lat: 28.5, lng: 77.1, radiusKm: 1, isOpen: true, intakeMode: 'OPEN' },
     ]);
     const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
     const r = await checkServiceability(
@@ -685,6 +686,7 @@ describe('serviceability', () => {
     const noonUtc = new Date('2026-07-25T12:00:00.000Z');
     const nearby = {
       id: 'restaurant-near',
+      citySlug: 'gurgaon',
       lat: 28.461,
       lng: 77.031,
       radiusKm: 5,
@@ -695,6 +697,7 @@ describe('serviceability', () => {
     };
     const far = {
       id: 'restaurant-far',
+      citySlug: 'gurgaon',
       lat: 28.8,
       lng: 77.8,
       radiusKm: 5,
@@ -734,6 +737,7 @@ describe('serviceability', () => {
     const noonUtc = new Date('2026-07-25T12:00:00.000Z');
     const nearby = {
       id: 'restaurant-near',
+      citySlug: 'gurgaon',
       lat: 28.461,
       lng: 77.031,
       radiusKm: 5,
@@ -744,6 +748,7 @@ describe('serviceability', () => {
     };
     const far = {
       id: 'restaurant-far',
+      citySlug: 'gurgaon',
       lat: 28.8,
       lng: 77.8,
       radiusKm: 5,
@@ -969,6 +974,7 @@ describe('serviceability', () => {
   it('mixed outlet coverage keeps the city-anchor grocery store visible', async () => {
     const restaurant = {
       id: 'restaurant-near',
+      citySlug: 'gurgaon',
       lat: 28.461,
       lng: 77.031,
       radiusKm: 5,
@@ -1014,6 +1020,7 @@ describe('serviceability', () => {
   it('unapproved restaurants remain unavailable even when intake defaults to OPEN', async () => {
     const findUnique = vi.fn().mockResolvedValue({
       id: 'restaurant-pending',
+      citySlug: 'gurgaon',
       lat: 28.461,
       lng: 77.031,
       radiusKm: 5,
@@ -1037,9 +1044,10 @@ describe('serviceability', () => {
     expect(r.best).toBeNull();
   });
 
-  it('storeId checks work for restaurant outlets without a city defaultStoreId', async () => {
+  it('storeId checks work for additional outlets with an explicit city mapping', async () => {
     const findUnique = vi.fn().mockResolvedValue({
       id: 'restaurant-outlet',
+      citySlug: 'gurgaon',
       lat: 28.461,
       lng: 77.031,
       radiusKm: 5,
@@ -1062,7 +1070,7 @@ describe('serviceability', () => {
   it('no storeId → paused store is not serviceable', async () => {
     const noonUtc = new Date('2026-07-25T12:00:00.000Z');
     const findMany = vi.fn().mockResolvedValue([
-      { id: 'store-b', lat: 28.461, lng: 77.031, radiusKm: 5, isOpen: true, intakeMode: 'PAUSED' },
+      { id: 'store-b', citySlug: 'gurgaon', lat: 28.461, lng: 77.031, radiusKm: 5, isOpen: true, intakeMode: 'PAUSED' },
       { id: 'store-a', lat: 28.5, lng: 77.1, radiusKm: 1, isOpen: true, intakeMode: 'OPEN' },
     ]);
     const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
