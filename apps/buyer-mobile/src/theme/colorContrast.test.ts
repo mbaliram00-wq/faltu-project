@@ -1,3 +1,5 @@
+// Source-grep + pure-contrast tests (no DOM needed).
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dark, light } from '../../../../packages/modules/web-tokens/rn-tokens.js';
