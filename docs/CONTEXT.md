@@ -346,9 +346,12 @@ _Deprecated aliases:_ `payment transaction`, `financial transaction`
 ### Payout Settlement
 
 The calculation and aggregation phase of what is owed to a Rider or Partner. Runs as a weekly batch process. Produces a
-settlement report that feeds into Payout.
+settlement report that feeds into Payout. A calculated amount must come from an approved, effective-dated policy; the
+batch must fail closed rather than invent a compensation rate.
 
-- **Rider** (both modes): flat ₹25 per delivered order, no deductions.
+- **Rider:** weekly rider settlements are disabled until Finance/Operations approve a versioned rate card with effective dates
+  and immutable historical calculation inputs. If the selected week contains delivered rider assignments, the batch returns
+  `409 RIDER_RATE_CARD_NOT_CONFIGURED` before writing rider or partner settlements.
 - **Partner** (menu stores only): 15% of `totalPaisa - deliveryFeePaisa`. Dark stores get no partner line.
 
 _Deprecated aliases:_ `Settlement` (ambiguous — use Payout Settlement or Financial Settlement)

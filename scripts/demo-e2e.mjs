@@ -149,11 +149,6 @@ const SEED = {
 if (!process.env.OTP_HMAC_SECRET) {
   process.env.OTP_HMAC_SECRET = 'development-secret-not-for-production';
 }
-if (!process.env.DATABASE_URL) {
-  // compose-mapped Postgres for the settlement-reset block (matches .env.example)
-  process.env.DATABASE_URL = 'postgresql://faltu:werpassword@localhost:5434/faltudb?schema=public';
-}
-
 async function json(method, path, { token, body, headers = {} } = {}) {
   const res = await fetchWithTimeout(`${API}${path}`, {
     method,
@@ -5748,7 +5743,7 @@ async function main() {
     console.log('✓ moderation SLA scan: overdue PENDING → ESCALATED + ops queue');
   }
 
-  // ── Payout settlement: weekly calc → earnings → payout → clawback → reconciliation ──
+  // ── Payout settlement policy: fail closed without an approved rider rate ──
   {
     function isoWeekStr(d = new Date()) {
       const t = new Date(d);
@@ -5761,25 +5756,50 @@ async function main() {
     }
     const week = isoWeekStr();
 
-    // Reset this week's settlement rows so re-runs within the same ISO week
-    // don't hit the calc's READY/PAYOUT_CREATED skip (one settlement per
-    // payee+week). Smoke DB only.
-    {
-      const { prisma } = await import('../packages/db/dist/index.js');
-      const weekSettlements = await prisma.payoutSettlement.findMany({
-        where: { week },
-        select: { id: true },
-      });
-      const ids = weekSettlements.map((s) => s.id);
-      await prisma.payoutClawback.deleteMany({
-        where: { OR: [{ payoutId: { in: ids } }, { appliedToPayoutId: { in: ids } }] },
-      });
-      await prisma.payout.deleteMany({ where: { settlementId: { in: ids } } });
-      await prisma.payoutSettlement.deleteMany({ where: { week } });
-    }
+    // Snapshot existing rows before the guard test. The weekly calculation
+    // must reject an unpriced rider week before it writes either rider or
+    // partner settlements; this smoke never deletes or rewrites prior rows.
+    const riderSettlementsBefore = await json(
+      'GET',
+      `/payouts/settlements?payeeId=${SEED.riderId}&payeeType=rider`,
+      { token: admin },
+    );
+    const partnerSettlementsBefore = await json(
+      'GET',
+      `/payouts/settlements?payeeId=${SEED.partnerId}&payeeType=partner`,
+      { token: admin },
+    );
+    const settlementSnapshot = (rows) => rows
+      .map((row) => ({
+        id: row.id,
+        week: row.week,
+        status: row.status,
+        grossPaisa: row.grossPaisa,
+        deductionsPaisa: row.deductionsPaisa,
+        netPaisa: row.netPaisa,
+        orderIds: row.orderIds ?? null,
+        orderCount: row.orderCount ?? null,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        payout: row.payout
+          ? {
+              id: row.payout.id,
+              amountPaisa: row.payout.amountPaisa,
+              method: row.payout.method,
+              status: row.payout.status,
+              gatewayPayoutId: row.payout.gatewayPayoutId,
+              createdAt: row.payout.createdAt,
+              processedAt: row.payout.processedAt,
+            }
+          : null,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const riderSnapshotBefore = JSON.stringify(settlementSnapshot(riderSettlementsBefore));
+    const partnerSnapshotBefore = JSON.stringify(settlementSnapshot(partnerSettlementsBefore));
 
-    // Deliver a fresh order in the settlement week — weekly calc keys on
-    // deliveredAt, and earlier run orders have moved past DELIVERED via returns.
+    // Deliver a fresh grocery order in the selected week. This is the
+    // unpriced rider assignment that must cause the weekly payout guard to
+    // stop before creating any partner or rider settlement rows.
     const payOrder = await json('POST', '/orders', {
       token: buyer,
       body: {
@@ -5787,7 +5807,7 @@ async function main() {
         items: [{ productId: SEED.productId, quantity: 1 }],
       },
     });
-    await payViaWebhook(buyer, payOrder.id, 'payout');
+    await payViaWebhook(buyer, payOrder.id, 'payout-guard');
     await walkTo(payOrder.id, null, [
       { token: picker, status: 'PICKING' },
       { token: picker, status: 'PACKED' },
@@ -5796,124 +5816,60 @@ async function main() {
       token: partner,
       body: { orderId: payOrder.id, riderId: SEED.riderId },
     });
-    const hoPay = await json('POST', `/orders/${payOrder.id}/pickup-handover`, { token: picker, body: {} });
-    if (!hoPay?.handoverCode) throw new Error(`pickup-handover issuance failed: ${JSON.stringify(hoPay)}`);
+    const handover = await json('POST', `/orders/${payOrder.id}/pickup-handover`, { token: picker, body: {} });
+    if (!handover?.handoverCode) {
+      throw new Error(`pickup-handover issuance failed: ${JSON.stringify(handover)}`);
+    }
     await walkTo(payOrder.id, null, [
-      { token: rider, status: 'PICKED_UP', handoverCode: hoPay.handoverCode },
+      { token: rider, status: 'PICKED_UP', handoverCode: handover.handoverCode },
       { token: rider, status: 'IN_TRANSIT' },
     ]);
     const delivery = await proveDelivery(payOrder.id, rider, buyer);
     if (delivery.orderStatus !== 'DELIVERED') {
-      throw new Error(`payout-stage delivery proof failed: ${JSON.stringify(delivery)}`);
+      throw new Error(`payout-guard delivery proof failed: ${JSON.stringify(delivery)}`);
     }
-    console.log('✓ payout-stage delivery with verified buyer OTP for weekly calc');
+    console.log('✓ payout-guard delivery with verified buyer OTP');
+    const assignment = await json('GET', `/dispatch/assignments/${payOrder.id}`, { token: admin });
+    if (assignment.riderId !== SEED.riderId) {
+      throw new Error(`payout-guard delivery assignment mismatch: ${JSON.stringify(assignment)}`);
+    }
 
-    const weekly = await json('POST', '/payouts/weekly', {
-      token: admin,
-      body: { week },
+    const weeklyResponse = await fetchWithTimeout(`${API}/payouts/weekly`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${admin}`,
+      },
+      body: JSON.stringify({ week }),
     });
-    if (weekly.count < 1) {
-      throw new Error(`weekly calc found no payees for ${week}: ${JSON.stringify(weekly)}`);
-    }
-    const riderSettlement = weekly.settlements.find(
-      (s) => s.payeeId === SEED.riderId && s.payeeType === 'rider',
-    );
-    if (!riderSettlement) {
-      throw new Error(`rider settlement missing for ${week}: ${JSON.stringify(weekly.settlements)}`);
-    }
-    if (riderSettlement.status !== 'READY' || riderSettlement.netPaisa <= 0) {
-      throw new Error(`rider settlement not READY: ${JSON.stringify(riderSettlement)}`);
-    }
-    console.log('✓ payout weekly calc: rider READY', riderSettlement.netPaisa);
-
-    const earnings = await json('GET', '/payouts/earnings/me', { token: rider });
+    const weeklyBody = await weeklyResponse.json();
     if (
-      typeof earnings.pendingPayouts !== 'number' ||
-      typeof earnings.currentWeek?.grossPaisa !== 'number' ||
-      !(earnings.lastSettledWeek === null || typeof earnings.lastSettledWeek?.netPaisa === 'number')
+      weeklyResponse.status !== 409 ||
+      weeklyBody.error?.details?.code !== 'RIDER_RATE_CARD_NOT_CONFIGURED' ||
+      weeklyBody.error?.details?.week !== week ||
+      !(weeklyBody.error?.details?.affectedDeliveryCount > 0)
     ) {
-      throw new Error(`earnings shape unexpected: ${JSON.stringify(earnings)}`);
+      throw new Error(`weekly payout should fail closed for an unpriced rider week: ${weeklyResponse.status} ${JSON.stringify(weeklyBody)}`);
     }
-    const mySettlements = await json('GET', '/payouts/settlements', { token: rider });
-    if (!mySettlements.some((s) => s.id === riderSettlement.id)) {
-      throw new Error(`rider settlements list missing ${riderSettlement.id}: ${JSON.stringify(mySettlements)}`);
-    }
-    console.log('✓ earnings/me + settlements list');
 
-    const payout = await json('POST', '/payouts/payout', {
-      token: admin,
-      body: {
-        settlementId: riderSettlement.id,
-        amountPaisa: riderSettlement.netPaisa,
-        method: 'bank',
-        accountSnapshot: { bankAccount: '****1234' },
-        idempotencyKey: `e2e_payout_${riderSettlement.id}`,
-      },
-    });
-    if (payout.status !== 'PENDING' || payout.settlementId !== riderSettlement.id) {
-      throw new Error(`payout unexpected: ${JSON.stringify(payout)}`);
+    const riderSettlementsAfter = await json(
+      'GET',
+      `/payouts/settlements?payeeId=${SEED.riderId}&payeeType=rider`,
+      { token: admin },
+    );
+    const partnerSettlementsAfter = await json(
+      'GET',
+      `/payouts/settlements?payeeId=${SEED.partnerId}&payeeType=partner`,
+      { token: admin },
+    );
+    if (JSON.stringify(settlementSnapshot(riderSettlementsAfter)) !== riderSnapshotBefore) {
+      throw new Error('weekly payout guard changed rider settlement rows');
     }
-    const payoutDup = await json('POST', '/payouts/payout', {
-      token: admin,
-      body: {
-        settlementId: riderSettlement.id,
-        amountPaisa: riderSettlement.netPaisa,
-        method: 'bank',
-        accountSnapshot: {},
-        idempotencyKey: `e2e_payout_${riderSettlement.id}`,
-      },
-    });
-    if (payoutDup.id !== payout.id) {
-      throw new Error(`payout idempotency broken: ${payoutDup.id} vs ${payout.id}`);
+    if (JSON.stringify(settlementSnapshot(partnerSettlementsAfter)) !== partnerSnapshotBefore) {
+      throw new Error('weekly payout guard partially wrote or changed partner settlement rows');
     }
-    console.log('✓ payout created (idempotent)');
-
-    // Demo E2E runs without a real PSP payout provider. Simulate the provider's
-    // confirmed transfer in the disposable test database so the clawback test
-    // starts from a genuinely SUCCESS origin. Production code still requires
-    // the PSP provider to return "processed"; never expose this fixture update
-    // through an API or use it against a production database.
-    const { prisma: payoutFixturePrisma } = await import('../packages/db/dist/index.js');
-    await payoutFixturePrisma.payout.update({
-      where: { id: payout.id },
-      data: {
-        status: 'SUCCESS',
-        gatewayPayoutId: `e2e_mock_success_${payout.id}`,
-        processedAt: new Date(),
-      },
-    });
-    console.log('✓ test-only PSP success recorded for clawback origin');
-
-    const payout2 = await json('POST', '/payouts/payout', {
-      token: admin,
-      body: {
-        payeeId: SEED.riderId,
-        payeeType: 'rider',
-        amountPaisa: 5000,
-        method: 'cash',
-        accountSnapshot: {},
-        idempotencyKey: `e2e_payout_2_${riderSettlement.id}`,
-      },
-    });
-    const clawback = await json('POST', '/payouts/clawbacks', {
-      token: admin,
-      body: {
-        payoutId: payout.id,
-        amountPaisa: 100,
-        reason: 'FRAUD_DELIVERY',
-      },
-    });
-    if (clawback.status !== 'PENDING') {
-      throw new Error(`clawback not PENDING: ${JSON.stringify(clawback)}`);
-    }
-    const applied = await json('POST', `/payouts/clawbacks/${clawback.id}/apply`, {
-      token: admin,
-      body: { nextPayoutId: payout2.id },
-    });
-    if (applied.status !== 'APPLIED' || applied.appliedToPayoutId !== payout2.id) {
-      throw new Error(`clawback apply failed: ${JSON.stringify(applied)}`);
-    }
-    console.log('✓ clawback create → apply to next payout');
+    console.log('✓ weekly payout blocked without approved rider rate; rider/partner ledgers unchanged');
 
     const todayISO = new Date().toISOString().slice(0, 10);
     const confirmedPayments = await json(

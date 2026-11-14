@@ -701,7 +701,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/support/:id/timeline` | owner buyer / admin/support | Case timeline: messages + the order's authoritative event trail, time-ordered (W7) |
 | `POST` | `/support/:id/replies` | buyer (own, OPEN) / admin/support | Body `{ body }` → 201 message; agent replies stamp `agentId` |
 | `PATCH` | `/support/:id` | admin/support | Body `{ status?, intent? }`; `CLOSED` terminal; reopen sets `resolvedAt` null |
-| `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |
+| `POST` | `/payouts/weekly` | admin | C1.2 weekly batch; body `{ week? }` (ISO, default previous). If the selected week has delivered rider assignments and no approved rider rate card is configured, returns `409 RIDER_RATE_CARD_NOT_CONFIGURED` before writing rider or partner settlements. Partner settlement calculation resumes only for a batch with no unpriced rider deliveries. |
 | `GET` | `/payouts/earnings/me` | rider/partner | C1.4 read-only accrual snapshot |
 | `GET` | `/payouts/settlements` | self; admin/support w/ `payeeId`+`payeeType` | C1.3 settlement list; `?limit=` |
 | `POST` | `/payouts/payout` | admin | C1.6 create payout; settlement recipient is authoritative; idempotent on `idempotencyKey` |
@@ -1570,7 +1570,7 @@ Weekly rider + partner payout settlement (CONTEXT.md: Payout Settlement / Payout
 | --- | --- | --- | --- |
 | `week` | string | No | ISO week `YYYY-Www`; default = previous week |
 
-Aggregates DELIVERED orders per rider (flat ₹25 per delivered order, no deductions) and menu-store partner (15% of food gross = `totalPaisa - deliveryFeePaisa`; dark-store inventory is excluded). Upserts READY settlements. Idempotent — READY/PAYOUT_CREATED settlements never overwritten. Keyed on `Order.deliveredAt` (set at the DELIVERED transition — a later return doesn't shift the settlement week).
+Rider earnings are deliberately not calculated until Finance/Operations approve a versioned, effective-dated rate card with immutable historical inputs. If the selected week contains any DELIVERED rider assignments, the endpoint returns `409 RIDER_RATE_CARD_NOT_CONFIGURED` before writing either rider or partner settlements; it does not substitute a placeholder amount. When no delivered rider assignments require an unapproved rate, the batch calculates menu-store partner settlements at 15% of food gross (`totalPaisa - deliveryFeePaisa`; dark-store inventory is excluded). Existing READY/PAYOUT_CREATED snapshots are never overwritten. The period is keyed on `Order.deliveredAt` (set at the DELIVERED transition — a later return doesn't shift the settlement week).
 
 Success `201`: `{ count, settlements }` with `settlements[]` = `{ id, payeeId, payeeType, week, grossPaisa, deductionsPaisa, netPaisa, status, orderIds }`.
 
