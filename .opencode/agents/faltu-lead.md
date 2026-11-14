@@ -27,6 +27,30 @@ permissions:
   - action: edit
     resource: "packages/modules/order/src/state-machine.ts"
     effect: ask
+  - action: edit
+    resource: "packages/utils/src/auth.ts"
+    effect: ask
+  - action: edit
+    resource: "packages/utils/src/dpop.ts"
+    effect: ask
+  - action: edit
+    resource: "packages/utils/src/login-otp.ts"
+    effect: ask
+  - action: edit
+    resource: "apps/backend/ws-gateway/src/authorization.ts"
+    effect: ask
+  - action: edit
+    resource: "packages/modules/returns/src/service.ts"
+    effect: ask
+  - action: edit
+    resource: "packages/modules/catalog/**"
+    effect: ask
+  - action: edit
+    resource: "packages/modules/cart/**"
+    effect: ask
+  - action: edit
+    resource: "packages/modules/event-bus/**"
+    effect: ask
   - action: shell
     resource: "*"
     effect: ask

@@ -8,6 +8,14 @@ Define how ChatGPT and the local OpenCode V2 team coordinate work in Faltu. GitH
 
 Faltu is a Bihar-first product for grocery/quick commerce and restaurant delivery only. Do not add dine-in, table booking, travel or unrelated services.
 
+## Agent instruction authority
+
+- Root `AGENTS.md` is the repository-wide invariant and safety layer.
+- `.opencode/agents/<id>.md` frontmatter is the executable source of truth for OpenCode V2 `mode`, `steps` and ordered `permissions`; the profile body is the role contract.
+- `.opencode/agents/README.md` is the human-readable discovery index. This operations guide and `OPENCODE_AGENT_TEAM.md` explain routing and ownership; their permission descriptions are summaries, not enforcement.
+- Resolve conflicts using the stricter safety interpretation, then reconcile the source files. Never loosen a profile solely to make a task proceed.
+- Add/remove/rename a profile together with the root guide, directory index and team standard. Run `pnpm check:agent-instructions`; `pnpm check:docs`, `pnpm check:monorepo` and `pnpm verify` include it through the docs gate.
+
 ## Entry points
 
 - Read root `AGENTS.md` before work.
@@ -23,18 +31,19 @@ For cross-domain or high-risk design, invoke `product-architect` before implemen
 
 ## Specialist selection
 
-- Pre-order store/product/menu eligibility, catalog/search relevance and customer-location coverage → `serviceability-marketplace-engineer`. The live serviceability route is in `config`; catalog owns product/search discovery and cart/composition enforces checkout. Dynamic capacity/traffic/road-time promises are not live merely because target docs mention them.
+- Pre-order store/product/menu eligibility, catalog/search relevance and customer-location coverage → `serviceability-marketplace-engineer`. Catalog and the `config` serviceability package are its direct implementation surfaces; cart/composition enforces quote/checkout and remains an approval-gated shared boundary with Backend & Data. Dynamic capacity/traffic/road-time promises are not live merely because target docs mention them.
 - Rider supply, candidate matching, GPS, offers, assignments, route/ETA and offline delivery → `dispatch-routing-engineer`.
 - Order creation/status/timeline, canonical transitions, OrderEvent, idempotency, menu-store acceptance timeout, dark-store auto-accept, delivery proof, cancellation and return recovery → `order-lifecycle-engineer`. Payment truth, stock operations and rider assignment remain separate owners.
-- Stock reservation, picking, substitution, packing, dark-store, supplier receiving or physical returns → `commerce-fulfillment-engineer`.
-- Payment, PSP, COD/UPI, refund execution, payout, ledger or webhook trust → `payments-ledger-engineer`.
+- Stock reservation, picking, substitution, packing, dark-store, supplier receiving or physical return inspection/restock → `commerce-fulfillment-engineer`; the returns package is approval-gated for this role because commercial return orchestration and refund amounts share its current service file.
+- Commercial return eligibility/resolution, proposed partial-refund amount, canonical return/order transitions and return recovery → `order-lifecycle-engineer`; `returns/src/service.ts` requires Payments review of financial validation/execution, Fulfilment review of physical disposition/restock and explicit approval.
+- Payment, PSP, COD/UPI, inbound PSP callbacks, financial refund validation/execution, payout and ledger → `payments-ledger-engineer`. Order Lifecycle owns commercial return policy and proposed amount; Payments validates and executes. Outbound partner webhook delivery in `packages/modules/webhooks` belongs to Backend & Data, not the PSP callback path.
 - Buyer support cases, case timeline, support/admin authorization, deterministic intent triage and support-role refund authorization → `support-resolution-engineer`; refunds remain Payments-owned and order facts remain Order Lifecycle-owned.
-- Shared backend/platform endpoints, Prisma data access, integrations or general modules not owned by a domain specialist → `backend-data-engineer` (inspect live wiring; cover auth/tenant scope, transactions/idempotency, event/retry safety, performance, API contracts and migrations; specialist domain paths stay approval-gated).
-- One assigned Expo/React Native app or mobile workflow needing UX design/implementation → `mobile-ux-engineer` (researches the task, audits current screens, designs states/hierarchy and implements only that mobile surface; native build/config and tests are separately owned).
+- Shared backend/platform APIs, Prisma data access, integrations and shared packages not owned by a domain specialist → `backend-data-engineer`: `apps/backend`, `packages/db/src`, `api-client`, `types`, non-sensitive `utils`, `ai-gateway`, general modules and outbound partner webhook delivery. Auth/session/DPoP/OTP and WebSocket authorization remain approval-gated.
+- One assigned mobile/web app or role workflow needing UX design/implementation → `mobile-ux-engineer` (researches the task, audits the live UI, designs states/hierarchy and implements only the assigned surface; shared tokens/components ask for approval).
 - One assigned Vite web app route, browser workflow, responsive layout or web interaction → `frontend-web-engineer` (implements only the named web app; shared API/tokens/contracts require approval).
 - Expo SDK/config plugins, Android/iOS native files, permissions/entitlements, EAS build profiles and native build troubleshooting → `mobile-platform-engineer` (no screen UX, production signing, OTA publication or store submission).
 - Vitest test implementation, deterministic fixtures, Maestro flows or existing E2E scripts → `test-automation-engineer`; use `qa-reliability` for a separate independent review.
-- Event taxonomy, metric definitions, funnel/data-quality work or experiment design → `analytics-experimentation-engineer`; keep analytics derived from business truth and account for shared-capacity experiment interference.
+- Event taxonomy, metric definitions, funnel/data-quality work or experiment design → `analytics-experimentation-engineer`; keep analytics derived from business truth and account for shared-capacity experiment interference. Shared event-bus transport is Backend & Data-accountable but stays approval-gated until transport and domain event contracts are split; Order owns order event semantics.
 
 Do not launch every agent for every issue. One bounded implementer plus QA is the default.
 
@@ -87,6 +96,6 @@ Use the narrowest owner that matches the changed source and user workflow. This 
 
 ## Verification
 
-Use repository-supported Node/pnpm versions. Run `pnpm check:agents` and its focused test, then focused module tests and app-specific checks, `pnpm check:monorepo` and `pnpm verify` when feasible. `opencode --version` and `opencode agent list` remain local runtime checks; GitHub static inspection cannot prove them. Report exact commands, working directory, exit codes, CI links and untested areas. Do not guess why CI failed when steps/logs are unavailable.
+Use repository-supported Node/pnpm versions. Run `pnpm check:agents` and `pnpm check:agent-instructions` for agent policy shape, focused module tests and app-specific checks, then `pnpm check:monorepo` and `pnpm verify` when feasible. The docs gate runs the agent-instruction validator. Root `pnpm verify` is the configured local unit/build/static gate; it does not run `pnpm test:integration`, `pnpm demo:e2e`, Maestro flows or physical-device validation. The docs script also invokes environment-doc and workspace checks, so do not describe those checks as absent merely because they are not listed as direct `verify` subcommands. `opencode --version` and `opencode agent list` remain local runtime checks; GitHub static inspection cannot prove them. Report exact commands, working directory, exit codes, CI links and untested areas. Do not guess why CI failed when steps/logs are unavailable.
 
-OpenCode profiles target V2 Markdown frontmatter. Validate CLI compatibility with `opencode --version`, role discovery with `opencode agent list`, and delegation/permission behavior using disposable tasks. These checks cannot be proven by GitHub file inspection alone.
+OpenCode profiles target V2 Markdown frontmatter. Validate runtime compatibility with `opencode --version`, role discovery with `opencode agent list`, and ordered allow/ask/deny behavior using disposable tasks that cannot touch production resources. Static GitHub checks cannot prove CLI discovery or runtime permission enforcement; record the CLI version and probe results separately.
