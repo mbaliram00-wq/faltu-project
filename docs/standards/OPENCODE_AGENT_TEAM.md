@@ -169,7 +169,8 @@ For Swiggy UX evidence and Faltu-specific adaptations, see [SWIGGY_UI_UX_PATTERN
 
 ## Verification and evidence
 
-Use repository-supported Node/pnpm versions. Current root scripts include:
+Use repository-supported Node/pnpm versions. Run `pnpm check:agents` to validate the exact 16-profile inventory, frontmatter, permission invariants, global external-directory denial and role-index synchronization. Its focused test is `pnpm test -- docs/scripts/check-agents.test.mjs`. Current root scripts include:
+- `pnpm check:agents` for agent-policy validation.
 - `pnpm check:monorepo` for workspace/API/env/docs checks.
 - `pnpm verify` for full build, typecheck, tests, coverage, lint and repository gates.
 - Focused package tests, DB/Redis integration suites, app-specific build/typecheck, Maestro and browser tests only when configured.
@@ -178,14 +179,15 @@ Record command, working directory, exit code and evidence. Separate static revie
 
 ## OpenCode V2 configuration
 
-Profiles use V2 Markdown frontmatter with `mode`, `steps` and ordered `permissions` rules (`action/resource/effect`). The last matching rule wins. Parent `subagent` permissions determine which children it can invoke; each child uses its own permission policy. Check local CLI compatibility with `opencode --version` and discovery with `opencode agent list`.
+Profiles use V2 Markdown frontmatter with `mode`, `steps` and ordered `permissions` rules (`action/resource/effect`). The last matching rule wins. Parent `subagent` permissions determine which children it can invoke; each child uses its own permission policy. The root `opencode.json` denies `external_directory` access globally, so agents cannot read or change files outside the repository workspace. Keep that boundary unless a security review explicitly approves a narrower exception. Check local CLI compatibility with `opencode --version` and discovery with `opencode agent list`.
 
 Official references:
-- [OpenCode V2 Agents](https://opencode.ai/v2/docs/agents)
-- [OpenCode V2 Permissions](https://opencode.ai/v2/docs/permissions)
+- [OpenCode V2 Agents](https://opencode.ai/docs/agents)
+- [OpenCode V2 Permissions](https://opencode.ai/docs/permissions)
 
 ## Rollout checklist
 
+- [ ] Run `pnpm check:agents` and `pnpm test -- docs/scripts/check-agents.test.mjs`.
 - [ ] Run `opencode --version`; confirm V2 support.
 - [ ] Run `opencode agent list`; verify all 16 profiles are discoverable.
 - [ ] Test one primary-to-specialist delegation for serviceability, order lifecycle and dispatch using disposable tasks.
