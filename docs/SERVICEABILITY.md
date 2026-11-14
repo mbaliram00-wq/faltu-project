@@ -31,6 +31,7 @@ References:
 | Active buyer context | `LocationContext` + `/cart/pin` | Exact selected coordinates and optional label; persisted locally and server-side |
 | Saved addresses | `packages/modules/cart/src/pin-book.ts` | Up to five per buyer; Redis TTL-backed with process-memory fallback; one `label` field up to 240 characters (Bihar details composed into a string, not normalized fields) |
 | Pre-order serviceability | `packages/modules/config` → `GET /config/serviceability` | Outlet-aware candidate lookup, exact Haversine distance, outlet radius, hours, approval and partner intake |
+| Outlet-to-city policy | `Store.citySlug` + admin `PATCH /config/stores/:storeId/city` | Explicit city config drives hours, SLA and city policy; legacy outlets without a value continue using `CityConfig.defaultStoreId` mapping |
 | Discovery | `packages/modules/catalog` | Store/product discovery; buyer Home intersects store-scoped serviceable IDs where implemented |
 | Quote/checkout enforcement | `packages/modules/cart` + monolith composition | Rechecks the actual cart outlet and destination; quote and checkout are server-authoritative |
 | Post-order rider position | `packages/modules/dispatch` | Rider GPS and ETA after assignment; not a pre-order delivery promise |
@@ -117,10 +118,18 @@ Never widen an outlet's delivery area when polygon data is absent or stale. Reco
 | Buyer | Choose active delivery pin; add and remove saved addresses; view service availability | Buyer GPS is foreground-only; the exact active destination is the same one used by quote and checkout |
 | Restaurant partner | Maintain store operating hours and intake state through partner operations | Store coordinate/radius edits are not partner self-service in the current route surface; an admin-controlled change is required |
 | Dark-store / picker staff | Work orders for the assigned outlet; do not edit customer or outlet coordinates during fulfilment | Inventory and pick/pack state remain separate from location ownership |
-| Admin / operations | Maintain store geocoordinates/radius, rebuild coverage index and review service-area changes | `PATCH /config/stores/:storeId/geo` and `POST /config/serviceability/reload` are admin-only |
+| Admin / operations | Maintain store city, geocoordinates/radius, rebuild coverage index and review service-area changes | Assign a configured city with `PATCH /config/stores/:storeId/city`, set coordinates with `PATCH /config/stores/:storeId/geo`, then run `POST /config/serviceability/reload`; all are admin-only |
 | Rider | Send rider GPS for active delivery/dispatch and support live order tracking | Dispatch/H3 rider location is separate from buyer pin and serviceability/GeoHash |
 
 Buyer drag-to-adjust map pin selection is implemented in the native buyer app using the existing map SDK; Android requires the restricted Maps SDK key and falls back with an explicit message when it is absent. Address autocomplete and polygon authoring are not implemented. Partner/store outlet coordinate editing is also not partner self-service: use a partner-proposed → admin-approved workflow rather than letting a merchant silently expand their own delivery radius.
+
+### Explicit outlet-city rollout (implemented in source; requires operational configuration)
+
+- `Store.citySlug` is optional for backward compatibility. When present, it takes precedence over the legacy `CityConfig.defaultStoreId` mapping.
+- The admin assignment route accepts only an already-configured city slug and marks the GeoHash candidate index dirty. Run the full serviceability reload after completing outlet changes.
+- An explicit slug that no longer resolves to a configured city fails closed for serviceability and fulfillment promises; it must not borrow another city's hours.
+- Partner-created stores remain closed/unapproved and default to state `BIHAR`; an admin must assign a configured city and the outlet's real coordinates/radius before launch approval.
+- **Not completed:** city creation/management and durable city configuration. The current `CityConfig` catalog still comes from code defaults plus Redis overlays. Do not claim Bihar city coverage until the launch city, store anchors, radius, hours, fee, and operating policy are created and verified.
 
 ## Rollout
 
