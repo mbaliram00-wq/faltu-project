@@ -709,9 +709,10 @@ describe('serviceability', () => {
     );
     // The candidate index is only trusted after an explicit completed rebuild.
     await kv.set(STORE_GEO_INDEX_DIRTY_KEY, '0', 82_800);
-    const findMany = vi.fn(async (args: { where: { id?: { in: string[] } } }) =>
-      [nearby, far].filter((row) => !args.where.id || args.where.id.in.includes(row.id)),
-    );
+    const findMany = vi.fn(async (args: { where: Record<string, unknown> }) => {
+      const idFilter = args.where['id'] as { in?: string[] } | undefined;
+      return [nearby, far].filter((row) => !idFilter || idFilter.in?.includes(row.id));
+    });
     const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
     const r = await checkServiceability(
       { lat: 28.46, lng: 77.03, now: noonUtc },
@@ -723,7 +724,16 @@ describe('serviceability', () => {
     expect(findMany).toHaveBeenCalledTimes(2);
     expect(findMany.mock.calls[0]?.[0].where.id?.in).toContain('restaurant-near');
     expect(findMany.mock.calls[0]?.[0].where.id?.in).not.toContain('restaurant-far');
-    expect(findMany.mock.calls[1]?.[0].where.id?.in).not.toContain('restaurant-far');
+    const fallbackScopes = findMany.mock.calls[1]?.[0].where.OR as Record<string, unknown>[];
+    expect(fallbackScopes.some((scope) =>
+      (scope.id as { in?: string[] } | undefined)?.in?.includes('22222222-2222-4222-8222-222222222222'),
+    )).toBe(true);
+    expect(fallbackScopes.some((scope) =>
+      (scope.citySlug as { in?: string[] } | undefined)?.in?.includes('gurgaon'),
+    )).toBe(true);
+    expect(fallbackScopes.every((scope) =>
+      !(scope.id as { in?: string[] } | undefined)?.in?.includes('restaurant-far'),
+    )).toBe(true);
     expect(r.scope).toBe('store');
     expect(r.hits.map((hit) => hit.storeId)).toEqual(['restaurant-near']);
     expect(r.best?.cuisine).toBe('Biryani');
