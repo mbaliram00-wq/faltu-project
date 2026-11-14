@@ -65,6 +65,7 @@ Build a risk-based matrix covering applicable:
 - Loading, empty, partial data, server errors, timeout and recovery.
 - Offline/reconnect, stale responses, session expiry and permission denial.
 - Cross-role buyer/partner/kitchen/rider/picker/admin effects.
+- Support case ownership, buyer/order binding, support/admin authorization, missing order-timeline degradation, classifier fallback, concurrent resolve/reopen and case-authorized refund gating; do not execute live refunds.
 - Regression, backward compatibility, migration and rollback.
 
 ## Marketplace-specific validation
