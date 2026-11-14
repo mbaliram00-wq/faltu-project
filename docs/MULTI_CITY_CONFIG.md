@@ -16,6 +16,10 @@
 
 If a parameter differs between Gurgaon and Bangalore and it's not in this config, it's a bug. This applies to: delivery fees, operating hours, SLA targets, compliance rules, fleet mix, surge thresholds, and tax rates.
 
+### Outlet ownership
+
+Each non-default outlet must be linked to one configured city through `Store.citySlug`. Admins set the association with its real outlet coordinates using `PATCH /config/stores/:storeId/geo`. Checkout and serviceability resolve hours from the outlet's city, not the buyer's city label. Legacy stores with a null `citySlug` retain the one-outlet `defaultStoreId` compatibility path. A configured city slug without outlet coordinates is not serviceable.
+
 ---
 
 ## Config Hierarchy
