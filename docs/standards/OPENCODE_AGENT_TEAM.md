@@ -143,14 +143,22 @@ flowchart TD
   Scope --> Dispatch["Dispatch & Routing"]
   Scope --> Fulfilment["Commerce Fulfilment"]
   Scope --> Payments["Payments & Ledger"]
-  Scope --> Backend["Backend / Mobile core role"]
+  Scope --> Backend["Backend & Data"]
+  Scope --> Web["Web Frontend"]
+  Scope --> MobileUX["Mobile UX"]
+  Scope --> MobilePlatform["Mobile Platform"]
+  Scope --> TestAutomation["Test Automation"]
   Serviceability --> Integrate["Lead coordinates composition-root seams"]
   Order --> Integrate
   Dispatch --> Integrate
   Fulfilment --> Integrate
   Payments --> Integrate
   Backend --> Integrate
-  Integrate --> QA["Independent QA + risk-specific read-only review"]
+  Web --> Integrate
+  MobileUX --> Integrate
+  MobilePlatform --> Integrate
+  TestAutomation --> QA["Independent QA + risk-specific read-only review"]
+  Integrate --> QA
   QA --> Human["Owner approval for sensitive actions and merge"]
 ```
 
@@ -193,7 +201,8 @@ Official references:
 - [ ] Run `pnpm check:agents` and `pnpm test -- docs/scripts/check-agents.test.mjs`.
 - [ ] Run `opencode --version`; confirm V2 support.
 - [ ] Run `opencode agent list`; verify all 19 profiles are discoverable.
-- [ ] Test one primary-to-specialist delegation for serviceability, order lifecycle and dispatch using disposable tasks.
+- [ ] Test lead delegation to Serviceability, Order, Dispatch, Web Frontend, Mobile Platform and Test Automation using disposable tasks.
+- [ ] Confirm Web Frontend cannot write mobile apps/tests; Mobile UX cannot write web apps/tests/Maestro; Mobile Platform cannot write app feature source; Test Automation cannot write feature code.
 - [ ] Confirm a child cannot launch another subagent.
 - [ ] Confirm financial/schema/state-machine/server-composition edits prompt for approval.
 - [ ] Confirm secret-file reads are denied.
