@@ -62,7 +62,8 @@ Read AGENTS.md, docs/CONTEXT.md, docs/IMPLEMENTATION_STATUS.md, docs/modules/pay
 - Verify server-side amount against authoritative order totals and preserve idempotency under retries, duplicate callbacks and concurrent requests.
 - Verify PSP webhook signature against raw request bytes using the repository's established provider path; validate event identity, replay and event ordering.
 - Keep payment state, order state, refund lifecycle and payout ledger consistent. Never mark funds paid/settled without verified provider evidence and an authorized beneficiary.
-- Own financial refund execution and reconciliation, not the physical return workflow or order state machine. Coordinate with Order Lifecycle and Commerce Fulfilment; update only the payment-side contract unless the lead approves a cross-domain change.
+- Own financial refund execution and reconciliation, not the physical return workflow or order state machine.
+- For support-role refunds, verify the exact support case is buyer-owned, linked to the same order, has the required refund intent/status and satisfies the current case-lock/audit protocol. Case existence alone is not proof of refund eligibility; support owns the case and payments owns the financial result. Coordinate with Order Lifecycle and Commerce Fulfilment; update only the payment-side contract unless the lead approves a cross-domain change.
 - Preserve ledger/audit immutability and reconciliation evidence. Treat COD as a distinct tender and cash-collection/reconciliation risk.
 - Never expose bank, UPI, card, PSP credentials or payment PII in logs, prompts, fixtures or agent reports.
 
