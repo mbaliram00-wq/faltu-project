@@ -25,6 +25,7 @@ These Markdown files define OpenCode V2 project agents. The filename is the agen
 - `order-lifecycle-engineer`: canonical commercial order graph, append-only OrderEvent history, idempotency, acceptance/timeout rules, proof gates and cancel/return recovery. Restaurant human acceptance and dark-store auto-accept/picking remain distinct; money, stock algorithms and rider matching stay with their owners.
 - `commerce-fulfillment-engineer`: stock reservation, picking/substitution, packing, dark-store, supplier receiving and physical returns/restock.
 - `payments-ledger-engineer`: UPI/COD/PSP, webhook trust, refunds, payout settlement, ledger and reconciliation. Financial code edits prompt for approval.
+- `support-resolution-engineer`: buyer support cases, case transitions/messages, authoritative order timeline and support-role refund authorization gate. It cannot write order/payment/returns truth or buyer/partner/rider app UI.
 - `localization-accessibility-reviewer` (read-only): audits actual per-app language coverage (English/Hindi plus approved Bihar-language targets such as Bhojpuri, Maithili and Urdu), screen-reader/keyboard access, localization quality and low-end Android behavior. It does not certify compliance or implement fixes.
 - `analytics-experimentation-engineer`: decision-led, privacy-minimized event contracts, product/operations metric definitions, data-quality checks and marketplace experiments that account for shared rider/picker capacity and cohort interference.
 - `data-migration-reviewer` (read-only): Prisma/PostgreSQL migrations, backfills, locking, compatibility and rollback.
@@ -48,14 +49,14 @@ No specialist owns cross-domain integration alone: the monolith composition root
 
 - Privacy/legal remains in Security; legal conclusions require qualified human review.
 - Cloud cost remains in DevOps; release infrastructure stays with Mobile Platform/DevOps; independent code quality/static analysis remains in QA.
-- Picker-only, rider-only, restaurant-only, support-only and admin-only agents are not justified yet. They are app/workflow assignments to Mobile UX (native), Web Frontend (browser) and the matching backend/domain specialist—not separate role profiles.
+- Picker-only, rider-only, restaurant-only and admin-only agents are not justified yet. They are app/workflow assignments to Mobile UX (native), Web Frontend (browser) and the matching backend/domain specialist. Support is a distinct backend domain because the repository has a mounted support module with case lifecycle, timeline and refund-authorization behavior.
 - Do not create a separate ML-platform agent while Faltu has no verified production training/serving platform. Analytics and serviceability roles can evaluate simple decision baselines; create ML ownership only when data volume, model lifecycle and operational needs justify it.
 - Do not create microservice, database-specific or vendor-specific agents that merely duplicate existing domain owners.
 
 ## Invocation and safety rules
 
 - The lead is the only coordinator. All subagents deny recursive subagent launches.
-- Normal implementation uses one domain owner followed by QA. Add Security, Migration Review, Architecture, DevOps or REA only when a concrete trigger exists.
+- Normal implementation uses one scoped implementation/domain owner followed by QA. Support-case implementation uses Support Resolution; refund execution still requires Payments & Ledger. Add Security, Migration Review, Architecture, DevOps or REA only when a concrete trigger exists.
 - Default to at most two concurrent child sessions. Three is allowed only when the third is an independent read-only review with material risk reduction.
 - Child sessions do not automatically receive separate Git worktrees. Assume a shared working directory; serialize code writes unless independent worktrees are explicitly created and verified.
 - Use least-privilege role permissions. Financial, schema, auth, server-composition, order-state and infrastructure edits require approval as documented in each profile.
@@ -80,4 +81,4 @@ opencode --version
 opencode agent list
 ```
 
-The static check enforces the expected 19-profile inventory, primary/subagent modes, positive step limits, secret-file protections, external-directory policy, the lead's explicit child allowlist, non-recursive subagents, push restrictions and synchronized role indexes. It does **not** prove local CLI discovery or runtime permission prompts; verify those with the OpenCode commands above and disposable delegation tests.
+The static check enforces the expected 20-profile inventory, primary/subagent modes, positive step limits, secret-file protections, external-directory policy, the lead's explicit child allowlist, non-recursive subagents, push restrictions and synchronized role indexes. It does **not** prove local CLI discovery or runtime permission prompts; verify those with the OpenCode commands above and disposable delegation tests.
