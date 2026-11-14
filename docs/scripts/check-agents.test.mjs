@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseAgentProfile, validateAgentProfile } from './check-agents.mjs';
+import {
+  EXPECTED_AGENT_IDS,
+  parseAgentProfile,
+  validateAgentProfile,
+  validateOpenCodeConfig,
+} from './check-agents.mjs';
 
 const validSubagent = [
   '---',
@@ -29,6 +34,54 @@ const validSubagent = [
   '',
   'Read-only test profile.',
 ].join('\n');
+
+const permission = (action, resource, effect) =>
+  [
+    '  - action: ' + action,
+    '    resource: "' + resource + '"',
+    '    effect: ' + effect,
+  ].join('\n');
+
+function validLeadProfile() {
+  const rules = [
+    permission('edit', '*', 'allow'),
+    permission('edit', 'apps/backend/monolith/src/auth*', 'ask'),
+    permission('edit', 'apps/backend/monolith/src/server.ts', 'ask'),
+    permission('edit', 'packages/modules/payment/**', 'ask'),
+    permission('edit', 'packages/modules/payout-settlement/**', 'ask'),
+    permission('edit', 'packages/modules/webhooks/**', 'ask'),
+    permission('edit', 'packages/db/prisma/**', 'ask'),
+    permission('edit', 'packages/modules/order/src/state-machine.ts', 'ask'),
+    permission('shell', '*', 'ask'),
+    permission('shell', 'git push origin master*', 'deny'),
+    permission('shell', 'git push origin main*', 'deny'),
+    permission('shell', 'git push --force*', 'deny'),
+    permission('shell', 'git push -f*', 'deny'),
+    permission('shell', 'git reset --hard*', 'deny'),
+    permission('shell', 'git clean *', 'deny'),
+    permission('shell', 'gh pr merge *', 'deny'),
+    permission('shell', 'gh release create *', 'deny'),
+    permission('subagent', '*', 'deny'),
+    ...EXPECTED_AGENT_IDS.filter((id) => id !== 'faltu-lead').map((id) =>
+      permission('subagent', id, 'allow'),
+    ),
+    permission('read', '*.env', 'deny'),
+    permission('read', '*.env.*', 'deny'),
+    permission('read', '.env.example', 'allow'),
+  ];
+
+  return [
+    '---',
+    'description: Faltu lead fixture',
+    'mode: primary',
+    'steps: 8',
+    'permissions:',
+    ...rules,
+    '---',
+    '',
+    'Lead test profile.',
+  ].join('\n');
+}
 
 describe('agent profile policy parser', () => {
   it('parses V2 frontmatter and preserves permission order', () => {
@@ -71,6 +124,42 @@ describe('agent profile policy parser', () => {
     const noSteps = validSubagent.replace('steps: 8', 'steps: 0');
     expect(validateAgentProfile('rea-researcher', noSteps).join('\n')).toContain(
       'steps must be a positive integer',
+    );
+  });
+
+  it('accepts the coordinator only with an explicit, ordered child allowlist', () => {
+    expect(validateAgentProfile('faltu-lead', validLeadProfile())).toEqual([]);
+    const missingChild = validLeadProfile().replace(
+      permission('subagent', 'payments-ledger-engineer', 'allow') + '\n',
+      '',
+    );
+    expect(validateAgentProfile('faltu-lead', missingChild).join('\n')).toContain(
+      'lead is missing explicit child allowlist entry: payments-ledger-engineer',
+    );
+  });
+
+  it('rejects a sensitive-path ask rule placed before a broad edit allow', () => {
+    const unsafeOrder = validLeadProfile().replace(
+      permission('edit', '*', 'allow') + '\n',
+      '',
+    );
+    expect(validateAgentProfile('faltu-lead', unsafeOrder).join('\n')).toContain(
+      'lead must have an explicit workspace edit policy',
+    );
+  });
+
+  it('requires global external-directory denial in root OpenCode config', () => {
+    expect(
+      validateOpenCodeConfig(
+        JSON.stringify({
+          permissions: [
+            { action: 'external_directory', resource: '*', effect: 'deny' },
+          ],
+        }),
+      ),
+    ).toEqual([]);
+    expect(validateOpenCodeConfig('{"permissions": []}').join('\n')).toContain(
+      'global external_directory * deny rule is required',
     );
   });
 });
