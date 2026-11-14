@@ -19,6 +19,7 @@ import {
   STORE_GEO_INDEX_DIRTY_KEY,
   rebuildServiceabilityIndex,
   setStoreGeo,
+  setStoreCity,
   isOpenAt,
   defaultFlagKeys,
   REDIS_FLAGS_KEY,
@@ -785,6 +786,24 @@ describe('serviceability', () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
+  it('setStoreCity validates the configured city and marks the candidate index dirty before updating', async () => {
+    const kv = memStoreGeoKv();
+    const storeId = '33333333-3333-4333-8333-333333333333';
+    const update = vi.fn(async () => {
+      expect(await kv.get(STORE_GEO_INDEX_DIRTY_KEY)).toBe('1');
+      return { id: storeId };
+    });
+    const prisma = { store: { update, findUnique: vi.fn(), findMany: vi.fn() } };
+    await expect(setStoreCity(storeId, 'GURGAON', { geoKv: kv, prisma: prisma as never }))
+      .resolves.toEqual({ storeId, citySlug: 'gurgaon' });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: storeId },
+      data: { citySlug: 'gurgaon' },
+    });
+    await expect(setStoreCity(storeId, 'unknown-city', { geoKv: kv, prisma: prisma as never }))
+      .rejects.toMatchObject({ statusCode: 404 });
+  });
+
   it('updateCity marks the candidate index dirty when radius changes', async () => {
     const cityValues = new Map<string, string>();
     const kv = {
@@ -843,6 +862,40 @@ describe('serviceability', () => {
     expect(r.hits[0]?.openNow).toBe(false);
     expect(r.serviceable).toBe(false);
     expect(r.best).toBeNull();
+  });
+
+  it('uses an explicit outlet city for operating hours when the outlet is not a city default', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 'outlet-gurgaon-2',
+      citySlug: 'gurgaon',
+      lat: null,
+      lng: null,
+      radiusKm: null,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: null,
+      approvedAt: null,
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    // 05:30 IST: Gurgaon is still closed. The buyer's stale/different city
+    // label must not override the explicit city configured on the outlet.
+    const r = await checkServiceability(
+      {
+        lat: 28.4595,
+        lng: 77.0266,
+        citySlug: 'bangalore',
+        storeId: 'outlet-gurgaon-2',
+        now: new Date('2026-07-25T00:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'outlet-gurgaon-2' },
+      select: expect.objectContaining({ citySlug: true }),
+    }));
+    expect(r.hits[0]?.citySlug).toBe('gurgaon');
+    expect(r.hits[0]?.openNow).toBe(false);
+    expect(r.serviceable).toBe(false);
   });
 
   it('store-specific probe respects a partner-closed outlet', async () => {
