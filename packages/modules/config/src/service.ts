@@ -1665,7 +1665,7 @@ export async function checkServiceability(
   }
   // Explicit Store.citySlug wins; defaultStoreId remains the legacy fallback.
   const cityForStore = (row: ServiceStoreRow): CityConfig | undefined =>
-    (row.citySlug ? cityBySlug.get(row.citySlug) : undefined) ?? cityByStore.get(row.id);
+    row.citySlug ? cityBySlug.get(row.citySlug) : cityByStore.get(row.id);
   const storeDb = storeRecordApi(deps);
   const storeSelect = {
     id: true,
@@ -1691,6 +1691,11 @@ export async function checkServiceability(
         return { lat, lng, scope: 'store', serviceable: false, best: null, hits: [] };
       }
       const city = cityForStore(row);
+      // An explicit but unconfigured city must not silently inherit another
+      // city's opening hours or accept orders without a valid city policy.
+      if (row.citySlug && !city) {
+        return { lat, lng, scope: 'store', serviceable: false, best: null, hits: [] };
+      }
       const hit = serviceabilityHit(point, row, city, now);
       const scope: 'store' | 'city' = row.lat != null && row.lng != null ? 'store' : 'city';
       return {
@@ -1738,6 +1743,7 @@ export async function checkServiceability(
     const geoStores = await storeDb.findMany({ where, select: storeSelect });
     if (geoStores.length > 0) {
       const hits = geoStores
+        .filter((row) => !row.citySlug || cityForStore(row) != null)
         .map((row) => serviceabilityHit(point, row, cityForStore(row), now))
         .filter((hit): hit is ServiceabilityHit => hit != null);
 
