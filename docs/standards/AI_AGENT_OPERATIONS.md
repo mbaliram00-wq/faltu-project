@@ -27,7 +27,8 @@ For cross-domain or high-risk design, invoke `product-architect` before implemen
 - Rider supply, candidate matching, GPS, offers, assignments, route/ETA and offline delivery → `dispatch-routing-engineer`.
 - Order creation/status/timeline, canonical transitions, OrderEvent, idempotency, menu-store acceptance timeout, dark-store auto-accept, delivery proof, cancellation and return recovery → `order-lifecycle-engineer`. Payment truth, stock operations and rider assignment remain separate owners.
 - Stock reservation, picking, substitution, packing, dark-store, supplier receiving or physical returns → `commerce-fulfillment-engineer`.
-- Payment, PSP, COD/UPI, refund, payout, ledger or webhook trust → `payments-ledger-engineer`.
+- Payment, PSP, COD/UPI, refund execution, payout, ledger or webhook trust → `payments-ledger-engineer`.
+- Buyer support cases, case timeline, support/admin authorization, deterministic intent triage and support-role refund authorization → `support-resolution-engineer`; refunds remain Payments-owned and order facts remain Order Lifecycle-owned.
 - Shared backend/platform endpoints, Prisma data access, integrations or general modules not owned by a domain specialist → `backend-data-engineer` (inspect live wiring; cover auth/tenant scope, transactions/idempotency, event/retry safety, performance, API contracts and migrations; specialist domain paths stay approval-gated).
 - One assigned Expo/React Native app or mobile workflow needing UX design/implementation → `mobile-ux-engineer` (researches the task, audits current screens, designs states/hierarchy and implements only that mobile surface; native build/config and tests are separately owned).
 - One assigned Vite web app route, browser workflow, responsive layout or web interaction → `frontend-web-engineer` (implements only the named web app; shared API/tokens/contracts require approval).
@@ -58,7 +59,8 @@ Use the narrowest owner that matches the changed source and user workflow. This 
 | `dispatch-routing-engineer` | Post-order rider supply, assignment, GPS, routing and delivery ETA |
 | `order-lifecycle-engineer` | Canonical order transitions, timeline, idempotency and recovery |
 | `commerce-fulfillment-engineer` | Inventory, picking, packing, supplier receiving and physical returns |
-| `payments-ledger-engineer` | Payment, COD, webhook, refund, payout and ledger integrity |
+| `payments-ledger-engineer` | Payment, COD, webhook, refund execution, payout and ledger integrity |
+| `support-resolution-engineer` | Support case lifecycle, message timeline, triage and case-scoped refund authorization |
 | `localization-accessibility-reviewer` | Read-only Indian-language, assistive-technology and low-end-device review |
 | `analytics-experimentation-engineer` | Privacy-safe events, metric definitions and marketplace experiments |
 | `data-migration-reviewer` | Read-only schema, migration, backfill and rollback risk review |
