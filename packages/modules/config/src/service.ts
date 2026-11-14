@@ -1519,6 +1519,31 @@ export async function setStoreGeo(
 }
 
 /**
+ * Assign an outlet to a configured city. This is an administrative topology
+ * change; keep the GeoHash candidate index dirty until it is rebuilt.
+ */
+export async function setStoreCity(
+  storeId: string,
+  citySlug: string,
+  deps: ConfigServiceDeps = {},
+): Promise<{ storeId: string; citySlug: string }> {
+  const api = storeApi(deps);
+  if (!api) throw conflict('Store city store not configured', { code: 'CITY_STORE_UNCONFIGURED' });
+  const normalized = citySlug.trim().toLowerCase();
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(normalized)) {
+    throw badRequest('citySlug must be a lowercase slug');
+  }
+  await getCity(normalized, deps);
+  await markStoreGeoIndexDirty(deps);
+  const updated = await (api.update as (a: object) => Promise<{ id: string } | null>)({
+    where: { id: storeId },
+    data: { citySlug: normalized },
+  });
+  if (!updated) throw notFound(`Store not found: ${storeId}`);
+  return { storeId, citySlug: normalized };
+}
+
+/**
  * Per-store serviceability override for a store (null = none configured).
  */
 export async function storeGeoOf(
@@ -1544,6 +1569,7 @@ export async function storeGeoOf(
  */
 interface ServiceStoreRow {
   id: string;
+  citySlug: string | null;
   lat: number | null;
   lng: number | null;
   radiusKm: number | null;
@@ -1633,9 +1659,13 @@ export async function checkServiceability(
     cities = cities.filter((city) => city.slug === slug);
   }
   const cityByStore = new Map<string, CityConfig>();
+  const cityBySlug = new Map(cities.map((city) => [city.slug, city]));
   for (const city of cities) {
     if (city.defaultStoreId) cityByStore.set(city.defaultStoreId, city);
   }
+  // Explicit Store.citySlug wins; defaultStoreId remains the legacy fallback.
+  const cityForStore = (row: ServiceStoreRow): CityConfig | undefined =>
+    (row.citySlug ? cityBySlug.get(row.citySlug) : undefined) ?? cityByStore.get(row.id);
   const storeDb = storeRecordApi(deps);
   const storeSelect = {
     id: true,
@@ -1646,6 +1676,7 @@ export async function checkServiceability(
     intakeMode: true,
     cuisine: true,
     approvedAt: true,
+    citySlug: true,
   };
 
   // A store-specific probe must work for every restaurant outlet, not only
@@ -1653,13 +1684,13 @@ export async function checkServiceability(
   // entry/deep links; checkout remains the final authoritative gate.
   if (opts.storeId?.trim()) {
     const storeId = opts.storeId.trim();
-    const city = cityByStore.get(storeId);
     if (storeDb?.findUnique) {
       const row = await storeDb.findUnique({ where: { id: storeId }, select: storeSelect });
       // A city defaultStoreId is not proof that the Store row still exists.
       if (!row) {
         return { lat, lng, scope: 'store', serviceable: false, best: null, hits: [] };
       }
+      const city = cityForStore(row);
       const hit = serviceabilityHit(point, row, city, now);
       const scope: 'store' | 'city' = row.lat != null && row.lng != null ? 'store' : 'city';
       return {
@@ -1707,7 +1738,7 @@ export async function checkServiceability(
     const geoStores = await storeDb.findMany({ where, select: storeSelect });
     if (geoStores.length > 0) {
       const hits = geoStores
-        .map((row) => serviceabilityHit(point, row, cityByStore.get(row.id), now))
+        .map((row) => serviceabilityHit(point, row, cityForStore(row), now))
         .filter((hit): hit is ServiceabilityHit => hit != null);
 
       // Mixed rollout is expected: restaurants may have outlet coordinates
@@ -1718,23 +1749,20 @@ export async function checkServiceability(
       const fallbackStoreIds = cities
         .map((city) => city.defaultStoreId)
         .filter((id): id is string => id != null && !geocodedIds.has(id));
-      if (fallbackStoreIds.length > 0) {
+      const fallbackScopes: Record<string, unknown>[] = [];
+      if (fallbackStoreIds.length > 0) fallbackScopes.push({ id: { in: fallbackStoreIds } });
+      if (cities.length > 0) fallbackScopes.push({ citySlug: { in: cities.map((city) => city.slug) } });
+      if (fallbackScopes.length > 0) {
         const fallbackRows = await storeDb.findMany({
-          where: { id: { in: fallbackStoreIds } },
+          where: { OR: fallbackScopes },
           select: storeSelect,
         });
-        // A partial coordinate pair is not a usable outlet location; the
-        // linked city anchor is the only coherent fallback point.
-        const fallbackById = new Map(
-          fallbackRows
-            .filter((row) => row.lat == null || row.lng == null)
-            .map((row) => [row.id, row]),
-        );
-        for (const city of cities) {
-          const storeId = city.defaultStoreId;
-          if (!storeId) continue;
-          const row = fallbackById.get(storeId);
-          if (!row) continue;
+        // Only incomplete-coordinate rows use a city anchor. Geocoded outlets
+        // excluded by the candidate index must never be reintroduced here.
+        for (const row of fallbackRows) {
+          if (row.lat != null && row.lng != null) continue;
+          const city = cityForStore(row);
+          if (!city || (geocodedIds.has(row.id))) continue;
           const hit = serviceabilityHit(point, row, city, now);
           if (hit) hits.push(hit);
         }
