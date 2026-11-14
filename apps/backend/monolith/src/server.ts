@@ -1272,11 +1272,15 @@ const orderStock: OrderServiceDeps = {
         where: { id: storeId },
         select: { citySlug: true },
       });
-      const hit =
-        (outlet?.citySlug ? cities.find((city) => city.slug === outlet.citySlug) : undefined) ??
-        cities.find((city) => city.defaultStoreId === storeId);
+      // An explicit but missing city configuration must not inherit a
+      // different legacy city's promise. Keep only a neutral fallback for
+      // displaying an old timeline while the mapping is repaired.
+      if (outlet?.citySlug) {
+        return cities.find((city) => city.slug === outlet.citySlug)?.slaMinutes ?? 10;
+      }
+      const hit = cities.find((city) => city.defaultStoreId === storeId);
       if (hit) return hit.slaMinutes;
-      const ggn = cities.find((c) => c.slug === 'gurgaon');
+      const ggn = cities.find((city) => city.slug === 'gurgaon');
       return ggn?.slaMinutes ?? 10;
     } catch {
       return 10;
