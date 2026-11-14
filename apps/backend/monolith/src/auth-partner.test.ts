@@ -22,7 +22,7 @@ function memKv() {
 }
 
 function fakePrisma(users: { id: string; role: string; phone: string }[] = []) {
-  const stores: { id: string; name: string; isOpen: boolean; intakeMode: string; partnerId: string }[] = [];
+  const stores: { id: string; name: string; isOpen: boolean; intakeMode: string; partnerId: string; state: string }[] = [];
   let seq = 0;
   const prisma: PartnerPrisma = {
     user: {
@@ -49,6 +49,7 @@ function fakePrisma(users: { id: string; role: string; phone: string }[] = []) {
           isOpen: args.data.isOpen,
           intakeMode: args.data.intakeMode,
           partnerId: args.data.partnerId,
+          state: args.data.state ?? '',
         };
         stores.push(s);
         return { id: s.id };
@@ -130,6 +131,7 @@ describe('createPartnerWithStore', () => {
       isOpen: false,
       intakeMode: 'CLOSED',
       partnerId: created.userId,
+      state: 'BIHAR',
     });
     // The staged registration is consumed.
     expect(await readPendingPartner(kv, '+919876543210')).toBeNull();
@@ -148,7 +150,7 @@ describe('createPartnerWithStore', () => {
 describe('partner outlets', () => {
   it('lists every restaurant of the partner and can add another one', async () => {
     const kv = memKv();
-    const { prisma } = fakePrisma();
+    const { prisma, stores } = fakePrisma();
     await startPartnerRegistration({ prisma, kv }, validBody);
     const created = await createPartnerWithStore({ prisma, kv }, '+919876543210');
     const outlets = await listPartnerOutlets(prisma, created.userId);
@@ -164,6 +166,7 @@ describe('partner outlets', () => {
     expect(second).toBeTruthy();
     const after = await listPartnerOutlets(prisma, created.userId);
     expect(after.map((s) => s.name)).toEqual(['Truffle Kitchen', 'Second Kitchen']);
+    expect(stores[1]?.state).toBe('BIHAR');
   });
 });
 
