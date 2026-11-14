@@ -777,12 +777,20 @@ describe('serviceability', () => {
       return { id: storeId };
     });
     const prisma = { store: { update, findUnique: vi.fn(), findMany: vi.fn() } };
-    await setStoreGeo(storeId, { lat: 25.9, lng: 85.1, radiusKm: 4 }, {
+    await setStoreGeo(storeId, {
+      lat: 12.9716,
+      lng: 77.5946,
+      radiusKm: 4,
+      citySlug: 'bangalore',
+    }, {
       geoKv: kv,
       prisma: prisma as never,
     });
     expect(await kv.get(STORE_GEO_INDEX_DIRTY_KEY)).toBe('1');
-    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith({
+      where: { id: storeId },
+      data: { lat: 12.9716, lng: 77.5946, radiusKm: 4, citySlug: 'bangalore' },
+    });
   });
 
   it('updateCity marks the candidate index dirty when radius changes', async () => {
@@ -843,6 +851,63 @@ describe('serviceability', () => {
     expect(r.hits[0]?.openNow).toBe(false);
     expect(r.serviceable).toBe(false);
     expect(r.best).toBeNull();
+  });
+
+  it('resolves a non-default outlet city from Store.citySlug, not the buyer pin city', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 'restaurant-bangalore-outlet',
+      citySlug: 'bangalore',
+      lat: 12.9716,
+      lng: 77.5946,
+      radiusKm: 3,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'South Indian',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    // 05:30 IST in Bengaluru: the outlet remains closed even when the buyer
+    // supplies a different city slug and this store is not that city's default.
+    const r = await checkServiceability(
+      {
+        lat: 12.9716,
+        lng: 77.5946,
+        citySlug: 'gurgaon',
+        storeId: 'restaurant-bangalore-outlet',
+        now: new Date('2026-07-25T00:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.hits[0]?.citySlug).toBe('bangalore');
+    expect(r.hits[0]?.openNow).toBe(false);
+    expect(r.serviceable).toBe(false);
+  });
+
+  it('fails closed when an outlet has an unknown explicit city mapping', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 'restaurant-unknown-city',
+      citySlug: 'unconfigured-city',
+      lat: 25.6,
+      lng: 85.1,
+      radiusKm: 3,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'Bihari',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      {
+        lat: 25.6,
+        lng: 85.1,
+        storeId: 'restaurant-unknown-city',
+        now: new Date('2026-07-25T12:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+    expect(r.hits).toEqual([]);
   });
 
   it('store-specific probe respects a partner-closed outlet', async () => {
