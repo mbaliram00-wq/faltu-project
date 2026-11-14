@@ -245,16 +245,12 @@ describe('agent profile policy parser', () => {
     ];
     expect(validateAgentProfile('backend-data-engineer', profileWithRules('backend-data-engineer', rules))).toEqual([]);
 
-    const backendWithSupportWrite = profileWithRules(
-      'backend-data-engineer',
-      rules.map((rule) => rule.replace(
-        'resource: "packages/modules/support/**"\\n    effect: ask',
-        'resource: "packages/modules/support/**"\\n    effect: allow',
-      )),
-    );
-    expect(validateAgentProfile('backend-data-engineer', backendWithSupportWrite).join('\\n')).toContain(
-      'role must not have write access to: packages/modules/support/**',
-    );
+    const unsafeRules = rules.filter((rule) => !rule.includes('packages/modules/support/**'));
+    unsafeRules.push(permission('edit', 'packages/modules/support/**', 'allow'));
+    const backendWithSupportWrite = profileWithRules('backend-data-engineer', unsafeRules);
+    const errors = validateAgentProfile('backend-data-engineer', backendWithSupportWrite).join('\\n');
+    expect(errors).toContain('missing role boundary: edit packages/modules/support/** ask');
+    expect(errors).toContain('role must not have write access to: packages/modules/support/**');
   });
 
   it('keeps support-case implementation separate from order, money and app UI truth', () => {
