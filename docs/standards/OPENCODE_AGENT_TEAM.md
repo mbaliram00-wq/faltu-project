@@ -80,7 +80,7 @@ The current localization strategy records English as the engineering MVP baselin
 
 - No separate ML-platform agent until Faltu has a verified recurring training/serving lifecycle. Serviceability and Analytics may design/test simple baselines; do not add an ML platform for hypothetical future models.
 - No separate privacy/legal agent; Security covers technical privacy, while legal/DPDP sign-off requires qualified human counsel.
-- No standalone cloud-cost, code-quality, supplier-only, rider-only, restaurant-only, support-only or admin-only agent. These remain within DevOps, QA, Commerce Fulfilment, Mobile UX or the applicable domain owner.
+- No standalone cloud-cost, code-quality, supplier-only, rider-only, restaurant-only, support-only or admin-only agent. Cloud cost stays with DevOps; independent code quality stays with QA; app implementation is assigned to Web Frontend or Mobile UX/Platform, with business logic owned by domain specialists.
 - Do not create microservice/vendor-specific agents that replicate existing boundaries.
 
 ## Delegation contract
@@ -98,7 +98,7 @@ The lead rejects vague or mixed-scope tasks and splits them before dispatch. Chi
 
 ## Orchestration and concurrency
 
-- Normal flow: one domain implementer, then independent QA. Add Security, Architecture, Migration Review, DevOps, REA or a specialist only when the trigger applies.
+- Normal flow: one scoped implementation owner, then independent QA. For test-only changes, Test Automation authors the tests and QA reviews them independently. Add Security, Architecture, Migration Review, DevOps, REA or another specialist only when a concrete trigger applies.
 - Default max: two concurrent child sessions. A third read-only review is allowed only for independent, material risk reduction.
 - One writer per overlapping file set. Never parallelize writers on Prisma schema/migrations, package manifests/lockfiles, API contracts, order/payment state machine, shared UI primitives or composition-root integration.
 - Child sessions do not guarantee separate Git worktrees. Assume a shared workspace unless distinct worktrees are explicitly created and verified; otherwise serialize writes.
