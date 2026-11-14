@@ -125,6 +125,9 @@ describe('createPartnerWithStore', () => {
     await startPartnerRegistration({ prisma, kv }, validBody);
     const created = await createPartnerWithStore({ prisma, kv }, '+919876543210');
     expect(users[0]?.role).toBe('partner');
+    expect(prisma.store.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ state: 'BIHAR' }),
+    });
     expect(stores[0]).toMatchObject({
       name: 'Truffle Kitchen',
       isOpen: false,
