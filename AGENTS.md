@@ -91,7 +91,7 @@ Cross-domain seams are coordinated by `faltu-lead` and wired at the monolith com
 
 The root `opencode.json` denies `external_directory` access for every profile. Keep this boundary in place; do not grant agents access to paths outside the project workspace without explicit security review.
 
-Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is [`.opencode/agents/README.md`](.opencode/agents/README.md). The team contains one primary coordinator and 18 scoped subagents. Use the profiles as the permission and task contracts; this file is the repository-wide invariant layer.
+Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is [`.opencode/agents/README.md`](.opencode/agents/README.md). The team contains one primary coordinator and 19 scoped subagents. Use the profiles as the permission and task contracts; this file is the repository-wide invariant layer.
 
 ### Primary coordinator
 
