@@ -1590,10 +1590,13 @@ function serviceabilityHit(
   city: CityConfig | undefined,
   now: Date,
 ): ServiceabilityHit | null {
+  // A persisted outlet must resolve an explicit or legacy default city;
+  // never evaluate its hours without an authoritative city configuration.
+  if (row && !city) return null;
   // Coordinates are an atomic pair. An explicitly city-mapped outlet must
   // have its own coordinates; never silently place it at a generic city anchor.
   const hasOutletCoords = row?.lat != null && row.lng != null;
-  if (row?.citySlug && (!city || !hasOutletCoords)) return null;
+  if (row?.citySlug && !hasOutletCoords) return null;
   const lat = hasOutletCoords ? row.lat : city?.lat;
   const lng = hasOutletCoords ? row.lng : city?.lng;
   if (lat == null || lng == null) return null;
