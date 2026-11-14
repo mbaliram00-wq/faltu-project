@@ -19,6 +19,7 @@ import {
   STORE_GEO_INDEX_DIRTY_KEY,
   rebuildServiceabilityIndex,
   setStoreGeo,
+  storeGeoOf,
   isOpenAt,
   defaultFlagKeys,
   REDIS_FLAGS_KEY,
@@ -791,6 +792,10 @@ describe('serviceability', () => {
       where: { id: storeId },
       data: { lat: 12.9716, lng: 77.5946, radiusKm: 4, citySlug: 'bangalore' },
     });
+    await expect(storeGeoOf(storeId, { geoKv: kv, prisma: prisma as never })).resolves.toMatchObject({
+      storeId,
+      citySlug: 'bangalore',
+    });
   });
 
   it('updateCity marks the candidate index dirty when radius changes', async () => {
@@ -851,6 +856,33 @@ describe('serviceability', () => {
     expect(r.hits[0]?.openNow).toBe(false);
     expect(r.serviceable).toBe(false);
     expect(r.best).toBeNull();
+  });
+
+  it('fails closed for geocoded non-default outlets without a city mapping', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 'restaurant-without-city',
+      citySlug: null,
+      lat: 25.6,
+      lng: 85.1,
+      radiusKm: 5,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: 'Bihari',
+      approvedAt: new Date('2026-07-01T00:00:00.000Z'),
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      {
+        lat: 25.6,
+        lng: 85.1,
+        storeId: 'restaurant-without-city',
+        now: new Date('2026-07-25T12:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+    expect(r.hits).toEqual([]);
   });
 
   it('resolves a non-default outlet city from Store.citySlug, not the buyer pin city', async () => {
