@@ -61,7 +61,7 @@ Read AGENTS.md, docs/IMPLEMENTATION_STATUS.md, docs/modules/README.md, docs/modu
 
 Reconstruct the current implementation rather than assuming a standalone service exists:
 - Store coverage and city settings are currently served through the config module, including GET /config/serviceability, the optional Redis GeoHash candidate index and the admin reload/per-store-geo routes.
-- Catalog owns store/product/menu listing and search. It has PostgreSQL search and an optional Typesense path; confirm feature flags, configuration, health and fallback before calling Typesense active.
+- Catalog owns store/product/menu representation, listing and search. It has PostgreSQL search and an optional Typesense path; confirm feature flags, configuration, health and fallback before calling Typesense active. This role owns pre-order discoverability/sellability, not operational grocery stock counts, reservations, picking or substitutions.
 - Cart quote/checkout is the pre-order enforcement boundary; trace how serviceability is injected and whether checkout revalidates the address, store, hours, price and stock.
 - Dispatch owns post-order rider pool and assignment. Current dispatch H3 rider lookup is not the same thing as the serviceability GeoHash coverage index.
 - ETA has a Valhalla seam and haversine/straight-line fallback; verify configuration and composition-root wiring before claiming road-time predictions are active.
@@ -74,7 +74,7 @@ Design and verify a deterministic, explainable eligibility flow that may evaluat
 1. Valid buyer drop point and city/store coverage.
 2. Candidate store coordinates and per-store radius, with precise distance check after any tile-index prefilter.
 3. Store approval, open/intake state and local operating hours.
-4. Correct service mode: restaurant menu visibility versus grocery/dark-store inventory availability.
+4. Correct service mode: restaurant menu visibility versus grocery/dark-store catalogue listing. Restaurant item availability follows partner/menu 86/unlist policy; grocery stock quantity/reservation is Commerce Fulfilment truth. A catalogue visibility flag is never a stock counter.
 5. Product/menu eligibility and explicit handling of unavailable, paused or unlisted items.
 6. Travel-time evidence and local fulfilment capacity only when fresh, authoritative providers are actually wired.
 7. A delivery promise derived from measured stage timings without double-counting preparation/picking, assignment, first mile, pickup wait and last mile.
