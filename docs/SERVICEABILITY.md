@@ -40,7 +40,7 @@ References:
 - `Store.citySlug` is the explicit association for non-default outlets. It selects the city timezone, operating hours and SLA; it is not inferred from the buyer-supplied pin city.
 - Admins set outlet coordinates, radius and optional `citySlug` together through `PATCH /config/stores/:storeId/geo`. The slug must resolve to an existing city configuration.
 - Legacy rows with `citySlug = null` continue to use the existing `CityConfig.defaultStoreId` mapping. Do not use that legacy fallback to model additional outlets.
-- An explicit city mapping without outlet coordinates, or a slug absent from current city config, is not serviceable. This prevents a new outlet from inheriting a generic city-center delivery point or silently skipping city-hours checks.
+- A persisted outlet that cannot resolve either its explicit city mapping or its legacy `defaultStoreId` mapping is not serviceable. An explicit city mapping without outlet coordinates, or a slug absent from current city config, also fails closed. This prevents a new outlet from inheriting a generic city-center delivery point or silently skipping city-hours checks.
 - Adding a Bihar city still requires approved fees, hours, SLA, radius, timezone and real outlet coordinates. This change does not invent Patna, Gaya or other city operating values.
 
 ## Destination selection contract
