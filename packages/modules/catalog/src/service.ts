@@ -52,7 +52,7 @@ export interface CatalogServiceDeps {
    * computed per call so it never goes stale inside a cache window).
    * Missing hook or store without anchor → all-null (no invented promise).
    */
-  getStoreFulfillment?: (storeId: string) => Promise<StoreFulfillment | null>;
+  getStoreFulfillment?: (storeId: string, citySlug?: string | null) => Promise<StoreFulfillment | null>;
   /**
    * Partner feedback view: recent order ratings for a store, newest first.
    * Injected at the composition root (reads `faltu:order:rating:{id}` over
@@ -121,7 +121,7 @@ async function attachStoreMeta(base: StoreCore, deps: CatalogServiceDeps): Promi
   };
   if (deps.getStoreFulfillment) {
     try {
-      fulfillment = (await deps.getStoreFulfillment(base.id)) ?? fulfillment;
+      fulfillment = (await deps.getStoreFulfillment(base.id, base.citySlug ?? null)) ?? fulfillment;
     } catch {
       // keep nulls — a broken city config must not blank the store
     }
