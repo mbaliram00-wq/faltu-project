@@ -1475,6 +1475,7 @@ export interface StoreGeo {
   lat: number;
   lng: number;
   radiusKm: number | null;
+  citySlug?: string | null;
 }
 
 function storeApi(deps: ConfigServiceDeps): NonNullable<ConfigServiceDeps['prisma']>['store'] | undefined {
@@ -1487,7 +1488,7 @@ function storeApi(deps: ConfigServiceDeps): NonNullable<ConfigServiceDeps['prism
  */
 export async function setStoreGeo(
   storeId: string,
-  geo: { lat: number; lng: number; radiusKm?: number },
+  geo: { lat: number; lng: number; radiusKm?: number; citySlug?: string },
   deps: ConfigServiceDeps = {},
 ): Promise<StoreGeo> {
   const api = storeApi(deps);
@@ -1503,19 +1504,34 @@ export async function setStoreGeo(
   if (radiusKm !== null && (!Number.isFinite(radiusKm) || radiusKm <= 0 || radiusKm > 100)) {
     throw badRequest('radiusKm must be > 0 and ≤ 100');
   }
-  // Store coordinates/radius are authoritative; force full-scan serviceability
+  const citySlug = geo.citySlug?.trim().toLowerCase();
+  if (geo.citySlug !== undefined) {
+    if (!citySlug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(citySlug)) {
+      throw badRequest('citySlug must be a lowercase city slug');
+    }
+    // Do not persist a city association that cannot resolve to current city config.
+    await getCity(citySlug, deps);
+  }
+  // Coordinates/radius/city ownership are authoritative; force full-scan serviceability
   // until the coverage index has been rebuilt from the new topology.
   await markStoreGeoIndexDirty(deps);
   const data: Record<string, unknown> = { lat, lng };
   if (radiusKm !== null) data['radiusKm'] = radiusKm;
-  const updated = await (api.update as (a: object) => Promise<{ id: string }>)({
+  if (citySlug !== undefined) data['citySlug'] = citySlug;
+  const updated = await (api.update as (a: object) => Promise<{ id: string; citySlug?: string | null }>)({
     where: { id: storeId },
     data,
   });
   if (!updated) {
     throw notFound(`Store not found: ${storeId}`);
   }
-  return { storeId, lat, lng, radiusKm };
+  return {
+    storeId,
+    lat,
+    lng,
+    radiusKm,
+    citySlug: updated.citySlug ?? citySlug ?? null,
+  };
 }
 
 /**
@@ -1532,9 +1548,16 @@ export async function storeGeoOf(
     lat: number | null;
     lng: number | null;
     radiusKm: number | null;
+    citySlug: string | null;
   } | null>)({ where: { id: storeId } });
   if (!row || row.lat == null || row.lng == null) return null;
-  return { storeId: row.id, lat: row.lat, lng: row.lng, radiusKm: row.radiusKm };
+  return {
+    storeId: row.id,
+    lat: row.lat,
+    lng: row.lng,
+    radiusKm: row.radiusKm,
+    citySlug: row.citySlug,
+  };
 }
 
 /**
@@ -1544,6 +1567,7 @@ export async function storeGeoOf(
  */
 interface ServiceStoreRow {
   id: string;
+  citySlug: string | null;
   lat: number | null;
   lng: number | null;
   radiusKm: number | null;
@@ -1566,9 +1590,13 @@ function serviceabilityHit(
   city: CityConfig | undefined,
   now: Date,
 ): ServiceabilityHit | null {
-  // Coordinates are an atomic pair. A partial legacy row must not create a
-  // hybrid outlet/city point that shifts the service area unpredictably.
+  // A persisted outlet must resolve an explicit or legacy default city;
+  // never evaluate its hours without an authoritative city configuration.
+  if (row && !city) return null;
+  // Coordinates are an atomic pair. An explicitly city-mapped outlet must
+  // have its own coordinates; never silently place it at a generic city anchor.
   const hasOutletCoords = row?.lat != null && row.lng != null;
+  if (row?.citySlug != null && !hasOutletCoords) return null;
   const lat = hasOutletCoords ? row.lat : city?.lat;
   const lng = hasOutletCoords ? row.lng : city?.lng;
   if (lat == null || lng == null) return null;
@@ -1633,7 +1661,9 @@ export async function checkServiceability(
     cities = cities.filter((city) => city.slug === slug);
   }
   const cityByStore = new Map<string, CityConfig>();
+  const cityBySlug = new Map<string, CityConfig>();
   for (const city of cities) {
+    cityBySlug.set(city.slug, city);
     if (city.defaultStoreId) cityByStore.set(city.defaultStoreId, city);
   }
   const storeDb = storeRecordApi(deps);
@@ -1646,6 +1676,7 @@ export async function checkServiceability(
     intakeMode: true,
     cuisine: true,
     approvedAt: true,
+    citySlug: true,
   };
 
   // A store-specific probe must work for every restaurant outlet, not only
@@ -1653,11 +1684,17 @@ export async function checkServiceability(
   // entry/deep links; checkout remains the final authoritative gate.
   if (opts.storeId?.trim()) {
     const storeId = opts.storeId.trim();
-    const city = cityByStore.get(storeId);
+    const legacyCity = cityByStore.get(storeId);
     if (storeDb?.findUnique) {
       const row = await storeDb.findUnique({ where: { id: storeId }, select: storeSelect });
       // A city defaultStoreId is not proof that the Store row still exists.
       if (!row) {
+        return { lat, lng, scope: 'store', serviceable: false, best: null, hits: [] };
+      }
+      const city = row.citySlug != null ? cityBySlug.get(row.citySlug) : legacyCity;
+      // Unknown explicit city mappings fail closed; a stale slug must never
+      // skip operating-hours checks by falling through to an unscoped outlet.
+      if (row.citySlug != null && !city) {
         return { lat, lng, scope: 'store', serviceable: false, best: null, hits: [] };
       }
       const hit = serviceabilityHit(point, row, city, now);
@@ -1672,7 +1709,7 @@ export async function checkServiceability(
       };
     }
     // Legacy config-only deployments retain their city-anchor behavior.
-    const hit = serviceabilityHit(point, null, city, now);
+    const hit = serviceabilityHit(point, null, legacyCity, now);
     return {
       lat,
       lng,
@@ -1707,7 +1744,12 @@ export async function checkServiceability(
     const geoStores = await storeDb.findMany({ where, select: storeSelect });
     if (geoStores.length > 0) {
       const hits = geoStores
-        .map((row) => serviceabilityHit(point, row, cityByStore.get(row.id), now))
+        .map((row) => serviceabilityHit(
+          point,
+          row,
+          row.citySlug != null ? cityBySlug.get(row.citySlug) : cityByStore.get(row.id),
+          now,
+        ))
         .filter((hit): hit is ServiceabilityHit => hit != null);
 
       // Mixed rollout is expected: restaurants may have outlet coordinates

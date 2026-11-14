@@ -234,7 +234,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `config-city` | GET | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | JWT | `getCity` | One city |
 | `config-serviceability` | GET | `/config/serviceability` | `packages/modules/config/src/routes.ts` | JWT | `checkServiceability` | GeoHash candidate pre-filter + exact outlet distance/intake/city-hours; explicit `scope=store|city` |
 | `config-serviceability-reload` | POST | `/config/serviceability/reload` | `packages/modules/config/src/routes.ts` | admin | `rebuildServiceabilityIndex` | Rebuild GeoHash coverage index |
-| `config-store-geo` | PATCH | `/config/stores/:storeId/geo` | `packages/modules/config/src/routes.ts` | admin | `setStoreGeo` | Per-store serviceability coords override |
+| `config-store-geo` | PATCH | `/config/stores/:storeId/geo` | `packages/modules/config/src/routes.ts` | admin | `setStoreGeo` | Set outlet coords/radius and optional configured `citySlug`; exact city hours resolve from Store.citySlug; unknown city mapping or explicit mapping without outlet coords fails closed |
 | `config-flags` | GET | `/config/flags` | `packages/modules/config/src/routes.ts` | JWT | `listFlags` | Built-in + `faltu:flags` |
 | `config-flag` | GET | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | JWT | `getFlag` | One flag; killSwitch force-off |
 | `config-flag-update` | PATCH | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | admin | `updateFlag` | Write Redis overlay |

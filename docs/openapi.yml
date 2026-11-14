@@ -9455,11 +9455,11 @@ paths:
       tags:
       - Config
       summary: Per-store serviceability coords (admin)
-      description: 'SERVICEABILITY.md: set per-store delivery coverage center/radius.
+      description: 'Set outlet coordinates/radius and optional configured citySlug.
 
-        Overrides the city anchor for distance checks and the GeoHash index
+        A supplied citySlug must exist and requires real outlet coordinates. It controls the
 
-        (reload to re-index). radiusKm optional — falls back to city radius.
+        outlet''s city hours and SLA. The coverage index stays dirty until an admin rebuilds it.
 
         '
       operationId: setStoreGeo
@@ -9493,6 +9493,10 @@ paths:
                   type: number
                   exclusiveMinimum: 0
                   maximum: 100
+                citySlug:
+                  type: string
+                  pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+                  description: Optional slug of an existing configured city; binds outlet hours and SLA.
       responses:
         '200':
           description: Updated store geo
@@ -9513,6 +9517,9 @@ paths:
                     type: number
                   radiusKm:
                     type: number
+                    nullable: true
+                  citySlug:
+                    type: string
                     nullable: true
         '400':
           $ref: '#/components/responses/BadRequest'

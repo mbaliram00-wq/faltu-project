@@ -1268,9 +1268,19 @@ const orderStock: OrderServiceDeps = {
   getSlaMinutes: async (storeId: string) => {
     try {
       const cities = await listCities({ kv: configKv });
-      const hit = cities.find((c) => c.defaultStoreId === storeId);
+      const outlet = await prisma.store.findUnique({
+        where: { id: storeId },
+        select: { citySlug: true },
+      });
+      // An explicit but missing city configuration must not inherit a
+      // different legacy city's promise. Keep only a neutral fallback for
+      // displaying an old timeline while the mapping is repaired.
+      if (outlet?.citySlug != null) {
+        return cities.find((city) => city.slug === outlet.citySlug)?.slaMinutes ?? 10;
+      }
+      const hit = cities.find((city) => city.defaultStoreId === storeId);
       if (hit) return hit.slaMinutes;
-      const ggn = cities.find((c) => c.slug === 'gurgaon');
+      const ggn = cities.find((city) => city.slug === 'gurgaon');
       return ggn?.slaMinutes ?? 10;
     } catch {
       return 10;
@@ -2646,14 +2656,31 @@ app.get(
 // ponytail: city list cached 30s; openNow is computed per call from the
 // cached hours so it never lies across an open/close boundary — checkout
 // re-checks hours authoritatively (assertCheckoutAllowed below).
-let storeFulfillCache: { at: number; cities: Awaited<ReturnType<typeof listCities>> } | null = null;
+let storeFulfillCache: {
+  at: number;
+  cities: Awaited<ReturnType<typeof listCities>>;
+  citySlugByStoreId: Map<string, string | null>;
+} | null = null;
 async function getStoreFulfillment(storeId: string) {
   try {
     const now = Date.now();
     if (!storeFulfillCache || now - storeFulfillCache.at > 30_000) {
-      storeFulfillCache = { at: now, cities: await listCities({ kv: configKv }) };
+      const [cities, stores] = await Promise.all([
+        listCities({ kv: configKv }),
+        prisma.store.findMany({ select: { id: true, citySlug: true } }),
+      ]);
+      storeFulfillCache = {
+        at: now,
+        cities,
+        citySlugByStoreId: new Map(stores.map((store) => [store.id, store.citySlug])),
+      };
     }
-    const city = storeFulfillCache.cities.find((c) => c.defaultStoreId === storeId);
+    const citySlug = storeFulfillCache.citySlugByStoreId.get(storeId);
+    // A configured-but-unresolvable city association must not fall through to
+    // a different legacy default city; the admin must repair the mapping.
+    const city = citySlug != null
+      ? storeFulfillCache.cities.find((candidate) => candidate.slug === citySlug)
+      : storeFulfillCache.cities.find((candidate) => candidate.defaultStoreId === storeId);
     if (!city) return null;
     return {
       etaMinutes: city.slaMinutes,

@@ -16,7 +16,8 @@
 | 2 | [API.md](API.md) + [openapi.yml](openapi.yml) | Public HTTP contract |
 | 3 | [BACKEND_CANONICAL.md](BACKEND_CANONICAL.md) | Where backend code lives |
 | 4 | [ARCHITECTURE.md](ARCHITECTURE.md) | System design (**Partial** — mix of Stage 1 + Stage 2+) |
-| 5 | [adr/](adr/) + [ROADMAP.md](ROADMAP.md) | Decisions and future work |
+| 5 | [adr/](adr/) + [ROADMAP.md](ROADMAP.md) | Decisions and future work; see [ADR-047: explicit store city association](adr/047-explicit-store-city-association.md) |
+| 6 | [Architecture execution audit — 2026-11-14](audit/architecture-execution-2026-11-14.md) | Remediation status, blockers, rollout and verification evidence |
 
 If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_STATUS + API.md.
 
