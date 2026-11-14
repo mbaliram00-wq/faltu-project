@@ -1268,7 +1268,13 @@ const orderStock: OrderServiceDeps = {
   getSlaMinutes: async (storeId: string) => {
     try {
       const cities = await listCities({ kv: configKv });
-      const hit = cities.find((c) => c.defaultStoreId === storeId);
+      const outlet = await prisma.store.findUnique({
+        where: { id: storeId },
+        select: { citySlug: true },
+      });
+      const hit =
+        (outlet?.citySlug ? cities.find((city) => city.slug === outlet.citySlug) : undefined) ??
+        cities.find((city) => city.defaultStoreId === storeId);
       if (hit) return hit.slaMinutes;
       const ggn = cities.find((c) => c.slug === 'gurgaon');
       return ggn?.slaMinutes ?? 10;
@@ -2653,7 +2659,15 @@ async function getStoreFulfillment(storeId: string) {
     if (!storeFulfillCache || now - storeFulfillCache.at > 30_000) {
       storeFulfillCache = { at: now, cities: await listCities({ kv: configKv }) };
     }
-    const city = storeFulfillCache.cities.find((c) => c.defaultStoreId === storeId);
+    const outlet = await prisma.store.findUnique({
+      where: { id: storeId },
+      select: { citySlug: true },
+    });
+    const city =
+      (outlet?.citySlug
+        ? storeFulfillCache.cities.find((candidate) => candidate.slug === outlet.citySlug)
+        : undefined) ??
+      storeFulfillCache.cities.find((candidate) => candidate.defaultStoreId === storeId);
     if (!city) return null;
     return {
       etaMinutes: city.slaMinutes,
