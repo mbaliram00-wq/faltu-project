@@ -112,7 +112,45 @@ function hasRule(rules, action, resource, effect) {
  */
 function globMatches(pattern, candidate) {
   let source = '^';
-  const regexSpecial = new Set(['|', '\\', '{', '}', '(', ')', '[', ']', '^', '
+  const regexSpecial = new Set(['|', '\\', '{', '}', '(', ')', '[', ']', '^', '$', '.', '+']);
+
+  for (const char of pattern) {
+    if (char === '*') {
+      source += '.*';
+    } else if (char === '?') {
+      source += '.';
+    } else {
+      source += regexSpecial.has(char) ? `\\${char}` : char;
+    }
+  }
+
+  return new RegExp(`${source}$`).test(candidate);
+}
+
+function validateGlobMatcher() {
+  const cases = [
+    ['apps/*/src/*.ts', 'apps/backend/src/index.ts', true],
+    ['apps/*/src/*.ts', 'apps/backend/monolith/src/index.ts', true],
+    ['git push origin master*', 'git push origin master/rewrite', true],
+    ['feature?.v1', 'featureA.v1', true],
+    ['feature?.v1', 'featureAB.v1', false],
+    ['literal.+(value)', 'literal.+(value)', true],
+    ['literal.+(value)', 'literalXXvalue', false],
+    ['path/[segment]', 'path/[segment]', true],
+    ['path/[segment]', 'path/segment', false],
+  ];
+
+  let valid = true;
+  for (const [pattern, candidate, expected] of cases) {
+    const actual = globMatches(pattern, candidate);
+    if (actual !== expected) {
+      fail(`glob matcher: ${JSON.stringify(pattern)} against ${JSON.stringify(candidate)} expected ${expected}, got ${actual}`);
+      valid = false;
+    }
+  }
+  if (valid) pass(`OpenCode V2 whole-value wildcard matcher (${cases.length} cases)`);
+}
+
 function effectiveEffect(rules, action, candidatePath) {
   const matches = rules.filter((rule) =>
     rule.action === action && globMatches(rule.resource, candidatePath)
@@ -157,6 +195,7 @@ function main() {
   const primaryIds = [];
   const childIds = profileIds.filter((id) => id !== 'faltu-lead');
   const profileRules = new Map();
+  validateGlobMatcher();
 
   for (const file of profileFiles) {
     const id = file.replace(/\.md$/, '');
@@ -219,6 +258,25 @@ function main() {
 
     if (!hasRule(rules, 'subagent', '*', 'deny')) {
       fail(`${file}: recursive subagent delegation must be denied by default`);
+    }
+
+    if (mode === 'subagent' &&
+        rules.some((rule) => rule.action === 'subagent' && rule.effect === 'allow')) {
+      fail(`${file}: subagents must not receive any recursive delegation allow`);
+    }
+
+    const readOnlyProfiles = new Set([
+      'product-architect',
+      'qa-reliability',
+      'security-reviewer',
+      'devops-observability',
+      'data-migration-reviewer',
+      'rea-researcher',
+      'localization-accessibility-reviewer',
+    ]);
+    if (readOnlyProfiles.has(id) &&
+        rules.some((rule) => rule.action === 'edit' && rule.effect === 'allow')) {
+      fail(`${file}: read-only profile must not have any edit allow rule`);
     }
 
     if (mode === 'subagent') {
@@ -290,6 +348,12 @@ function main() {
     const rules = profileRules.get(agentId);
     if (!rules) fail(`Missing profile required for permission expectation: ${agentId}`);
     else expectEffectiveEffect(agentId, rules, action, candidatePath, expected);
+  }
+
+  for (const [agentId, rules] of profileRules) {
+    expectEffectiveEffect(agentId, rules, 'read', 'apps/backend/monolith/.env', 'deny');
+    expectEffectiveEffect(agentId, rules, 'read', 'apps/backend/monolith/.env.production', 'deny');
+    expectEffectiveEffect(agentId, rules, 'read', '.env.example', 'allow');
   }
 
   if (primaryIds.length !== 1 || primaryIds[0] !== 'faltu-lead') {
