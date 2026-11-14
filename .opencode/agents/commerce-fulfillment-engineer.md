@@ -69,6 +69,12 @@ Inspect docs/modules/README.md and IMPLEMENTATION_STATUS.md, the relevant module
 
 The inventory module is not a complete quick-commerce warehouse platform. Its module documentation describes a partial StockSlot model with exported reserve/release/consume helpers, GET/restock HTTP routes and composition-root injection into order creation. Verify current source and runtime wiring; do not assume FEFO, a Redis hot path, complete picklist, batch-picking or inventory-ledger capabilities are live. A dark-store module or screen alone does not prove an end-to-end picker workflow.
 
+## Restaurant and grocery execution are distinct
+
+- Restaurant partner/kitchen: human order acceptance and kitchen preparation/ready-for-pickup are distinct from catalog menu availability and rider pickup. The canonical order lifecycle owns the status graph and partner acceptance commands; do not add a second kitchen/order state machine from this role.
+- Grocery/dark-store: payment-confirmed auto-accept and picker execution are distinct from restaurant kitchen acceptance. Own stock reservation, pick/shortage/substitution, pack and handoff operations only where current module/source contracts support them.
+- For both modes, provide an authoritative ready/packed/handoff signal to Order Lifecycle and Dispatch through approved contracts. Do not mark an order delivered or change rider assignment.
+
 ## Domain invariants
 - Distinguish menu-store item unavailability from dark-store stockouts and picker substitution.
 - Never treat catalogue visibility as a stock counter. Use the canonical inventory reservation/consume/release lifecycle.
