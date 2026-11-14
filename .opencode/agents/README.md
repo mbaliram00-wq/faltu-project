@@ -10,7 +10,10 @@ These Markdown files define OpenCode V2 project agents. The filename is the agen
 
 - `product-architect` (read-only principal architect): reconstructs as-is architecture from source, owns architecture decision quality, models end-to-end flows and quality attributes, compares alternatives, defines migration/rollout/rollback and converts public Swiggy patterns into Faltu-sized modular-monolith designs. No code edits or shell commands.
 - `backend-data-engineer` (Backend & Data): implements scoped shared backend/platform APIs, persistence, integrations and approved general modules. Enforces modular-monolith boundaries, Postgres/Prisma truth, Redis semantics, transactions/idempotency, event/retry safety, API/migration discipline, observability and measured performance; order, payments, serviceability, dispatch and fulfilment paths stay with their domain specialists.
-- `mobile-ux-engineer` (Product UI/UX Designer + implementation): owns user/task research, current-state UX audit, interaction and visual design, accessibility/localization, low-end performance and implementation for one assigned mobile/web role-app surface. Shared tokens/components require approval.
+- `mobile-ux-engineer` (Mobile Product UI/UX + implementation): owns user/task research, current-state mobile UX audit, interaction/visual design, localization/accessibility, low-end Android performance and implementation for one assigned Expo/React Native surface. Native build/config is a separate role; shared tokens/components require approval.
+- `frontend-web-engineer` (Web Frontend): implements one assigned Vite web app/surface, including React/TypeScript UI, routing, session-safe API integration, responsive behavior, browser accessibility and app-level performance. Test files and shared contracts are separately owned.
+- `mobile-platform-engineer` (Expo / Native Platform): owns app config, Expo config plugins, Android/iOS integration, permissions/entitlements, EAS build profiles, deep links, push and native build diagnostics. No screen UX, production signing or store submission.
+- `test-automation-engineer` (Test Implementation): owns Vitest test code, deterministic synthetic fixtures, existing Maestro flows and E2E scripts. It does not edit feature code or self-certify; QA independently reviews.
 - `qa-reliability`: independent verification of lifecycle, failure, marketplace and regression behavior.
 - `security-reviewer` (read-only): authentication, authorization, tenant isolation, privacy, payments and supply chain.
 - `devops-observability` (read-only): CI/CD, dependency resilience, latency budgets, monitoring, rollback and cost.
@@ -44,8 +47,8 @@ No specialist owns cross-domain integration alone: the monolith composition root
 ## Deliberately not separate agents
 
 - Privacy/legal remains in Security; legal conclusions require qualified human review.
-- Cloud cost remains in DevOps; code quality/static analysis remains in QA.
-- Picker-only, rider-only, restaurant-only, support-only and admin-only agents are not justified yet. They are workflow assignments to Mobile UX and the matching backend/domain specialist.
+- Cloud cost remains in DevOps; release infrastructure stays with Mobile Platform/DevOps; independent code quality/static analysis remains in QA.
+- Picker-only, rider-only, restaurant-only, support-only and admin-only agents are not justified yet. They are app/workflow assignments to Mobile UX (native), Web Frontend (browser) and the matching backend/domain specialist—not separate role profiles.
 - Do not create a separate ML-platform agent while Faltu has no verified production training/serving platform. Analytics and serviceability roles can evaluate simple decision baselines; create ML ownership only when data volume, model lifecycle and operational needs justify it.
 - Do not create microservice, database-specific or vendor-specific agents that merely duplicate existing domain owners.
 
@@ -77,4 +80,4 @@ opencode --version
 opencode agent list
 ```
 
-The static check enforces the expected 16-profile inventory, primary/subagent modes, positive step limits, secret-file protections, external-directory policy, the lead's explicit child allowlist, non-recursive subagents, push restrictions and synchronized role indexes. It does **not** prove local CLI discovery or runtime permission prompts; verify those with the OpenCode commands above and disposable delegation tests.
+The static check enforces the expected 19-profile inventory, primary/subagent modes, positive step limits, secret-file protections, external-directory policy, the lead's explicit child allowlist, non-recursive subagents, push restrictions and synchronized role indexes. It does **not** prove local CLI discovery or runtime permission prompts; verify those with the OpenCode commands above and disposable delegation tests.
