@@ -33,7 +33,7 @@
 
 ### Bihar city configuration
 
-The city catalog is still code defaults plus Redis overlays. At this base commit it contains only Gurgaon and Bengaluru. The new admin assignment endpoint can assign an outlet only to an already-configured city.
+The city catalog is still code defaults plus Redis overlays. At this base commit it contains only Gurgaon and Bengaluru. The new admin assignment endpoint can assign an outlet only to an already-configured city. Track the durable city registry, admin CRUD and Bihar launch enablement in [issue #231](https://github.com/mbaliram00-wq/faltu-project/issues/231).
 
 Before any Bihar outlet can be approved for production, implement a durable city registry/admin lifecycle (prefer Postgres as source of truth, with Redis only as a cache/overlay), then configure and verify each launch city using real operational inputs:
 - city name/slug and timezone;
