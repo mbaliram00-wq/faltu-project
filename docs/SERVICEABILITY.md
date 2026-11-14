@@ -35,6 +35,14 @@ References:
 | Quote/checkout enforcement | `packages/modules/cart` + monolith composition | Rechecks the actual cart outlet and destination; quote and checkout are server-authoritative |
 | Post-order rider position | `packages/modules/dispatch` | Rider GPS and ETA after assignment; not a pre-order delivery promise |
 
+### Outlet-to-city ownership (2026-11-14)
+
+- `Store.citySlug` is the explicit association for non-default outlets. It selects the city timezone, operating hours and SLA; it is not inferred from the buyer-supplied pin city.
+- Admins set outlet coordinates, radius and optional `citySlug` together through `PATCH /config/stores/:storeId/geo`. The slug must resolve to an existing city configuration.
+- Legacy rows with `citySlug = null` continue to use the existing `CityConfig.defaultStoreId` mapping. Do not use that legacy fallback to model additional outlets.
+- An explicit city mapping without outlet coordinates, or a slug absent from current city config, is not serviceable. This prevents a new outlet from inheriting a generic city-center delivery point or silently skipping city-hours checks.
+- Adding a Bihar city still requires approved fees, hours, SLA, radius, timezone and real outlet coordinates. This change does not invent Patna, Gaya or other city operating values.
+
 ## Destination selection contract
 
 1. On app open, use a cached buyer-confirmed location for fast rendering, then refresh its serviceability.
