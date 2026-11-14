@@ -1265,6 +1265,17 @@ function mapOfferRow(row: OfferRow): DispatchOffer {
 }
 
 /**
+ * Candidate GPS enrichment should be centered on the order's actual outlet.
+ * The configured city anchor remains a legacy fallback for stores without coords.
+ */
+export function riderCandidateLookupAnchor(
+  storePoint: LatLng | null | undefined,
+  fallbackAnchor: LatLng,
+): LatLng {
+  return storePoint ?? fallbackAnchor;
+}
+
+/**
  * Gather the six Delivery Matching factors for a pool (docs/DELIVERY_MATCHING.md).
  * Missing signals stay null → neutral 0.5 in normalization, never a silent zero.
  */
@@ -1281,7 +1292,8 @@ async function gatherFactorInputs(
 ): Promise<RiderFactorInput[]> {
   const locById = new Map<string, RiderLocation>();
   if (deps.geoIndexKv) {
-    const near = await findNearbyRiders(anchor, radiusKm, deps.geoIndexKv, pool.length);
+    const lookupAnchor = riderCandidateLookupAnchor(storePoint, anchor);
+    const near = await findNearbyRiders(lookupAnchor, radiusKm, deps.geoIndexKv, pool.length);
     for (const l of near) locById.set(l.riderId, l);
   }
   for (const id of pool) {
