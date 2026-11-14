@@ -37,8 +37,8 @@ These are not safe to repair by blindly changing quantities. Keep [#172](https:/
 
 ## Source changes on the review branch
 
-1. `packages/db/prisma/schema.prisma` — nullable `Store.citySlug` plus index.
-2. `packages/db/prisma/migrations/20261114090000_store_city_slug/migration.sql` — additive nullable column and index; no destructive changes or data backfill.
+1. `packages/db/prisma/schema.prisma` — nullable `Store.citySlug` plus index; new Store rows default to Bihar state, without rewriting existing rows.
+2. `packages/db/prisma/migrations-baseline/20261114120000_store_city_slug/migration.sql` — additive nullable column and index; no destructive changes or data backfill.
 3. `packages/modules/config/src/service.ts` — validates an explicit city slug against configured cities; store-specific probes resolve city from the outlet; unknown city or incomplete explicit outlet location fails closed.
 4. `packages/modules/config/src/routes.ts` — admin-only store geo update accepts optional city slug.
 5. `apps/backend/monolith/src/server.ts` — store fulfilment metadata and SLA resolve explicit outlet city; fulfilment mapping uses a 30-second batch cache.
