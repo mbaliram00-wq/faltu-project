@@ -10,6 +10,9 @@ permissions:
     resource: "apps/*-mobile/**"
     effect: allow
   - action: edit
+    resource: "apps/*-web/**"
+    effect: deny
+  - action: edit
     resource: "apps/buyer-app/**"
     effect: ask
   - action: edit
