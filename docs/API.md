@@ -653,6 +653,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` returns eligible outlet hits (`scope=store`) using GeoHash candidates + exact distance/intake checks; city-anchor fallback is labelled `scope=city`; optional `storeId` probes any outlet, not only the city default |
 | `POST` | `/config/serviceability/reload` | admin | Rebuild GeoHash coverage index (city anchors + per-store coords) |
 | `PATCH` | `/config/stores/:storeId/geo` | admin | Per-store serviceability center: `{ lat, lng, radiusKm? }` — overrides city anchor (reload to re-index) |
+| `PATCH` | `/config/stores/:storeId/city` | admin | Assign `{ citySlug }` from configured city list; explicit Store.citySlug controls city hours/SLA, and the GeoHash candidate index is marked dirty until reload |
 | `POST` | `/orders/:id/substitute` | picker | Swap out-of-stock item during PICKING; same category, ≤1.3× price; total unchanged (delta reported); buyer notified |
 | `GET` | `/orders/:id/picklist` | order owner; matching active store staff (picker/packer/partner/manager); admin/support | Server-owned pick list and read-only per-line progress |
 | `PATCH` | `/orders/:id/picklist/item` | assigned picker only | Body `{ productId, pickedQty, reason? }`; requires `status=PICKING` and `Order.pickerId === auth.sub`; `reason` (`DAMAGED` \| `EXPIRED` \| `NOT_STOCKED`) only on a short pick, cleared at full qty |
