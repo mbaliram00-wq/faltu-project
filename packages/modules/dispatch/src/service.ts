@@ -1280,8 +1280,11 @@ async function gatherFactorInputs(
   dropoff?: LatLng | null,
 ): Promise<RiderFactorInput[]> {
   const locById = new Map<string, RiderLocation>();
+  // GeoHash candidates must be centered on this order's outlet, not the
+  // process-wide demo anchor. Keep the anchor only as the legacy no-geo fallback.
+  const pickup = storePoint ?? anchor;
   if (deps.geoIndexKv) {
-    const near = await findNearbyRiders(anchor, radiusKm, deps.geoIndexKv, pool.length);
+    const near = await findNearbyRiders(pickup, radiusKm, deps.geoIndexKv, pool.length);
     for (const l of near) locById.set(l.riderId, l);
   }
   for (const id of pool) {
@@ -1323,7 +1326,7 @@ async function gatherFactorInputs(
   const maxIdle = knownIdle.length > 0 ? Math.max(...knownIdle) : null;
   const surge = deps.getSurgeMultiplier ? await deps.getSurgeMultiplier() : 1.0;
   const zoneSurge = deps.getZoneSurgeMultiplier
-    ? await deps.getZoneSurgeMultiplier(await storeCellOf(storeId, anchor, deps))
+    ? await deps.getZoneSurgeMultiplier(await storeCellOf(storeId, pickup, deps))
     : null;
   const surgeMultiplier = zoneSurge ?? surge;
   // Fetch surge acceptance rates for all riders in pool.
@@ -1346,8 +1349,7 @@ async function gatherFactorInputs(
   const etaMin = deps.etaProvider
     ? (a: LatLng, b: LatLng) => deps.etaProvider!(a, b)
     : async (a: LatLng, b: LatLng) => kmToEtaMin(haversineKm(a, b));
-  // Travel time is measured from the order's real store, not the city anchor.
-  const pickup = storePoint ?? anchor;
+  // Travel time and geo candidate discovery share the same order-specific pickup.
   return Promise.all(
     pool.map(async (riderId, i) => {
       const loc = locById.get(riderId);
