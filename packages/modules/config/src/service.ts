@@ -1518,14 +1518,20 @@ export async function setStoreGeo(
   const data: Record<string, unknown> = { lat, lng };
   if (radiusKm !== null) data['radiusKm'] = radiusKm;
   if (citySlug !== undefined) data['citySlug'] = citySlug;
-  const updated = await (api.update as (a: object) => Promise<{ id: string }>)({
+  const updated = await (api.update as (a: object) => Promise<{ id: string; citySlug?: string | null }>)({
     where: { id: storeId },
     data,
   });
   if (!updated) {
     throw notFound(`Store not found: ${storeId}`);
   }
-  return { storeId, lat, lng, radiusKm, ...(citySlug ? { citySlug } : {}) };
+  return {
+    storeId,
+    lat,
+    lng,
+    radiusKm,
+    citySlug: updated.citySlug ?? citySlug ?? null,
+  };
 }
 
 /**
