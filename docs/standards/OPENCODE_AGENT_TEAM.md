@@ -14,7 +14,7 @@ Faltu's current boundary remains an Express modular monolith with domain package
 
 ## Team model
 
-One primary coordinator, nine core platform/product/verification roles and nine on-demand domain specialists. Use the core roles to implement and validate surfaces; invoke domain specialists only for their explicitly owned business boundaries. Use only the roles required by the task.
+One primary coordinator, nine core platform/product/verification roles and ten on-demand domain specialists. Use the core roles to implement and validate surfaces; invoke domain specialists only for their explicitly owned business boundaries. Use only the roles required by the task.
 
 The Product Architect is the independent architecture decision analyst: it reconstructs current behavior from source and runtime wiring; models buyer, partner, rider, picker and staff journeys; prepares context/container/sequence/data-flow views; challenges proposed complexity; compares alternatives against correctness, reliability, latency, security, cost, operability and reversibility; and returns a decision-ready design with migration, rollout and rollback. It remains read-only; the lead and domain owners implement the decision.
 
@@ -46,7 +46,8 @@ The Product Architect is the independent architecture decision analyst: it recon
 | `dispatch-routing-engineer` | Rider availability/location, H3 candidate pool, offers/assignment, route/map-match, stage ETA and stuck/offline delivery recovery | Dispatch/ETA/map-match package edits allowed; order/server/inventory/schema integration asks | Rider matching, route/ETA, GPS, assignment and dispatch reliability |
 | `order-lifecycle-engineer` | Canonical commercial order graph, OrderEvent history, idempotency, acceptance rules, proof gates and lifecycle recovery | Order package edits allowed; state-machine, server-composition, event-bus, schema and cross-domain edits ask | Order creation/status/timeline, restaurant acceptance versus dark-store auto-accept, proof, cancellation/return race or recovery |
 | `commerce-fulfillment-engineer` | Inventory reserve/release/consume, picker/substitution, packing, dark-store execution, supplier receiving and physical return/restock | Inventory/darkstore/supplier/returns edits allowed; catalog/dispatch/order/server/schema changes routed or ask | Stock, picking, substitution, fulfilment handoff and warehouse/store operation |
-| `payments-ledger-engineer` | UPI/COD/PSP intents, webhook verification/dedup, refunds, payouts, ledger and reconciliation | All financial edits ask; no live-money or PSP-account access | Payment, refund, payout, settlement or money-integrity task |
+| `payments-ledger-engineer` | UPI/COD/PSP intents, webhook verification/dedup, refund execution, payouts, ledger and reconciliation | All financial edits ask; no live-money or PSP-account access |
+| `support-resolution-engineer` | Buyer support-case lifecycle, message/timeline integrity, triage and case-scoped refund authorization | Support package only; order/payment/returns, app UI, schema and composition edits require approval | Payment, refund, payout, settlement or money-integrity task |
 | `localization-accessibility-reviewer` | Actual per-app English/Hindi and approved Bihar-language coverage (Bhojpuri, Maithili, Urdu), accessible workflows and low-end-device usability | Read-only | Locale rollout, voice/input comprehension, RTL where Urdu is enabled, TalkBack/VoiceOver/keyboard or critical-task accessibility audit |
 | `analytics-experimentation-engineer` | Privacy-minimized event contracts, metric definitions, data-quality validation and marketplace-safe experiments | `packages/analytics` scoped; event-bus, monolith/app emitters, schema and docs ask | Funnel/ops instrumentation, serviceability/ETA/dispatch scorecards, experiment design or data-quality defect |
 | `data-migration-reviewer` | Prisma/PostgreSQL migration, backfill, lock, compatibility and rollback review | Read-only; no shell or DB commands | Schema, index, backfill, migration and data deletion changes |
@@ -56,7 +57,8 @@ The Product Architect is the independent architecture decision analyst: it recon
 
 - **Serviceability vs dispatch:** Serviceability owns pre-order outlet/product eligibility; dispatch owns post-order rider assignment, rider location and route execution. The current Faltu serviceability HTTP surface is mounted from `config` (`GET /config/serviceability`) and the GeoHash coverage index is not the dispatch H3 rider index. `catalog` owns product/store discovery; `cart` and the composition root enforce quote/checkout revalidation. Shared ETA changes require lead coordination.
 - **Order vs payment:** Order owns the commercial lifecycle and canonical state machine. Payments owns PSP truth, payment/refund state and financial ledger. Neither may infer completion from the other's request acceptance.
-- **Order vs fulfilment:** Order owns status/timeline. Commerce Fulfilment owns stock/picking/packing operations. Stock and picking effects remain injected into the order flow through the composition root.
+- **Order vs fulfilment:** Order owns status/timeline, including restaurant acceptance/preparation and grocery auto-accept/picking transitions. Commerce Fulfilment owns stock/picking/packing and operational readiness. Stock and picking effects remain injected into the order flow through the composition root.
+- **Support vs business truth:** Support Resolution owns support cases/messages and reads the injected order timeline. It can authorize a support-role refund only through the existing exact case/order/buyer gate; Payments owns refund execution/ledger, Order owns status, and Returns/Fulfilment owns physical return/restock.
 - **Search vs analytics:** Catalog/search owns deterministic retrieval and catalog constraints. Analytics owns event definitions, evaluation and experiment methodology. LLM output is never catalog truth.
 - **Partner/rider/staff apps:** Mobile UX owns native screen design/implementation; Web Frontend owns Vite browser surfaces; Mobile Platform owns native build/config; Test Automation owns tests/fixtures; QA independently reviews. Domain specialists own backend contracts. Do not create one agent per app role.
 
@@ -98,7 +100,7 @@ The lead rejects vague or mixed-scope tasks and splits them before dispatch. Chi
 
 ## Orchestration and concurrency
 
-- Normal flow: one scoped implementation owner, then independent QA. For test-only changes, Test Automation authors the tests and QA reviews them independently. Add Security, Architecture, Migration Review, DevOps, REA or another specialist only when a concrete trigger applies.
+- Normal flow: one scoped implementation owner, then independent QA. Support-case work routes to Support Resolution; payment execution and order changes remain separate owners. For test-only changes, Test Automation authors the tests and QA reviews them independently. Add Security, Architecture, Migration Review, DevOps, REA or another specialist only when a concrete trigger applies.
 - Default max: two concurrent child sessions. A third read-only review is allowed only for independent, material risk reduction.
 - One writer per overlapping file set. Never parallelize writers on Prisma schema/migrations, package manifests/lockfiles, API contracts, order/payment state machine, shared UI primitives or composition-root integration.
 - Child sessions do not guarantee separate Git worktrees. Assume a shared workspace unless distinct worktrees are explicitly created and verified; otherwise serialize writes.
@@ -180,7 +182,7 @@ For Swiggy UX evidence and Faltu-specific adaptations, see [SWIGGY_UI_UX_PATTERN
 
 ## Verification and evidence
 
-Use repository-supported Node/pnpm versions. Run `pnpm check:agents` to validate the exact 19-profile inventory, frontmatter, permission invariants, global external-directory denial and role-index synchronization. Its focused test is `pnpm test -- docs/scripts/check-agents.test.mjs`. Current root scripts include:
+Use repository-supported Node/pnpm versions. Run `pnpm check:agents` to validate the exact 20-profile inventory, frontmatter, permission invariants, global external-directory denial and role-index synchronization. Its focused test is `pnpm test -- docs/scripts/check-agents.test.mjs`. Current root scripts include:
 - `pnpm check:agents` for agent-policy validation.
 - `pnpm check:monorepo` for workspace/API/env/docs checks.
 - `pnpm verify` for full build, typecheck, tests, coverage, lint and repository gates.
@@ -200,7 +202,7 @@ Official references:
 
 - [ ] Run `pnpm check:agents` and `pnpm test -- docs/scripts/check-agents.test.mjs`.
 - [ ] Run `opencode --version`; confirm V2 support.
-- [ ] Run `opencode agent list`; verify all 19 profiles are discoverable.
+- [ ] Run `opencode agent list`; verify all 20 profiles are discoverable.
 - [ ] Test lead delegation to Serviceability, Order, Dispatch, Web Frontend, Mobile Platform and Test Automation using disposable tasks.
 - [ ] Confirm Web Frontend cannot write mobile apps/tests; Mobile UX cannot write web apps/tests/Maestro; Mobile Platform cannot write app feature source; Test Automation cannot write feature code.
 - [ ] Confirm a child cannot launch another subagent.
