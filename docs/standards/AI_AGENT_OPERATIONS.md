@@ -23,13 +23,13 @@ For cross-domain or high-risk design, invoke `product-architect` before implemen
 
 ## Specialist selection
 
-- Pre-order store/product/menu eligibility, catalog/search relevance and customer-location coverage → `serviceability-marketplace-engineer`. The live serviceability route is in `config`; catalog owns product/search discovery and cart/composition enforces checkout. Dynamic capacity/traffic/road-time promises are not live merely because target docs mention them.
+- Pre-order buyer discovery/sellability (restaurant menu representation/availability versus grocery catalogue/product representation), catalog/search relevance and customer-location coverage → `serviceability-marketplace-engineer`. It does not own grocery stock quantities/reservations. The live serviceability route is in `config`; cart/composition enforces checkout. Dynamic capacity/traffic/road-time promises are not live merely because target docs mention them.
 - Rider supply, candidate matching, GPS, offers, assignments, route/ETA and offline delivery → `dispatch-routing-engineer`.
 - Order creation/status/timeline, canonical transitions, OrderEvent, idempotency, menu-store acceptance timeout, dark-store auto-accept, delivery proof, cancellation and return recovery → `order-lifecycle-engineer`. Payment truth, stock operations and rider assignment remain separate owners.
-- Stock reservation, picking, substitution, packing, dark-store, supplier receiving or physical returns → `commerce-fulfillment-engineer`.
+- Grocery stock counts/adjustments/reservation, picking, substitution, packing, dark-store, supplier receiving or physical returns → `commerce-fulfillment-engineer`. Restaurant menu 86/unlist is distinct from grocery stock truth. Supplier receiving is not supplier/partner onboarding or compliance.
 - Payment, PSP, COD/UPI, refund execution, payout, ledger or webhook trust → `payments-ledger-engineer`.
 - Buyer support cases, case timeline, support/admin authorization, deterministic intent triage and support-role refund authorization → `support-resolution-engineer`; refunds remain Payments-owned and order facts remain Order Lifecycle-owned.
-- Shared backend/platform endpoints, Prisma data access, integrations or general modules not owned by a domain specialist → `backend-data-engineer` (inspect live wiring; cover auth/tenant scope, transactions/idempotency, event/retry safety, performance, API contracts and migrations; specialist domain paths stay approval-gated).
+- Shared backend/platform endpoints, Prisma data access, integrations or general modules not owned by a domain specialist → `backend-data-engineer` (inspect live wiring; cover auth/tenant scope, transactions/idempotency, event/retry safety, performance, API contracts and migrations; specialist domain paths stay approval-gated). Store/restaurant partner onboarding with no implemented domain owner requires Product Architect first, then bounded Backend & Data work with Security/Migration review as triggered.
 - One assigned Expo/React Native app or mobile workflow needing UX design/implementation → `mobile-ux-engineer` (researches the task, audits current screens, designs states/hierarchy and implements only that mobile surface; native build/config and tests are separately owned).
 - One assigned Vite web app route, browser workflow, responsive layout or web interaction → `frontend-web-engineer` (implements only the named web app; shared API/tokens/contracts require approval).
 - Expo SDK/config plugins, Android/iOS native files, permissions/entitlements, EAS build profiles and native build troubleshooting → `mobile-platform-engineer` (no screen UX, production signing, OTA publication or store submission).
@@ -67,6 +67,8 @@ Use the narrowest owner that matches the changed source and user workflow. This 
 | `rea-researcher` | Read-only authorized observable flows and dated public evidence |
 
 ## Current-state guardrails for the refined roles
+
+- **Partner onboarding gap:** repository audit describes merchant onboarding as absent; `rider-onboarding` is a package directory not imported by the current monolith composition. Do not infer onboarding/KYC from package presence or aspirational docs. Product Architect owns domain design; Backend & Data implements only after policy, auth, document/PII and data ownership are explicit.
 
 - **Serviceability:** inspect `packages/modules/config/src/service.ts` and routes, `packages/modules/catalog`, cart quote/checkout and `apps/backend/monolith/src/server.ts`. Current geo/hours checks and an optional GeoHash index must not be described as dynamic traffic/rider-capacity optimization. GeoHash store coverage and H3 rider lookup are different indexes.
 - **Order:** inspect the canonical state machine, repository transaction, proof policy and role access code. Restaurant human acceptance and dark-store auto-accept/picking are separate paths. Cancellation, refund, stock release/restock and payout settlement are not interchangeable states.
