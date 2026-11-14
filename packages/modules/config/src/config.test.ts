@@ -932,6 +932,36 @@ describe('serviceability', () => {
     expect(r.serviceable).toBe(false);
   });
 
+  it('fails closed when an explicitly city-mapped outlet has incomplete coordinates', async () => {
+    const storeId = 'restaurant-city-without-coordinate-pair';
+    const findUnique = vi.fn().mockResolvedValue({
+      id: storeId,
+      citySlug: 'gurgaon',
+      lat: 28.4595,
+      lng: null,
+      radiusKm: 3,
+      isOpen: true,
+      intakeMode: 'OPEN',
+      cuisine: null,
+      approvedAt: null,
+    });
+    const prisma = { store: { findUnique, findMany: vi.fn(), update: vi.fn() } };
+
+    const result = await checkServiceability(
+      {
+        lat: 28.4595,
+        lng: 77.0266,
+        storeId,
+        now: new Date('2026-07-25T12:00:00.000Z'),
+      },
+      { prisma: prisma as never },
+    );
+
+    expect(result.serviceable).toBe(false);
+    expect(result.best).toBeNull();
+    expect(result.hits).toEqual([]);
+  });
+
   it('fails closed when an outlet has an unknown explicit city mapping', async () => {
     const findUnique = vi.fn().mockResolvedValue({
       id: 'restaurant-unknown-city',
