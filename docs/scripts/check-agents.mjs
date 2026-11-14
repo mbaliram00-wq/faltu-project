@@ -289,6 +289,31 @@ export function validateAgentProfile(id, source) {
     forbidAllow('packages/**');
   }
 
+  if (id === 'backend-data-engineer') {
+    requirePermission('edit', 'apps/backend/**', 'allow');
+    requirePermission('edit', 'packages/modules/**', 'deny');
+    requirePermission('edit', 'packages/modules/cart/**', 'allow');
+    requirePermission('edit', 'packages/modules/compliance/**', 'allow');
+    requirePermission('edit', 'packages/modules/config/**', 'allow');
+    requirePermission('edit', 'packages/modules/moderation/**', 'allow');
+    requirePermission('edit', 'packages/modules/notification/**', 'allow');
+    requirePermission('edit', 'packages/modules/support/**', 'ask');
+    requirePermission('edit', 'packages/modules/catalog/**', 'ask');
+    requirePermission('edit', 'packages/modules/inventory/**', 'ask');
+    requirePermission('edit', 'packages/modules/order/**', 'ask');
+    requirePermission('edit', 'packages/modules/payment/**', 'ask');
+    requirePermission('edit', 'packages/modules/dispatch/**', 'ask');
+    requirePermission('edit', 'packages/modules/returns/**', 'ask');
+    requirePermission('edit', 'packages/modules/supplier/**', 'ask');
+    requirePermission('edit', 'packages/db/prisma/**', 'ask');
+    forbidAllow('packages/modules/support/**');
+    const moduleDenyIndex = indexOfRule('edit', 'packages/modules/**', 'deny');
+    const supportAskIndex = indexOfRule('edit', 'packages/modules/support/**', 'ask');
+    if (moduleDenyIndex >= 0 && supportAskIndex >= 0 && supportAskIndex <= moduleDenyIndex) {
+      add('support ownership approval must follow the broad module deny');
+    }
+  }
+
   if (id === 'support-resolution-engineer') {
     requirePermission('edit', 'packages/modules/support/**', 'allow');
     for (const resource of [
