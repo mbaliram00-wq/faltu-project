@@ -41,7 +41,8 @@ make setup            # install, start local dependencies, prepare schema/seed/b
 make dev              # monolith :3000 + WebSocket gateway :3001
 pnpm test             # unit tests
 pnpm test:integration # PostgreSQL/Redis integration against guarded disposable DB
-pnpm check:monorepo   # workspace, API, env and docs checks
+pnpm check:monorepo   # workspace, API, env, docs, migration and agent-policy checks
+pnpm check:agents      # agent inventory, frontmatter, permission and documentation consistency
 pnpm verify           # full repository gate: typecheck, tests/coverage, lint, build and checks
 pnpm demo:e2e         # lifecycle smoke; confirm the current required local config first
 ```
@@ -84,6 +85,8 @@ These are ownership rules, not claims that every target capability is implemente
 Cross-domain seams are coordinated by `faltu-lead` and wired at the monolith composition root. Keep one writer per overlapping file set.
 
 ## OpenCode V2 agent team
+
+The root `opencode.json` denies `external_directory` access for every profile. Keep this boundary in place; do not grant agents access to paths outside the project workspace without explicit security review.
 
 Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is [`.opencode/agents/README.md`](.opencode/agents/README.md). The team contains one primary coordinator and 15 scoped subagents. Use the profiles as the permission and task contracts; this file is the repository-wide invariant layer.
 
@@ -142,7 +145,7 @@ Before calling work complete:
 
 - Inspect the full diff and confirm only scoped paths changed; check for secret/config leakage and accidental contract or dependency changes.
 - Run focused tests for the owning domain, including negative paths, replay, concurrency and dependency failure. Run app builds/device checks when app code changes and the environment supports them.
-- Run `pnpm check:monorepo` and `pnpm verify` when a real local checkout permits it. Do not weaken checks or alter tests just to make a gate pass.
+- Run `pnpm check:agents`, `pnpm check:monorepo` and `pnpm verify` when a real local checkout permits it. Do not weaken checks or alter tests just to make a gate pass.
 - Synchronize API, env, module and implementation-status docs in the same change where required.
 - Record rollout/rollback, observability, known failure modes, residual risks and exact unverified items.
 - Report branch and revision, profiles actually invoked, changed files, exact commands/working directory/exit codes, CI links, acceptance results and what was not tested.
