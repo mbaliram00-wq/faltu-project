@@ -1596,7 +1596,7 @@ function serviceabilityHit(
   // Coordinates are an atomic pair. An explicitly city-mapped outlet must
   // have its own coordinates; never silently place it at a generic city anchor.
   const hasOutletCoords = row?.lat != null && row.lng != null;
-  if (row?.citySlug && !hasOutletCoords) return null;
+  if (row?.citySlug != null && !hasOutletCoords) return null;
   const lat = hasOutletCoords ? row.lat : city?.lat;
   const lng = hasOutletCoords ? row.lng : city?.lng;
   if (lat == null || lng == null) return null;
@@ -1691,10 +1691,10 @@ export async function checkServiceability(
       if (!row) {
         return { lat, lng, scope: 'store', serviceable: false, best: null, hits: [] };
       }
-      const city = row.citySlug ? cityBySlug.get(row.citySlug) : legacyCity;
+      const city = row.citySlug != null ? cityBySlug.get(row.citySlug) : legacyCity;
       // Unknown explicit city mappings fail closed; a stale slug must never
       // skip operating-hours checks by falling through to an unscoped outlet.
-      if (row.citySlug && !city) {
+      if (row.citySlug != null && !city) {
         return { lat, lng, scope: 'store', serviceable: false, best: null, hits: [] };
       }
       const hit = serviceabilityHit(point, row, city, now);
@@ -1747,7 +1747,7 @@ export async function checkServiceability(
         .map((row) => serviceabilityHit(
           point,
           row,
-          row.citySlug ? cityBySlug.get(row.citySlug) : cityByStore.get(row.id),
+          row.citySlug != null ? cityBySlug.get(row.citySlug) : cityByStore.get(row.id),
           now,
         ))
         .filter((hit): hit is ServiceabilityHit => hit != null);
