@@ -173,7 +173,7 @@ export async function createPartnerWithStore(
     data: {
       name: reg.restaurantName,
       location: reg.location,
-      state: reg.state ?? 'KARNATAKA',
+      state: reg.state ?? 'BIHAR',
       cuisine: reg.cuisine,
       partnerId: user.id,
       isOpen: false,
@@ -194,7 +194,7 @@ export async function createPartnerOutlet(
     data: {
       name: reg.restaurantName,
       location: reg.location,
-      state: reg.state ?? 'KARNATAKA',
+      state: reg.state ?? 'BIHAR',
       cuisine: reg.cuisine,
       partnerId,
       isOpen: false,
