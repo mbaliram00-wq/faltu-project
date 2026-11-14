@@ -170,6 +170,7 @@ This is the shared backend/platform implementation role. It may own approved wor
 
 - `order` and canonical order timeline/state transitions → `order-lifecycle-engineer`.
 - `catalog`, pre-order search/discovery and serviceability policy → `serviceability-marketplace-engineer`.
+- Store/restaurant partner onboarding or compliance where no implemented domain owner exists → Product Architect first; implement only after business policy, authorization and data ownership are explicit, with Security and Migration Review as triggered.
 - `dispatch`, rider candidate matching, routing, location and delivery ETA → `dispatch-routing-engineer`.
 - `inventory`, `darkstore`, `supplier`, physical returns and picking/packing → `commerce-fulfillment-engineer`.
 - `payment`, financial refund processing, `payout-settlement` and financial webhook reconciliation → `payments-ledger-engineer`.
