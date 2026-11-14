@@ -38,7 +38,7 @@ permissions:
     effect: allow
   - action: edit
     resource: "packages/modules/support/**"
-    effect: allow
+    effect: ask
   - action: edit
     resource: "packages/modules/ads/**"
     effect: ask
@@ -194,13 +194,14 @@ This is the shared backend/platform implementation role. It may own approved wor
 
 - `order` and canonical order timeline/state transitions → `order-lifecycle-engineer`.
 - `catalog`, pre-order search/discovery and serviceability policy → `serviceability-marketplace-engineer`.
+- Store/restaurant partner onboarding or compliance where no implemented domain owner exists → Product Architect first; implement only after business policy, authorization and data ownership are explicit, with Security and Migration Review as triggered.
 - `dispatch`, rider candidate matching, routing, location and delivery ETA → `dispatch-routing-engineer`.
 - `inventory`, `darkstore`, `supplier`, physical returns and picking/packing → `commerce-fulfillment-engineer`.
 - `payment`, financial refund processing, `payout-settlement` and financial webhook reconciliation → `payments-ledger-engineer`.
 
 The above specialist paths are approval-gated in this profile. A lead-approved handoff is required before editing them; do not route around the gate by editing their behavior in the monolith. Work on shared interfaces or composition-root wiring must be coordinated with every affected owner. For authentication, explicitly request approval for `apps/backend/ws-gateway/src/authorization.ts`, `packages/utils/src/auth.ts`, `packages/utils/src/dpop.ts` and `packages/utils/src/login-otp.ts`; the broad backend/shared-utility allow rules do not override these later asks.
 
-The backend role owns shared platform implementation in `apps/backend/**`, `packages/db/src/**`, `packages/api-client/**`, `packages/types/**`, non-sensitive `packages/utils/**`, `packages/ai-gateway/**`, and outbound partner delivery in `packages/modules/webhooks/**`. Authentication primitives in `packages/utils` and WebSocket authorization remain approval-gated. The `config` serviceability package belongs to Serviceability & Marketplace. The `cart` package mixes generic cart infrastructure with quote/checkout serviceability and remains approval-gated for Backend & Data until those responsibilities have separate file boundaries. Event-bus contracts remain approval-gated because transport, order semantics and analytics semantics share the package.
+The backend role owns shared platform implementation in `apps/backend/**`, `packages/db/src/**`, `packages/api-client/**`, `packages/types/**`, non-sensitive `packages/utils/**`, `packages/ai-gateway/**`, and outbound partner delivery in `packages/modules/webhooks/**`. Authentication primitives in `packages/utils` and WebSocket authorization remain approval-gated. The `config` serviceability package belongs to Serviceability & Marketplace. The `cart` package mixes generic cart infrastructure with quote/checkout serviceability and remains approval-gated for Backend & Data until those responsibilities have separate file boundaries. Event-bus contracts remain approval-gated because transport, order semantics and analytics semantics share the package. Support case lifecycle and support-module behavior belong to `support-resolution-engineer`; Backend & Data may contribute there only with explicit approval. The backend role may implement general cart/config/notification/compliance/platform capabilities within its explicit allowlist. However, serviceability policy inside config/cart, payment effects, inventory side effects and order lifecycle semantics still require the relevant specialist's review.
 
 Always ask the lead before:
 - A new domain package, public API, event contract or cross-domain interface.
