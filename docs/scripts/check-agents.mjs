@@ -271,10 +271,14 @@ export function validateAgentProfile(id, source) {
       'package.json',
       '.github/workflows/**',
     ]) {
-      const effect = resource === 'apps/*-mobile/src/**' ? 'deny' :
+      let effect = 'allow';
+      if (resource === 'apps/*-mobile/src/**') {
+        effect = 'deny';
+      } else if (
         ['apps/*-mobile/package.json', 'pnpm-lock.yaml', 'package.json', '.github/workflows/**'].includes(resource)
-          ? 'ask'
-          : 'allow';
+      ) {
+        effect = 'ask';
+      }
       requirePermission('edit', resource, effect);
     }
     requirePermission('shell', 'eas submit *', 'deny');
