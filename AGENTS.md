@@ -102,7 +102,7 @@ Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is
 - [`docs/standards/OPENCODE_AGENT_TEAM.md`](docs/standards/OPENCODE_AGENT_TEAM.md) explains domain ownership and orchestration. [`docs/standards/AI_AGENT_OPERATIONS.md`](docs/standards/AI_AGENT_OPERATIONS.md) explains practical routing and validation. These documents summarize profile policy; when they disagree with profile frontmatter, the profile governs OpenCode permissions and the stricter safety interpretation applies until reconciled.
 - Never widen a profile permission as a documentation fix. Change the profile only after reviewing the exact role, path scope, approval boundary and runtime semantics.
 - Add, rename or remove a profile only together with updates to this file, the directory index and the agent-team standards. Run `pnpm check:agents` and `pnpm check:agent-instructions` before commit.
-- Static checks validate file inventory and policy shape only. They do not prove that a particular OpenCode CLI version discovers the profile or enforces its permission ordering. Verify that separately with `opencode --version`, `opencode agent list` and disposable allow/ask/deny probes.
+- Static checks validate file inventory and policy shape only. They do not prove that a particular OpenCode CLI version discovers the profile or enforces its permission ordering. Verify that separately with `opencode --version`, `opencode debug agents` and disposable allow/ask/deny probes.
 
 Use the profiles as the permission and task contracts; this file is the repository-wide invariant layer.
 
