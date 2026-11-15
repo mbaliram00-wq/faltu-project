@@ -198,7 +198,7 @@ describe('StockOperation journal (real PG)', () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();
     const buyer = await prisma.user.create({ data: { id: randomUUID() } });
-    const orderIds = [randomUUID(), randomUUID(), randomUUID()];
+    const orderIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     const expectedLines = [{ productId, quantity: 2 }];
     const expectedHash = createHash('sha256')
       .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
@@ -254,6 +254,16 @@ describe('StockOperation journal (real PG)', () => {
         response: { ok: true },
       },
     });
+    await prisma.stockOperation.create({
+      data: {
+        operationKey: `${orderIds[3]}:CANCELLED`,
+        storeId: randomUUID(),
+        kind: 'release',
+        status: 'committed',
+        requestHash: expectedHash,
+        response: { ok: true, lines: expectedLines },
+      },
+    });
 
     const stockBefore = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
     const report = await svc.reconcileStore(storeId);
@@ -265,12 +275,13 @@ describe('StockOperation journal (real PG)', () => {
       expect.objectContaining({ kind: 'stock_operation_hash_mismatch' }),
       expect.objectContaining({ kind: 'stock_operation_quantity_mismatch' }),
       expect.objectContaining({ kind: 'stock_operation_effect_snapshot_missing' }),
+      expect.objectContaining({ kind: 'stock_operation_store_mismatch' }),
     ]));
     expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(stockBefore);
     expect(await prisma.order.findMany({
       where: { id: { in: orderIds }, storeId, status: 'CANCELLED' },
       select: { id: true, status: true },
-    })).toHaveLength(3);
+    })).toHaveLength(4);
   });
 
   it('count writes an auditable adjustment; healthy store has no discrepancies', async () => {
