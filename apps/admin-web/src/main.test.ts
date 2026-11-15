@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { createOpsSection } from './sections/ops-section.js';
 import type { OpsMetrics } from '@faltu/api-client';
-import { captureActiveControl, captureFocusLocator, captureFormControls, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator, restoreFormControls } from './lib/dom-interaction.js';
+import { captureActiveControl, captureFocusLocator, captureFormControls, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator, restoreFormControls, setDialogBackgroundInert } from './lib/dom-interaction.js';
 import { createLatestRequestGuard } from './lib/latest-request.js';
 
 beforeAll(() => {
@@ -125,6 +125,20 @@ describe('admin DOM interaction resilience', () => {
     handleDialogKeydown(dialog, backward, () => undefined);
     expect(backward.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(last);
+  });
+
+  it('makes the page inert and hidden from assistive technology while a dialog is open', () => {
+    const root = document.querySelector<HTMLElement>('#app')!;
+    root.innerHTML = '<main><button id="background-action">Background action</button></main><section role="dialog" aria-modal="true">Dialog</section>';
+    const page = root.querySelector<HTMLElement>('main')!;
+
+    setDialogBackgroundInert(root, true);
+    expect(page.hasAttribute('inert')).toBe(true);
+    expect(page.getAttribute('aria-hidden')).toBe('true');
+
+    setDialogBackgroundInert(root, false);
+    expect(page.hasAttribute('inert')).toBe(false);
+    expect(page.hasAttribute('aria-hidden')).toBe(false);
   });
 
   it('moves focus to the first dialog control when opened', () => {
