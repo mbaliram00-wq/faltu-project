@@ -56,6 +56,7 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 | `cart/run-oos-line.sh` | stock 0 **after** seeding the line (`E2E_NO_CLEAR=1` on phase 2 — the runner's per-flow clear would wipe it) |
 | `cart/run-rapid-qty.sh` | post-run server qty assert (`cart/check-qty.mjs`) |
 | `cart/run-visual.sh` | font_scale 1.3 + `wm size` 960x1706/1236x2751 (traps restore baseline 1080x1920) |
+| `address/run-large-font.sh` | 1.8× system font, checkout → saved Home address → checkout; restores the original emulator font scale |
 | `payment/run-all.sh` | city hours 00:00–23:59 + wrapper asserts (upi/cancel status, duplicate +1 count, upi-failed checkout→webhook→CANCELLED+stock) |
 | `search/run-all.sh` | `backend-break.sh` destroy + hold |
 | `home/run-error-recovery.sh` | monolith down |
@@ -114,7 +115,7 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 ## Known quirks
 
 - Metro LogBox banner overlays the dock on cold launch — guarded `(92%,90%)` tap.
-- Address/location font scaling is exercised by `address/large-font.yaml`; review screenshots on-device because source/unit tests cannot prove layout fit.
+- Address/location font scaling is exercised by `address/run-large-font.sh` → `address/large-font.yaml`; it enters address selection from Checkout and uses the seeded Home pin. Review screenshots on-device because source/unit tests cannot prove layout fit. The wrapper intentionally targets an Android emulator and restores its original font scale.
 - `apps/buyer-app` in planning docs is a TypeScript domain shell, NOT the UI app.
 - NetworkBanner reports Faltu API reachability, not device-wide internet state. A failed health probe is shown as "Can't reach Faltu right now"; use a separate native connectivity provider if the UI must distinguish device connectivity from backend/DNS failures.
 - Loading-skeleton determinism is BLOCKED—ENV.
