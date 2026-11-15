@@ -22,7 +22,7 @@ The policy layers are intentionally separate:
 
 1. Root `AGENTS.md` defines repository-wide engineering invariants and safety constraints.
 2. Each `.opencode/agents/<id>.md` profile owns its executable OpenCode V2 `mode`, `steps` and ordered `permissions` frontmatter, together with its role-specific task contract.
-3. `.opencode/agents/README.md` is the discovery and routing index.
+3. `.opencode/agent-directory.md` is the human-readable routing index and must remain outside `.opencode/agents/` so OpenCode does not load it as a profile.
 4. This document explains ownership and orchestration. Permission boundaries in the tables below are human-readable summaries; they do not replace or override profile frontmatter.
 
 If a summary and profile disagree, the profile controls OpenCode enforcement and the stricter safety interpretation applies until the docs are reconciled. Do not relax a permission to make delegation easier. Use `pnpm check:agent-instructions` to catch missing profiles, stale index references and unsafe policy-shape regressions. The validator is static; CLI loading and permission ordering require disposable runtime probes.
