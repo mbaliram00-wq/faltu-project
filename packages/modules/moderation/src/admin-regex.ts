@@ -56,7 +56,7 @@ export async function evaluateAdminRegexes(
   try {
     worker = new Worker(WORKER_SOURCE, {
       eval: true,
-      workerData: { patterns, text, flags: 'iu' },
+      workerData: { patterns, text, flags: 'i' },
       resourceLimits: {
         maxOldGenerationSizeMb: 32,
         maxYoungGenerationSizeMb: 8,
