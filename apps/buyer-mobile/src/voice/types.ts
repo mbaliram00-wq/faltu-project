@@ -1,9 +1,9 @@
 /**
  * Voice session types — single-status state machine (no boolean soup).
  *
- * Partial transcripts live in `partial` and NEVER submit; only a final
- * transcript does. Low-confidence finals park in `low_confidence` with
- * the text visible for edit/retry — never a silent search.
+ * Partial transcripts live in `partial` and NEVER submit. Low-confidence
+ * finals and locale-required review park in `low_confidence` with the text
+ * visible for edit/retry — never a silent search.
  */
 
 export type VoiceStatus =
