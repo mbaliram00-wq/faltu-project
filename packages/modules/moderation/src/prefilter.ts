@@ -2,6 +2,8 @@
  * Stage 1 pre-filter: zero-ML deterministic rules (CONTENT_MODERATION.md).
  * The only hard gate in the pipeline — ML scores stay advisory.
  */
+import { evaluateAdminRegexes } from './admin-regex.js';
+
 export type ContentType = 'product_description' | 'review' | 'menu_item' | 'support_ticket';
 
 export const CONTENT_TYPES: ContentType[] = [
@@ -42,28 +44,55 @@ export function builtinPrefilter(text: string): RuleHit[] {
   return hits;
 }
 
-/** DB blocklist (exact / regex) — BLOCK by default, FLAG allowed. */
-export function blocklistPrefilter(
+/**
+ * DB blocklist (exact / regex) — exact rules remain cheap string checks;
+ * administrator regex rules run in a bounded worker, never on the API event loop.
+ */
+export async function blocklistPrefilter(
   text: string,
   entries: { pattern: string; type: string; action?: string | null }[],
-): RuleHit[] {
+): Promise<RuleHit[]> {
   const hits: RuleHit[] = [];
-  for (const e of entries) {
-    if (e.type === 'regex') {
-      try {
-        if (new RegExp(e.pattern, 'i').test(text)) {
-          hits.push({
-            rule: 'blocklist',
-            action: e.action === 'FLAG' ? 'FLAG' : 'BLOCK',
-            reason: 'BLOCKLIST',
-          });
-        }
-      } catch {
-        // bad regex entry — ignore, never crash the gate
-      }
-    } else if (text.toLowerCase().includes(e.pattern.toLowerCase())) {
-      hits.push({ rule: 'blocklist', action: e.action === 'FLAG' ? 'FLAG' : 'BLOCK', reason: 'BLOCKLIST' });
+  const regexEntries = entries.filter((entry) => entry.type === 'regex');
+
+  for (const entry of entries) {
+    if (entry.type === 'regex') continue;
+    if (text.toLowerCase().includes(entry.pattern.toLowerCase())) {
+      hits.push({
+        rule: 'blocklist',
+        action: entry.action === 'FLAG' ? 'FLAG' : 'BLOCK',
+        reason: 'BLOCKLIST',
+      });
     }
+  }
+
+  if (regexEntries.length === 0) return hits;
+  const evaluation = await evaluateAdminRegexes(regexEntries, text);
+  if (evaluation.status !== 'ok') {
+    const reason =
+      evaluation.status === 'timeout'
+        ? 'MODERATION_REGEX_TIMEOUT'
+        : evaluation.status === 'overloaded'
+          ? 'MODERATION_REGEX_CAPACITY'
+          : 'MODERATION_REGEX_WORKER_ERROR';
+    return [...hits, { rule: 'moderation_regex_guard', action: 'BLOCK', reason }];
+  }
+
+  for (let i = 0; i < evaluation.invalid.length; i += 1) {
+    hits.push({
+      rule: 'blocklist_invalid_regex',
+      action: 'BLOCK',
+      reason: 'MODERATION_REGEX_INVALID',
+    });
+  }
+  for (const index of evaluation.matched) {
+    const entry = regexEntries[index];
+    if (!entry) continue;
+    hits.push({
+      rule: 'blocklist',
+      action: entry.action === 'FLAG' ? 'FLAG' : 'BLOCK',
+      reason: 'BLOCKLIST',
+    });
   }
   return hits;
 }
@@ -119,29 +148,56 @@ export interface PolicyRuleView {
   enabled: boolean;
 }
 
-/** Apply admin-configured rules: match regex; skip when category is excluded. */
-export function rulePrefilter(
+/**
+ * Apply admin-configured policy rules in a bounded worker. Invalid legacy
+ * patterns and worker guard failures become BLOCKs instead of silently
+ * skipping moderation.
+ */
+export async function rulePrefilter(
   text: string,
   category: string | undefined,
   rules: PolicyRuleView[],
-): RuleHit[] {
+): Promise<RuleHit[]> {
+  const activeRules = rules.filter((rule) => {
+    if (!rule.enabled) return false;
+    return !rule.excludeCategories?.some(
+      (excluded) => excluded && category?.toLowerCase().includes(excluded.toLowerCase()),
+    );
+  });
+  if (activeRules.length === 0) return [];
+
+  const evaluation = await evaluateAdminRegexes(
+    activeRules.map((rule) => ({ pattern: rule.pattern })),
+    text,
+  );
+  if (evaluation.status !== 'ok') {
+    const reason =
+      evaluation.status === 'timeout'
+        ? 'MODERATION_REGEX_TIMEOUT'
+        : evaluation.status === 'overloaded'
+          ? 'MODERATION_REGEX_CAPACITY'
+          : 'MODERATION_REGEX_WORKER_ERROR';
+    return [{ rule: 'moderation_regex_guard', action: 'BLOCK', reason }];
+  }
+
   const hits: RuleHit[] = [];
-  for (const r of rules) {
-    if (!r.enabled) continue;
-    if (r.excludeCategories?.some((c) => c && category?.toLowerCase().includes(c.toLowerCase()))) {
-      continue;
-    }
-    try {
-      if (new RegExp(r.pattern, 'i').test(text)) {
-        hits.push({
-          rule: r.name,
-          action: r.action === 'FLAG' ? 'FLAG' : 'BLOCK',
-          reason: r.reason ?? 'CUSTOM_RULE',
-        });
-      }
-    } catch {
-      // bad regex rule — never crash the gate
-    }
+  for (const index of evaluation.invalid) {
+    const rule = activeRules[index];
+    if (!rule) continue;
+    hits.push({
+      rule: rule.name,
+      action: 'BLOCK',
+      reason: 'MODERATION_REGEX_INVALID',
+    });
+  }
+  for (const index of evaluation.matched) {
+    const rule = activeRules[index];
+    if (!rule) continue;
+    hits.push({
+      rule: rule.name,
+      action: rule.action === 'FLAG' ? 'FLAG' : 'BLOCK',
+      reason: rule.reason ?? 'CUSTOM_RULE',
+    });
   }
   return hits;
 }
