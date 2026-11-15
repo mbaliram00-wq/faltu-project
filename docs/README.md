@@ -290,6 +290,8 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 
 ### Audit
 
+| [`audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md`](audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md) | **Latest buyer-mobile UI/UX re-audit** — source-backed findings, voice locale caveat, device validation gate and prioritized fixes |
+
 | Document | Purpose |
 | --- | --- |
 | [`audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md`](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | **Current source inventory and documentation reconciliation** — modules, app workspaces, CI evidence and follow-up priorities |
