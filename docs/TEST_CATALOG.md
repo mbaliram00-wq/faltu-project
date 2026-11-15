@@ -84,6 +84,7 @@
 | `apps/buyer-mobile/src/nav/tabBarColors.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/nav/tabVisibility.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/RestaurantDetailScreen.delivery.test.ts` | buyer-mobile | 2 tests |
+| `apps/buyer-mobile/src/screens/SearchScreen.voice.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/address-selection.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/screens/checkout-address-recovery.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/checkout-location-source.test.ts` | buyer-mobile | 3 tests |
@@ -133,7 +134,6 @@
 | `apps/buyer-mobile/src/utils/storeDetail.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/utils/veg.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/voice/locale.test.ts` | buyer-mobile | 3 tests |
-| `apps/buyer-mobile/src/screens/SearchScreen.voice.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/voice/useVoiceSession.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-web/src/checkout-payment-interaction.test.ts` | buyer-web | 7 tests |
 | `apps/buyer-web/src/checkout-razorpay-web.test.ts` | buyer-web | 8 tests |
@@ -261,7 +261,7 @@
 | `packages/modules/catalog/src/staff-role-allowlist.auth.test.ts` | catalog | 7 tests |
 | `packages/modules/compliance/src/compliance.test.ts` | compliance | 12 tests |
 | `packages/modules/compliance/src/routes.auth.test.ts` | compliance | 6 tests |
-| `packages/modules/config/src/config.test.ts` | config | 74 tests |
+| `packages/modules/config/src/config.test.ts` | config | 77 tests |
 | `packages/modules/config/src/store-geo.test.ts` | config | 6 tests |
 | `packages/modules/darkstore/src/darkstore.test.ts` | darkstore | 11 tests |
 | `packages/modules/darkstore/src/routes.auth.test.ts` | darkstore | 3 tests |
@@ -309,7 +309,7 @@
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
-| `packages/modules/order/src/order.test.ts` | order | 158 tests |
+| `packages/modules/order/src/order.test.ts` | order | 159 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
