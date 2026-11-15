@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { createOpsSection } from './sections/ops-section.js';
 import type { OpsMetrics } from '@faltu/api-client';
+import { captureActiveControl, captureFocusLocator, handleDialogKeydown, restoreActiveControl, restoreFocusLocator } from './lib/dom-interaction.js';
+import { createLatestRequestGuard } from './lib/latest-request.js';
 
 beforeAll(() => {
   document.body.innerHTML = '<div id="app"></div>';
@@ -51,5 +53,87 @@ describe('admin operations dashboard', () => {
     expect(html).toContain('Fleet position spread');
     expect(html).toContain('rider-1');
     expect(html).not.toContain('Gurgaon');
+  });
+});
+
+
+describe('admin DOM interaction resilience', () => {
+  it('restores a focused input draft, cursor and focus after a DOM replacement', () => {
+    const root = document.querySelector<HTMLElement>('#app')!;
+    root.innerHTML = '<input id="draft-field" value="initial">';
+    const input = root.querySelector<HTMLInputElement>('#draft-field')!;
+    input.value = 'operator draft';
+    input.focus();
+    input.setSelectionRange(2, 8);
+
+    const snapshot = captureActiveControl(root);
+    root.innerHTML = '<input id="draft-field" value="initial">';
+    expect(restoreActiveControl(root, snapshot)).toBe(true);
+
+    const restored = root.querySelector<HTMLInputElement>('#draft-field')!;
+    expect(restored.value).toBe('operator draft');
+    expect(restored.selectionStart).toBe(2);
+    expect(restored.selectionEnd).toBe(8);
+    expect(document.activeElement).toBe(restored);
+  });
+
+  it('restores focus by a stable data attribute when a control has no id', () => {
+    const root = document.querySelector<HTMLElement>('#app')!;
+    root.innerHTML = '<button data-admin-action="refund">Refund</button>';
+    const original = root.querySelector<HTMLButtonElement>('button')!;
+    original.focus();
+    const locator = captureFocusLocator(root, original);
+
+    root.innerHTML = '<button data-admin-action="refund">Refund current order</button>';
+    const restored = restoreFocusLocator(root, locator);
+    restored?.focus();
+
+    expect(restored).toBe(root.querySelector('button'));
+    expect(document.activeElement).toBe(restored);
+  });
+
+  it('wraps Tab and Shift+Tab within the modal focus order', () => {
+    const root = document.querySelector<HTMLElement>('#app')!;
+    root.innerHTML = '<section role="dialog" tabindex="-1"><button id="first">Cancel</button><input id="middle"><button id="last">Confirm</button></section>';
+    const dialog = root.querySelector<HTMLElement>('[role="dialog"]')!;
+    const first = root.querySelector<HTMLButtonElement>('#first')!;
+    const last = root.querySelector<HTMLButtonElement>('#last')!;
+
+    last.focus();
+    const forward = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    handleDialogKeydown(dialog, forward, () => undefined);
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(first);
+
+    const backward = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
+    handleDialogKeydown(dialog, backward, () => undefined);
+    expect(backward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(last);
+  });
+
+  it('routes Escape to the modal dismissal callback', () => {
+    const root = document.querySelector<HTMLElement>('#app')!;
+    root.innerHTML = '<section role="dialog" tabindex="-1"><button>Cancel</button></section>';
+    const dialog = root.querySelector<HTMLElement>('[role="dialog"]')!;
+    const onEscape = vi.fn();
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+
+    handleDialogKeydown(dialog, event, onEscape);
+    expect(event.defaultPrevented).toBe(true);
+    expect(onEscape).toHaveBeenCalledOnce();
+  });
+});
+
+describe('latest request guard', () => {
+  it('invalidates older work when a newer request starts or the session is invalidated', () => {
+    const guard = createLatestRequestGuard();
+    const isOlderCurrent = guard.begin();
+    const isLatestCurrent = guard.begin();
+
+    expect(isOlderCurrent()).toBe(false);
+    expect(isLatestCurrent()).toBe(true);
+
+    guard.invalidate();
+    expect(isLatestCurrent()).toBe(false);
   });
 });
