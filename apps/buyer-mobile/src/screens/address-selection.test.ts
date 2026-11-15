@@ -6,6 +6,10 @@ import { dirname, join } from 'node:path';
 const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'AddressPickerScreen.tsx'), 'utf8');
 
 describe('saved delivery address selection', () => {
+  it('exposes a stable selector for the seeded Home address in Maestro flows', () => {
+    expect(source).toContain("testID={lines.title.trim().toLowerCase() === 'home' ? 'address-saved-home'");
+  });
+
   it('waits for server activation before changing local location or navigating back', () => {
     const start = source.indexOf('const choose = async () =>');
     const end = source.indexOf('\n          };', start);
