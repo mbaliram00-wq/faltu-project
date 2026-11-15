@@ -1,6 +1,6 @@
 # Config Module
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-11-15
 **Status: Partial** — cities + flags + Stage 7 serviceability
 **Package:** `@faltu/modules/config` · **Mount:** `/config`
 **Target design:** [MULTI_CITY_CONFIG.md](../MULTI_CITY_CONFIG.md) · [FEATURE_FLAGS.md](../FEATURE_FLAGS.md) · [SERVICEABILITY.md](../SERVICEABILITY.md)
@@ -15,9 +15,9 @@
 | `GET` | `/config/promos` | JWT | List enabled promo codes (Stage 15) |
 | `GET` | `/config/promos/:code` | JWT | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update Redis overlay (Stage 16) |
-| `GET` | `/config/flags` | JWT | List built-in feature flags (merged with Redis if set) |
-| `GET` | `/config/flags/:key` | JWT | One flag by key |
-| `PATCH` | `/config/flags/:key` | admin | Body `{ enabled?, killSwitch? }` writes Redis overlay |
+| `GET` | `/config/flags` | JWT | List built-in flags merged with PostgreSQL rows and the Redis overlay |
+| `GET` | `/config/flags/:key` | JWT | One effective flag; PostgreSQL rows are cached for 60s when configured, Redis overlay wins |
+| `PATCH` | `/config/flags/:key` | admin | Validated flag patch; writes PostgreSQL + Redis when configured and publishes cache invalidation |
 
 ## City fields (lite)
 
@@ -38,7 +38,7 @@ If `killSwitch` is true, effective `enabled` is always false.
 | Key | Default | Notes |
 | --- | --- | --- |
 | `reorder` | on | Cart reorder |
-| `add_items_after_checkout` | on | 5 min post-pay add lines |
+| `add_items_after_checkout` | **off** | 5-minute post-pay add lines; keep disabled until request-scoped idempotency and recovery are verified (#229) |
 | `auto_dispatch` | on | Least-load auto-assign |
 | `typesense_search` | on | Prefer Typesense when URL set |
 | `city_delivery_fees` | on | Checkout fee from city config |
@@ -61,14 +61,18 @@ If `killSwitch` is true, effective `enabled` is always false.
 
 Redis key `faltu:promos` → map of code → partial promo. Admin PATCH merges overlay.
 
-## Redis overlay
+## Feature-flag storage and fallback
+
+- Built-in defaults live in `packages/modules/config/src/defaults.ts`.
+- PostgreSQL `FeatureFlag` rows are the durable source when `prisma` is supplied; rows are cached in-process for 60 seconds.
+- Redis `faltu:flags` is the hot/emergency overlay and wins over the database row.
+- Admin `updateFlag` writes the PostgreSQL row and Redis overlay when both dependencies are configured, then publishes `faltu:flags:invalidate`.
+- If the DB read fails, evaluation falls back to code defaults; if the Redis overlay is unavailable or malformed, the DB/default value remains. Do not describe this as globally fail-closed: safety depends on each flag's code default and kill-switch state.
 
 | Key | Value |
 | --- | --- |
 | `faltu:city:{slug}` | JSON partial city object |
 | `faltu:flags` | JSON map: `flagKey` → `boolean` or partial `{ enabled?, killSwitch?, description? }` |
-
-Fail-open if Redis missing/errors.
 
 ## Helpers
 
@@ -87,4 +91,4 @@ Fail-open if Redis missing/errors.
 
 ## Not in Stage 5 lite
 
-% rollout, targeting, process cache, client SDK, Postgres SoT for flags.
+Full experimentation analytics and a dedicated client SDK are not part of the lite implementation. PostgreSQL persistence, 60-second DB-row cache, Redis overlay precedence and invalidation are implemented in the config module.
