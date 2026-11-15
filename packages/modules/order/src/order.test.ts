@@ -20,7 +20,12 @@ vi.mock('@faltu/db', () => {
   const picklist = { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() };
   const deliveryProof = { findUnique: vi.fn() };
   const returnRequest = { findUnique: vi.fn() };
-  const tx = { order, orderEvent, orderItem, deliveryProof, returnRequest };
+  const orderAddItemsMutation = {
+    findUnique: vi.fn(),
+    create: vi.fn(),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  };
+  const tx = { order, orderEvent, orderItem, deliveryProof, returnRequest, orderAddItemsMutation };
   return {
     prisma: {
       product,
@@ -32,6 +37,7 @@ vi.mock('@faltu/db', () => {
       addon,
       deliveryProof,
       returnRequest,
+      orderAddItemsMutation,
       $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     },
   };
