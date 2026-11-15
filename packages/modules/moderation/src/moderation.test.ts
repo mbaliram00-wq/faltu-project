@@ -299,6 +299,28 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
     ]);
   });
 
+  it('fails closed when active policy regexes exceed the worker pattern budget', async () => {
+    const rules: PolicyRuleView[] = Array.from(
+      { length: 129 },
+      (_, index) => ({
+        id: String(index),
+        name: `rule_${index}`,
+        pattern: 'safe',
+        action: 'FLAG' as const,
+        reason: null,
+        excludeCategories: [],
+        enabled: true,
+      }),
+    );
+    expect(await rulePrefilter('ordinary text', undefined, rules)).toEqual([
+      expect.objectContaining({
+        rule: 'moderation_regex_guard',
+        action: 'BLOCK',
+        reason: 'MODERATION_REGEX_CAPACITY',
+      }),
+    ]);
+  });
+
   it('db rules: excludeCategories suppresses match', async () => {
     const rules: PolicyRuleView[] = [
       { id: '1', name: 'alcohol_words', pattern: 'vodka', action: 'BLOCK', reason: 'ALCOHOL', excludeCategories: ['alcohol', 'wine', 'beer', 'spirit'], enabled: true },
