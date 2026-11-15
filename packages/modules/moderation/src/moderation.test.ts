@@ -243,15 +243,15 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
     );
   });
 
-  it('blocklist: exact BLOCK and regex FLAG entries', () => {
+  it('blocklist: exact BLOCK and regex FLAG entries', async () => {
     const entries = [
       { id: 'a', pattern: 'buy followers', type: 'exact', reason: 'SPAM', action: 'BLOCK', enabled: true },
       { id: 'b', pattern: 'scam', type: 'exact', reason: 'PROFANITY', action: 'FLAG', enabled: true },
     ];
-    expect(blocklistPrefilter('BUY FOLLOWERS now', entries)).toEqual(
+    expect(await blocklistPrefilter('BUY FOLLOWERS now', entries)).toEqual(
       expect.arrayContaining([expect.objectContaining({ action: 'BLOCK' })]),
     );
-    expect(blocklistPrefilter('this looks like a scam', entries)).toEqual(
+    expect(await blocklistPrefilter('this looks like a scam', entries)).toEqual(
       expect.arrayContaining([expect.objectContaining({ action: 'FLAG' })]),
     );
   });
@@ -266,29 +266,31 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
     expect(policyPrefilter('smooth vodka taste', 'Alcohol')).toEqual([]);
   });
 
-  it('db rules: BLOCK/FLAG on match, disabled skipped, bad regex safe', () => {
+  it('db rules: BLOCK/FLAG on match, disabled skipped, invalid regex fails closed', async () => {
     const rules: PolicyRuleView[] = [
       { id: '1', name: 'scam_words', pattern: 'lose weight fast', action: 'BLOCK', reason: 'CUSTOM_RULE', excludeCategories: [], enabled: true },
       { id: '2', name: 'vape_flag', pattern: 'vape', action: 'FLAG', reason: 'NICOTINE', excludeCategories: [], enabled: true },
       { id: '3', name: 'off', pattern: 'never', action: 'BLOCK', reason: 'X', excludeCategories: [], enabled: false },
       { id: '4', name: 'broken', pattern: '(', action: 'BLOCK', reason: 'X', excludeCategories: [], enabled: true },
     ];
-    expect(rulePrefilter('LOSE WEIGHT FAST today', undefined, rules)).toEqual(
+    expect(await rulePrefilter('LOSE WEIGHT FAST today', undefined, rules)).toEqual(
       expect.arrayContaining([expect.objectContaining({ rule: 'scam_words', action: 'BLOCK', reason: 'CUSTOM_RULE' })]),
     );
-    expect(rulePrefilter('try my vape', 'Tobacco', rules)).toEqual(
+    expect(await rulePrefilter('try my vape', 'Tobacco', rules)).toEqual(
       expect.arrayContaining([expect.objectContaining({ rule: 'vape_flag', action: 'FLAG' })]),
     );
-    expect(rulePrefilter('never gonna happen', undefined, rules)).toEqual([]);
-    expect(rulePrefilter('weird ( text', undefined, rules)).toEqual([]);
+    expect(await rulePrefilter('never gonna happen', undefined, rules)).toEqual([]);
+    expect(await rulePrefilter('weird ( text', undefined, rules)).toEqual([
+      expect.objectContaining({ rule: 'broken', action: 'BLOCK', reason: 'MODERATION_REGEX_INVALID' }),
+    ]);
   });
 
-  it('db rules: excludeCategories suppresses match', () => {
+  it('db rules: excludeCategories suppresses match', async () => {
     const rules: PolicyRuleView[] = [
       { id: '1', name: 'alcohol_words', pattern: 'vodka', action: 'BLOCK', reason: 'ALCOHOL', excludeCategories: ['alcohol', 'wine', 'beer', 'spirit'], enabled: true },
     ];
-    expect(rulePrefilter('smooth vodka taste', 'Alcohol', rules)).toEqual([]);
-    expect(rulePrefilter('smooth vodka taste', 'Beverages', rules)).toEqual(
+    expect(await rulePrefilter('smooth vodka taste', 'Alcohol', rules)).toEqual([]);
+    expect(await rulePrefilter('smooth vodka taste', 'Beverages', rules)).toEqual(
       expect.arrayContaining([expect.objectContaining({ rule: 'alcohol_words', action: 'BLOCK' })]),
     );
   });
