@@ -38,7 +38,8 @@ let activeWorkers = 0;
  * The worker is deliberately short-lived and bounded:
  * - at most four concurrent workers per process;
  * - at most 128 patterns in one pass;
- * - a 100 ms wall-clock budget per pass;
+ * - a 1 second worker-startup budget and a 100 ms regex-execution budget per pass;
+ * - a 256-character maximum for each administrator-controlled pattern;
  * - capped V8 worker heap/stack.
  *
  * Any capacity, timeout or worker failure is returned as a guard state. Callers
