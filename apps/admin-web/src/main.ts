@@ -36,7 +36,7 @@ import { LoginOtpError, clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSe
 import { createOpsSection } from './sections/ops-section.js';
 import { actionImpact, shortTarget, type AdminActionKind } from './lib/action-safety.js';
 import { createCookieSessionFetch } from './lib/cookie-session-fetch.js';
-import { captureActiveControl, captureFocusLocator, captureFormControls, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator, restoreFormControls } from './lib/dom-interaction.js';
+import { captureActiveControl, captureFocusLocator, captureFormControls, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator, restoreFormControls, setDialogBackgroundInert } from './lib/dom-interaction.js';
 import { createLatestRequestGuard } from './lib/latest-request.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -1907,6 +1907,7 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
 
   restoreFormControls(root as HTMLElement, formControls);
   const dialog = root!.querySelector<HTMLElement>('[data-admin-modal] [role="dialog"]');
+  setDialogBackgroundInert(root as HTMLElement, Boolean(dialog));
   if (dialog) {
     dialog.addEventListener('keydown', (event) => {
       handleDialogKeydown(dialog, event, dismissActiveModal);
