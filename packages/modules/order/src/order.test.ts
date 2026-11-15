@@ -1061,6 +1061,16 @@ describe('addItemsToPaidOrder', () => {
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
+  it('fails closed when the add-items feature gate is not wired', async () => {
+    await expect(
+      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'FEATURE_FLAG_UNAVAILABLE', flag: 'add_items_after_checkout' },
+    });
+    expect(prisma.order.findUnique).not.toHaveBeenCalled();
+  });
+
   it('adds item when PAYMENT_CONFIRMED within window', async () => {
     const paidAt = new Date();
     vi.mocked(prisma.order.findUnique).mockResolvedValue({
@@ -1094,7 +1104,7 @@ describe('addItemsToPaidOrder', () => {
       orderId,
       [{ productId, quantity: 1 }],
       buyerId,
-      { reserveLines, onOrderTotalIncreased },
+      { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
       new Date(paidAt.getTime() + 60_000),
     );
     expect(order.totalPaisa).toBe(9000);
@@ -1126,7 +1136,7 @@ describe('addItemsToPaidOrder', () => {
         orderId,
         [{ productId, quantity: 1 }],
         buyerId, // NOT the order's buyer
-        { reserveLines, onOrderTotalIncreased },
+        { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
         new Date(paidAt.getTime() + 60_000),
       ),
     ).rejects.toMatchObject({ statusCode: 404 });
@@ -1165,7 +1175,7 @@ describe('addItemsToPaidOrder', () => {
         orderId,
         [{ productId, quantity: 1 }],
         buyerId,
-        { reserveLines, releaseLines, onOrderTotalIncreased },
+        { reserveLines, releaseLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
         new Date(paidAt.getTime() + 60_000),
       ),
     ).rejects.toMatchObject({ statusCode: 409 });
@@ -1191,7 +1201,9 @@ describe('addItemsToPaidOrder', () => {
     } as never);
     vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
     await expect(
-      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId),
+      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId, {
+        isFeatureEnabled: async () => true,
+      }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
@@ -1228,7 +1240,7 @@ describe('addItemsToPaidOrder', () => {
         orderId,
         [{ productId, quantity: 1 }],
         strangerId,
-        { reserveLines, releaseLines, onOrderTotalIncreased },
+        { reserveLines, releaseLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
         new Date(paidAt.getTime() + 60_000),
       ),
     ).rejects.toMatchObject({ statusCode: 404 });
