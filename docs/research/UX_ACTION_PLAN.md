@@ -30,7 +30,7 @@ Status notes: order tracking already renders a range when both ETA bounds are su
 Existing executable suites cover the majority of the remaining validation work; run them rather than creating duplicate flows:
 
 - Accessibility smoke: `apps/buyer-mobile/.maestro/ui/a11y.yaml` (content descriptions on key touchables, search controls, dock navigation).
-- Address and checkout text scaling: `apps/buyer-mobile/.maestro/address/large-font.yaml` (1.8× system font, address selection and checkout recipient display).
+- Address and checkout text scaling: `apps/buyer-mobile/.maestro/address/run-large-font.sh` (1.8× system font, checkout → saved Home address → checkout; captures both screens and restores prior font scale).
 - Cart visual: `apps/buyer-mobile/.maestro/cart/run-visual.sh` (1.3× font, compact and large logical windows, dark/light captures).
 - Grocery visual: `apps/buyer-mobile/.maestro/grocery/run-visual.sh` and `grocery/visual-large.yaml` (large font + dark mode; category rails and product cards).
 - Checkout/payment recovery: `apps/buyer-mobile/.maestro/payment/run-all.sh` (COD, UPI, duplicate submit, cancel and failed-payment webhook assertions).
