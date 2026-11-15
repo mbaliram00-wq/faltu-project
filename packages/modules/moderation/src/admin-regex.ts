@@ -110,9 +110,8 @@ export async function evaluateAdminRegexes(
     worker.once('error', () => {
       void finish({ status: 'worker_error' });
     });
-    worker.once('exit', (code) => {
-      if (!settled && code !== 0) void finish({ status: 'worker_error' });
-      else if (!settled) void finish({ status: 'worker_error' });
+    worker.once('exit', () => {
+      if (!settled) void finish({ status: 'worker_error' });
     });
   });
 }
