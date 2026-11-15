@@ -9,6 +9,14 @@ export interface FocusLocator {
   dataAttributes: Array<{ name: string; value: string }>;
 }
 
+export interface FormControlSnapshot {
+  locator: FocusLocator;
+  kind: 'input' | 'textarea' | 'select';
+  value: string;
+  checked?: boolean;
+  selectedValues?: string[];
+}
+
 export interface ActiveControlSnapshot {
   locator: FocusLocator;
   kind: 'input' | 'textarea' | 'select';
@@ -66,6 +74,63 @@ export function restoreFocusLocator(root: HTMLElement, locator: FocusLocator | n
       );
     }) ?? null
   );
+}
+
+/** Capture all identified form values without changing which control owns focus. */
+export function captureFormControls(root: HTMLElement): FormControlSnapshot[] {
+  const controls = root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+    'input,textarea,select',
+  );
+  const snapshots: FormControlSnapshot[] = [];
+
+  for (const control of controls) {
+    if (control instanceof HTMLInputElement && control.type === 'file') continue;
+    const locator = captureFocusLocator(root, control);
+    if (!locator) continue;
+
+    if (control instanceof HTMLInputElement) {
+      snapshots.push({
+        locator,
+        kind: 'input',
+        value: control.value,
+        ...(control.type === 'checkbox' || control.type === 'radio' ? { checked: control.checked } : {}),
+      });
+    } else if (control instanceof HTMLTextAreaElement) {
+      snapshots.push({ locator, kind: 'textarea', value: control.value });
+    } else {
+      snapshots.push({
+        locator,
+        kind: 'select',
+        value: control.value,
+        ...(control.multiple ? { selectedValues: Array.from(control.selectedOptions, (option) => option.value) } : {}),
+      });
+    }
+  }
+
+  return snapshots;
+}
+
+/** Restore form drafts without moving focus; focus/caret are restored separately. */
+export function restoreFormControls(root: HTMLElement, snapshots: FormControlSnapshot[]): void {
+  for (const snapshot of snapshots) {
+    const element = restoreFocusLocator(root, snapshot.locator);
+    if (!element) continue;
+
+    if (snapshot.kind === 'input' && element instanceof HTMLInputElement) {
+      if (element.type !== 'file') element.value = snapshot.value;
+      if (snapshot.checked !== undefined) element.checked = snapshot.checked;
+    } else if (snapshot.kind === 'textarea' && element instanceof HTMLTextAreaElement) {
+      element.value = snapshot.value;
+    } else if (snapshot.kind === 'select' && element instanceof HTMLSelectElement) {
+      if (snapshot.selectedValues) {
+        for (const option of Array.from(element.options)) {
+          option.selected = snapshot.selectedValues.includes(option.value);
+        }
+      } else {
+        element.value = snapshot.value;
+      }
+    }
+  }
 }
 
 /** Preserve a focused form control's draft when the app rebuilds its HTML. */
