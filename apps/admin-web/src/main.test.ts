@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { createOpsSection } from './sections/ops-section.js';
 import type { OpsMetrics } from '@faltu/api-client';
-import { captureActiveControl, captureFocusLocator, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator } from './lib/dom-interaction.js';
+import { captureActiveControl, captureFocusLocator, captureFormControls, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator, restoreFormControls } from './lib/dom-interaction.js';
 import { createLatestRequestGuard } from './lib/latest-request.js';
 
 beforeAll(() => {
@@ -74,6 +74,25 @@ describe('admin DOM interaction resilience', () => {
     expect(restored.selectionStart).toBe(2);
     expect(restored.selectionEnd).toBe(8);
     expect(document.activeElement).toBe(restored);
+  });
+
+
+
+  it('preserves non-focused input, textarea and select drafts across a root render', () => {
+    const root = document.querySelector<HTMLElement>('#app')!;
+    root.innerHTML = '<input id="store-draft"><textarea id="reply-draft"></textarea><select id="status-draft"><option value="OPEN">Open</option><option value="CLOSED">Closed</option></select><button id="refresh">Refresh</button>';
+    root.querySelector<HTMLInputElement>('#store-draft')!.value = 'unsaved-store';
+    root.querySelector<HTMLTextAreaElement>('#reply-draft')!.value = 'unsent reply';
+    root.querySelector<HTMLSelectElement>('#status-draft')!.value = 'CLOSED';
+    root.querySelector<HTMLButtonElement>('#refresh')!.focus();
+
+    const snapshots = captureFormControls(root);
+    root.innerHTML = '<input id="store-draft"><textarea id="reply-draft"></textarea><select id="status-draft"><option value="OPEN">Open</option><option value="CLOSED">Closed</option></select><button id="refresh">Refresh</button>';
+    restoreFormControls(root, snapshots);
+
+    expect(root.querySelector<HTMLInputElement>('#store-draft')!.value).toBe('unsaved-store');
+    expect(root.querySelector<HTMLTextAreaElement>('#reply-draft')!.value).toBe('unsent reply');
+    expect(root.querySelector<HTMLSelectElement>('#status-draft')!.value).toBe('CLOSED');
   });
 
   it('restores focus by a stable data attribute when a control has no id', () => {
