@@ -56,7 +56,7 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 | `cart/run-oos-line.sh` | stock 0 **after** seeding the line (`E2E_NO_CLEAR=1` on phase 2 — the runner's per-flow clear would wipe it) |
 | `cart/run-rapid-qty.sh` | post-run server qty assert (`cart/check-qty.mjs`) |
 | `cart/run-visual.sh` | font_scale 1.3 + `wm size` 960x1706/1236x2751 (traps restore baseline 1080x1920) |
-| `address/run-large-font.sh` | 1.8× system font, checkout → saved Home address → checkout; restores the original emulator font scale |
+| `address/run-large-font.sh` | 1.8× system font, checkout → saved Home address (`address-saved-home`) → checkout; restores the original emulator font scale |
 | `payment/run-all.sh` | city hours 00:00–23:59 + wrapper asserts (upi/cancel status, duplicate +1 count, upi-failed checkout→webhook→CANCELLED+stock) |
 | `search/run-all.sh` | `backend-break.sh` destroy + hold |
 | `home/run-error-recovery.sh` | monolith down |
@@ -103,6 +103,7 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 | `cart-item` `cart-item-inc` `cart-item-dec` `cart-checkout` `cart-to-pay` | cart |
 | `cart-promo` `cart-promo-status` `cart-blocker` `cart-load-error` `cart-item-oos` `cart-item-remove` | cart promo / stock gate / error banner |
 | `checkout-address` `checkout-payment` `checkout-place-order` | checkout |
+| `address-saved-home` `address-saved-<id>` | saved delivery address selection |
 | `checkout-coupon` `checkout-error` `checkout-promo-status` | checkout promo input / error message / preview |
 | `checkout-tip` `checkout-payment` | checkout tip preset chips / payment chips |
 | `order-confirmation` `order-track` | order success |
