@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ADMIN_REGEX_WORKER_TIMEOUT_MS,
   MAX_ADMIN_REGEX_PATTERNS_PER_PASS,
+  MAX_ADMIN_REGEX_PATTERN_LENGTH,
   evaluateAdminRegexes,
   isAdminRegexPatternValid,
 } from './admin-regex.js';
@@ -18,10 +19,14 @@ describe('administrator regex worker guard', () => {
   });
 
   it('returns invalid legacy patterns without evaluating them on the main thread', async () => {
-    const result = await evaluateAdminRegexes([{ pattern: '(' }], 'plain text');
+    const result = await evaluateAdminRegexes(
+      [{ pattern: '(' }, { pattern: 'x'.repeat(MAX_ADMIN_REGEX_PATTERN_LENGTH + 1) }],
+      'plain text',
+    );
 
-    expect(result).toEqual({ status: 'ok', matched: [], invalid: [0] });
+    expect(result).toEqual({ status: 'ok', matched: [], invalid: [0, 1] });
     await expect(isAdminRegexPatternValid('(')).resolves.toBe(false);
+    await expect(isAdminRegexPatternValid('x'.repeat(MAX_ADMIN_REGEX_PATTERN_LENGTH + 1))).resolves.toBe(false);
   });
 
   it('bounds a catastrophic near-match and keeps the main event loop responsive', async () => {
