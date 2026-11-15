@@ -63,7 +63,7 @@ inventory (2026-11-13 source snapshot) records 24 module directories, 22 monolit
 mounts. The 11 named spine modules remain the documented core fulfilment set; imports and mounts do not prove
 feature completeness or production readiness. See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
 
-**Core architectural insight:** Prep Time runs in parallel with rider transit (`Max(Assignment + First Mile, Prep Time) + Last Mile`). This parallelisation makes 10-minute delivery feasible at scale — every major decision (H3 geospatial indexing, Redpanda tiered streaming, dedicated Delivery Matching service) exists to serve this equation.
+**Target operating model:** Prep Time is intended to run in parallel with rider transit (`Max(Assignment + First Mile, Prep Time) + Last Mile`). This is a scheduling model, not proof that a particular outlet has sufficient preparation throughput, rider supply or route capacity to meet the 10-minute objective. H3, Redpanda tiered streaming and a separately extracted Delivery Matching service are target-design elements unless independently marked live.
 
 **Design philosophy:** Start as a modular monolith with strict bounded contexts. Extract to microservice only when measured thresholds (latency, cache pressure, queue depth, team autonomy, resource profile) are crossed. This avoids premature distribution while preserving the option to scale each concern independently.
 
@@ -141,7 +141,7 @@ flowchart LR
 | **Last Mile** | Logistics | < 5 min | Parallelised with Prep Time via `Max()` — the rider moves while the picker picks |
 | **Total** | Order | < 10 min p95 | SLA timer starts at `PAYMENT_CONFIRMED`, not `CREATED` |
 
-**Key insight:** Prep Time runs **in parallel** with Assignment + First Mile. If prep takes 3 min and the rider takes 4 min total, delivery time is 4 min + Last Mile — not 7 min + Last Mile. This `Max()` parallelisation is the architectural insight that makes 10-minute delivery feasible at scale.
+**Key insight:** Prep Time is planned to run **in parallel** with Assignment + First Mile. If prep takes 3 min and the rider takes 4 min total, the model uses the longer of those parallel stages before Last Mile. Actual feasibility depends on outlet-level prep throughput, available riders, route conditions and measured operating data; the equation alone does not establish a 10-minute delivery SLO.
 
 ### 3.2 Domain Architecture
 
@@ -503,7 +503,7 @@ The higher a change is in the dependency graph, the more expensive it is:
 ### Decision-Making Principles
 
 1. **Prefer boring technology.** PostgreSQL, Redis, Express — proven at scale. Novel tech (Redpanda, ScyllaDB) is adopted only when the boring alternative cannot meet the latency or cost target.
-2. **One clock, not two.** The SLA timer starts at `PAYMENT_CONFIRMED`, not `CREATED`. Pre-payment time is excluded from the 10-minute promise.
+2. **One clock, not two.** The SLA timer starts at `PAYMENT_CONFIRMED`, not `CREATED`. Pre-payment time is excluded from the target delivery-time measurement.
 3. **Append-only over mutable state.** Order events are immutable. `orders.status` is a cache. Source of truth is the `OrderEvent` log.
 4. **Cost asymmetry.** A reader is cheaper than a writer. Optimise the write path (Redis DECR for inventory). Reads can afford an extra hop.
 
