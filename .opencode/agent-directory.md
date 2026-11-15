@@ -4,7 +4,7 @@ Executable agent profiles live only in the sibling `agents/` directory. This fil
 
 ## Source of truth
 
-- Root [`AGENTS.md`](../../AGENTS.md) defines repository-wide engineering invariants, safety rules and instruction precedence.
+- Root [`AGENTS.md`](../AGENTS.md) defines repository-wide engineering invariants, safety rules and instruction precedence.
 - Each profile's frontmatter is the executable source of truth for that agent's OpenCode mode, step limit and ordered permissions. Its body defines the scoped role contract and required evidence.
 - This file is the human-readable routing index, not an executable profile or a second permission policy. Keep it outside `.opencode/agents/`; OpenCode discovers Markdown files placed in that profile directory. Permission summaries in other documents are explanatory only and must not override profile frontmatter.
 - Keep the root guide, this index and [`docs/standards/OPENCODE_AGENT_TEAM.md`](../docs/standards/OPENCODE_AGENT_TEAM.md) synchronized when adding, renaming or removing an agent.
@@ -76,7 +76,7 @@ No specialist owns cross-domain integration alone: the monolith composition root
 
 ## Research basis
 
-The public-pattern adaptation is documented in [`docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](../../docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md). Public architecture sources are dated snapshots, not evidence of Swiggy's private current system. Faltu should adopt relevant patterns, not its microservice count or proprietary implementation.
+The public-pattern adaptation is documented in [`docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](../docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md). Public architecture sources are dated snapshots, not evidence of Swiggy's private current system. Faltu should adopt relevant patterns, not its microservice count or proprietary implementation.
 
 
 ## Static policy validation
