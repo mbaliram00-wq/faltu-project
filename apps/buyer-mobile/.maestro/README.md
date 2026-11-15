@@ -114,7 +114,7 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 
 - Metro LogBox banner overlays the dock on cold launch — guarded `(92%,90%)` tap.
 - `apps/buyer-app` in planning docs is a TypeScript domain shell, NOT the UI app.
-- NetworkBanner always "No internet" in the emulator (out of scope).
+- NetworkBanner reports Faltu API reachability, not device-wide internet state. A failed health probe is shown as "Can't reach Faltu right now"; use a separate native connectivity provider if the UI must distinguish device connectivity from backend/DNS failures.
 - Loading-skeleton determinism is BLOCKED—ENV.
 - Permission flows: bare `launchApp` **re-grants** revoked runtime permissions — denied flows must be self-contained (never run a preamble with its own `launchApp`). Android deny button id varies: `permission_deny_button` vs `permission_deny_and_dont_ask_again_button` — guard both, and tap fast (Maestro's dialog automation may auto-GRANT otherwise).
 - Offline cart E2E is still BLOCKED—ENV (no reliable network cut on the emulator). Unit tests now cover persistent FIFO replay, first-network-failure stop, original add idempotency-key preservation, permanent rejection handling, and concurrent replacement safety.
