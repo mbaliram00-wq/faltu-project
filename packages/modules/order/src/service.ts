@@ -198,7 +198,7 @@ export interface OrderServiceDeps {
     orderId: string,
     totalPaisa: number,
   ) => Promise<{ amountPaisa: number } | null>;
-  /** Stage 5 lite — feature flag gate (missing = allow). */
+  /** Stage 5 lite — add-items feature gate (missing provider must fail closed). */
   isFeatureEnabled?: (key: string) => Promise<boolean>;
   /**
    * Stage 13 lite: city/store SLA minutes for ETA estimate on timeline.
@@ -936,10 +936,14 @@ export async function addItemsToPaidOrder(
   deps: OrderServiceDeps = {},
   now: Date = new Date(),
 ): Promise<AddItemsResult> {
-  if (
-    deps.isFeatureEnabled &&
-    !(await deps.isFeatureEnabled('add_items_after_checkout'))
-  ) {
+  if (!deps.isFeatureEnabled) {
+    // This high-risk path must not run when its kill-switch provider is absent.
+    throw conflict('Feature gate unavailable: add_items_after_checkout', {
+      code: 'FEATURE_FLAG_UNAVAILABLE',
+      flag: 'add_items_after_checkout',
+    });
+  }
+  if (!(await deps.isFeatureEnabled('add_items_after_checkout'))) {
     throw conflict('Feature disabled: add_items_after_checkout', {
       code: 'FEATURE_DISABLED',
       flag: 'add_items_after_checkout',
