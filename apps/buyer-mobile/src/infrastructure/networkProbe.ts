@@ -13,7 +13,7 @@ const PROBE_TIMEOUT_MS = 5_000;
  */
 export async function probeApiHealth(
   fetcher: typeof fetch = fetch,
-  baseUrl: string = apiBaseUrl(),
+  baseUrl?: string,
   timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<NetworkState> {
   const controller = new AbortController();
@@ -21,7 +21,8 @@ export async function probeApiHealth(
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetcher(`${baseUrl}/health`, {
+    const resolvedBaseUrl = baseUrl ?? apiBaseUrl();
+    const response = await fetcher(`${resolvedBaseUrl}/health`, {
       method: 'GET',
       signal: controller.signal,
     });
