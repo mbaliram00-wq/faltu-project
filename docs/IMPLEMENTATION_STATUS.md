@@ -1,6 +1,6 @@
 # Implementation Status vs Architecture
 
-**Last Updated:** 2026-11-13
+**Last Updated:** 2026-11-15
 **Status: Partial** — honest map. Code wins over this file; this file wins over ROADMAP/ARCHITECTURE.
 > AI Phase A/B rows audited 2026-08-16 against code — claims now name real symbols only.
 
@@ -8,6 +8,15 @@
 > 🧪 = prototype (in-memory/`mem*Kv`, heuristic “AI”, shell UI).
 > ❌ = not built.
 > Stage theater (STAGE6–530 checklists) removed 2026-08-08 (recoverable from git history).
+
+## Execution update — 2026-11-15
+
+**Status: Partial** — see [the dated five-phase execution report](audit/EXECUTION_PHASES_2026-11-15.md).
+
+- Admin Web focus, form-draft preservation, modal keyboard handling and stale-response guards are prepared in draft [PR #234](https://github.com/mbaliram00-wq/faltu-project/pull/234); its current head is `c474dc4d29d59e83ee696f0b5152f5016e92e68f`.
+- Static source inspection: no unassociated labels or unescaped shortened identifiers remain in the main Admin Web HTML template; targeted test catalog counts are 9 main-screen and 18 operations-section declarations.
+- Current-head GitHub Actions run [#1941](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43659276290) ended with zero reported job steps and unavailable logs (`BlobNotFound`). No test/build command is claimed from this run. Runner issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) remains open.
+- OpenCode runtime permission probes and whole-app/device verification remain unexecuted. Faltu remains not production-ready until the dated report's CI, security, idempotency, mobile and app acceptance gates are satisfied.
 
 ## Repository inventory reconciliation — 2026-11-13
 
