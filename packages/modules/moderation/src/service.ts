@@ -225,9 +225,13 @@ export function parseModerateInput(body: unknown): ModerateInput {
  */
 export async function moderateText(deps: ModerationServiceDeps, input: ModerateInput): Promise<ModerateOutput> {
   const s = store(deps);
+  const [blocklistEntries, customRules] = await Promise.all([
+    s.listBlocklist({ where: { enabled: true } }),
+    s.listRules(),
+  ]);
   const [blocklistHits, customRuleHits] = await Promise.all([
-    blocklistPrefilter(input.text, await s.listBlocklist({ where: { enabled: true } })),
-    rulePrefilter(input.text, input.category, await s.listRules()),
+    blocklistPrefilter(input.text, blocklistEntries),
+    rulePrefilter(input.text, input.category, customRules),
   ]);
   const hits = [
     ...builtinPrefilter(input.text),
@@ -325,6 +329,7 @@ export async function createBlocklistEntry(
   deps: ModerationServiceDeps,
   input: ReturnType<typeof parseBlocklistCreate>,
 ): Promise<BlocklistEntryView> {
+  if (input.type === 'regex') await assertAdminRegexPatternSafe(input.pattern);
   return store(deps).createBlocklist({
     data: {
       pattern: input.pattern,
@@ -438,6 +443,7 @@ export async function createRule(
   deps: ModerationServiceDeps,
   input: RuleCreateInput,
 ): Promise<PolicyRuleView> {
+  await assertAdminRegexPatternSafe(input.pattern);
   return store(deps).createRule({
     data: {
       name: input.name,
@@ -454,6 +460,7 @@ export async function updateRule(
   id: string,
   patch: RulePatchInput,
 ): Promise<PolicyRuleView> {
+  if (patch.pattern !== undefined) await assertAdminRegexPatternSafe(patch.pattern);
   try {
     return await store(deps).updateRule({ where: { id }, data: { ...patch } });
   } catch {
