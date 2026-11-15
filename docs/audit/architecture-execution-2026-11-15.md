@@ -10,8 +10,8 @@
 
 The modular-monolith-first direction remains appropriate. The repo should not add microservices or new infrastructure to solve the current problems. The highest-priority risks are:
 
-1. GitHub Actions jobs are failing before runner allocation, so exact-head release gates are not executing.
-2. `master` is still unprotected; direct pushes and unverified merges are not prevented by branch protection.
+1. GitHub Actions and Mobile CI jobs are failing before runner allocation, so exact-head release gates are not executing.
+2. `master` is still unprotected. The private-repository ruleset endpoint returns HTTP 403 because this GitHub plan does not support that feature for private repos; a documented manual merge gate is now required.
 3. Post-checkout add-item mutations reuse a fixed inventory operation key and lack request-scoped durable idempotency, creating a possible stock/order/payment divergence.
 4. Inventory reconciliation does not yet prove that open-order demand and every add-item/substitution effect match stock journals.
 5. Faltu has merged outlet-to-city association, but no durable admin-governed way to provision and publish a new Bihar city.
@@ -45,8 +45,8 @@ At the inspected source snapshot, `apps/backend/monolith/src/server.ts` is appro
 
 | Phase | Status | Evidence / remaining action |
 |---|---|---|
-| P0 — CI runner recovery | **Blocked: owner action** | Latest inspected run is PR #236, run [43689215977](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43689215977), created 2026-11-15 07:16:33 UTC. Gate, integration, Docker and Required CI result each had `runner_id=0`, empty runner name and zero steps. Expo Android was skipped. This is not a project test failure; no repository command ran. Issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) updated with this evidence. |
-| P0 — protect `master` | **Blocked: owner action** | Branch metadata reports `protected=false`; protection disabled; required-check enforcement is off with no contexts. Issue [#154](https://github.com/mbaliram00-wq/faltu-project/issues/154) updated. The available GitHub connector exposes no branch-protection/ruleset write action. |
+| P0 — CI runner recovery | **Blocked: account/repository owner action** | PR #237 run [43689716832](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43689716832): gate, integration and Docker jobs each had `runner_id=0`, empty runner name and zero steps; required result also had zero steps. PR #236 Mobile CI run [43690310548](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43690310548) had 18 applicable jobs, all with `runner_id=0` and zero steps. No repository command ran. Issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) updated with exact-head evidence. |
+| P0 — protect `master` | **Plan-blocked; interim manual gate documented** | Branch metadata reports `protected=false`; required-check enforcement is off. Ruleset read returned HTTP 403 with GitHub's message that private-repository rulesets require GitHub Pro or a public repository. Keep the repo private. The connector also cannot write protection. [RELEASE_PROCESS.md §14](../RELEASE_PROCESS.md) and [CI_CD_ARCHITECTURE.md §7](../CI_CD_ARCHITECTURE.md) now document an interim manual gate; this is not technical enforcement. Issue [#154](https://github.com/mbaliram00-wq/faltu-project/issues/154) updated. |
 | P1 — outlet city ownership | **Merged; runtime unverified** | PR [#230](https://github.com/mbaliram00-wq/faltu-project/pull/230) merged to master (merge commit `d696cd8fb33eac89e74db1942fea29636a2b286c`). Adds nullable indexed `Store.citySlug`, admin geo mapping, outlet-specific serviceability/SLA resolution and fail-closed invalid mappings. Its PR notes say migration, tests, integration and device verification were not executed. |
 | P1 — durable Bihar city provisioning | **Open** | Issue [#228](https://github.com/mbaliram00-wq/faltu-project/issues/228). The current city defaults contain Gurgaon and Bengaluru. Store.citySlug associates an outlet with a configured city; it does not create a new Bihar city or publish its operating settings. Require PostgreSQL-backed city lifecycle, admin review/publish and fail-closed draft/disabled/incomplete states. |
 | P1 — post-checkout add-items idempotency | **Open; high-risk correctness gap** | Issue [#229](https://github.com/mbaliram00-wq/faltu-project/issues/229). Route `POST /orders/:id/items` has no caller request key. Service reuses `${orderId}:ADD_ITEMS` for every call. Inventory replays a committed stock operation for the same hash, but order/payment mutations can still execute again. Add a durable buyer/order/request-key mutation record and request-scoped stock-effect identities. |
@@ -81,10 +81,10 @@ At the inspected source snapshot, `apps/backend/monolith/src/server.ts` is appro
 
 ## 5. Owner actions and connector limitations
 
-- Repository/account owner: inspect GitHub Actions policy, hosted-runner entitlement, billing/spending cap and repository Actions settings; then enable a PR-required ruleset for `master`.
+- Repository/account owner: inspect GitHub Actions policy, hosted-runner entitlement, billing/spending cap and repository Actions settings. For branch governance, upgrade to a plan that supports private-repository branch protection or adopt a supported external enforcement system; do not make the repo public. Follow the interim manual gate in [RELEASE_PROCESS.md §14](../RELEASE_PROCESS.md) until machine enforcement is available.
 - Engineering: implement #229 and #172 without changing the order state machine or inventing a generic cross-domain transaction abstraction.
 - Product/operations: confirm Bihar launch city, actual outlets and coordinates, fees, free-delivery threshold, hours, timezone, radius, SLA, support coverage and fulfillment capacity before enabling serviceability.
-- This audit session had GitHub source/metadata tools only. It could not execute local tests/builds/migrations, change account-level runner settings, write branch protections, access staging/production, or run a phone/browser acceptance suite.
+- This audit session had GitHub source/metadata tools only. It could not execute local tests/builds/migrations, change account-level runner settings, write branch protections, access staging/production, or run a phone/browser acceptance suite. PR #237 itself also failed before runner allocation; the documentation changes are source-reviewed only and remain unverified by executable checks.
 
 ## 6. Source references
 
@@ -101,3 +101,18 @@ At the inspected source snapshot, `apps/backend/monolith/src/server.ts` is appro
 ## Verification honesty
 
 This is a GitHub-only static audit and documentation change. No tests, builds, migrations, staging requests, production changes, inventory changes, payment changes or physical-device runs were performed. The latest CI failure happened before runner allocation and therefore provides no evidence of a passing or failing source test.
+
+
+## 7. Release governance update — 2026-11-15
+
+The initial audit described master protection as an owner/admin settings action. A subsequent platform check narrowed the blocker: GitHub's ruleset endpoint returned HTTP 403 with the explicit requirement "Upgrade to GitHub Pro or make this repository public." The project must remain private, so public visibility is not an acceptable workaround. Repository branch metadata confirms `master.protected=false`.
+
+An interim human-controlled merge gate was added to:
+- [RELEASE_PROCESS.md §14](../RELEASE_PROCESS.md)
+- [CI_CD_ARCHITECTURE.md §7](../CI_CD_ARCHITECTURE.md)
+
+This requires feature branches/PRs, exact-head verification records and review, while openly acknowledging that it cannot technically block direct pushes or force pushes. Machine-enforced branch protection remains open under #154.
+
+The latest CI proof for this documentation PR is run [43689716832](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43689716832): all required jobs failed before any project step. The latest Mobile CI proof for PR #236 is run [43690310548](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43690310548): all 18 matrix jobs failed before runner assignment. See #54.
+
+The composition-root refactor in #174 remains deliberately deferred. Its issue acceptance criteria explicitly require working exact-head CI/integration verification, and no production defect currently justifies bypassing that safety prerequisite.
