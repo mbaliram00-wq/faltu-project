@@ -728,6 +728,8 @@ export interface FaltuApiClient {
   addOrderItems: (
     orderId: string,
     items: { productId: string; quantity: number }[],
+    /** Pass the same key again when the caller persists/retries an ambiguous request. */
+    idempotencyKey?: string,
   ) => Promise<Order & {
     addItemsWindowMsRemaining?: number;
     addItemsExpiresAt?: string;
@@ -2787,6 +2789,16 @@ export interface DispatchQueueItem {
   [key: string]: unknown;
 }
 
+function createSecureIdempotencyKey(): string {
+  const cryptoApi = globalThis.crypto;
+  if (!cryptoApi || typeof cryptoApi.getRandomValues !== 'function') {
+    throw new Error('Secure request id generation is unavailable on this device');
+  }
+  const bytes = new Uint8Array(16);
+  cryptoApi.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function createApiClient(options: ApiClientOptions): FaltuApiClient {
   const baseUrl = options.baseUrl.replace(/\/$/, '');
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
@@ -2795,6 +2807,11 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
   // every poll looks like "no data" and callers clear their lists (the rider
   // app lost live dispatch offers this way).
   const responseCache = new Map<string, unknown>();
+  // Reuse one request key when the same add-items intent is retried after an
+  // ambiguous network failure. A successful response clears it, so a later
+  // deliberate add of the same product/quantity receives a fresh key.
+  const pendingAddItemsKeys = new Map<string, string>();
+  const inFlightAddItems = new Map<string, Promise<Order>>();
 
   async function request<T>(
     method: string,
@@ -3029,8 +3046,53 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         'GET',
         `/orders/${orderId}/substitute-candidates?productId=${encodeURIComponent(productId)}`,
       ),
-    addOrderItems: (orderId, items) =>
-      request<Order>('POST', `/orders/${orderId}/items`, { items }),
+    addOrderItems: (orderId, items, suppliedKey) => {
+      const intentKey = JSON.stringify({ orderId, items });
+      const idempotencyKey =
+        suppliedKey ?? pendingAddItemsKeys.get(intentKey) ?? createSecureIdempotencyKey();
+      if (!suppliedKey) pendingAddItemsKeys.set(intentKey, idempotencyKey);
+      const inFlightKey = `${intentKey}:${idempotencyKey}`;
+      const inFlight = inFlightAddItems.get(inFlightKey);
+      if (inFlight) return inFlight;
+
+      const pending = request<Order>(
+        'POST',
+        `/orders/${orderId}/items`,
+        { items },
+        { 'Idempotency-Key': idempotencyKey },
+      )
+        .then((order) => {
+          if (pendingAddItemsKeys.get(intentKey) === idempotencyKey) {
+            pendingAddItemsKeys.delete(intentKey);
+          }
+          return order;
+        })
+        .catch((error: unknown) => {
+          // Keep the key for ambiguous transport/server failures and in-flight
+          // recovery responses. A definitive client rejection ends this intent;
+          // the next deliberate action must receive a fresh key.
+          if (
+            error instanceof ApiError &&
+            error.status >= 400 &&
+            error.status < 500 &&
+            ![
+              'ADD_ITEMS_IN_FLIGHT',
+              'ADD_ITEMS_MUTATION_LEASE_LOST',
+              'ADD_ITEMS_COMPENSATION_REQUIRED',
+            ].includes(error.code)
+          ) {
+            if (pendingAddItemsKeys.get(intentKey) === idempotencyKey) {
+              pendingAddItemsKeys.delete(intentKey);
+            }
+          }
+          throw error;
+        })
+        .finally(() => {
+          inFlightAddItems.delete(inFlightKey);
+        });
+      inFlightAddItems.set(inFlightKey, pending);
+      return pending;
+    },
     completeOrderReturn: (orderId) =>
       request<Order>('POST', `/orders/${orderId}/return/complete`),
     cancelOrder: (orderId, opts) => {
