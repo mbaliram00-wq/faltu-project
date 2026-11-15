@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   moderateText,
+  assertAdminRegexPatternSafe,
   createBlocklistEntry,
   deleteBlocklistEntry,
   listReviews,
@@ -246,7 +247,7 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
   it('blocklist: exact BLOCK and regex FLAG entries', async () => {
     const entries = [
       { id: 'a', pattern: 'buy followers', type: 'exact', reason: 'SPAM', action: 'BLOCK', enabled: true },
-      { id: 'b', pattern: 'scam', type: 'exact', reason: 'PROFANITY', action: 'FLAG', enabled: true },
+      { id: 'b', pattern: 'scam', type: 'regex', reason: 'PROFANITY', action: 'FLAG', enabled: true },
     ];
     expect(await blocklistPrefilter('BUY FOLLOWERS now', entries)).toEqual(
       expect.arrayContaining([expect.objectContaining({ action: 'BLOCK' })]),
@@ -254,6 +255,19 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
     expect(await blocklistPrefilter('this looks like a scam', entries)).toEqual(
       expect.arrayContaining([expect.objectContaining({ action: 'FLAG' })]),
     );
+  });
+
+  it('legacy invalid blocklist regex fails closed', async () => {
+    const hits = await blocklistPrefilter('ordinary description', [
+      { pattern: '(', type: 'regex', action: 'FLAG' },
+    ]);
+    expect(hits).toEqual([
+      expect.objectContaining({
+        rule: 'blocklist_invalid_regex',
+        action: 'BLOCK',
+        reason: 'MODERATION_REGEX_INVALID',
+      }),
+    ]);
   });
 
   it('policy: medical claims BLOCK, alcohol in non-alcohol category BLOCK', () => {
@@ -313,6 +327,13 @@ describe('moderation service', () => {
     expect(out.decision).toBe('ALLOW');
     expect(out.reviewId).toBeNull();
     expect(deps.reviews.size).toBe(0);
+  });
+
+  it('rejects invalid admin patterns through the bounded validator', async () => {
+    await expect(assertAdminRegexPatternSafe('(')).rejects.toThrow(
+      'pattern is invalid or exceeds the moderation regex safety budget',
+    );
+    await expect(assertAdminRegexPatternSafe('lose\\\\s+weight')).resolves.toBeUndefined();
   });
 
   it('SLA scan escalates only overdue PENDING reviews', async () => {
