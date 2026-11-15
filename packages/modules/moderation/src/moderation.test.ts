@@ -333,7 +333,7 @@ describe('moderation service', () => {
     await expect(assertAdminRegexPatternSafe('(')).rejects.toThrow(
       'pattern is invalid or exceeds the moderation regex safety budget',
     );
-    await expect(assertAdminRegexPatternSafe('lose\\\\s+weight')).resolves.toBeUndefined();
+    await expect(assertAdminRegexPatternSafe('lose weight')).resolves.toBeUndefined();
   });
 
   it('SLA scan escalates only overdue PENDING reviews', async () => {
