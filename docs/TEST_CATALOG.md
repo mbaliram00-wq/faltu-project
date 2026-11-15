@@ -84,7 +84,7 @@
 | `apps/buyer-mobile/src/nav/tabBarColors.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/nav/tabVisibility.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/RestaurantDetailScreen.delivery.test.ts` | buyer-mobile | 2 tests |
-| `apps/buyer-mobile/src/screens/address-selection.test.ts` | buyer-mobile | 4 tests |
+| `apps/buyer-mobile/src/screens/address-selection.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/screens/checkout-address-recovery.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/checkout-location-source.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/favorites-cross-store.test.ts` | buyer-mobile | 2 tests |
