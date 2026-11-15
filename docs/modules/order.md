@@ -14,7 +14,7 @@ Owns the **buyer order** as the commercial spine of Faltu’s 10‑minute delive
 
 ```ts
 // apps/backend/monolith/src/server.ts
-app.use('/orders', createOrderRoutes({ reserveLines, releaseLines, consumeLines }));
+app.use('/orders', createOrderRoutes({ reserveLines, releaseLines, consumeLines, isFeatureEnabled }));
 ```
 
 ## Responsibilities
@@ -140,6 +140,13 @@ re-checks the buyer against the order — every buyer-scoped service function do
 to discard its actor (`void actorId`) and rely on the route alone; it now fails closed in the
 service too, because it reserves stock and raises the order's payment — an IDOR there would move
 another buyer's money.
+
+**Post-checkout add-items safety gate.** The monolith must inject `isFeatureEnabled` into
+`createOrderRoutes`; the service now returns **409 `FEATURE_FLAG_UNAVAILABLE`** when that
+provider is missing and **409 `FEATURE_DISABLED`** when the effective
+`add_items_after_checkout` flag is off. This is a fail-closed wiring safeguard, not the
+request-scoped mutation idempotency fix. Keep the deployed effective kill switch verified as
+off until [issue #229](https://github.com/mbaliram00-wq/faltu-project/issues/229) is resolved.
 
 ## Errors
 
