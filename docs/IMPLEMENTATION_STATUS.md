@@ -14,8 +14,8 @@
 **Status: Partial** — see [the dated five-phase execution report](audit/EXECUTION_PHASES_2026-11-15.md).
 
 - Admin Web focus, form-draft preservation, modal keyboard handling and stale-response guards are prepared in draft [PR #234](https://github.com/mbaliram00-wq/faltu-project/pull/234); CI-evaluated head: `3348a788166880154bc6ad165e04e418115801e8`.
-- Static source inspection: no unassociated labels or unescaped shortened identifiers remain in the main Admin Web HTML template; targeted test catalog counts are 9 main-screen and 18 operations-section declarations.
-- Current-head GitHub Actions run [#1943](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43659467191) ended with zero reported job steps and unavailable logs (`BlobNotFound`). No test/build command is claimed from this run. Runner issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) remains open.
+- Static source inspection: no unassociated labels or unescaped shortened identifiers remain in the main Admin Web HTML template; dialogs isolate background content with inert/aria-hidden; targeted test catalog counts are 10 main-screen and 18 operations-section declarations.
+- Current-head GitHub Actions run [#1946](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43659723592) ended with zero reported job steps and unavailable logs (`BlobNotFound`). No test/build command is claimed from this run. Runner issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) remains open.
 - OpenCode runtime permission probes and whole-app/device verification remain unexecuted. Faltu remains not production-ready until the dated report's CI, security, idempotency, mobile and app acceptance gates are satisfied.
 
 ## Repository inventory reconciliation — 2026-11-13
