@@ -1,43 +1,46 @@
 /**
  * NetworkBanner + useNetworkStatus.
- * Tracks three states: 'online' | 'slow' | 'offline'.
- * ponytail: ping-based only; real implementation would use NetInfo (@react-native-community/netinfo).
+ * The probe reports reachability of Faltu's API, not general internet connectivity.
+ * A failed API health check can mean no network, DNS/TLS trouble, or an unavailable backend.
  */
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
-import { apiBaseUrl } from '../config/apiBaseUrl';
+import { probeApiHealth, type NetworkState } from '../infrastructure/networkProbe';
 
-export type NetworkState = 'online' | 'slow' | 'offline';
+export type { NetworkState } from '../infrastructure/networkProbe';
 
 export function useNetworkStatus(): NetworkState {
   const [state, setState] = useState<NetworkState>('online');
-  const startRef = useRef<number>(0);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     let mounted = true;
+
     const check = async () => {
-      if (AppState.currentState !== 'active') return;
-      startRef.current = Date.now();
+      if (!mounted || AppState.currentState !== 'active' || inFlightRef.current) return;
+
+      inFlightRef.current = true;
       try {
-        // ponytail: ping Faltu, not Google — emulator has API via adb reverse
-        // and no outbound 204; a Google HEAD made every launch look offline.
-        const r = await fetch(`${apiBaseUrl()}/health`);
-        if (!mounted) return;
-        const elapsed = Date.now() - startRef.current;
-        if (r.ok) {
-          setState(elapsed > 3000 ? 'slow' : 'online');
-        } else {
-          setState('offline');
-        }
-      } catch {
-        if (mounted) setState('offline');
+        const next = await probeApiHealth();
+        if (mounted) setState(next);
+      } finally {
+        inFlightRef.current = false;
       }
     };
+
     void check();
-    const id = setInterval(() => { void check(); }, 30_000);
-    return () => { mounted = false; clearInterval(id); };
+    const intervalId = setInterval(() => { void check(); }, 30_000);
+    const appStateSubscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') void check();
+    });
+
+    return () => {
+      mounted = false;
+      clearInterval(intervalId);
+      appStateSubscription.remove();
+    };
   }, []);
 
   return state;
@@ -60,11 +63,11 @@ export function NetworkBanner({ state }: NetworkBannerProps) {
       <View
         style={[styles.banner, padTop, { backgroundColor: colors.networkSlow }]}
         accessibilityRole="alert"
-        accessibilityLabel="Slow network connection"
+        accessibilityLabel="Slow connection to Faltu"
         accessibilityLiveRegion="polite"
       >
         <Feather name="cloud-off" size={14} color={onNetwork} />
-        <Text style={[styles.text, { color: onNetwork }]}>Slow connection — data may be delayed</Text>
+        <Text style={[styles.text, { color: onNetwork }]}>Faltu is responding slowly — updates may be delayed</Text>
       </View>
     );
   }
@@ -73,11 +76,11 @@ export function NetworkBanner({ state }: NetworkBannerProps) {
     <View
       style={[styles.banner, padTop, { backgroundColor: colors.networkOffline }]}
       accessibilityRole="alert"
-      accessibilityLabel="No internet connection"
+      accessibilityLabel="Faltu services are temporarily unreachable"
       accessibilityLiveRegion="assertive"
     >
       <Feather name="wifi-off" size={14} color={onNetwork} />
-      <Text style={[styles.text, { color: onNetwork }]}>No internet connection</Text>
+      <Text style={[styles.text, { color: onNetwork }]}>Can't reach Faltu right now. Retry shortly.</Text>
     </View>
   );
 }
