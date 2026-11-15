@@ -961,31 +961,22 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       }
 
       // Legacy RETURNED rows without a source event or ReturnRequest cannot be
-      // assigned an RTO/return meaning safely. Inspect any journal if present;
-      // otherwise report ambiguity instead of inventing a missing operation.
+      // assigned an RTO/return meaning safely. Journal-key presence alone does
+      // not prove which business effect was required, so always surface the
+      // ambiguity and leave the row for manual investigation.
       const releaseKey = order.id + ':RETURNED';
       const restockKey = order.id + ':RETURNED:restock';
-      const releaseOperation = operationByKey.get(releaseKey);
-      const restockOperation = operationByKey.get(restockKey);
-      if (!releaseOperation && !restockOperation) {
-        discrepancies.push({
-          kind: 'return_stock_effect_ambiguous',
-          detail: 'order ' + order.id + ': no source OrderEvent or ReturnRequest identifies whether RTO release or customer-return restock is expected',
-        });
-        continue;
-      }
-      if (releaseOperation && restockOperation) {
+      const candidates = [releaseKey, restockKey].filter((key) => operationByKey.has(key));
+      if (candidates.length > 1) {
         discrepancies.push({
           kind: 'multiple_return_stock_effects',
           detail: 'order ' + order.id + ': both RTO release and customer-return restock journals exist; inspect for duplicate stock movement',
         });
       }
-      if (releaseOperation) {
-        inspectExpected(releaseKey, 'release', fullLinesByOrder.get(order.id) ?? new Map(), null);
-      }
-      if (restockOperation) {
-        inspectExpected(restockKey, 'restock', returnedLinesByOrder.get(order.id) ?? new Map(), null);
-      }
+      discrepancies.push({
+        kind: 'return_stock_effect_ambiguous',
+        detail: 'order ' + order.id + ': no source OrderEvent or ReturnRequest identifies whether RTO release or customer-return restock was expected; candidate journals=' + (candidates.join(', ') || 'none'),
+      });
     }
   }
 
