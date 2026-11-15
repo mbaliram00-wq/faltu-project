@@ -46,7 +46,7 @@ The response contains:
 - `discrepancies[]`: negative aggregate quantities plus any terminal-journal metadata mismatch that can be proven from the persisted operation snapshot;
 - `stuckOperations[]`: expected operation keys absent for selected terminal grocery orders, with the source OrderEvent time or `null` for legacy orders without that event.
 
-New keyed stock movements store `response.lines` (merged product/quantity effects) in the same transaction as the stock mutation and StockOperation row. The read-only check validates the expected operation kind, committed state, request hash against the snapshot, and snapshot quantities against the current order / selected customer-return lines. Older rows with only `{ ok: true }` are reported as `stock_operation_effect_snapshot_missing`; they need manual review and are not automatically accepted as valid.
+New keyed stock movements store `response.lines` (merged product/quantity effects) in the same transaction as the stock mutation and StockOperation row. The read-only check validates the expected store, operation kind, committed state, request hash against the snapshot, and snapshot quantities against the current order / selected customer-return lines. Rows with a different `storeId` are reported as `stock_operation_store_mismatch`. Older rows with only `{ ok: true }` are reported as `stock_operation_effect_snapshot_missing`; they need manual review and are not automatically accepted as valid.
 
 The current terminal-hook scan covers grocery/dark-store orders in these statuses:
 
