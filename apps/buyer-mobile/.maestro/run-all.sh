@@ -32,6 +32,7 @@ step "$ROOT/scripts/e2e-buyer.sh" \
   "$HERE/home/cuisine-rail.yaml"
 step "$HERE/search/run-all.sh"
 step "$ROOT/scripts/e2e-buyer.sh" "$HERE/ui"
+step "$HERE/address/run-large-font.sh"
 step "$HERE/cart/run-all.sh"
 step "$HERE/cart/run-no-address.sh"
 step "$HERE/food/run-all.sh"
