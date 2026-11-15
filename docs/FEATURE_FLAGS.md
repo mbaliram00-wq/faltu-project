@@ -21,7 +21,7 @@
 | Kill switch | `killSwitch: true` forces `enabled: false` |
 | Rollout | `rolloutPercentage` 0–100, bucketed by consistent hash (`key:userId` FNV-1a); no userId + partial rollout → off |
 | Targeting | `userIds` allowlist, `cohorts` allowlist, `devices` allowlist (`ctx.device`), `geoAreas` (haversine circles, `ctx.geo`), `afterDate` auto-enable — all bypass rollout |
-| Fail-open | Missing/bad Redis or DB → defaults |
+| Degraded reads | A DB read error falls back to built-in defaults; a malformed/unavailable Redis overlay is ignored and the DB/default value remains. Fallback is flag-specific, not a general safety guarantee. The `add_items_after_checkout` code default is off. |
 | Client | `listFlags` / `getFlag` / `updateFlag` on `@faltu/api-client` (admin); **`@faltu/feature-flags` SDK** for apps — `createFeatureFlagClient({ baseUrl, headers })` → `isEnabled(key, ctx)` with server-identical local evaluation (killSwitch → afterDate → userIds → cohorts → devices → geoAreas → rollout FNV-1a), 60s list cache, `refresh()`, admin `patch(key, body)`; reads need an auth token header |
 | Admin UI | admin-web flags panel |
 | Enforcement | Monolith injects `isFeatureEnabled` into cart / order / dispatch / catalog (see [modules/config.md](./modules/config.md)) |
@@ -150,6 +150,45 @@ The (former) SDK:
 - Falls back to last-known-good if Redis is unavailable
 - Logs flag evaluation to analytics for experiment attribution
 - Never blocks rendering — shows loading skeleton until first evaluation
+
+## High-risk gate: `add_items_after_checkout`
+
+The built-in code default is **disabled**. Keep this flag disabled until issue
+[#229](https://github.com/mbaliram00-wq/faltu-project/issues/229) is resolved with
+request-scoped durable idempotency and cross-boundary recovery tests.
+
+The monolith runtime resolver must receive both `prisma` and `configKv`:
+PostgreSQL flag rows are loaded with a 60-second in-process cache; the Redis
+`faltu:flags` overlay wins over the DB row. Admin `PATCH /config/flags/:key`
+writes both configured stores and publishes cache invalidation. A missing or
+malformed Redis overlay is not proof that the stored DB value is absent.
+
+Read back the effective flag with an authenticated request:
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $FALTU_ADMIN_TOKEN" \
+  "$FALTU_API_URL/config/flags/add_items_after_checkout" |
+  jq '{key, enabled, killSwitch, rolloutPercentage, afterDate}'
+```
+
+For an authorized owner/operator to force it off, use the admin-only route:
+
+```bash
+curl --fail-with-body --silent --show-error -X PATCH \
+  -H "Authorization: Bearer $FALTU_ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"killSwitch":true}' \
+  "$FALTU_API_URL/config/flags/add_items_after_checkout"
+```
+
+Then read it back and require `killSwitch == true` and `enabled == false`.
+Do not clear the Redis overlay or toggle `enabled` alone as a substitute for
+the kill switch. Repeat read-back after deploy/restart and for every target
+environment. A successful admin response proves the config write path, not
+a live buyer request; keep the service default off and issue #229 open until
+the idempotency fix and exact-head tests are complete. Never place the admin
+token in shell history, CI logs or this repository.
 
 ## Operational Playbook
 
