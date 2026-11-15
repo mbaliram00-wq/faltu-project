@@ -815,9 +815,10 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
           select: { orderId: true, orderItemIds: true },
         })
       : [];
-    const returnItemIdsByOrder = new Map(
-      returnRequests.map((request) => [request.orderId, request.orderItemIds]),
-    );
+    const returnItemIdsByOrder = new Map<string, string[]>();
+    for (const request of returnRequests) {
+      returnItemIdsByOrder.set(request.orderId, request.orderItemIds);
+    }
 
     const operationKeys = new Set<string>();
     for (const order of orders) {
@@ -847,17 +848,21 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
           select: { operationKey: true, storeId: true, kind: true, status: true, requestHash: true, response: true },
         })
       : [];
-    const operationByKey = new Map(operations.map((operation) => [operation.operationKey, operation]));
+    const operationByKey = new Map<string, (typeof operations)[number]>();
+    for (const operation of operations) {
+      operationByKey.set(operation.operationKey, operation);
+    }
 
-    const fullLinesByOrder = new Map(
-      orders.map((order) => [
+    const fullLinesByOrder = new Map<string, Map<string, number>>();
+    for (const order of orders) {
+      fullLinesByOrder.set(
         order.id,
         mergeReconciliationLines(order.items.map((item) => ({
           productId: item.productId,
           quantity: item.quantity,
         }))),
-      ]),
-    );
+      );
+    }
     const returnedLinesByOrder = new Map<string, Map<string, number>>();
     for (const order of orders.filter((candidate) => candidate.status === 'RETURNED')) {
       const selectedIds = returnItemIdsByOrder.get(order.id) ?? [];
