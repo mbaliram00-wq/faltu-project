@@ -5,6 +5,7 @@
  * ticket PII redaction are target design, not live.
  */
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
+import { isAdminRegexPatternValid } from './admin-regex.js';
 import {
   classifyText,
   llmClassify,
@@ -224,11 +225,15 @@ export function parseModerateInput(body: unknown): ModerateInput {
  */
 export async function moderateText(deps: ModerationServiceDeps, input: ModerateInput): Promise<ModerateOutput> {
   const s = store(deps);
+  const [blocklistHits, customRuleHits] = await Promise.all([
+    blocklistPrefilter(input.text, await s.listBlocklist({ where: { enabled: true } })),
+    rulePrefilter(input.text, input.category, await s.listRules()),
+  ]);
   const hits = [
     ...builtinPrefilter(input.text),
-    ...blocklistPrefilter(input.text, await s.listBlocklist({ where: { enabled: true } })),
+    ...blocklistHits,
     ...policyPrefilter(input.text, input.category),
-    ...rulePrefilter(input.text, input.category, await s.listRules()),
+    ...customRuleHits,
   ];
   const { decision, rule, reasons } = decide(hits);
   const classes = classifyText(input.text);
@@ -270,6 +275,16 @@ export async function moderateText(deps: ModerationServiceDeps, input: ModerateI
   // LLM only on review-worthy content: cost bounded to FLAG/BLOCK.
   const llm = deps.llm ? await llmClassify(input.text, { llm: deps.llm }) : undefined;
   return { decision, rule, reasons, reviewId: review.id, classes, llm };
+}
+
+/**
+ * Validate custom patterns in the same bounded worker used at runtime.
+ * No administrator-supplied regex is compiled on the API event loop.
+ */
+export async function assertAdminRegexPatternSafe(pattern: string): Promise<void> {
+  if (!(await isAdminRegexPatternValid(pattern))) {
+    throw badRequest('pattern is invalid or exceeds the moderation regex safety budget');
+  }
 }
 
 export function parseBlocklistCreate(body: unknown): {
@@ -357,11 +372,6 @@ export function parseRuleCreate(body: unknown): RuleCreateInput {
   if (typeof o['pattern'] !== 'string' || o['pattern'].length === 0 || o['pattern'].length > 256) {
     throw badRequest('pattern required (string ≤ 256)');
   }
-  try {
-    new RegExp(o['pattern']);
-  } catch {
-    throw badRequest('pattern must be a valid regex');
-  }
   if (o['action'] !== undefined && o['action'] !== 'BLOCK' && o['action'] !== 'FLAG') {
     throw badRequest('action must be BLOCK or FLAG');
   }
@@ -391,11 +401,6 @@ export function parseRulePatch(body: unknown): RulePatchInput {
   if ('pattern' in o) {
     if (typeof o['pattern'] !== 'string' || o['pattern'].length === 0 || o['pattern'].length > 256) {
       throw badRequest('pattern must be a string ≤ 256');
-    }
-    try {
-      new RegExp(o['pattern']);
-    } catch {
-      throw badRequest('pattern must be a valid regex');
     }
     patch.pattern = o['pattern'];
   }
