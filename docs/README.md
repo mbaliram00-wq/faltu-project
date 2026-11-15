@@ -18,7 +18,8 @@
 | 4 | [ARCHITECTURE.md](ARCHITECTURE.md) | System design (**Partial** — mix of Stage 1 + Stage 2+) |
 | 5 | [adr/](adr/) + [ROADMAP.md](ROADMAP.md) | Decisions and future work; see [ADR-047: explicit store city association](adr/047-explicit-store-city-association.md) |
 | 6 | [Architecture execution audit — 2026-11-15](audit/architecture-execution-2026-11-15.md) | Current topology, release blockers, implementation priorities and verification evidence |
-| 7 | [Architecture execution audit — 2026-11-14](audit/architecture-execution-2026-11-14.md) | Previous remediation status and city/outlet mapping work |
+| 7 | [Architecture review — second pass, 2026-11-15](audit/architecture-review-2026-11-15.md) | Re-audited master, PR queue, boundaries, security and execution blockers |
+| 8 | [Architecture execution audit — 2026-11-14](audit/architecture-execution-2026-11-14.md) | Previous remediation status and city/outlet mapping work |
 
 If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_STATUS + API.md.
 
