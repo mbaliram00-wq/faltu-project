@@ -1,11 +1,12 @@
 # Architecture Overview
 
-**Last Updated:** 2026-08-18
+**Last Updated:** 2026-11-15
 **Status: Partial**
 
-> **Faltu** — hyperlocal 10-minute delivery (q-commerce). This document mixes **Stage 1 (live)** modular-monolith
-> design with **Stage 2+ (Planned)** multi-service topology. Sequence diagrams and port tables that use `/v1/*` or
-> per-service ports are **target** unless listed as live in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
+> **Faltu** — Bihar-first grocery / quick commerce and restaurant delivery. The 10-minute delivery objective is a
+> **target, not an achieved or measured SLO**. This document mixes the implemented Stage 1 modular monolith with
+> Stage 2+ target topology. Per-service ports, extracted services and advanced infrastructure remain planned unless
+> confirmed by [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) and current source.
 >
 > | Need | Document |
 > | --- | --- |
@@ -55,13 +56,21 @@
 
 ## 1. Executive Summary
 
-Faltu is a hyperlocal quick-commerce platform that delivers groceries, essentials, and restaurant food within **10 minutes (p95)** from order to doorstep. The system serves urban Indian neighbourhoods through a hybrid network of dark stores, restaurant kitchens, and kirana nodes, orchestrated by a TypeScript modular monolith (Stage 1: **11 spine modules live** — order, payment, payout-settlement, inventory, catalog, cart, dispatch, notification, config, returns, compliance; see [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)) with target multi-app clients.
+Faltu is a Bihar-first commerce platform for **grocery / quick commerce and restaurant delivery**. A 10-minute
+order-to-doorstep objective is a product target; current source and audit evidence do not establish that p95 SLO.
+Stage 1 uses a TypeScript Express modular monolith for HTTP plus a separate WebSocket gateway. The implementation
+inventory (2026-11-13 source snapshot) records 24 module directories, 22 monolith import namespaces and 19 router
+mounts. The 11 named spine modules remain the documented core fulfilment set; imports and mounts do not prove
+feature completeness or production readiness. See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
 
 **Core architectural insight:** Prep Time runs in parallel with rider transit (`Max(Assignment + First Mile, Prep Time) + Last Mile`). This parallelisation makes 10-minute delivery feasible at scale — every major decision (H3 geospatial indexing, Redpanda tiered streaming, dedicated Delivery Matching service) exists to serve this equation.
 
 **Design philosophy:** Start as a modular monolith with strict bounded contexts. Extract to microservice only when measured thresholds (latency, cache pressure, queue depth, team autonomy, resource profile) are crossed. This avoids premature distribution while preserving the option to scale each concern independently.
 
-**Key properties:** 99.9% availability, strong ACID for financial data, sub-50ms p99 search, sub-200ms p99 order path latency, append-only event audit for every order transition, multi-PSP payment failover, and a three-tier fraud detection pipeline.
+**Design targets and intended properties (not runtime certification):** 99.9% availability, sub-50ms p99 search,
+sub-200ms p99 order-path latency, multi-PSP failover and advanced fraud scoring. Current runtime latency, achieved
+availability, live PSP failover and end-to-end recovery SLOs are **not established by this source audit**. PostgreSQL
+is the durable business-data store; order transition history and financial integrity must remain server-authoritative.
 
 ---
 
@@ -76,7 +85,7 @@ Urban consumers in India want groceries and essentials delivered immediately —
 | Goal | Metric | Architecture Implication |
 |---|---|---|
 | 10-minute delivery | p95 < 600s | `Max()` parallelisation of prep and rider transit |
-| Single-city launch (Gurgaon) | 10,000 concurrent users | Modular monolith — 12 core services, no multi-city infra |
+| Bihar-first launch | Approved launch city, outlets and capacity | Keep one modular monolith; do not infer city settings or promise unsupported coverage |
 | Multi-city expansion (Stage 2) | 50,000 concurrent users | Per-city Redpanda partitions, H3 geospatial sharding |
 | Financial accuracy | 100% settlement accuracy | Strong ACID PostgreSQL, idempotent payout jobs |
 | Operational cost control | < ₹25 per delivery | Right-size before scaling; shared infra (Redis, Redpanda) |
@@ -87,7 +96,7 @@ Urban consumers in India want groceries and essentials delivered immediately —
 | Parameter | Value |
 |---|---|
 | Geography | Indian urban neighbourhoods, 2–3 km delivery radius per dark store |
-| Initial launch | Gurgaon NCR |
+| Initial launch | Bihar-first; exact launch city/outlets and operating values require product/operations approval |
 | Concurrent users | 10,000 per city (Stage 1) |
 | Availability | 99.9% (6 AM – midnight) |
 
@@ -106,7 +115,8 @@ Urban consumers in India want groceries and essentials delivered immediately —
 
 ### 3.1 Delivery Time Equation
 
-The architecture is a direct consequence of one formula:
+The target operating model can be expressed as one formula. The equation is a planning model; component targets
+and the 10-minute p95 objective have not been established as measured production SLOs:
 
 ```
 Delivery Time = Max(Assignment Delay + First Mile, Prep Time) + Last Mile
@@ -139,7 +149,7 @@ The system is organised into three domains. **Stage 1 (MVP)** ships a modular mo
 
 ```mermaid
 graph TB
-    subgraph Client_Layer["Client Layer (8 Apps)"]
+    subgraph Client_Layer["Client roles (illustrative; 20 app workspaces in source inventory)"]
         BA[Buyer App]
         RA[Partner App]
         PA[Picker-Packer App]
@@ -292,7 +302,7 @@ DLQ messages include original headers, error details, and retry count. A cron jo
 
 | Component | Language/Framework | Rationale |
 |---|---|---|
-| Monolith (Stage 1) | Node.js 24 LTS, Express, TypeScript 7 | 3 modules live, single process `:3000` |
+| Monolith (Stage 1) | Node.js 24, Express, TypeScript 7 | HTTP composition root `:3000`; 22 imported module namespaces and 19 router mounts in the 2026-11-13 inventory (not a readiness count) |
 | WS Gateway (Stage 1) | Node.js 24 LTS, ws, TypeScript 7 | WebSocket push `:3001`, Firestore fallback |
 | Mobile Apps | Expo / React Native | Cross-platform, OTA updates via EAS |
 | Search Engine | Typesense (Rust single binary) | Sub-20ms p99, minimal ops |
