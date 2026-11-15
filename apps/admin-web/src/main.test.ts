@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { createOpsSection } from './sections/ops-section.js';
 import type { OpsMetrics } from '@faltu/api-client';
-import { captureActiveControl, captureFocusLocator, handleDialogKeydown, restoreActiveControl, restoreFocusLocator } from './lib/dom-interaction.js';
+import { captureActiveControl, captureFocusLocator, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator } from './lib/dom-interaction.js';
 import { createLatestRequestGuard } from './lib/latest-request.js';
 
 beforeAll(() => {
@@ -109,6 +109,18 @@ describe('admin DOM interaction resilience', () => {
     handleDialogKeydown(dialog, backward, () => undefined);
     expect(backward.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(last);
+  });
+
+
+
+  it('moves focus to the first dialog control when opened', () => {
+    const root = document.querySelector<HTMLElement>('#app')!;
+    root.innerHTML = '<section role="dialog" tabindex="-1"><input id="reason"><button>Cancel</button></section>';
+    const dialog = root.querySelector<HTMLElement>('[role="dialog"]')!;
+    const reason = root.querySelector<HTMLInputElement>('#reason')!;
+
+    focusDialog(dialog);
+    expect(document.activeElement).toBe(reason);
   });
 
   it('routes Escape to the modal dismissal callback', () => {
