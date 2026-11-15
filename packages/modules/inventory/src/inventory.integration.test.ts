@@ -305,6 +305,76 @@ describe('StockOperation journal (real PG)', () => {
     expect(report.stuckOperations).toEqual([]);
   });
 
+  it('reconciles only persisted selected lines for a partial customer return', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const secondProductId = randomUUID();
+    await prisma.product.create({
+      data: {
+        id: secondProductId,
+        storeId,
+        name: 'Curd',
+        pricePaisa: 9000,
+        category: 'Dairy',
+      },
+    });
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const orderId = randomUUID();
+    const returnedItemId = randomUUID();
+    const retainedItemId = randomUUID();
+    await prisma.order.create({
+      data: {
+        id: orderId,
+        buyerId: buyer.id,
+        storeId,
+        status: 'RETURNED',
+        items: {
+          create: [
+            { id: returnedItemId, productId, quantity: 2, unitPricePaisa: 10000 },
+            { id: retainedItemId, productId: secondProductId, quantity: 3, unitPricePaisa: 9000 },
+          ],
+        },
+      },
+    });
+    await prisma.orderEvent.create({
+      data: {
+        orderId,
+        fromStatus: 'RETURN_REQUESTED',
+        toStatus: 'RETURNED',
+        actorId: buyer.id,
+      },
+    });
+    await prisma.returnRequest.create({
+      data: {
+        orderId,
+        buyerId: buyer.id,
+        reasonCode: 'OTHER',
+        orderItemIds: [returnedItemId],
+      },
+    });
+
+    const expectedHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    await prisma.stockOperation.create({
+      data: {
+        operationKey: `${orderId}:RETURNED:restock`,
+        storeId,
+        kind: 'restock',
+        status: 'committed',
+        requestHash: expectedHash,
+        response: { ok: true, lines: [{ productId, quantity: 2 }] },
+      },
+    });
+
+    const stockBefore = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies).toEqual([]);
+    expect(report.stuckOperations).toEqual([]);
+    expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(stockBefore);
+  });
+
   it('a failed operation can be retried safely without hiding a committed mutation', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();
