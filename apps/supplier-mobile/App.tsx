@@ -29,6 +29,7 @@ import {
   type StoreProduct,
 } from '@faltu/api-client';
 import { useFaltuTheme } from '@faltu/web-tokens/rn';
+import { formatIndianNumber as fmt, formatPaisa as paisa, shortId as short } from './src/lib/format';
 
 interface SupplyOrder {
   id: string;
@@ -68,10 +69,6 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'notifications', label: 'Alerts', icon: 'bell' },
   { key: 'profile', label: 'Profile', icon: 'user' },
 ];
-
-const paisa = (p: number) => `₹${(p / 100).toFixed(2)}`;
-const fmt = (n: number) => n.toLocaleString('en-IN');
-const short = (id: string) => id.slice(0, 8);
 
 function useApi(getToken: () => string | null) {
   return useMemo(
