@@ -9,7 +9,7 @@ Executable agent profiles live only in the sibling `agents/` directory. This fil
 - This file is the human-readable routing index, not an executable profile or a second permission policy. Keep it outside `.opencode/agents/`; OpenCode discovers Markdown files placed in that profile directory. Permission summaries in other documents are explanatory only and must not override profile frontmatter.
 - Keep the root guide, this index and [`docs/standards/OPENCODE_AGENT_TEAM.md`](../docs/standards/OPENCODE_AGENT_TEAM.md) synchronized when adding, renaming or removing an agent.
 
-Run `pnpm check:agent-instructions` to validate profile inventory and static least-privilege conventions. This check does not load OpenCode or prove runtime permission behavior. For each supported local CLI version, also run `opencode --version`, `opencode agent list` and allow/ask/deny probes in a disposable repository or worktree.
+Run `pnpm check:agent-instructions` to validate profile inventory and static least-privilege conventions. This check does not load OpenCode or prove runtime permission behavior. For each supported local CLI version, also run `opencode --version`, `opencode debug agents` and allow/ask/deny probes in a disposable repository or worktree.
 
 ## Primary coordinator
 
@@ -89,7 +89,7 @@ Before changing the roster or any profile permission, run:
 pnpm check:agents
 pnpm test -- docs/scripts/check-agents.test.mjs
 opencode --version
-opencode agent list
+opencode debug agents
 ```
 
 The static check enforces the expected 20-profile inventory, primary/subagent modes, positive step limits, secret-file protections, external-directory policy, the lead's explicit child allowlist, non-recursive subagents, push restrictions and synchronized role indexes. It does **not** prove local CLI discovery or runtime permission prompts; verify those with the OpenCode commands above and disposable delegation tests.
