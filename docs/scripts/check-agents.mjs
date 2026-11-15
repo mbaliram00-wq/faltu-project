@@ -55,7 +55,7 @@ const LEAD_HARD_DENIES = [
 
 const REFERENCE_DOCS = [
   'AGENTS.md',
-  '.opencode/agents/README.md',
+  '.opencode/agent-directory.md',
   'docs/standards/AI_AGENT_OPERATIONS.md',
   'docs/standards/OPENCODE_AGENT_TEAM.md',
 ];
@@ -353,14 +353,18 @@ export function validateOpenCodeConfig(source) {
     : ['opencode.json: global external_directory * deny rule is required'];
 }
 
+export function discoverAgentIds(entries) {
+  return entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+    .map((entry) => entry.name.slice(0, -3))
+    .sort();
+}
+
 export async function auditAgentDirectory(root) {
   const errors = [];
   const agentDir = path.join(root, '.opencode', 'agents');
   const entries = await readdir(agentDir, { withFileTypes: true });
-  const actualIds = entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md')
-    .map((entry) => entry.name.slice(0, -3))
-    .sort();
+  const actualIds = discoverAgentIds(entries);
   const expectedIds = [...EXPECTED_AGENT_IDS].sort();
 
   for (const id of expectedIds) {
