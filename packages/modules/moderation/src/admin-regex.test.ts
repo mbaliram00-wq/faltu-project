@@ -14,7 +14,7 @@ describe('administrator regex worker guard', () => {
     );
 
     expect(result).toEqual({ status: 'ok', matched: [0], invalid: [] });
-    await expect(isAdminRegexPatternValid('^\\d{10}).resolves.toBe(true);
+    await expect(isAdminRegexPatternValid('^123$')).resolves.toBe(true);
   });
 
   it('returns invalid legacy patterns without evaluating them on the main thread', async () => {
