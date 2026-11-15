@@ -262,3 +262,15 @@ Until an eligible plan and functioning hosted runners are available:
 8. Revisit this interim process only after the plan supports private-repository protection and CI produces real runner-backed successful checks. Then require the exact observed aggregate/check contexts; never guess check names.
 
 This procedure reduces risk but does **not** technically prevent direct pushes, force pushes or unverified merges. It must not be described as equivalent to branch protection.
+
+
+## 15. Remaining blocker execution — 2026-11-15
+
+The current owner-side Actions runner-allocation recovery steps and the remaining P1 execution order are documented in [the remaining engineering operator runbook](audit/remaining-engineering-operator-runbook-2026-11-15.md). Follow that document before any release. In particular:
+
+- Inspect repository Actions enablement, account billing/budgets and hosted-runner availability; current zero-step job metadata does not identify the root cause.
+- Confirm exact-head gate, integration and applicable Mobile CI jobs execute on real runners before merging.
+- Keep `add_items_after_checkout` disabled until #229 is complete; use the documented admin API read-back and require `killSwitch=true` in every target environment.
+- Do not apply inventory repairs or publish a Bihar city from inferred/placeholder data.
+
+This section does not authorize spend changes, production configuration changes, inventory adjustments or city activation.
