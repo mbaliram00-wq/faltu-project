@@ -408,14 +408,16 @@ async function refresh() {
   updateConnStatus();
   const api = client();
   try {
-    me = await api.me();
+    const refreshedUser = await api.me();
     if (!isCurrentRefresh()) return;
+    me = refreshedUser;
 
-    orders = await api.listOrders({
+    const refreshedOrders = await api.listOrders({
       ...(statusFilter ? { status: statusFilter } : {}),
       ...(buyerFilter ? { buyerId: buyerFilter } : {}),
     });
     if (!isCurrentRefresh()) return;
+    orders = refreshedOrders;
 
     try {
       const returns = await api.listReturnRequests({ limit: 200 });
@@ -426,14 +428,16 @@ async function refresh() {
       returnsById = new Map();
     }
 
-    payments = await api.listPayments();
+    const refreshedPayments = await api.listPayments();
     if (!isCurrentRefresh()) return;
+    payments = refreshedPayments;
 
     financeQueueError = '';
     staleSettlements = [];
     try {
-      financialMismatches = await api.listFinancialMismatches(50);
+      const mismatches = await api.listFinancialMismatches(50);
       if (!isCurrentRefresh()) return;
+      financialMismatches = mismatches;
     } catch (error) {
       if (!isCurrentRefresh()) return;
       financialMismatches = [];
@@ -441,29 +445,33 @@ async function refresh() {
     }
 
     try {
-      notifications = await api.listNotifications({ limit: 40 });
+      const latestNotifications = await api.listNotifications({ limit: 40 });
       if (!isCurrentRefresh()) return;
+      notifications = latestNotifications;
     } catch {
       if (!isCurrentRefresh()) return;
       notifications = [];
     }
     try {
-      dispatchQueue = await api.listDispatchQueue();
+      const latestDispatchQueue = await api.listDispatchQueue();
       if (!isCurrentRefresh()) return;
+      dispatchQueue = latestDispatchQueue;
     } catch {
       if (!isCurrentRefresh()) return;
       dispatchQueue = [];
     }
     try {
-      riderLoads = await api.listDispatchLoads();
+      const latestRiderLoads = await api.listDispatchLoads();
       if (!isCurrentRefresh()) return;
+      riderLoads = latestRiderLoads;
     } catch {
       if (!isCurrentRefresh()) return;
       riderLoads = [];
     }
     try {
-      featureFlags = await api.listFlags();
+      const latestFeatureFlags = await api.listFlags();
       if (!isCurrentRefresh()) return;
+      featureFlags = latestFeatureFlags;
     } catch {
       if (!isCurrentRefresh()) return;
       featureFlags = [];
@@ -475,29 +483,33 @@ async function refresh() {
     if (!isCurrentRefresh()) return;
 
     try {
-      cities = await api.listCities({});
+      const latestCities = await api.listCities({});
       if (!isCurrentRefresh()) return;
+      cities = latestCities;
     } catch {
       if (!isCurrentRefresh()) return;
       cities = [];
     }
     try {
-      stores = await api.listStores({ limit: 100 });
+      const latestStores = await api.listStores({ limit: 100 });
       if (!isCurrentRefresh()) return;
+      stores = latestStores;
     } catch {
       if (!isCurrentRefresh()) return;
       stores = [];
     }
     try {
-      promos = await api.listPromos({ limit: 100 });
+      const latestPromos = await api.listPromos({ limit: 100 });
       if (!isCurrentRefresh()) return;
+      promos = latestPromos;
     } catch {
       if (!isCurrentRefresh()) return;
       promos = [];
     }
     try {
-      returnRequests = await api.listReturnRequests({ limit: 200 });
+      const latestReturnRequests = await api.listReturnRequests({ limit: 200 });
       if (!isCurrentRefresh()) return;
+      returnRequests = latestReturnRequests;
     } catch {
       if (!isCurrentRefresh()) return;
       returnRequests = [];
@@ -505,8 +517,9 @@ async function refresh() {
 
     supportCasesError = '';
     try {
-      supportCases = await api.listSupportCases({ limit: 100 });
+      const latestSupportCases = await api.listSupportCases({ limit: 100 });
       if (!isCurrentRefresh()) return;
+      supportCases = latestSupportCases;
     } catch (error) {
       if (!isCurrentRefresh()) return;
       supportCases = [];
@@ -524,15 +537,17 @@ async function refresh() {
         if (!isCurrentRefresh()) return;
         inventoryByStore.set(inventoryStoreId, inv);
         try {
-          inventorySummary = await api.getStoreInventorySummary(inventoryStoreId);
+          const latestInventorySummary = await api.getStoreInventorySummary(inventoryStoreId);
           if (!isCurrentRefresh()) return;
+          inventorySummary = latestInventorySummary;
         } catch {
           if (!isCurrentRefresh()) return;
           inventorySummary = null;
         }
         try {
-          inventoryAdjustments = await api.listInventoryAdjustments(inventoryStoreId, { limit: 20 });
+          const latestInventoryAdjustments = await api.listInventoryAdjustments(inventoryStoreId, { limit: 20 });
           if (!isCurrentRefresh()) return;
+          inventoryAdjustments = latestInventoryAdjustments;
         } catch {
           if (!isCurrentRefresh()) return;
           inventoryAdjustments = [];
@@ -1896,8 +1911,9 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
     });
     if (activeWasInModal) {
       const restoredControl = activeControl ? restoreActiveControl(dialog, activeControl) : false;
-      const restoredFocus = restoredControl || Boolean(restoreFocusLocator(dialog, focusLocator)?.focus());
-      if (!restoredFocus) focusDialog(dialog);
+      const focusTarget = restoredControl ? null : restoreFocusLocator(dialog, focusLocator);
+      if (focusTarget) focusTarget.focus();
+      else if (!restoredControl) focusDialog(dialog);
     } else {
       focusDialog(dialog);
     }
