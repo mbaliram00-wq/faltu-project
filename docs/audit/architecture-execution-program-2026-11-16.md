@@ -17,7 +17,7 @@ File: `apps/supplier-mobile/App.tsx`
 - Replaced seven network/data-loading side effects incorrectly placed in `useMemo` with `useEffect` hooks whose dependencies include the memoized loader.
 - Changed the authenticated `/me` and store lookup to an effect with cancellation protection, preventing state writes from a stale request after the token changes or the component unmounts.
 - Kept `useMemo` for its intended pure derived values: API-client construction and styles.
-- Extracted the supplier money/count/ID formatters into `src/lib/format.ts` and added four focused Vitest cases in `src/lib/format.test.ts`.
+- Extracted the supplier money/count/ID formatters into `src/lib/format.ts`, added four focused Vitest cases in `src/lib/format.test.ts`, and synchronized the generated `docs/TEST_CATALOG.md` entry.
 - No API contract, business state, permissions, or database schema was changed.
 
 **Verification:** Source diff reviewed. PR #249 triggered the existing Mobile CI path for `apps/supplier-mobile/**`, but its supplier-mobile typecheck job had zero steps and its log fetch returned `BlobNotFound`. No build/test command is confirmed to have executed. Only a run with recorded steps and passing results counts as verification.
