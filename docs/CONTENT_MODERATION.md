@@ -1,6 +1,6 @@
 # Content Moderation Service (:3025)
 
-**Last Updated:** 2026-08-05
+**Last Updated:** 2026-11-16
 **Status: Partial** — Stage 1 pre-filter (zero-ML hard gate) + Stage 3 policy engine + human review queue live at `/moderation` (admin). ML classifiers, image hashing, gRPC, support-ticket PII remain target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
