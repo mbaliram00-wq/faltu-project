@@ -1,6 +1,6 @@
 # Config Module
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-11-15
 **Status: Partial** — cities + flags + Stage 7 serviceability
 **Package:** `@faltu/modules/config` · **Mount:** `/config`
 **Target design:** [MULTI_CITY_CONFIG.md](../MULTI_CITY_CONFIG.md) · [FEATURE_FLAGS.md](../FEATURE_FLAGS.md) · [SERVICEABILITY.md](../SERVICEABILITY.md)
