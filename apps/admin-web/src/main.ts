@@ -161,7 +161,7 @@ function showModal(title: string, fields: { label: string; placeholder?: string;
     bindEvent(document.querySelector('#modal-cancel'), 'click', () => dismissInputModal(null));
     bindEvent(document.querySelector('#modal-ok'), 'click', () => {
       const values = fields.map((_, i) => (document.querySelector(`#modal-field-${i}`) as HTMLInputElement)?.value ?? '');
-      dismissInputModal(values.join('\\n'));
+      dismissInputModal(values.join('\n'));
     });
   });
 }
@@ -1924,7 +1924,7 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
   }
 }
 
- // S2.23 — dark mode default (ops app); stored 'light' override wins.
+// S2.23 — dark mode default (ops app); stored 'light' override wins.
 document.documentElement.classList.toggle(
   'dark',
   darkModeDefault({ load: () => { try { return localStorage.getItem('faltu_admin_theme'); } catch { return null; } } }) === 'dark',
