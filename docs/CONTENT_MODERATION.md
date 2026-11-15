@@ -93,7 +93,7 @@ Zero-ML, always-on rules:
 
 Administrator-controlled blocklist and policy regexes are never compiled or evaluated on the API event loop.
 
-- Each evaluation uses a short-lived Node worker thread with a 100 ms wall-clock budget, bounded V8 heap/stack and a hard termination path.
+- Each evaluation uses a short-lived Node worker thread with a 1 second startup ceiling and a 100 ms regex-execution budget, a 256-character pattern ceiling, bounded V8 heap/stack and a hard termination path.
 - A process runs at most four regex workers concurrently; one pass accepts at most 128 regex patterns.
 - Worker timeout, worker failure or concurrency/pattern-cap exhaustion produces a deterministic BLOCK reason (`MODERATION_REGEX_TIMEOUT`, `MODERATION_REGEX_WORKER_ERROR` or `MODERATION_REGEX_CAPACITY`).
 - Invalid legacy patterns produce `MODERATION_REGEX_INVALID` and a BLOCK. They are not silently skipped and never fall back to main-thread `RegExp`.
