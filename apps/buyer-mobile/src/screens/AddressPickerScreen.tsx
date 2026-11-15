@@ -424,7 +424,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, marginBottom: 8,
     },
     addrLabel: { fontWeight: '600', fontSize: 14 },
-    addrDetail: { fontSize: 12, marginTop: 2 },
+    addrDetail: { fontSize: 12, marginTop: 2, flexShrink: 1 },
     scrollContent: { paddingBottom: 40 },
     cardBg: { backgroundColor: colors.surface, borderColor: colors.border },
     cardBody: { flex: 1 },
