@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const AGENTS_DIR = join(ROOT, '.opencode/agents');
 const ROOT_GUIDE = join(ROOT, 'AGENTS.md');
-const AGENT_INDEX = join(AGENTS_DIR, 'README.md');
+const AGENT_INDEX = join(ROOT, '.opencode/agent-directory.md');
 const OPERATIONS = join(ROOT, 'docs/standards/AI_AGENT_OPERATIONS.md');
 const TEAM_STANDARD = join(ROOT, 'docs/standards/OPENCODE_AGENT_TEAM.md');
 const PACKAGE_JSON = join(ROOT, 'package.json');
@@ -224,11 +224,15 @@ function main() {
   const profileFiles = existsSync(AGENTS_DIR)
     ? readdirSync(AGENTS_DIR, { withFileTypes: true })
         .filter((entry) =>
-          entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md'
+          entry.isFile() && entry.name.endsWith('.md')
         )
         .map((entry) => entry.name)
         .sort()
     : [];
+
+  if (existsSync(join(AGENTS_DIR, 'README.md'))) {
+    fail('.opencode/agents/README.md must be moved outside the profile directory; OpenCode discovers it as an agent');
+  }
 
   if (profileFiles.length === 0) {
     fail('No OpenCode agent profiles discovered in .opencode/agents');
@@ -412,7 +416,7 @@ function main() {
   if (profileIds.every((id) => rootGuide.includes(id))) pass('root AGENTS.md covers all discovered profiles');
   if (profileIds.every((id) => teamStandard.includes(id))) pass('agent-team standard covers all discovered profiles');
 
-  if (!operations.includes('.opencode/agents/README.md') ||
+  if (!operations.includes('.opencode/agent-directory.md') ||
       !operations.includes('OPENCODE_AGENT_TEAM.md')) {
     fail('AI_AGENT_OPERATIONS.md must link the profile directory and team standard');
   } else {
