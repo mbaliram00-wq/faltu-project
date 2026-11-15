@@ -16,7 +16,7 @@
 - Admin Web focus, form-draft preservation, modal keyboard handling and stale-response guards are prepared in draft [PR #234](https://github.com/mbaliram00-wq/faltu-project/pull/234); CI-evaluated head: `3348a788166880154bc6ad165e04e418115801e8`.
 - Static source inspection: no unassociated labels or unescaped shortened identifiers remain in the main Admin Web HTML template; dialogs isolate background content with inert/aria-hidden; targeted test catalog counts are 10 main-screen and 18 operations-section declarations.
 - Current-head GitHub Actions run [#1946](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43659723592) ended with zero reported job steps and unavailable logs (`BlobNotFound`). No test/build command is claimed from this run. Runner issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) remains open.
-- OpenCode runtime permission probes and whole-app/device verification remain unexecuted. Faltu remains not production-ready until the dated report's CI, security, idempotency, mobile and app acceptance gates are satisfied.
+- Owner screenshot confirms a local `opencode debug agents` runtime probe found `.opencode/agents/README.md` loaded as a `README` primary agent despite 20-profile / 180-instruction static PASS results. Draft [PR #235](https://github.com/mbaliram00-wq/faltu-project/pull/235) moves the roster outside the executable directory and removes the checker exemption; exact-head local OpenCode verification remains pending. Full allow/ask/deny probes and whole-app/device verification remain unexecuted. Faltu remains not production-ready until the dated report's CI, security, idempotency, mobile and app acceptance gates are satisfied.
 
 ## Repository inventory reconciliation — 2026-11-13
 
