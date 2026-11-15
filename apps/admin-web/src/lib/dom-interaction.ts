@@ -224,6 +224,20 @@ export function restoreActiveControl(root: HTMLElement, snapshot: ActiveControlS
   return false;
 }
 
+/** Keep background page content out of the accessibility/focus tree while a modal is open. */
+export function setDialogBackgroundInert(root: HTMLElement, dialogOpen: boolean): void {
+  const page = root.querySelector<HTMLElement>(':scope > main');
+  if (!page) return;
+
+  if (dialogOpen) {
+    page.setAttribute('inert', '');
+    page.setAttribute('aria-hidden', 'true');
+  } else {
+    page.removeAttribute('inert');
+    page.removeAttribute('aria-hidden');
+  }
+}
+
 /** Move focus into a newly opened dialog. */
 export function focusDialog(dialog: HTMLElement): void {
   const target = dialog.querySelector<HTMLElement>('[autofocus]') ?? dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
