@@ -76,8 +76,6 @@ describe('admin DOM interaction resilience', () => {
     expect(document.activeElement).toBe(restored);
   });
 
-
-
   it('preserves non-focused input, textarea and select drafts across a root render', () => {
     const root = document.querySelector<HTMLElement>('#app')!;
     root.innerHTML = '<input id="store-draft"><textarea id="reply-draft"></textarea><select id="status-draft"><option value="OPEN">Open</option><option value="CLOSED">Closed</option></select><button id="refresh">Refresh</button>';
