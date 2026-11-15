@@ -372,6 +372,30 @@ describe('flag Postgres source-of-truth', () => {
     expect(await isFlagEnabled('reorder', deps, { userId: 'u-1' })).toBe(false);
   });
 
+  it('runtime evaluation uses the persisted DB kill switch when Redis has no override', async () => {
+    findMany.mockResolvedValue([dbRow({ enabled: true, killSwitch: true })]);
+    const deps = { kv, prisma: { featureFlag: { findMany, upsert } } } as unknown as ConfigServiceDeps;
+    expect(await isFlagEnabled('reorder', deps)).toBe(false);
+  });
+
+  it('runtime evaluation preserves Redis override precedence over the DB row', async () => {
+    findMany.mockResolvedValue([dbRow({ enabled: false, killSwitch: false })]);
+    const redisOverride: CityConfigKv = {
+      async get(key) {
+        return key === REDIS_FLAGS_KEY ? JSON.stringify({ reorder: true }) : null;
+      },
+    };
+    const deps = { kv: redisOverride, prisma: { featureFlag: { findMany, upsert } } } as unknown as ConfigServiceDeps;
+    expect(await isFlagEnabled('reorder', deps)).toBe(true);
+  });
+
+  it('DB read failure falls back to the code default; add-items remains off', async () => {
+    findMany.mockRejectedValue(new Error('database unavailable'));
+    const deps = { kv, prisma: { featureFlag: { findMany, upsert } } } as unknown as ConfigServiceDeps;
+    expect(await isFlagEnabled('reorder', deps)).toBe(true);
+    expect(await isFlagEnabled('add_items_after_checkout', deps)).toBe(false);
+  });
+
   it('DB rows cached for 60s — single findMany across calls', async () => {
     findMany.mockResolvedValue([dbRow()]);
     const deps = { kv, prisma: { featureFlag: { findMany, upsert } } } as unknown as ConfigServiceDeps;
