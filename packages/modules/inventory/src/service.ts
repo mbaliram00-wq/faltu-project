@@ -694,9 +694,15 @@ function inspectTerminalStockOperation(
   operationKey: string,
   expectedKind: string,
   expectedLines: Map<string, number>,
-  operation: { kind: string; status: string; requestHash: string; response: unknown },
+  operation: { storeId: string; kind: string; status: string; requestHash: string; response: unknown },
   discrepancies: ReconciliationDiscrepancy[],
 ): void {
+  if (operation.storeId !== storeId) {
+    discrepancies.push({
+      kind: 'stock_operation_store_mismatch',
+      detail: operationKey + ': expected storeId=' + storeId + ', found storeId=' + operation.storeId,
+    });
+  }
   if (operation.kind !== expectedKind) {
     discrepancies.push({
       kind: 'stock_operation_kind_mismatch',
@@ -827,6 +833,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       stockOperation?: {
         findMany: (args: unknown) => Promise<{
           operationKey: string;
+          storeId: string;
           kind: string;
           status: string;
           requestHash: string;
@@ -837,7 +844,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     const operations = operationKeys.size > 0 && operationDelegate
       ? await operationDelegate.findMany({
           where: { operationKey: { in: [...operationKeys] } },
-          select: { operationKey: true, kind: true, status: true, requestHash: true, response: true },
+          select: { operationKey: true, storeId: true, kind: true, status: true, requestHash: true, response: true },
         })
       : [];
     const operationByKey = new Map(operations.map((operation) => [operation.operationKey, operation]));
