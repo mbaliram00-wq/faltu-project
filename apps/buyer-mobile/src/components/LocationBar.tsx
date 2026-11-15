@@ -47,27 +47,27 @@ export function LocationBar() {
       {loading ? (
         <ActivityIndicator size="small" color={colors.accent} style={{ marginLeft: 6 }} />
       ) : error ? (
-        <Text style={[type.label, styles.label, { color: colors.danger }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+        <Text style={[type.label, styles.label, { color: colors.danger }]} numberOfLines={2}>
           {error} — tap to set address
         </Text>
       ) : displayLabel ? (
         <View style={styles.label}>
-          <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>{displayLabel}</Text>
+          <Text style={[type.bodyStrong, { color: colors.text, flexShrink: 1 }]} numberOfLines={2}>{displayLabel}</Text>
           {serviceError ? (
             // The check failed — never claimed as "not delivering here".
-            <Text style={[type.caption, { color: colors.danger }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+            <Text style={[type.caption, { color: colors.danger }]} numberOfLines={2}>
               Can't check delivery — tap to retry
             </Text>
           ) : serviceable === false ? (
-            <Text style={[type.caption, { color: colors.danger }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+            <Text style={[type.caption, { color: colors.danger }]} numberOfLines={2}>
               Not delivering here
             </Text>
           ) : promise ? (
-            <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+            <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={2}>
               {promise}
             </Text>
           ) : citySlug ? (
-            <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+            <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={2}>
               {citySlug}
             </Text>
           ) : null}

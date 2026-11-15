@@ -223,7 +223,7 @@ export function OrderTrackingScreen() {
   const overdue = countdownLive && cdSeconds === 0;
   const stepTimes = useMemo(() => stepTimesFromEvents(tl?.events), [tl]);
   const timeline = useMemo(
-    () => trackingTimeline(status, eta != null ? `${eta} min` : '~30 min'),
+    () => trackingTimeline(status, etaRange ?? (eta != null ? `~${eta} min` : 'not available yet')),
     [status, eta],
   );
   const itemCount = order?.items?.length ?? 0;
