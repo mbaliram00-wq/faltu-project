@@ -55,6 +55,11 @@ describe('trackingTimeline', () => {
     expect(t.statusText).toBe('Delivered');
   });
 
+  it('does not invent an ETA when the server has not supplied one', () => {
+    const t = trackingTimeline('OUT_FOR_DELIVERY', 'not available yet');
+    expect(t.statusText).toBe('Out for delivery — ETA not available yet');
+  });
+
   it('CREATED → no current step, "Awaiting confirmation"', () => {
     const t = trackingTimeline('CREATED', '');
     expect(t.currentIndex).toBe(-1);
