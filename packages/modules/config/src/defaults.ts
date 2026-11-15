@@ -52,7 +52,7 @@ export const DEFAULT_FLAGS: FeatureFlag[] = [
   {
     key: 'add_items_after_checkout',
     description: '5-minute add-items window after payment confirmed',
-    enabled: true,
+    enabled: false,
     killSwitch: false,
   },
   {
