@@ -1047,7 +1047,7 @@ const dispatchStoreLocation = async (storeId: string) => {
 const ratingKv = redisKv;
 
 /** Stage 5 lite — kill switches via GET /config/flags overlay. */
-const isFeatureEnabled = (key: string) => isFlagEnabled(key, { kv: configKv });
+const isFeatureEnabled = (key: string) => isFlagEnabled(key, { kv: configKv, prisma });
 
 const pairStatsKv = {
   // faltu:subst:{from} → hash {to: JSON {offered, accepted}}
