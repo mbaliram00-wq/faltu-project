@@ -24,10 +24,14 @@ tags:
 - tapOn:
     id: "checkout-address"
 - extendedWaitUntil:
-    visible: "Deliver to Home"
+    visible:
+      id: "address-saved-home"
     timeout: 15000
+- assertVisible:
+    id: "address-saved-home"
 - takeScreenshot: "address-large-font"
-- tapOn: "Deliver to Home"
+- tapOn:
+    id: "address-saved-home"
 - extendedWaitUntil:
     visible:
       id: "checkout-address"
