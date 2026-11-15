@@ -18,6 +18,7 @@ apps/buyer-mobile/.maestro/
   smoke.yaml dev-data.yaml cart-visual.yaml
   run-all.sh            # full regression (suites serial — one emulator)
   auth/ home/ search/ grocery/ food/ cart/ payment/ ui/ voice/
+  address/
 scripts/e2e-up.sh       # idempotent env restore (docker + emulator + metro + adb)
 scripts/e2e-buyer.sh    # preflight + lock + per-flow cart reset + artifacts
 scripts/e2e-fixtures.mjs
@@ -113,6 +114,7 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 ## Known quirks
 
 - Metro LogBox banner overlays the dock on cold launch — guarded `(92%,90%)` tap.
+- Address/location font scaling is exercised by `address/large-font.yaml`; review screenshots on-device because source/unit tests cannot prove layout fit.
 - `apps/buyer-app` in planning docs is a TypeScript domain shell, NOT the UI app.
 - NetworkBanner reports Faltu API reachability, not device-wide internet state. A failed health probe is shown as "Can't reach Faltu right now"; use a separate native connectivity provider if the UI must distinguish device connectivity from backend/DNS failures.
 - Loading-skeleton determinism is BLOCKED—ENV.
