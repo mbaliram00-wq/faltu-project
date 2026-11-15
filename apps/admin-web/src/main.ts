@@ -36,6 +36,8 @@ import { LoginOtpError, clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSe
 import { createOpsSection } from './sections/ops-section.js';
 import { actionImpact, shortTarget, type AdminActionKind } from './lib/action-safety.js';
 import { createCookieSessionFetch } from './lib/cookie-session-fetch.js';
+import { captureActiveControl, captureFocusLocator, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator } from './lib/dom-interaction.js';
+import { createLatestRequestGuard } from './lib/latest-request.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -102,38 +104,64 @@ let loading = false;
 let loadError = '';
 /** Data older than this is flagged stale in the header. */
 const STALE_MS = 90_000;
+const refreshRequestGuard = createLatestRequestGuard();
 
 let modalHtml = '';
+let modalReturnFocus: ReturnType<typeof captureFocusLocator> = null;
 let modalResolve: ((value: string | null) => void) | null = null;
+
+function restoreModalReturnFocus(): void {
+  const target = modalReturnFocus ? restoreFocusLocator(root as HTMLElement, modalReturnFocus) : null;
+  modalReturnFocus = null;
+  target?.focus();
+}
+
+function dismissInputModal(value: string | null): void {
+  const resolve = modalResolve;
+  modalResolve = null;
+  modalHtml = '';
+  render();
+  restoreModalReturnFocus();
+  resolve?.(value);
+}
+
+function dismissConfirmation(value: boolean): void {
+  const resolve = confirmResolve;
+  confirmResolve = null;
+  modalHtml = '';
+  render();
+  restoreModalReturnFocus();
+  resolve?.(value);
+}
+
+function dismissActiveModal(): void {
+  if (modalResolve) dismissInputModal(null);
+  else if (confirmResolve) dismissConfirmation(false);
+}
 
 function showModal(title: string, fields: { label: string; placeholder?: string; defaultValue?: string }[]): Promise<string | null> {
   return new Promise((resolve) => {
+    modalReturnFocus = captureFocusLocator(root as HTMLElement, document.activeElement);
     modalResolve = resolve;
     modalHtml = `
-      <div class="modal-overlay" style="position:fixed;inset:0;background:var(--color-scrim,#000c);display:flex;align-items:center;justify-content:center;z-index:9999">
-        <div class="card" style="max-width:24rem;width:90%">
-          <h3 style="margin:0 0 .6rem">${escapeHtml(title)}</h3>
+      <div class="modal-overlay" data-admin-modal style="position:fixed;inset:0;background:var(--color-scrim,#000c);display:flex;align-items:center;justify-content:center;z-index:9999">
+        <section class="card" role="dialog" aria-modal="true" aria-labelledby="admin-input-modal-title" tabindex="-1" style="max-width:24rem;width:90%">
+          <h3 id="admin-input-modal-title" style="margin:0 0 .6rem">${escapeHtml(title)}</h3>
           ${fields.map((f, i) => `
-            <label>${escapeHtml(f.label)}</label>
+            <label for="modal-field-${i}">${escapeHtml(f.label)}</label>
             <input id="modal-field-${i}" value="${escapeHtml(f.defaultValue ?? '')}" placeholder="${escapeHtml(f.placeholder ?? '')}" />
           `).join('')}
           <div class="row" style="justify-content:flex-end;gap:.5rem;margin-top:.8rem">
             <button type="button" class="ghost" id="modal-cancel">Cancel</button>
             <button type="button" id="modal-ok">OK</button>
           </div>
-        </div>
+        </section>
       </div>`;
     render();
-    bindEvent(document.querySelector('#modal-cancel'), 'click', () => {
-      modalHtml = '';
-      modalResolve?.(null);
-      render();
-    });
+    bindEvent(document.querySelector('#modal-cancel'), 'click', () => dismissInputModal(null));
     bindEvent(document.querySelector('#modal-ok'), 'click', () => {
       const values = fields.map((_, i) => (document.querySelector(`#modal-field-${i}`) as HTMLInputElement)?.value ?? '');
-      modalHtml = '';
-      modalResolve?.(values.join('\n'));
-      render();
+      dismissInputModal(values.join('\\n'));
     });
   });
 }
@@ -155,29 +183,22 @@ function confirmModal(kind: AdminActionKind, target: string): Promise<boolean> {
   }
   const impact = actionImpact(kind, shortTarget(target));
   return new Promise((resolve) => {
+    modalReturnFocus = captureFocusLocator(root as HTMLElement, document.activeElement);
     confirmResolve = resolve;
     modalHtml = `
-      <div class="modal-overlay" role="dialog" aria-modal="true" aria-label="${escapeHtml(impact.title)}">
-        <div class="card" style="max-width:26rem;width:90%">
-          <h3 style="margin:0 0 .4rem">${escapeHtml(impact.title)}</h3>
-          <p class="muted" style="margin:0 0 .8rem">${escapeHtml(impact.message)}</p>
+      <div class="modal-overlay" data-admin-modal style="position:fixed;inset:0;background:var(--color-scrim,#000c);display:flex;align-items:center;justify-content:center;z-index:9999">
+        <section class="card" role="dialog" aria-modal="true" aria-labelledby="admin-confirm-modal-title" aria-describedby="admin-confirm-modal-description" tabindex="-1" style="max-width:26rem;width:90%">
+          <h3 id="admin-confirm-modal-title" style="margin:0 0 .4rem">${escapeHtml(impact.title)}</h3>
+          <p id="admin-confirm-modal-description" class="muted" style="margin:0 0 .8rem">${escapeHtml(impact.message)}</p>
           <div class="row" style="justify-content:flex-end;gap:.5rem">
             <button type="button" class="ghost" id="confirm-no">Cancel</button>
             <button type="button" class="${impact.tone === 'danger' ? 'danger' : ''}" id="confirm-yes">${escapeHtml(impact.confirmLabel)}</button>
           </div>
-        </div>
+        </section>
       </div>`;
     render();
-    bindEvent(document.querySelector('#confirm-no'), 'click', () => {
-      modalHtml = '';
-      confirmResolve?.(false);
-      render();
-    });
-    bindEvent(document.querySelector('#confirm-yes'), 'click', () => {
-      modalHtml = '';
-      confirmResolve?.(true);
-      render();
-    });
+    bindEvent(document.querySelector('#confirm-no'), 'click', () => dismissConfirmation(false));
+    bindEvent(document.querySelector('#confirm-yes'), 'click', () => dismissConfirmation(true));
   });
 }
 
@@ -228,6 +249,7 @@ function clearAdminView(): void {
 
 function handleSessionExpired(): void {
   if (!token) return;
+  refreshRequestGuard.invalidate();
   token = '';
   clearAdminView();
   authPhase = 'phone';
@@ -324,6 +346,7 @@ async function verifyAdminOtp() {
 }
 
 async function adminLogout() {
+  refreshRequestGuard.invalidate();
   try {
     await fetch(`${API_BASE}/auth/logout`, {
       method: 'POST',
@@ -345,7 +368,11 @@ async function adminLogout() {
   render();
 }
 
-async function loadModerationQueue(api = client(), shouldRender = true): Promise<void> {
+async function loadModerationQueue(
+  api = client(),
+  shouldRender = true,
+  isParentCurrent: () => boolean = () => true,
+): Promise<void> {
   const requestId = ++moderationQueueRequestId;
   const requestedStatus = moderationStatusFilter;
   moderationQueueError = '';
@@ -353,16 +380,16 @@ async function loadModerationQueue(api = client(), shouldRender = true): Promise
   if (shouldRender) render();
   try {
     const rows = await api.listModerationQueue(requestedStatus);
-    if (requestId !== moderationQueueRequestId) return;
+    if (requestId !== moderationQueueRequestId || !isParentCurrent()) return;
     moderationQueue = rows;
   } catch (error) {
-    if (requestId !== moderationQueueRequestId) return;
+    if (requestId !== moderationQueueRequestId || !isParentCurrent()) return;
     moderationQueue = [];
     moderationQueueError = error instanceof Error ? error.message : 'Moderation queue could not be loaded';
   } finally {
     if (requestId === moderationQueueRequestId) {
       moderationQueueLoading = false;
-      if (shouldRender) render();
+      if (shouldRender && isParentCurrent()) render();
     }
   }
 }
@@ -374,112 +401,162 @@ async function refresh() {
     render();
     throw new Error(loadError);
   }
+
+  const isCurrentRefresh = refreshRequestGuard.begin();
   loading = true;
   loadError = '';
   updateConnStatus();
   const api = client();
   try {
     me = await api.me();
-  orders = await api.listOrders({
-    ...(statusFilter ? { status: statusFilter } : {}),
-    ...(buyerFilter ? { buyerId: buyerFilter } : {}),
-  });
-  try {
-    const returns = await api.listReturnRequests({ limit: 200 });
-    returnsById = new Map(returns.map((r) => [r.orderId, r]));
-  } catch {
-    returnsById = new Map();
-  }
-  payments = await api.listPayments();
-  financeQueueError = '';
-  staleSettlements = [];
-  try {
-    financialMismatches = await api.listFinancialMismatches(50);
-  } catch (error) {
-    financialMismatches = [];
-    financeQueueError = error instanceof Error ? error.message : 'PSP mismatch queue could not be loaded';
-  }
-  try {
-    notifications = await api.listNotifications({ limit: 40 });
-  } catch {
-    notifications = [];
-  }
-  try {
-    dispatchQueue = await api.listDispatchQueue();
-  } catch {
-    dispatchQueue = [];
-  }
-  try {
-    riderLoads = await api.listDispatchLoads();
-  } catch {
-    riderLoads = [];
-  }
-  try {
-    featureFlags = await api.listFlags();
-  } catch {
-    featureFlags = [];
-  }
-  await opsSection.load();
-  await pollServiceHealth();
-  try {
-    cities = await api.listCities({});
-  } catch {
-    cities = [];
-  }
-  try {
-    stores = await api.listStores({ limit: 100 });
-  } catch {
-    stores = [];
-  }
-  try {
-    promos = await api.listPromos({ limit: 100 });
-  } catch {
-    promos = [];
-  }
-  try {
-    returnRequests = await api.listReturnRequests({ limit: 200 });
-  } catch {
-    returnRequests = [];
-  }
-  supportCasesError = '';
-  try {
-    supportCases = await api.listSupportCases({ limit: 100 });
-  } catch (error) {
-    supportCases = [];
-    supportCasesError = error instanceof Error ? error.message : 'Support cases could not be loaded';
-  }
-  await loadModerationQueue(api, false);
-  inventorySummary = null;
-  inventoryReconciliation = null;
-  try {
-    if (inventoryStoreId) {
-      const inv = await api.listStoreInventory(inventoryStoreId, { limit: 200 });
-      inventoryByStore.set(inventoryStoreId, inv);
-      try {
-        inventorySummary = await api.getStoreInventorySummary(inventoryStoreId);
-      } catch {
-        inventorySummary = null;
-      }
-      try {
-        inventoryAdjustments = await api.listInventoryAdjustments(inventoryStoreId, { limit: 20 });
-      } catch {
+    if (!isCurrentRefresh()) return;
+
+    orders = await api.listOrders({
+      ...(statusFilter ? { status: statusFilter } : {}),
+      ...(buyerFilter ? { buyerId: buyerFilter } : {}),
+    });
+    if (!isCurrentRefresh()) return;
+
+    try {
+      const returns = await api.listReturnRequests({ limit: 200 });
+      if (!isCurrentRefresh()) return;
+      returnsById = new Map(returns.map((r) => [r.orderId, r]));
+    } catch {
+      if (!isCurrentRefresh()) return;
+      returnsById = new Map();
+    }
+
+    payments = await api.listPayments();
+    if (!isCurrentRefresh()) return;
+
+    financeQueueError = '';
+    staleSettlements = [];
+    try {
+      financialMismatches = await api.listFinancialMismatches(50);
+      if (!isCurrentRefresh()) return;
+    } catch (error) {
+      if (!isCurrentRefresh()) return;
+      financialMismatches = [];
+      financeQueueError = error instanceof Error ? error.message : 'PSP mismatch queue could not be loaded';
+    }
+
+    try {
+      notifications = await api.listNotifications({ limit: 40 });
+      if (!isCurrentRefresh()) return;
+    } catch {
+      if (!isCurrentRefresh()) return;
+      notifications = [];
+    }
+    try {
+      dispatchQueue = await api.listDispatchQueue();
+      if (!isCurrentRefresh()) return;
+    } catch {
+      if (!isCurrentRefresh()) return;
+      dispatchQueue = [];
+    }
+    try {
+      riderLoads = await api.listDispatchLoads();
+      if (!isCurrentRefresh()) return;
+    } catch {
+      if (!isCurrentRefresh()) return;
+      riderLoads = [];
+    }
+    try {
+      featureFlags = await api.listFlags();
+      if (!isCurrentRefresh()) return;
+    } catch {
+      if (!isCurrentRefresh()) return;
+      featureFlags = [];
+    }
+
+    await opsSection.load();
+    if (!isCurrentRefresh()) return;
+    await pollServiceHealth();
+    if (!isCurrentRefresh()) return;
+
+    try {
+      cities = await api.listCities({});
+      if (!isCurrentRefresh()) return;
+    } catch {
+      if (!isCurrentRefresh()) return;
+      cities = [];
+    }
+    try {
+      stores = await api.listStores({ limit: 100 });
+      if (!isCurrentRefresh()) return;
+    } catch {
+      if (!isCurrentRefresh()) return;
+      stores = [];
+    }
+    try {
+      promos = await api.listPromos({ limit: 100 });
+      if (!isCurrentRefresh()) return;
+    } catch {
+      if (!isCurrentRefresh()) return;
+      promos = [];
+    }
+    try {
+      returnRequests = await api.listReturnRequests({ limit: 200 });
+      if (!isCurrentRefresh()) return;
+    } catch {
+      if (!isCurrentRefresh()) return;
+      returnRequests = [];
+    }
+
+    supportCasesError = '';
+    try {
+      supportCases = await api.listSupportCases({ limit: 100 });
+      if (!isCurrentRefresh()) return;
+    } catch (error) {
+      if (!isCurrentRefresh()) return;
+      supportCases = [];
+      supportCasesError = error instanceof Error ? error.message : 'Support cases could not be loaded';
+    }
+
+    await loadModerationQueue(api, false, isCurrentRefresh);
+    if (!isCurrentRefresh()) return;
+
+    inventorySummary = null;
+    inventoryReconciliation = null;
+    try {
+      if (inventoryStoreId) {
+        const inv = await api.listStoreInventory(inventoryStoreId, { limit: 200 });
+        if (!isCurrentRefresh()) return;
+        inventoryByStore.set(inventoryStoreId, inv);
+        try {
+          inventorySummary = await api.getStoreInventorySummary(inventoryStoreId);
+          if (!isCurrentRefresh()) return;
+        } catch {
+          if (!isCurrentRefresh()) return;
+          inventorySummary = null;
+        }
+        try {
+          inventoryAdjustments = await api.listInventoryAdjustments(inventoryStoreId, { limit: 20 });
+          if (!isCurrentRefresh()) return;
+        } catch {
+          if (!isCurrentRefresh()) return;
+          inventoryAdjustments = [];
+        }
+      } else {
         inventoryAdjustments = [];
       }
-    } else {
+    } catch {
+      if (!isCurrentRefresh()) return;
+      if (inventoryStoreId) inventoryByStore.delete(inventoryStoreId);
       inventoryAdjustments = [];
     }
-  } catch {
-    if (inventoryStoreId) inventoryByStore.delete(inventoryStoreId);
-    inventoryAdjustments = [];
-  }
-  loadedAt = Date.now();
-  } catch (e) {
-    loadError = e instanceof Error ? e.message : 'Could not refresh admin data';
-    throw e;
+
+    loadedAt = Date.now();
+  } catch (error) {
+    if (!isCurrentRefresh()) return;
+    loadError = error instanceof Error ? error.message : 'Could not refresh admin data';
+    throw error;
   } finally {
-    loading = false;
-    render();
-    updateConnStatus();
+    if (isCurrentRefresh()) {
+      loading = false;
+      render();
+      updateConnStatus();
+    }
   }
 }
 
@@ -520,6 +597,10 @@ function fmtMoney(amountPaisa: number): string {
     currency: 'INR',
     maximumFractionDigits: 2,
   }).format(amountPaisa / 100);
+}
+
+function shortHtml(id: string): string {
+  return escapeHtml(short(id));
 }
 
 function getStoreService(store: Store | undefined): 'food' | 'grocery' | 'unknown' {
@@ -591,6 +672,9 @@ async function pollServiceHealth(): Promise<void> {
 }
 
 function render() {
+  const activeWasInModal = Boolean((document.activeElement as HTMLElement | null)?.closest('[data-admin-modal]'));
+  const activeControl = captureActiveControl(root as HTMLElement);
+  const focusLocator = captureFocusLocator(root as HTMLElement, document.activeElement);
   const storesById = new Map(stores.map((store) => [store.id, store]));
   const orderNeedle = orderSearch.trim().toLowerCase();
   const visibleOrders = orders.filter((order) => {
@@ -712,17 +796,17 @@ ${!me ? '</section>' : ''}
         <div class="admin-filter-title"><div><strong>Order search & filters</strong><small class="muted">Narrow the global order queue</small></div></div>
         <div class="row" style="align-items:end">
           <div style="flex:1">
-            <label>Order status filter</label>
+            <label for="statusFilter">Order status filter</label>
             <input id="statusFilter" value="${escapeHtml(statusFilter)}" placeholder="e.g. PAYMENT_CONFIRMED" />
           </div>
           <button type="button" id="applyFilter" class="ghost">Apply</button>
           <div style="flex:1">
-            <label>Buyer filter</label>
+            <label for="buyerFilter">Buyer filter</label>
             <input id="buyerFilter" value="${escapeHtml(buyerFilter)}" placeholder="buyer id (empty = all)" />
           </div>
           <button type="button" id="applyBuyer" class="ghost">Buyer</button>
         </div>
-        <label>Order UUID (lookup)</label>
+        <label for="lookupId">Order UUID (lookup)</label>
         <div class="row">
           <input id="lookupId" placeholder="order uuid" />
           <button type="button" id="lookupBtn" class="ghost">Lookup</button>
@@ -734,11 +818,11 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
       ${
         lookupOrder
           ? `<section class="card">
-        <h2 style="margin:0 0 .5rem;font-size:1rem">Lookup <code>${short(String(lookupOrder.id))}</code>
+        <h2 style="margin:0 0 .5rem;font-size:1rem">Lookup <code>${shortHtml(String(lookupOrder.id))}</code>
           <span class="badge">${escapeHtml(String(lookupOrder.status))}</span>
           · ${lookupOrder.totalPaisa ?? '—'} paisa</h2>
         <p class="muted" style="margin:0 0 .5rem">
-          ${(lookupOrder.items ?? []).length} line(s) · buyer <code>${short(String(lookupOrder.buyerId))}</code>
+          ${(lookupOrder.items ?? []).length} line(s) · buyer <code>${shortHtml(String(lookupOrder.buyerId))}</code>
           ${lookupOrder.deliveryNote ? ` · note “${escapeHtml(String(lookupOrder.deliveryNote).slice(0, 60))}”` : ''}
           ${
             typeof lookupOrder.returnWindowMsRemaining === 'number'
@@ -757,7 +841,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         <section class="card admin-order-timeline" aria-live="polite" aria-busy="true"><span class="admin-spinner" aria-hidden="true"></span> Loading order timeline…</section>` : ''}
       ${orderTimeline && activeOrderTimelineId ? `
         <section class="card admin-order-timeline">
-          <div class="admin-section-heading"><div><h2>Order timeline <code>${short(activeOrderTimelineId)}</code></h2><p class="muted">Authoritative status and event history</p></div><button type="button" class="ghost" id="closeOrderTimeline">Close</button></div>
+          <div class="admin-section-heading"><div><h2>Order timeline <code>${shortHtml(activeOrderTimelineId)}</code></h2><p class="muted">Authoritative status and event history</p></div><button type="button" class="ghost" id="closeOrderTimeline">Close</button></div>
           <p><span class="badge">${escapeHtml(orderTimeline.status)}</span></p>
           <ol class="admin-timeline">
             ${orderTimeline.events.length ? orderTimeline.events.map((event) => `
@@ -793,9 +877,9 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
                     !!o.updatedAt && Date.now() - new Date(String(o.updatedAt)).getTime() > 45 * 60 * 1000;
                   return `
               <tr>
-                <td><strong><code title="${escapeHtml(o.id)}">${short(String(o.id))}</code></strong><small class="muted admin-cell-sub">${escapeHtml(String(o.createdAt ?? '').slice(0, 16).replace('T', ' ') || 'Date unavailable')}</small></td>
+                <td><strong><code title="${escapeHtml(o.id)}">${shortHtml(String(o.id))}</code></strong><small class="muted admin-cell-sub">${escapeHtml(String(o.createdAt ?? '').slice(0, 16).replace('T', ' ') || 'Date unavailable')}</small></td>
                 <td><span class="admin-service-tag ${service}">${serviceLabel}</span></td>
-                <td><strong>${escapeHtml(store?.name ?? 'Store unavailable')}</strong><small class="muted admin-cell-sub">${short(String(o.storeId))}</small></td>
+                <td><strong>${escapeHtml(store?.name ?? 'Store unavailable')}</strong><small class="muted admin-cell-sub">${shortHtml(String(o.storeId))}</small></td>
                 <td><span class="badge">${escapeHtml(String(o.status))}</span>${isStuck ? '<span class="badge status-error">stuck</span>' : ''}</td>
                 <td>${(o.items ?? []).length}</td>
                 <td class="admin-money">${fmtMoney(o.totalPaisa)}</td>
@@ -827,7 +911,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
                     .map(
                       (r) => `
               <tr>
-                <td><code>${short(r.riderId)}</code></td>
+                <td><code>${shortHtml(r.riderId)}</code></td>
                 <td><span class="badge">${r.active}</span></td>
                 <td class="muted">${r.distanceKm != null ? r.distanceKm : '—'}</td>
                 <td class="muted">${r.vehicleType ? escapeHtml(r.vehicleType) : '—'}</td>
@@ -931,7 +1015,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
                         : '—';
                       return `
               <tr>
-                <td><code>${short(String(q.id))}</code></td>
+                <td><code>${shortHtml(String(q.id))}</code></td>
                 <td><span class="badge">${escapeHtml(String(q.status))}</span></td>
                 <td class="muted">${escapeHtml(rider)}</td>
                 <td>
@@ -964,8 +1048,8 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
           <tbody>
             ${payments.length ? payments.map((p) => `
               <tr>
-                <td><code>${short(String(p.id))}</code></td>
-                <td><code>${short(String(p.orderId))}</code></td>
+                <td><code>${shortHtml(String(p.id))}</code></td>
+                <td><code>${shortHtml(String(p.orderId))}</code></td>
                 <td><span class="badge">${escapeHtml(String(p.status))}</span></td>
                 <td class="admin-money">${fmtMoney(p.amountPaisa)}</td>
                 <td>${p.status === 'CONFIRMED' ? `<button type="button" class="danger" data-refund="${escapeHtml(p.id)}">Refund</button>` : ''}</td>
@@ -981,7 +1065,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
               <tr>
                 <td>${escapeHtml(m.reportDate)}</td>
                 <td>${escapeHtml(m.provider)}</td>
-                <td><code>${short(m.pspBatchId)}</code></td>
+                <td><code>${shortHtml(m.pspBatchId)}</code></td>
                 <td class="admin-money">${fmtMoney(m.variancePaisa)}</td>
                 <td><span class="badge ${m.status.startsWith('MISMATCH') ? 'status-error' : 'status-warning'}">${escapeHtml(m.status)}</span></td>
               </tr>`).join('') : '<tr><td colspan="5" class="muted">No PSP mismatch or pending-review batches.</td></tr>'}
@@ -1011,10 +1095,10 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
                       return `
               <tr>
                 <td class="muted">${escapeHtml(when)}</td>
-                <td><code>${short(String(n.userId))}</code></td>
+                <td><code>${shortHtml(String(n.userId))}</code></td>
                 <td>${escapeHtml(n.title)}${n.read ? '' : ' <span class="badge">new</span>'}</td>
                 <td class="muted">${escapeHtml(n.body)}</td>
-                <td><code class="muted">${short(String(n.id))}</code></td>
+                <td><code class="muted">${shortHtml(String(n.id))}</code></td>
               </tr>`;
                     })
                     .join('')
@@ -1069,7 +1153,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         <div class="admin-section-heading"><div><h2 style="margin:0;font-size:1.05rem">Inventory & reconciliation</h2><p class="muted">Facility-scoped stock levels, adjustment history and discrepancy checks</p></div></div>
         <div class="row" style="gap:.35rem;align-items:end">
           <div style="flex:1">
-            <label>Store ID</label>
+            <label for="invStoreId">Store ID</label>
             <input id="invStoreId" value="${escapeHtml(inventoryStoreId)}" placeholder="store uuid" />
           </div>
           <button type="button" id="loadInv" class="ghost">Load</button>
@@ -1092,7 +1176,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
                   <tbody>
                     ${inv.length ? inv.map((i) => `
                       <tr>
-                        <td><code title="${i.productId}">${short(String(i.productId))}</code></td>
+                        <td><code title="${escapeHtml(i.productId)}">${shortHtml(String(i.productId))}</code></td>
                         <td><span class="badge">${i.available}</span></td>
                         <td class="muted">${i.reserved}</td>
                         <td class="muted">${i.consumed ?? '—'}</td>
@@ -1126,7 +1210,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
           <h3 class="admin-subheading">Recent inventory adjustments</h3>
           <table><thead><tr><th>When</th><th>Product</th><th>From</th><th>To</th><th>Change</th></tr></thead>
             <tbody>${inventoryAdjustments.length ? inventoryAdjustments.slice(0, 10).map((adjustment) => `
-              <tr><td class="muted">${escapeHtml(new Date(adjustment.createdAt).toLocaleString('en-IN'))}</td><td><code>${short(adjustment.productId)}</code></td><td>${adjustment.fromQty}</td><td>${adjustment.toQty}</td><td>${adjustment.delta > 0 ? '+' : ''}${adjustment.delta}</td></tr>
+              <tr><td class="muted">${escapeHtml(new Date(adjustment.createdAt).toLocaleString('en-IN'))}</td><td><code>${shortHtml(adjustment.productId)}</code></td><td>${adjustment.fromQty}</td><td>${adjustment.toQty}</td><td>${adjustment.delta > 0 ? '+' : ''}${adjustment.delta}</td></tr>
             `).join('') : '<tr><td colspan="5" class="muted">No inventory adjustments returned for this facility.</td></tr>'}</tbody>
           </table>` : ''}
       </section>
@@ -1171,8 +1255,8 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
               returnRequests.length
                 ? returnRequests.map((r) => `
               <tr>
-                <td><code title="${r.id}">${short(String(r.id))}</code></td>
-                <td><code title="${r.orderId}">${short(String(r.orderId))}</code></td>
+                <td><code title="${escapeHtml(r.id)}">${shortHtml(String(r.id))}</code></td>
+                <td><code title="${escapeHtml(r.orderId)}">${shortHtml(String(r.orderId))}</code></td>
                 <td class="muted">${escapeHtml(r.reasonCode)}</td>
                 <td><span class="badge">${escapeHtml(r.status)}</span></td>
                 <td class="muted">${r.resolutionType ? `${escapeHtml(r.resolutionType)} ${r.resolutionAmountPaisa ?? ''}p` : '—'}</td>
@@ -1212,9 +1296,9 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
           <tbody>
             ${visibleSupportCases.length ? visibleSupportCases.map((supportCase) => `
               <tr>
-                <td><strong>${escapeHtml(supportCase.subject)}</strong><small class="muted admin-cell-sub">${short(supportCase.id)}</small></td>
+                <td><strong>${escapeHtml(supportCase.subject)}</strong><small class="muted admin-cell-sub">${shortHtml(supportCase.id)}</small></td>
                 <td>${escapeHtml(supportCase.intent.replaceAll('_', ' '))}</td>
-                <td>${supportCase.orderId ? `<code>${short(supportCase.orderId)}</code>` : '—'}</td>
+                <td>${supportCase.orderId ? `<code>${shortHtml(supportCase.orderId)}</code>` : '—'}</td>
                 <td><span class="badge">${escapeHtml(supportCase.status)}</span></td>
                 <td class="muted">${escapeHtml(new Date(supportCase.updatedAt).toLocaleString('en-IN'))}</td>
                 <td><button type="button" class="ghost" data-support-view="${escapeHtml(supportCase.id)}">Review</button></td>
@@ -1283,7 +1367,7 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
       ${supportCaseLoadingId ? `<section class="card admin-support-detail" aria-live="polite" aria-busy="true"><span class="admin-spinner" aria-hidden="true"></span> Loading support case…</section>` : ''}
       ${activeSupportCase ? `
         <section class="card admin-support-detail">
-          <div class="admin-section-heading"><div><span class="admin-eyebrow">CASE REVIEW</span><h2>${escapeHtml(activeSupportCase.subject)}</h2><p class="muted">Case ${short(activeSupportCase.id)} · ${escapeHtml(activeSupportCase.intent.replaceAll('_', ' '))}${activeSupportCase.orderId ? ` · Order ${short(activeSupportCase.orderId)}` : ''}</p></div><button type="button" class="ghost" id="closeSupportCaseDetail">Close panel</button></div>
+          <div class="admin-section-heading"><div><span class="admin-eyebrow">CASE REVIEW</span><h2>${escapeHtml(activeSupportCase.subject)}</h2><p class="muted">Case ${shortHtml(activeSupportCase.id)} · ${escapeHtml(activeSupportCase.intent.replaceAll('_', ' '))}${activeSupportCase.orderId ? ` · Order ${shortHtml(activeSupportCase.orderId)}` : ''}</p></div><button type="button" class="ghost" id="closeSupportCaseDetail">Close panel</button></div>
           <p><span class="badge">${escapeHtml(activeSupportCase.status)}</span></p>
           <div class="admin-support-columns">
             <div><h3>Conversation</h3>
@@ -1317,11 +1401,11 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
         <p class="muted" style="margin:0 0 .5rem">Test coordinates against configured Bihar city coverage (Patna example)</p>
         <div class="row" style="gap:.35rem;align-items:end">
           <div style="flex:1">
-            <label>Latitude</label>
+            <label for="svcLat">Latitude</label>
             <input id="svcLat" type="number" step="any" value="${escapeHtml(svcLat)}" placeholder="25.5941" />
           </div>
           <div style="flex:1">
-            <label>Longitude</label>
+            <label for="svcLng">Longitude</label>
             <input id="svcLng" type="number" step="any" value="${escapeHtml(svcLng)}" placeholder="85.1376" />
           </div>
           <button type="button" id="checkSvc" class="ghost">Check</button>
@@ -1796,7 +1880,7 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
           el.innerHTML = '<p class="muted">Not serviceable at this location</p>';
         } else if (r.best) {
           const b = r.best;
-          el.innerHTML = `<p><span class="badge">serviceable</span> ${escapeHtml(b.cityName)} · ${b.distanceKm.toFixed(1)}km away · ETA ${b.etaMinutes ?? '—'}m · store <code>${short(String(b.storeId ?? '—'))}</code></p>`;
+          el.innerHTML = `<p><span class="badge">serviceable</span> ${escapeHtml(b.cityName)} · ${b.distanceKm.toFixed(1)}km away · ETA ${b.etaMinutes ?? '—'}m · store <code>${shortHtml(String(b.storeId ?? '—'))}</code></p>`;
         } else {
           el.innerHTML = '<p class="muted">Coverage matched, but no best store was returned. Verify the serviceability configuration.</p>';
         }
@@ -1805,10 +1889,26 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
       .catch((e) => setStatus(String(e)));
   });
 
-
+  const dialog = root!.querySelector<HTMLElement>('[data-admin-modal] [role="dialog"]');
+  if (dialog) {
+    dialog.addEventListener('keydown', (event) => {
+      handleDialogKeydown(dialog, event, dismissActiveModal);
+    });
+    if (activeWasInModal) {
+      const restoredControl = activeControl ? restoreActiveControl(dialog, activeControl) : false;
+      const restoredFocus = restoredControl || Boolean(restoreFocusLocator(dialog, focusLocator)?.focus());
+      if (!restoredFocus) focusDialog(dialog);
+    } else {
+      focusDialog(dialog);
+    }
+  } else if (activeControl) {
+    restoreActiveControl(root as HTMLElement, activeControl);
+  } else if (focusLocator && !activeWasInModal) {
+    restoreFocusLocator(root as HTMLElement, focusLocator)?.focus();
+  }
 }
 
-// S2.23 — dark mode default (ops app); stored 'light' override wins.
+ // S2.23 — dark mode default (ops app); stored 'light' override wins.
 document.documentElement.classList.toggle(
   'dark',
   darkModeDefault({ load: () => { try { return localStorage.getItem('faltu_admin_theme'); } catch { return null; } } }) === 'dark',
