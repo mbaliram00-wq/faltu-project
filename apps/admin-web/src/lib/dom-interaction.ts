@@ -161,7 +161,7 @@ export function restoreActiveControl(root: HTMLElement, snapshot: ActiveControlS
 
 /** Move focus into a newly opened dialog. */
 export function focusDialog(dialog: HTMLElement): void {
-  const target = dialog.querySelector<HTMLElement>('[autofocus], ' + FOCUSABLE_SELECTOR);
+  const target = dialog.querySelector<HTMLElement>('[autofocus]') ?? dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
   (target ?? dialog).focus();
 }
 
