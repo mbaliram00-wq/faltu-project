@@ -31,23 +31,27 @@ flowchart TB
 
 ## 2. CI — gate job
 
-Runs on `ubuntu-latest`, Node **24**, pnpm **10**:
+Runs on `ubuntu-latest`, Node **24**, with pnpm provisioned by `pnpm/action-setup@v4`:
 
 | Step | Command / action | Purpose |
 | --- | --- | --- |
-| Install | `pnpm install` | Workspace deps |
-| Full gate | `pnpm verify` | typecheck + lint + unit tests + build + workspace + API contract + docs — identical to the local pre-push hook (`package.json` `verify`), so CI can never pass what the hook rejects |
+| Install | `pnpm install --frozen-lockfile` | Reproducible workspace dependency install |
+| Conditional Expo SDK checks | `expo-doctor`, `expo install --check`, Android export and iOS prebuild | Runs only for `chore/expo-sdk58-upgrade-*` PRs |
+| Full gate | `pnpm verify` | Typecheck, lint, unit tests, builds, workspace checks, API contract and documentation checks |
+| Artifacts | Upload test / coverage summaries | Diagnostic evidence even when the gate fails |
 
 ## 3. CI — integration job
 
-Depends on gate. Provisions:
+The integration job runs **in parallel** with the gate and Docker jobs; it does not declare `needs: gate`. It provisions:
 
 | Service | Image | Port mapping |
 | --- | --- | --- |
 | PostgreSQL 17 | `postgres:17` | 5434→5432 |
 | Redis 7 | `redis:7-alpine` | 6379 |
 
-Then: `prisma db push` + seed → build/start monolith (with `RATE_LIMIT_MAX=100000`) → integration tests (`vitest.integration.ts`) → build/start ws-gateway → `pnpm demo:e2e` (full lifecycle smoke against the running monolith + gateway) → `pnpm ws:smoke` (Redis fan-out round-trip).
+Its current sequence is: frozen-lockfile install → build workspace packages → initialize the disposable CI database from baseline migrations → validate migration chains → apply pending active Prisma migrations → guarded demo seed → start monolith → run `vitest.integration.ts` → generate integration coverage → start ws-gateway → build `@faltu/utils` for smoke imports → `pnpm demo:e2e` → `pnpm ws:smoke`.
+
+The separate `required` job has `needs` on gate, integration, Docker and the optional Expo matrix. It succeeds only when the applicable upstream jobs succeed. This aggregate is the intended merge signal; it is not currently enforced by branch protection.
 
 ## 4. Build and deployment boundary
 
