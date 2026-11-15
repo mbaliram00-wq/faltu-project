@@ -8,7 +8,21 @@
 
 Each row specifies the **file**, **component**, **screen name**, and **concrete diff** needed. Start with Stage 1 items; they are prerequisites for later stages.
 
-Key: `@faltu/ui` = shared UI package. App-specific = under `apps/{app-name}/`.\n\n### Buyer UI path correction (verified against master on 2026-11-15)\n\nThe native customer interface lives in `apps/buyer-mobile`. `apps/buyer-app` is the headless TypeScript buyer-domain package; it is not the native screen tree. The separate web buyer surface is `apps/buyer-web`. Use these native screen locations when implementing buyer-mobile UX work:\n\n- Home and service discovery: `apps/buyer-mobile/src/screens/HomeScreen.tsx`\n- Search/results: `apps/buyer-mobile/src/screens/SearchScreen.tsx` (with `ProductTile` / `RestaurantCard` components)\n- Cart: `apps/buyer-mobile/src/screens/CartScreen.tsx` and `src/components/CartItemRow.tsx`\n- Checkout: `apps/buyer-mobile/src/screens/CheckoutScreen.tsx`\n- Order tracking: `apps/buyer-mobile/src/screens/OrderTrackingScreen.tsx`\n- Product detail: `apps/buyer-mobile/src/screens/ProductDetailScreen.tsx`\n- Profile: `apps/buyer-mobile/src/screens/ProfileScreen.tsx`\n\nStatus notes: order tracking already renders a range when both ETA bounds are supplied; checkout already uses a single scrollable confirmation flow. Home already has Buy Again and Reorder entry points. Do not re-implement these foundations; validate their edge cases and treat any additional proposed controls as separate, unshipped work. The remaining roadmap entries below are proposals unless explicitly stated otherwise.
+Key: `@faltu/ui` = shared UI package. App-specific = under `apps/{app-name}/`.
+
+### Buyer UI path correction (verified against master on 2026-11-15)
+
+The native customer interface lives in `apps/buyer-mobile`. `apps/buyer-app` is the headless TypeScript buyer-domain package; it is not the native screen tree. The separate web buyer surface is `apps/buyer-web`. Use these native screen locations when implementing buyer-mobile UX work:
+
+- Home and service discovery: `apps/buyer-mobile/src/screens/HomeScreen.tsx`
+- Search/results: `apps/buyer-mobile/src/screens/SearchScreen.tsx` (with `ProductTile` / `RestaurantCard` components)
+- Cart: `apps/buyer-mobile/src/screens/CartScreen.tsx` and `src/components/CartItemRow.tsx`
+- Checkout: `apps/buyer-mobile/src/screens/CheckoutScreen.tsx`
+- Order tracking: `apps/buyer-mobile/src/screens/OrderTrackingScreen.tsx`
+- Product detail: `apps/buyer-mobile/src/screens/ProductDetailScreen.tsx`
+- Profile: `apps/buyer-mobile/src/screens/ProfileScreen.tsx`
+
+Status notes: order tracking already renders a range when both ETA bounds are supplied; checkout already uses a single scrollable confirmation flow. Home already has Buy Again and Reorder entry points. Do not re-implement these foundations; validate their edge cases and treat any additional proposed controls as separate, unshipped work. The remaining roadmap entries below are proposals unless explicitly stated otherwise.
 
 ---
 
@@ -18,9 +32,9 @@ These are **regulatory compliance + competitive parity** items. Must ship before
 
 | # | What | Where | File(s) | Diff |
 |---|------|-------|---------|------|
-| S1.1 | ETA range instead of "10 min" | buyer-app, delivery tracking screen | `apps/buyer-mobile/src/screens/OrderTrackingScreen.tsx` | Change `"10 min"` → `"8–12 min"`. Component `WDeliveryETA`. Contract: backend returns `{ etaMin, etaMax }`. |
-| S1.2 | Reorder-first home + Smart Buy button | buyer-app, home screen | `apps/buyer-mobile/src/screens/HomeScreen.tsx` | Add `WReorderCard` above catalog. Add floating `WSmartBuyButton` below product list — one-tap orders with saved defaults. |
-| S1.3 | One-screen checkout | buyer-app, checkout | `apps/buyer-mobile/src/screens/CheckoutScreen.tsx` | Merge address/payment/submit into single scrollable `WCard` stack. Remove step indicator. |
+| S1.1 | ETA range with truthful fallback | buyer-mobile, order tracking | `apps/buyer-mobile/src/screens/OrderTrackingScreen.tsx` | Range rendering is already present when both ETA bounds are supplied. Verify API bound population, stale ETA, fallback and uncertainty copy; do not hard-code `8–12 min`. |
+| S1.2 | Reorder-first home + Smart Buy button | buyer-mobile, home screen | `apps/buyer-mobile/src/screens/HomeScreen.tsx` | Buy Again and Reorder entry points already exist. A Smart Buy action remains a proposal; define saved defaults, stock/price refresh, cart replacement consent and idempotent checkout behavior before implementation. |
+| S1.3 | One-screen checkout | buyer-mobile, checkout | `apps/buyer-mobile/src/screens/CheckoutScreen.tsx` | The current implementation already provides a single scrollable confirmation flow with address, items, instructions, tip, payment and bill summary. Treat remaining work as journey and device validation, not a screen merge. |
 | S1.4 | Per-action color micro-animations | buyer-app, cart | `apps/buyer-mobile/src/components/CartItemRow.tsx` | Add green burst + haptic on item add. Follow existing pattern in `UI_UX_SYSTEM.md §Micro-interaction catalog`. |
 | S1.5 | Proximity hover on buttons | buyer-app, delivery-app (all WButton) | `packages/ui/src/components/WButton.tsx` | Add `onHoverIn` / `onHoverOut` handler. Show tooltip preview of action. (Web only for now.) |
 | S1.6 | One-handed operation zone | delivery-app (all screens) | `apps/delivery-app/src/layouts/MainLayout.tsx` | Restrict interactive elements to bottom 1/3 of screen. Header area display-only. All tap targets minimum 48dp. Primary CTA always thumb-reachable. |
@@ -45,7 +59,7 @@ These are **differentiation + operational efficiency** items.
 | S2.1 | Hyper-contextual home row | buyer-app, home screen | `apps/buyer-mobile/src/screens/HomeScreen.tsx` | Smart chips: time-of-day morning→breakfast, afternoon→lunch, evening→snacks. Weekend/weekday variant. Chips: "Reorder", "Weather Picks", "Today's Lunch". |
 | S2.2 | Order challenges card | buyer-app, home screen | `apps/buyer-mobile/src/screens/HomeScreen.tsx` | Campaign card: "Order before 10 AM for ₹20 cashback", "Free delivery on next 3 orders". Consumed from campaign service. New `WChallengeCard` component. |
 | S2.3 | Streak & tiered loyalty | buyer-app, home + profile | `apps/buyer-mobile/src/screens/HomeScreen.tsx`, `apps/buyer-mobile/src/screens/ProfileScreen.tsx` | Top-of-home streak bar: "🔥 7-day streak — ₹50 bonus tomorrow". Tier badges (Bronze→Silver→Gold) with progress ring. Shared `WStreakBar` + `WGamificationBadge` components. |
-| S2.4 | Smart substitution approval (V1) | buyer-app, checkout / picker-packer, substitution | `apps/buyer-mobile/src/screens/CheckoutScreen.tsx (integration point; dedicated card is not yet in this screen tree)` + `apps/picker-packer-app/src/components/substitution/SubstitutionDialog.tsx` | Deterministic substitution card: item image, name, price diff, "Accept" / "Reject" buttons. Cosine + price + brand algorithm. |
+| S2.4 | Smart substitution approval (V1) | buyer-mobile checkout / picker-packer substitution | Checkout integration point: `apps/buyer-mobile/src/screens/CheckoutScreen.tsx` (dedicated buyer card not yet located) + `apps/picker-packer-app/src/components/substitution/SubstitutionDialog.tsx` | Deterministic substitution card: item image, name, price diff, "Accept" / "Reject" buttons. Cosine + price + brand algorithm. |
 | S2.5 | Add After Checkout | buyer-app, tracking screen | `apps/buyer-mobile/src/screens/OrderTrackingScreen.tsx` | Add FAB "Add item" (visible 5 min post-payment). Opens slidesheet picker scoped to same store. |
 | S2.6 | Bento grid dashboard | partner-app, manager-app | `apps/partner-app/src/screens/dashboard/DashboardScreen.tsx` | New `WBentoGrid` component. Modular tiles with live metrics. Each tile is a `WCard` with variant `"stat"`. |
 | S2.7 | Dynamic pick path with re-routing | picker-packer-app, picklist | `apps/picker-packer-app/src/screens/picklist/PicklistScreen.tsx` | Flow lines overlaying aisle layout. If item skipped, auto-recalculate route. If congestion, reassign items. WebSocket-driven. |
