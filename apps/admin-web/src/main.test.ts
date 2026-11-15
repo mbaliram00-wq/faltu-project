@@ -56,7 +56,6 @@ describe('admin operations dashboard', () => {
   });
 });
 
-
 describe('admin DOM interaction resilience', () => {
   it('restores a focused input draft, cursor and focus after a DOM replacement', () => {
     const root = document.querySelector<HTMLElement>('#app')!;
@@ -110,8 +109,6 @@ describe('admin DOM interaction resilience', () => {
     expect(backward.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(last);
   });
-
-
 
   it('moves focus to the first dialog control when opened', () => {
     const root = document.querySelector<HTMLElement>('#app')!;
