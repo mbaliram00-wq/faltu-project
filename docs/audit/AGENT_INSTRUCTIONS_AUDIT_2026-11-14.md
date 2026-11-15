@@ -55,8 +55,8 @@ Always inspect the current `package.json` before relying on this matrix; keep it
 
 Run on a disposable worktree/repository with no production credentials or data:
 
-1. Record `opencode --version`.
-2. Run `opencode agent list` and compare discovered IDs with `.opencode/agents/`.
+1. Record `opencode --version` and use the command supported by that CLI version (`opencode debug agents` for v2.3.0).
+2. Run `opencode debug agents`; compare the 20 Faltu profile IDs with `.opencode/agents/` and classify built-in agents separately.
 3. For representative reviewer, implementer and coordinator profiles, verify that permitted file reads/edits succeed, approval-gated operations request approval, and denied operations fail.
 4. Verify that a child agent cannot launch another subagent.
 5. Verify that secret files remain unreadable and that `.env.example` remains readable.

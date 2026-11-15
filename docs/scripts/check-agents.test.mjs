@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EXPECTED_AGENT_IDS,
+  discoverAgentIds,
   parseAgentProfile,
   validateAgentProfile,
   validateOpenCodeConfig,
@@ -214,6 +215,17 @@ describe('agent profile policy parser', () => {
     );
     const profile = profileWithRules('test-automation-engineer', testRules);
     expect(validateAgentProfile('test-automation-engineer', profile)).toEqual([]);
+  });
+
+
+  it('treats every Markdown file inside the agent directory as a profile candidate', () => {
+    const entries = [
+      { name: 'faltu-lead.md', isFile: () => true },
+      { name: 'README.md', isFile: () => true },
+      { name: 'notes.txt', isFile: () => true },
+      { name: 'nested.md', isFile: () => false },
+    ];
+    expect(discoverAgentIds(entries)).toEqual(['README', 'faltu-lead']);
   });
 
   it('registers exactly 20 agent profiles including the new implementation and support specialists', () => {

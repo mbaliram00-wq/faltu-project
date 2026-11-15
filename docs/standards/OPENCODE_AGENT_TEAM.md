@@ -22,7 +22,7 @@ The policy layers are intentionally separate:
 
 1. Root `AGENTS.md` defines repository-wide engineering invariants and safety constraints.
 2. Each `.opencode/agents/<id>.md` profile owns its executable OpenCode V2 `mode`, `steps` and ordered `permissions` frontmatter, together with its role-specific task contract.
-3. `.opencode/agents/README.md` is the discovery and routing index.
+3. `.opencode/agent-directory.md` is the human-readable routing index and must remain outside `.opencode/agents/` so OpenCode does not load it as a profile.
 4. This document explains ownership and orchestration. Permission boundaries in the tables below are human-readable summaries; they do not replace or override profile frontmatter.
 
 If a summary and profile disagree, the profile controls OpenCode enforcement and the stricter safety interpretation applies until the docs are reconciled. Do not relax a permission to make delegation easier. Use `pnpm check:agent-instructions` to catch missing profiles, stale index references and unsafe policy-shape regressions. The validator is static; CLI loading and permission ordering require disposable runtime probes.
@@ -213,7 +213,7 @@ Record command, working directory, exit code and evidence. Separate static revie
 
 ## OpenCode V2 configuration
 
-Profiles use V2 Markdown frontmatter with `mode`, `steps` and ordered `permissions` rules (`action/resource/effect`). The last matching rule wins. Parent `subagent` permissions determine which children it can invoke; each child uses its own permission policy. The root `opencode.json` denies `external_directory` access globally, so agents cannot read or change files outside the repository workspace. Keep that boundary unless a security review explicitly approves a narrower exception. Check local CLI compatibility with `opencode --version` and discovery with `opencode agent list`.
+Profiles use V2 Markdown frontmatter with `mode`, `steps` and ordered `permissions` rules (`action/resource/effect`). The last matching rule wins. Parent `subagent` permissions determine which children it can invoke; each child uses its own permission policy. The root `opencode.json` denies `external_directory` access globally, so agents cannot read or change files outside the repository workspace. Keep that boundary unless a security review explicitly approves a narrower exception. Check local CLI compatibility with `opencode --version` and discovery with `opencode debug agents`. The command may list built-in agents as well as repository agents; compare the 20 Faltu profile IDs separately.
 
 Official references:
 - [OpenCode V2 Agents](https://opencode.ai/docs/agents)
@@ -223,7 +223,7 @@ Official references:
 
 - [ ] Run `pnpm check:agents` and `pnpm test -- docs/scripts/check-agents.test.mjs`.
 - [ ] Run `opencode --version`; confirm V2 support.
-- [ ] Run `opencode agent list`; verify all 20 profiles are discoverable.
+- [ ] Run `opencode debug agents`; verify all 20 Faltu profile IDs are discoverable, `faltu-lead` is the only Faltu primary, no `README` pseudo-agent appears, and classify built-in agents separately.
 - [ ] Test lead delegation to Serviceability, Order, Dispatch, Web Frontend, Mobile Platform and Test Automation using disposable tasks.
 - [ ] Confirm Web Frontend cannot write mobile apps/tests; Mobile UX cannot write web apps/tests/Maestro; Mobile Platform cannot write app feature source; Test Automation cannot write feature code.
 - [ ] Confirm a child cannot launch another subagent.

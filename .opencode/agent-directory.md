@@ -1,15 +1,15 @@
-# Faltu OpenCode agent directory
+# Faltu OpenCode agent directory and routing index
 
-These Markdown files define OpenCode V2 project agents. The filename is the agent ID. Profiles use V2 frontmatter (`mode`, `steps`, and ordered `permissions` rules); do not mix them with V1's legacy `permission` object.
+Executable agent profiles live only in the sibling `agents/` directory. This file is a human-readable roster and routing index; it is deliberately outside that directory so OpenCode cannot load it as an agent. The filename of each profile is its agent ID. Profiles use V2 frontmatter (`mode`, `steps`, and ordered `permissions` rules); do not mix them with V1's legacy `permission` object.
 
 ## Source of truth
 
-- Root [`AGENTS.md`](../../AGENTS.md) defines repository-wide engineering invariants, safety rules and instruction precedence.
+- Root [`AGENTS.md`](../AGENTS.md) defines repository-wide engineering invariants, safety rules and instruction precedence.
 - Each profile's frontmatter is the executable source of truth for that agent's OpenCode mode, step limit and ordered permissions. Its body defines the scoped role contract and required evidence.
-- This file is the discovery/routing index, not a second permission policy. Permission summaries in other documents are explanatory only and must not override profile frontmatter.
-- Keep the root guide, this index and [`docs/standards/OPENCODE_AGENT_TEAM.md`](../../docs/standards/OPENCODE_AGENT_TEAM.md) synchronized when adding, renaming or removing an agent.
+- This file is the human-readable routing index, not an executable profile or a second permission policy. Keep it outside `.opencode/agents/`; OpenCode discovers Markdown files placed in that profile directory. Permission summaries in other documents are explanatory only and must not override profile frontmatter.
+- Keep the root guide, this index and [`docs/standards/OPENCODE_AGENT_TEAM.md`](../docs/standards/OPENCODE_AGENT_TEAM.md) synchronized when adding, renaming or removing an agent.
 
-Run `pnpm check:agent-instructions` to validate profile inventory and static least-privilege conventions. This check does not load OpenCode or prove runtime permission behavior. For each supported local CLI version, also run `opencode --version`, `opencode agent list` and allow/ask/deny probes in a disposable repository or worktree.
+Run `pnpm check:agent-instructions` to validate profile inventory and static least-privilege conventions. This check does not load OpenCode or prove runtime permission behavior. For each supported local CLI version, also run `opencode --version`, `opencode debug agents` and allow/ask/deny probes in a disposable repository or worktree.
 
 ## Primary coordinator
 
@@ -79,7 +79,7 @@ No specialist owns cross-domain integration alone: the monolith composition root
 
 ## Research basis
 
-The public-pattern adaptation is documented in [`docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](../../docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md). Public architecture sources are dated snapshots, not evidence of Swiggy's private current system. Faltu should adopt relevant patterns, not its microservice count or proprietary implementation.
+The public-pattern adaptation is documented in [`docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](../docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md). Public architecture sources are dated snapshots, not evidence of Swiggy's private current system. Faltu should adopt relevant patterns, not its microservice count or proprietary implementation.
 
 
 ## Static policy validation
@@ -92,7 +92,7 @@ Before changing the roster or any profile permission, run:
 pnpm check:agents
 pnpm test -- docs/scripts/check-agents.test.mjs
 opencode --version
-opencode agent list
+opencode debug agents
 ```
 
 The static check enforces the expected 20-profile inventory, primary/subagent modes, positive step limits, secret-file protections, external-directory policy, the lead's explicit child allowlist, non-recursive subagents, push restrictions and synchronized role indexes. It does **not** prove local CLI discovery or runtime permission prompts; verify those with the OpenCode commands above and disposable delegation tests.

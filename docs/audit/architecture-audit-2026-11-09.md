@@ -32,7 +32,7 @@ The first two findings are already tracked by [#154](https://github.com/mbaliram
 ### Components inspected
 
 - Root architecture contract: `AGENTS.md`, `README.md`, `docs/IMPLEMENTATION_STATUS.md`, `docs/BACKEND_CANONICAL.md`, `docs/API_CONTRACT_MATRIX.md`.
-- Agent operating model: `.opencode/agents/README.md`, `.opencode/agents/faltu-lead.md`, `.opencode/agents/product-architect.md`.
+- Agent operating model: `.opencode/agent-directory.md`, `.opencode/agents/faltu-lead.md`, `.opencode/agents/product-architect.md`.
 - Runtime composition: `apps/backend/monolith/src/server.ts`.
 - Order lifecycle: `packages/modules/order/src/state-machine.ts`, `service.ts`, `repository.ts`, `routes.ts`.
 - Inventory: `packages/modules/inventory/src/service.ts`, Prisma `StockOperation` model and inventory reconciliation route.
@@ -349,7 +349,7 @@ Incrementally split route registration and worker wiring into cohesive monolith 
 - [WebSocket entitlement gateway](../../apps/backend/ws-gateway/src/gateway.ts)
 - [Previous dark-store audit](./dark-store-audit-2026-10-25.md)
 - [Database hardening review](./rea-database-hardening-2026-10-28.md)
-- [Agent responsibilities and invocation rules](../../.opencode/agents/README.md)
+- [Agent responsibilities and invocation rules](../../.opencode/agent-directory.md)
 - [Open issue #54 — CI runner allocation](https://github.com/mbaliram00-wq/faltu-project/issues/54)
 - [Open issue #154 — branch governance](https://github.com/mbaliram00-wq/faltu-project/issues/154)
 - [Open issue #31 — payout beneficiary](https://github.com/mbaliram00-wq/faltu-project/issues/31)
