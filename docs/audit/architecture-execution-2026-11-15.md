@@ -92,6 +92,8 @@ At the inspected source snapshot, `apps/backend/monolith/src/server.ts` is appro
 - [Backend canonical layout](../BACKEND_CANONICAL.md)
 - [Monorepo map](../MONOREPO.md)
 - [Architecture overview](../ARCHITECTURE.md)
+- [Release process and interim manual merge gate](../RELEASE_PROCESS.md)
+- [CI/CD workflow map and runner incident](../CI_CD_ARCHITECTURE.md)
 - [City provisioning issue #228](https://github.com/mbaliram00-wq/faltu-project/issues/228)
 - [Add-items idempotency issue #229](https://github.com/mbaliram00-wq/faltu-project/issues/229)
 - [Inventory reconciliation issue #172](https://github.com/mbaliram00-wq/faltu-project/issues/172)
