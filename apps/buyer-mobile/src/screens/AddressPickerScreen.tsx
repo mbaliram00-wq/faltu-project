@@ -370,6 +370,7 @@ export function AddressPickerScreen() {
           <View key={a.id} style={[styles.card, styles.cardBg, selected && { borderColor: colors.accent, borderWidth: 1 }]}>
             <TouchableOpacity
               style={styles.cardBody}
+              testID={lines.title.trim().toLowerCase() === 'home' ? 'address-saved-home' : `address-saved-${String(a.id)}`}
               onPress={() => void choose()}
               disabled={selectingAddressId !== null}
               accessibilityRole="button"
