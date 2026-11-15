@@ -28,6 +28,8 @@ export function createOpsSection(deps: OpsSectionDeps) {
   /** Live rider fixes off the ops:fleet channel (fleet-ops bridge). */
   const fleetPoints = new Map<string, FleetPoint>();
   const serviceHealth: { monolith: boolean; gateway: boolean | null } = { monolith: false, gateway: null };
+  let metricsRequestGeneration = 0;
+  let healthRequestGeneration = 0;
 
   /** Derive incidents from the signals we actually have. */
   function currentIncidents(): Incident[] {
@@ -43,19 +45,28 @@ export function createOpsSection(deps: OpsSectionDeps) {
   return {
     /** Fetches metrics + alerts; failures degrade to null / [] exactly like the original try/catch. */
     async load(): Promise<void> {
+      const requestGeneration = ++metricsRequestGeneration;
+      let nextMetrics: OpsMetrics | null;
       try {
-        metrics = await deps.fetchMetrics();
+        nextMetrics = await deps.fetchMetrics();
       } catch {
-        metrics = null;
+        nextMetrics = null;
       }
+      if (requestGeneration !== metricsRequestGeneration) return;
+      metrics = nextMetrics;
+
       try {
         const alerts = await deps.fetchAlerts();
+        if (requestGeneration !== metricsRequestGeneration) return;
         breaches = alerts.slaBreaches;
         moneyExceptions = alerts.moneyExceptions ?? [];
       } catch {
+        if (requestGeneration !== metricsRequestGeneration) return;
         breaches = [];
         moneyExceptions = [];
       }
+      if (requestGeneration !== metricsRequestGeneration) return;
+
       // Stale riders leave the map until their next ping.
       for (const [id, p] of fleetPoints) {
         if (Date.now() - p.updatedAt > STALE_MS) fleetPoints.delete(id);
@@ -64,16 +75,23 @@ export function createOpsSection(deps: OpsSectionDeps) {
 
     /** Service health row pings. Gateway read may be cross-origin-blocked → unknown rather than red. */
     async pollServiceHealth(urls: { apiBase: string; wsHttpBase: string }): Promise<void> {
+      const requestGeneration = ++healthRequestGeneration;
       try {
-        serviceHealth.monolith = (await fetch(`${urls.apiBase}/readyz`)).ok;
+        const ready = await fetch(`${urls.apiBase}/readyz`);
+        if (requestGeneration !== healthRequestGeneration) return;
+        serviceHealth.monolith = ready.ok;
       } catch {
+        if (requestGeneration !== healthRequestGeneration) return;
         serviceHealth.monolith = false;
       }
       try {
-        const r = await fetch(`${urls.wsHttpBase}/health`);
-        const b = (await r.json().catch(() => null)) as { status?: string } | null;
-        serviceHealth.gateway = r.ok && b?.status === 'ok';
+        const response = await fetch(`${urls.wsHttpBase}/health`);
+        if (requestGeneration !== healthRequestGeneration) return;
+        const body = (await response.json().catch(() => null)) as { status?: string } | null;
+        if (requestGeneration !== healthRequestGeneration) return;
+        serviceHealth.gateway = response.ok && body?.status === 'ok';
       } catch {
+        if (requestGeneration !== healthRequestGeneration) return;
         serviceHealth.gateway = null;
       }
     },
