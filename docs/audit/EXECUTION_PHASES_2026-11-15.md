@@ -5,7 +5,7 @@
 **Repository:** `mbaliram00-wq/faltu-project` (private)  
 **Base:** `master` at `ae5095742ae463eafc6415324387e48f7c082286`  
 **Work branch:** `fix/admin-web-focus-safe-render-20261115`  
-**Current PR head inspected:** `c474dc4d29d59e83ee696f0b5152f5016e92e68f`  
+**CI-evaluated PR head:** `3348a788166880154bc6ad165e04e418115801e8`  
 **Review PR:** [#234 — Admin Web focus and stale-response hardening](https://github.com/mbaliram00-wq/faltu-project/pull/234) (draft, not merged)
 
 ---
@@ -14,7 +14,7 @@
 
 | Phase | Result | Evidence |
 |---|---|---|
-| 1. CI recovery | **Blocked** | PR #234 CI run #1941 ended with all required jobs failed before any step; logs returned `BlobNotFound`. Existing issue #54 remains open. |
+| 1. CI recovery | **Blocked** | PR #234 latest inspected CI run #1943 ended with all required jobs failed before any step; logs returned `BlobNotFound`. Existing issue #54 remains open. |
 | 2. Agent runtime verification | **Blocked** | Screenshot shows static checks for 20 profiles and 180/180 instruction checks. Checker source explicitly states it does not execute OpenCode. CLI is unavailable in this environment. |
 | 3. Admin Web hardening | **Source changes prepared** | Seven files changed in draft PR #234; added regression test declarations and updated test catalog. No tests/build have executed on this head. |
 | 4. Whole-ecosystem verification | **Not executed** | No current-head app builds, browser E2E, PostgreSQL/Redis integration or Maestro/device runs were available. |
@@ -24,7 +24,7 @@
 
 The repository workflow defines a full `pnpm verify` gate, PostgreSQL/Redis integration job, Docker builds and a required aggregate. The Expo Android matrix is conditional for SDK migration pull requests.
 
-For the current PR head, GitHub reported workflow run [#1941](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43659276290):
+For CI-evaluated PR head `3348a788166880154bc6ad165e04e418115801e8`, GitHub reported workflow run [#1943](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43659467191):
 
 | Job | Conclusion | Reported steps |
 |---|---|---:|
