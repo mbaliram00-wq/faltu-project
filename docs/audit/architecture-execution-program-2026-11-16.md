@@ -17,6 +17,7 @@ File: `apps/supplier-mobile/App.tsx`
 - Replaced seven network/data-loading side effects incorrectly placed in `useMemo` with `useEffect` hooks whose dependencies include the memoized loader.
 - Changed the authenticated `/me` and store lookup to an effect with cancellation protection, preventing state writes from a stale request after the token changes or the component unmounts.
 - Kept `useMemo` for its intended pure derived values: API-client construction and styles.
+- Extracted the supplier money/count/ID formatters into `src/lib/format.ts` and added four focused Vitest cases in `src/lib/format.test.ts`.
 - No API contract, business state, permissions, or database schema was changed.
 
 **Verification:** Source diff reviewed. PR #249 triggered the existing Mobile CI path for `apps/supplier-mobile/**`, but its supplier-mobile typecheck job had zero steps and its log fetch returned `BlobNotFound`. No build/test command is confirmed to have executed. Only a run with recorded steps and passing results counts as verification.
@@ -30,7 +31,7 @@ File: `apps/supplier-mobile/App.tsx`
 | 2 — Commerce correctness | **PARTIAL** | Supplier routes now require store-scoped authorization; receipt claims use PostgreSQL locks, cumulative pending/committed quantities and receipt-scoped inventory operation keys. Dispatch target-order ownership and WebSocket periodic entitlement revalidation are present in source (#129/#53). These fixes still require exact-head PostgreSQL/Redis verification. Inventory reconciliation remains read-only and does not yet cover all open-order demand, add-item/substitution effects or full journal validation (#172). |
 | 3 — Bihar city provisioning | **BLOCKED ON OPERATING INPUTS / IMPLEMENTATION OPEN** | `Store.citySlug` exists, but city registry is still code-defined with Gurgaon/Bengaluru defaults and Redis overlays. No durable city create/review/publish/disable lifecycle exists (#228). Do not activate a Bihar city or reuse Gurgaon pricing, radius, hours, capacity or SLA. |
 | 4 — Operational reliability and ETA | **PARTIAL** | WebSocket gateway performs live periodic entitlement revalidation with fail-closed behavior; webhook delivery has lease/heartbeat/finalization protections. Their PostgreSQL integration scenarios have not run (#53/#121). ETA supports Valhalla plus straight-line fallback, but prediction snapshots, calibrated city/vertical metrics and measured promise performance are missing (#173). |
-| 5 — Maintainability and role-app coverage | **IN PROGRESS** | Supplier mobile render-time side effects fixed in this branch. Supplier mobile currently has no test files. Root ESLint still excludes multiple mobile/web apps and critical high-change backend modules (#208). Composition-root extraction should remain incremental and follow the CI/governance gates (#174). |
+| 5 — Maintainability and role-app coverage | **IN PROGRESS** | Supplier mobile render-time side effects fixed in this branch. Supplier mobile had no test files at the audited baseline; this branch now authors four focused formatter cases. They still need an executed test result. Root ESLint still excludes multiple mobile/web apps and critical high-change backend modules (#208). Composition-root extraction should remain incremental and follow the CI/governance gates (#174). |
 
 ## 3. Verified safety controls to preserve
 
