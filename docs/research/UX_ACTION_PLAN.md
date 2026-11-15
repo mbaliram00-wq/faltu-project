@@ -1,6 +1,6 @@
 # UX Action Plan — Phased by Build Stage
 
-**Last Updated:** 2026-07-19  **For:** Faltu Engineering & Design Teams
+**Last Updated:** 2026-11-15  **For:** Faltu Engineering & Design Teams
 
 ---
 
@@ -8,7 +8,7 @@
 
 Each row specifies the **file**, **component**, **screen name**, and **concrete diff** needed. Start with Stage 1 items; they are prerequisites for later stages.
 
-Key: `@faltu/ui` = shared UI package. App-specific = under `apps/{app-name}/`.
+Key: `@faltu/ui` = shared UI package. App-specific = under `apps/{app-name}/`.\n\n### Buyer UI path correction (verified against master on 2026-11-15)\n\nThe native customer interface lives in `apps/buyer-mobile`. `apps/buyer-app` is the headless TypeScript buyer-domain package; it is not the native screen tree. The separate web buyer surface is `apps/buyer-web`. Use these native screen locations when implementing buyer-mobile UX work:\n\n- Home and service discovery: `apps/buyer-mobile/src/screens/HomeScreen.tsx`\n- Search/results: `apps/buyer-mobile/src/screens/SearchScreen.tsx` (with `ProductTile` / `RestaurantCard` components)\n- Cart: `apps/buyer-mobile/src/screens/CartScreen.tsx` and `src/components/CartItemRow.tsx`\n- Checkout: `apps/buyer-mobile/src/screens/CheckoutScreen.tsx`\n- Order tracking: `apps/buyer-mobile/src/screens/OrderTrackingScreen.tsx`\n- Product detail: `apps/buyer-mobile/src/screens/ProductDetailScreen.tsx`\n- Profile: `apps/buyer-mobile/src/screens/ProfileScreen.tsx`\n\nStatus notes: order tracking already renders a range when both ETA bounds are supplied; checkout already uses a single scrollable confirmation flow. Home already has Buy Again and Reorder entry points. Do not re-implement these foundations; validate their edge cases and treat any additional proposed controls as separate, unshipped work. The remaining roadmap entries below are proposals unless explicitly stated otherwise.
 
 ---
 
@@ -18,10 +18,10 @@ These are **regulatory compliance + competitive parity** items. Must ship before
 
 | # | What | Where | File(s) | Diff |
 |---|------|-------|---------|------|
-| S1.1 | ETA range instead of "10 min" | buyer-app, delivery tracking screen | `apps/buyer-app/src/screens/tracking/TrackingScreen.tsx` | Change `"10 min"` → `"8–12 min"`. Component `WDeliveryETA`. Contract: backend returns `{ etaMin, etaMax }`. |
-| S1.2 | Reorder-first home + Smart Buy button | buyer-app, home screen | `apps/buyer-app/src/screens/home/HomeScreen.tsx` | Add `WReorderCard` above catalog. Add floating `WSmartBuyButton` below product list — one-tap orders with saved defaults. |
-| S1.3 | One-screen checkout | buyer-app, checkout | `apps/buyer-app/src/screens/checkout/CheckoutScreen.tsx` | Merge address/payment/submit into single scrollable `WCard` stack. Remove step indicator. |
-| S1.4 | Per-action color micro-animations | buyer-app, cart | `apps/buyer-app/src/components/cart/CartItemRow.tsx` | Add green burst + haptic on item add. Follow existing pattern in `UI_UX_SYSTEM.md §Micro-interaction catalog`. |
+| S1.1 | ETA range instead of "10 min" | buyer-app, delivery tracking screen | `apps/buyer-mobile/src/screens/OrderTrackingScreen.tsx` | Change `"10 min"` → `"8–12 min"`. Component `WDeliveryETA`. Contract: backend returns `{ etaMin, etaMax }`. |
+| S1.2 | Reorder-first home + Smart Buy button | buyer-app, home screen | `apps/buyer-mobile/src/screens/HomeScreen.tsx` | Add `WReorderCard` above catalog. Add floating `WSmartBuyButton` below product list — one-tap orders with saved defaults. |
+| S1.3 | One-screen checkout | buyer-app, checkout | `apps/buyer-mobile/src/screens/CheckoutScreen.tsx` | Merge address/payment/submit into single scrollable `WCard` stack. Remove step indicator. |
+| S1.4 | Per-action color micro-animations | buyer-app, cart | `apps/buyer-mobile/src/components/CartItemRow.tsx` | Add green burst + haptic on item add. Follow existing pattern in `UI_UX_SYSTEM.md §Micro-interaction catalog`. |
 | S1.5 | Proximity hover on buttons | buyer-app, delivery-app (all WButton) | `packages/ui/src/components/WButton.tsx` | Add `onHoverIn` / `onHoverOut` handler. Show tooltip preview of action. (Web only for now.) |
 | S1.6 | One-handed operation zone | delivery-app (all screens) | `apps/delivery-app/src/layouts/MainLayout.tsx` | Restrict interactive elements to bottom 1/3 of screen. Header area display-only. All tap targets minimum 48dp. Primary CTA always thumb-reachable. |
 | S1.7 | Micro-map + urgency on dispatch card | delivery-app, dispatch offer | `apps/delivery-app/src/screens/dispatch/DispatchOfferCard.tsx` | Add 2"×2" mini map (store→delivery line). Border: `color/status/warning` (amber) when 6+ min, `color/status/error` (red) when <3 min. |
@@ -42,11 +42,11 @@ These are **differentiation + operational efficiency** items.
 
 | # | What | Where | File(s) | Diff |
 |---|------|-------|---------|------|
-| S2.1 | Hyper-contextual home row | buyer-app, home screen | `apps/buyer-app/src/screens/home/HomeScreen.tsx` | Smart chips: time-of-day morning→breakfast, afternoon→lunch, evening→snacks. Weekend/weekday variant. Chips: "Reorder", "Weather Picks", "Today's Lunch". |
-| S2.2 | Order challenges card | buyer-app, home screen | `apps/buyer-app/src/screens/home/HomeScreen.tsx` | Campaign card: "Order before 10 AM for ₹20 cashback", "Free delivery on next 3 orders". Consumed from campaign service. New `WChallengeCard` component. |
-| S2.3 | Streak & tiered loyalty | buyer-app, home + profile | `apps/buyer-app/src/screens/home/HomeScreen.tsx`, `apps/buyer-app/src/screens/profile/ProfileScreen.tsx` | Top-of-home streak bar: "🔥 7-day streak — ₹50 bonus tomorrow". Tier badges (Bronze→Silver→Gold) with progress ring. Shared `WStreakBar` + `WGamificationBadge` components. |
-| S2.4 | Smart substitution approval (V1) | buyer-app, checkout / picker-packer, substitution | `apps/buyer-app/src/screens/checkout/SubstitutionCard.tsx` + `apps/picker-packer-app/src/components/substitution/SubstitutionDialog.tsx` | Deterministic substitution card: item image, name, price diff, "Accept" / "Reject" buttons. Cosine + price + brand algorithm. |
-| S2.5 | Add After Checkout | buyer-app, tracking screen | `apps/buyer-app/src/screens/tracking/TrackingScreen.tsx` | Add FAB "Add item" (visible 5 min post-payment). Opens slidesheet picker scoped to same store. |
+| S2.1 | Hyper-contextual home row | buyer-app, home screen | `apps/buyer-mobile/src/screens/HomeScreen.tsx` | Smart chips: time-of-day morning→breakfast, afternoon→lunch, evening→snacks. Weekend/weekday variant. Chips: "Reorder", "Weather Picks", "Today's Lunch". |
+| S2.2 | Order challenges card | buyer-app, home screen | `apps/buyer-mobile/src/screens/HomeScreen.tsx` | Campaign card: "Order before 10 AM for ₹20 cashback", "Free delivery on next 3 orders". Consumed from campaign service. New `WChallengeCard` component. |
+| S2.3 | Streak & tiered loyalty | buyer-app, home + profile | `apps/buyer-mobile/src/screens/HomeScreen.tsx`, `apps/buyer-mobile/src/screens/ProfileScreen.tsx` | Top-of-home streak bar: "🔥 7-day streak — ₹50 bonus tomorrow". Tier badges (Bronze→Silver→Gold) with progress ring. Shared `WStreakBar` + `WGamificationBadge` components. |
+| S2.4 | Smart substitution approval (V1) | buyer-app, checkout / picker-packer, substitution | `apps/buyer-mobile/src/screens/CheckoutScreen.tsx (integration point; dedicated card is not yet in this screen tree)` + `apps/picker-packer-app/src/components/substitution/SubstitutionDialog.tsx` | Deterministic substitution card: item image, name, price diff, "Accept" / "Reject" buttons. Cosine + price + brand algorithm. |
+| S2.5 | Add After Checkout | buyer-app, tracking screen | `apps/buyer-mobile/src/screens/OrderTrackingScreen.tsx` | Add FAB "Add item" (visible 5 min post-payment). Opens slidesheet picker scoped to same store. |
 | S2.6 | Bento grid dashboard | partner-app, manager-app | `apps/partner-app/src/screens/dashboard/DashboardScreen.tsx` | New `WBentoGrid` component. Modular tiles with live metrics. Each tile is a `WCard` with variant `"stat"`. |
 | S2.7 | Dynamic pick path with re-routing | picker-packer-app, picklist | `apps/picker-packer-app/src/screens/picklist/PicklistScreen.tsx` | Flow lines overlaying aisle layout. If item skipped, auto-recalculate route. If congestion, reassign items. WebSocket-driven. |
 | S2.8 | Cold chain highlights on picklist | picker-packer-app, picklist | `apps/picker-packer-app/src/screens/picklist/PicklistScreen.tsx` | Blue left border + ❄ icon on temp-sensitive items. Pick these LAST in route. New `color/cold-chain` token (#00B4D8). |
@@ -75,7 +75,7 @@ These are **differentiation + operational efficiency** items.
 | # | What | Where | File(s) | Diff |
 |---|------|-------|---------|------|
 | A1 | AI Gateway Service | backend | `services/ai-gateway/` (new service) | Centralized LLM access: model routing, caching, fallback chain, cost tracking. Consumed by all AI surfaces. |
-| A2 | AI Reorder button | buyer-app, order history | `apps/buyer-app/src/screens/orders/OrderHistoryScreen.tsx` | Single LLM call converts last order to cart. "Reorder" button on each past order card. |
+| A2 | AI Reorder button | buyer-app, order history | `apps/buyer-mobile/src/screens/OrdersScreen.tsx` | Single LLM call converts last order to cart. "Reorder" button on each past order card. |
 | A3 | Semantic search RRF fusion | buyer-app, search | `services/search/` (existing) | Add Qwen2 embeddings → Typesense. RRF merge with lexical results. 3-bucket display. |
 | A4 | Add `WAIBadge` component | shared | `packages/ui/src/components/WAIBadge.tsx` | Sparkle icon + "AI suggested" micro-label. Used by buyer-app (AI shopping assistant), support-agent-app (AI replies), partner-app (AI enrichment). |
 | A5 | Add `useVoiceInput` hook | shared (hooks) | `packages/ui/src/hooks/useVoiceInput.ts` | On-device TTS readback + voice command via expo-speech. No cloud dependency. Used by picker (scan confirm), kitchen (order readback), delivery (TTS navigation). |
@@ -89,9 +89,9 @@ These are **differentiation + operational efficiency** items.
 
 | # | What | Where | File(s) | Diff |
 |---|------|-------|---------|------|
-| S3.1 | Sponsored search cards | buyer-app, search results | `apps/buyer-app/src/screens/search/SearchResultCard.tsx` | Add `WBadge variant="ad"` (teal, subtle) on sponsored items. Position 2 and 5 in results. |
-| S3.2 | Cart injection ads | buyer-app, cart | `apps/buyer-app/src/screens/cart/CartScreen.tsx` | Brand shelf card below cart total: "Add from [Brand]" with 3 product thumbs. |
-| S3.3 | Dynamic pricing transparency tooltip | buyer-app, checkout | `apps/buyer-app/src/screens/checkout/CheckoutScreen.tsx` | When ML adjusts delivery fee: show "₹5 fee: 2× surge (high demand)" with ℹ tooltip. |
+| S3.1 | Sponsored search cards | buyer-app, search results | `apps/buyer-mobile/src/screens/SearchScreen.tsx + src/components/ProductTile.tsx` | Add `WBadge variant="ad"` (teal, subtle) on sponsored items. Position 2 and 5 in results. |
+| S3.2 | Cart injection ads | buyer-app, cart | `apps/buyer-mobile/src/screens/CartScreen.tsx` | Brand shelf card below cart total: "Add from [Brand]" with 3 product thumbs. |
+| S3.3 | Dynamic pricing transparency tooltip | buyer-app, checkout | `apps/buyer-mobile/src/screens/CheckoutScreen.tsx` | When ML adjusts delivery fee: show "₹5 fee: 2× surge (high demand)" with ℹ tooltip. |
 | S3.4 | ML reorder badge | supplier-app, inventory list | `apps/supplier-app/src/screens/inventory/InventoryListScreen.tsx` | Badge: "Reorder recommended (confidence: 85%)" on items below forecast threshold. |
 | S3.5 | Dark store shelf B2B mirroring | supplier-app, inventory | `apps/supplier-app/src/screens/inventory/ShelfMirrorView.tsx` | Render store shelves as stock heatmap grid: green→amber→red. Real-time via WebSocket. Shows supplier where products sit IRL. |
 | S3.6 | AI enrichment suggestions | partner-app, catalog editor | `apps/partner-app/src/screens/catalog/ProductEditorScreen.tsx` | "Generate description" button → AI Gateway → fills description field. Sparkle icon on button. |
@@ -105,8 +105,8 @@ These are **differentiation + operational efficiency** items.
 
 | # | What | Where | File(s) | Diff |
 |---|------|-------|---------|------|
-| S4.1 | AI Shopping Assistant FAB | buyer-app, home screen | `apps/buyer-app/src/screens/home/HomeScreen.tsx` | Persistent FAB bottom-right. Opens chat sliding sheet. Multi-prompt state graph (ADR-021). |
-| S4.2 | 3D product viewing for premium items | buyer-app, PDP | `apps/buyer-app/src/screens/product/ProductDetailScreen.tsx` | `react-native-3d-model-view` or WebGL canvas. Swipe to rotate. Future: AR "View in kitchen". For premium/gourmet category only. |
+| S4.1 | AI Shopping Assistant FAB | buyer-app, home screen | `apps/buyer-mobile/src/screens/HomeScreen.tsx` | Persistent FAB bottom-right. Opens chat sliding sheet. Multi-prompt state graph (ADR-021). |
+| S4.2 | 3D product viewing for premium items | buyer-app, PDP | `apps/buyer-mobile/src/screens/ProductDetailScreen.tsx` | `react-native-3d-model-view` or WebGL canvas. Swipe to rotate. Future: AR "View in kitchen". For premium/gourmet category only. |
 | S4.3 | AI confidence badges | picker-packer-app, substitution V2 | `apps/picker-packer-app/src/components/substitution/SubstitutionCard.tsx` | Badge: "90% match". ML reasoning layer on substitution acceptance data. |
 | S4.4 | Hands-free mode | picker-packer-app, all screens | `apps/picker-packer-app/src/hooks/useHandsFreeMode.ts` | Toggle: full-screen barcode POV, voice commands ("next item", "skip"), voice confirm. Chest-mount/headset layout. |
 | S4.5 | 4-level KDS urgency + expedite flash | kitchen-app, order queue | `apps/kitchen-app/src/screens/orders/OrderQueueScreen.tsx` | Green→amber→red→flash red (2× SLA). "EXPEDITE" banner + alert sound + 1Hz pulse. Manager override button. Burn-in protection: shift elements every 30s. |
@@ -114,7 +114,7 @@ These are **differentiation + operational efficiency** items.
 | S4.7 | KDS multi-order batching | kitchen-app, station view | `apps/kitchen-app/src/screens/orders/StationView.tsx` | "Cook 2×" button when 2+ orders share item. Batch timer. Routing: prep→cook→plate with per-station progress bars. |
 | S4.8 | KDS allergen & dietary icons | kitchen-app, each line item | `apps/kitchen-app/src/components/orders/LineItem.tsx` | Icons: 🥜nuts, 🥛dairy, 🌾gluten, 🥬vegan, 🥩non-veg. Uses existing color/status tokens for veg (green)/non-veg (red). |
 | S4.9 | KDS video recipe integration | kitchen-app, station view | `apps/kitchen-app/src/screens/orders/StationView.tsx` | QR code on new/changed items → 15-30s recipe video. Scrollable step cards fallback. For micro-kitchen rotating menus. |
-| S4.10 | Liquid glass hero for PDP | buyer-app, product detail | `apps/buyer-app/src/screens/product/ProductDetailScreen.tsx` | Optional visual treatment: SVG `feDisplacementMap` on hero image. Spring on scroll/tilt. |
+| S4.10 | Liquid glass hero for PDP | buyer-app, product detail | `apps/buyer-mobile/src/screens/ProductDetailScreen.tsx` | Optional visual treatment: SVG `feDisplacementMap` on hero image. Spring on scroll/tilt. |
 | S4.11 | Agentic experiment dashboard | admin-app, analytics | `apps/admin-app/src/screens/analytics/ExperimentDashboard.tsx` | 7-agent pipeline status cards. Experiment variant list with significance badges. |
 
 ---
