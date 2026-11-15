@@ -43,8 +43,10 @@ Use the same command against the approved operational environment only through t
 The response contains:
 
 - `storeId`, `checkedAt`;
-- `discrepancies[]`: currently negative aggregate quantities for AVAILABLE, SOFT, HARD or CONSUMED slots;
-- `stuckOperations[]`: expected operation keys absent for selected terminal grocery orders.
+- `discrepancies[]`: negative aggregate quantities plus any terminal-journal metadata mismatch that can be proven from the persisted operation snapshot;
+- `stuckOperations[]`: expected operation keys absent for selected terminal grocery orders, with the source OrderEvent time or `null` for legacy orders without that event.
+
+New keyed stock movements store `response.lines` (merged product/quantity effects) in the same transaction as the stock mutation and StockOperation row. The read-only check validates the expected operation kind, committed state, request hash against the snapshot, and snapshot quantities against the current order / selected customer-return lines. Older rows with only `{ ok: true }` are reported as `stock_operation_effect_snapshot_missing`; they need manual review and are not automatically accepted as valid.
 
 The current terminal-hook scan covers grocery/dark-store orders in these statuses:
 
@@ -57,7 +59,7 @@ The current terminal-hook scan covers grocery/dark-store orders in these statuse
 
 For `RETURNED`, the current implementation accepts either the release key or the restock key.
 
-**Coverage limits:** this endpoint does not compare HARD/SOFT totals to open order demand, does not scan add-item/substitution operation keys, and does not validate journal row kind/status/hash/quantity after finding a row. It also skips menu stores. For a stuck key, `createdAt` is the latest matching terminal `OrderEvent.createdAt` (the order-status transition time), or `null` if that legacy order has no matching event. It is not an inventory-hook attempt timestamp.
+**Coverage limits:** this endpoint still does not compare HARD/SOFT totals to open order demand, does not scan add-item or per-substitution operation keys, does not prove a physical count, and does not repair or replay stock. It also skips menu stores. For a stuck key, `createdAt` is the latest matching terminal `OrderEvent.createdAt` (the order-status transition time), or `null` if that legacy order has no matching event. It is not an inventory-hook attempt timestamp. A `stock_operation_effect_snapshot_missing` discrepancy means the historical journal cannot prove its own effect quantities; do not backfill or mutate stock from inference.
 
 ## 4. Investigation sequence
 
