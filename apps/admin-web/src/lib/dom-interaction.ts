@@ -77,13 +77,21 @@ export function captureActiveControl(root: HTMLElement): ActiveControlSnapshot |
     if (active.type === 'file') return null;
     const locator = captureFocusLocator(root, active);
     if (!locator) return null;
+    let selectionStart: number | null = null;
+    let selectionEnd: number | null = null;
+    try {
+      selectionStart = active.selectionStart;
+      selectionEnd = active.selectionEnd;
+    } catch {
+      // Number/date inputs do not expose text selection ranges.
+    }
     return {
       locator,
       kind: 'input',
       value: active.value,
       ...(active.type === 'checkbox' || active.type === 'radio' ? { checked: active.checked } : {}),
-      selectionStart: active.selectionStart,
-      selectionEnd: active.selectionEnd,
+      selectionStart,
+      selectionEnd,
     };
   }
 
