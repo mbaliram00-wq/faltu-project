@@ -12,14 +12,14 @@ Faltu is a Bihar-first product for grocery/quick commerce and restaurant deliver
 
 - Root `AGENTS.md` is the repository-wide invariant and safety layer.
 - `.opencode/agents/<id>.md` frontmatter is the executable source of truth for OpenCode V2 `mode`, `steps` and ordered `permissions`; the profile body is the role contract.
-- `.opencode/agents/README.md` is the human-readable discovery index. This operations guide and `OPENCODE_AGENT_TEAM.md` explain routing and ownership; their permission descriptions are summaries, not enforcement.
+- `.opencode/agent-directory.md` is the human-readable routing index stored outside the executable profile directory. This operations guide and `OPENCODE_AGENT_TEAM.md` explain routing and ownership; their permission descriptions are summaries, not enforcement.
 - Resolve conflicts using the stricter safety interpretation, then reconcile the source files. Never loosen a profile solely to make a task proceed.
 - Add/remove/rename a profile together with the root guide, directory index and team standard. Run `pnpm check:agent-instructions`; `pnpm check:docs`, `pnpm check:monorepo` and `pnpm verify` include it through the docs gate.
 
 ## Entry points
 
 - Read root `AGENTS.md` before work.
-- OpenCode profiles and invocation rules: [`.opencode/agents/README.md`](../../.opencode/agents/README.md).
+- OpenCode profiles and invocation rules: [`.opencode/agent-directory.md`](../../.opencode/agent-directory.md).
 - Role boundaries, permission contracts and orchestration: [`OPENCODE_AGENT_TEAM.md`](OPENCODE_AGENT_TEAM.md).
 - Public Swiggy patterns and Faltu adaptation: [`SWIGGY_ARCHITECTURE_PATTERNS.md`](SWIGGY_ARCHITECTURE_PATTERNS.md).
 
