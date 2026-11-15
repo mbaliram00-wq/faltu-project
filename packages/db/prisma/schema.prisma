@@ -265,6 +265,7 @@ model User {
   deletedAt              DateTime?
   orders                 Order[]
   creationIdempotencies  OrderCreationIdempotency[]
+  addItemsMutations       OrderAddItemsMutation[]
   payments               Payment[]
   notifications          Notification[]
   deviceTokens           DeviceToken[]
@@ -386,6 +387,7 @@ model Order {
   codCollections    CodCollection[]
   /** Durable order-creation idempotency — one row per buyer+key. */
   creationIdempotencies OrderCreationIdempotency[]
+  addItemsMutations      OrderAddItemsMutation[]
 
   @@index([storeId])
   @@index([status])
@@ -663,6 +665,39 @@ model OrderCreationIdempotency {
   @@unique([buyerId, key])
   @@index([orderId])
   @@index([createdAt])
+}
+
+/**
+ * Durable saga/idempotency record for post-checkout add-item mutations.
+ * Each request has a stable buyer+order+key identity; side effects are
+ * advanced through phases and the final API response is committed atomically
+ * with the order-line append.
+ */
+model OrderAddItemsMutation {
+  id                 String   @id @default(uuid())
+  buyerId            String
+  orderId            String
+  idempotencyKey     String
+  payloadHash        String
+  /** Server-priced lines and total are snapshotted before stock effects begin. */
+  payload            Json
+  /** PENDING | STOCK_RESERVED | PAYMENT_SYNCED | COMPENSATING | COMPLETED | FAILED */
+  status             String   @default("PENDING")
+  stockOperationKey  String   @unique
+  leaseToken         String?
+  leaseUntil         DateTime?
+  paymentAmountPaisa Int?
+  response           Json?
+  failureCode        String?
+  failureMessage     String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  buyer              User     @relation(fields: [buyerId], references: [id])
+  order              Order    @relation(fields: [orderId], references: [id])
+
+  @@unique([buyerId, orderId, idempotencyKey])
+  @@index([orderId, status, updatedAt])
+  @@index([buyerId, createdAt])
 }
 
 /**
