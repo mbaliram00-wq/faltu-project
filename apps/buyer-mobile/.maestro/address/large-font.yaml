@@ -1,0 +1,23 @@
+appId: app.faltu.buyer
+name: Address and checkout — large font scale
+tags:
+  - accessibility
+  - visual
+---
+# This suite validates system text scale on real Android rendering.
+# Wrapper applies 1.8× font scaling before launch and restores device settings.
+- runFlow: ../auth/login.yaml
+- tapOn:
+    id: "home-location-bar"
+- extendedWaitUntil:
+    visible: "Saved addresses"
+    timeout: 15000
+- takeScreenshot: "address-large-font"
+- assertVisible: "Deliver to"
+- tapOn:
+    id: "address-saved-first"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-address"
+    timeout: 15000
+- takeScreenshot: "checkout-address-large-font"
