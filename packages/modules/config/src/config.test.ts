@@ -153,7 +153,7 @@ describe('feature flags', () => {
     const auto = await getFlag('auto_dispatch', { kv });
     expect(auto.enabled).toBe(false);
     expect(await isFlagEnabled('reorder', { kv })).toBe(false);
-    expect(await isFlagEnabled('add_items_after_checkout', { kv })).toBe(true);
+    expect(await isFlagEnabled('add_items_after_checkout', { kv })).toBe(false);
   });
 
   it('killSwitch forces enabled false', async () => {
