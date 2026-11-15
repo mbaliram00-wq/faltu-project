@@ -949,11 +949,23 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (user.role !== 'buyer' || existing.buyerId !== user.sub) {
         throw forbidden('Only the buyer may add items after checkout');
       }
+      // Same header contract as order creation, COD collection and payment checkout.
+      // A caller must reuse the same key after an ambiguous timeout.
+      const rawIdempotencyKey =
+        req.headers['idempotency-key'] ?? req.headers['x-idempotency-key'];
+      if (
+        typeof rawIdempotencyKey !== 'string' ||
+        !IDEMPOTENCY_KEY_RE.test(rawIdempotencyKey)
+      ) {
+        throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
+      }
       const order = await service.addItemsToPaidOrder(
         id,
         (req.body as { items: { productId: string; quantity: number }[] }).items,
         user.sub,
         deps,
+        undefined,
+        rawIdempotencyKey,
       );
       res.status(200).json(order);
     }),
