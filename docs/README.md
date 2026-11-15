@@ -294,6 +294,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | Document | Purpose |
 | --- | --- |
 | [`audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md`](audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md) | **Latest buyer-mobile UI/UX re-audit** — source-backed findings, device validation gate and prioritized fixes |
+| [`audit/remaining-engineering-operator-runbook-2026-11-15.md`](audit/remaining-engineering-operator-runbook-2026-11-15.md) | **Current remaining-work operator runbook** — Actions recovery, effective add-items kill switch, inventory, Bihar city and ETA execution gates |
 | [`audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md`](audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md) | **Current buyer-mobile UX execution backlog** — issue links, statuses, acceptance criteria and verification gates |
 | [`audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md`](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | **Current source inventory and documentation reconciliation** — modules, app workspaces, CI evidence and follow-up priorities |
 | [`audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md`](audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md) | **Current engineering execution queue** — CI runner blocker, merged safety changes, lifecycle test correction and exact next verification order |
