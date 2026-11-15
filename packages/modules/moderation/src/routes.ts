@@ -55,7 +55,6 @@ export function createModerationRoutes(deps: ModerationRouteDeps): Router {
     requireRole('admin'),
     asyncHandler(async (req, res) => {
       const input = service.parseBlocklistCreate(req.body);
-      if (input.type === 'regex') await service.assertAdminRegexPatternSafe(input.pattern);
       const entry = await service.createBlocklistEntry(deps, input);
       res.status(201).json(entry);
     }),
@@ -86,7 +85,6 @@ export function createModerationRoutes(deps: ModerationRouteDeps): Router {
     requireRole('admin'),
     asyncHandler(async (req, res) => {
       const input = service.parseRuleCreate(req.body);
-      await service.assertAdminRegexPatternSafe(input.pattern);
       const rule = await service.createRule(deps, input);
       res.status(201).json(rule);
     }),
@@ -98,7 +96,6 @@ export function createModerationRoutes(deps: ModerationRouteDeps): Router {
     requireRole('admin'),
     asyncHandler(async (req, res) => {
       const input = service.parseRulePatch(req.body);
-      if (input.pattern !== undefined) await service.assertAdminRegexPatternSafe(input.pattern);
       const rule = await service.updateRule(deps, String(req.params['id'] ?? ''), input);
       res.json(rule);
     }),
