@@ -24,7 +24,7 @@ export type VoiceAction =
   | { type: 'PERMISSION'; granted: boolean }
   | { type: 'NATIVE_START' }
   | { type: 'PARTIAL'; text: string }
-  | { type: 'FINAL'; text: string; confidence: number }
+  | { type: 'FINAL'; text: string; confidence: number; requiresReview?: boolean }
   | { type: 'COMMIT_DONE' }
   | { type: 'CONFIRM' }
   | { type: 'RETRY' }
@@ -51,12 +51,13 @@ export function voiceReducer(state: VoiceState, action: VoiceAction): VoiceState
       return { ...state, partial: action.text };
     case 'FINAL': {
       if (state.status !== 'listening') return state;
-      const low =
-        action.confidence >= 0 && action.confidence < LOW_CONFIDENCE;
+      const requiresReview = action.requiresReview ?? false;
+      const low = requiresReview || (action.confidence >= 0 && action.confidence < LOW_CONFIDENCE);
       return {
         ...state,
         partial: '',
         finalText: action.text,
+        requiresReview,
         status: low ? 'low_confidence' : 'finalizing',
       };
     }
@@ -108,6 +109,8 @@ export function voiceReducer(state: VoiceState, action: VoiceAction): VoiceState
 export interface UseVoiceSessionOptions {
   adapter?: SpeechAdapter;
   lang?: string;
+  /** Park every final transcript for confirmation, regardless of ASR confidence. */
+  confirmBeforeCommit?: boolean;
   /** Commit the accepted transcript (SearchScreen: setQuery + recents). */
   onCommit: (text: string) => void;
 }
@@ -115,6 +118,7 @@ export interface UseVoiceSessionOptions {
 export function useVoiceSession(opts: UseVoiceSessionOptions) {
   const adapter = opts.adapter ?? prodAdapter;
   const lang = opts.lang ?? DEFAULT_VOICE_LANG;
+  const confirmBeforeCommit = opts.confirmBeforeCommit ?? false;
   const onCommitRef = useRef(opts.onCommit);
   onCommitRef.current = opts.onCommit;
 
@@ -127,7 +131,7 @@ export function useVoiceSession(opts: UseVoiceSessionOptions) {
       onPartial: (text) => dispatch({ type: 'PARTIAL', text }),
       onFinal: (text, confidence) => {
         logEvent('voice.final', { lang, confidence });
-        dispatch({ type: 'FINAL', text, confidence });
+        dispatch({ type: 'FINAL', text, confidence, requiresReview: confirmBeforeCommit });
       },
       onError: (kind) => {
         if (kind !== 'aborted') logEvent('voice.error', { kind });
@@ -135,7 +139,7 @@ export function useVoiceSession(opts: UseVoiceSessionOptions) {
       },
       onEnd: () => dispatch({ type: 'NATIVE_END' }),
     });
-  }, [adapter, lang]);
+  }, [adapter, lang, confirmBeforeCommit]);
 
   // Permission gate.
   useEffect(() => {

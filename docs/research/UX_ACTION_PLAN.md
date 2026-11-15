@@ -1,5 +1,7 @@
 # UX Action Plan — Phased by Build Stage
 
+> **Execution status (2026-11-15):** This file is a broad multi-app proposal catalogue. Its stage rows are not proof of implementation and must not be used as the buyer-mobile task queue. For current buyer-only priorities, statuses, evidence and merge gates, use [Buyer-mobile UX execution backlog](../audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md). Verify every proposed path against the current repository before implementation. Faltu's buyer scope remains grocery / quick commerce and restaurant delivery only.
+
 **Last Updated:** 2026-11-15  **For:** Faltu Engineering & Design Teams
 
 ---

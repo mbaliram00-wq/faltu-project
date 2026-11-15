@@ -50,6 +50,7 @@ import { useAI } from '../hooks/useAI';
 import { useVoiceSession } from '../voice/useVoiceSession';
 import { useLocale } from '../i18n/LocaleProvider';
 import { overlayVisible, type VoiceErrorCode } from '../voice/types';
+import { resolveVoiceLocale } from '../voice/locale';
 import { buyAgainProducts } from '../utils/groceryHome';
 import { searchTrendingFor } from '../utils/searchSuggestions';
 
@@ -140,9 +141,10 @@ export function SearchScreen() {
 
   const ai = useAI();
   const { locale } = useLocale();
+  const voiceLocale = resolveVoiceLocale(locale);
   const voice = useVoiceSession({
-    // ponytail: no bho recognizer — hi-IN is the nearest Indic locale the device speech API accepts
-    lang: locale === 'hi' || locale === 'bho' ? 'hi-IN' : 'en-IN',
+    lang: voiceLocale.recognizerLocale,
+    confirmBeforeCommit: voiceLocale.requiresTranscriptReview,
     onCommit: (text) => {
       setQuery(text);
       commitRecent(text);
@@ -309,6 +311,14 @@ export function SearchScreen() {
             ) : null}
           </TouchableOpacity>
         </View>
+        {voiceLocale.disclosure ? (
+          <Text
+            testID="voice-locale-disclosure"
+            style={[type.caption, { color: colors.textMuted, marginTop: 6 }]}
+          >
+            {voiceLocale.disclosure}
+          </Text>
+        ) : null}
 
         {overlayVisible(voice.state.status) ? (
           <View
@@ -358,7 +368,9 @@ export function SearchScreen() {
             {voice.state.status === 'low_confidence' ? (
               <View testID="voice-low-confidence">
                 <Text style={styles.voiceText} numberOfLines={3}>
-                  Heard “{voice.state.finalText}” — not sure I got it.
+                  {voice.state.requiresReview
+                    ? `Bhojpuri speech is interpreted with Hindi (India) recognition. Review this transcript: “${voice.state.finalText}”.`
+                    : `Heard “${voice.state.finalText}” — not sure I got it.`}
                 </Text>
                 <View style={styles.voiceRow}>
                   <TouchableOpacity
@@ -367,7 +379,7 @@ export function SearchScreen() {
                     accessibilityRole="button"
                     style={styles.voiceBtn}
                   >
-                    <Text style={styles.voiceBtnText}>Search anyway</Text>
+                    <Text style={styles.voiceBtnText}>{voice.state.requiresReview ? 'Use this text' : 'Search anyway'}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={voice.retry}

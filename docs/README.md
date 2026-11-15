@@ -290,10 +290,10 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 
 ### Audit
 
-| [`audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md`](audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md) | **Latest buyer-mobile UI/UX re-audit** — source-backed findings, voice locale caveat, device validation gate and prioritized fixes |
-
 | Document | Purpose |
 | --- | --- |
+| [`audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md`](audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md) | **Latest buyer-mobile UI/UX re-audit** — source-backed findings, device validation gate and prioritized fixes |
+| [`audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md`](audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md) | **Current buyer-mobile UX execution backlog** — issue links, statuses, acceptance criteria and verification gates |
 | [`audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md`](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | **Current source inventory and documentation reconciliation** — modules, app workspaces, CI evidence and follow-up priorities |
 | [`audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md`](audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md) | **Current engineering execution queue** — CI runner blocker, merged safety changes, lifecycle test correction and exact next verification order |
 | [`audit/architecture-audit-2026-11-09.md`](audit/architecture-audit-2026-11-09.md) | Current-head architecture audit, release gates and prioritized phases |

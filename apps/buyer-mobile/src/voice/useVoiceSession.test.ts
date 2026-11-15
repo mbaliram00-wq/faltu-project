@@ -172,6 +172,30 @@ describe('useVoiceSession (fake adapter)', () => {
     await waitFor(() => expect(onCommit).toHaveBeenCalledWith('blurr'));
   });
 
+  it('requires Bhojpuri transcript review even when Hindi recognizer confidence is high', async () => {
+    const fake = createFakeAdapter(true);
+    const onCommit = vi.fn();
+    const { result } = renderHook(() =>
+      useVoiceSession({
+        adapter: fake,
+        lang: 'hi-IN',
+        confirmBeforeCommit: true,
+        onCommit,
+      }),
+    );
+
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.state.status).toBe('listening'));
+    act(() => fake.emitFinal('लिट्टी चोखा', 0.99));
+
+    expect(result.current.state.status).toBe('low_confidence');
+    expect(result.current.state.requiresReview).toBe(true);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    act(() => result.current.confirm());
+    await waitFor(() => expect(onCommit).toHaveBeenCalledWith('लिट्टी चोखा'));
+  });
+
   it('denies when permission is refused (no start attempted)', async () => {
     const fake = createFakeAdapter(false);
     const onCommit = vi.fn();
