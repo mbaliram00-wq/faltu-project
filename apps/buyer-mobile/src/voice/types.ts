@@ -36,6 +36,8 @@ export interface VoiceState {
   /** Committed final transcript (shown for edit/search/retry). */
   finalText: string;
   errorKind: VoiceErrorCode | null;
+  /** True when the selected locale requires human confirmation before search. */
+  requiresReview?: boolean;
 }
 
 export const IDLE_VOICE: VoiceState = {
@@ -43,6 +45,7 @@ export const IDLE_VOICE: VoiceState = {
   partial: '',
   finalText: '',
   errorKind: null,
+  requiresReview: false,
 };
 
 /** Statuses where the listening overlay is visible. */
