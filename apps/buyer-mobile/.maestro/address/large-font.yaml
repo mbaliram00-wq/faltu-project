@@ -7,7 +7,7 @@ tags:
 # Uses the same seeded Home delivery pin as cart/grocery journeys.
 # Start from the supported E2E prelude, add one known catalog product, open
 # checkout, then enter the address picker from the actual checkout control.
-- runFlow: ../cart/_prelude.yaml
+- runFlow: ../grocery/_prelude.yaml
 - runFlow: ../cart/_add-butter.yaml
 - tapOn:
     id: "tab-cart"
