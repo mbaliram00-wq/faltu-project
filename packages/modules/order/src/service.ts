@@ -935,6 +935,7 @@ export async function addItemsToPaidOrder(
   actorId: string,
   deps: OrderServiceDeps = {},
   now: Date = new Date(),
+  idempotencyKey?: string,
 ): Promise<AddItemsResult> {
   if (
     deps.isFeatureEnabled &&
@@ -945,107 +946,295 @@ export async function addItemsToPaidOrder(
       flag: 'add_items_after_checkout',
     });
   }
-  const order = await repo.findOrderById(orderId);
-  if (!order) throw notFound('Order');
-  // Ownership (W6 IDOR): the buyer's own order only. The route checks it too,
-  // but the service must fail closed on its own — every other buyer-scoped
-  // function here checks, and this one reserves stock and raises a payment.
-  if (order.buyerId !== actorId) throw notFound('Order');
-  // Mode Q auto-accepts paid orders instantly (advanceToPaymentConfirmed), so
-  // the buyer's add-items window must still work at STORE_ACCEPTED — the pick
-  // list is lazily built at PICKING time and will include the added lines.
-  // Anything at/after PICKING is on the floor and stays blocked.
-  if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
-    throw conflict(`Can only add items when PAYMENT_CONFIRMED or STORE_ACCEPTED (got ${order.status})`, {
-      code: 'ADD_ITEMS_INVALID_STATUS',
-      status: order.status,
-    });
+  if (!idempotencyKey || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+    throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
   }
 
-  const paidAt = await repo.findPaymentConfirmedAt(orderId);
-  const anchor = paidAt ?? new Date(order.updatedAt);
-  const elapsed = now.getTime() - anchor.getTime();
-  if (elapsed > ADD_ITEMS_WINDOW_MS) {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  // Service-level ownership is mandatory even when the HTTP route has already
+  // checked it: this mutation reserves stock and changes the payment ledger.
+  if (order.buyerId !== actorId) throw notFound('Order');
+
+  const payloadHash = createHash('sha256').update(JSON.stringify(lines)).digest('hex');
+  const existing = await repo.findOrderAddItemsMutation(actorId, orderId, idempotencyKey);
+  let storedPayload: {
+    storeId: string;
+    pricedLines: {
+      productId: string;
+      quantity: number;
+      unitPricePaisa: number;
+      customizations?: { name: string; value: string; pricePaisa?: number }[];
+    }[];
+    addTotalPaisa: number;
+    baseTotalPaisa: number;
+    windowMsRemaining: number;
+    expiresAt: string;
+  };
+  let stockOperationKey: string;
+
+  if (existing) {
+    storedPayload = existing.payload as typeof storedPayload;
+    stockOperationKey = existing.stockOperationKey;
+  } else {
+    if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
+      throw conflict(`Can only add items when PAYMENT_CONFIRMED or STORE_ACCEPTED (got ${order.status})`, {
+        code: 'ADD_ITEMS_INVALID_STATUS',
+        status: order.status,
+      });
+    }
+    const paidAt = await repo.findPaymentConfirmedAt(orderId);
+    const anchor = paidAt ?? new Date(order.updatedAt);
+    const elapsed = now.getTime() - anchor.getTime();
+    if (elapsed > ADD_ITEMS_WINDOW_MS) {
+      throw conflict('Add-items window expired (5 minutes after payment confirmed)', {
+        code: 'ADD_ITEMS_WINDOW_EXPIRED',
+        windowMs: ADD_ITEMS_WINDOW_MS,
+      });
+    }
+    const pricedLines = await Promise.all(
+      lines.map(async (item) => {
+        const price = await repo.lookupProductPrice(item.productId, order.storeId);
+        if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
+        const addonPaisa = (item.customizations ?? []).reduce(
+          (sum, customization) => sum + Math.round(customization.pricePaisa ?? 0),
+          0,
+        );
+        return { ...item, unitPricePaisa: price + addonPaisa };
+      }),
+    );
+    const addTotalPaisa = pricedLines.reduce(
+      (sum, item) => sum + item.unitPricePaisa * item.quantity,
+      0,
+    );
+    storedPayload = {
+      storeId: order.storeId,
+      pricedLines,
+      addTotalPaisa,
+      baseTotalPaisa: order.totalPaisa,
+      windowMsRemaining: Math.max(0, ADD_ITEMS_WINDOW_MS - elapsed),
+      expiresAt: new Date(anchor.getTime() + ADD_ITEMS_WINDOW_MS).toISOString(),
+    };
+    stockOperationKey = `${orderId}:ADD_ITEMS:${createHash('sha256')
+      .update(`${actorId}:${idempotencyKey}`)
+      .digest('hex')
+      .slice(0, 32)}`;
+  }
+
+  const claim = await repo.claimOrderAddItemsMutation({
+    buyerId: actorId,
+    orderId,
+    idempotencyKey,
+    payloadHash,
+    payload: storedPayload,
+    stockOperationKey,
+  });
+  if (!claim.claimed) {
+    if (!claim.response) {
+      throw conflict('Completed add-items response is unavailable; contact support', {
+        code: 'ADD_ITEMS_REPLAY_UNAVAILABLE',
+      });
+    }
+    return claim.response as AddItemsResult;
+  }
+
+  const mutation = claim.mutation;
+  storedPayload = mutation.payload as typeof storedPayload;
+  const stockLines = storedPayload.pricedLines.map((item) => ({
+    productId: item.productId,
+    quantity: item.quantity,
+  }));
+
+  const finishCompensation = async (): Promise<never> => {
+    try {
+      // The payment sync can have an ambiguous outcome. Restoring the original
+      // order total is an idempotent set-to-value operation, not a delta.
+      if (deps.onOrderTotalIncreased) {
+        await deps.onOrderTotalIncreased(orderId, storedPayload.baseTotalPaisa);
+      }
+      if (deps.reserveLines) {
+        if (!deps.releaseLines) {
+          throw new Error('releaseLines dependency is required to compensate a stock reservation');
+        }
+        const released = await deps.releaseLines(
+          storedPayload.storeId,
+          stockLines,
+          actorId,
+          `${mutation.stockOperationKey}:release`,
+        );
+        if (!released) throw new Error('Stock reservation release has not committed');
+      }
+      await repo.advanceOrderAddItemsMutation({
+        id: mutation.id,
+        leaseToken: mutation.leaseToken,
+        from: 'COMPENSATING',
+        to: 'FAILED',
+      });
+      throw conflict(mutation.failureMessage ?? 'Add-items payment/stock compensation completed; request was not applied', {
+        code: mutation.failureCode ?? 'ADD_ITEMS_COMPENSATED',
+      });
+    } catch (err) {
+      if (
+        err &&
+        typeof err === 'object' &&
+        'statusCode' in err &&
+        (err as { statusCode?: number }).statusCode === 409
+      ) {
+        throw err;
+      }
+      throw conflict('Add-items compensation is incomplete. Keep the same Idempotency-Key and retry after recovery.', {
+        code: 'ADD_ITEMS_COMPENSATION_REQUIRED',
+      });
+    }
+  };
+
+  // A crash may happen after the inventory transaction commits but before the
+  // saga phase is advanced. Replaying the same stock key discovers that exact
+  // committed reservation; it cannot reserve twice.
+  if (mutation.status === 'COMPENSATING') {
+    return finishCompensation();
+  }
+
+  const orderStillAcceptsAddItems =
+    (order.status === 'PAYMENT_CONFIRMED' || order.status === 'STORE_ACCEPTED') &&
+    now.getTime() <= new Date(storedPayload.expiresAt).getTime();
+
+  if (!orderStillAcceptsAddItems && mutation.status !== 'PENDING') {
+    await repo.advanceOrderAddItemsMutation({
+      id: mutation.id,
+      leaseToken: mutation.leaseToken,
+      from: mutation.status,
+      to: 'COMPENSATING',
+      failureCode: order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED'
+        ? 'ADD_ITEMS_INVALID_STATUS'
+        : 'ADD_ITEMS_WINDOW_EXPIRED',
+      failureMessage: 'Order is no longer eligible for post-checkout add-items',
+    });
+    return finishCompensation();
+  }
+
+  if (!orderStillAcceptsAddItems && mutation.status === 'PENDING') {
+    // PENDING can mean a crash immediately after stock reserve but before the
+    // phase write. Replaying the reserve key is safe; release it before marking
+    // the request terminal so no hidden reservation is left behind.
+    if (deps.reserveLines) {
+      const reserved = await deps.reserveLines(
+        storedPayload.storeId,
+        stockLines,
+        actorId,
+        mutation.stockOperationKey,
+      );
+      if (reserved) {
+        await repo.advanceOrderAddItemsMutation({
+          id: mutation.id,
+          leaseToken: mutation.leaseToken,
+          from: 'PENDING',
+          to: 'STOCK_RESERVED',
+        });
+        await repo.advanceOrderAddItemsMutation({
+          id: mutation.id,
+          leaseToken: mutation.leaseToken,
+          from: 'STOCK_RESERVED',
+          to: 'COMPENSATING',
+          failureCode: 'ADD_ITEMS_WINDOW_EXPIRED',
+          failureMessage: 'Add-items window expired before the request completed',
+        });
+        return finishCompensation();
+      }
+    }
+    await repo.advanceOrderAddItemsMutation({
+      id: mutation.id,
+      leaseToken: mutation.leaseToken,
+      from: 'PENDING',
+      to: 'FAILED',
+      failureCode: 'ADD_ITEMS_WINDOW_EXPIRED',
+      failureMessage: 'Add-items window expired before stock was reserved',
+    });
     throw conflict('Add-items window expired (5 minutes after payment confirmed)', {
       code: 'ADD_ITEMS_WINDOW_EXPIRED',
       windowMs: ADD_ITEMS_WINDOW_MS,
     });
   }
-  const windowMsRemaining = Math.max(0, ADD_ITEMS_WINDOW_MS - elapsed);
-  const expiresAt = new Date(anchor.getTime() + ADD_ITEMS_WINDOW_MS).toISOString();
 
-  const priced = await Promise.all(
-    lines.map(async (item) => {
-      const price = await repo.lookupProductPrice(item.productId, order.storeId);
-      if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
-      // Same add-on fold as create — the added lines must charge their extras.
-      const addonPaisa = (item.customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
-      return { ...item, unitPricePaisa: price + addonPaisa };
-    }),
-  );
-
-  const reserveLines = priced.map((i) => ({ productId: i.productId, quantity: i.quantity }));
-  let reserved = false;
-  if (deps.reserveLines) {
-    const ok = await deps.reserveLines(order.storeId, reserveLines, order.buyerId, `${orderId}:ADD_ITEMS`);
-    if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK' });
-    reserved = true;
+  let phase = mutation.status;
+  if (phase === 'PENDING') {
+    if (deps.reserveLines) {
+      const reserved = await deps.reserveLines(
+        storedPayload.storeId,
+        stockLines,
+        actorId,
+        mutation.stockOperationKey,
+      );
+      if (!reserved) {
+        await repo.advanceOrderAddItemsMutation({
+          id: mutation.id,
+          leaseToken: mutation.leaseToken,
+          from: 'PENDING',
+          to: 'FAILED',
+          failureCode: 'INSUFFICIENT_STOCK',
+          failureMessage: 'Insufficient stock for add-items request',
+        });
+        throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK' });
+      }
+    }
+    await repo.advanceOrderAddItemsMutation({
+      id: mutation.id,
+      leaseToken: mutation.leaseToken,
+      from: 'PENDING',
+      to: 'STOCK_RESERVED',
+    });
+    phase = 'STOCK_RESERVED';
   }
 
-  const addTotal = priced.reduce((s, i) => s + i.unitPricePaisa * i.quantity, 0);
-  // Payment BEFORE the items are committed: the money must be able to absorb
-  // the delta (a captured real-PSP payment cannot — the delta needs a second
-  // charge). If it cannot, nothing is committed: the stock is released and the
-  // order keeps its paid total.
-  const prospectiveTotalPaisa = order.totalPaisa + addTotal;
-  let paymentAmountPaisa: number | null = null;
-  if (deps.onOrderTotalIncreased) {
+  let paymentAmountPaisa = mutation.paymentAmountPaisa;
+  if (phase === 'STOCK_RESERVED') {
     try {
-      const pay = await deps.onOrderTotalIncreased(orderId, prospectiveTotalPaisa);
-      paymentAmountPaisa = pay?.amountPaisa ?? null;
-    } catch (err) {
-      if (reserved && deps.releaseLines) {
-        try {
-          await deps.releaseLines(order.storeId, reserveLines);
-        } catch {
-          /* best-effort; surface the original error */
-        }
-      }
-      throw err;
-    }
-  }
-  try {
-    const updated = await repo.appendOrderItems(orderId, priced, addTotal);
-    if (!updated) {
-      // The order vanished between the read and the append — put the payment
-      // back to the amount that was actually collected.
       if (deps.onOrderTotalIncreased) {
-        try {
-          await deps.onOrderTotalIncreased(orderId, order.totalPaisa);
-        } catch {
-          /* best-effort rollback */
-        }
+        const payment = await deps.onOrderTotalIncreased(
+          orderId,
+          storedPayload.baseTotalPaisa + storedPayload.addTotalPaisa,
+        );
+        paymentAmountPaisa = payment?.amountPaisa ?? null;
       }
-      throw notFound('Order');
+      await repo.advanceOrderAddItemsMutation({
+        id: mutation.id,
+        leaseToken: mutation.leaseToken,
+        from: 'STOCK_RESERVED',
+        to: 'PAYMENT_SYNCED',
+        paymentAmountPaisa,
+      });
+      phase = 'PAYMENT_SYNCED';
+    } catch (err) {
+      await repo.advanceOrderAddItemsMutation({
+        id: mutation.id,
+        leaseToken: mutation.leaseToken,
+        from: 'STOCK_RESERVED',
+        to: 'COMPENSATING',
+        failureCode:
+          (err as { details?: { code?: string } })?.details?.code ??
+          'ADD_ITEMS_PAYMENT_SYNC_FAILED',
+        failureMessage: err instanceof Error ? err.message : 'Payment amount synchronization failed',
+      });
+      return finishCompensation();
     }
-
-    return {
-      ...updated,
-      addItemsWindowMsRemaining: windowMsRemaining,
-      addItemsExpiresAt: expiresAt,
-      paymentAmountPaisa,
-      addedPaisa: addTotal,
-    };
-  } catch (err) {
-    if (reserved && deps.releaseLines) {
-      try {
-        await deps.releaseLines(order.storeId, reserveLines);
-      } catch {
-        /* best-effort */
-      }
-    }
-    throw err;
   }
+
+  if (phase !== 'PAYMENT_SYNCED') {
+    throw conflict('Add-items mutation is awaiting recovery; retry with the same Idempotency-Key', {
+      code: 'ADD_ITEMS_IN_FLIGHT',
+    });
+  }
+
+  return (await repo.appendOrderItemsForMutation({
+    orderId,
+    mutationId: mutation.id,
+    leaseToken: mutation.leaseToken,
+    pricedLines: storedPayload.pricedLines,
+    addTotalPaisa: storedPayload.addTotalPaisa,
+    addItemsWindowMsRemaining: storedPayload.windowMsRemaining,
+    addItemsExpiresAt: storedPayload.expiresAt,
+    paymentAmountPaisa,
+  })) as AddItemsResult;
 }
 
 export type RequestReturnResult = Order & {
