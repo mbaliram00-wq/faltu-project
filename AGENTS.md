@@ -92,13 +92,13 @@ Cross-domain seams are coordinated by `faltu-lead` and wired at the monolith com
 
 The root `opencode.json` denies `external_directory` access for every profile. Keep this boundary in place; do not grant agents access to paths outside the project workspace without explicit security review.
 
-Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is [`.opencode/agents/README.md`](.opencode/agents/README.md). The team contains one primary coordinator and 19 scoped subagents. Do not hard-code package or app counts from historical audit snapshots into agent profiles; use the current source tree and [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) for dated inventory evidence.
+Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is [`.opencode/agent-directory.md`](.opencode/agent-directory.md). The team contains one primary coordinator and 19 scoped subagents. Do not hard-code package or app counts from historical audit snapshots into agent profiles; use the current source tree and [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) for dated inventory evidence.
 
 ### Instruction precedence and maintenance
 
 - This root file is the repository-wide invariant and safety layer. Every agent must read it before work.
 - Each `.opencode/agents/<id>.md` profile is the executable source of truth for that agent's OpenCode V2 `mode`, `steps` and ordered `permissions` frontmatter, plus its role-specific task contract. Do not copy permissions into other documents as a second executable policy.
-- [`.opencode/agents/README.md`](.opencode/agents/README.md) is the human-readable role directory and invocation index; it must list every profile exactly once.
+- [`.opencode/agent-directory.md`](.opencode/agent-directory.md) is the human-readable role directory and invocation index; it must list every profile exactly once.
 - [`docs/standards/OPENCODE_AGENT_TEAM.md`](docs/standards/OPENCODE_AGENT_TEAM.md) explains domain ownership and orchestration. [`docs/standards/AI_AGENT_OPERATIONS.md`](docs/standards/AI_AGENT_OPERATIONS.md) explains practical routing and validation. These documents summarize profile policy; when they disagree with profile frontmatter, the profile governs OpenCode permissions and the stricter safety interpretation applies until reconciled.
 - Never widen a profile permission as a documentation fix. Change the profile only after reviewing the exact role, path scope, approval boundary and runtime semantics.
 - Add, rename or remove a profile only together with updates to this file, the directory index and the agent-team standards. Run `pnpm check:agents` and `pnpm check:agent-instructions` before commit.
@@ -174,7 +174,7 @@ If CI exposes no job steps or logs, report the cause as unknown. If no local env
 
 ## Canonical agent-team references
 
-- [`.opencode/agents/README.md`](.opencode/agents/README.md) — role directory and ownership map.
+- [`.opencode/agent-directory.md`](.opencode/agent-directory.md) — role directory and ownership map.
 - [`docs/standards/OPENCODE_AGENT_TEAM.md`](docs/standards/OPENCODE_AGENT_TEAM.md) — detailed role contracts, permission boundaries, delegation and ownership seams.
 - [`docs/standards/AI_AGENT_OPERATIONS.md`](docs/standards/AI_AGENT_OPERATIONS.md) — practical specialist routing and execution process.
 - [`docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](docs/standards/SWIGGY_ARCHITECTURE_PATTERNS.md), [`docs/standards/SWIGGY_BACKEND_PATTERNS.md`](docs/standards/SWIGGY_BACKEND_PATTERNS.md), [`docs/standards/SWIGGY_UI_UX_PATTERNS.md`](docs/standards/SWIGGY_UI_UX_PATTERNS.md) — dated public evidence and Faltu-specific adaptations.
