@@ -406,6 +406,14 @@ describe('StockOperation journal (real PG)', () => {
         items: { create: [{ productId, quantity: 1, unitPricePaisa: 10000 }] },
       },
     });
+    await prisma.orderEvent.create({
+      data: {
+        orderId: returnedOrder,
+        fromStatus: 'FAILED_DELIVERY',
+        toStatus: 'RETURNED',
+        actorId: buyer.id,
+      },
+    });
     // Failed-delivery reverse path: stock was HARD, then released on RETURNED.
     expect(await svc.softReserveLines(storeId, [{ productId, quantity: 1 }], undefined, buyer.id, `${returnedOrder}:SR`)).toBe(true);
     expect(await svc.promoteLines(storeId, [{ productId, quantity: 1 }], buyer.id, `${returnedOrder}:PR`)).toBe(true);
@@ -414,6 +422,41 @@ describe('StockOperation journal (real PG)', () => {
     const report = await svc.reconcileStore(storeId);
     expect(report.stuckOperations).toEqual([]);
     expect(report.discrepancies).toEqual([]);
+  });
+
+  it('reports an eventless legacy RETURNED journal as ambiguous even when a candidate key exists', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const orderId = randomUUID();
+    await prisma.order.create({
+      data: {
+        id: orderId,
+        buyerId: buyer.id,
+        storeId,
+        status: 'RETURNED',
+        items: { create: [{ productId, quantity: 1, unitPricePaisa: 10000 }] },
+      },
+    });
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 1]] }))
+      .digest('hex');
+    await prisma.stockOperation.create({
+      data: {
+        operationKey: `${orderId}:RETURNED`,
+        storeId,
+        kind: 'release',
+        status: 'committed',
+        requestHash,
+        response: { ok: true, lines: [{ productId, quantity: 1 }] },
+      },
+    });
+
+    const report = await svc.reconcileStore(storeId);
+    expect(report.stuckOperations).toEqual([]);
+    expect(report.discrepancies).toEqual([
+      expect.objectContaining({ kind: 'return_stock_effect_ambiguous' }),
+    ]);
   });
 
   it('a committed key reused with a different body throws an explicit conflict', async () => {
