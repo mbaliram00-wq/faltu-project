@@ -351,6 +351,37 @@ describe('moderation service', () => {
     expect(deps.reviews.size).toBe(0);
   });
 
+  it('enforces bounded regex validation when service functions are called directly', async () => {
+    const deps = makeDeps();
+
+    await expect(
+      createBlocklistEntry(deps, {
+        pattern: '(',
+        type: 'regex',
+      }),
+    ).rejects.toThrow('pattern is invalid or exceeds the moderation regex safety budget');
+    expect(deps.blocklist.size).toBe(0);
+
+    await expect(
+      createRule(deps, {
+        name: 'unsafe_rule',
+        pattern: '(',
+        action: 'BLOCK',
+      }),
+    ).rejects.toThrow('pattern is invalid or exceeds the moderation regex safety budget');
+    expect(deps.rules.size).toBe(0);
+
+    const created = await createRule(deps, {
+      name: 'safe_rule',
+      pattern: 'safe',
+      action: 'BLOCK',
+    });
+    await expect(
+      updateRule(deps, created.id, { pattern: '(' }),
+    ).rejects.toThrow('pattern is invalid or exceeds the moderation regex safety budget');
+    expect(deps.rules.get(created.id)?.pattern).toBe('safe');
+  });
+
   it('rejects invalid admin patterns through the bounded validator', async () => {
     await expect(assertAdminRegexPatternSafe('(')).rejects.toThrow(
       'pattern is invalid or exceeds the moderation regex safety budget',
