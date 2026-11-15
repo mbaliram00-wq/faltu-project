@@ -472,7 +472,7 @@ export function CheckoutScreen() {
           const quoted = checkoutQuote?.pricing.lines.find((line) => line.productId === String(it.productId));
           return (
             <View key={String(it.productId)} style={styles.row}>
-              <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+              <Text style={[type.body, { color: colors.text, flex: 1, flexShrink: 1 }]} numberOfLines={2}>
                 {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
               </Text>
               <Text style={[type.caption, { color: colors.textSecondary }]}>{quoted ? formatPaisa(quoted.lineTotalPaisa) : 'Updating price…'}</Text>
