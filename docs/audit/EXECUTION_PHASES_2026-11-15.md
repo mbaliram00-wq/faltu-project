@@ -5,7 +5,7 @@
 **Repository:** `mbaliram00-wq/faltu-project` (private)  
 **Base:** `master` at `ae5095742ae463eafc6415324387e48f7c082286`  
 **Work branch:** `fix/admin-web-focus-safe-render-20261115`  
-**CI-evaluated PR head:** `3348a788166880154bc6ad165e04e418115801e8`  
+**CI-evaluated code head:** `5a0f8f4795f167c5ea3c05e6c74a994cea296d7e`  
 **Review PR:** [#234 — Admin Web focus and stale-response hardening](https://github.com/mbaliram00-wq/faltu-project/pull/234) (draft, not merged)
 
 ---
@@ -14,7 +14,7 @@
 
 | Phase | Result | Evidence |
 |---|---|---|
-| 1. CI recovery | **Blocked** | PR #234 latest inspected CI run #1943 ended with all required jobs failed before any step; logs returned `BlobNotFound`. Existing issue #54 remains open. |
+| 1. CI recovery | **Blocked** | PR #234 latest inspected CI run #1946 ended with all required jobs failed before any step; logs returned `BlobNotFound`. Existing issue #54 remains open. |
 | 2. Agent runtime verification | **Blocked** | Screenshot shows static checks for 20 profiles and 180/180 instruction checks. Checker source explicitly states it does not execute OpenCode. CLI is unavailable in this environment. |
 | 3. Admin Web hardening | **Source changes prepared** | Seven files changed in draft PR #234; added regression test declarations and updated test catalog. No tests/build have executed on this head. |
 | 4. Whole-ecosystem verification | **Not executed** | No current-head app builds, browser E2E, PostgreSQL/Redis integration or Maestro/device runs were available. |
@@ -24,7 +24,7 @@
 
 The repository workflow defines a full `pnpm verify` gate, PostgreSQL/Redis integration job, Docker builds and a required aggregate. The Expo Android matrix is conditional for SDK migration pull requests.
 
-For CI-evaluated PR head `3348a788166880154bc6ad165e04e418115801e8`, GitHub reported workflow run [#1943](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43659467191):
+For CI-evaluated PR head `3348a788166880154bc6ad165e04e418115801e8`, GitHub reported workflow run [#1946](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43659723592):
 
 | Job | Conclusion | Reported steps |
 |---|---|---:|
@@ -63,7 +63,7 @@ Draft PR #234 contains source changes limited to Admin Web, its tests and the te
 Changes prepared:
 
 - Preserve all identified input, textarea and select drafts across root rerenders; preserve the active text selection and focus separately.
-- Add accessible modal dialog names/descriptions, initial focus, Tab/Shift+Tab containment, Escape dismissal and return focus to the invoking control.
+- Add accessible modal dialog names/descriptions, initial focus, Tab/Shift+Tab containment, Escape dismissal, return focus to the invoking control and an inert/aria-hidden background while the dialog is open.
 - Associate the Admin Web labels with their respective controls.
 - Escape shortened identifiers before inserting them into HTML and escape dynamic identifier title attributes.
 - Guard refresh and moderation results against older overlapping requests and invalidate pending refresh work on logout/session expiry.
@@ -72,7 +72,7 @@ Changes prepared:
 Static inspection of the current branch found:
 - Zero labels in `apps/admin-web/src/main.ts` missing a `for` association.
 - Zero `short()` interpolations in the main HTML template that bypass the `shortHtml()` escaping wrapper.
-- Test declarations in `main.test.ts`: 9; in `sections/ops-section.test.ts`: 18.
+- Test declarations in `main.test.ts`: 10; in `sections/ops-section.test.ts`: 18.
 - `docs/TEST_CATALOG.md` reflects those counts.
 
 These are source inspections only. The targeted tests, TypeScript build, browser keyboard checks and full verification have **not** run. PR #234 is deliberately still draft. Its required execution includes:
