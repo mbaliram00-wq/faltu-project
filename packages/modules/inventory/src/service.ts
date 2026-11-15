@@ -116,12 +116,22 @@ async function recordOperation(
   storeId: string,
   kind: string,
   requestHash: string,
+  lines: { productId: string; quantity: number }[],
 ): Promise<void> {
   if (!operationKey) return;
   const delegate = (tx as unknown as { stockOperation?: { create: (a: unknown) => Promise<unknown> } }).stockOperation;
   if (!delegate) return;
   await delegate.create({
-    data: { operationKey, storeId, kind, status: 'committed', requestHash, response: { ok: true } },
+    data: {
+      operationKey,
+      storeId,
+      kind,
+      status: 'committed',
+      requestHash,
+      // Persist the exact merged line effect so read-only reconciliation can
+      // verify the hash and quantities without inferring a stock movement.
+      response: { ok: true, lines },
+    },
   });
 }
 
@@ -156,7 +166,7 @@ export async function reserveLines(
           update: { quantity: { increment: quantity } },
         });
       }
-      await recordOperation(tx, operationKey, storeId, 'reserve', hash);
+      await recordOperation(tx, operationKey, storeId, 'reserve', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
   } catch {
@@ -207,7 +217,7 @@ export async function releaseLines(
           update: { quantity: { increment: quantity } },
         });
       }
-      await recordOperation(tx, operationKey, storeId, 'release', hash);
+      await recordOperation(tx, operationKey, storeId, 'release', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
   } catch {
@@ -254,7 +264,7 @@ export async function restockLines(
           update: { quantity: { increment: quantity } },
         });
       }
-      await recordOperation(tx, operationKey, storeId, 'restock', hash);
+      await recordOperation(tx, operationKey, storeId, 'restock', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
   } catch {
@@ -343,7 +353,7 @@ export async function countLines(
               },
             });
           }
-          await recordOperation(tx, operationKey, storeId, 'count', hash);
+          await recordOperation(tx, operationKey, storeId, 'count', hash, lines.map(({ productId, countedQty }) => ({ productId, quantity: countedQty })));
         },
         { isolationLevel: 'Serializable' },
       );
@@ -412,7 +422,7 @@ export async function consumeLines(
           update: { quantity: { increment: quantity } },
         });
       }
-      await recordOperation(tx, operationKey, storeId, 'consume', hash);
+      await recordOperation(tx, operationKey, storeId, 'consume', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
   } catch {
@@ -491,7 +501,7 @@ export async function softReserveLines(
           update: { quantity: { increment: quantity }, reservedUntil: new Date(Date.now() + ttlMs) },
         });
       }
-      await recordOperation(tx, operationKey, storeId, 'soft-reserve', hash);
+      await recordOperation(tx, operationKey, storeId, 'soft-reserve', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
   } catch {
@@ -540,7 +550,7 @@ export async function promoteLines(
           update: { quantity: { increment: quantity } },
         });
       }
-      await recordOperation(tx, operationKey, storeId, 'promote', hash);
+      await recordOperation(tx, operationKey, storeId, 'promote', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
   } catch {
@@ -588,7 +598,7 @@ export async function releaseSoftLines(
           update: { quantity: { increment: quantity } },
         });
       }
-      await recordOperation(tx, operationKey, storeId, 'release-soft', hash);
+      await recordOperation(tx, operationKey, storeId, 'release-soft', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
   } catch {
@@ -638,6 +648,104 @@ export interface ReconciliationReport {
  * a StockOperation. Never mutates stock; unresolved cases surface as
  * discrepancies for an operator.
  */
+type ReconciliationLine = { productId: string; quantity: number };
+
+function mergeReconciliationLines(lines: ReconciliationLine[]): Map<string, number> {
+  const merged = new Map<string, number>();
+  for (const line of lines) {
+    merged.set(line.productId, (merged.get(line.productId) ?? 0) + line.quantity);
+  }
+  return merged;
+}
+
+function sameReconciliationLines(left: Map<string, number>, right: Map<string, number>): boolean {
+  if (left.size !== right.size) return false;
+  for (const [productId, quantity] of left) {
+    if (right.get(productId) !== quantity) return false;
+  }
+  return true;
+}
+
+function readEffectSnapshot(response: unknown): Map<string, number> | null {
+  if (!response || typeof response !== 'object') return null;
+  const value = response as { ok?: unknown; lines?: unknown };
+  if (value.ok !== true || !Array.isArray(value.lines) || value.lines.length === 0) return null;
+
+  const merged = new Map<string, number>();
+  for (const line of value.lines) {
+    if (!line || typeof line !== 'object') return null;
+    const entry = line as { productId?: unknown; quantity?: unknown };
+    if (
+      typeof entry.productId !== 'string' ||
+      entry.productId.length === 0 ||
+      !Number.isSafeInteger(entry.quantity) ||
+      (entry.quantity as number) <= 0 ||
+      merged.has(entry.productId)
+    ) {
+      return null;
+    }
+    merged.set(entry.productId, entry.quantity as number);
+  }
+  return merged;
+}
+
+function inspectTerminalStockOperation(
+  storeId: string,
+  operationKey: string,
+  expectedKind: string,
+  expectedLines: Map<string, number>,
+  operation: { kind: string; status: string; requestHash: string; response: unknown },
+  discrepancies: ReconciliationDiscrepancy[],
+): void {
+  if (operation.kind !== expectedKind) {
+    discrepancies.push({
+      kind: 'stock_operation_kind_mismatch',
+      detail: operationKey + ': expected kind=' + expectedKind + ', found kind=' + operation.kind,
+    });
+  }
+  if (operation.status !== 'committed') {
+    discrepancies.push({
+      kind: 'stock_operation_status_mismatch',
+      detail: operationKey + ': expected status=committed, found status=' + operation.status,
+    });
+  }
+
+  const snapshot = readEffectSnapshot(operation.response);
+  if (!snapshot) {
+    discrepancies.push({
+      kind: 'stock_operation_effect_snapshot_missing',
+      detail: operationKey + ': journal row has no valid persisted effect lines; inspect the original operation manually',
+    });
+    return;
+  }
+
+  const hashFromSnapshot = sha256(
+    JSON.stringify({ storeId, lines: [...snapshot.entries()] }),
+  );
+  if (operation.requestHash !== hashFromSnapshot) {
+    discrepancies.push({
+      kind: 'stock_operation_hash_mismatch',
+      detail: operationKey + ': requestHash does not match its persisted effect snapshot',
+    });
+  }
+  if (!sameReconciliationLines(snapshot, expectedLines)) {
+    discrepancies.push({
+      kind: 'stock_operation_quantity_mismatch',
+      detail: operationKey + ': persisted effect lines do not match the current order/return line quantities',
+    });
+  }
+}
+
+/**
+ * Read-only reconciliation:
+ * - detects negative stock buckets;
+ * - detects missing terminal order stock journals;
+ * - validates journal kind/status, requestHash against the persisted effect
+ *   snapshot, and effect quantities against the current order/return lines.
+ *
+ * Legacy StockOperation rows written before effect snapshots were introduced
+ * are reported as unverifiable; they are never guessed or repaired here.
+ */
 export async function reconcileStore(storeId: string): Promise<ReconciliationReport> {
   const discrepancies: ReconciliationDiscrepancy[] = [];
   const stuckOperations: ReconciliationReport['stuckOperations'] = [];
@@ -645,74 +753,226 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
   const store = await prisma.store.findUnique({ where: { id: storeId }, select: { cuisine: true } });
   const menuStore = Boolean(store?.cuisine);
 
-  // Inventory slot consistency.
+  // Inventory slot consistency. This remains a negative-balance detector only;
+  // it does not infer open-order demand from mixed fulfilment states.
   const slots = await prisma.stockSlot.findMany({ where: { storeId } });
   const byProduct = new Map<string, { available: number; soft: number; hard: number; consumed: number }>();
-  for (const s of slots) {
-    const acc = byProduct.get(s.productId) ?? { available: 0, soft: 0, hard: 0, consumed: 0 };
-    if (s.status === 'AVAILABLE') acc.available += s.quantity;
-    else if (s.status === 'SOFT') acc.soft += s.quantity;
-    else if (s.status === 'HARD') acc.hard += s.quantity;
-    else if (s.status === 'CONSUMED') acc.consumed += s.quantity;
-    byProduct.set(s.productId, acc);
+  for (const slot of slots) {
+    const acc = byProduct.get(slot.productId) ?? { available: 0, soft: 0, hard: 0, consumed: 0 };
+    if (slot.status === 'AVAILABLE') acc.available += slot.quantity;
+    else if (slot.status === 'SOFT') acc.soft += slot.quantity;
+    else if (slot.status === 'HARD') acc.hard += slot.quantity;
+    else if (slot.status === 'CONSUMED') acc.consumed += slot.quantity;
+    byProduct.set(slot.productId, acc);
   }
   for (const [productId, acc] of byProduct) {
-    if (acc.available < 0) discrepancies.push({ kind: 'negative_available', detail: `product ${productId}: available=${acc.available}` });
-    if (acc.soft < 0) discrepancies.push({ kind: 'negative_soft', detail: `product ${productId}: soft=${acc.soft}` });
-    if (acc.hard < 0) discrepancies.push({ kind: 'negative_hard', detail: `product ${productId}: hard=${acc.hard}` });
-    if (acc.consumed < 0) discrepancies.push({ kind: 'negative_consumed', detail: `product ${productId}: consumed=${acc.consumed}` });
+    if (acc.available < 0) discrepancies.push({ kind: 'negative_available', detail: 'product ' + productId + ': available=' + acc.available });
+    if (acc.soft < 0) discrepancies.push({ kind: 'negative_soft', detail: 'product ' + productId + ': soft=' + acc.soft });
+    if (acc.hard < 0) discrepancies.push({ kind: 'negative_hard', detail: 'product ' + productId + ': hard=' + acc.hard });
+    if (acc.consumed < 0) discrepancies.push({ kind: 'negative_consumed', detail: 'product ' + productId + ': consumed=' + acc.consumed });
   }
 
   // Order-hook completeness (grocery stores only).
   if (!menuStore) {
     const orders = await prisma.order.findMany({
       where: { storeId, status: { in: ['CANCELLED', 'DELIVERED', 'RETURNED'] } },
-      select: { id: true, status: true },
+      select: {
+        id: true,
+        status: true,
+        items: { select: { id: true, productId: true, quantity: true } },
+      },
     });
-    // Preserve the source order-status event time, rather than stamping every
-    // missing journal row with the time this reconciliation report was run.
-    // Legacy orders without a matching event are reported with a null time.
-    const sourceEvents = orders.length
+    const orderIds = orders.map((order) => order.id);
+    const returnOrderIds = orders.filter((order) => order.status === 'RETURNED').map((order) => order.id);
+
+    const sourceEvents = orderIds.length
       ? await prisma.orderEvent.findMany({
           where: {
-            orderId: { in: orders.map((order) => order.id) },
+            orderId: { in: orderIds },
             toStatus: { in: ['CANCELLED', 'DELIVERED', 'RETURNED'] },
           },
-          select: { orderId: true, toStatus: true, createdAt: true },
-          orderBy: { createdAt: 'desc' },
+          select: { orderId: true, fromStatus: true, toStatus: true, createdAt: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         })
       : [];
-    const sourceEventAt = new Map<string, Date>();
+    const sourceEventByStatus = new Map<string, { fromStatus: string; createdAt: Date }>();
     for (const event of sourceEvents) {
-      const key = `${event.orderId}:${event.toStatus}`;
-      // Rows are newest-first, so preserve the latest matching transition.
-      if (!sourceEventAt.has(key)) sourceEventAt.set(key, event.createdAt);
-    }
-    for (const o of orders) {
-      let opKey: string | null = null;
-      let kind = '';
-      // Keys must match the journal keys the order hooks actually write
-      // (packages/modules/order/src/service.ts) — no synthetic prefix.
-      if (o.status === 'CANCELLED') { opKey = `${o.id}:CANCELLED`; kind = 'release'; }
-      else if (o.status === 'DELIVERED') { opKey = `${o.id}:DELIVERED`; kind = 'consume'; }
-      else if (o.status === 'RETURNED') { opKey = `${o.id}:RETURNED:restock`; kind = 'restock'; }
-      if (!opKey) continue;
-      // RETURNED orders may have journaled a release (failed-delivery reverse)
-      // OR a restock (completeReturn), or both. Accept either.
-      let op: { id: string } | null;
-      if (o.status === 'RETURNED') {
-        op = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ id: string } | null> } }).stockOperation?.findUnique?.({ where: { operationKey: `${o.id}:RETURNED` }, select: { id: true } }) ?? null;
-        if (!op) {
-          op = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ id: string } | null> } }).stockOperation?.findUnique?.({ where: { operationKey: `${o.id}:RETURNED:restock` }, select: { id: true } }) ?? null;
-          opKey = `${o.id}:RETURNED:restock`;
-        } else {
-          opKey = `${o.id}:RETURNED`;
-        }
-      } else {
-        op = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ id: string } | null> } }).stockOperation?.findUnique?.({ where: { operationKey: opKey }, select: { id: true } }) ?? null;
+      const key = event.orderId + ':' + event.toStatus;
+      if (!sourceEventByStatus.has(key)) {
+        sourceEventByStatus.set(key, { fromStatus: event.fromStatus, createdAt: event.createdAt });
       }
-      if (!op) {
-        stuckOperations.push({ operationKey: opKey, kind, createdAt: sourceEventAt.get(`${o.id}:${o.status}`)?.toISOString() ?? null });
+    }
+
+    const returnRequests = returnOrderIds.length
+      ? await prisma.returnRequest.findMany({
+          where: { orderId: { in: returnOrderIds } },
+          select: { orderId: true, orderItemIds: true },
+        })
+      : [];
+    const returnItemIdsByOrder = new Map(
+      returnRequests.map((request) => [request.orderId, request.orderItemIds]),
+    );
+
+    const operationKeys = new Set<string>();
+    for (const order of orders) {
+      if (order.status === 'CANCELLED') operationKeys.add(order.id + ':CANCELLED');
+      else if (order.status === 'DELIVERED') operationKeys.add(order.id + ':DELIVERED');
+      else if (order.status === 'RETURNED') {
+        operationKeys.add(order.id + ':RETURNED');
+        operationKeys.add(order.id + ':RETURNED:restock');
+      }
+    }
+
+    const operationDelegate = (prisma as unknown as {
+      stockOperation?: {
+        findMany: (args: unknown) => Promise<{
+          operationKey: string;
+          kind: string;
+          status: string;
+          requestHash: string;
+          response: unknown;
+        }[]>;
+      };
+    }).stockOperation;
+    const operations = operationKeys.size > 0 && operationDelegate
+      ? await operationDelegate.findMany({
+          where: { operationKey: { in: [...operationKeys] } },
+          select: { operationKey: true, kind: true, status: true, requestHash: true, response: true },
+        })
+      : [];
+    const operationByKey = new Map(operations.map((operation) => [operation.operationKey, operation]));
+
+    const fullLinesByOrder = new Map(
+      orders.map((order) => [
+        order.id,
+        mergeReconciliationLines(order.items.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+        }))),
+      ]),
+    );
+    const returnedLinesByOrder = new Map<string, Map<string, number>>();
+    for (const order of orders.filter((candidate) => candidate.status === 'RETURNED')) {
+      const selectedIds = returnItemIdsByOrder.get(order.id) ?? [];
+      const selectedItems = selectedIds.length > 0
+        ? order.items.filter((item) => selectedIds.includes(item.id))
+        : order.items;
+      if (selectedIds.length > 0 && selectedItems.length !== new Set(selectedIds).size) {
+        discrepancies.push({
+          kind: 'return_item_selection_mismatch',
+          detail: 'order ' + order.id + ': persisted return item IDs do not all match current order lines',
+        });
+      }
+      returnedLinesByOrder.set(
+        order.id,
+        mergeReconciliationLines(selectedItems.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+        }))),
+      );
+    }
+
+    const inspectExpected = (
+      operationKey: string,
+      expectedKind: string,
+      expectedLines: Map<string, number>,
+      sourceEventAt: Date | null,
+    ): void => {
+      const operation = operationByKey.get(operationKey);
+      if (!operation) {
+        stuckOperations.push({
+          operationKey,
+          kind: expectedKind,
+          createdAt: sourceEventAt?.toISOString() ?? null,
+        });
+        return;
+      }
+      inspectTerminalStockOperation(
+        storeId,
+        operationKey,
+        expectedKind,
+        expectedLines,
+        operation,
+        discrepancies,
+      );
+    };
+
+    for (const order of orders) {
+      const sourceEvent = sourceEventByStatus.get(order.id + ':' + order.status);
+      if (order.status === 'CANCELLED') {
+        inspectExpected(
+          order.id + ':CANCELLED',
+          'release',
+          fullLinesByOrder.get(order.id) ?? new Map(),
+          sourceEvent?.createdAt ?? null,
+        );
+        continue;
+      }
+      if (order.status === 'DELIVERED') {
+        inspectExpected(
+          order.id + ':DELIVERED',
+          'consume',
+          fullLinesByOrder.get(order.id) ?? new Map(),
+          sourceEvent?.createdAt ?? null,
+        );
+        continue;
+      }
+
+      // OrderEvent is authoritative for RTO release vs customer-return restock.
+      // A persisted ReturnRequest identifies the post-delivery path for legacy
+      // rows whose source status event is missing.
+      const fromStatus = sourceEvent?.fromStatus;
+      const isRto = fromStatus === 'FAILED_DELIVERY' || fromStatus === 'RE_ATTEMPT';
+      const isCustomerReturn = fromStatus === 'RETURN_REQUESTED' ||
+        (!sourceEvent && returnItemIdsByOrder.has(order.id));
+
+      if (isRto || isCustomerReturn) {
+        const expectedKey = isRto ? order.id + ':RETURNED' : order.id + ':RETURNED:restock';
+        const oppositeKey = isRto ? order.id + ':RETURNED:restock' : order.id + ':RETURNED';
+        const expectedKind = isRto ? 'release' : 'restock';
+        const expectedLines = isRto
+          ? (fullLinesByOrder.get(order.id) ?? new Map())
+          : (returnedLinesByOrder.get(order.id) ?? new Map());
+        inspectExpected(
+          expectedKey,
+          expectedKind,
+          expectedLines,
+          sourceEvent?.createdAt ?? null,
+        );
+        if (operationByKey.has(oppositeKey)) {
+          discrepancies.push({
+            kind: 'unexpected_stock_operation',
+            detail: 'order ' + order.id + ': found ' + oppositeKey + ', but the persisted return path expects ' + expectedKey,
+          });
+        }
+        continue;
+      }
+
+      // Legacy RETURNED rows without a source event or ReturnRequest cannot be
+      // assigned an RTO/return meaning safely. Inspect any journal if present;
+      // otherwise report ambiguity instead of inventing a missing operation.
+      const releaseKey = order.id + ':RETURNED';
+      const restockKey = order.id + ':RETURNED:restock';
+      const releaseOperation = operationByKey.get(releaseKey);
+      const restockOperation = operationByKey.get(restockKey);
+      if (!releaseOperation && !restockOperation) {
+        discrepancies.push({
+          kind: 'return_stock_effect_ambiguous',
+          detail: 'order ' + order.id + ': no source OrderEvent or ReturnRequest identifies whether RTO release or customer-return restock is expected',
+        });
+        continue;
+      }
+      if (releaseOperation && restockOperation) {
+        discrepancies.push({
+          kind: 'multiple_return_stock_effects',
+          detail: 'order ' + order.id + ': both RTO release and customer-return restock journals exist; inspect for duplicate stock movement',
+        });
+      }
+      if (releaseOperation) {
+        inspectExpected(releaseKey, 'release', fullLinesByOrder.get(order.id) ?? new Map(), null);
+      }
+      if (restockOperation) {
+        inspectExpected(restockKey, 'restock', returnedLinesByOrder.get(order.id) ?? new Map(), null);
       }
     }
   }
