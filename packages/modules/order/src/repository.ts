@@ -898,6 +898,30 @@ export interface OrderAddItemsMutationClaim {
   response: unknown;
 }
 
+export async function findOrderAddItemsMutation(
+  buyerId: string,
+  orderId: string,
+  idempotencyKey: string,
+): Promise<OrderAddItemsMutationClaim | null> {
+  const row = await prisma.orderAddItemsMutation.findUnique({
+    where: {
+      buyerId_orderId_idempotencyKey: { buyerId, orderId, idempotencyKey },
+    },
+  });
+  if (!row) return null;
+  return {
+    id: row.id,
+    status: row.status,
+    leaseToken: row.leaseToken ?? '',
+    stockOperationKey: row.stockOperationKey,
+    payload: row.payload,
+    paymentAmountPaisa: row.paymentAmountPaisa,
+    failureCode: row.failureCode,
+    failureMessage: row.failureMessage,
+    response: row.response,
+  };
+}
+
 export async function claimOrderAddItemsMutation(input: {
   buyerId: string;
   orderId: string;
