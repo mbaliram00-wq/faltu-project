@@ -133,6 +133,7 @@
 | `apps/buyer-mobile/src/utils/storeDetail.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/utils/veg.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/voice/locale.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/screens/SearchScreen.voice.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/voice/useVoiceSession.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-web/src/checkout-payment-interaction.test.ts` | buyer-web | 7 tests |
 | `apps/buyer-web/src/checkout-razorpay-web.test.ts` | buyer-web | 8 tests |
