@@ -22,10 +22,23 @@ The native customer interface lives in `apps/buyer-mobile`. `apps/buyer-app` is 
 - Product detail: `apps/buyer-mobile/src/screens/ProductDetailScreen.tsx`
 - Profile: `apps/buyer-mobile/src/screens/ProfileScreen.tsx`
 
-Status notes: order tracking already renders a range when both ETA bounds are supplied; checkout already uses a single scrollable confirmation flow. Home already has Buy Again and Reorder entry points. Do not re-implement these foundations; validate their edge cases and treat any additional proposed controls as separate, unshipped work. The remaining roadmap entries below are proposals unless explicitly stated otherwise.
+Status notes: order tracking already renders a range when both ETA bounds are supplied; it must not invent a 30-minute fallback when ETA is absent. Checkout already uses a single scrollable confirmation flow. Home already has Buy Again and Reorder entry points. Do not re-implement these foundations; validate their edge cases and treat any additional proposed controls as separate, unshipped work. The remaining roadmap entries below are proposals unless explicitly stated otherwise.
+
+
+### Buyer-mobile validation coverage (verified against current Maestro tree)
+
+Existing executable suites cover the majority of the remaining validation work; run them rather than creating duplicate flows:
+
+- Accessibility smoke: `apps/buyer-mobile/.maestro/ui/a11y.yaml` (content descriptions on key touchables, search controls, dock navigation).
+- Cart visual: `apps/buyer-mobile/.maestro/cart/run-visual.sh` (1.3× font, compact and large logical windows, dark/light captures).
+- Grocery visual: `apps/buyer-mobile/.maestro/grocery/run-visual.sh` and `grocery/visual-large.yaml` (large font + dark mode; category rails and product cards).
+- Checkout/payment recovery: `apps/buyer-mobile/.maestro/payment/run-all.sh` (COD, UPI, duplicate submit, cancel and failed-payment webhook assertions).
+- Tracking: `apps/buyer-mobile/.maestro/payment/track.yaml` plus unit tests in `src/screens/order-tracking-polling.test.ts` and `src/components/TrackingTimelineView.test.ts`.
+- Full serial regression: `apps/buyer-mobile/.maestro/run-all.sh`; environment setup and safety constraints are in `.maestro/README.md`.
+
+Execution status: these flows are present in the repository, not proven green by this audit. Run on a booted Android emulator against the controlled local monolith. Capture and review screenshots at baseline, 1.3× font, compact/large windows and dark mode. Physical-device verification remains a separate release gate.
 
 ---
-
 ## Stage 1 — MVP (Round 2 / Current)
 
 These are **regulatory compliance + competitive parity** items. Must ship before launch.
