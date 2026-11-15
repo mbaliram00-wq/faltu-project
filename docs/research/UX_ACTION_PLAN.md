@@ -35,7 +35,7 @@ These are **regulatory compliance + competitive parity** items. Must ship before
 | S1.1 | ETA range with truthful fallback | buyer-mobile, order tracking | `apps/buyer-mobile/src/screens/OrderTrackingScreen.tsx` | Range rendering is already present when both ETA bounds are supplied. Verify API bound population, stale ETA, fallback and uncertainty copy; do not hard-code `8–12 min`. |
 | S1.2 | Reorder-first home + Smart Buy button | buyer-mobile, home screen | `apps/buyer-mobile/src/screens/HomeScreen.tsx` | Buy Again and Reorder entry points already exist. A Smart Buy action remains a proposal; define saved defaults, stock/price refresh, cart replacement consent and idempotent checkout behavior before implementation. |
 | S1.3 | One-screen checkout | buyer-mobile, checkout | `apps/buyer-mobile/src/screens/CheckoutScreen.tsx` | The current implementation already provides a single scrollable confirmation flow with address, items, instructions, tip, payment and bill summary. Treat remaining work as journey and device validation, not a screen merge. |
-| S1.4 | Per-action color micro-animations | buyer-app, cart | `apps/buyer-mobile/src/components/CartItemRow.tsx` | Add green burst + haptic on item add. Follow existing pattern in `UI_UX_SYSTEM.md §Micro-interaction catalog`. |
+| S1.4 | Per-action color micro-animations | buyer-mobile, cart | `apps/buyer-mobile/src/components/CartItemRow.tsx` | Add green burst + haptic on item add. Follow existing pattern in `UI_UX_SYSTEM.md §Micro-interaction catalog`. |
 | S1.5 | Proximity hover on buttons | buyer-app, delivery-app (all WButton) | `packages/ui/src/components/WButton.tsx` | Add `onHoverIn` / `onHoverOut` handler. Show tooltip preview of action. (Web only for now.) |
 | S1.6 | One-handed operation zone | delivery-app (all screens) | `apps/delivery-app/src/layouts/MainLayout.tsx` | Restrict interactive elements to bottom 1/3 of screen. Header area display-only. All tap targets minimum 48dp. Primary CTA always thumb-reachable. |
 | S1.7 | Micro-map + urgency on dispatch card | delivery-app, dispatch offer | `apps/delivery-app/src/screens/dispatch/DispatchOfferCard.tsx` | Add 2"×2" mini map (store→delivery line). Border: `color/status/warning` (amber) when 6+ min, `color/status/error` (red) when <3 min. |
@@ -160,7 +160,7 @@ These are **differentiation + operational efficiency** items.
 
 ```
 Stage 1 ───────────────────────────────────────────────┐
-  ├─ S1.1–S1.5 (buyer-app UI changes)               │
+  ├─ S1.1–S1.5 (buyer-mobile UX changes)               │
   ├─ S1.6–S1.9 (delivery-app: ergonomic + safety)    │
   ├─ S1.10 (delivery/picker dark mode)               │
   ├─ S1.11–S1.12 (picker-app: short pick + voice)    │
@@ -202,12 +202,12 @@ Stage 4 ────────────────────────
 
 | # | Item | Effort | Impact | Stage |
 |---|------|--------|--------|-------|
-| 1 | S1.1 — ETA range ("8-12 min") | 1 dev-day | Regulatory compliance | 1 |
+| 1 | S1.1 — ETA fallback and stale-data validation | 0.5 dev-day | Buyer trust and ETA accuracy | 1 |
 | 2 | S1.6 — One-handed operation zone | 1 dev-day | Rider safety + efficiency | 1 |
-| 3 | S1.2 — Reorder card + Smart Buy | 2 dev-days | Buyer retention, 70% reorder | 1 |
+| 3 | S1.2 — Reorder safety + saved-defaults validation | 1 dev-day | Repeat-order reliability; Smart Buy remains gated on policy and idempotency | 1 |
 | 4 | S1.10 — Dark mode defaults for ops | 0.5 dev-day per app | Ops experience | 1 |
 | 5 | S1.11 — Short pick flow | 2 dev-days | Picker productivity | 1 |
-| 6 | S1.3 — One-screen checkout | 3 dev-days | Conversion rate | 1 |
+| 6 | S1.3 — Checkout journey E2E and recovery validation | 1 dev-day | Payment reliability and conversion protection | 1 |
 | 7 | D1–D2 — Elevation + motion tokens | 1 dev-day | Foundation for all stages | 1 |
 | 8 | S1.12 — Voice confirm on scan | 1 dev-day | Pick accuracy | 1 |
 | 9 | S2.1 — Hyper-contextual home chips | 2 dev-days | AI perception, engagement | 2 |
