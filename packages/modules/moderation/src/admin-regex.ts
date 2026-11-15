@@ -2,6 +2,8 @@ import { Worker } from 'node:worker_threads';
 
 export const MAX_ADMIN_REGEX_PATTERNS_PER_PASS = 128;
 export const ADMIN_REGEX_WORKER_TIMEOUT_MS = 100;
+export const ADMIN_REGEX_WORKER_STARTUP_TIMEOUT_MS = 1_000;
+export const MAX_ADMIN_REGEX_PATTERN_LENGTH = 256;
 const MAX_CONCURRENT_ADMIN_REGEX_WORKERS = 4;
 
 type PatternInput = { pattern: string };
@@ -12,17 +14,20 @@ export type AdminRegexEvaluation =
 
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads');
-const matched = [];
-const invalid = [];
-for (let index = 0; index < workerData.patterns.length; index += 1) {
-  try {
-    const matcher = new RegExp(workerData.patterns[index].pattern, workerData.flags);
-    if (workerData.text === null || matcher.test(workerData.text)) matched.push(index);
-  } catch {
-    invalid.push(index);
+parentPort.postMessage({ type: 'ready' });
+setImmediate(() => {
+  const matched = [];
+  const invalid = [];
+  for (let index = 0; index < workerData.patterns.length; index += 1) {
+    try {
+      const matcher = new RegExp(workerData.patterns[index], workerData.flags);
+      if (workerData.text === null || matcher.test(workerData.text)) matched.push(index);
+    } catch {
+      invalid.push(index);
+    }
   }
-}
-parentPort.postMessage({ matched, invalid });
+  parentPort.postMessage({ type: 'result', matched, invalid });
+});
 `;
 
 let activeWorkers = 0;
@@ -51,12 +56,29 @@ export async function evaluateAdminRegexes(
     return { status: 'overloaded' };
   }
 
+  const invalidInput = new Set<number>();
+  const safePatterns: { pattern: string; sourceIndex: number }[] = [];
+  patterns.forEach((entry, sourceIndex) => {
+    if (
+      typeof entry.pattern !== 'string' ||
+      entry.pattern.length === 0 ||
+      entry.pattern.length > MAX_ADMIN_REGEX_PATTERN_LENGTH
+    ) {
+      invalidInput.add(sourceIndex);
+    } else {
+      safePatterns.push({ pattern: entry.pattern, sourceIndex });
+    }
+  });
+  if (safePatterns.length === 0) {
+    return { status: 'ok', matched: [], invalid: [...invalidInput] };
+  }
+
   activeWorkers += 1;
   let worker: Worker;
   try {
     worker = new Worker(WORKER_SOURCE, {
       eval: true,
-      workerData: { patterns, text, flags: 'i' },
+      workerData: { patterns: safePatterns.map((entry) => entry.pattern), text, flags: 'i' },
       resourceLimits: {
         maxOldGenerationSizeMb: 32,
         maxYoungGenerationSizeMb: 8,
@@ -70,14 +92,14 @@ export async function evaluateAdminRegexes(
 
   return new Promise<AdminRegexEvaluation>((resolve) => {
     let settled = false;
-    const timer = setTimeout(() => {
-      void finish({ status: 'timeout' });
-    }, ADMIN_REGEX_WORKER_TIMEOUT_MS);
+    let startupTimer: ReturnType<typeof setTimeout> | undefined;
+    let executionTimer: ReturnType<typeof setTimeout> | undefined;
 
     const finish = async (result: AdminRegexEvaluation): Promise<void> => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      if (startupTimer) clearTimeout(startupTimer);
+      if (executionTimer) clearTimeout(executionTimer);
       try {
         await worker.terminate();
       } catch {
@@ -88,23 +110,47 @@ export async function evaluateAdminRegexes(
       }
     };
 
-    worker.once('message', (message: unknown) => {
+    startupTimer = setTimeout(() => {
+      void finish({ status: 'worker_error' });
+    }, ADMIN_REGEX_WORKER_STARTUP_TIMEOUT_MS);
+
+    worker.on('message', (message: unknown) => {
+      if (!message || typeof message !== 'object') {
+        void finish({ status: 'worker_error' });
+        return;
+      }
+      const event = message as { type?: unknown; matched?: unknown; invalid?: unknown };
+      if (event.type === 'ready') {
+        if (startupTimer) clearTimeout(startupTimer);
+        executionTimer = setTimeout(() => {
+          void finish({ status: 'timeout' });
+        }, ADMIN_REGEX_WORKER_TIMEOUT_MS);
+        return;
+      }
       if (
-        !message ||
-        typeof message !== 'object' ||
-        !Array.isArray((message as { matched?: unknown }).matched) ||
-        !Array.isArray((message as { invalid?: unknown }).invalid)
+        event.type !== 'result' ||
+        !Array.isArray(event.matched) ||
+        !Array.isArray(event.invalid)
       ) {
         void finish({ status: 'worker_error' });
         return;
       }
-      const result = message as { matched: unknown[]; invalid: unknown[] };
-      const matched = result.matched.filter(
-        (value): value is number => Number.isInteger(value) && value >= 0 && value < patterns.length,
-      );
-      const invalid = result.invalid.filter(
-        (value): value is number => Number.isInteger(value) && value >= 0 && value < patterns.length,
-      );
+
+      const matched = event.matched
+        .filter(
+          (value): value is number =>
+            Number.isInteger(value) && value >= 0 && value < safePatterns.length,
+        )
+        .map((index) => safePatterns[index]!.sourceIndex);
+      const invalid = [
+        ...invalidInput,
+        ...event.invalid
+          .filter(
+            (value): value is number =>
+              Number.isInteger(value) && value >= 0 && value < safePatterns.length,
+          )
+          .map((index) => safePatterns[index]!.sourceIndex),
+      ];
       void finish({ status: 'ok', matched, invalid });
     });
     worker.once('error', () => {
