@@ -1,6 +1,6 @@
 # Feature Flags & Experimentation System
 
-**Last Updated:** 2026-08-05
+**Last Updated:** 2026-11-15
 **Status: Partial** — Stage 5 **lite** runtime: `GET /config/flags` + Postgres source-of-truth, % rollout, user/cohort targeting, 60s local cache (see [modules/config.md](./modules/config.md)). Full design below remains target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md) · [STAGE5_CHECKLIST.md](./STAGE5_CHECKLIST.md)
