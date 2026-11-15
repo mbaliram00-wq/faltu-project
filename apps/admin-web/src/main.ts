@@ -36,7 +36,7 @@ import { LoginOtpError, clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSe
 import { createOpsSection } from './sections/ops-section.js';
 import { actionImpact, shortTarget, type AdminActionKind } from './lib/action-safety.js';
 import { createCookieSessionFetch } from './lib/cookie-session-fetch.js';
-import { captureActiveControl, captureFocusLocator, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator } from './lib/dom-interaction.js';
+import { captureActiveControl, captureFocusLocator, captureFormControls, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator, restoreFormControls } from './lib/dom-interaction.js';
 import { createLatestRequestGuard } from './lib/latest-request.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -687,6 +687,7 @@ async function pollServiceHealth(): Promise<void> {
 }
 
 function render() {
+  const formControls = captureFormControls(root as HTMLElement);
   const activeWasInModal = Boolean((document.activeElement as HTMLElement | null)?.closest('[data-admin-modal]'));
   const activeControl = captureActiveControl(root as HTMLElement);
   const focusLocator = captureFocusLocator(root as HTMLElement, document.activeElement);
@@ -1904,6 +1905,7 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
       .catch((e) => setStatus(String(e)));
   });
 
+  restoreFormControls(root as HTMLElement, formControls);
   const dialog = root!.querySelector<HTMLElement>('[data-admin-modal] [role="dialog"]');
   if (dialog) {
     dialog.addEventListener('keydown', (event) => {
