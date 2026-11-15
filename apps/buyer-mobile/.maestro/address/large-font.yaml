@@ -4,20 +4,33 @@ tags:
   - accessibility
   - visual
 ---
-# This suite validates system text scale on real Android rendering.
-# Wrapper applies 1.8× font scaling before launch and restores device settings.
-- runFlow: ../auth/login.yaml
+# Uses the same seeded Home delivery pin as cart/grocery journeys.
+# Start from the supported E2E prelude, add one known catalog product, open
+# checkout, then enter the address picker from the actual checkout control.
+- runFlow: ../cart/_prelude.yaml
+- runFlow: ../cart/_add-butter.yaml
 - tapOn:
-    id: "home-location-bar"
+    id: "tab-cart"
 - extendedWaitUntil:
-    visible: "Saved addresses"
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- tapOn:
+    id: "checkout-address"
+- extendedWaitUntil:
+    visible: "Deliver to Home"
     timeout: 15000
 - takeScreenshot: "address-large-font"
-- assertVisible: "Deliver to"
-- tapOn:
-    id: "address-saved-first"
+- tapOn: "Deliver to Home"
 - extendedWaitUntil:
     visible:
       id: "checkout-address"
     timeout: 15000
+- assertVisible: "Amul Butter 200g × 1"
 - takeScreenshot: "checkout-address-large-font"
