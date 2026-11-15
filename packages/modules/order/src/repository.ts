@@ -1,6 +1,6 @@
 import { prisma } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
 import { requiredProofType } from './proof-policy.js';
 
@@ -878,6 +878,280 @@ export async function appendOrderItems(
     });
   });
   return row ? toOrder(row) : null;
+}
+
+
+
+// ---------------------------------------------------------------------------
+// Durable post-checkout add-items mutation ledger.
+// ---------------------------------------------------------------------------
+
+export interface OrderAddItemsMutationClaim {
+  id: string;
+  status: string;
+  leaseToken: string;
+  stockOperationKey: string;
+  payload: unknown;
+  paymentAmountPaisa: number | null;
+  failureCode: string | null;
+  failureMessage: string | null;
+  response: unknown;
+}
+
+export async function claimOrderAddItemsMutation(input: {
+  buyerId: string;
+  orderId: string;
+  idempotencyKey: string;
+  payloadHash: string;
+  payload: { storeId: string; pricedLines: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[]; addTotalPaisa: number };
+  stockOperationKey: string;
+}): Promise<{ claimed: true; mutation: OrderAddItemsMutationClaim } | { claimed: false; response: unknown }> {
+  const leaseMs = 5 * 60 * 1000;
+  const now = new Date();
+  const leaseToken = randomUUID();
+  const where = {
+    buyerId_orderId_idempotencyKey: {
+      buyerId: input.buyerId,
+      orderId: input.orderId,
+      idempotencyKey: input.idempotencyKey,
+    },
+  };
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.orderAddItemsMutation.findUnique({ where });
+      if (existing) {
+        if (existing.payloadHash !== input.payloadHash) {
+          throw conflict('Idempotency-Key reused with a different add-items payload', {
+            code: 'IDEMPOTENCY_KEY_CONFLICT',
+          });
+        }
+        if (existing.status === 'COMPLETED') {
+          return { claimed: false as const, response: existing.response };
+        }
+        if (existing.status === 'FAILED') {
+          throw conflict(existing.failureMessage ?? 'This add-items request previously failed', {
+            code: existing.failureCode ?? 'ADD_ITEMS_PREVIOUSLY_FAILED',
+          });
+        }
+        if (existing.leaseUntil && existing.leaseUntil.getTime() > now.getTime()) {
+          throw conflict('This add-items request is already processing; retry with the same key', {
+            code: 'ADD_ITEMS_IN_FLIGHT',
+          });
+        }
+        const nextLeaseUntil = new Date(now.getTime() + leaseMs);
+        const reclaimed = await tx.orderAddItemsMutation.updateMany({
+          where: { id: existing.id, status: existing.status, leaseUntil: existing.leaseUntil },
+          data: { leaseToken, leaseUntil: nextLeaseUntil },
+        });
+        if (reclaimed.count !== 1) {
+          throw conflict('This add-items request is being recovered by another worker', {
+            code: 'ADD_ITEMS_IN_FLIGHT',
+          });
+        }
+        return {
+          claimed: true as const,
+          mutation: {
+            id: existing.id,
+            status: existing.status,
+            leaseToken,
+            stockOperationKey: existing.stockOperationKey,
+            payload: existing.payload,
+            paymentAmountPaisa: existing.paymentAmountPaisa,
+            failureCode: existing.failureCode,
+            failureMessage: existing.failureMessage,
+            response: existing.response,
+          },
+        };
+      }
+
+      const row = await tx.orderAddItemsMutation.create({
+        data: {
+          buyerId: input.buyerId,
+          orderId: input.orderId,
+          idempotencyKey: input.idempotencyKey,
+          payloadHash: input.payloadHash,
+          payload: input.payload as never,
+          stockOperationKey: input.stockOperationKey,
+          status: 'PENDING',
+          leaseToken,
+          leaseUntil: new Date(now.getTime() + leaseMs),
+        },
+      });
+      return {
+        claimed: true as const,
+        mutation: {
+          id: row.id,
+          status: row.status,
+          leaseToken,
+          stockOperationKey: row.stockOperationKey,
+          payload: row.payload,
+          paymentAmountPaisa: row.paymentAmountPaisa,
+          failureCode: row.failureCode,
+          failureMessage: row.failureMessage,
+          response: row.response,
+        },
+      };
+    });
+  } catch (err) {
+    if ((err as { code?: string })?.code === 'P2002') {
+      const existing = await prisma.orderAddItemsMutation.findUnique({ where });
+      if (existing) {
+        if (existing.payloadHash !== input.payloadHash) {
+          throw conflict('Idempotency-Key reused with a different add-items payload', {
+            code: 'IDEMPOTENCY_KEY_CONFLICT',
+          });
+        }
+        if (existing.status === 'COMPLETED') return { claimed: false, response: existing.response };
+        throw conflict('Another add-items mutation is unfinished for this order; recover it with its original key', {
+          code: 'ADD_ITEMS_IN_FLIGHT',
+        });
+      }
+      throw conflict('Another add-items mutation is unfinished for this order', {
+        code: 'ADD_ITEMS_IN_FLIGHT',
+      });
+    }
+    throw err;
+  }
+}
+
+export async function advanceOrderAddItemsMutation(input: {
+  id: string;
+  leaseToken: string;
+  from: string;
+  to: string;
+  paymentAmountPaisa?: number | null;
+  failureCode?: string;
+  failureMessage?: string;
+}): Promise<void> {
+  const updated = await prisma.orderAddItemsMutation.updateMany({
+    where: { id: input.id, leaseToken: input.leaseToken, status: input.from },
+    data: {
+      status: input.to,
+      leaseUntil: ['COMPLETED', 'FAILED'].includes(input.to)
+        ? null
+        : new Date(Date.now() + 5 * 60 * 1000),
+      ...(input.paymentAmountPaisa !== undefined ? { paymentAmountPaisa: input.paymentAmountPaisa } : {}),
+      ...(input.failureCode !== undefined ? { failureCode: input.failureCode } : {}),
+      ...(input.failureMessage !== undefined ? { failureMessage: input.failureMessage } : {}),
+    },
+  });
+  if (updated.count !== 1) {
+    const current = await prisma.orderAddItemsMutation.findUnique({ where: { id: input.id } });
+    if (current?.status === input.to && current.leaseToken === input.leaseToken) return;
+    throw conflict('Add-items mutation ownership changed; retry with the same Idempotency-Key', {
+      code: 'ADD_ITEMS_MUTATION_LEASE_LOST',
+    });
+  }
+}
+
+/**
+ * Order-line append and mutation completion share one PostgreSQL transaction.
+ * If the connection drops after commit, a retry replays the stored response
+ * and cannot append or increment the order total a second time.
+ */
+export async function appendOrderItemsForMutation(input: {
+  orderId: string;
+  mutationId: string;
+  leaseToken: string;
+  pricedLines: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[];
+  addTotalPaisa: number;
+  addItemsWindowMsRemaining: number;
+  addItemsExpiresAt: string;
+  paymentAmountPaisa: number | null;
+}): Promise<unknown> {
+  return prisma.$transaction(async (tx) => {
+    const mutation = await tx.orderAddItemsMutation.findUnique({
+      where: { id: input.mutationId },
+    });
+    if (!mutation) throw notFound('Add-items mutation');
+    if (mutation.status === 'COMPLETED') return mutation.response;
+    if (
+      mutation.status !== 'PAYMENT_SYNCED' ||
+      mutation.leaseToken !== input.leaseToken ||
+      !mutation.leaseUntil ||
+      mutation.leaseUntil.getTime() <= Date.now()
+    ) {
+      throw conflict('Add-items mutation is not ready to append; retry with the same Idempotency-Key', {
+        code: 'ADD_ITEMS_MUTATION_NOT_READY',
+      });
+    }
+
+    const current = await tx.order.findUnique({
+      where: { id: input.orderId },
+      include: ORDER_INCLUDE,
+    });
+    if (!current) throw notFound('Order');
+    if (current.status !== 'PAYMENT_CONFIRMED' && current.status !== 'STORE_ACCEPTED') {
+      throw conflict('Order moved beyond the add-items window while the request was processing', {
+        code: 'ADD_ITEMS_INVALID_STATUS',
+        status: current.status,
+      });
+    }
+
+    for (const line of input.pricedLines) {
+      const existing = current.items.find((item) => item.productId === line.productId);
+      if (existing) {
+        await tx.orderItem.update({
+          where: { id: existing.id },
+          data: { quantity: existing.quantity + line.quantity },
+        });
+      } else {
+        await tx.orderItem.create({
+          data: {
+            orderId: input.orderId,
+            productId: line.productId,
+            quantity: line.quantity,
+            unitPricePaisa: line.unitPricePaisa,
+            customizations: line.customizations ?? undefined,
+          },
+        });
+      }
+    }
+
+    const updated = await tx.order.update({
+      where: { id: input.orderId },
+      data: {
+        totalPaisa: current.totalPaisa + input.addTotalPaisa,
+        version: { increment: 1 },
+      },
+      include: ORDER_INCLUDE,
+    });
+    const response = {
+      ...toOrder(updated),
+      addItemsWindowMsRemaining: input.addItemsWindowMsRemaining,
+      addItemsExpiresAt: input.addItemsExpiresAt,
+      paymentAmountPaisa: input.paymentAmountPaisa,
+      addedPaisa: input.addTotalPaisa,
+    };
+    const completed = await tx.orderAddItemsMutation.updateMany({
+      where: {
+        id: input.mutationId,
+        leaseToken: input.leaseToken,
+        status: 'PAYMENT_SYNCED',
+      },
+      data: {
+        status: 'COMPLETED',
+        response: response as never,
+        leaseUntil: null,
+      },
+    });
+    if (completed.count !== 1) {
+      throw conflict('Add-items mutation lost ownership before commit', {
+        code: 'ADD_ITEMS_MUTATION_LEASE_LOST',
+      });
+    }
+    return response;
+  });
 }
 
 export function hashHandoverCode(orderId: string, code: string): string {
