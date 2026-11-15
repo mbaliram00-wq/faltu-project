@@ -1,7 +1,7 @@
 # Release Process
 
-**Last Updated:** 2026-07-25
-**Status: Implemented (Stage 1 process)** — matches current GitHub Actions; multi-env promotion is Planned.
+**Last Updated:** 2026-11-15
+**Status: Partial** — the intended PR verification process is documented, but current GitHub Actions runner allocation is blocked and private-repository branch protection is not enforceable on the current plan. Multi-environment promotion is Planned.
 
 > **Related:** [CI_CD_ARCHITECTURE.md](./CI_CD_ARCHITECTURE.md) · [CHANGELOG.md](./CHANGELOG.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [DATA_MIGRATION.md](./DATA_MIGRATION.md) · [API_VERSIONING.md](./API_VERSIONING.md)
 
@@ -9,12 +9,15 @@
 
 ## 1. Philosophy
 
-Stage 1 ships from **`main`**:
+Stage 1 source is maintained on **`master`** (the repository default branch as of 2026-11-15):
 
-1. PR → CI quality gates green
-2. Merge to `main`
-3. Deploy workflow builds and pushes Docker images to GHCR
-4. Operators pull/restart services (orchestration outside this repo may vary)
+1. Open a focused PR targeting `master`.
+2. Run `pnpm verify`, guarded PostgreSQL/Redis integration, migration-chain checks and Docker builds on the exact PR head.
+3. Obtain code review and record the tested commit SHA and verification evidence.
+4. Merge to `master` only after the checks above pass.
+5. Build and deploy images manually through the approved operator process.
+
+**Current exception — release blocked:** On 2026-11-15, GitHub Actions jobs are failing before runner allocation (`runner_id=0`, zero steps); no CI result establishes source correctness. The private repository's current GitHub plan also does not support the required ruleset/branch-protection feature. Until both blockers are resolved, do not interpret a failed zero-step run as a passed check or deploy a change whose exact-head verification is missing. Use the manual merge controls in §14; this is an interim process, not machine-enforced protection.
 
 No separate release branch is required today. Tags are optional for human-readable milestones.
 
@@ -23,7 +26,7 @@ No separate release branch is required today. Tags are optional for human-readab
 | Artifact | Scheme (Stage 1) |
 | --- | --- |
 | npm workspace packages | `0.1.0` private; not published to npm |
-| Docker images | `ghcr.io/<org/repo>/monolith:latest` and `ws-gateway:latest` (see deploy.yml) |
+| Docker images | Monolith and WS gateway images build locally in CI; no repository `deploy.yml` or GHCR publish workflow currently exists |
 | API | Unversioned paths (`/orders`); date-based versioning is **Planned** ([API_VERSIONING.md](./API_VERSIONING.md)) |
 | CHANGELOG | Keep user-facing notes in [CHANGELOG.md](./CHANGELOG.md) |
 
@@ -43,9 +46,9 @@ No separate release branch is required today. Tags are optional for human-readab
 ```text
 1. Open PR → CI gate + integration jobs pass
 2. Code review + required checks
-3. Merge to main
-4. Confirm Deploy workflow succeeds (monolith + ws-gateway images)
-5. Apply DB migrations in target env (if any) BEFORE or as coordinated with app start
+3. Merge to master after the exact-head checks and review are verified
+4. Build/tag monolith + ws-gateway images using the approved operator environment (there is no automated deploy workflow in this repository)
+5. Apply reviewed DB migrations in target env (if any) BEFORE or as coordinated with app start
 6. Roll / restart monolith then ws-gateway
 7. Smoke: GET /health, GET /openapi.json, auth'd GET /orders
 8. Update CHANGELOG if not done in PR
@@ -53,7 +56,7 @@ No separate release branch is required today. Tags are optional for human-readab
 
 ## 5. Hotfix procedure
 
-1. Branch from the **deployed commit** (or `main` if it matches production).
+1. Branch from the **deployed commit** (or `master` only if it matches production).
 2. Minimal fix + tests.
 3. Fast-track review; same CI gates.
 4. Merge → deploy images.
@@ -234,3 +237,28 @@ docker logs $(docker compose ps -q alertmanager) | grep -i "loading configuratio
 **What the notification contains:** alert name, severity, the summary annotation and the bounded label set (status names, `outcome`/`reason` enums, `from`/`to` status pairs). No order ids, customer data, payment references or tokens — verified by inspecting delivered payloads and by grepping the served/queried payloads for the scrape token (0 matches).
 
 > Rule hygiene (multi-env promotion or any change to this table): update this section **and** `infra/prometheus.rules.yml` when a row moves from ❌/🧪/⚠️ to ✅. The table is the gate of record.
+
+
+## 14. Current private-repository release controls (2026-11-15)
+
+### Verified platform state
+
+- Repository default branch: `master`.
+- `master.protected` is false; required status-check enforcement is off.
+- The ruleset API returned HTTP 403 with GitHub's message that repository rulesets require GitHub Pro or a public repository. Keep Faltu private; do not make it public to obtain protection.
+- CI and Mobile CI runs are failing before runner allocation. The 2026-11-15 PR #237 CI run [43689716832](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43689716832) had `runner_id=0` and zero steps for gate, integration, Docker and the required aggregate. PR #236 Mobile CI run [43690310548](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43690310548) had 18 applicable jobs with no assigned runner and zero steps.
+
+### Interim manual merge gate
+
+Until an eligible plan and functioning hosted runners are available:
+
+1. Routine work must use a feature branch and PR targeting `master`; do not use direct pushes for routine changes.
+2. Review the complete diff and changed-file ownership. Record the exact head SHA reviewed.
+3. A person with a supported local environment must run `pnpm verify`, `pnpm check:migration-chains`, guarded PostgreSQL/Redis integration, and Docker builds as applicable against that exact SHA. Attach or summarize the commands, environment class and results in the PR. Never include secrets or production data.
+4. Re-run the applicable checks whenever the PR head changes. A result for an earlier SHA is not evidence for a later SHA.
+5. Require a second reviewer where available. For a solo-owner change, record that independent review was unavailable and keep high-risk payment, inventory, auth and migration changes unmerged until independent verification is arranged.
+6. Do not merge or deploy when exact-head verification is missing. A zero-step Actions failure is a blocker, not a pass.
+7. If an emergency direct owner push is unavoidable, record the incident, reason, exact SHA and tests, then open a follow-up PR immediately for review. This is an exception, not an alternate routine workflow.
+8. Revisit this interim process only after the plan supports private-repository protection and CI produces real runner-backed successful checks. Then require the exact observed aggregate/check contexts; never guess check names.
+
+This procedure reduces risk but does **not** technically prevent direct pushes, force pushes or unverified merges. It must not be described as equivalent to branch protection.
