@@ -273,4 +273,49 @@ describe('ops-section', () => {
     expect(s.render(new Set())).toContain('API healthy · Gateway unknown');
     vi.unstubAllGlobals();
   });
+
+  it('ignores metrics from an older load after a newer load has started', async () => {
+    let resolveOlder!: (value: OpsMetrics) => void;
+    const olderMetrics = new Promise<OpsMetrics>((resolve) => { resolveOlder = resolve; });
+    let metricsCalls = 0;
+    const s = createOpsSection({
+      fetchMetrics: vi.fn(() => {
+        metricsCalls += 1;
+        return metricsCalls === 1
+          ? olderMetrics
+          : Promise.resolve(metricsFixture({ velocity: { perMinute: 99, windowMinutes: 5, sampledAt: '2026-11-15T00:00:00Z' } }));
+      }),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+
+    const olderLoad = s.load();
+    await s.load();
+    resolveOlder(metricsFixture({ velocity: { perMinute: 1, windowMinutes: 5, sampledAt: '2026-11-14T00:00:00Z' } }));
+    await olderLoad;
+
+    expect(s.render(new Set())).toContain('velocity <strong>99</strong>/min');
+    expect(s.render(new Set())).not.toContain('velocity <strong>1</strong>/min');
+  });
+
+  it('ignores an older service-health response after a newer poll completes', async () => {
+    let resolveOlder!: (value: Response) => void;
+    const olderReady = new Promise<Response>((resolve) => { resolveOlder = resolve; });
+    const f = vi.fn<typeof fetch>()
+      .mockReturnValueOnce(olderReady)
+      .mockResolvedValueOnce(okRes({}))
+      .mockResolvedValueOnce(okRes({ status: 'ok' }));
+    vi.stubGlobal('fetch', f);
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+
+    const olderPoll = s.pollServiceHealth({ apiBase: 'http://old-api', wsHttpBase: 'http://old-ws' });
+    await s.pollServiceHealth({ apiBase: 'http://new-api', wsHttpBase: 'http://new-ws' });
+    resolveOlder({ ok: false } as Response);
+    await olderPoll;
+
+    expect(s.render(new Set())).toContain('API healthy · Gateway healthy');
+    vi.unstubAllGlobals();
+  });
 });
