@@ -532,7 +532,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once; URL host must be public (SSRF guard) |
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
 | `DELETE` | `/webhooks/:id` | admin | Delete webhook |
-| `POST` | `/moderation/moderate` | admin | Moderate `{ contentId, contentType, text, category? }` → ALLOW/FLAG/BLOCK |
+| `POST` | `/moderation/moderate` | admin | Moderate `{ contentId, contentType, text, category? }` → ALLOW/FLAG/BLOCK; bounded regex capacity exhaustion returns retryable `503 MODERATION_CAPACITY` with `Retry-After: 3` (no policy result persisted) |
 | `POST` | `/moderation/classify` | admin | Advisory review-queue classify `{ text }` → `classes` + optional `llm` + `ticket` routing intent |
 | `GET` | `/moderation/blocklist` | admin | Enabled zero-ML blocklist rules |
 | `POST` | `/moderation/blocklist` | admin | Add rule `{ pattern, type, reason?, action? }` |
