@@ -9,7 +9,7 @@
 
 | Piece | Behavior |
 | --- | --- |
-| Pre-filter (Stage 1) | Built-in always-on rules: PII phone/email/UPI + HTML/script injection → **BLOCK**; spam (repeated chars/words, >5 emoji) → **FLAG**. Exact DB blocklist checks run in-process; admin-managed blocklist/policy regexes run in bounded worker threads (4 concurrent workers/process, 128 patterns/pass, 100 ms/pass). Timeout, overload, worker error and invalid legacy patterns fail closed as **BLOCK** + review. |
+| Pre-filter (Stage 1) | Built-in always-on rules: PII phone/email/UPI + HTML/script injection → **BLOCK**; spam (repeated chars/words, >5 emoji) → **FLAG**. Exact DB blocklist checks run in-process; admin-managed blocklist/policy regexes run in bounded worker threads (4 active workers + 8 queued passes/process, 128 patterns/pass, 100 ms regex budget). Worker queue saturation returns retryable HTTP **503**; it is not recorded as a content decision. Timeout, worker error, invalid legacy patterns and per-pass pattern-limit violations remain fail-closed **BLOCK** + review. |
 | Policy engine (Stage 3) | Medical claims in product descriptions → **BLOCK** (legal flag); alcohol terms in non-alcohol category → **BLOCK**; **DB policy rules** (admin-managed regexes: pattern, BLOCK/FLAG action, optional `excludeCategories`) merge with code rules in `moderateText` |
 | Decision | Any BLOCK wins, then FLAG, else ALLOW. BLOCK → `ModerationResult` + P0 review (appeal); FLAG → result + P2 review (24h SLA); ALLOW → result only |
 | Review queue | `GET /moderation/queue?status=` · `PATCH /moderation/queue/:id` — APPROVE overrules result to ALLOW, REJECT keeps decision, ESCALATE marks escalatedAt. **SLA cron hook** `POST /moderation/sla-scan` (admin): PENDING reviews past priority SLA (P0 = 24h, P2 = 48h) → status ESCALATED + `escalatedAt`; optional `olderThanMs` override; idempotent |
@@ -94,13 +94,15 @@ Zero-ML, always-on rules:
 Administrator-controlled blocklist and policy regexes are never compiled or evaluated on the API event loop.
 
 - Each evaluation uses a short-lived Node worker thread with a 1 second startup ceiling and a 100 ms regex-execution budget, a 256-character pattern ceiling, bounded V8 heap/stack and a hard termination path.
-- A process runs at most four regex workers concurrently; one pass accepts at most 128 regex patterns.
-- Worker timeout, worker failure or concurrency/pattern-cap exhaustion produces a deterministic BLOCK reason (`MODERATION_REGEX_TIMEOUT`, `MODERATION_REGEX_WORKER_ERROR` or `MODERATION_REGEX_CAPACITY`).
-- Invalid legacy patterns produce `MODERATION_REGEX_INVALID` and a BLOCK. They are not silently skipped and never fall back to main-thread `RegExp`.
+- A process runs at most four regex workers concurrently and holds at most eight additional passes in a FIFO admission queue. A queued pass waits no longer than 2.5 seconds; work beyond the active + queued cap is rejected immediately. There is no unbounded queue.
+- Worker queue saturation or queue-wait expiry raises HTTP **503** `MODERATION_CAPACITY` with `Retry-After: 3`. It is thrown before `ModerationResult` or review creation, so capacity pressure is not persisted as a policy BLOCK. Clients must retry with bounded backoff and jitter.
+- Each pass accepts at most 128 patterns. Exceeding that configuration ceiling remains fail-closed with `MODERATION_REGEX_PATTERN_LIMIT`; invalid legacy patterns remain `MODERATION_REGEX_INVALID` BLOCKs.
+- Regex execution timeout and worker startup/runtime failure remain fail-closed BLOCKs (`MODERATION_REGEX_TIMEOUT`, `MODERATION_REGEX_WORKER_ERROR`) with review creation. Never fall back to main-thread `RegExp`.
 - New and updated admin regexes are syntax-validated using the same bounded worker before persistence.
+- Low-cardinality telemetry is exposed through `moderation_regex_*_total` counters, `moderation_regex_workers_active` / `moderation_regex_workers_queued` gauges, and worker-duration / queue-wait histograms. Labels use only a closed outcome vocabulary; content, patterns, IDs and PII are never metric labels.
 - Operators must inspect existing blocklist/policy rules after rollout. Any invalid pattern or pattern that repeatedly reaches the 100 ms guard must be replaced or removed through the admin workflow. Do not relax the timeout or use a main-thread fallback to restore availability.
 
-This is a bounded-execution mitigation, not a claim that JavaScript regex matching is linear-time. Worker capacity and false-positive BLOCK volume must be monitored during rollout.
+This is a bounded-execution mitigation, not a claim that JavaScript regex matching is linear-time. Monitor queue rejects, queue wait, timeout and worker-error rates during rollout.
 ### Stage 2: ML Classifiers
 
 | Classifier           | Model                                                             | Threshold                         | Purpose                                                   |
@@ -150,7 +152,7 @@ Review UI: OpenSearch dashboard with filtered views per content type. Reviewer a
   ops.
 - **No ML model is a hard gate.** ML scores are advisory below configurable thresholds. The pre-filter (Stage 1) is the
   only hard gate — it uses deterministic rules.
-- **Admin regexes cannot block the API event loop.** Evaluation and syntax validation run in bounded worker threads; timeout, overload, worker failure and invalid legacy patterns fail closed.
+- **Admin regexes cannot block the API event loop.** Evaluation and syntax validation run in bounded worker threads. Capacity exhaustion returns retryable 503 without a policy decision; timeout, worker failure, pattern-limit and invalid legacy patterns remain fail-closed.
 - **BLOCK decisions are reversible on appeal.** A BLOCK'd partner can appeal via support. The content team reviews and
   can overrule (logged in audit table).
 - **Near-duplicate image detection cross-references all stores.** A product image uploaded to one store that matches
