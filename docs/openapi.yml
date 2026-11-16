@@ -13413,6 +13413,24 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503':
+          description: Moderation regex worker capacity is temporarily exhausted; retry the request after the supplied delay.
+          headers:
+            Retry-After:
+              description: Suggested delay before a bounded retry.
+              schema:
+                type: integer
+                example: 3
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+              example:
+                error:
+                  code: MODERATION_CAPACITY
+                  message: Moderation is temporarily at capacity; retry shortly
+                  details:
+                    retryAfterSec: 3
   /moderation/blocklist/{id}:
     delete:
       tags:
@@ -13647,6 +13665,24 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503':
+          description: Moderation regex worker capacity is temporarily exhausted; retry the request after the supplied delay.
+          headers:
+            Retry-After:
+              description: Suggested delay before a bounded retry.
+              schema:
+                type: integer
+                example: 3
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+              example:
+                error:
+                  code: MODERATION_CAPACITY
+                  message: Moderation is temporarily at capacity; retry shortly
+                  details:
+                    retryAfterSec: 3
   /moderation/rules/{id}:
     patch:
       tags:
@@ -13705,6 +13741,24 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503':
+          description: Moderation regex worker capacity is temporarily exhausted; retry the request after the supplied delay.
+          headers:
+            Retry-After:
+              description: Suggested delay before a bounded retry.
+              schema:
+                type: integer
+                example: 3
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+              example:
+                error:
+                  code: MODERATION_CAPACITY
+                  message: Moderation is temporarily at capacity; retry shortly
+                  details:
+                    retryAfterSec: 3
     delete:
       tags:
       - Moderation
