@@ -274,3 +274,10 @@ The current owner-side Actions runner-allocation recovery steps and the remainin
 - Do not apply inventory repairs or publish a Bihar city from inferred/placeholder data.
 
 This section does not authorize spend changes, production configuration changes, inventory adjustments or city activation.
+
+
+## 16. Architecture review — 2026-11-16
+
+The latest source-backed review is [Architecture review — 2026-11-16, fourth pass](audit/architecture-review-2026-11-16-fourth-pass.md) (reviewed `master` SHA `821450aee4172e3632481516a6185d3270388ef6`). It includes PRs #249–#251, the current zero-runner CI evidence, remaining rider/add-items/inventory/moderation/city/ETA issues and the release decision.
+
+The review is not a release certification. No project tests executed in the latest master Actions runs. Keep the manual exact-SHA gate in §14; do not merge or deploy without real runner-backed checks.
