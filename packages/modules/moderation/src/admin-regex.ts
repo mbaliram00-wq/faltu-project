@@ -3,14 +3,38 @@ import { Worker } from 'node:worker_threads';
 export const MAX_ADMIN_REGEX_PATTERNS_PER_PASS = 128;
 export const ADMIN_REGEX_WORKER_TIMEOUT_MS = 100;
 export const ADMIN_REGEX_WORKER_STARTUP_TIMEOUT_MS = 1_000;
+export const ADMIN_REGEX_QUEUE_WAIT_TIMEOUT_MS = 2_500;
 export const MAX_ADMIN_REGEX_PATTERN_LENGTH = 256;
-const MAX_CONCURRENT_ADMIN_REGEX_WORKERS = 4;
+export const MAX_CONCURRENT_ADMIN_REGEX_WORKERS = 4;
+export const MAX_QUEUED_ADMIN_REGEX_WORKERS = 8;
 
 type PatternInput = { pattern: string };
 
+export type AdminRegexMetricEvent =
+  | 'worker_started'
+  | 'worker_queued'
+  | 'queue_admitted'
+  | 'capacity_rejected'
+  | 'queue_timeout'
+  | 'pattern_limit'
+  | 'execution_timeout'
+  | 'worker_error'
+  | 'completed';
+
+export interface AdminRegexMetric {
+  event: AdminRegexMetricEvent;
+  activeWorkers: number;
+  queuedWorkers: number;
+  durationMs?: number;
+  queueWaitMs?: number;
+}
+
+/** Metrics use a closed event vocabulary and contain no content, IDs or patterns. */
+export type AdminRegexMetricObserver = (metric: AdminRegexMetric) => void;
+
 export type AdminRegexEvaluation =
   | { status: 'ok'; matched: number[]; invalid: number[] }
-  | { status: 'timeout' | 'overloaded' | 'worker_error' };
+  | { status: 'timeout' | 'overloaded' | 'pattern_limit' | 'worker_error' };
 
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads');
@@ -32,29 +56,108 @@ setImmediate(() => {
 
 let activeWorkers = 0;
 
+interface QueueWaiter {
+  queuedAt: number;
+  timer: ReturnType<typeof setTimeout>;
+  resolve: (queueWaitMs: number | null) => void;
+}
+
+const workerQueue: QueueWaiter[] = [];
+
+function notify(
+  observer: AdminRegexMetricObserver | undefined,
+  event: AdminRegexMetricEvent,
+  extra: Pick<AdminRegexMetric, 'durationMs' | 'queueWaitMs'> = {},
+): void {
+  if (!observer) return;
+  try {
+    observer({
+      event,
+      activeWorkers,
+      queuedWorkers: workerQueue.length,
+      ...extra,
+    });
+  } catch {
+    // Telemetry must never affect moderation decisions or worker admission.
+  }
+}
+
+/**
+ * Reserve one bounded worker slot. FIFO waiters are admitted directly when a
+ * slot finishes; queued work is capped and expires instead of accumulating.
+ */
+async function acquireWorkerSlot(
+  observer?: AdminRegexMetricObserver,
+): Promise<number | null> {
+  if (activeWorkers < MAX_CONCURRENT_ADMIN_REGEX_WORKERS && workerQueue.length === 0) {
+    activeWorkers += 1;
+    notify(observer, 'worker_started');
+    return 0;
+  }
+
+  if (workerQueue.length >= MAX_QUEUED_ADMIN_REGEX_WORKERS) {
+    notify(observer, 'capacity_rejected');
+    return null;
+  }
+
+  return new Promise<number | null>((resolve) => {
+    const waiter: QueueWaiter = {
+      queuedAt: Date.now(),
+      timer: setTimeout(() => {
+        const index = workerQueue.indexOf(waiter);
+        if (index < 0) return;
+        workerQueue.splice(index, 1);
+        notify(observer, 'queue_timeout');
+        resolve(null);
+      }, ADMIN_REGEX_QUEUE_WAIT_TIMEOUT_MS),
+      resolve,
+    };
+    workerQueue.push(waiter);
+    notify(observer, 'worker_queued');
+  });
+}
+
+/**
+ * Release a slot or hand it directly to the oldest waiter. The active count
+ * remains reserved during a hand-off, so the process cap cannot be exceeded.
+ */
+function releaseWorkerSlot(observer?: AdminRegexMetricObserver): void {
+  const next = workerQueue.shift();
+  if (next) {
+    clearTimeout(next.timer);
+    const queueWaitMs = Math.max(0, Date.now() - next.queuedAt);
+    notify(observer, 'queue_admitted', { queueWaitMs });
+    activeWorkers += 0;
+    next.resolve(queueWaitMs);
+    return;
+  }
+
+  activeWorkers = Math.max(0, activeWorkers - 1);
+}
+
 /**
  * Evaluate administrator-controlled patterns away from the API event loop.
  *
- * The worker is deliberately short-lived and bounded:
- * - at most four concurrent workers per process;
- * - at most 128 patterns in one pass;
- * - a 1 second worker-startup budget and a 100 ms regex-execution budget per pass;
- * - a 256-character maximum for each administrator-controlled pattern;
+ * The worker and admission queue are deliberately bounded:
+ * - at most four concurrent workers and eight queued passes per process;
+ * - a queued pass waits at most 2.5 seconds for admission;
+ * - at most 128 patterns in one pass and 256 characters per pattern;
+ * - a 1 second startup ceiling and 100 ms regex-execution budget;
  * - capped V8 worker heap/stack.
  *
- * Any capacity, timeout or worker failure is returned as a guard state. Callers
- * must fail closed rather than falling back to the main-thread RegExp engine.
+ * Capacity exhaustion is distinct from a policy result. Callers should return
+ * a retryable service-capacity error; timeout, invalid patterns and worker
+ * failures must remain fail-closed. Never fall back to main-thread RegExp.
  */
 export async function evaluateAdminRegexes(
   patterns: PatternInput[],
   text: string | null,
+  observer?: AdminRegexMetricObserver,
 ): Promise<AdminRegexEvaluation> {
   if (patterns.length === 0) return { status: 'ok', matched: [], invalid: [] };
-  if (
-    patterns.length > MAX_ADMIN_REGEX_PATTERNS_PER_PASS ||
-    activeWorkers >= MAX_CONCURRENT_ADMIN_REGEX_WORKERS
-  ) {
-    return { status: 'overloaded' };
+  if (patterns.length > MAX_ADMIN_REGEX_PATTERNS_PER_PASS) {
+    notify(observer, 'pattern_limit');
+    return { status: 'pattern_limit' };
   }
 
   const invalidInput = new Set<number>();
@@ -74,7 +177,11 @@ export async function evaluateAdminRegexes(
     return { status: 'ok', matched: [], invalid: [...invalidInput] };
   }
 
-  activeWorkers += 1;
+  const queueWaitMs = await acquireWorkerSlot(observer);
+  if (queueWaitMs === null) return { status: 'overloaded' };
+  if (queueWaitMs > 0) notify(observer, 'worker_started', { queueWaitMs });
+
+  const workerStartedAt = Date.now();
   let worker: Worker;
   try {
     worker = new Worker(WORKER_SOURCE, {
@@ -87,7 +194,8 @@ export async function evaluateAdminRegexes(
       },
     });
   } catch {
-    activeWorkers -= 1;
+    notify(observer, 'worker_error', { durationMs: Date.now() - workerStartedAt });
+    releaseWorkerSlot(observer);
     return { status: 'worker_error' };
   }
 
@@ -106,7 +214,14 @@ export async function evaluateAdminRegexes(
       } catch {
         // The worker is already exiting; keep the fail-closed result.
       } finally {
-        activeWorkers = Math.max(0, activeWorkers - 1);
+        const durationMs = Math.max(0, Date.now() - workerStartedAt);
+        if (result.status === 'ok') notify(observer, 'completed', { durationMs });
+        else if (result.status === 'timeout') {
+          notify(observer, 'execution_timeout', { durationMs });
+        } else {
+          notify(observer, 'worker_error', { durationMs });
+        }
+        releaseWorkerSlot(observer);
         resolve(result);
       }
     };
