@@ -1,10 +1,27 @@
 import { z } from 'zod';
 
-function isUnsafeProductionSecret(value: string): boolean {
+function isPlaceholderProductionValue(value: string): boolean {
   const normalized = value.trim().toLowerCase();
-  return normalized.length < 32 || new Set(normalized).size < 12 ||
-    /^(?:<|replace|change|changeme|example|placeholder|development|dev-only|local-dev)/.test(normalized) ||
+  return normalized.length === 0 ||
+    /^(?:<|replace|change|changeme|example|placeholder|your(?:[-_ ]|$)|development|dev-only|local-dev)/.test(normalized) ||
     new Set(['development-secret-not-for-production', 'development-docker-secret-at-least-32-chars!!', 'dev-webhook-secret-change-me', 'werpassword']).has(normalized);
+}
+
+function isUnsafeProductionSecret(value: string): boolean {
+  const normalized = value.trim();
+  return normalized.length !== value.length ||
+    isPlaceholderProductionValue(normalized) ||
+    normalized.length < 32 ||
+    new Set(normalized.toLowerCase()).size < 12;
+}
+
+/** Provider-issued secrets may be shorter than our own HMAC keys, but never placeholders. */
+function isUnsafeProviderSecret(value: string): boolean {
+  const normalized = value.trim();
+  return normalized.length !== value.length ||
+    isPlaceholderProductionValue(normalized) ||
+    normalized.length < 16 ||
+    new Set(normalized.toLowerCase()).size < 8;
 }
 
 function isLoopbackHost(hostname: string): boolean {
@@ -138,8 +155,16 @@ const envSchema = z.object({
       addIssue('PAYMENT_WEBHOOK_SECRET', 'Production PAYMENT_WEBHOOK_SECRET must be a unique random secret of at least 32 characters');
     }
 
-    if (env.REDIS_FALLBACK_URL && !isSecureRedisUrl(env.REDIS_FALLBACK_URL)) {
-      addIssue('REDIS_FALLBACK_URL', 'Production fallback Redis must use rediss://, a unique password of at least 32 characters and a non-loopback host');
+    if (env.REDIS_FALLBACK_URL) {
+      if (!isSecureRedisUrl(env.REDIS_FALLBACK_URL)) {
+        addIssue('REDIS_FALLBACK_URL', 'Production fallback Redis must use rediss://, a unique password of at least 32 characters and a non-loopback host');
+      } else {
+        const primaryRedis = new URL(env.REDIS_URL);
+        const fallbackRedis = new URL(env.REDIS_FALLBACK_URL);
+        if (decodeURIComponent(primaryRedis.password) === decodeURIComponent(fallbackRedis.password)) {
+          addIssue('REDIS_FALLBACK_URL', 'Production fallback Redis must not reuse the primary Redis password');
+        }
+      }
     }
 
     try {
@@ -168,8 +193,16 @@ const envSchema = z.object({
     if (env.RAZORPAY_KEY_ID || env.RAZORPAY_KEY_SECRET || env.RAZORPAY_WEBHOOK_SECRET) {
       if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET || !env.RAZORPAY_WEBHOOK_SECRET) {
         addIssue('RAZORPAY_KEY_ID', 'Configure the Razorpay key id, key secret and webhook secret together');
-      } else if (isUnsafeProductionSecret(env.RAZORPAY_WEBHOOK_SECRET)) {
-        addIssue('RAZORPAY_WEBHOOK_SECRET', 'Production Razorpay webhook secret must be unique, random and at least 32 characters');
+      } else {
+        if (isPlaceholderProductionValue(env.RAZORPAY_KEY_ID)) {
+          addIssue('RAZORPAY_KEY_ID', 'Production Razorpay key ID must be an actual provider-issued value, not a placeholder');
+        }
+        if (isUnsafeProviderSecret(env.RAZORPAY_KEY_SECRET)) {
+          addIssue('RAZORPAY_KEY_SECRET', 'Production Razorpay key secret must be a non-placeholder provider-issued secret of at least 16 characters');
+        }
+        if (isUnsafeProductionSecret(env.RAZORPAY_WEBHOOK_SECRET)) {
+          addIssue('RAZORPAY_WEBHOOK_SECRET', 'Production Razorpay webhook secret must be unique, random and at least 32 characters');
+        }
       }
     }
   }
