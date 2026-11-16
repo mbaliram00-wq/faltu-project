@@ -4,7 +4,7 @@
  * Token: paste JWT from `pnpm mint-token supplier` (dev only).
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -29,6 +29,7 @@ import {
   type StoreProduct,
 } from '@faltu/api-client';
 import { useFaltuTheme } from '@faltu/web-tokens/rn';
+import { formatIndianNumber as fmt, formatPaisa as paisa, shortId as short } from './src/lib/format';
 
 interface SupplyOrder {
   id: string;
@@ -69,10 +70,6 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'profile', label: 'Profile', icon: 'user' },
 ];
 
-const paisa = (p: number) => `₹${(p / 100).toFixed(2)}`;
-const fmt = (n: number) => n.toLocaleString('en-IN');
-const short = (id: string) => id.slice(0, 8);
-
 function useApi(getToken: () => string | null) {
   return useMemo(
     () => createApiClient({ baseUrl: API_BASE, getToken }),
@@ -84,17 +81,39 @@ function useStoreScope(api: ReturnType<typeof createApiClient>, token: string) {
   const [storeId, setStoreId] = useState(DEMO_STORE);
   const [me, setMe] = useState<AuthUser | null>(null);
   const [store, setStore] = useState<Store | null>(null);
-  useMemo(() => {
-    if (!token) return;
+  useEffect(() => {
+    let cancelled = false;
+    if (!token) {
+      setMe(null);
+      setStore(null);
+      setStoreId(DEMO_STORE);
+      return;
+    }
+
     void (async () => {
       try {
         const u = await api.me();
+        if (cancelled) return;
         setMe(u);
         const sid = (u.storeId as string | undefined) || DEMO_STORE;
         setStoreId(sid);
-        try { setStore(await api.getStore(sid)); } catch { /* ok */ }
-      } catch { /* screens surface errors */ }
+        try {
+          const resolvedStore = await api.getStore(sid);
+          if (!cancelled) setStore(resolvedStore);
+        } catch {
+          if (!cancelled) setStore(null);
+        }
+      } catch {
+        if (!cancelled) {
+          setMe(null);
+          setStore(null);
+        }
+      }
     })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [api, token]);
   return { storeId, me, store };
 }
@@ -133,7 +152,9 @@ function DashboardTab({
     } catch { /* ok */ } finally { setLoading(false); }
   }, [api, storeId]);
 
-  useMemo(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const lowStock = inventory.filter((i) => i.available <= 5).length;
   const pendingOrders = orders.filter((o) => o.status === 'CREATED').length;
@@ -216,7 +237,9 @@ function StockTab({
     } catch { /* ok */ } finally { setLoading(false); setRefreshing(false); }
   }, [api, storeId, query]);
 
-  useMemo(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const onRefresh = useCallback(() => { setRefreshing(true); void load(); }, [load]);
 
@@ -319,7 +342,9 @@ function OrdersTab({
     } catch { /* ok */ } finally { setLoading(false); setRefreshing(false); }
   }, [api]);
 
-  useMemo(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const onRefresh = useCallback(() => { setRefreshing(true); void load(); }, [load]);
 
@@ -423,7 +448,9 @@ function PricingTab({
     } catch { /* ok */ } finally { setLoading(false); setRefreshing(false); }
   }, [api, storeId]);
 
-  useMemo(() => { if (storeId) void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (storeId) void load();
+  }, [load, storeId]);
 
   const onRefresh = useCallback(() => { setRefreshing(true); void load(); }, [load]);
 
@@ -488,7 +515,9 @@ function SettlementsTab({
     } catch { /* ok */ } finally { setLoading(false); setRefreshing(false); }
   }, [api]);
 
-  useMemo(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const onRefresh = useCallback(() => { setRefreshing(true); void load(); }, [load]);
 
@@ -555,7 +584,9 @@ function NotificationsTab({
     } catch { /* ok */ } finally { setLoading(false); setRefreshing(false); }
   }, [api]);
 
-  useMemo(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const onRefresh = useCallback(() => { setRefreshing(true); void load(); }, [load]);
 
@@ -635,7 +666,9 @@ function ProfileTab({
     } catch { /* ok */ } finally { setLoading(false); }
   }, [api, storeId]);
 
-  useMemo(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const totalStock = inventory.reduce((a, i) => a + (i.available ?? 0), 0);
 
