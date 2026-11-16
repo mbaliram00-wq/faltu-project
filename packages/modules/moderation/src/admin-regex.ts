@@ -128,7 +128,7 @@ function releaseWorkerSlot(observer?: AdminRegexMetricObserver): void {
     clearTimeout(next.timer);
     const queueWaitMs = Math.max(0, Date.now() - next.queuedAt);
     notify(observer, 'queue_admitted', { queueWaitMs });
-    activeWorkers += 0;
+    // The active slot is transferred to this waiter without changing the count.
     next.resolve(queueWaitMs);
     return;
   }
