@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { AppError } from '@faltu/utils/error';
 
 export const MAX_ADMIN_REGEX_PATTERNS_PER_PASS = 128;
 export const ADMIN_REGEX_WORKER_TIMEOUT_MS = 100;
@@ -32,6 +33,16 @@ export interface AdminRegexMetric {
 
 /** Metrics use a closed event vocabulary and contain no content, IDs or patterns. */
 export type AdminRegexMetricObserver = (metric: AdminRegexMetric) => void;
+
+export function moderationRegexCapacityError(): AppError {
+  return new AppError(
+    503,
+    'MODERATION_CAPACITY',
+    'Moderation is temporarily at capacity; retry shortly',
+    { retryAfterSec: 3 },
+    { 'Retry-After': '3' },
+  );
+}
 
 export type AdminRegexEvaluation =
   | { status: 'ok'; matched: number[]; invalid: number[] }
@@ -285,5 +296,6 @@ export async function evaluateAdminRegexes(
 /** Validate syntax in the same bounded worker used for live matching. */
 export async function isAdminRegexPatternValid(pattern: string): Promise<boolean> {
   const result = await evaluateAdminRegexes([{ pattern }], null);
+  if (result.status === 'overloaded') throw moderationRegexCapacityError();
   return result.status === 'ok' && result.invalid.length === 0;
 }
