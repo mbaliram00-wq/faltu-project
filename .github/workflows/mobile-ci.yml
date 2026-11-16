@@ -36,9 +36,9 @@ jobs:
       matrix:
         app: [admin-mobile, buyer-mobile, dark-store-mobile, delivery-mobile, manager-mobile, picker-mobile, restaurant-mobile, supplier-mobile, support-mobile]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned # pinned
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned # pinned
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned # pinned
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
         with:
           node-version: 24
           cache: pnpm
@@ -70,7 +70,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # pinned # pinned
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # pinned
         with:
           distribution: temurin
           java-version: '17'
@@ -79,7 +79,7 @@ jobs:
         run: cd apps/${{ matrix.app }}/android && ./gradlew assembleDebug --no-daemon
       - name: Upload APK
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned # pinned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: ${{ matrix.app }}-debug-apk
           path: apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/*.apk
