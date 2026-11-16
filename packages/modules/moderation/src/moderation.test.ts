@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   moderateText,
+  assertAdminRegexPatternSafe,
   createBlocklistEntry,
   deleteBlocklistEntry,
   listReviews,
@@ -243,17 +244,30 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
     );
   });
 
-  it('blocklist: exact BLOCK and regex FLAG entries', () => {
+  it('blocklist: exact BLOCK and regex FLAG entries', async () => {
     const entries = [
       { id: 'a', pattern: 'buy followers', type: 'exact', reason: 'SPAM', action: 'BLOCK', enabled: true },
-      { id: 'b', pattern: 'scam', type: 'exact', reason: 'PROFANITY', action: 'FLAG', enabled: true },
+      { id: 'b', pattern: 'scam', type: 'regex', reason: 'PROFANITY', action: 'FLAG', enabled: true },
     ];
-    expect(blocklistPrefilter('BUY FOLLOWERS now', entries)).toEqual(
+    expect(await blocklistPrefilter('BUY FOLLOWERS now', entries)).toEqual(
       expect.arrayContaining([expect.objectContaining({ action: 'BLOCK' })]),
     );
-    expect(blocklistPrefilter('this looks like a scam', entries)).toEqual(
+    expect(await blocklistPrefilter('this looks like a scam', entries)).toEqual(
       expect.arrayContaining([expect.objectContaining({ action: 'FLAG' })]),
     );
+  });
+
+  it('legacy invalid blocklist regex fails closed', async () => {
+    const hits = await blocklistPrefilter('ordinary description', [
+      { pattern: '(', type: 'regex', action: 'FLAG' },
+    ]);
+    expect(hits).toEqual([
+      expect.objectContaining({
+        rule: 'blocklist_invalid_regex',
+        action: 'BLOCK',
+        reason: 'MODERATION_REGEX_INVALID',
+      }),
+    ]);
   });
 
   it('policy: medical claims BLOCK, alcohol in non-alcohol category BLOCK', () => {
@@ -266,29 +280,53 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
     expect(policyPrefilter('smooth vodka taste', 'Alcohol')).toEqual([]);
   });
 
-  it('db rules: BLOCK/FLAG on match, disabled skipped, bad regex safe', () => {
+  it('db rules: BLOCK/FLAG on match, disabled skipped, invalid regex fails closed', async () => {
     const rules: PolicyRuleView[] = [
       { id: '1', name: 'scam_words', pattern: 'lose weight fast', action: 'BLOCK', reason: 'CUSTOM_RULE', excludeCategories: [], enabled: true },
       { id: '2', name: 'vape_flag', pattern: 'vape', action: 'FLAG', reason: 'NICOTINE', excludeCategories: [], enabled: true },
       { id: '3', name: 'off', pattern: 'never', action: 'BLOCK', reason: 'X', excludeCategories: [], enabled: false },
       { id: '4', name: 'broken', pattern: '(', action: 'BLOCK', reason: 'X', excludeCategories: [], enabled: true },
     ];
-    expect(rulePrefilter('LOSE WEIGHT FAST today', undefined, rules)).toEqual(
+    expect(await rulePrefilter('LOSE WEIGHT FAST today', undefined, rules)).toEqual(
       expect.arrayContaining([expect.objectContaining({ rule: 'scam_words', action: 'BLOCK', reason: 'CUSTOM_RULE' })]),
     );
-    expect(rulePrefilter('try my vape', 'Tobacco', rules)).toEqual(
+    expect(await rulePrefilter('try my vape', 'Tobacco', rules)).toEqual(
       expect.arrayContaining([expect.objectContaining({ rule: 'vape_flag', action: 'FLAG' })]),
     );
-    expect(rulePrefilter('never gonna happen', undefined, rules)).toEqual([]);
-    expect(rulePrefilter('weird ( text', undefined, rules)).toEqual([]);
+    expect((await rulePrefilter('never gonna happen', undefined, rules)).map((hit) => hit.rule)).toEqual(['broken']);
+    expect(await rulePrefilter('weird ( text', undefined, rules)).toEqual([
+      expect.objectContaining({ rule: 'broken', action: 'BLOCK', reason: 'MODERATION_REGEX_INVALID' }),
+    ]);
   });
 
-  it('db rules: excludeCategories suppresses match', () => {
+  it('fails closed when active policy regexes exceed the worker pattern budget', async () => {
+    const rules: PolicyRuleView[] = Array.from(
+      { length: 129 },
+      (_, index) => ({
+        id: String(index),
+        name: `rule_${index}`,
+        pattern: 'safe',
+        action: 'FLAG' as const,
+        reason: null,
+        excludeCategories: [],
+        enabled: true,
+      }),
+    );
+    expect(await rulePrefilter('ordinary text', undefined, rules)).toEqual([
+      expect.objectContaining({
+        rule: 'moderation_regex_guard',
+        action: 'BLOCK',
+        reason: 'MODERATION_REGEX_CAPACITY',
+      }),
+    ]);
+  });
+
+  it('db rules: excludeCategories suppresses match', async () => {
     const rules: PolicyRuleView[] = [
       { id: '1', name: 'alcohol_words', pattern: 'vodka', action: 'BLOCK', reason: 'ALCOHOL', excludeCategories: ['alcohol', 'wine', 'beer', 'spirit'], enabled: true },
     ];
-    expect(rulePrefilter('smooth vodka taste', 'Alcohol', rules)).toEqual([]);
-    expect(rulePrefilter('smooth vodka taste', 'Beverages', rules)).toEqual(
+    expect(await rulePrefilter('smooth vodka taste', 'Alcohol', rules)).toEqual([]);
+    expect(await rulePrefilter('smooth vodka taste', 'Beverages', rules)).toEqual(
       expect.arrayContaining([expect.objectContaining({ rule: 'alcohol_words', action: 'BLOCK' })]),
     );
   });
@@ -311,6 +349,44 @@ describe('moderation service', () => {
     expect(out.decision).toBe('ALLOW');
     expect(out.reviewId).toBeNull();
     expect(deps.reviews.size).toBe(0);
+  });
+
+  it('enforces bounded regex validation when service functions are called directly', async () => {
+    const deps = makeDeps();
+
+    await expect(
+      createBlocklistEntry(deps, {
+        pattern: '(',
+        type: 'regex',
+      }),
+    ).rejects.toThrow('pattern is invalid or exceeds the moderation regex safety budget');
+    expect(deps.blocklist.size).toBe(0);
+
+    await expect(
+      createRule(deps, {
+        name: 'unsafe_rule',
+        pattern: '(',
+        action: 'BLOCK',
+      }),
+    ).rejects.toThrow('pattern is invalid or exceeds the moderation regex safety budget');
+    expect(deps.rules.size).toBe(0);
+
+    const created = await createRule(deps, {
+      name: 'safe_rule',
+      pattern: 'safe',
+      action: 'BLOCK',
+    });
+    await expect(
+      updateRule(deps, created.id, { pattern: '(' }),
+    ).rejects.toThrow('pattern is invalid or exceeds the moderation regex safety budget');
+    expect(deps.rules.get(created.id)?.pattern).toBe('safe');
+  });
+
+  it('rejects invalid admin patterns through the bounded validator', async () => {
+    await expect(assertAdminRegexPatternSafe('(')).rejects.toThrow(
+      'pattern is invalid or exceeds the moderation regex safety budget',
+    );
+    await expect(assertAdminRegexPatternSafe('lose weight')).resolves.toBeUndefined();
   });
 
   it('SLA scan escalates only overdue PENDING reviews', async () => {

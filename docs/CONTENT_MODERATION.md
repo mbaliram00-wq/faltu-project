@@ -1,6 +1,6 @@
 # Content Moderation Service (:3025)
 
-**Last Updated:** 2026-08-05
+**Last Updated:** 2026-11-16
 **Status: Partial** — Stage 1 pre-filter (zero-ML hard gate) + Stage 3 policy engine + human review queue live at `/moderation` (admin). ML classifiers, image hashing, gRPC, support-ticket PII remain target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
@@ -9,7 +9,7 @@
 
 | Piece | Behavior |
 | --- | --- |
-| Pre-filter (Stage 1) | Built-in always-on rules: PII phone/email/UPI + HTML/script injection → **BLOCK**; spam (repeated chars/words, >5 emoji) → **FLAG**. DB blocklist (exact/regex, BLOCK or FLAG action) — seeded defaults + admin CRUD |
+| Pre-filter (Stage 1) | Built-in always-on rules: PII phone/email/UPI + HTML/script injection → **BLOCK**; spam (repeated chars/words, >5 emoji) → **FLAG**. Exact DB blocklist checks run in-process; admin-managed blocklist/policy regexes run in bounded worker threads (4 concurrent workers/process, 128 patterns/pass, 100 ms/pass). Timeout, overload, worker error and invalid legacy patterns fail closed as **BLOCK** + review. |
 | Policy engine (Stage 3) | Medical claims in product descriptions → **BLOCK** (legal flag); alcohol terms in non-alcohol category → **BLOCK**; **DB policy rules** (admin-managed regexes: pattern, BLOCK/FLAG action, optional `excludeCategories`) merge with code rules in `moderateText` |
 | Decision | Any BLOCK wins, then FLAG, else ALLOW. BLOCK → `ModerationResult` + P0 review (appeal); FLAG → result + P2 review (24h SLA); ALLOW → result only |
 | Review queue | `GET /moderation/queue?status=` · `PATCH /moderation/queue/:id` — APPROVE overrules result to ALLOW, REJECT keeps decision, ESCALATE marks escalatedAt. **SLA cron hook** `POST /moderation/sla-scan` (admin): PENDING reviews past priority SLA (P0 = 24h, P2 = 48h) → status ESCALATED + `escalatedAt`; optional `olderThanMs` override; idempotent |
@@ -36,8 +36,8 @@ Content Submitted
     │
     ▼
 ┌─────────────────────────────────────┐
-│  Stage 1: Pre-filter (sub-10ms)    │
-│  Blocklist match, regex patterns    │
+│  Stage 1: Pre-filter (bounded)      │
+│  Exact match + isolated regex worker│
 │  Immediate BLOCK on hits            │
 └──────────┬──────────────────────────┘
            │
@@ -89,6 +89,18 @@ Zero-ML, always-on rules:
 | Regex: HTML/script injection                         | All text                          | BLOCK                     |
 | Known spam patterns (repeated text, excessive emoji) | Reviews                           | FLAG                      |
 
+### Admin-configured regex safety
+
+Administrator-controlled blocklist and policy regexes are never compiled or evaluated on the API event loop.
+
+- Each evaluation uses a short-lived Node worker thread with a 1 second startup ceiling and a 100 ms regex-execution budget, a 256-character pattern ceiling, bounded V8 heap/stack and a hard termination path.
+- A process runs at most four regex workers concurrently; one pass accepts at most 128 regex patterns.
+- Worker timeout, worker failure or concurrency/pattern-cap exhaustion produces a deterministic BLOCK reason (`MODERATION_REGEX_TIMEOUT`, `MODERATION_REGEX_WORKER_ERROR` or `MODERATION_REGEX_CAPACITY`).
+- Invalid legacy patterns produce `MODERATION_REGEX_INVALID` and a BLOCK. They are not silently skipped and never fall back to main-thread `RegExp`.
+- New and updated admin regexes are syntax-validated using the same bounded worker before persistence.
+- Operators must inspect existing blocklist/policy rules after rollout. Any invalid pattern or pattern that repeatedly reaches the 100 ms guard must be replaced or removed through the admin workflow. Do not relax the timeout or use a main-thread fallback to restore availability.
+
+This is a bounded-execution mitigation, not a claim that JavaScript regex matching is linear-time. Worker capacity and false-positive BLOCK volume must be monitored during rollout.
 ### Stage 2: ML Classifiers
 
 | Classifier           | Model                                                             | Threshold                         | Purpose                                                   |
@@ -138,6 +150,7 @@ Review UI: OpenSearch dashboard with filtered views per content type. Reviewer a
   ops.
 - **No ML model is a hard gate.** ML scores are advisory below configurable thresholds. The pre-filter (Stage 1) is the
   only hard gate — it uses deterministic rules.
+- **Admin regexes cannot block the API event loop.** Evaluation and syntax validation run in bounded worker threads; timeout, overload, worker failure and invalid legacy patterns fail closed.
 - **BLOCK decisions are reversible on appeal.** A BLOCK'd partner can appeal via support. The content team reviews and
   can overrule (logged in audit table).
 - **Near-duplicate image detection cross-references all stores.** A product image uploaded to one store that matches

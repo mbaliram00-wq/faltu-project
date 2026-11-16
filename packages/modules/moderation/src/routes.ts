@@ -54,7 +54,8 @@ export function createModerationRoutes(deps: ModerationRouteDeps): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req, res) => {
-      const entry = await service.createBlocklistEntry(deps, service.parseBlocklistCreate(req.body));
+      const input = service.parseBlocklistCreate(req.body);
+      const entry = await service.createBlocklistEntry(deps, input);
       res.status(201).json(entry);
     }),
   );
@@ -83,7 +84,8 @@ export function createModerationRoutes(deps: ModerationRouteDeps): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req, res) => {
-      const rule = await service.createRule(deps, service.parseRuleCreate(req.body));
+      const input = service.parseRuleCreate(req.body);
+      const rule = await service.createRule(deps, input);
       res.status(201).json(rule);
     }),
   );
@@ -93,7 +95,8 @@ export function createModerationRoutes(deps: ModerationRouteDeps): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req, res) => {
-      const rule = await service.updateRule(deps, String(req.params['id'] ?? ''), service.parseRulePatch(req.body));
+      const input = service.parseRulePatch(req.body);
+      const rule = await service.updateRule(deps, String(req.params['id'] ?? ''), input);
       res.json(rule);
     }),
   );

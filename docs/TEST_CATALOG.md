@@ -296,8 +296,9 @@
 | `packages/modules/inventory/src/routes-idempotent.test.ts` | inventory | 5 tests |
 | `packages/modules/map-match/src/map-match.test.ts` | map-match | 10 tests |
 | `packages/modules/map-match/src/routes.auth.test.ts` | map-match | 3 tests |
+| `packages/modules/moderation/src/admin-regex.test.ts` | moderation | 5 tests |
 | `packages/modules/moderation/src/classifier.test.ts` | moderation | 10 tests |
-| `packages/modules/moderation/src/moderation.test.ts` | moderation | 29 tests |
+| `packages/modules/moderation/src/moderation.test.ts` | moderation | 33 tests |
 | `packages/modules/moderation/src/ticket-classifier.test.ts` | moderation | 14 tests |
 | `packages/modules/notification/src/expo-push.test.ts` | notification | 23 tests |
 | `packages/modules/notification/src/notification.test.ts` | notification | 22 tests |
