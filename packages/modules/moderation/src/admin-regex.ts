@@ -60,6 +60,7 @@ let activeWorkers = 0;
 interface QueueWaiter {
   queuedAt: number;
   timer: ReturnType<typeof setTimeout>;
+  observer?: AdminRegexMetricObserver;
   resolve: (queueWaitMs: number | null) => void;
 }
 
@@ -108,9 +109,10 @@ async function acquireWorkerSlot(
         const index = workerQueue.indexOf(waiter);
         if (index < 0) return;
         workerQueue.splice(index, 1);
-        notify(observer, 'queue_timeout');
+        notify(observer, 'queue_timeout', { queueWaitMs: Math.max(0, Date.now() - waiter.queuedAt) });
         resolve(null);
       }, ADMIN_REGEX_QUEUE_WAIT_TIMEOUT_MS),
+      observer,
       resolve,
     };
     workerQueue.push(waiter);
@@ -127,7 +129,7 @@ function releaseWorkerSlot(observer?: AdminRegexMetricObserver): void {
   if (next) {
     clearTimeout(next.timer);
     const queueWaitMs = Math.max(0, Date.now() - next.queuedAt);
-    notify(observer, 'queue_admitted', { queueWaitMs });
+    notify(next.observer, 'queue_admitted', { queueWaitMs });
     // The active slot is transferred to this waiter without changing the count.
     next.resolve(queueWaitMs);
     return;
