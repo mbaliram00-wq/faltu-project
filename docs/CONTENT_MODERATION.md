@@ -98,7 +98,7 @@ Administrator-controlled blocklist and policy regexes are never compiled or eval
 - Worker queue saturation or queue-wait expiry raises HTTP **503** `MODERATION_CAPACITY` with `Retry-After: 3`. It is thrown before `ModerationResult` or review creation, so capacity pressure is not persisted as a policy BLOCK. Clients must retry with bounded backoff and jitter.
 - Each pass accepts at most 128 patterns. Exceeding that configuration ceiling remains fail-closed with `MODERATION_REGEX_PATTERN_LIMIT`; invalid legacy patterns remain `MODERATION_REGEX_INVALID` BLOCKs.
 - Regex execution timeout and worker startup/runtime failure remain fail-closed BLOCKs (`MODERATION_REGEX_TIMEOUT`, `MODERATION_REGEX_WORKER_ERROR`) with review creation. Never fall back to main-thread `RegExp`.
-- New and updated admin regexes are syntax-validated using the same bounded worker before persistence.
+- New and updated admin regexes are syntax-validated using the same bounded worker before persistence. If that worker pool is saturated, the admin create/update endpoint returns the same retryable 503 instead of reporting an invalid-pattern 400 or mutating the rule.
 - Low-cardinality telemetry is exposed through `moderation_regex_*_total` counters, `moderation_regex_workers_active` / `moderation_regex_workers_queued` gauges, and worker-duration / queue-wait histograms. Labels use only a closed outcome vocabulary; content, patterns, IDs and PII are never metric labels.
 - Operators must inspect existing blocklist/policy rules after rollout. Any invalid pattern or pattern that repeatedly reaches the 100 ms guard must be replaced or removed through the admin workflow. Do not relax the timeout or use a main-thread fallback to restore availability.
 
