@@ -12,6 +12,7 @@
 | `OTP_HMAC_SECRET` | Monolith OTP hashing | Unique random value, at least 32 characters / 12 distinct characters; HMAC key only, not a JWT signing key. |
 | `PAYMENT_WEBHOOK_SECRET` | Faltu shared webhook authentication | Unique random value, at least 32 characters / 12 distinct characters. |
 | `RAZORPAY_WEBHOOK_SECRET` | Razorpay provider signature verification | Required when Razorpay keys are configured; unique random value, at least 32 characters / 12 distinct characters. |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Razorpay API authentication | Configure both together with the webhook secret; reject placeholders. The provider-issued key secret must be at least 16 characters / 8 distinct characters. |
 | `DATABASE_URL` | Monolith / Prisma | Unique database password; PostgreSQL `sslmode=require`, `verify-ca` or `verify-full`; no loopback host. |
 | `REDIS_URL` / `REDIS_FALLBACK_URL` | Session, rate-limit and state storage | `rediss://`, unique password, non-loopback host. |
 | `METRICS_TOKEN` / file | Prometheus scrape authentication | Separate high-entropy credential; never share the API/session secret. |
