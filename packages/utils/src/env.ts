@@ -1,10 +1,29 @@
 import { z } from 'zod';
 
+function isUnsafeProductionSecret(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  return normalized.length < 32 || new Set(normalized).size < 12 ||
+    /^(?:<|replace|change|changeme|example|placeholder|development|dev-only|local-dev)/.test(normalized) ||
+    new Set(['development-secret-not-for-production', 'development-docker-secret-at-least-32-chars!!', 'dev-webhook-secret-change-me', 'werpassword']).has(normalized);
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === 'localhost' || host === '::1' || host === '[::1]' || host === '127.0.0.1' || host.endsWith('.localhost');
+}
+
+function isSecureRedisUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'rediss:' && !isLoopbackHost(url.hostname) && !isUnsafeProductionSecret(decodeURIComponent(url.password));
+  } catch { return false; }
+}
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().default(3000),
   DATABASE_URL: z.string().url().default('postgresql://faltu:werpassword@localhost:5434/faltudb?schema=public'),
   REDIS_URL: z.string().default('redis://localhost:6379'),
+  REDIS_FALLBACK_URL: z.string().optional(),
   OTP_HMAC_SECRET: z.string().min(32),
   /** Stage 1 payment webhook shared secret (header `x-webhook-secret`). */
   PAYMENT_WEBHOOK_SECRET: z.string().min(8).default('dev-webhook-secret-change-me'),
@@ -31,7 +50,7 @@ const envSchema = z.object({
   RAZORPAY_API_BASE: z.string().url().default('https://api.razorpay.com/v1'),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
   /**
-   * Explicit opt-in for `POST /auth/dev-login` (mints JWTs for an existing userId).
+   * Explicit opt-in for `POST /auth/dev-login` (mints a local session for an existing userId).
    * May be enabled only with NODE_ENV=development; test and production
    * configurations fail fast if this is set to '1'.
    */
@@ -60,23 +79,6 @@ const envSchema = z.object({
   FCM_SERVICE_ACCOUNT: z.string().optional(), // FCM HTTP v1 service account (path or inline JSON); unset = console
   SMS_WEBHOOK_URL: z.string().optional(), // generic SMS gateway webhook; unset = console
   EMAIL_WEBHOOK_URL: z.string().optional(), // generic email provider webhook; unset = console
-function isUnsafeProductionSecret(value: string): boolean {
-  const normalized = value.trim().toLowerCase();
-  return normalized.length < 32 ||
-    /^(?:<|replace|change|changeme|example|placeholder|development|dev-only|local-dev)/.test(normalized) ||
-    new Set([
-      'development-secret-not-for-production',
-      'development-docker-secret-at-least-32-chars!!',
-      'dev-webhook-secret-change-me',
-      'werpassword',
-    ]).has(normalized);
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  return host === 'localhost' || host === '::1' || host === '[::1]' || host === '127.0.0.1' || host.endsWith('.localhost');
-}
-
 }).superRefine((env, ctx) => {
   const addIssue = (path: string, message: string) => ctx.addIssue({
     code: z.ZodIssueCode.custom,
@@ -89,7 +91,7 @@ function isLoopbackHost(hostname: string): boolean {
   }
 
   if (env.NODE_ENV === 'production') {
-    if (env.AUTH_DEV_LOGIN !== '0') {
+    if (process.env['AUTH_DEV_LOGIN'] !== '0') {
       addIssue('AUTH_DEV_LOGIN', 'Production must explicitly disable AUTH_DEV_LOGIN');
     }
     if (!process.env['DATABASE_URL']?.trim()) {
@@ -100,6 +102,9 @@ function isLoopbackHost(hostname: string): boolean {
       const databasePassword = decodeURIComponent(database.password);
       if (!database.username || isUnsafeProductionSecret(databasePassword)) {
         addIssue('DATABASE_URL', 'Production database credentials must use a unique password of at least 32 characters');
+      }
+      if (!['require', 'verify-ca', 'verify-full'].includes(database.searchParams.get('sslmode') ?? '')) {
+        addIssue('DATABASE_URL', 'Production PostgreSQL connections must explicitly require TLS with sslmode=require or stronger');
       }
       if (isLoopbackHost(database.hostname)) {
         addIssue('DATABASE_URL', 'Production DATABASE_URL must not target a loopback host');
@@ -128,6 +133,10 @@ function isLoopbackHost(hostname: string): boolean {
       addIssue('PAYMENT_WEBHOOK_SECRET', 'Production PAYMENT_WEBHOOK_SECRET must be a unique random secret of at least 32 characters');
     }
 
+    if (env.REDIS_FALLBACK_URL && !isSecureRedisUrl(env.REDIS_FALLBACK_URL)) {
+      addIssue('REDIS_FALLBACK_URL', 'Production fallback Redis must use rediss://, a unique password of at least 32 characters and a non-loopback host');
+    }
+
     try {
       if (new URL(env.API_URL).protocol !== 'https:') {
         addIssue('API_URL', 'Production API_URL must use HTTPS');
@@ -153,6 +162,8 @@ function isLoopbackHost(hostname: string): boolean {
     if (env.RAZORPAY_KEY_ID || env.RAZORPAY_KEY_SECRET || env.RAZORPAY_WEBHOOK_SECRET) {
       if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET || !env.RAZORPAY_WEBHOOK_SECRET) {
         addIssue('RAZORPAY_KEY_ID', 'Configure the Razorpay key id, key secret and webhook secret together');
+      } else if (isUnsafeProductionSecret(env.RAZORPAY_WEBHOOK_SECRET)) {
+        addIssue('RAZORPAY_WEBHOOK_SECRET', 'Production Razorpay webhook secret must be unique, random and at least 32 characters');
       }
     }
   }

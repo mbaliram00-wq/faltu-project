@@ -66,7 +66,7 @@ describe('getEnv', () => {
 describe('production environment safety', () => {
   const productionDefaults = {
     NODE_ENV: 'production',
-    DATABASE_URL: 'postgresql://faltu:DbProd8K4sN7vP3mR9xT2cW6aH5qL1zB@postgres:5432/faltu?schema=public',
+    DATABASE_URL: 'postgresql://faltu:DbProd8K4sN7vP3mR9xT2cW6aH5qL1zB@postgres:5432/faltu?schema=public&sslmode=require',
     REDIS_URL: 'rediss://:RedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-state:6379',
     OTP_HMAC_SECRET: 'OtpProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
     PAYMENT_WEBHOOK_SECRET: 'PaymentProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
@@ -95,6 +95,18 @@ describe('production environment safety', () => {
 
   it('accepts explicit production-safe database, Redis, secret and HTTPS settings', async () => {
     await withProductionEnv({}, (getEnv) => expect(getEnv()).toMatchObject({ NODE_ENV: 'production', AUTH_DEV_LOGIN: '0' }));
+  });
+
+  it('rejects production PostgreSQL URLs without TLS enforcement', async () => {
+    await withProductionEnv({ DATABASE_URL: 'postgresql://faltu:DbProd8K4sN7vP3mR9xT2cW6aH5qL1zB@postgres:5432/faltu?schema=public' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects low-diversity production secrets', async () => {
+    await withProductionEnv({ OTP_HMAC_SECRET: 'a'.repeat(64) }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
   });
 
   it('rejects the committed development database password', async () => {

@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 /**
  * Mint an opaque session token via @faltu/utils/auth.
- * Usage: pnpm mint-token [role] [sub-uuid]
- * Store-scoped roles include demo storeId claim.
+ * Usage: NODE_ENV=development ALLOW_DEV_SESSION_MINT=1 pnpm mint-token [role] [sub-uuid]
+ * Local-only OTP bypass for seeded demo identities; never use with shared or production Redis.
  */
+if (process.env.NODE_ENV !== 'development' || process.env.ALLOW_DEV_SESSION_MINT !== '1') {
+  console.error('Refusing to mint a demo session: set NODE_ENV=development and ALLOW_DEV_SESSION_MINT=1 for isolated local development only.');
+  process.exit(1);
+}
+
 import { createSession } from '../packages/utils/dist/auth.js';
 import { Redis } from 'ioredis';
 

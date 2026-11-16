@@ -5,8 +5,14 @@ dist
 *.tsbuildinfo
 *.md
 .env
-.env.local
-.env.example
+.env.*
+infra/secrets/
+**/infra/secrets/
+**/*service-account*.json
+**/*credentials*.json
+**/*.pem
+**/*.key
+**/*.p12
 .prettierrc
 .nvmrc
 .node-version

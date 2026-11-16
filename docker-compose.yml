@@ -99,7 +99,7 @@ services:
       - REDIS_URL=redis://redis-state:6379
       # Same secret the host .env uses (compose reads .env for substitution) —
       # otherwise the gateway rejects every token the monolith minted.
-      - OTP_HMAC_SECRET=${OTP_HMAC_SECRET:-development-docker-secret-at-least-32-chars!!}
+      - OTP_HMAC_SECRET=${OTP_HMAC_SECRET:?Set a unique OTP_HMAC_SECRET in .env}
       - PORT=3001
     depends_on:
       postgres:
@@ -177,9 +177,9 @@ services:
       - --advertise-rpc-addr
       - redpanda:33145
     ports:
-      - '19092:29092' # Kafka API (KAFKA_BROKER / REDPANDA_BROKERS)
-      - '19644:9644' # Admin API (rpk cluster health)
-      - '18082:28082' # PandaProxy (REST)
+      - '127.0.0.1:19092:29092' # Kafka API (KAFKA_BROKER / REDPANDA_BROKERS)
+      - '127.0.0.1:19644:9644' # Admin API (rpk cluster health)
+      - '127.0.0.1:18082:28082' # PandaProxy (REST)
     volumes:
       - redpanda-data:/var/lib/redpanda/data
     healthcheck:
@@ -204,7 +204,7 @@ services:
       - -c
       - '[ -f /custom_files/config.json ] || valhalla_build_config --mjolnir-tile-dir /custom_files/tiles > /custom_files/config.json; exec valhalla_service /custom_files/config.json'
     ports:
-      - '8002:8002' # routing engine
+      - '127.0.0.1:8002:8002' # routing engine
     volumes:
       - ./infra/valhalla/custom_files:/custom_files
     healthcheck:
@@ -301,7 +301,7 @@ services:
     profiles: ['backup']
     environment:
       - DUMP_FILE=${DUMP_FILE:-}
-      - TARGET_DATABASE_URL=${TARGET_DATABASE_URL:?Set TARGET_DATABASE_URL in .env}
+      - TARGET_DATABASE_URL=${TARGET_DATABASE_URL:-postgresql://faltu:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/faltu_restore_test}
       # prisma migrate status needs the repo toolchain — run it from a checkout.
       - MIGRATE_CHECK=${MIGRATE_CHECK:-0}
     volumes:
