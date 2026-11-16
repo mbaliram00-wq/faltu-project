@@ -60,36 +60,100 @@ const envSchema = z.object({
   FCM_SERVICE_ACCOUNT: z.string().optional(), // FCM HTTP v1 service account (path or inline JSON); unset = console
   SMS_WEBHOOK_URL: z.string().optional(), // generic SMS gateway webhook; unset = console
   EMAIL_WEBHOOK_URL: z.string().optional(), // generic email provider webhook; unset = console
+function isUnsafeProductionSecret(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  return normalized.length < 32 ||
+    /^(?:<|replace|change|changeme|example|placeholder|development|dev-only|local-dev)/.test(normalized) ||
+    new Set([
+      'development-secret-not-for-production',
+      'development-docker-secret-at-least-32-chars!!',
+      'dev-webhook-secret-change-me',
+      'werpassword',
+    ]).has(normalized);
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === 'localhost' || host === '::1' || host === '[::1]' || host === '127.0.0.1' || host.endsWith('.localhost');
+}
+
 }).superRefine((env, ctx) => {
+  const addIssue = (path: string, message: string) => ctx.addIssue({
+    code: z.ZodIssueCode.custom,
+    path: [path],
+    message,
+  });
+
   if (env.AUTH_DEV_LOGIN === '1' && env.NODE_ENV !== 'development') {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['AUTH_DEV_LOGIN'],
-      message: 'AUTH_DEV_LOGIN may be enabled only in development (dev-login mints JWTs for existing userIds)',
-    });
+    addIssue('AUTH_DEV_LOGIN', 'AUTH_DEV_LOGIN may be enabled only in development');
   }
+
   if (env.NODE_ENV === 'production') {
-    if (env.OTP_HMAC_SECRET === 'development-secret-not-for-production') {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['OTP_HMAC_SECRET'],
-        message: 'OTP_HMAC_SECRET must be a real secret in production (the dev default is not acceptable)',
-      });
+    if (env.AUTH_DEV_LOGIN !== '0') {
+      addIssue('AUTH_DEV_LOGIN', 'Production must explicitly disable AUTH_DEV_LOGIN');
     }
-    if (env.PAYMENT_WEBHOOK_SECRET === 'dev-webhook-secret-change-me') {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['PAYMENT_WEBHOOK_SECRET'],
-        message: 'PAYMENT_WEBHOOK_SECRET must be a real secret in production (the dev default is not acceptable)',
-      });
+    if (!process.env['DATABASE_URL']?.trim()) {
+      addIssue('DATABASE_URL', 'DATABASE_URL must be explicitly configured in production');
     }
+    try {
+      const database = new URL(env.DATABASE_URL);
+      const databasePassword = decodeURIComponent(database.password);
+      if (!database.username || isUnsafeProductionSecret(databasePassword)) {
+        addIssue('DATABASE_URL', 'Production database credentials must use a unique password of at least 32 characters');
+      }
+      if (isLoopbackHost(database.hostname)) {
+        addIssue('DATABASE_URL', 'Production DATABASE_URL must not target a loopback host');
+      }
+    } catch {
+      addIssue('DATABASE_URL', 'Production DATABASE_URL must be a valid PostgreSQL URL');
+    }
+
+    try {
+      const redis = new URL(env.REDIS_URL);
+      const redisPassword = decodeURIComponent(redis.password);
+      if (redis.protocol !== 'rediss:' || isUnsafeProductionSecret(redisPassword)) {
+        addIssue('REDIS_URL', 'Production Redis must use rediss:// and a unique password of at least 32 characters');
+      }
+      if (isLoopbackHost(redis.hostname)) {
+        addIssue('REDIS_URL', 'Production REDIS_URL must not target a loopback host');
+      }
+    } catch {
+      addIssue('REDIS_URL', 'Production REDIS_URL must be a valid rediss:// URL');
+    }
+
+    if (isUnsafeProductionSecret(env.OTP_HMAC_SECRET)) {
+      addIssue('OTP_HMAC_SECRET', 'Production OTP_HMAC_SECRET must be a unique random secret of at least 32 characters');
+    }
+    if (isUnsafeProductionSecret(env.PAYMENT_WEBHOOK_SECRET)) {
+      addIssue('PAYMENT_WEBHOOK_SECRET', 'Production PAYMENT_WEBHOOK_SECRET must be a unique random secret of at least 32 characters');
+    }
+
+    try {
+      if (new URL(env.API_URL).protocol !== 'https:') {
+        addIssue('API_URL', 'Production API_URL must use HTTPS');
+      }
+    } catch {
+      addIssue('API_URL', 'Production API_URL must be a valid HTTPS URL');
+    }
+
     const origins = getCorsOrigins(env);
-    if (origins.includes('*') || origins.some((o) => o.includes('*'))) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['CORS_ORIGINS'],
-        message: 'CORS_ORIGINS must not contain wildcards in production',
-      });
+    for (const origin of origins) {
+      try {
+        const parsed = new URL(origin);
+        if (parsed.protocol !== 'https:' || origin.includes('*')) {
+          addIssue('CORS_ORIGINS', 'Every production CORS origin must be an explicit HTTPS origin');
+          break;
+        }
+      } catch {
+        addIssue('CORS_ORIGINS', 'Every production CORS origin must be a valid HTTPS origin');
+        break;
+      }
+    }
+
+    if (env.RAZORPAY_KEY_ID || env.RAZORPAY_KEY_SECRET || env.RAZORPAY_WEBHOOK_SECRET) {
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET || !env.RAZORPAY_WEBHOOK_SECRET) {
+        addIssue('RAZORPAY_KEY_ID', 'Configure the Razorpay key id, key secret and webhook secret together');
+      }
     }
   }
 });

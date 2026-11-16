@@ -63,3 +63,55 @@ describe('getEnv', () => {
   });
 });
 
+describe('production environment safety', () => {
+  const productionDefaults = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://faltu:DbProd8K4sN7vP3mR9xT2cW6aH5qL1zB@postgres:5432/faltu?schema=public',
+    REDIS_URL: 'rediss://:RedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-state:6379',
+    OTP_HMAC_SECRET: 'OtpProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
+    PAYMENT_WEBHOOK_SECRET: 'PaymentProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
+    AUTH_DEV_LOGIN: '0',
+    API_URL: 'https://api.faltu.app',
+    CORS_ORIGINS: 'https://faltu.app,https://admin.faltu.app',
+  };
+
+  async function withProductionEnv(overrides: Record<string, string>, run: (getEnv: () => unknown) => void) {
+    const keys = new Set([...Object.keys(productionDefaults), ...Object.keys(overrides)]);
+    const previous = new Map([...keys].map((key) => [key, process.env[key]]));
+    for (const [key, value] of Object.entries({ ...productionDefaults, ...overrides })) process.env[key] = value;
+    const { getEnv, resetEnvCache } = await import('./env.js');
+    resetEnvCache();
+    try {
+      run(getEnv);
+    } finally {
+      for (const key of keys) {
+        const value = previous.get(key);
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      resetEnvCache();
+    }
+  }
+
+  it('accepts explicit production-safe database, Redis, secret and HTTPS settings', async () => {
+    await withProductionEnv({}, (getEnv) => expect(getEnv()).toMatchObject({ NODE_ENV: 'production', AUTH_DEV_LOGIN: '0' }));
+  });
+
+  it('rejects the committed development database password', async () => {
+    await withProductionEnv({ DATABASE_URL: 'postgresql://faltu:werpassword@postgres:5432/faltu' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects plaintext or weakly protected production Redis', async () => {
+    await withProductionEnv({ REDIS_URL: 'redis://:RedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-state:6379' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects development webhook secrets and non-HTTPS public origins', async () => {
+    await withProductionEnv({ PAYMENT_WEBHOOK_SECRET: 'dev-webhook-secret-change-me', CORS_ORIGINS: 'http://faltu.app' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+});
