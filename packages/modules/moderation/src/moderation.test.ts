@@ -423,6 +423,22 @@ describe('moderation service', () => {
       'pattern is invalid or exceeds the moderation regex safety budget',
     );
     await expect(assertAdminRegexPatternSafe('lose weight')).resolves.toBeUndefined();
+
+    const burst = await Promise.allSettled(
+      Array.from({ length: 13 }, () => assertAdminRegexPatternSafe('safe')),
+    );
+    const capacityErrors = burst.filter((result) => result.status === 'rejected');
+    const validated = burst.filter((result) => result.status === 'fulfilled');
+    expect(capacityErrors).toHaveLength(1);
+    expect(capacityErrors[0]).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({
+        statusCode: 503,
+        code: 'MODERATION_CAPACITY',
+        headers: { 'Retry-After': '3' },
+      }),
+    });
+    expect(validated).toHaveLength(12);
   });
 
   it('SLA scan escalates only overdue PENDING reviews', async () => {
