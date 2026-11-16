@@ -141,6 +141,34 @@ describe('production environment safety', () => {
     });
   });
 
+  it('rejects a fallback Redis URL that reuses the primary Redis password', async () => {
+    await withProductionEnv({
+      REDIS_FALLBACK_URL: 'rediss://:RedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-fallback:6379',
+    }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects placeholder Razorpay key identifiers and provider secrets', async () => {
+    await withProductionEnv({
+      RAZORPAY_KEY_ID: '<your-razorpay-key-id>',
+      RAZORPAY_KEY_SECRET: '<your-razorpay-key-secret>',
+      RAZORPAY_WEBHOOK_SECRET: 'RazorpayWebhook8K4sN7vP3mR9xT2cW6aH5qL1zB_random',
+    }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('accepts a configured provider-issued Razorpay key pair without imposing the HMAC-key length rule', async () => {
+    await withProductionEnv({
+      RAZORPAY_KEY_ID: 'rzp_live_1234567890',
+      RAZORPAY_KEY_SECRET: 's3cr3tKey890AbCdEf12',
+      RAZORPAY_WEBHOOK_SECRET: 'RazorpayWebhook8K4sN7vP3mR9xT2cW6aH5qL1zB_random',
+    }, (getEnv) => {
+      expect(getEnv()).toMatchObject({ NODE_ENV: 'production' });
+    });
+  });
+
   it('rejects development webhook secrets and non-HTTPS public origins', async () => {
     await withProductionEnv({ PAYMENT_WEBHOOK_SECRET: 'dev-webhook-secret-change-me', CORS_ORIGINS: 'http://faltu.app' }, (getEnv) => {
       expect(() => getEnv()).toThrow('process.exit');
