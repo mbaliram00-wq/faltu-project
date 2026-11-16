@@ -648,7 +648,7 @@ export interface ReconciliationReport {
  * a StockOperation. Never mutates stock; unresolved cases surface as
  * discrepancies for an operator.
  */
-type ReconciliationLine = { productId: string; quantity: number };
+interface ReconciliationLine { productId: string; quantity: number }
 
 function mergeReconciliationLines(lines: ReconciliationLine[]): Map<string, number> {
   const merged = new Map<string, number>();
