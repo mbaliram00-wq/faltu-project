@@ -246,14 +246,14 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `moderation-moderate` | POST | `/moderation/moderate` | `packages/modules/moderation/src/routes.ts` | admin | `moderateContent` | Stage 1 pre-filter + policy; BLOCK/FLAG → review queue; bounded worker saturation → retryable 503 `MODERATION_CAPACITY` before persistence |
 | `moderation-classify` | POST | `/moderation/classify` | `packages/modules/moderation/src/routes.ts` | admin | `classifyForReview` | Advisory classes + optional `llm` + `ticket` routing intent |
 | `moderation-blocklist-list` | GET | `/moderation/blocklist` | `packages/modules/moderation/src/routes.ts` | admin | `listBlocklist` | Enabled zero-ML rules |
-| `moderation-blocklist-create` | POST | `/moderation/blocklist` | `packages/modules/moderation/src/routes.ts` | admin | `createBlocklistEntry` | exact/regex, BLOCK/FLAG |
+| `moderation-blocklist-create` | POST | `/moderation/blocklist` | `packages/modules/moderation/src/routes.ts` | admin | `createBlocklistEntry` | exact/regex, BLOCK/FLAG; worker validation capacity → retryable 503 |
 | `moderation-blocklist-delete` | DELETE | `/moderation/blocklist/:id` | `packages/modules/moderation/src/routes.ts` | admin | `deleteBlocklistEntry` | Remove rule |
 | `moderation-queue-list` | GET | `/moderation/queue` | `packages/modules/moderation/src/routes.ts` | admin | `listModerationQueue` | `?status=` filter |
 | `moderation-queue-review` | PATCH | `/moderation/queue/:id` | `packages/modules/moderation/src/routes.ts` | admin | `reviewModerationItem` | APPROVE overrules; REJECT keeps; ESCALATE |
 | `moderation-reply-suggestions` | POST | `/moderation/reply-suggestions` | `packages/modules/moderation/src/routes.ts` | admin | `moderationReplySuggestions` | B.6 AI reply drafts `{ text }` → `{ drafts }`; Ollama when `LLM_ENABLED=1`, else canned |
 | `moderation-rules-list` | GET | `/moderation/rules` | `packages/modules/moderation/src/routes.ts` | admin | `listModerationRules` | All policy rules incl. disabled |
-| `moderation-rules-create` | POST | `/moderation/rules` | `packages/modules/moderation/src/routes.ts` | admin | `createModerationRule` | `{ name, pattern, action?, reason?, excludeCategories? }` → 201 |
-| `moderation-rules-update` | PATCH | `/moderation/rules/:id` | `packages/modules/moderation/src/routes.ts` | admin | `updateModerationRule` | Patch pattern/action/reason/excludeCategories/enabled |
+| `moderation-rules-create` | POST | `/moderation/rules` | `packages/modules/moderation/src/routes.ts` | admin | `createModerationRule` | `{ name, pattern, action?, reason?, excludeCategories? }` → 201; worker validation capacity → retryable 503 |
+| `moderation-rules-update` | PATCH | `/moderation/rules/:id` | `packages/modules/moderation/src/routes.ts` | admin | `updateModerationRule` | Patch pattern/action/reason/excludeCategories/enabled; pattern validation capacity → retryable 503 |
 | `moderation-rules-delete` | DELETE | `/moderation/rules/:id` | `packages/modules/moderation/src/routes.ts` | admin | `deleteModerationRule` | 204 |
 | `moderation-sla-scan` | POST | `/moderation/sla-scan` | `packages/modules/moderation/src/routes.ts` | admin | `moderationSlaScan` | Idempotent PENDING→ESCALATED past SLA; `{ olderThanMs? }` → `{ escalated, count }` |
 
