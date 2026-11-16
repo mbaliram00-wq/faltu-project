@@ -7,7 +7,7 @@
 
 ## Overview
 
-Mounted unconditionally. Stage 1 pre-filter + policy engine + review queue; ML keyword + LLM seam; reply suggestions; ticket classifier (deterministic + LLM seam).
+Mounted unconditionally. Stage 1 pre-filter + policy engine + review queue; ML keyword + LLM seam; reply suggestions; ticket classifier (deterministic + LLM seam). Regex execution uses four worker slots plus a bounded eight-pass FIFO queue. Queue saturation returns retryable HTTP 503 before any content decision is persisted; execution timeout, invalid legacy patterns, worker error and per-pass pattern-limit still fail closed.
 
 ## Files
 
