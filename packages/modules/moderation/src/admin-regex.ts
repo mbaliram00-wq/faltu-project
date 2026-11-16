@@ -19,7 +19,8 @@ export type AdminRegexMetricEvent =
   | 'pattern_limit'
   | 'execution_timeout'
   | 'worker_error'
-  | 'completed';
+  | 'completed'
+  | 'slot_released';
 
 export interface AdminRegexMetric {
   event: AdminRegexMetricEvent;
@@ -133,6 +134,7 @@ function releaseWorkerSlot(observer?: AdminRegexMetricObserver): void {
   }
 
   activeWorkers = Math.max(0, activeWorkers - 1);
+  notify(observer, 'slot_released');
 }
 
 /**
