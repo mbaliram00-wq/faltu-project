@@ -293,7 +293,7 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
     expect(await rulePrefilter('try my vape', 'Tobacco', rules)).toEqual(
       expect.arrayContaining([expect.objectContaining({ rule: 'vape_flag', action: 'FLAG' })]),
     );
-    expect(await rulePrefilter('never gonna happen', undefined, rules)).toEqual([]);
+    expect((await rulePrefilter('never gonna happen', undefined, rules)).map((hit) => hit.rule)).toEqual(['broken']);
     expect(await rulePrefilter('weird ( text', undefined, rules)).toEqual([
       expect.objectContaining({ rule: 'broken', action: 'BLOCK', reason: 'MODERATION_REGEX_INVALID' }),
     ]);

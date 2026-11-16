@@ -151,7 +151,7 @@ export async function evaluateAdminRegexes(
               Number.isInteger(value) && value >= 0 && value < safePatterns.length,
           )
           .map((index) => safePatterns[index]!.sourceIndex),
-      ];
+      ].sort((a, b) => a - b);
       void finish({ status: 'ok', matched, invalid });
     });
     worker.once('error', () => {
