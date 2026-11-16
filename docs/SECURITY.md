@@ -1,19 +1,15 @@
 # Security Architecture
 
-**Last Updated:** 2026-07-25
-**Status: Partial**
+**Last Updated:** 2026-11-16
+**Status: Partial — static source review and remediation branch; production deployment is not certified.**
 
-> **Stage 1 (implemented):** Modular monolith HTTP on `:3000` with Helmet, CORS (`API_URL`), JSON body limit 1mb,
-> global rate limit (`RATE_LIMIT_MAX` / 60s), HS256 JWT (`OTP_HMAC_SECRET`), owner-or-admin checks on orders/payments.
-> Live API auth/errors: [API.md](./API.md). Live layout: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
+> **Live Stage 1 summary (verified against the current source tree):** Express monolith on `:3000`; Helmet; exact CORS allowlist (`API_URL` + `CORS_ORIGINS`); JSON body cap 7 MB for base64 image upload; global and endpoint rate limits using Redis with an in-process memory fallback; random opaque bearer sessions resolved from Redis; keyed HMAC-SHA256 OTP digests; database-backed account, ownership and Staff/store entitlement checks; cookie-authenticated unsafe requests use a CSRF double-submit guard; payment webhooks use shared-secret and/or provider HMAC verification.
 >
-> **Digests (prefer for day-to-day work):**
-> [AUTHENTICATION.md](./AUTHENTICATION.md) · [AUTHORIZATION.md](./AUTHORIZATION.md) · [PRIVACY.md](./PRIVACY.md) ·
-> [COMPLIANCE_MATRIX.md](./COMPLIANCE_MATRIX.md) · [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md) ·
-> [ERROR_HANDLING.md](./ERROR_HANDLING.md) · root [SECURITY.md](../SECURITY.md) (vulnerability disclosure).
+> **Credential semantics:** `OTP_HMAC_SECRET` is an OTP digest key, **not** a JWT signing key. Stage 1 API access credentials are opaque random session tokens, not JWTs. Planned JWT, Firebase, Vault, mTLS and passkey designs below must not be represented as shipped until marked Live in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
 >
-> **Much of this document describes target multi-app / multi-service security** (Firebase, Vault, mTLS, multi-service).
-> Treat those sections as **Planned** unless listed as live in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
+> **Release boundary:** `docker-compose.yml` is a local-development stack, not a production topology. Production environment validation now requires unique secrets, TLS-enabled PostgreSQL/Redis, HTTPS public origins and an explicitly disabled dev-login flag. Exact-head CI, hosting configuration and penetration testing are still required before release.
+>
+> **Digests:** [AUTHENTICATION.md](./AUTHENTICATION.md) · [AUTHORIZATION.md](./AUTHORIZATION.md) · [PRIVACY.md](./PRIVACY.md) · [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md) · root [SECURITY.md](../SECURITY.md) (vulnerability disclosure).
 
 ---
 
@@ -21,18 +17,17 @@
 
 | Control | Implementation |
 | --- | --- |
-| Transport (local) | HTTP; TLS expected at edge in production (not terminated in monolith) |
-| HTTP hardening | `helmet()`, CORS origin = `API_URL`, methods GET/POST/PATCH/DELETE |
-| Body limits | `express.json({ limit: '1mb' })` |
-| AuthN | Bearer JWT HS256 via `@faltu/utils/auth` (`OTP_HMAC_SECRET` ≥ 32 chars in production) — [AUTHENTICATION.md](./AUTHENTICATION.md) |
-| AuthZ | Role claim (`buyer`/`admin`); ownership on order get/list/**status** and payments — [AUTHORIZATION.md](./AUTHORIZATION.md) |
-| Webhook | `POST /payments/webhook` via `x-webhook-secret` = `PAYMENT_WEBHOOK_SECRET` (not JWT) |
-| Rate limiting | Global `express-rate-limit` + Redis store when ready |
-| Secrets | Env-based; never commit real `OTP_HMAC_SECRET` / `PAYMENT_WEBHOOK_SECRET` — [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md) |
-| Error leakage | Generic `INTERNAL_ERROR` for unhandled — [ERROR_HANDLING.md](./ERROR_HANDLING.md) |
-| Logging | Pino JSON + PII redaction — [OBSERVABILITY.md](./OBSERVABILITY.md) |
+| Transport | Local Compose uses HTTP only on loopback; production `DATABASE_URL` requires `sslmode=require` or stronger and `REDIS_URL` requires `rediss://`. Public API/CORS origins must be HTTPS. Edge TLS termination remains a deployment responsibility. |
+| HTTP hardening | `helmet()`, exact CORS origin allowlist, 7 MB JSON limit (image upload), request correlation and structured logging. |
+| AuthN | Random opaque access-session tokens; Redis stores SHA-256 token-keyed session records. `OTP_HMAC_SECRET` protects HMAC-SHA256 OTP digests only. |
+| AuthZ | Route/service guards enforce buyer ownership, role/lifecycle rules, partner store ownership and active Staff assignments; current account status is revalidated. |
+| Browser sessions | Production `__Host-faltu_session`, HttpOnly/Secure/SameSite; refresh cookie HttpOnly; CSRF double-submit check for cookie-authenticated unsafe methods. |
+| Webhooks | Shared webhook secret and/or Razorpay signature verified with HMAC over the captured raw body; constant-time comparisons. |
+| Rate limiting | Global + endpoint limiters; Redis when healthy and per-process memory fallback during Redis unavailability. Multi-replica fallback is not globally coordinated. |
+| Secrets | Environment validation rejects weak production secrets, development defaults, loopback DB/Redis, plaintext Redis, missing DB TLS and non-HTTPS origins. |
+| Error leakage / logging | Generic unhandled errors; Pino JSON logging and configured sensitive-field redaction. |
 
-Public endpoints (no JWT): `GET /health`, `GET /openapi.json`, `GET /openapi.yaml`, `POST /payments/webhook` (shared secret).
+Public endpoints without an interactive user session include `GET /health`, `GET /openapi.json` and `GET /openapi.yaml`. `POST /payments/webhook` is not an open anonymous action: it requires the configured provider/shared-secret verification.
 
 ---
 
@@ -70,7 +65,7 @@ Public endpoints (no JWT): `GET /health`, `GET /openapi.json`, `GET /openapi.yam
 
 **Trust boundaries:**
 
-1. Mobile app → API Gateway: authenticated via JWT + rate limited
+1. Mobile app → API: bearer token is resolved to a live Redis-backed opaque session and rate limited
 2. Mobile app → Firestore: Firebase Auth enforced (security rules)
 3. API Gateway → Backend services: mTLS (Stage 2+) + service account tokens
 4. Service → Service: internal network, API key or mTLS
@@ -82,7 +77,7 @@ Public endpoints (no JWT): `GET /health`, `GET /openapi.json`, `GET /openapi.yam
 
 ### Stage 1 payment webhook
 
-`POST /payments/webhook` authenticates with header `x-webhook-secret` matching env `PAYMENT_WEBHOOK_SECRET` (not JWT). Change the default before any shared deploy.
+`POST /payments/webhook` requires the configured shared webhook secret and/or a valid provider-specific HMAC signature over the raw request body. Use unique production secrets; do not reuse local demo values.
 
 
 ### Auth Flow (Stage 2+)
@@ -184,7 +179,7 @@ Public endpoints (no JWT): `GET /health`, `GET /openapi.json`, `GET /openapi.yam
 
 Every request to the API Gateway is validated:
 
-**JWT validation (all requests):**
+**Planned token validation target (not the Stage 1 session implementation):**
 
 1. Extract `Authorization: Bearer <token>` or `Authorization: DPoP <token>`
 2. Determine token type:
