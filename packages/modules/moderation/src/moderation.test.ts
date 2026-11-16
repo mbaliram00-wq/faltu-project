@@ -299,7 +299,7 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
     ]);
   });
 
-  it('fails closed when active policy regexes exceed the worker pattern budget', async () => {
+  it('separates policy pattern limits from retryable worker capacity under load', async () => {
     const rules: PolicyRuleView[] = Array.from(
       { length: 129 },
       (_, index) => ({
@@ -316,9 +316,45 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
       expect.objectContaining({
         rule: 'moderation_regex_guard',
         action: 'BLOCK',
-        reason: 'MODERATION_REGEX_CAPACITY',
+        reason: 'MODERATION_REGEX_PATTERN_LIMIT',
       }),
     ]);
+
+    const events: string[] = [];
+    const deps = makeDeps({
+      onRegexMetric: (metric) => events.push(metric.event),
+    });
+    await createRule(deps, {
+      name: 'safe_capacity_rule',
+      pattern: 'never-match-this',
+      action: 'FLAG',
+    });
+    const results = await Promise.allSettled(
+      Array.from({ length: 13 }, (_, index) =>
+        moderateText(deps, {
+          contentId: `capacity-${index}`,
+          contentType: 'product_description',
+          text: 'Fresh seasonal apples',
+        }),
+      ),
+    );
+    const rejected = results.filter((result) => result.status === 'rejected');
+    const fulfilled = results.filter((result) => result.status === 'fulfilled');
+
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({
+        statusCode: 503,
+        code: 'MODERATION_CAPACITY',
+        headers: { 'Retry-After': '3' },
+      }),
+    });
+    expect(fulfilled).toHaveLength(12);
+    expect(deps.results.size).toBe(12);
+    expect(deps.reviews.size).toBe(0);
+    expect(events).toContain('capacity_rejected');
+    expect(events).toContain('queue_admitted');
   });
 
   it('db rules: excludeCategories suppresses match', async () => {
