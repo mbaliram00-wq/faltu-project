@@ -1,11 +1,14 @@
-# Global owners
-* @bali
+# Repository owner review ownership. Enable 'Require review from Code Owners' in branch rules.
+* @mbaliram00-wq
 
-# Backend
-/apps/backend/ @bali
-/packages/modules/ @bali
-/packages/db/ @bali
-/packages/utils/ @bali
+# Backend and data access
+/apps/backend/ @mbaliram00-wq
+/packages/modules/ @mbaliram00-wq
+/packages/db/ @mbaliram00-wq
+/packages/utils/ @mbaliram00-wq
 
-# CI/CD
-/.github/ @bali
+# Security and release automation
+/.github/ @mbaliram00-wq
+/SECURITY.md @mbaliram00-wq
+/docs/SECURITY* @mbaliram00-wq
+/docs/SECRETS_MANAGEMENT.md @mbaliram00-wq
