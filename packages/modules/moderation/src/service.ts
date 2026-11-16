@@ -5,7 +5,7 @@
  * ticket PII redaction are target design, not live.
  */
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
-import { isAdminRegexPatternValid } from './admin-regex.js';
+import { isAdminRegexPatternValid, type AdminRegexMetricObserver } from './admin-regex.js';
 import {
   classifyText,
   llmClassify,
@@ -58,6 +58,8 @@ export interface ModerationServiceDeps {
   };
   now?: () => Date;
   llm?: (text: string) => Promise<string>;
+  /** Low-cardinality worker telemetry; observer failures are isolated in the worker guard. */
+  onRegexMetric?: AdminRegexMetricObserver;
 }
 
 export interface ModerateInput {
@@ -230,8 +232,8 @@ export async function moderateText(deps: ModerationServiceDeps, input: ModerateI
     s.listRules(),
   ]);
   const [blocklistHits, customRuleHits] = await Promise.all([
-    blocklistPrefilter(input.text, blocklistEntries),
-    rulePrefilter(input.text, input.category, customRules),
+    blocklistPrefilter(input.text, blocklistEntries, deps.onRegexMetric),
+    rulePrefilter(input.text, input.category, customRules, deps.onRegexMetric),
   ]);
   const hits = [
     ...builtinPrefilter(input.text),
