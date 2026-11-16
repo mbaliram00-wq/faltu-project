@@ -9,10 +9,9 @@ function isUnsafeProductionSecret(value: string): boolean {
 
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
-  const normalized = host.replace(/^\\[|\\]$/g, '');
-  return normalized === 'localhost' || normalized === '::1' || normalized === '::' ||
-    normalized === '0.0.0.0' || normalized === '127' || normalized.startsWith('127.') ||
-    normalized.startsWith('::ffff:127.') || normalized.endsWith('.localhost');
+  return host === 'localhost' || host === '::1' || host === '[::1]' || host === '::' || host === '[::]' ||
+    host === '0.0.0.0' || host === '127' || host.startsWith('127.') ||
+    host.startsWith('::ffff:127.') || host.startsWith('[::ffff:127.') || host.endsWith('.localhost');
 }
 
 function isSecureRedisUrl(raw: string): boolean {
