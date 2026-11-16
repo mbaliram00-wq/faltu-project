@@ -175,7 +175,7 @@ Mount prefix: `/inventory`
 | `inventory-promote` | POST | `/inventory/:storeId/promote` | `packages/modules/inventory/src/routes.ts` | JWT | `promoteStock` | SOFT→HARD; fresh AVAILABLE fallback. Optional `Idempotency-Key` (same replay semantics) |
 | `inventory-soft-reserve` | POST | `/inventory/:storeId/soft-reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `softReserveStock` | TTL-bound AVAILABLE→SOFT hold. Optional `Idempotency-Key` (same replay semantics) |
 | `inventory-release-soft` | POST | `/inventory/:storeId/release-soft` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseSoftStock` | Best-effort SOFT→AVAILABLE. Optional `Idempotency-Key` (same replay semantics) |
-| `inventory-reconcile` | GET | `/inventory/:storeId/reconcile` | `packages/modules/inventory/src/routes.ts` | JWT | `reconcileStoreInventory` | Read-only consistency check (negative balances, stuck order hooks); never mutates stock |
+| `inventory-reconcile` | GET | `/inventory/:storeId/reconcile` | `packages/modules/inventory/src/routes.ts` | JWT | `reconcileStoreInventory` | Read-only check (negative balances, missing terminal hooks, terminal journal kind/status/hash/effect quantity mismatches); never mutates stock |
 
 ### Inventory idempotency
 

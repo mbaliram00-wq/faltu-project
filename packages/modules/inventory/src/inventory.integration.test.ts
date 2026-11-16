@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -151,7 +151,12 @@ describe('StockOperation journal (real PG)', () => {
     // real reserve→promote path first; the cancel hook then releases it.
     const buyer = await prisma.user.create({ data: { id: randomUUID() } });
     const goodOrder = randomUUID();
-    await prisma.order.create({ data: { id: goodOrder, buyerId: buyer.id, storeId, status: 'CANCELLED' } });
+    await prisma.order.create({
+      data: {
+        id: goodOrder, buyerId: buyer.id, storeId, status: 'CANCELLED',
+        items: { create: [{ productId, quantity: 2, unitPricePaisa: 10000 }] },
+      },
+    });
     expect(await svc.softReserveLines(storeId, [{ productId, quantity: 2 }], undefined, buyer.id, `${goodOrder}:PROMOTE`)).toBe(true);
     expect(await svc.promoteLines(storeId, [{ productId, quantity: 2 }], buyer.id, `${goodOrder}:PROMOTE2`)).toBe(true);
     expect(await svc.releaseLines(storeId, [{ productId, quantity: 2 }], undefined, `${goodOrder}:CANCELLED`)).toBe(true);
@@ -189,6 +194,96 @@ describe('StockOperation journal (real PG)', () => {
     expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 2, reserved: 0 });
   });
 
+  it('validates terminal stock journal kind, state, hash and effect quantities without mutation', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const orderIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const expectedLines = [{ productId, quantity: 2 }];
+    const expectedHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+
+    for (const orderId of orderIds) {
+      await prisma.order.create({
+        data: {
+          id: orderId,
+          buyerId: buyer.id,
+          storeId,
+          status: 'CANCELLED',
+          items: { create: [{ productId, quantity: 2, unitPricePaisa: 10000 }] },
+        },
+      });
+      await prisma.orderEvent.create({
+        data: {
+          orderId,
+          fromStatus: 'PACKED',
+          toStatus: 'CANCELLED',
+          actorId: buyer.id,
+        },
+      });
+    }
+
+    await prisma.stockOperation.create({
+      data: {
+        operationKey: `${orderIds[0]}:CANCELLED`,
+        storeId,
+        kind: 'consume',
+        status: 'pending',
+        requestHash: expectedHash,
+        response: { ok: true, lines: expectedLines },
+      },
+    });
+    await prisma.stockOperation.create({
+      data: {
+        operationKey: `${orderIds[1]}:CANCELLED`,
+        storeId,
+        kind: 'release',
+        status: 'committed',
+        requestHash: 'f'.repeat(64),
+        response: { ok: true, lines: [{ productId, quantity: 3 }] },
+      },
+    });
+    await prisma.stockOperation.create({
+      data: {
+        operationKey: `${orderIds[2]}:CANCELLED`,
+        storeId,
+        kind: 'release',
+        status: 'committed',
+        requestHash: expectedHash,
+        response: { ok: true },
+      },
+    });
+    await prisma.stockOperation.create({
+      data: {
+        operationKey: `${orderIds[3]}:CANCELLED`,
+        storeId: randomUUID(),
+        kind: 'release',
+        status: 'committed',
+        requestHash: expectedHash,
+        response: { ok: true, lines: expectedLines },
+      },
+    });
+
+    const stockBefore = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.stuckOperations).toEqual([]);
+    expect(report.discrepancies).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'stock_operation_kind_mismatch' }),
+      expect.objectContaining({ kind: 'stock_operation_status_mismatch' }),
+      expect.objectContaining({ kind: 'stock_operation_hash_mismatch' }),
+      expect.objectContaining({ kind: 'stock_operation_quantity_mismatch' }),
+      expect.objectContaining({ kind: 'stock_operation_effect_snapshot_missing' }),
+      expect.objectContaining({ kind: 'stock_operation_store_mismatch' }),
+    ]));
+    expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(stockBefore);
+    expect(await prisma.order.findMany({
+      where: { id: { in: orderIds }, storeId, status: 'CANCELLED' },
+      select: { id: true, status: true },
+    })).toHaveLength(4);
+  });
+
   it('count writes an auditable adjustment; healthy store has no discrepancies', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();
@@ -208,6 +303,76 @@ describe('StockOperation journal (real PG)', () => {
     const report = await svc.reconcileStore(storeId);
     expect(report.discrepancies).toEqual([]);
     expect(report.stuckOperations).toEqual([]);
+  });
+
+  it('reconciles only persisted selected lines for a partial customer return', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const secondProductId = randomUUID();
+    await prisma.product.create({
+      data: {
+        id: secondProductId,
+        storeId,
+        name: 'Curd',
+        pricePaisa: 9000,
+        category: 'Dairy',
+      },
+    });
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const orderId = randomUUID();
+    const returnedItemId = randomUUID();
+    const retainedItemId = randomUUID();
+    await prisma.order.create({
+      data: {
+        id: orderId,
+        buyerId: buyer.id,
+        storeId,
+        status: 'RETURNED',
+        items: {
+          create: [
+            { id: returnedItemId, productId, quantity: 2, unitPricePaisa: 10000 },
+            { id: retainedItemId, productId: secondProductId, quantity: 3, unitPricePaisa: 9000 },
+          ],
+        },
+      },
+    });
+    await prisma.orderEvent.create({
+      data: {
+        orderId,
+        fromStatus: 'RETURN_REQUESTED',
+        toStatus: 'RETURNED',
+        actorId: buyer.id,
+      },
+    });
+    await prisma.returnRequest.create({
+      data: {
+        orderId,
+        buyerId: buyer.id,
+        reasonCode: 'OTHER',
+        orderItemIds: [returnedItemId],
+      },
+    });
+
+    const expectedHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    await prisma.stockOperation.create({
+      data: {
+        operationKey: `${orderId}:RETURNED:restock`,
+        storeId,
+        kind: 'restock',
+        status: 'committed',
+        requestHash: expectedHash,
+        response: { ok: true, lines: [{ productId, quantity: 2 }] },
+      },
+    });
+
+    const stockBefore = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies).toEqual([]);
+    expect(report.stuckOperations).toEqual([]);
+    expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(stockBefore);
   });
 
   it('a failed operation can be retried safely without hiding a committed mutation', async () => {
@@ -235,7 +400,20 @@ describe('StockOperation journal (real PG)', () => {
     await svc.restock(productId, storeId, 1);
     const buyer = await prisma.user.create({ data: { id: randomUUID() } });
     const returnedOrder = randomUUID();
-    await prisma.order.create({ data: { id: returnedOrder, buyerId: buyer.id, storeId, status: 'RETURNED' } });
+    await prisma.order.create({
+      data: {
+        id: returnedOrder, buyerId: buyer.id, storeId, status: 'RETURNED',
+        items: { create: [{ productId, quantity: 1, unitPricePaisa: 10000 }] },
+      },
+    });
+    await prisma.orderEvent.create({
+      data: {
+        orderId: returnedOrder,
+        fromStatus: 'FAILED_DELIVERY',
+        toStatus: 'RETURNED',
+        actorId: buyer.id,
+      },
+    });
     // Failed-delivery reverse path: stock was HARD, then released on RETURNED.
     expect(await svc.softReserveLines(storeId, [{ productId, quantity: 1 }], undefined, buyer.id, `${returnedOrder}:SR`)).toBe(true);
     expect(await svc.promoteLines(storeId, [{ productId, quantity: 1 }], buyer.id, `${returnedOrder}:PR`)).toBe(true);
@@ -244,6 +422,41 @@ describe('StockOperation journal (real PG)', () => {
     const report = await svc.reconcileStore(storeId);
     expect(report.stuckOperations).toEqual([]);
     expect(report.discrepancies).toEqual([]);
+  });
+
+  it('reports an eventless legacy RETURNED journal as ambiguous even when a candidate key exists', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const orderId = randomUUID();
+    await prisma.order.create({
+      data: {
+        id: orderId,
+        buyerId: buyer.id,
+        storeId,
+        status: 'RETURNED',
+        items: { create: [{ productId, quantity: 1, unitPricePaisa: 10000 }] },
+      },
+    });
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 1]] }))
+      .digest('hex');
+    await prisma.stockOperation.create({
+      data: {
+        operationKey: `${orderId}:RETURNED`,
+        storeId,
+        kind: 'release',
+        status: 'committed',
+        requestHash,
+        response: { ok: true, lines: [{ productId, quantity: 1 }] },
+      },
+    });
+
+    const report = await svc.reconcileStore(storeId);
+    expect(report.stuckOperations).toEqual([]);
+    expect(report.discrepancies).toEqual([
+      expect.objectContaining({ kind: 'return_stock_effect_ambiguous' }),
+    ]);
   });
 
   it('a committed key reused with a different body throws an explicit conflict', async () => {
