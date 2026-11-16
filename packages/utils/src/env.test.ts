@@ -68,6 +68,8 @@ describe('production environment safety', () => {
     NODE_ENV: 'production',
     DATABASE_URL: 'postgresql://faltu:DbProd8K4sN7vP3mR9xT2cW6aH5qL1zB@postgres:5432/faltu?schema=public&sslmode=require',
     REDIS_URL: 'rediss://:RedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-state:6379',
+    REDIS_FALLBACK_URL: 'rediss://:FallbackRedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-fallback:6379',
+    RATE_LIMIT_MAX: '200',
     OTP_HMAC_SECRET: 'OtpProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
     PAYMENT_WEBHOOK_SECRET: 'PaymentProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
     AUTH_DEV_LOGIN: '0',
@@ -99,6 +101,24 @@ describe('production environment safety', () => {
 
   it('rejects production PostgreSQL URLs without TLS enforcement', async () => {
     await withProductionEnv({ DATABASE_URL: 'postgresql://faltu:DbProd8K4sN7vP3mR9xT2cW6aH5qL1zB@postgres:5432/faltu?schema=public' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects production limiter values that activate test scaling', async () => {
+    await withProductionEnv({ RATE_LIMIT_MAX: '100000' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects production database loopback aliases', async () => {
+    await withProductionEnv({ DATABASE_URL: 'postgresql://faltu:DbProd8K4sN7vP3mR9xT2cW6aH5qL1zB@127.0.0.2:5432/faltu?sslmode=require' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects plaintext fallback Redis', async () => {
+    await withProductionEnv({ REDIS_FALLBACK_URL: 'redis://:FallbackRedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-fallback:6379' }, (getEnv) => {
       expect(() => getEnv()).toThrow('process.exit');
     });
   });

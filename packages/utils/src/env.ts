@@ -9,7 +9,10 @@ function isUnsafeProductionSecret(value: string): boolean {
 
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
-  return host === 'localhost' || host === '::1' || host === '[::1]' || host === '127.0.0.1' || host.endsWith('.localhost');
+  const normalized = host.replace(/^\\[|\\]$/g, '');
+  return normalized === 'localhost' || normalized === '::1' || normalized === '::' ||
+    normalized === '0.0.0.0' || normalized === '127' || normalized.startsWith('127.') ||
+    normalized.startsWith('::ffff:127.') || normalized.endsWith('.localhost');
 }
 
 function isSecureRedisUrl(raw: string): boolean {
@@ -91,6 +94,9 @@ const envSchema = z.object({
   }
 
   if (env.NODE_ENV === 'production') {
+    if (!Number.isInteger(env.RATE_LIMIT_MAX) || env.RATE_LIMIT_MAX < 1 || env.RATE_LIMIT_MAX > 5000) {
+      addIssue('RATE_LIMIT_MAX', 'Production RATE_LIMIT_MAX must be an integer from 1 to 5000; values above 5000 switch endpoint limiters into test scaling');
+    }
     if (process.env['AUTH_DEV_LOGIN'] !== '0') {
       addIssue('AUTH_DEV_LOGIN', 'Production must explicitly disable AUTH_DEV_LOGIN');
     }
@@ -100,7 +106,7 @@ const envSchema = z.object({
     try {
       const database = new URL(env.DATABASE_URL);
       const databasePassword = decodeURIComponent(database.password);
-      if (!database.username || isUnsafeProductionSecret(databasePassword)) {
+      if (!['postgres:', 'postgresql:'].includes(database.protocol) || !database.username || isUnsafeProductionSecret(databasePassword)) {
         addIssue('DATABASE_URL', 'Production database credentials must use a unique password of at least 32 characters');
       }
       if (!['require', 'verify-ca', 'verify-full'].includes(database.searchParams.get('sslmode') ?? '')) {
@@ -138,8 +144,9 @@ const envSchema = z.object({
     }
 
     try {
-      if (new URL(env.API_URL).protocol !== 'https:') {
-        addIssue('API_URL', 'Production API_URL must use HTTPS');
+      const apiUrl = new URL(env.API_URL);
+      if (apiUrl.protocol !== 'https:' || isLoopbackHost(apiUrl.hostname)) {
+        addIssue('API_URL', 'Production API_URL must use HTTPS and a non-loopback host');
       }
     } catch {
       addIssue('API_URL', 'Production API_URL must be a valid HTTPS URL');
@@ -149,7 +156,7 @@ const envSchema = z.object({
     for (const origin of origins) {
       try {
         const parsed = new URL(origin);
-        if (parsed.protocol !== 'https:' || origin.includes('*')) {
+        if (parsed.protocol !== 'https:' || origin.includes('*') || isLoopbackHost(parsed.hostname) || parsed.origin !== origin) {
           addIssue('CORS_ORIGINS', 'Every production CORS origin must be an explicit HTTPS origin');
           break;
         }
