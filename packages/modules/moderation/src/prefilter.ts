@@ -2,7 +2,8 @@
  * Stage 1 pre-filter: zero-ML deterministic rules (CONTENT_MODERATION.md).
  * The only hard gate in the pipeline — ML scores stay advisory.
  */
-import { evaluateAdminRegexes } from './admin-regex.js';
+import { AppError } from '@faltu/utils/error';
+import { evaluateAdminRegexes, type AdminRegexMetricObserver } from './admin-regex.js';
 
 export type ContentType = 'product_description' | 'review' | 'menu_item' | 'support_ticket';
 
@@ -51,6 +52,7 @@ export function builtinPrefilter(text: string): RuleHit[] {
 export async function blocklistPrefilter(
   text: string,
   entries: { pattern: string; type: string; action?: string | null }[],
+  observer?: AdminRegexMetricObserver,
 ): Promise<RuleHit[]> {
   const hits: RuleHit[] = [];
   const regexEntries = entries.filter((entry) => entry.type === 'regex');
@@ -67,13 +69,22 @@ export async function blocklistPrefilter(
   }
 
   if (regexEntries.length === 0) return hits;
-  const evaluation = await evaluateAdminRegexes(regexEntries, text);
+  const evaluation = await evaluateAdminRegexes(regexEntries, text, observer);
+  if (evaluation.status === 'overloaded') {
+    throw new AppError(
+      503,
+      'MODERATION_CAPACITY',
+      'Moderation is temporarily at capacity; retry shortly',
+      { retryAfterSec: 3 },
+      { 'Retry-After': '3' },
+    );
+  }
   if (evaluation.status !== 'ok') {
     const reason =
       evaluation.status === 'timeout'
         ? 'MODERATION_REGEX_TIMEOUT'
-        : evaluation.status === 'overloaded'
-          ? 'MODERATION_REGEX_CAPACITY'
+        : evaluation.status === 'pattern_limit'
+          ? 'MODERATION_REGEX_PATTERN_LIMIT'
           : 'MODERATION_REGEX_WORKER_ERROR';
     return [...hits, { rule: 'moderation_regex_guard', action: 'BLOCK', reason }];
   }
@@ -157,6 +168,7 @@ export async function rulePrefilter(
   text: string,
   category: string | undefined,
   rules: PolicyRuleView[],
+  observer?: AdminRegexMetricObserver,
 ): Promise<RuleHit[]> {
   const activeRules = rules.filter((rule) => {
     if (!rule.enabled) return false;
@@ -169,13 +181,23 @@ export async function rulePrefilter(
   const evaluation = await evaluateAdminRegexes(
     activeRules.map((rule) => ({ pattern: rule.pattern })),
     text,
+    observer,
   );
+  if (evaluation.status === 'overloaded') {
+    throw new AppError(
+      503,
+      'MODERATION_CAPACITY',
+      'Moderation is temporarily at capacity; retry shortly',
+      { retryAfterSec: 3 },
+      { 'Retry-After': '3' },
+    );
+  }
   if (evaluation.status !== 'ok') {
     const reason =
       evaluation.status === 'timeout'
         ? 'MODERATION_REGEX_TIMEOUT'
-        : evaluation.status === 'overloaded'
-          ? 'MODERATION_REGEX_CAPACITY'
+        : evaluation.status === 'pattern_limit'
+          ? 'MODERATION_REGEX_PATTERN_LIMIT'
           : 'MODERATION_REGEX_WORKER_ERROR';
     return [{ rule: 'moderation_regex_guard', action: 'BLOCK', reason }];
   }
