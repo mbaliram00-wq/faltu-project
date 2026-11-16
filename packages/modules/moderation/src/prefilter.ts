@@ -2,8 +2,11 @@
  * Stage 1 pre-filter: zero-ML deterministic rules (CONTENT_MODERATION.md).
  * The only hard gate in the pipeline — ML scores stay advisory.
  */
-import { AppError } from '@faltu/utils/error';
-import { evaluateAdminRegexes, type AdminRegexMetricObserver } from './admin-regex.js';
+import {
+  evaluateAdminRegexes,
+  moderationRegexCapacityError,
+  type AdminRegexMetricObserver,
+} from './admin-regex.js';
 
 export type ContentType = 'product_description' | 'review' | 'menu_item' | 'support_ticket';
 
@@ -71,13 +74,7 @@ export async function blocklistPrefilter(
   if (regexEntries.length === 0) return hits;
   const evaluation = await evaluateAdminRegexes(regexEntries, text, observer);
   if (evaluation.status === 'overloaded') {
-    throw new AppError(
-      503,
-      'MODERATION_CAPACITY',
-      'Moderation is temporarily at capacity; retry shortly',
-      { retryAfterSec: 3 },
-      { 'Retry-After': '3' },
-    );
+    throw moderationRegexCapacityError();
   }
   if (evaluation.status !== 'ok') {
     const reason =
@@ -184,13 +181,7 @@ export async function rulePrefilter(
     observer,
   );
   if (evaluation.status === 'overloaded') {
-    throw new AppError(
-      503,
-      'MODERATION_CAPACITY',
-      'Moderation is temporarily at capacity; retry shortly',
-      { retryAfterSec: 3 },
-      { 'Retry-After': '3' },
-    );
+    throw moderationRegexCapacityError();
   }
   if (evaluation.status !== 'ok') {
     const reason =
