@@ -234,7 +234,18 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
       const requestId = (picklistReadIds.current.get(orderId) ?? 0) + 1;
       const generation = sessionGeneration.current;
       picklistReadIds.current.set(orderId, requestId);
-      const map = await readPicklist(order);
+      let map: ProgressMap;
+      try {
+        map = await readPicklist(order);
+      } catch (e) {
+        // A superseded GET must not publish an error after a newer PATCH succeeds.
+        if (
+          generation !== sessionGeneration.current ||
+          picklistReadIds.current.get(orderId) !== requestId ||
+          pendingOrderLocks.current.has(orderId)
+        ) return;
+        throw e;
+      }
       if (
         generation !== sessionGeneration.current ||
         picklistReadIds.current.get(orderId) !== requestId ||
