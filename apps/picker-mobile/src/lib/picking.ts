@@ -149,11 +149,7 @@ export interface PickSummary {
   blocked: ResolvedLine[];
   shortfallUnits: number;
   substitutedLines: number;
-  /**
-   * Lines the picker physically confirmed with FEWER units than ordered. The
-   * catalogue said the stock existed, so this is a shelf-vs-system mismatch,
-   * not a catalogue shortfall — and it must be resolved before the bag closes.
-   */
+  /** Explicit short-pick lines not already represented by catalogue-short lines. */
   shortPickedLines: number;
   /** Additional units missing beyond the catalogue-predicted shortfall. */
   shortPickedUnits: number;
