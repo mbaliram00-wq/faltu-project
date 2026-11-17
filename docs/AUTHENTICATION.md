@@ -1,6 +1,6 @@
 # Authentication Guide
 
-**Last Updated:** 2026-11-16
+**Last Updated:** 2026-11-17
 **Status: Partial** — Stage 1 phone OTP and Redis-backed opaque sessions are implemented; Firebase / passkeys / DPoP are planned.
 
 > **Code:** `packages/utils/src/auth.ts` · `apps/backend/monolith/src/auth-otp.ts` · `auth-partner.ts` · `auth-revoke.ts` · **HTTP:** [API.md](./API.md) · **Threat model:** [SECURITY.md](./SECURITY.md)
@@ -21,7 +21,7 @@
 | Browser session | ADR-024: production uses HttpOnly `__Host-faltu_session` (`Path=/`, `Secure`, no `Domain`); development/test use `faltu_session`. CSRF remains non-HttpOnly `faltu_csrf`; refresh remains HttpOnly `faltu_refresh` (`Path=/auth`). Cookies use `SameSite=Strict`. Web consoles do not persist bearer tokens in `localStorage`. |
 | Session record | `sub`, database-derived `role`, optional database-backed `storeId`, session-family `jti`, and restriction state live in Redis; claims are not self-authenticating JWT claims. |
 | Access session TTL | 24 hours by default (`SESSION_TTL_SEC`) |
-| Middleware | `expressAuth` (optional parse) + `attachCookieAuth` (cookie parse) + `requireAuth` (hard 401) + `revocationGuard` |
+| Middleware | `expressAuth` (opaque bearer resolution + server-set `authSource=bearer`) + `attachCookieAuth` (cookie resolution + `authSource=cookie`) + `revocationGuard` + current-account guard + `requireAuth` (hard 401) |
 
 ### Public routes (no auth)
 
@@ -51,6 +51,14 @@ Authorization: Bearer <opaque-session-token>   (or the HttpOnly session cookie)
 ```
 
 Invalid or expired opaque bearer session tokens now return 401 directly from `expressAuth`; a missing header stays anonymous.
+
+### Current account role enforcement (HTTP)
+
+Every authenticated HTTP request loads the current `User.deletedAt` and `User.role` from PostgreSQL. The role in the Redis session must match the current database role. If the role has changed, the request is rejected with 401 and that login's session family is revoked; the user must authenticate again. Store-scoped roles still require an active Staff assignment for the session store, and partners still require current ownership of the selected outlet.
+
+### Browser CSRF authentication-source enforcement
+
+The global middleware records whether the request was authenticated by a successfully resolved bearer token or by the HttpOnly session cookie. Only the former bypasses CSRF validation. The mere presence of an `Authorization` header (including Basic, unknown schemes or an empty Bearer value) does not bypass the double-submit check.
 
 ## 2. Phone + OTP login
 
