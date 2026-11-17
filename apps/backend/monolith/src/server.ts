@@ -42,6 +42,7 @@ import {
   otpSendKey,
   otpResendKey,
   otpVerifyKey,
+  refreshRoleMatches,
   verifyRefreshToken,
 } from './auth-otp.js';
 import {
@@ -2005,7 +2006,7 @@ app.post(
         throw new AppError(403, 'PARTNER_NOT_REGISTERED', 'No active restaurant is registered for this account');
       }
       const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, { sub: partnerId, role: 'partner', storeId: storeId ?? undefined });
-      const refreshToken = await issueRefreshToken(otpKv, partnerId, sessionId);
+      const refreshToken = await issueRefreshToken(otpKv, partnerId, sessionId, 'partner');
       setAuthCookies(res, token, refreshToken);
       res.json({ token, refreshToken, userId: partnerId, role: 'partner', storeId: storeId ?? null, outlets });
       return;
@@ -2040,7 +2041,7 @@ app.post(
       storeId = assignment.storeId;
     }
     const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, { sub: user.id, role: user.role, storeId });
-    const refreshToken = await issueRefreshToken(otpKv, user.id, sessionId);
+    const refreshToken = await issueRefreshToken(otpKv, user.id, sessionId, user.role);
     setAuthCookies(res, token, refreshToken);
     res.json({ token, refreshToken, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
@@ -2059,6 +2060,12 @@ app.post(
     // Deleted account (Play/DPDP): the row is kept for FK integrity but the
     // session must not renew — this is the only server-side choke point.
     if (user.deletedAt) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    if (!refreshRoleMatches(session.role, user.role)) {
+      // Legacy role-less refresh credentials and credentials issued under a
+      // different role fail closed. Consume already happened; revoke siblings.
+      if (session.jti) await revokeSessionFamily(otpKv, session.jti);
+      throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    }
     const assignment = classifyStaffAssignment(user.role, await staffRowsFor(user.id, user.role));
     if (!staffAssignmentAllowsAuthentication(user.role, assignment)) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     let storeId: string | undefined;
@@ -2081,7 +2088,7 @@ app.post(
       storeId,
       jti: familyId,
     });
-    const nextRefresh = await issueRefreshToken(otpKv, user.id, familyId);
+    const nextRefresh = await issueRefreshToken(otpKv, user.id, familyId, user.role);
     setAuthCookies(res, token, nextRefresh);
     res.json({ token, refreshToken: nextRefresh, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
