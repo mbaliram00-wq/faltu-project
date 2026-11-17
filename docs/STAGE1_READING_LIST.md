@@ -12,10 +12,10 @@
 
 | # | Doc | Why |
 | --- | --- | --- |
-| 1 | [ONBOARDING.md](./ONBOARDING.md) | Clone → seed → JWT → first order |
+| 1 | [ONBOARDING.md](./ONBOARDING.md) | Clone → seed → local opaque session → first order |
 | 2 | [SETUP.md](./SETUP.md) | Ports, Docker, day-to-day commands |
 | 3 | [API.md](./API.md) (sections 1, 8–9, 17) | Live HTTP contract + examples |
-| 4 | [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) | When health/JWT/DB fails |
+| 4 | [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) | When health/auth-session/DB fails |
 
 **Done when:** `GET /health` ok and you can create an order with a seed buyer token.
 
