@@ -507,17 +507,33 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const switchToStore = useCallback(
     async (sid: string) => {
+      const r = await api.switchStore(sid);
+      // Only invalidate the old snapshot after the server confirms the switch.
+      // This prevents a failed switch request from leaving the old screen stuck
+      // in a permanent loading state.
       loadRequestId.current += 1;
       scanRequestId.current += 1;
-      const r = await api.switchStore(sid);
-      // Bearer clients get the same token back; cookie clients keep their
-      // HttpOnly cookie. The active store scope is always re-read from /me.
-      if (r.token) {
-        setToken(r.token);
-        setTokenDraft(r.token);
-        await SecureStore.setItemAsync(TOKEN_KEY, r.token);
-      }
+      productSearchRequestId.current += 1;
+      catalogSearchRequestId.current += 1;
+      setLoading(true);
+      setDegraded(true);
+      setStoreId('');
+      setStore(null);
+      setOrders([]);
+      setOrdersCapped(false);
+      setProducts([]);
+      setInventory([]);
+      setDispatchQueue([]);
+      setRiderLoads([]);
+      setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
+      setNotifications([]);
+      setSupplyOrders([]);
+      setStatements([]);
+      setSupplyAvailable(null);
+      setStatementsAvailable(null);
       setSelected(null);
+      setTimeline(null);
+      setPicklist(null);
       setPickupHandoverCodes({});
       setCountDraft({});
       setCountMode(false);
@@ -527,8 +543,25 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setScanResult('');
       setScanHit(null);
       setScanCount('');
+      setCameraOn(false);
       setProductQuery('');
       setStockFilter('all');
+      setCatalogProducts([]);
+      setCatalogSelected(null);
+      setCatalogQuery('');
+      setCatalogCategory('');
+      setStatusFilter('');
+      setOrderView('');
+      setSearch('');
+      // Bearer clients get the same token back; cookie clients keep their
+      // HttpOnly cookie. The active store scope is always re-read from /me.
+      if (r.token) {
+        setToken(r.token);
+        setTokenDraft(r.token);
+        await SecureStore.setItemAsync(TOKEN_KEY, r.token).catch(() => {
+          say('Store changed, but the session could not be saved securely on this device', 'warning');
+        });
+      }
       await load({ quiet: true });
       say(`Switched to ${r.storeName}`, 'success');
     },
