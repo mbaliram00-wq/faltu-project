@@ -51,7 +51,7 @@ const kv = {
 
 describe('atomic refresh consumption (real Redis, Lua)', () => {
   it('two simultaneous consumers of one credential rotate exactly once', async () => {
-    const token = await issueRefreshToken(kv, 'u-conc', 'jti-conc');
+    const token = await issueRefreshToken(kv, 'u-conc', 'jti-conc', 'buyer');
     const [a, b] = await Promise.all([verifyRefreshToken(kv, token), verifyRefreshToken(kv, token)]);
     expect([a, b].filter(Boolean).length).toBe(1);
     // Loser cannot retry the same credential.
@@ -60,7 +60,7 @@ describe('atomic refresh consumption (real Redis, Lua)', () => {
   });
 
   it('a revoked session is consumed and fails closed — no replay, no rotation', async () => {
-    const token = await issueRefreshToken(kv, 'u-revoked', 'jti-revoked');
+    const token = await issueRefreshToken(kv, 'u-revoked', 'jti-revoked', 'buyer');
     await revokeSession(kv, 'jti-revoked');
     const attempts = await Promise.all([
       verifyRefreshToken(kv, token),
@@ -71,7 +71,7 @@ describe('atomic refresh consumption (real Redis, Lua)', () => {
   });
 
   it('five concurrent consumers — one win, four fails', async () => {
-    const token = await issueRefreshToken(kv, 'u-x5', 'jti-x5');
+    const token = await issueRefreshToken(kv, 'u-x5', 'jti-x5', 'buyer');
     const results = await Promise.all(
       Array.from({ length: 5 }, () => verifyRefreshToken(kv, token)),
     );
@@ -110,7 +110,7 @@ describe('POST /auth/refresh lifecycle (real monolith)', () => {
     expect(login.status).toBe(200);
     const payload = await resolveSession(kv as unknown as Parameters<typeof resolveSession>[0], login.body.token);
     if (!payload?.jti) throw new Error('dev-login token had no jti');
-    const refreshToken = await issueRefreshToken(kv, SEED_BUYER, payload.jti);
+    const refreshToken = await issueRefreshToken(kv, SEED_BUYER, payload.jti, 'buyer');
     return { token: login.body.token, refreshToken };
   }
 
