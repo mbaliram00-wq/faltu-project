@@ -6,16 +6,16 @@
 ## 1. Verified findings
 
 ### Authentication mechanism
-- Custom JWT (HS256, 24h TTL) + phone OTP (6-digit, HMAC-SHA256, 5-min TTL, Redis).
+- Random opaque access session (24h default, Redis-backed) + phone OTP (6-digit, HMAC-SHA256, 5-min TTL, Redis).
 - No Firebase, no passkeys, no MFA, no OAuth.
 - Refresh: single-use 7-day opaque token, rotated on every call, atomic consume via Lua.
 - Logout: server-side session revocation via Redis deny-list (`faltu:auth:revoked:<jti>`), 7-day TTL.
-- Browser: HttpOnly `faltu_session` + non-HttpOnly `faltu_csrf` (`Path=/`, `SameSite=Strict`, `Secure` in production) + HttpOnly `faltu_refresh` (`Path=/auth`).
+- Browser: HttpOnly `__Host-faltu_session` in production (legacy `faltu_session` in development/test) + non-HttpOnly `faltu_csrf` + HttpOnly `faltu_refresh` (`Path=/auth`), with `SameSite=Strict`, `Secure` in production and CSRF double-submit.
 
 ### Authorization
-- JWT `role`: buyer, admin, support, supplier, partner, picker, packer, rider, kitchen, manager.
+- Session `role`: buyer, admin, support, supplier, partner, picker, packer, rider, kitchen, manager; role authority is checked against the current database account.
 - Store-scoped roles (picker, packer, kitchen, manager, supplier) require active `Staff` row.
-- Partner ownership verified against `Store.partnerId` in DB, not JWT claim.
+- Partner ownership verified against `Store.partnerId` in DB, not a client-supplied store claim.
 - Order access: `canAccessOrderSecure` checks `Staff` for store-scoped roles.
 - `accountStatusGuard` runs on every authenticated request: checks `User.deletedAt`, active `Staff`, partner store ownership.
 
@@ -91,7 +91,7 @@ Not run: `pnpm verify` (full suite), real browser tests (no Playwright), device 
 - **Staff/rider provisioning:** No invitation or approval endpoints. OTP cannot create these roles.
 - **SMS provider:** `SMS_WEBHOOK_URL` is not configured. The new fail-closed route behavior is pending CI; the 200/hour cap remains a local demo ceiling and must be reconciled with the provider's rate/spend contract.
 - **Support-web paste JWT:** Dev-only.
-- **Native token storage:** All mobile apps now use `expo-secure-store`.
+- **Native token storage:** Buyer, delivery, dark-store and restaurant mobile credentials use `expo-secure-store`; picker mobile remains in-memory only.
 
 ## 7. Release blockers by severity
 
@@ -115,3 +115,17 @@ Not run: `pnpm verify` (full suite), real browser tests (no Playwright), device 
 **Privileged administration and financial operations:** Blocked. No MFA or trusted provisioning. Affected routes must remain disabled or restricted to non-production until a genuine step-up mechanism is implemented.
 
 **Overall:** Faltu authentication is not fully production-ready. It is conditionally ready for buyer and partner traffic. Privileged operations remain blocked pending MFA and provisioning controls.
+
+## 9. Source reconciliation addendum — 2026-11-17
+
+The mechanism summary above has been corrected against `docs/AUTHENTICATION.md` and `packages/utils/src/auth.ts`: end-user access credentials are opaque Redis-backed sessions, not HS256 JWTs.
+
+Phase 1 hardening is being delivered on branch `fix/auth-phase1-hardening-2026-11-17`:
+- CSRF bypass requires a server-recorded, successfully resolved bearer authentication source. Arbitrary Authorization-header presence no longer exempts cookie requests.
+- The HTTP account guard now compares the current database role with the role stored in the session. A mismatch returns 401 and revokes the session family.
+- Regression tests cover the CSRF header cases and changed-role decisions.
+- Source comments and authentication docs use opaque-session terminology.
+
+These changes are on a review branch, not yet merged. The tests have been authored but **not run**. GitHub Actions attempts inspected for the current repository state have failed before job execution (runner id zero and no steps); no passing result is claimed. Browser and Android verification are also outstanding.
+
+This addendum does not establish that a production SMS provider is configured or that any production environment has been tested. Keep the production SMS delivery test, rider/staff provisioning, privileged MFA and exact-head CI as release gates.
