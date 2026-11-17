@@ -68,6 +68,8 @@ export function PickingScreen({
   const summary = summarisePick(order, availableOf, progress);
   const progressReady = progress !== undefined;
   const lineKeys = keysFor(summary.lines);
+  const progressComplete = summary.lines.length === 0 || (progressReady && hasCompletePickProgress(summary.lines, progress ?? {}));
+  const missingProgressLines = lineKeys.filter((key) => progress?.[key] === undefined).length;
   const progressStats = progressSummary(summary.lines, lineKeys, progress ?? {});
   const transition = floorTransition(status, floorJob(state.me?.role));
   const canPick = stage === 'PICKING';
@@ -116,8 +118,10 @@ export function PickingScreen({
    * retry cannot inflate the count. The line only advances once the write lands.
    */
   const commitQty = async (productId: string, qty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => {
-    const line = summary.lines.find((l) => l.productId === productId);
-    if (!line || !progressReady) return false;
+    const lineIndex = summary.lines.findIndex((l) => l.productId === productId);
+    const line = summary.lines[lineIndex];
+    const lineKeyForWrite = lineKeys[lineIndex];
+    if (!line || !progressReady || !lineKeyForWrite || !progress?.[lineKeyForWrite]) return false;
     return actions.mutate.setPickedQty(id, productId, clampPickedQty(line.quantity, qty), reason);
   };
 
@@ -282,13 +286,15 @@ export function PickingScreen({
           line is highlighted and sits first (see sortedLines) — the picker
           works top-down and can correct any line they mis-counted.
         */}
-        {canPick && !progressReady ? (
+        {canPick && (!progressReady || !progressComplete) ? (
           <View style={[styles.errorBox, { backgroundColor: theme.colors.statusWarningSurface, borderRadius: theme.radius.sm }]} accessibilityRole="alert">
-            <Feather name="clock" size={15} color={theme.colors.statusWarning} />
+            <Feather name="alert-circle" size={15} color={theme.colors.statusWarning} />
             <Text style={[styles.errorText, { color: theme.colors.textSecondary }]}>
-              {state.orderErrors[id] ? `Pick progress unavailable: ${state.orderErrors[id]}` : t('loadingProgress')}
+              {!progressReady
+                ? state.orderErrors[id] ? `Pick progress unavailable: ${state.orderErrors[id]}` : t('loadingProgress')
+                : `${missingProgressLines} line(s) have no confirmed server pick record. Refresh before recording or packing.`}
             </Text>
-            {state.orderErrors[id] ? (
+            {progressReady || state.orderErrors[id] ? (
               <TouchableOpacity onPress={() => void actions.loadPicklist(id)} accessibilityRole="button" accessibilityLabel={t('retry')}>
                 <Text style={[styles.retry, { color: theme.colors.statusWarning }]}>{t('retry')}</Text>
               </TouchableOpacity>
@@ -414,28 +420,32 @@ export function PickingScreen({
               },
             ]}
             activeOpacity={0.85}
-            disabled={pending || (transition.action === 'pack' && !progressReady)}
+            disabled={pending || (transition.action === 'pack' && !progressComplete)}
             onPress={primary}
             accessibilityRole="button"
-            accessibilityState={{ disabled: pending || (transition.action === 'pack' && !progressReady), busy: pending }}
+            accessibilityState={{ disabled: pending || (transition.action === 'pack' && !progressComplete), busy: pending }}
             accessibilityLabel={
               transition.action === 'start'
                 ? t('startPick')
                 : !progressReady
                   ? t('loadingProgress')
-                  : summary.canPack
+                  : !progressComplete
+                    ? t('progressIncomplete')
+                    : summary.canPack
                   ? t('markPacked')
                   : t('packAnyway')
             }
           >
-            <Text style={[styles.primaryText, { color: pending || (transition.action === 'pack' && !progressReady) ? theme.colors.textSecondary : theme.colors.textOnAccent }]}>
+            <Text style={[styles.primaryText, { color: pending || (transition.action === 'pack' && !progressComplete) ? theme.colors.textSecondary : theme.colors.textOnAccent }]}>
               {pending
                 ? transition.action === 'start'
                   ? t('starting')
                   : t('packing')
                 : transition.action === 'pack' && !progressReady
                   ? t('loadingProgress')
-                  : transition.action === 'start'
+                  : transition.action === 'pack' && !progressComplete
+                    ? t('progressIncomplete')
+                    : transition.action === 'start'
                   ? t('startPick')
                   : summary.canPack
                     ? t('markPacked')
