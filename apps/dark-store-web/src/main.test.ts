@@ -164,7 +164,7 @@ describe('dark-store daily metrics and stock-write contracts', () => {
   it('uses server idempotency keys for every web restock and count mutation', async () => {
     const source = await readMainSource();
     expect(source).toContain('createIdempotencyKeyStore');
-    expect(source.match(/runIdempotentMutation\\(stockMutationAttempts/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(source.match(/runIdempotentMutation\(stockMutationAttempts/g)?.length).toBeGreaterThanOrEqual(5);
     expect(source).toContain('idempotencyKey }');
     expect(source).toContain('stock refresh failed; retry refresh to confirm the latest level');
   });
