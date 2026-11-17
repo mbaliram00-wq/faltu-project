@@ -61,6 +61,7 @@ describe('dark-store mobile data and mutation safety contracts', () => {
 
   it('searches orders by product, brand, barcode and pack metadata', async () => {
     const source = await appSource;
+    expect(source).toContain('[orders, products, orderView, statusFilter, search, invFor, slaMinutes, now]');
     expect(source).toContain('matchesOrderSearch(search, [');
     expect(source).toContain('item.name');
     expect(source).toContain('product?.brand');
