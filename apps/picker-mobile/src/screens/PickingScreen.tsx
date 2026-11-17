@@ -66,6 +66,7 @@ export function PickingScreen({
   const availableOf = availableLookup(state.inventory);
   const progress = state.pickProgress[id];
   const summary = summarisePick(order, availableOf, progress);
+  const progressReady = progress !== undefined;
   const lineKeys = keysFor(summary.lines);
   const progressStats = progressSummary(summary.lines, lineKeys, progress ?? {});
   const transition = floorTransition(status, floorJob(state.me?.role));
@@ -116,7 +117,7 @@ export function PickingScreen({
    */
   const commitQty = async (productId: string, qty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => {
     const line = summary.lines.find((l) => l.productId === productId);
-    if (!line) return false;
+    if (!line || !progressReady) return false;
     return actions.mutate.setPickedQty(id, productId, clampPickedQty(line.quantity, qty), reason);
   };
 
@@ -281,12 +282,26 @@ export function PickingScreen({
           line is highlighted and sits first (see sortedLines) — the picker
           works top-down and can correct any line they mis-counted.
         */}
+        {canPick && !progressReady ? (
+          <View style={[styles.errorBox, { backgroundColor: theme.colors.statusWarningSurface, borderRadius: theme.radius.sm }]} accessibilityRole="alert">
+            <Feather name="clock" size={15} color={theme.colors.statusWarning} />
+            <Text style={[styles.errorText, { color: theme.colors.textSecondary }]}>
+              {state.orderErrors[id] ? `Pick progress unavailable: ${state.orderErrors[id]}` : t('loadingProgress')}
+            </Text>
+            {state.orderErrors[id] ? (
+              <TouchableOpacity onPress={() => void actions.loadPicklist(id)} accessibilityRole="button" accessibilityLabel={t('retry')}>
+                <Text style={[styles.retry, { color: theme.colors.statusWarning }]}>{t('retry')}</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
         <SectionHeader title={t('items')} count={summary.totalLines} theme={theme} />
         {sortedLines.map(({ line, idx, product }) => (
           <LineRow
             key={lineKeys[idx] ?? lineKey(line.productId, idx)}
             line={line}
             progress={progress?.[lineKeys[idx] ?? lineKey(line.productId, idx)]}
+            progressReady={progressReady}
             onRecord={(qty, reason) => void commitQty(line.productId, qty, reason)}
             name={product?.name ?? shortId(line.productId)}
             category={product?.category ?? null}
