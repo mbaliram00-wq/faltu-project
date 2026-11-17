@@ -375,7 +375,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const signIn = useCallback(async (raw: string) => {
     const t = raw.trim();
     if (!t) {
-      say('Paste a partner JWT first', 'warning');
+      say('Paste a partner session token first', 'warning');
       return;
     }
     setToken(t);
@@ -1030,7 +1030,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             </View>
           </Card>
           <Card>
-            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Partner JWT</Text>
+            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Partner session token</Text>
             <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
               Mint with <Text style={{ fontFamily: 'monospace' }}>pnpm mint-token partner</Text> and paste below. Stored on device only.
             </Text>
@@ -1043,7 +1043,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               onChangeText={setTokenDraft}
               placeholder="eyJ…"
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel="Partner JWT token"
+              accessibilityLabel="Partner session token token"
               testID="auth-jwt"
             />
             <View style={{ marginTop: space.sm, gap: space.xs }}>
@@ -1058,7 +1058,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   variant="ghost"
                   testID="auth-dev-login"
                   onPress={() => void devSignIn()}
-                  accessibilityHint="Mints a seed-partner JWT. Needs AUTH_DEV_LOGIN=1. Hidden in release builds."
+                  accessibilityHint="Mints a seed-partner session token. Needs AUTH_DEV_LOGIN=1. Hidden in release builds."
                 />
               ) : null}
             </View>
@@ -2751,7 +2751,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       <Card>
         <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15, marginBottom: space.xs }}>Session</Text>
         <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.xs }}>
-          Paste a different JWT to switch store, or sign out to clear it from this device.
+          Paste a different session token to switch store, or sign out to clear it from this device.
         </Text>
         <TextInput
           style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -2762,7 +2762,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           onChangeText={setTokenDraft}
           placeholder="eyJ…"
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Partner JWT token"
+          accessibilityLabel="Partner session token token"
           testID="dev-jwt"
         />
         <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.sm }}>
