@@ -185,7 +185,9 @@ export function summarisePick(
     const record = progress?.[lineKey(line.productId, i)];
     if (!record) return;
     const missing = line.quantity - record.pickedQty;
-    if (missing > 0) {
+    // Picklist rows are created with pickedQty=0. Only a reason proves that
+    // the picker has finished this line short; otherwise it is still pending.
+    if (missing > 0 && record.reason != null) {
       shortPickedLines += 1;
       shortPickedUnits += missing;
     }
@@ -304,8 +306,11 @@ export type LineState = 'PENDING' | 'DONE' | 'SHORT' | 'EXCESS';
 export function lineStateOf(need: number, progress: LineProgress | undefined): LineState {
   if (!progress) return 'PENDING';
   if (progress.pickedQty > need) return 'EXCESS';
-  if (progress.pickedQty < need) return 'SHORT';
-  return 'DONE';
+  if (progress.pickedQty === need) return 'DONE';
+  // A picklist row exists before work starts. A partial/zero quantity is not a
+  // short-pick decision until the picker records an explicit reason.
+  if (progress.reason != null) return 'SHORT';
+  return 'PENDING';
 }
 
 export interface ProgressSummary {
