@@ -65,6 +65,8 @@ describe('dark-store operations reliability contracts', () => {
     const source = await readMainSource();
     expect(source).toContain("refreshIssues.includes('Today orders')");
     expect(source).toContain('Counts and sales are hidden rather than presented as zero');
+    expect(source).toContain('todayOrdersCapped = todayOrders.length >= 200;');
+    expect(source).toContain('daily totals are hidden rather than presented as complete');
     expect(source).toContain('Dispatch queue unavailable');
     expect(source).toContain('Rider availability unavailable');
   });
@@ -99,6 +101,9 @@ describe('dark-store stock and search safety contracts', () => {
     const source = await readMainSource();
     expect(source).toContain('matchesOrderSearch(orderSearch');
     expect(source).toContain('item.name');
+    expect(source).toContain('?.barcode');
+    expect(source).toContain('?.category');
+    expect(source).toContain('Order ID, buyer, product or barcode');
     expect(source).toContain('orderSearch = \'\';');
     expect(source).toContain('id="orderSearch"');
   });
