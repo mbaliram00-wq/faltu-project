@@ -2290,7 +2290,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         variant="soft"
                         compact
                         loading={busy === `restock:${String(adjustTarget.id)}:10`}
-                        disabled={degraded}
+                        disabled={degraded || busy !== ''}
                         onPress={() => Alert.alert('Restock +10 units?', `Add 10 units of ${adjustTarget.name} to this store?`, [
                           { text: 'Cancel', style: 'cancel' },
                           { text: 'Restock +10', onPress: () => void restock(String(adjustTarget.id), 10) },
@@ -2304,7 +2304,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         variant="soft"
                         compact
                         loading={busy === `restock:${String(adjustTarget.id)}:50`}
-                        disabled={degraded}
+                        disabled={degraded || busy !== ''}
                         onPress={() => Alert.alert('Restock +50 units?', `Add 50 units of ${adjustTarget.name} to this store?`, [
                           { text: 'Cancel', style: 'cancel' },
                           { text: 'Restock +50', onPress: () => void restock(String(adjustTarget.id), 50) },
@@ -2322,7 +2322,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     <Btn
                       title="Save"
                       loading={busy === 'adjust-stock'}
-                      disabled={adjustQty === ''}
+                      disabled={degraded || busy !== '' || adjustQty === ''}
                       onPress={() => {
                         const qty = Number(adjustQty);
                         if (!Number.isSafeInteger(qty) || qty < 0 || (!qty && adjustMode !== 'set')) { say('Enter a valid whole-number quantity', 'warning'); return; }
