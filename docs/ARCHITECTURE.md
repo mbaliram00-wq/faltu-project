@@ -696,6 +696,8 @@ sequenceDiagram
 
 ### 10.1 Auth Flow
 
+> **Implementation boundary:** The Firebase OTP/passkey/JWT sequence below is a Stage 2+ target sketch, not the live Stage 1 flow. Current Stage 1 authentication is phone OTP followed by opaque Redis-backed access and refresh sessions, with HttpOnly cookie + CSRF for browser sessions and opaque bearer credentials for native/internal clients. The live contract is [AUTHENTICATION.md](./AUTHENTICATION.md); source code takes precedence over this target diagram.
+
 ```mermaid
 sequenceDiagram
     participant App as Mobile App
