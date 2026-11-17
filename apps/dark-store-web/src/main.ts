@@ -226,28 +226,37 @@ async function loadStock(reset: boolean): Promise<void> {
       sort: 'name',
     });
     if (reqId !== stockRequestId) return; // stale
-    // Fetch inventory levels only for this page's products (bounded).
-    try {
-      const levels = await client().listStoreInventory(sid, { productIds: page.map((p) => p.id) });
+    // Do not call the unfiltered inventory endpoint for an empty search page.
+    if (page.length === 0) {
       if (reqId === stockRequestId) {
-        const merged = reset ? [] : [...inventory];
-        for (const p of page) {
-          const lvl = levels.find((l) => String(l.productId) === String(p.id));
-          const idx = merged.findIndex((x) => String(x.productId) === String(p.id));
-          if (lvl) {
-            if (idx >= 0) merged[idx] = lvl; else merged.push(lvl);
-          } else if (idx < 0) {
-            merged.push({ storeId: sid, productId: String(p.id), available: 0, reserved: 0, consumed: 0 } as InventoryLevel);
-          }
-        }
-        inventory = merged;
+        if (reset) inventory = [];
         stockLevelsError = '';
         stockLevelsSyncedAt = new Date().toISOString();
       }
-    } catch (e) {
-      if (reqId === stockRequestId) {
-        stockLevelsError = e instanceof Error ? e.message : String(e);
-        stockLevelsSyncedAt = null;
+    } else {
+      // Fetch inventory levels only for this page's products (bounded).
+      try {
+        const levels = await client().listStoreInventory(sid, { productIds: page.map((p) => p.id) });
+        if (reqId === stockRequestId) {
+          const merged = reset ? [] : [...inventory];
+          for (const p of page) {
+            const lvl = levels.find((l) => String(l.productId) === String(p.id));
+            const idx = merged.findIndex((x) => String(x.productId) === String(p.id));
+            if (lvl) {
+              if (idx >= 0) merged[idx] = lvl; else merged.push(lvl);
+            } else if (idx < 0) {
+              merged.push({ storeId: sid, productId: String(p.id), available: 0, reserved: 0, consumed: 0 } as InventoryLevel);
+            }
+          }
+          inventory = merged;
+          stockLevelsError = '';
+          stockLevelsSyncedAt = new Date().toISOString();
+        }
+      } catch (e) {
+        if (reqId === stockRequestId) {
+          stockLevelsError = e instanceof Error ? e.message : String(e);
+          stockLevelsSyncedAt = null;
+        }
       }
     }
     if (reqId !== stockRequestId) return;
@@ -310,6 +319,8 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     stockOffset = 0;
     stockHasMore = false;
     stockRequestId += 1; // invalidate any stock page/level response from the previous store
+    if (stockDebounce) clearTimeout(stockDebounce);
+    stockDebounce = null;
     stockLoading = false;
     stockError = '';
     stockLevelsError = '';
@@ -352,6 +363,8 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     products = [];
     inventory = [];
     stockRequestId += 1;
+    if (stockDebounce) clearTimeout(stockDebounce);
+    stockDebounce = null;
     stockLoading = false;
     stockProducts = [];
     stockError = '';
@@ -977,7 +990,6 @@ function render() {
     buyerFilter = '';
     statusFilter = '';
     orderSearch = '';
-    orderSearch = '';
     void refresh().then(() => setStatus('Filters cleared')).catch((e) => setStatus(friendlyError(e)));
   });
   bindEvent(document.querySelector('#dash-accept'), 'click', () => {
@@ -1335,8 +1347,8 @@ function renderSupply(): string {
   if (!supplyAvailable) {
     return `
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Supply orders</h2>
-        <p class="muted">Supply-chain endpoints are not mounted on this backend version. This tab is read-only placeholder — no data was lost.</p>
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Supply orders · unavailable</h2>
+        <p class="data-unavailable" role="status">Supply data could not be loaded in this session. This may be an unavailable endpoint or a temporary request failure; retry before treating the queue as empty.</p>
       </section>`;
   }
   return `
@@ -1368,8 +1380,8 @@ function renderStatements(): string {
   if (!statementsAvailable) {
     return `
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Statements</h2>
-        <p class="muted">Settlement statements are not mounted on this backend version. Use the payout-settlement admin surface for live cycles.</p>
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Supplier statements · unavailable</h2>
+        <p class="data-unavailable" role="status">Settlement data could not be loaded in this session. This may be an unavailable endpoint or a temporary request failure; retry before assuming there are no statements.</p>
       </section>`;
   }
   return `
