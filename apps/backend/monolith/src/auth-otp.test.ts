@@ -19,6 +19,7 @@ import {
   otpSendKey,
   otpVerifyKey,
   REFRESH_CONSUME_SCRIPT,
+  refreshKey,
   refreshRoleMatches,
   verifyRefreshToken,
 } from './auth-otp.js';
@@ -202,6 +203,14 @@ describe('refresh tokens', () => {
     expect(refreshRoleMatches(undefined, 'buyer')).toBe(false);
     expect(refreshRoleMatches('buyer', 'admin')).toBe(false);
     expect(refreshRoleMatches('buyer', 'buyer')).toBe(true);
+  });
+
+  it('parses legacy role-less refresh rows so the route can require OTP again', async () => {
+    const kv = memKv();
+    kv.m.set(refreshKey('legacy-refresh'), 'u1:jti-legacy');
+    const session = await verifyRefreshToken(kv, 'legacy-refresh');
+    expect(session).toEqual({ userId: 'u1', jti: 'jti-legacy' });
+    expect(refreshRoleMatches(session?.role, 'buyer')).toBe(false);
   });
 
   it('is single-use', async () => {
