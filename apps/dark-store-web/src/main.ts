@@ -41,6 +41,7 @@ let token = '';
 clearLegacyAuthStorage();
 let me: AuthUser | null = null;
 let orders: Order[] = [];
+let ordersCapped = false;
 let attentionOrders: Order[] = [];
 let attentionOrdersCapped = false;
 let acceptanceQueueUnavailable = false;
@@ -316,6 +317,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   if (sid !== refreshedStoreId) {
     // Store-scoped snapshots must never survive a JWT/store switch.
     orders = [];
+    ordersCapped = false;
     attentionOrders = [];
     attentionOrdersCapped = false;
     acceptanceQueueUnavailable = false;
@@ -368,6 +370,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   if (statusFilter) q.status = statusFilter;
   // Urgency first: acceptance/picking queues before transit/terminal, FIFO inside.
   orders = sortOrdersForOps(await api.listOrders(Object.keys(q).length ? q : undefined));
+  ordersCapped = orders.length >= 200;
   acceptanceQueueUnavailable = false;
   try {
     // Dashboard acceptance work must not inherit the Orders screen's buyer/status filters.
@@ -394,6 +397,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   }
   if (!sid) {
     // No store claim on the JWT → refuse store-scoped reads rather than guess.
+    ordersCapped = false;
     attentionOrders = [];
     attentionOrdersCapped = false;
     acceptanceQueueUnavailable = false;
@@ -1312,6 +1316,7 @@ function renderOrders(): string {
   return `
     <section class="card" aria-busy="${loading}">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${filtered.length})${buyerFilter ? ` · buyer <code>${short(buyerFilter)}</code>` : ''}${statusFilter ? ` · ${escapeHtml(statusLabel(statusFilter))}` : ''}</h2>
+      ${ordersCapped ? '<p class="data-unavailable" role="status">This result reached the 200-order limit. Older matching orders may be omitted; narrow the status or buyer filter before assuming an order is missing.</p>' : ''}
       <div class="row" style="gap:.35rem;align-items:end;flex-wrap:wrap">
         <label class="field">Search orders
           <input id="orderSearch" data-focus-key="orderSearch" value="${escapeHtml(orderSearch)}" placeholder="Order ID, buyer, product or barcode" autocomplete="off" />
