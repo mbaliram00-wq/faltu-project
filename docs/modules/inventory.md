@@ -50,7 +50,7 @@ Money is not stored here. Any item prices remain integer paisa in the relevant c
 All routes are mounted below `/inventory`. Every route requires authentication. Store access is checked against the authenticated actor:
 
 - `admin`: allowed by the inventory store guard.
-- `partner`: ownership is checked against `Store.partnerId = user.sub`; the JWT `storeId` claim is not the ownership source.
+- `partner`: ownership is checked against `Store.partnerId = user.sub`; the session `storeId` field is not the ownership source.
 - `manager` / `supplier`: an active `Staff` row must match `storeId`, `userId`, role and a non-deleted user.
 - Other roles: denied by `canManageStore`.
 
