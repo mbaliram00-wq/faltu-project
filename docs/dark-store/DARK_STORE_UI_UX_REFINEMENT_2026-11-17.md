@@ -113,8 +113,8 @@ Tests are authored only. They have **not** been executed locally or verified as 
 
 ### Verification and residual risks
 
-- At inspected head `2991e04`, GitHub Actions created CI run `44103457734` and Mobile CI run `44103457736`. All returned jobs failed within seconds with `steps: null` and no job log URLs; fetching representative gate and dark-store typecheck logs returned Azure `BlobNotFound`. No test, typecheck, build or Gradle step was returned as executed. The failure cause is not established by the available run metadata.
-- The exact current head at this documentation update (`634404f`) had no workflow runs or combined status records returned by the GitHub API. Therefore it has no executable CI evidence yet; do not infer a pass or code-level failure from absent records.
+- At inspected head `5e69500`, GitHub Actions created CI run `44104006951` and Mobile CI run `44104006791`. Every returned job failed within seconds with `steps: null` and no job log URLs; fetching representative gate and dark-store typecheck logs returned Azure `BlobNotFound`. No test, typecheck, build or Gradle step was returned as executed. The failure cause is not established by the available run metadata. Combined commit status contained no individual status records.
+- This check metadata does **not** establish that the source passes or fails. Keep the PR blocked until the exact latest head has executable job steps/logs and passing required checks.
 - The package export was corrected and the updated `packages/utils/package.json` was successfully parsed as JSON. This is a source-content check, not a TypeScript build.
 - The idempotency key cache is intentionally **in-memory**. A full browser reload or mobile process restart loses a key after an ambiguous network failure; a persistent per-session key adapter is a follow-up hardening item if operators need safe retry across process restarts. Do not claim cross-restart retry protection.
 - Mobile order history still has no paging UI and no server-side daily aggregate. The screen is explicit about the 200-order cap rather than inventing completeness.
