@@ -22,12 +22,20 @@ vi.mock('@faltu/db', () => {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     inventoryAdjustment: { create: vi.fn().mockResolvedValue({}), findMany: vi.fn().mockResolvedValue([]) },
+    stockOperation: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({}),
+    },
   };
   return {
     prisma: {
       store: { findUnique: vi.fn() },
       staff: { findFirst: vi.fn() },
       ...stockTx,
+      stockOperation: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({}),
+      },
       $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(stockTx)),
     },
   };
