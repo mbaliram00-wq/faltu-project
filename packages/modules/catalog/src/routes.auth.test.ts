@@ -35,6 +35,20 @@ const sessionKv = {
   get: async (key: string) => sessionRows.get(key) ?? null,
   set: async (key: string, value: string) => { sessionRows.set(key, value); },
   del: async (key: string) => { sessionRows.delete(key); },
+  // Test adapter models one successful atomic Redis session patch, or a
+  // missing-key result. Production executes UPDATE_SESSION_SCRIPT in Redis.
+  eval: async (_script: string, _numKeys: number, key: string | number, patchJson: string | number) => {
+    const redisKey = String(key);
+    const raw = sessionRows.get(redisKey);
+    if (!raw) return 0;
+    const data = JSON.parse(raw) as Record<string, unknown>;
+    const patch = JSON.parse(String(patchJson)) as Record<string, unknown>;
+    for (const field of ['role', 'storeId', 'restricted']) {
+      if (patch[field] !== undefined) data[field] = patch[field];
+    }
+    sessionRows.set(redisKey, JSON.stringify(data));
+    return 1;
+  },
 };
 
 function userFor(role: string, storeId = '22222222-2222-4222-8222-222222222222', sub?: string) {
