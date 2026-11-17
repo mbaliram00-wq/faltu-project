@@ -117,6 +117,23 @@ Record the branch SHA, each command's exit code and actual CI step logs. A workf
 | P2 | Review stale metadata and archive candidates | Per-document decision; no date-only updates |
 | P2 | Add terminology/spelling linting | Baseline established; new regressions fail CI |
 
+## 5. CI dispatch status on exact PR head
+
+Two CI/security workflow attempts were observed for PR #275 at head SHA `71cdf3137a232dd2df0c158e8a9120e66be68d67`:
+
+| Workflow | Run | Attempt | Result |
+|---|---:|---:|---|
+| CI | [44010057222](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44010057222) | 1 | Failed before job steps |
+| Security | [44010057247](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44010057247) | 1 | Failed before job steps |
+| CI | [44010057222](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44010057222) | 2 | Failed before job steps |
+| Security | [44010057247](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44010057247) | 2 | Failed before job steps |
+
+For every failed job in both attempts, GitHub returned `runner_id: 0`, an empty runner name and an empty `steps` array. Jobs completed within roughly one to two seconds. The Expo matrix and CodeQL jobs were skipped by their workflow conditions.
+
+This is evidence that the jobs were not assigned to a runner; it is **not** evidence that tests, dependency scans, Docker builds or application code failed. The workflow rerun action was requested for both runs, but attempt 2 reproduced the same no-runner/no-steps pattern.
+
+The connector did not expose a diagnostic message explaining why no runner was assigned. Root cause is therefore **unknown**. Do not change workflow commands or suppress required checks based on this evidence. A repository administrator should inspect Actions availability, hosted-runner eligibility/usage limits and any account or GitHub service restriction, then rerun the exact-head workflows after runner assignment is restored.
+
 ## 5. Verification limitations
 
 - This report is based on GitHub source inspection and file updates only.
