@@ -70,6 +70,11 @@ let myStores: Array<{ id: string; name: string }> = [];
 let loading = false;
 let loadFailed = false;
 let refreshIssues: string[] = [];
+let refreshPending = false;
+let refreshQueued = false;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+let refreshWaiter: Promise<void> | null = null;
+let releaseRefreshWaiter: (() => void) | null = null;
 let refreshInFlightCount = 0;
 
 let refreshedStoreId: string | null = null;
@@ -250,7 +255,27 @@ function scheduleStockSearch(): void {
   }, 300);
 }
 
+function scheduleRealtimeRefresh(): void {
+  if (!token) return;
+  refreshQueued = true;
+  if (refreshPending) return;
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    if (!token) { refreshQueued = false; return; }
+    if (refreshPending) return;
+    refreshQueued = false;
+    void refresh({ quiet: true }).catch(() => undefined);
+  }, 180);
+}
 async function refresh(opts: { quiet?: boolean } = {}) {
+  if (refreshPending) {
+    refreshQueued = true;
+    if (refreshWaiter) await refreshWaiter;
+    return;
+  }
+  refreshPending = true;
+  refreshWaiter = new Promise((resolve) => { releaseRefreshWaiter = resolve; });
   const api = client();
   if (!opts.quiet) loading = true;
   refreshInFlightCount += 1;
@@ -348,7 +373,13 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   } finally {
     if (!opts.quiet) loading = false;
     refreshInFlightCount = Math.max(0, refreshInFlightCount - 1);
+    refreshPending = false;
+    const release = releaseRefreshWaiter;
+    releaseRefreshWaiter = null;
+    refreshWaiter = null;
     render();
+    release?.();
+    if (refreshQueued) scheduleRealtimeRefresh();
   }
 }
 
@@ -414,6 +445,14 @@ function openNotification(n: Notification | undefined): void {
   if (oid) document.getElementById(`tl-${short(oid)}`)?.scrollIntoView({ block: 'center' });
 }
 
+function renderTodayKpis(summary: ReturnType<typeof summarizeOrders>, deliveredToday: number, cancelledToday: number): string {
+  if (refreshIssues.includes('Today orders')) {
+    return '<p class="data-unavailable" role="alert">Today metrics could not be refreshed. Counts and sales are hidden rather than presented as zero. Retry to reload.</p>';
+  }
+  return `
+${renderTodayKpis(summary, deliveredToday, cancelledToday)}
+  `;
+}
 function renderDashboard(): string {
   const summary = summarizeOrders(todayOrders);
   const deliveredToday = todayOrders.filter((o) => o.status === 'DELIVERED').length;
@@ -435,7 +474,7 @@ function renderDashboard(): string {
   const unread = notifications.filter((n) => !n.read).length;
   const queue = dispatchQueue.length;
   const freeRiders = riderLoads.filter((r) => r.active === 0).length;
-  const attentionRows = ops ? waiting.slice(0, 8) : [];
+  const attentionRows = ops ? waiting.slice(0, 5) : [];
   return `
     <section class="card" aria-busy="${loading}">
       <h2 style="margin:0 0 .6rem;font-size:1rem">${ops ? 'Needs attention' : 'Floor work'}${attentionRows.length ? ` · ${attentionRows.length}` : ''}</h2>
@@ -446,12 +485,12 @@ function renderDashboard(): string {
             ${attentionRows.map((o) => `
               <li class="row" style="justify-content:space-between;gap:.5rem;align-items:center">
                 <span><strong>${escapeHtml(orderGlance(o.items, (id) => products.find((p) => p.id === id)?.name ?? undefined) || short(String(o.id)))}</strong> <code title="${o.id}">${short(String(o.id))}</code> <span class="badge ${statusTone(String(o.status)) ? `status-${statusTone(String(o.status))}` : ''}">${escapeHtml(statusLabel(String(o.status)))}</span> <span class="muted">${escapeHtml(paisa(o.totalPaisa ?? 0))}</span></span>
-                ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">awaiting manager accept</span>' : ''}
+                ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">Awaiting authorized acceptance</span>' : ''}
 
               </li>`).join('')}
           </ul>`}
       <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
-        <span class="badge ${stock.tone}">${stock.label}</span>
+        <span class="badge ${stock.unavailable ? 'status-warning' : stock.tone}">${stock.unavailable && stock.label !== 'stock status unavailable' ? 'Last confirmed · ' : ''}${stock.label}</span>
         ${ops && summary.readyToDispatch ? `<span class="badge status-warning">${summary.readyToDispatch} packed, not assigned</span>` : ''}
         ${(() => {
           const pickingDelayed = orders.filter((o) => o.status === 'PICKING' && o.createdAt && (Date.now() - Date.parse(String(o.createdAt))) > 15 * 60_000).length;
@@ -535,7 +574,9 @@ function render() {
   root!.innerHTML = `
     <a class="skip-link" href="#partner-main">Skip to content</a>
     <main class="wrap" id="partner-main" tabindex="-1" aria-busy="${loading}">
-      <h1>Faltu Dark Store</h1>
+      <header class="ops-header">
+        <div class="ops-brand"><span class="ops-mark" aria-hidden="true">F</span><div><h1>Faltu Dark Store</h1><p class="ops-subtitle">Grocery operations console</p></div></div>
+      </header>
       ${myStores.length > 1 ? `<label class="field" style="margin-bottom:.25rem">Store
         <select id="storeSwitch" data-focus-key="storeSwitch">
           ${myStores.map((s) => `<option value="${escapeHtml(s.id)}"${s.id === storeId() ? ' selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
@@ -544,7 +585,7 @@ function render() {
       ${loadFailed ? '<p role="alert" class="badge status-error">Refresh failed. Reload before changing orders or stock.</p>' : ''}
       ${refreshIssues.length ? `<p role="alert" class="badge status-warning">Some data could not be refreshed: ${escapeHtml(refreshIssues.join(', '))}. Last confirmed values are retained; retry before treating these sections as empty.</p>` : ''}
       ${me && !storeId() ? '<p role="alert" class="badge status-error">No store is assigned to this account. Ask an admin before changing stock or orders.</p>' : ''}
-      <p class="muted">${store?.name ? escapeHtml(store.name) : 'Store ops'}${store?.intakeMode && store.intakeMode !== 'OPEN' ? ` · ${escapeHtml(store.intakeMode.toLowerCase())}` : store?.isOpen === false ? ' · Closed' : store?.openNow === false ? ' · Closed for hours' : store?.openNow === true ? ' · Open' : ''}${me ? ` · ${escapeHtml(me.role)}` : ''}
+      <p class="muted store-command">${store?.name ? escapeHtml(store.name) : 'Store ops'}${store?.intakeMode && store.intakeMode !== 'OPEN' ? ` · ${escapeHtml(store.intakeMode.toLowerCase())}` : store?.isOpen === false ? ' · Closed' : store?.openNow === false ? ' · Closed for hours' : store?.openNow === true ? ' · Open' : ''}${me ? ` · ${escapeHtml(me.role)}` : ''}
         ${ops && storeId() ? `<button type="button" id="toggle-open"${lock()}>${store?.isOpen === false ? 'Reopen store' : 'Close store'}</button>
         <label class="field" style="display:inline-flex">Intake
           <select id="intakeMode"${lock()}>
@@ -600,7 +641,7 @@ function render() {
         }
       </section>
 
-      <nav class="row" style="gap:.25rem;margin-bottom:.8rem;flex-wrap:wrap" aria-label="Sections">
+      <nav class="ops-nav" aria-label="Sections">
         ${tabs.map((t) => `<button type="button" id="tab-${t.id}" class="ghost tab-btn${activeTab === t.id ? ' active' : ''}" data-tab="${t.id}" aria-current="${activeTab === t.id ? 'page' : 'false'}">${t.label}</button>`).join('')}
       </nav>
 
@@ -1362,9 +1403,7 @@ function restartOpsSocket(): void {
   opsSocket = connectOpsSocket({
     url: WS_URL,
     getToken: () => token || null,
-    onEvent: () => {
-      if (token) void refresh({ quiet: true }).catch(() => undefined);
-    },
+    onEvent: () => scheduleRealtimeRefresh(),
     onStatus: (state) => {
       wsLive = state === 'open';
       const badge = document.querySelector('#live');
