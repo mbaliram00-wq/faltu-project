@@ -1,20 +1,22 @@
 import type { AuthPayload } from '@faltu/utils/auth';
 import { STORE_SCOPED_ROLES } from '@faltu/utils/auth';
 
-export type AccountVerdict = 'ok' | 'revoked' | 'disabled';
+export type AccountVerdict = 'ok' | 'revoked' | 'disabled' | 'role-mismatch';
 
 /**
  * Live authorization for an already-authenticated request.
- * JWT storeId is not enough: store-scoped roles need an active Staff row
- * for that store, and a partner claim must still own the store.
+ * The role stored in the Redis session must still match the current User row.
+ * Store scope also requires an active Staff row; partners must still own
+ * the session's selected outlet.
  */
 export function accountVerdict(
   user: AuthPayload,
-  row: { deletedAt: Date | null } | null,
+  row: { deletedAt: Date | null; role: string } | null,
   staffActive: boolean,
   partnerOwnsStore: boolean,
 ): AccountVerdict {
   if (!row || row.deletedAt) return 'revoked';
+  if (row.role !== user.role) return 'role-mismatch';
   if (STORE_SCOPED_ROLES.has(user.role)) {
     if (!user.storeId || !staffActive) return 'disabled';
   }
