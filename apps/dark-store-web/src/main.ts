@@ -26,6 +26,7 @@ import { LoginOtpError, clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSe
 import { relativeTime } from '@faltu/utils/time';
 import { statusTone, summarizeOrders, stockAlerts, OPEN_ORDER_STATUSES, statusLabel, sortOrdersForOps, pendingAcceptance, surfaceFor, showsOpsMutations, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
 import './style.css';
+import { createRefreshScheduler } from './refresh-scheduler';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -71,10 +72,11 @@ let loading = false;
 let loadFailed = false;
 let refreshIssues: string[] = [];
 let refreshPending = false;
-let refreshQueued = false;
-let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let refreshWaiter: Promise<void> | null = null;
 let releaseRefreshWaiter: (() => void) | null = null;
+const realtimeRefresh = createRefreshScheduler(() => {
+  if (token) void refresh({ quiet: true }).catch(() => undefined);
+}, 180);
 let refreshInFlightCount = 0;
 
 let refreshedStoreId: string | null = null;
@@ -255,26 +257,14 @@ function scheduleStockSearch(): void {
   }, 300);
 }
 
-function scheduleRealtimeRefresh(): void {
-  if (!token) return;
-  refreshQueued = true;
-  if (refreshPending) return;
-  if (refreshTimer) clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(() => {
-    refreshTimer = null;
-    if (!token) { refreshQueued = false; return; }
-    if (refreshPending) return;
-    refreshQueued = false;
-    void refresh({ quiet: true }).catch(() => undefined);
-  }, 180);
-}
 async function refresh(opts: { quiet?: boolean } = {}) {
   if (refreshPending) {
-    refreshQueued = true;
+    realtimeRefresh.schedule();
     if (refreshWaiter) await refreshWaiter;
     return;
   }
   refreshPending = true;
+  realtimeRefresh.start();
   refreshWaiter = new Promise((resolve) => { releaseRefreshWaiter = resolve; });
   const api = client();
   if (!opts.quiet) loading = true;
@@ -379,7 +369,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     refreshWaiter = null;
     render();
     release?.();
-    if (refreshQueued) scheduleRealtimeRefresh();
+    realtimeRefresh.finish();
   }
 }
 
@@ -1405,7 +1395,7 @@ function restartOpsSocket(): void {
   opsSocket = connectOpsSocket({
     url: WS_URL,
     getToken: () => token || null,
-    onEvent: () => scheduleRealtimeRefresh(),
+    onEvent: () => realtimeRefresh.schedule(),
     onStatus: (state) => {
       wsLive = state === 'open';
       const badge = document.querySelector('#live');
