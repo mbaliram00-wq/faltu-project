@@ -53,6 +53,7 @@ export function LineRow({
   imageUrl,
   theme,
   canPick,
+  progressReady = true,
   canSubstitute,
   busy,
   onSubstitute,
@@ -75,6 +76,8 @@ export function LineRow({
   theme: FaltuTheme;
   /** The order is PICKING, so units may be recorded. */
   canPick: boolean;
+  /** Server picklist loaded successfully; never write over an assumed zero. */
+  progressReady?: boolean;
   /** The order is PICKING, so the server will accept a substitution. */
   canSubstitute: boolean;
   busy?: boolean;
@@ -92,13 +95,14 @@ export function LineRow({
 // The second is the common grocery case, so it must offer substitution too.
 const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK';
 
+  const known = progressReady && progress != null;
   const picked = progress?.pickedQty ?? 0;
-  const left = Math.max(0, line.quantity - picked);
+  const left = known ? Math.max(0, line.quantity - picked) : null;
   // The catalogue said the stock was there, so a short count here is a
   // shelf-vs-system mismatch — the surprising case, so it is called out.
-  const mismatch = progress != null && picked < line.quantity && line.issue === 'OK';
+  const mismatch = known && picked < line.quantity && line.issue === 'OK';
   /** Short in any sense, including a picker-confirmed short pick. */
-  const needsDecision = shortByCatalogue || (picked > 0 && picked < line.quantity);
+  const needsDecision = shortByCatalogue || (known && picked > 0 && picked < line.quantity);
 
   // Clamp to what the order actually needs — the server clamps too, but the UI
   // must never offer a number the order cannot accept.
@@ -124,7 +128,7 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
           borderRadius: theme.radius.md,
         },
       ]}
-      accessibilityLabel={`${name}, need ${line.quantity}, ${picked} picked, ${line.available} on hand, ${visual.label}${mismatch ? `, ${t('pickedShort')}` : ''}`}
+      accessibilityLabel={`${name}, need ${line.quantity}, ${known ? `${picked} picked` : 'pick progress not loaded'}, ${line.available} on hand, ${visual.label}${mismatch ? `, ${t('pickedShort')}` : ''}`}
     >
       <View style={styles.top}>
         {imageUrl ? (
@@ -161,9 +165,9 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
           {t('need')} {line.quantity}
         </Text>
         <Text style={[styles.picked, { color: mismatch ? theme.colors.statusWarning : tc.fg }]}>
-          {t('picked')} {picked}
+          {t('picked')} {known ? picked : '—'}
         </Text>
-        {canPick && left > 0 ? (
+        {canPick && known && left !== null && left > 0 ? (
           <Text style={[styles.left, { color: theme.colors.textSecondary }]}>
             {t('left')} {left}
           </Text>
@@ -179,16 +183,16 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
         </Text>
       ) : null}
 
-      {canPick ? (
+      {canPick && known ? (
         <View style={styles.controls}>
           <View style={[styles.stepper, { borderColor: theme.colors.border, borderRadius: theme.radius.sm }]}>
             <TouchableOpacity
               style={styles.stepBtn}
               onPress={() => set(picked - 1)}
-              disabled={picked <= 0}
+              disabled={busy || picked <= 0}
               accessibilityRole="button"
               accessibilityLabel={`One fewer ${name}`}
-              accessibilityState={{ disabled: picked <= 0 }}
+              accessibilityState={{ disabled: !!busy || picked <= 0 }}
             >
               <Feather name="minus" size={18} color={picked <= 0 ? theme.colors.textMuted : theme.colors.text} />
             </TouchableOpacity>
@@ -206,7 +210,9 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
               style={styles.stepBtn}
               onPress={() => set(picked + 1)}
               accessibilityRole="button"
+              disabled={busy}
               accessibilityLabel={`One more ${name}`}
+              accessibilityState={{ disabled: !!busy }}
             >
               <Feather name="plus" size={18} color={theme.colors.text} />
             </TouchableOpacity>
@@ -222,8 +228,10 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
               },
             ]}
             onPress={() => set(line.quantity)}
+            disabled={busy}
             accessibilityRole="button"
             accessibilityLabel={`All ${line.quantity} ${name} — mark fully picked`}
+            accessibilityState={{ disabled: !!busy }}
           >
             <Feather name="check" size={14} color={picked === line.quantity ? theme.colors.accent : theme.colors.textSecondary} />
             <Text style={[styles.allText, { color: picked === line.quantity ? theme.colors.accent : theme.colors.textSecondary }]}>
@@ -265,6 +273,8 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
             </TouchableOpacity>
           ) : null}
         </View>
+      ) : canPick ? (
+        <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{t('loadingProgress')}</Text>
       ) : needsDecision ? (
         <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{t('startPick')}</Text>
       ) : null}
