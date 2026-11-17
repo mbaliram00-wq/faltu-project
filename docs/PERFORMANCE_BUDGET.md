@@ -43,7 +43,7 @@ See [SLA_SLO.md](./SLA_SLO.md). Stage 1 practical targets:
 
 | Resource | Guidance |
 | --- | --- |
-| Node process | 1–N replicas behind LB; sticky not required for JWT stateless auth |
+| Node process | 1–N replicas behind LB; sticky sessions are not required when all replicas share the same Redis session store. Each authenticated request depends on Redis session lookup and revocation checks, so track Redis latency, saturation and failover. |
 | Postgres connections | Size pool per replica; watch active connections under load |
 | Redis | Small footprint for rate-limit + pub/sub |
 | Body size | 1mb JSON limit |
