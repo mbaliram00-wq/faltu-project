@@ -15,7 +15,7 @@ Kitchen functionality today is:
 - **`apps/restaurant-web`** — the restaurant partner console IS the prep board
   (accept → start prep → mark ready) plus intake pause/resume. Server-anchored
   prep timer and new-order chime live in `apps/restaurant-web/src/main.ts`.
-  It calls the shared **order** module's transitions; the `kitchen` JWT role is
+  It calls the shared **order** module's transitions; the `kitchen` session role is
   limited to `STORE_ACCEPTED`, `PICKING`, `PACKED` by `packages/modules/order/src/access.ts`
   (`KITCHEN_TO`). Mode F: a cuisine store (Store.cuisine set) has no StockSlot
   rows, so there is no restock/read path — restock stays on `apps/dark-store-web`

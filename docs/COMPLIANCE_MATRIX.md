@@ -11,7 +11,7 @@
 
 | Framework | Stage 1 | Later stages | Notes |
 | --- | --- | --- | --- |
-| Baseline security hygiene | Yes | Yes | Helmet, JWT, rate limit, secrets in env |
+| Baseline security hygiene | Yes | Yes | Helmet, opaque Redis sessions, rate limit, secrets in env |
 | DPDP (India) | Partial | Full | Data inventory started in PRIVACY.md |
 | PCI-DSS | SAQ-oriented | Confirm SAQ type | No PAN storage; PSP handles cards |
 | FSSAI / food safety ops | N/A code | Partner ops | Product/partner compliance |
@@ -24,7 +24,7 @@
 | --- | --- | --- | --- | --- | --- |
 | C1 | Encrypt data in transit | TLS at edge (prod target); local HTTP | Platform | Partial | DEPLOYMENT_TOPOLOGY, SECURITY |
 | C2 | Encrypt data at rest | Cloud disk encryption (env-dependent) | Platform | Partial | Infra runbooks |
-| C3 | AuthN on sensitive APIs | JWT Bearer + requireAuth | Backend | Implemented | AUTHENTICATION.md, API.md |
+| C3 | AuthN on sensitive APIs | Opaque bearer session + requireAuth | Backend | Implemented | AUTHENTICATION.md, API.md |
 | C4 | AuthZ least privilege | Owner-or-admin | Backend | Partial | AUTHORIZATION.md |
 | C5 | No card data storage | Paisa amounts only; no PAN fields | Payments | Implemented | schema.prisma, PAYMENT_ARCHITECTURE |
 | C6 | Payment idempotency | gatewayTxId / ProcessedWebhook | Payments | Implemented | ADR-011 |

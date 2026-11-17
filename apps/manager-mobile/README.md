@@ -18,7 +18,7 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/manager-mobile sta
 
 ## Stage 1 scope
 
-- Paste manager JWT
+- Use local manager demo session token
 - List/filter store orders
 - Cancel · events · mark RETURNED after failed delivery
 - View stock; restock +10 (manager store-scoped ACL)

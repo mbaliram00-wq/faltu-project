@@ -12,10 +12,10 @@
 
 | # | Doc | Why |
 | --- | --- | --- |
-| 1 | [ONBOARDING.md](./ONBOARDING.md) | Clone → seed → JWT → first order |
+| 1 | [ONBOARDING.md](./ONBOARDING.md) | Clone → seed → local opaque session → first order |
 | 2 | [SETUP.md](./SETUP.md) | Ports, Docker, day-to-day commands |
 | 3 | [API.md](./API.md) (sections 1, 8–9, 17) | Live HTTP contract + examples |
-| 4 | [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) | When health/JWT/DB fails |
+| 4 | [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) | When health/auth-session/DB fails |
 
 **Done when:** `GET /health` ok and you can create an order with a seed buyer token.
 
@@ -50,7 +50,7 @@ Freeze / sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md).
 | --- | --- | --- |
 | 10 | [CONTRIBUTING.md](./CONTRIBUTING.md) | PR rules, gate, blast radius |
 | 11 | [DATA_MIGRATION.md](./DATA_MIGRATION.md) | Prisma migrate policy |
-| 12 | [AUTHENTICATION.md](./AUTHENTICATION.md) · [AUTHORIZATION.md](./AUTHORIZATION.md) | JWT + owner-or-admin |
+| 12 | [AUTHENTICATION.md](./AUTHENTICATION.md) · [AUTHORIZATION.md](./AUTHORIZATION.md) | opaque sessions + owner / role-scoped authorization |
 | 13 | [ERROR_HANDLING.md](./ERROR_HANDLING.md) | Error envelope |
 | 14 | [TEST_CATALOG.md](./TEST_CATALOG.md) | Real tests vs aspirational pyramid |
 | 15 | [RELEASE_PROCESS.md](./RELEASE_PROCESS.md) · [CI_CD_ARCHITECTURE.md](./CI_CD_ARCHITECTURE.md) | How main ships |

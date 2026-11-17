@@ -23,8 +23,8 @@
 - **Dependencies:** `Invitation` model, invitation creation/approval endpoints, audit log.
 - **Acceptance:** Authorized admin can invite. Invitee accepts via OTP. Account bound to role + store.
 
-### 4. Support-web paste JWT bypass (dev-only)
-- **Risk:** Dev builds allow pasted JWT. Production builds don't render the UI.
+### 4. Support-web paste bearer-token bypass (dev-only)
+- **Risk:** Dev builds allow a pasted opaque bearer session token. Production builds don't render the UI.
 - **Fix:** Already gated behind `import.meta.env.DEV`. Verify production build doesn't include it.
 - **Acceptance:** Production build has no `#save` button or token textarea.
 
@@ -57,3 +57,8 @@
 ### 10. `accountStatusGuard` DB read on every request
 - **Risk:** Performance overhead. One indexed read per authenticated request.
 - **Mitigation:** Primary key index. Acceptable for current scale. Cache with short TTL if needed.
+
+### 11. HTTP session role mismatch — addressed in PR #276, verification pending
+- **Risk:** Before this remediation, the HTTP account guard checked deletion and store/outlet membership but did not compare the Redis session role with the current PostgreSQL `User.role`.
+- **Fix:** PR #276 adds the current role to the account lookup; mismatch returns 401 and revokes the session family. The unit suite covers changed roles.
+- **Status:** Code is on a draft PR and tests have not executed because the current Actions jobs failed before recording steps. Keep this item unverified until exact-head CI passes.

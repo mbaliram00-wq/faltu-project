@@ -12,6 +12,7 @@
  * Runs via `pnpm test:integration` (isolated Redis DB 1).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +20,7 @@ import { Redis } from 'ioredis';
 import { issueRefreshToken, verifyRefreshToken } from './auth-otp.js';
 import { revokeSession } from './auth-revoke.js';
 import { resolveSession } from '@faltu/utils/auth';
+import { prisma } from '@faltu/db';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -51,7 +53,7 @@ const kv = {
 
 describe('atomic refresh consumption (real Redis, Lua)', () => {
   it('two simultaneous consumers of one credential rotate exactly once', async () => {
-    const token = await issueRefreshToken(kv, 'u-conc', 'jti-conc');
+    const token = await issueRefreshToken(kv, 'u-conc', 'jti-conc', 'buyer');
     const [a, b] = await Promise.all([verifyRefreshToken(kv, token), verifyRefreshToken(kv, token)]);
     expect([a, b].filter(Boolean).length).toBe(1);
     // Loser cannot retry the same credential.
@@ -60,7 +62,7 @@ describe('atomic refresh consumption (real Redis, Lua)', () => {
   });
 
   it('a revoked session is consumed and fails closed — no replay, no rotation', async () => {
-    const token = await issueRefreshToken(kv, 'u-revoked', 'jti-revoked');
+    const token = await issueRefreshToken(kv, 'u-revoked', 'jti-revoked', 'buyer');
     await revokeSession(kv, 'jti-revoked');
     const attempts = await Promise.all([
       verifyRefreshToken(kv, token),
@@ -71,7 +73,7 @@ describe('atomic refresh consumption (real Redis, Lua)', () => {
   });
 
   it('five concurrent consumers — one win, four fails', async () => {
-    const token = await issueRefreshToken(kv, 'u-x5', 'jti-x5');
+    const token = await issueRefreshToken(kv, 'u-x5', 'jti-x5', 'buyer');
     const results = await Promise.all(
       Array.from({ length: 5 }, () => verifyRefreshToken(kv, token)),
     );
@@ -110,7 +112,7 @@ describe('POST /auth/refresh lifecycle (real monolith)', () => {
     expect(login.status).toBe(200);
     const payload = await resolveSession(kv as unknown as Parameters<typeof resolveSession>[0], login.body.token);
     if (!payload?.jti) throw new Error('dev-login token had no jti');
-    const refreshToken = await issueRefreshToken(kv, SEED_BUYER, payload.jti);
+    const refreshToken = await issueRefreshToken(kv, SEED_BUYER, payload.jti, 'buyer');
     return { token: login.body.token, refreshToken };
   }
 
@@ -130,6 +132,45 @@ describe('POST /auth/refresh lifecycle (real monolith)', () => {
     const second = await fetchJson('/auth/refresh', { method: 'POST', body: JSON.stringify({ token: first.body.refreshToken }) });
     expect(second.status).toBe(200);
     expect(second.body.refreshToken).toBeTruthy();
+  });
+
+  it('rejects refresh after the account role changes and revokes the old access family', async () => {
+    // Use an isolated identity so this mutation cannot affect other integration
+    // tests that share the seeded buyer account.
+    const phone = '+91' + randomUUID().replace(/-/g, '').slice(0, 10);
+    const created = await prisma.user.create({ data: { phone, role: 'buyer' } });
+    let accessToken: string | undefined;
+    try {
+      const login = await fetchJson('/auth/dev-login', {
+        method: 'POST',
+        body: JSON.stringify({ userId: created.id, role: 'buyer' }),
+      });
+      expect(login.status).toBe(200);
+      accessToken = login.body.token;
+      const payload = await resolveSession(kv as unknown as Parameters<typeof resolveSession>[0], login.body.token);
+      if (!payload?.jti) throw new Error('temporary buyer session had no family id');
+      const refreshToken = await issueRefreshToken(kv, created.id, payload.jti, 'buyer');
+
+      await prisma.user.update({
+        where: { id: created.id },
+        data: { role: 'admin' },
+      });
+
+      const rejected = await fetchJson('/auth/refresh', {
+        method: 'POST',
+        body: JSON.stringify({ token: refreshToken }),
+      });
+      expect(rejected.status).toBe(401);
+
+      // Refresh mismatch revokes the same family, including the original
+      // access credential issued before the database role changed.
+      const oldAccess = await fetchJson('/orders', {
+        headers: { authorization: 'Bearer ' + accessToken },
+      });
+      expect(oldAccess.status).toBe(401);
+    } finally {
+      await prisma.user.delete({ where: { id: created.id } });
+    }
   });
 
   it('two simultaneous requests with one credential produce exactly one rotation', async () => {

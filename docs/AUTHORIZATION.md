@@ -1,6 +1,6 @@
 # Authorization Guide
 
-**Last Updated:** 2026-11-16
+**Last Updated:** 2026-11-17
 **Status: Partial** — Stage 1 owner-or-admin Implemented; full RBAC/ABAC/ReBAC Planned (ADR-026).
 
 > **AuthN:** [AUTHENTICATION.md](./AUTHENTICATION.md) · **API:** [API.md](./API.md) · **Code:** module `routes.ts` files under `packages/modules/*`
@@ -17,6 +17,12 @@
 | Session model | Random opaque bearer token resolved through Redis; the role is revalidated against the current account record. |
 | Helpers | `requireRole(...roles)` exists in `@faltu/utils/auth` (available; routes primarily use ownership checks) |
 | Ownership | Resource `buyerId` / payment owner must match `user.sub` unless `admin` |
+
+### Current HTTP session entitlement check
+
+The monolith's authenticated-request guard loads the current `User.deletedAt` and `User.role` from PostgreSQL. If the current role differs from the role bound to the opaque Redis session, the request is rejected with 401 and the login's session family is revoked. Role changes therefore require re-authentication; a stale access or refresh credential cannot retain or silently refresh the prior privilege context.
+
+Store-scoped roles additionally require an active Staff assignment for the session's exact store. Partner access requires current `Store.partnerId` ownership for the selected outlet. Client role/store hints never grant access.
 
 ## 2. Resource matrix (live HTTP)
 

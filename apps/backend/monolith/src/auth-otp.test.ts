@@ -19,6 +19,8 @@ import {
   otpSendKey,
   otpVerifyKey,
   REFRESH_CONSUME_SCRIPT,
+  refreshKey,
+  refreshRoleMatches,
   verifyRefreshToken,
 } from './auth-otp.js';
 import { revokeSession } from './auth-revoke.js';
@@ -53,7 +55,13 @@ function memKv() {
         const revokedPrefix = arg2;
         const stored = m.get(k);
         if (!stored) return '';
-        const jti = stored.includes(':') ? stored.slice(stored.indexOf(':') + 1) : undefined;
+        const firstSep = stored.indexOf(':');
+        const secondSep = firstSep < 0 ? -1 : stored.indexOf(':', firstSep + 1);
+        const jti = firstSep < 0
+          ? undefined
+          : secondSep < 0
+            ? stored.slice(firstSep + 1)
+            : stored.slice(firstSep + 1, secondSep);
         if (jti && m.has(revokedPrefix + jti)) { m.delete(k); return ''; }
         m.delete(k);
         return stored;
@@ -177,31 +185,44 @@ describe('rate-limit keys', () => {
 });
 
 describe('refresh tokens', () => {
-  it('carries the session id so a refresh stays in the same session', async () => {
+  it('binds the issuance role and session family to the refresh credential', async () => {
     const kv = memKv();
-    const token = await issueRefreshToken(kv, 'u1', 'jti-1');
+    const token = await issueRefreshToken(kv, 'u1', 'jti-1', 'partner');
     const session = await verifyRefreshToken(kv, token);
-    expect(session).toEqual({ userId: 'u1', jti: 'jti-1' });
+    expect(session).toEqual({ userId: 'u1', jti: 'jti-1', role: 'partner' });
   });
 
-  it('still works without a session id', async () => {
+  it('stores the role even when the login has no session-family id', async () => {
     const kv = memKv();
-    const token = await issueRefreshToken(kv, 'u1');
+    const token = await issueRefreshToken(kv, 'u1', undefined, 'buyer');
     const session = await verifyRefreshToken(kv, token);
-    expect(session?.userId).toBe('u1');
-    expect(session?.jti).toBeUndefined();
+    expect(session).toEqual({ userId: 'u1', role: 'buyer' });
+  });
+
+  it('fails closed for legacy refresh credentials without an issuance role', () => {
+    expect(refreshRoleMatches(undefined, 'buyer')).toBe(false);
+    expect(refreshRoleMatches('buyer', 'admin')).toBe(false);
+    expect(refreshRoleMatches('buyer', 'buyer')).toBe(true);
+  });
+
+  it('parses legacy role-less refresh rows so the route can require OTP again', async () => {
+    const kv = memKv();
+    kv.m.set(refreshKey('legacy-refresh'), 'u1:jti-legacy');
+    const session = await verifyRefreshToken(kv, 'legacy-refresh');
+    expect(session).toEqual({ userId: 'u1', jti: 'jti-legacy' });
+    expect(refreshRoleMatches(session?.role, 'buyer')).toBe(false);
   });
 
   it('is single-use', async () => {
     const kv = memKv();
-    const token = await issueRefreshToken(kv, 'u1', 'jti-1');
+    const token = await issueRefreshToken(kv, 'u1', 'jti-1', 'buyer');
     expect(await verifyRefreshToken(kv, token)).not.toBeNull();
     expect(await verifyRefreshToken(kv, token)).toBeNull();
   });
 
   it('a revoked session cannot be resurrected — consume fails closed', async () => {
     const kv = memKv();
-    const token = await issueRefreshToken(kv, 'u1', 'jti-1');
+    const token = await issueRefreshToken(kv, 'u1', 'jti-1', 'buyer');
     await revokeSession(kv, 'jti-1');
     expect(await verifyRefreshToken(kv, token)).toBeNull();
     expect(kv.m.has('faltu:auth:refresh:' + token)).toBe(false);
@@ -209,14 +230,14 @@ describe('refresh tokens', () => {
 
   it('a Redis eval failure is an authentication failure, never success', async () => {
     const kv = memKv();
-    const token = await issueRefreshToken(kv, 'u1', 'jti-1');
+    const token = await issueRefreshToken(kv, 'u1', 'jti-1', 'buyer');
     const broken = { ...kv, eval: vi.fn(async () => { throw new Error('ECONNREFUSED'); }) };
     await expect(verifyRefreshToken(broken, token)).rejects.toThrow('ECONNREFUSED');
   });
 
   it('five concurrent consumers of one credential rotate exactly once (contract level)', async () => {
     const kv = memKv();
-    const token = await issueRefreshToken(kv, 'u1', 'jti-1');
+    const token = await issueRefreshToken(kv, 'u1', 'jti-1', 'buyer');
     const results = await Promise.all(Array.from({ length: 5 }, () => verifyRefreshToken(kv, token)));
     expect(results.filter(Boolean).length).toBe(1);
     expect(await verifyRefreshToken(kv, token)).toBeNull();

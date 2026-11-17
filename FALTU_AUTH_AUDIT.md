@@ -1,21 +1,79 @@
-# FALTU_AUTH_AUDIT.md
+# Faltu Authentication Audit
 
-## Current Implementation & Security Findings
+**Last reviewed:** 2026-11-17  
+**Review baseline:** branch was created from `master` at `a6254feb38d04e9ca17ecc8445c89e61db7e2f53`; upstream `master` has advanced since then. Phase 1 remediation is on `fix/auth-phase1-hardening-2026-11-17` and remains in draft PR #276.  
+**Status:** Source audit completed; remediation committed on a review branch. Runtime verification is pending.  
+**Canonical implementation guide:** [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) · [Authorization](docs/AUTHORIZATION.md).
 
-### Architecture
-- Server: `apps/backend/monolith/src/server.ts`
-- Token: HS256 JWT via `jose` (`packages/utils/src/auth.ts`), 24h TTL.
-- OTP: 6-digit, HMAC-SHA256 (keyed by `OTP_HMAC_SECRET`) in Redis (`faltu:auth:otp:*`, 5-min TTL), single-use atomic consume (Lua GET/DEL — `auth-otp.ts`).
-- Phone identity: canonical `+91` E.164 server-side (`normalizePhone` → `toPhoneE164`); same identity for OTP keys, rate-limit counters, DB lookup and account creation.
-- Refresh: 7-day opaque token in Redis (`faltu:auth:refresh:*`), single-use with rotation, atomic consume + session-deny check in one Lua step.
+## 1. Actual authentication architecture
 
-### Findings
-1. **P0 - Logout does not end the session.** `revokeSession` deny-lists `jti` for 24h (`auth-revoke.ts`). Refresh tokens live 7 days. Buyer logout does not send the refresh token. `/auth/refresh` does not check the deny-list. After 24h a captured refresh token signs in again. *(Status: FIXED 2026-10-25 — deny-list TTL 7d, `/auth/refresh` checks it, buyer client sends the refresh token on logout.)*
-2. **P1 - Buyer refresh is dead.** Server and OpenAPI require `{ token }`. Buyer mobile sends `{ refreshToken }`. Unit test stubs fetch 200 and never checks the body. *(Status: FIXED 2026-10-25 — client sends `{ token }`; TTL mismatch 1h vs 24h also fixed.)*
-3. **P1 - One human, two accounts.** `toPhoneE164` exists and partner/rider use it. `normalizePhone` in `auth-otp.ts` does not. Buyer mobile sends `9876543210`. *(Status: FIXED 2026-10-25 — `normalizePhone` now returns the canonical `+91` E.164 form; OTP keys, counters, `/auth/otp/*`, `/auth/partner/register` and `/auth/register` all derive one identity. Pre-existing bare-digit rows (e.g. `9876543210`) are tolerated on lookup via `legacyPhoneVariants` — canonical row wins if both representations ever hit the DB; rows are never auto-merged. Validate-and-reconcile procedure if duplicates are found: pick the canonical-row user, re-point sessions/orders on it, delete the bare-digit row inside a transaction; kept out of code on purpose.)*
-4. **P1 - OTP consume is not atomic.** `checkOtp` is GET, compare, DEL. Two parallel verifies can both pass. Hash is unsalted SHA-256. *(Status: FIXED 2026-10-25 — `OTP_CONSUME_SCRIPT` Lua runs the compare+consume atomically: 0 missing / 1 mismatch / 2 consumed; unit tests cover result handling, `auth-otp.integration.test.ts` proves "exactly one success under Promise.all concurrency" against real Redis. Storage is HMAC-SHA256 keyed by `OTP_HMAC_SECRET` (`otpHmacSecret()` in `packages/utils/src/auth.ts` refuses missing/placeholder — no insecure fallback), so a Redis dump no longer yields the OTP. Secrets are never logged.)*
-5. **P1 - SMS bomb budget is thin.** 5 sends/phone/hour, 10 req/min/IP, no CAPTCHA, no global SMS cap. *(open — separate review.)*
-6. **P1 - Dev login exposed outside local development.** The previous helper allowed any non-production `NODE_ENV` when `AUTH_DEV_LOGIN=1`, which could expose the dev JWT-mint endpoint in shared test/staging environments. *(Remediation in branch `fix/dev-login-development-only-20261103` (#94): helper now allows only `NODE_ENV=development` plus explicit opt-in; environment validation rejects the flag in test/production; regression tests cover development, test, production, staging and missing `NODE_ENV`.)*
-7. **P2.** Verify of a new phone with `role=rider` creates a buyer row, then 403. No phone-change API. `User.role` is one role per phone. Staff apps have no OTP. `IMPLEMENTATION_STATUS.md` still calls `/auth/*` a prototype. `AuthScreen.tsx` header still says backend is JWT-paste only. *(Screen rewritten 2026-10-25 — first item resolved; rest open.)* *(SMS false-success issue fixed via `fix/auth-sms-delivery-fail-closed-20261103` (#96): non-2xx/transport failure returns 502, absent production provider returns 503, failed challenge is removed. External production SMS provider is still not configured and remains a release blocker.)*
-8. **P1 - Refresh-token rotation race.** `verifyRefreshToken` was GET → compare → DEL: two simultaneous `/auth/refresh` calls could both consume the credential and mint two successor sessions for one login. Deny-list was checked after consumption, so logout/refresh ordering was racy too. *(Status: FIXED 2026-10-26 — `REFRESH_CONSUME_SCRIPT` Lua consumes the row and deny-checks its jti in one atomic step; the row is deleted before success is returned, so a replayed credential can never resurrect a revoked session; losers get 401 with no successor minted. Residual, fail-closed: a process crash between consume and successor-write leaves the client's only credential consumed — the client must log in again, never silently fail open; a refresh that outraces logout mints into the same session id, so the deny-list kills the successor's next guarded use — verified in `auth-refresh.integration.test.ts` against real Redis and the live route.)*
-9. **Not a finding.** Server does not trust client role for buyer path. OTPs are not stored plaintext. Logout deny-list exists. Partner self-approval is blocked. No secrets turned up in auth path.
+Faltu does **not** currently use Firebase Authentication or JWTs for end-user sessions. Its live model is:
+
+- Six-digit phone OTP; HMAC-SHA256 digest keyed by `OTP_HMAC_SECRET`; Redis challenge with a five-minute TTL.
+- OTP verification is consumed atomically by a Redis Lua script. Phone identity is normalized to Indian E.164 before rate-limit, challenge and user lookup.
+- Login creates a random 32-byte base64url opaque access token. Only its SHA-256 digest indexes the Redis session record.
+- Access-session lifetime is 24 hours by default. The session record contains the database-derived user id, role, optional store scope, session-family id and restriction state.
+- Refresh uses a random, single-use, seven-day opaque credential bound to the role at issuance. Lua atomically checks revocation and consumes the credential before rotation; the route rejects any missing or mismatched issuance role before issuing a successor.
+- Logout revokes the login's session family in Redis and consumes the presented refresh credential.
+- Browser clients use HttpOnly session/refresh cookies and a non-HttpOnly CSRF cookie. Native clients use bearer access tokens; buyer and delivery apps and the migrated partner/store apps use OS-backed secure storage.
+- The HTTP request pipeline resolves bearer/cookie authentication, checks revocation, verifies current account state and enforces cookie CSRF before protected route handlers.
+- Store-scoped roles require an active persisted `Staff` assignment for the session store. Partner access requires current database ownership of the selected outlet.
+
+The access token is a bearer credential, not a self-authenticating JWT. The role in Redis is not a privilege grant independent of the current database account.
+
+## 2. Phase 1 hardening
+
+The following source changes are on `fix/auth-phase1-hardening-2026-11-17` and are not merged into `master` yet.
+
+| Finding | Remediation | Regression coverage |
+|---|---|---|
+| CSRF skipped for any Authorization header, including Basic or malformed/empty Bearer | `expressAuth` now marks `authSource=bearer` only after a valid opaque token resolves; cookie auth marks `authSource=cookie`; `csrfGuard` skips only the server-marked bearer source | Valid bearer, Basic + valid cookie, and empty Bearer + valid cookie cases in `cookies.test.ts` |
+| HTTP middleware did not compare session role to current `User.role` | `accountStatusGuard` now loads `deletedAt` and `role`; mismatch returns 401 and revokes the session family | Unit cases for changed buyer/admin/picker role in `auth-account.test.ts` |
+| Refresh could reissue a session after a role change | Refresh records now store issuance role; refresh compares it to current DB role, rejects missing/mismatched roles and revokes the family | Unit tests for role binding/legacy rejection plus a real-Postgres/Redis route integration test added; not executed yet |
+| Several auth files/docs called the opaque token a JWT | Corrected comments and current authentication/readiness references | Source and documentation review |
+
+A role change is not silently refreshed into a different privilege context. Existing sessions with the stale role must authenticate again. The HTTP guard revokes a mismatched login family; other stale sessions for the same user are independently denied when they next reach the guard.
+
+## 3. Remaining security and product gaps
+
+These are not included in Phase 1 and remain open:
+
+1. **Production SMS delivery and spend controls:** confirm the configured provider with an end-to-end delivery test; align per-phone, per-IP and global caps with the carrier contract, pricing and operational alerting. A configured `SMS_WEBHOOK_URL` cannot be proven from source alone.
+2. **Rider eligibility:** current rider role checks are not a KYC/approval gate. Add an auditable application, review, approval, suspension and dispatch eligibility lifecycle. Plan backfill and active-assignment handling before enforcing the gate.
+3. **Staff/rider provisioning:** staff invitations and trusted runtime rider provisioning are not complete. Seed/mint-token workflows are not production provisioning.
+4. **Privileged step-up:** admin, role changes, refunds, payouts and dispatch overrides need backend-enforced MFA/step-up and audit records. Do not enable high-impact production actions without the required controls.
+5. **Multi-role identity:** `User.role` is a single role per phone. A buyer cannot independently hold a partner membership through the current account model. Separate identity from role and organization memberships before supporting this use case.
+6. **Session management UX:** active session inventory and per-device revocation are not a complete production capability.
+7. **Cross-platform verification:** browser execution, mobile process-restart/account-switch tests and physical device tests remain necessary. Secure storage must be checked per app; picker mobile currently uses an in-memory token model.
+8. **Authorization matrix:** maintain a complete mounted-route × role × resource × ownership matrix and exercise deny cases, not just successful authentication.
+
+## 4. Verification status and limits
+
+The GitHub connector was used to inspect source and write a remediation branch. It cannot execute the repository's shell commands, install dependencies, start PostgreSQL/Redis, run browser automation or run Android device tests.
+
+Tests were **added or updated but not executed** in this task:
+- `apps/backend/monolith/src/auth-refresh.integration.test.ts`
+- `apps/backend/monolith/src/cookies.test.ts`
+- `apps/backend/monolith/src/auth-account.test.ts`
+
+GitHub Actions current master attempts inspected during this audit failed before executing project steps: job metadata returned `runner_id=0` and empty step arrays. This is a runner-allocation/verification blocker, not evidence that authentication tests failed. Do not report the new tests as passing until a runner-backed exact-head run executes them.
+
+Required verification after runner allocation is restored:
+
+```bash
+pnpm --filter @faltu/utils vitest run src/auth.test.ts
+pnpm --filter @faltu/monolith vitest run src/cookies.test.ts src/auth-account.test.ts src/auth-otp.test.ts src/auth-revoke.test.ts
+pnpm test:integration
+pnpm --filter @faltu/monolith build
+pnpm verify
+```
+
+Also run real browser tests for cookie CSRF and Android tests for session restore, refresh, logout, account switching and offline logout replay. Capture exact commit SHA and step logs.
+
+## 5. Release position
+
+- Buyer/partner OTP: technically implemented; production SMS-provider and current exact-head verification remain release gates.
+- Staff/store: database-backed assignment checks exist; trusted provisioning remains incomplete.
+- Rider dispatch: do not treat OTP or `role=rider` as approval.
+- Admin/financial operations: remain restricted until step-up authentication and trusted provisioning are implemented and tested.
+- Overall authentication: **not fully production-ready**.
