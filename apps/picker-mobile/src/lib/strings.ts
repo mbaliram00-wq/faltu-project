@@ -109,6 +109,10 @@ type Key =
   | 'checkBarcode'
   | 'checkingBarcode'
   | 'scanMatch'
+  | 'scanAgain'
+  | 'savingPick'
+  | 'pickSaveFailed'
+  | 'recorded'
   | 'scanWrong'
   | 'scanUnknown'
   | 'pickNext'
@@ -236,7 +240,11 @@ const en: Record<Key, string> = {
   useCamera: 'Use the camera',
   checkBarcode: 'Check',
   checkingBarcode: 'Checking',
-  scanMatch: 'Correct item',
+  scanMatch: 'Correct item · saved',
+  scanAgain: 'Scan again',
+  savingPick: 'Saving picked quantity…',
+  pickSaveFailed: 'Barcode matched, but the pick was not saved. Retry.',
+  recorded: 'Recorded',
   scanWrong: 'Wrong item',
   scanUnknown: 'Barcode not found in this store',
   pickNext: 'Pick this next',
