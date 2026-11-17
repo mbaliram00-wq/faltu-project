@@ -156,8 +156,9 @@ export function PickingScreen({
     loadEvents();
     void actions.loadPicklist(id);
     return () => {
-      // Invalidate history reads when this order screen changes or unmounts.
+      // Invalidate order-scoped reads and candidate state on order change/unmount.
       eventRequestId.current += 1;
+      actions.clearCandidates();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
