@@ -101,7 +101,7 @@ Shipped 2026-10-08, with new API (all documented in `docs/openapi.yml` + `docs/A
 5. `Product.barcode` / `Product.location`: scan input (typed GTIN) → `GET /stores/:storeId/scan`; shelf shows only when set.
 6. Picklist: created at `STORE_ACCEPTED`; only Faltu Picker can update per-line `pickedQty` through `PATCH /orders/:id/picklist/item`; partner/manager views are read-only.
 7. Picker lock: `Order.pickerId` set on first pick; only that picker can progress or substitute the task; a competing picker gets 409. A packer may seal only after a picker claim.
-8. Store switch: `GET /me/stores` + `POST /me/switch-store` → new token (mobile Profile, web header).
+8. Store switch: `GET /me/stores` + `POST /me/switch-store` → update the current Redis access-session's outlet scope (mobile Profile, web header); no token rotation.
 
 Shipped 2026-10-08, batch 2 (real endpoints, E2E-verified):
 
