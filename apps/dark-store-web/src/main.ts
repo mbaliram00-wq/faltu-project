@@ -522,12 +522,14 @@ function renderDashboard(): string {
       <h2 style="margin:0 0 .6rem;font-size:1rem">Today</h2>
 ${renderTodayKpis(summary, deliveredToday, cancelledToday)}
       <div class="row" style="gap:.4rem;flex-wrap:wrap">
+        ${refreshIssues.includes('Today orders') ? '<span class="badge status-warning">Today actions unavailable until metrics refresh</span>' : `
         <button type="button" id="dash-accept" class="ghost"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Review ${summary.unaccepted} to accept</button>
         <button type="button" id="dash-accept-all"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''} aria-label="Accept all ${summary.unaccepted} orders waiting for acceptance">Accept all ${summary.unaccepted}</button>
         <button type="button" id="auto-assign" class="ghost"${summary.readyToDispatch === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Auto-assign ${summary.readyToDispatch}</button>
-        <span class="badge ${stock.tone}">${stock.label}</span>
-        <span class="badge">${queue} in dispatch queue</span>
-        <span class="badge">${freeRiders}/${riderLoads.length} riders idle</span>
+        `}
+        <span class="badge ${stock.unavailable ? 'status-warning' : stock.tone}">${stock.unavailable && stock.label !== 'stock status unavailable' ? 'Last confirmed · ' : ''}${stock.label}</span>
+        <span class="badge">${refreshIssues.includes('Dispatch queue') ? 'Dispatch queue unavailable' : `${queue} in dispatch queue`}</span>
+        <span class="badge">${refreshIssues.includes('Rider availability') ? 'Rider availability unavailable' : `${freeRiders}/${riderLoads.length} riders idle`}</span>
         ${unread ? `<span class="badge status-error">${unread} unread notification${unread > 1 ? 's' : ''}</span>` : ''}
       </div>
     </section>
