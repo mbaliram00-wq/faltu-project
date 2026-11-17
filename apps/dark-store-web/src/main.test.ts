@@ -161,6 +161,12 @@ describe('dark-store daily metrics and stock-write contracts', () => {
     expect(source).toContain('const waiting = pendingAcceptance(attentionOrders)');
     expect(source).toContain('acceptanceQueueUnavailable = true;');
     expect(source).toContain('attentionOrdersCapped');
+    expect(source).toContain('const ids = pendingAcceptance(attentionOrders)');
+    expect(source).not.toContain('const ids = pendingAcceptance(orders)');
+    expect(source).toContain('acceptanceQueueUnavailable || attentionOrdersCapped');
+    expect(source).toContain("!me || !['partner', 'manager', 'admin'].includes(me.role)");
+    expect(source).toContain('Review ${waiting.length} to accept');
+    expect(source).toContain('Accept all ${waiting.length}');
   });
 
   it('keeps daily dashboard totals independent from active order filters', async () => {
