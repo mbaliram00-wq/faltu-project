@@ -56,6 +56,7 @@ import { paisa } from '@faltu/utils/ui';
 import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t, LOCALES, type Locale } from './src/copy';
 import { canAcceptStoreOrder, showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
+import { matchesOrderSearch } from './src/order-search';
 import {
   Btn,
   Card,
@@ -1036,10 +1037,24 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           return ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(st);
         }
         if (statusFilter && st !== statusFilter) return false;
-        if (search) {
-          const q = search.toLowerCase();
-          return String(o.id).toLowerCase().includes(q) || String(o.userId ?? '').toLowerCase().includes(q);
-        }
+        if (!matchesOrderSearch(search, [
+          o.id,
+          o.userId,
+          (o as Order & { buyerId?: string }).buyerId,
+          ...(o.items ?? []).flatMap((item) => {
+            const product = products.find((candidate) => String(candidate.id) === String(item.productId));
+            return [
+              item.productId,
+              item.name,
+              product?.name,
+              product?.brand,
+              product?.barcode,
+              product?.category,
+              product?.variantLabel,
+              product?.packSize,
+            ];
+          }),
+        ])) return false;
         return true;
       }),
     );
@@ -1556,7 +1571,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
               value={search}
               onChangeText={setSearch}
-              placeholder="Search order id or buyer id"
+              placeholder="Order, buyer, product, brand or barcode"
               placeholderTextColor={colors.textMuted}
               autoCapitalize="none"
               accessibilityLabel="Search orders"
