@@ -4,7 +4,7 @@ import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/
 import { short } from '@faltu/utils/ui';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { prisma, Prisma } from '@faltu/db';
-import { updateSession, type SessionKv } from '@faltu/utils/auth';
+import { updateSession, type AtomicSessionKv } from '@faltu/utils/auth';
 import * as service from './service.js';
 import { listRecommendations } from './recommendations.js';
 import { getHomeFeed } from './feed.js';
@@ -627,7 +627,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         select: { id: true, name: true },
       });
       if (!store) throw forbidden('Not your store');
-      const kv = (req as unknown as { app: { locals: { sessionKv?: SessionKv } } }).app.locals.sessionKv;
+      const kv = (req as unknown as { app: { locals: { sessionKv?: AtomicSessionKv } } }).app.locals.sessionKv;
       // `jti` is the shared login-family revocation id. After refresh rotation it
       // intentionally differs from this token's Redis session key (`sessionId`).
       // Update the active credential's record; otherwise outlet switching silently
