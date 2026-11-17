@@ -7,6 +7,7 @@ vi.mock('@faltu/db', () => {
     prisma: {
       store: {
         findUnique: vi.fn(),
+        findFirst: vi.fn(),
         findMany: vi.fn(),
         update: vi.fn(),
         updateMany: vi.fn(),
@@ -24,12 +25,20 @@ vi.mock('@faltu/db', () => {
 
 import { prisma } from '@faltu/db';
 import { createCatalogRoutes } from './routes.js';
+import { sessionKey } from '@faltu/utils/auth';
 
 let server: Server;
 let base = '';
+let activeSession: { sessionId: string; jti: string } | null = null;
+const sessionRows = new Map<string, string>();
+const sessionKv = {
+  get: async (key: string) => sessionRows.get(key) ?? null,
+  set: async (key: string, value: string) => { sessionRows.set(key, value); },
+  del: async (key: string) => { sessionRows.delete(key); },
+};
 
 function userFor(role: string, storeId = '22222222-2222-4222-8222-222222222222', sub?: string) {
-  return { sub: sub ?? `${role}-1`, role, storeId } as any;
+  return { sub: sub ?? `${role}-1`, role, storeId, ...(activeSession ?? {}) } as any;
 }
 
 describe('catalog route authorization', () => {
@@ -43,8 +52,11 @@ describe('catalog route authorization', () => {
     actingSub = 'partner-1';
     actingStore = '22222222-2222-4222-8222-222222222222';
     storePartnerId = 'partner-1';
+    activeSession = null;
+    sessionRows.clear();
     vi.clearAllMocks();
 
+    vi.mocked(prisma.store.findFirst).mockResolvedValue({ id: '22222222-2222-4222-8222-222222222222', name: 'Test Store' } as never);
     vi.mocked(prisma.store.findUnique).mockImplementation((async () => ({
       id: '22222222-2222-4222-8222-222222222222',
       name: 'Test Store',
@@ -71,6 +83,7 @@ describe('catalog route authorization', () => {
     vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({ id: '44444444-4444-4444-8444-444444444444', storeId: '22222222-2222-4222-8222-222222222222', subject: 'x', status: 'OPEN', messages: [] } as never);
 
     const app: Express = express();
+    app.locals.sessionKv = sessionKv;
     app.use(express.json());
     app.use((req, _res, next) => {
       (req as unknown as Record<string, unknown>).user = userFor(actingAs, actingStore, actingSub);
@@ -96,6 +109,45 @@ describe('catalog route authorization', () => {
     });
     return res.status;
   }
+
+
+  it('updates the rotated access session rather than its shared login-family id when switching outlets', async () => {
+    const session = {
+      sessionId: 'rotated-access-session-id',
+      jti: 'stable-login-family-id',
+    };
+    activeSession = session;
+    const key = sessionKey(session.sessionId);
+    sessionRows.set(key, JSON.stringify({
+      sub: 'partner-1',
+      role: 'partner',
+      storeId: 'old-store',
+      jti: session.jti,
+    }));
+
+    const response = await fetch(`${base}/catalog/me/switch-store`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer rotated-access-token',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ storeId: '22222222-2222-4222-8222-222222222222' }),
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      token: 'rotated-access-token',
+      storeId: '22222222-2222-4222-8222-222222222222',
+      storeName: 'Test Store',
+    });
+    expect(JSON.parse(sessionRows.get(key) ?? '{}')).toMatchObject({
+      sub: 'partner-1',
+      role: 'partner',
+      storeId: '22222222-2222-4222-8222-222222222222',
+      jti: session.jti,
+    });
+    expect(sessionRows.has(sessionKey(session.jti))).toBe(false);
+  });
 
   it('partner can change own store intake', async () => {
     storePartnerId = 'partner-1';
