@@ -87,5 +87,6 @@ describe('picker floor workflow contracts', () => {
     expect(screen).toContain('isLatestRequest(requestId, eventRequestId.current)');
     expect(screen).toContain('eventRequestId.current += 1');
     expect(screen).toContain('eventState?.orderId === id');
+    expect(screen).toContain('actions.clearCandidates();');
   });
 });
