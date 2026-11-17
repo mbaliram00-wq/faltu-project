@@ -39,6 +39,13 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain("opsReadAvailability.dispatchQueue !== 'available'");
   });
 
+  it('labels last-confirmed mobile snapshots when a refresh fails', async () => {
+    const source = await appSource;
+    expect(source).toContain('Last confirmed data');
+    expect(source).toContain('Mutations are disabled until refresh succeeds');
+    expect(source).toContain('{staleDataNotice}');
+  });
+
   it('distinguishes barcode misses from temporary lookup failures', async () => {
     const source = await appSource;
     expect(source).toContain('Barcode not found — verify the code or search by product name');
