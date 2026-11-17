@@ -31,13 +31,14 @@
 11. Hid Today KPIs/actions when the Today-orders read fails instead of rendering stale or zero-valued metrics. The API client caps `listOrders` at 200; when exactly 200 rows are returned, the dashboard now treats the result as potentially truncated, suppresses daily totals and disables bulk quick actions rather than pretending the set is complete. A server-side aggregate is the proper long-term fix.
 12. Added a stock presentation helper that distinguishes an endpoint failure from a successful response with a missing inventory row. Failed stock reads render unavailable values and disable restock/count controls; a missing level becomes zero only after the inventory endpoint succeeds.
 13. Barcode scan now reads the authoritative inventory level after resolving the product. It no longer substitutes `0 available` after a failed inventory read; scan restock/count actions require the exact product's level to be confirmed. A barcode lookup outage is not mislabeled as an unknown barcode.
-14. Empty product-search pages do not call the inventory endpoint without `productIds`, avoiding an accidental unbounded inventory fetch.
-15. Stock mutations require a successful inventory-level read for the currently selected store. Bulk count mode and scanned count posting are blocked when levels are stale, unavailable or the store context is missing.
-16. Typing a new stock search immediately invalidates old rows, pagination and count drafts; old products cannot be counted/restocked while the debounced query is pending.
-17. Barcode lookup errors distinguish a product miss from network/server failures; the latter remain visible as lookup outages instead of being falsely reported as a missing GTIN.
-18. Store switching invalidates in-flight stock/scan reads, clears store-specific search/count/scan state and cancels the old stock debounce timer.
-19. Dispatch, rider availability, handoff, reconciliation, inventory audit, notifications, supply and statements now show unavailable/last-confirmed messaging rather than implying a healthy empty result when a read fails.
-20. Added the stacked PR base branch to the full CI workflow's PR branch allow-list so the `pnpm verify` gate can run for this temporary stack. PR #278 must be retargeted to `master` after PR #277 merges.
+14. Barcode lookups capture the selected store ID and verify the request generation after both network calls; a late response from an older scan/store cannot overwrite the current product's stock level.
+15. Empty product-search pages do not call the inventory endpoint without `productIds`, avoiding an accidental unbounded inventory fetch.
+16. Stock mutations require a successful inventory-level read for the currently selected store. Bulk count mode and scanned count posting are blocked when levels are stale, unavailable or the store context is missing.
+17. Typing a new stock search immediately invalidates old rows, pagination and count drafts; old products cannot be counted/restocked while the debounced query is pending.
+18. Barcode lookup errors distinguish a product miss from network/server failures; the latter remain visible as lookup outages instead of being falsely reported as a missing GTIN.
+19. Store switching invalidates in-flight stock/scan reads, clears store-specific search/count/scan state and cancels the old stock debounce timer.
+20. Dispatch, rider availability, handoff, reconciliation, inventory audit, notifications, supply and statements now show unavailable/last-confirmed messaging rather than implying a healthy empty result when a read fails.
+21. Added the stacked PR base branch to the full CI workflow's PR branch allow-list so the `pnpm verify` gate can run for this temporary stack. PR #278 must be retargeted to `master` after PR #277 merges.
 
 ## Regression coverage authored
 
