@@ -6,6 +6,7 @@ import {
   groupQueue,
   keysFor,
   lineKey,
+  pickLineMutationKey,
   lineStateOf,
   floorJob,
   floorTransition,
@@ -248,6 +249,17 @@ describe('deriveBlockers', () => {
 
   it('ignores orders whose lines are all fulfillable', () => {
     expect(deriveBlockers([order({ status: 'PICKING' })], stock({ [A]: 50 }))).toEqual([]);
+  });
+});
+
+describe('pickLineMutationKey', () => {
+  it('isolates the same SKU when it appears in different orders', () => {
+    expect(pickLineMutationKey('order-a', A)).not.toBe(pickLineMutationKey('order-b', A));
+  });
+
+  it('returns the same key for the same order and SKU', () => {
+    expect(pickLineMutationKey('order-a', A)).toBe(pickLineMutationKey('order-a', A));
+    expect(pickLineMutationKey('order-a', A)).not.toBe(pickLineMutationKey('order-a', B));
   });
 });
 
