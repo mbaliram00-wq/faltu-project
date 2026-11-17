@@ -96,18 +96,35 @@ function sha256(s: string): string {
  * same key replays the recorded outcome instead of re-applying the movement.
  * No key → legacy behaviour (Redis/HTTP layer owns idempotency).
  */
-async function replayIfCommitted(operationKey: string | undefined, requestHash: string): Promise<boolean | null> {
-  // A committed op replays only for the SAME request body: a different body
-  // reusing the key must not inherit the recorded outcome.
+function operationSucceeded(response: Prisma.JsonValue | null): boolean {
+  if (typeof response !== 'object' || response === null || Array.isArray(response)) return true;
+  const ok = response['ok'];
+  return typeof ok === 'boolean' ? ok : true;
+}
+
+async function replayCommittedOperation(
+  operationKey: string,
+  requestHash: string,
+): Promise<boolean | null> {
+  const row = await prisma.stockOperation.findUnique({
+    where: { operationKey },
+    select: { status: true, response: true, requestHash: true },
+  });
+  if (row?.status !== 'committed') return null;
+  if (row.requestHash !== requestHash) {
+    throw conflict('Idempotency-Key reused with a different request body', {
+      code: 'IDEMPOTENCY_KEY_CONFLICT',
+    });
+  }
+  return operationSucceeded(row.response);
+}
+
+async function replayIfCommitted(
+  operationKey: string | undefined,
+  requestHash: string,
+): Promise<boolean | null> {
   if (!operationKey) return null;
-  const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey }, select: { status: true, response: true, requestHash: true } });
-  if (row?.status === 'committed' && row.requestHash === requestHash) {
-    return (row.response as { ok?: boolean } | null)?.ok ?? true;
-  }
-  if (row?.status === 'committed') {
-    throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
-  }
-  return null;
+  return replayCommittedOperation(operationKey, requestHash);
 }
 
 async function recordOperation(
@@ -119,9 +136,7 @@ async function recordOperation(
   lines: { productId: string; quantity: number }[],
 ): Promise<void> {
   if (!operationKey) return;
-  const delegate = (tx as unknown as { stockOperation?: { create: (a: unknown) => Promise<unknown> } }).stockOperation;
-  if (!delegate) return;
-  await delegate.create({
+  await tx.stockOperation.create({
     data: {
       operationKey,
       storeId,
@@ -175,13 +190,8 @@ export async function reserveLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
-      if (row?.status === 'committed' && row.requestHash !== hash) {
-        throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
-      }
-      if (row?.status === 'committed') {
-        return (row.response as { ok?: boolean } | null)?.ok ?? true;
-      }
+      const replayed = await replayCommittedOperation(operationKey, hash);
+      if (replayed !== null) return replayed;
     }
     return false;
   }
@@ -226,13 +236,8 @@ export async function releaseLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
-      if (row?.status === 'committed' && row.requestHash !== hash) {
-        throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
-      }
-      if (row?.status === 'committed') {
-        return (row.response as { ok?: boolean } | null)?.ok ?? true;
-      }
+      const replayed = await replayCommittedOperation(operationKey, hash);
+      if (replayed !== null) return replayed;
     }
     return false;
   }
@@ -273,13 +278,8 @@ export async function restockLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
-      if (row?.status === 'committed' && row.requestHash !== hash) {
-        throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
-      }
-      if (row?.status === 'committed') {
-        return (row.response as { ok?: boolean } | null)?.ok ?? true;
-      }
+      const replayed = await replayCommittedOperation(operationKey, hash);
+      if (replayed !== null) return replayed;
     }
     return false;
   }
@@ -367,24 +367,8 @@ export async function countLines(
       // A concurrent same-key worker may have committed the operation before
       // this transaction observed its unique constraint/connection outcome.
       if (operationKey) {
-        const row =
-          (await (prisma as unknown as {
-            stockOperation?: {
-              findUnique: (a: unknown) => Promise<{
-                status: string;
-                requestHash: string;
-                response: unknown;
-              } | null>;
-            };
-          }).stockOperation?.findUnique?.({ where: { operationKey } })) ?? null;
-        if (row?.status === 'committed' && row.requestHash !== hash) {
-          throw conflict('Idempotency-Key reused with a different request body', {
-            code: 'IDEMPOTENCY_KEY_CONFLICT',
-          });
-        }
-        if (row?.status === 'committed') {
-          return (row.response as { ok?: boolean } | null)?.ok ?? true;
-        }
+        const replayed = await replayCommittedOperation(operationKey, hash);
+        if (replayed !== null) return replayed;
       }
       return false;
     }
@@ -431,13 +415,8 @@ export async function consumeLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
-      if (row?.status === 'committed' && row.requestHash !== hash) {
-        throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
-      }
-      if (row?.status === 'committed') {
-        return (row.response as { ok?: boolean } | null)?.ok ?? true;
-      }
+      const replayed = await replayCommittedOperation(operationKey, hash);
+      if (replayed !== null) return replayed;
     }
     return false;
   }
@@ -510,13 +489,8 @@ export async function softReserveLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
-      if (row?.status === 'committed' && row.requestHash !== hash) {
-        throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
-      }
-      if (row?.status === 'committed') {
-        return (row.response as { ok?: boolean } | null)?.ok ?? true;
-      }
+      const replayed = await replayCommittedOperation(operationKey, hash);
+      if (replayed !== null) return replayed;
     }
     return false;
   }
@@ -559,13 +533,8 @@ export async function promoteLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
-      if (row?.status === 'committed' && row.requestHash !== hash) {
-        throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
-      }
-      if (row?.status === 'committed') {
-        return (row.response as { ok?: boolean } | null)?.ok ?? true;
-      }
+      const replayed = await replayCommittedOperation(operationKey, hash);
+      if (replayed !== null) return replayed;
     }
     return false;
   }
@@ -607,13 +576,8 @@ export async function releaseSoftLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const row = await (prisma as unknown as { stockOperation?: { findUnique: (a: unknown) => Promise<{ status: string; requestHash: string; response: unknown } | null> } }).stockOperation?.findUnique?.({ where: { operationKey } }) ?? null;
-      if (row?.status === 'committed' && row.requestHash !== hash) {
-        throw conflict('Idempotency-Key reused with a different request body', { code: 'IDEMPOTENCY_KEY_CONFLICT' });
-      }
-      if (row?.status === 'committed') {
-        return (row.response as { ok?: boolean } | null)?.ok ?? true;
-      }
+      const replayed = await replayCommittedOperation(operationKey, hash);
+      if (replayed !== null) return replayed;
     }
     return false;
   }
@@ -830,20 +794,8 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       }
     }
 
-    const operationDelegate = (prisma as unknown as {
-      stockOperation?: {
-        findMany: (args: unknown) => Promise<{
-          operationKey: string;
-          storeId: string;
-          kind: string;
-          status: string;
-          requestHash: string;
-          response: unknown;
-        }[]>;
-      };
-    }).stockOperation;
-    const operations = operationKeys.size > 0 && operationDelegate
-      ? await operationDelegate.findMany({
+    const operations = operationKeys.size > 0
+      ? await prisma.stockOperation.findMany({
           where: { operationKey: { in: [...operationKeys] } },
           select: { operationKey: true, storeId: true, kind: true, status: true, requestHash: true, response: true },
         })
