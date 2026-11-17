@@ -444,13 +444,12 @@ export function PickingScreen({
           const p = await actions.scanBarcode(code);
           return p ? { id: String(p.id), name: p.name } : null;
         }}
-        onConfirm={(qty) => {
-          // Stay open until the server accepts, so a failed scan-confirm cannot
-          // look like a successful pick.
-          if (!scanFor) return;
-          void commitQty(scanFor, qty).then((ok) => {
-            if (ok) setScanFor(null);
-          });
+        onConfirm={async (qty) => {
+          // The scan sheet shows "saved" only after this server write returns true.
+          if (!scanFor) return false;
+          const ok = await commitQty(scanFor, qty);
+          if (ok) setScanFor(null);
+          return ok;
         }}
         onClose={() => setScanFor(null)}
       />
