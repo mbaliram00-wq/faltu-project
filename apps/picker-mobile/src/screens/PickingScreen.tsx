@@ -68,7 +68,7 @@ export function PickingScreen({
   const summary = summarisePick(order, availableOf, progress);
   const progressReady = progress !== undefined;
   const lineKeys = keysFor(summary.lines);
-  const progressComplete = summary.lines.length === 0 || (progressReady && hasCompletePickProgress(summary.lines, progress ?? {}));
+  const progressComplete = summary.lines.length === 0 || (progressReady && progressStats.remainingLines === 0);
   const missingProgressLines = lineKeys.filter((key) => progress?.[key] === undefined).length;
   const progressStats = progressSummary(summary.lines, lineKeys, progress ?? {});
   const transition = floorTransition(status, floorJob(state.me?.role));
@@ -292,7 +292,9 @@ export function PickingScreen({
             <Text style={[styles.errorText, { color: theme.colors.textSecondary }]}>
               {!progressReady
                 ? state.orderErrors[id] ? `Pick progress unavailable: ${state.orderErrors[id]}` : t('loadingProgress')
-                : `${missingProgressLines} line(s) have no confirmed server pick record. Refresh before recording or packing.`}
+                : missingProgressLines > 0
+                  ? `${missingProgressLines} line(s) have no confirmed server pick record. Refresh before recording or packing.`
+                  : t('progressIncomplete')}
             </Text>
             {progressReady || state.orderErrors[id] ? (
               <TouchableOpacity onPress={() => void actions.loadPicklist(id)} accessibilityRole="button" accessibilityLabel={t('retry')}>
