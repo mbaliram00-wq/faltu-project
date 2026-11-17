@@ -139,7 +139,7 @@ describe('updateSession', () => {
     await kv.set(key, JSON.stringify({ sub: 'u1', role: 'buyer' }), 0);
 
     await expect(updateSession(kv as any, 'persistent-session', { storeId: 'store-2' })).resolves.toBe(false);
-    expect(kv.store.get(key)).toContain('"storeId"') === false;
+    expect(JSON.parse(kv.store.get(key) ?? '{}').storeId).toBeUndefined();
   });
 });
 
