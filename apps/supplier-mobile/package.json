@@ -18,7 +18,7 @@
     "@faltu/web-tokens": "workspace:*",
     "react-native-safe-area-context": "~5.10.1",
     "expo": "~58.0.22",
-    "react": "19.3.0",
+    "react": "19.3.1",
     "react-native": "0.88.1",
     "expo-status-bar": "~58.0.4",
     "@expo/metro-runtime": "~58.0.16",
