@@ -48,7 +48,7 @@
 - `apps/dark-store-web/src/order-search.test.ts` — order/buyer/product/barcode/brand search and empty query.
 - `apps/dark-store-web/src/main.test.ts` — role, refresh, stock freshness, barcode and error-state contracts.
 
-Tests have been authored but have **not been verified as passing**. The full CI workflow ran for code commit `86dcb9d` but failed after approximately five seconds: `gate`, `integration`, `docker` and `Required CI result` all failed with empty step arrays; the log endpoint returned `BlobNotFound`. The Mobile CI matrix has shown the same no-step/no-log failure pattern. This does not establish a code test failure or a passing build; it establishes that the runner did not provide executable evidence. The most recent docs-only commit did not trigger CI because of path filters. Builds, browser rendering, emulator and physical-device results are not claimed.
+Tests have been authored but have **not been verified as passing**. The latest full CI run for head `d58ec25` (`44098253423`) failed after approximately four seconds: `gate`, `integration`, `docker` and `Required CI result` all failed with empty step arrays. The associated Mobile CI run (`44098253432`) has the same no-step/no-log pattern; its matrix jobs failed immediately, with one dark-store typecheck job still queued at the last check. The job-log endpoint returns `BlobNotFound`. This does not establish a code test failure or a passing build; GitHub Actions has not supplied executable verification evidence. Builds, browser rendering, emulator and physical-device results are not claimed.
 
 ## Required verification before merge
 
