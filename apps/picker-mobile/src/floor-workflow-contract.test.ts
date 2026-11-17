@@ -40,6 +40,7 @@ describe('picker floor workflow contracts', () => {
   it('does not assume zero picked or permit pack before the server picklist loads', () => {
     expect(lineRow).toContain('const known = progressReady && progress != null');
     expect(screen).toContain('progressStats.remainingLines === 0');
+    expect(screen).toContain("lineStateOf(r.line.quantity, progress?.[r.key]) === 'PENDING'");
     expect(screen).toContain("missingProgressLines > 0");
     expect(screen).toContain("t('progressIncomplete')");
     expect(hook).toContain('progressFromPicklist(order.items ?? [], picklist.items ?? [])');
