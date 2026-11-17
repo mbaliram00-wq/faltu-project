@@ -2,7 +2,7 @@
 
 ## Evidence source and limits
 
-Source: [Google Play — IM Retails Tasks, Swiggy Instamart](https://play.google.com/store/apps/details?id=com.swiggy.swiggyvendorapp). The listing was observed on 2026-11-17, showed 100K+ downloads, and displayed an update date of 2026-11-11. Its public description calls it the Instamart dark-store operations app and names order fulfilment, inventory, sales and customer purchase insights.
+Source: [Google Play — IM Retails Tasks, Swiggy Instamart](https://play.google.com/store/apps/details?id=com.swiggy.swiggyvendorapp). The official Google Play listing was observed on 2026-11-17, showed 100K+ downloads, and displayed an update date of 2026-09-14. Its public description calls it the Instamart dark-store operations app and names order fulfilment, inventory, sales and customer purchase insights.
 
 The public listing screenshots were reviewed on 2026-11-17. This is direct visual evidence from the listing, not access to Swiggy source code, APIs, internal metrics or private operating procedures.
 
@@ -35,3 +35,14 @@ These observations support task-state visibility, location-specific execution, s
 - Any internal data model, service boundaries, routing algorithm or SLA not explicitly visible in public evidence.
 
 Do not fill these unknowns with assumptions. Faltu's backend contract and store data remain authoritative.
+## Public strategy context (not a workflow specification)
+
+Swiggy's Q3 FY26 shareholder letter reports 1,136 active Instamart dark stores at quarter end, 4,217 sq ft average store area, and describes network capacity as under-utilised with scope to serve materially higher order volume. Reuters reported on 2026-10-22 that Swiggy planned to deepen Instamart presence in existing markets and improve warehouse efficiency rather than rely on rapid new-store additions. These are company/network-level strategy facts, not evidence of a specific operator-screen feature.
+
+Faltu implication: measure utilisation, stock accuracy, pick/pack time, handoff delay, cancellations and contribution per store before adding complex WMS features or expanding the footprint. Treat these as pilot metrics; do not copy Swiggy's scale assumptions.
+
+Sources:
+
+- Official Google Play listing: https://play.google.com/store/apps/details?id=com.swiggy.swiggyvendorapp
+- Swiggy Q3 FY26 shareholder letter: https://www.swiggy.com/corporate/wp-content/uploads/2026/01/Q3-FY2026-Shareholder-letter.pdf
+- Reuters, 2026-10-22: https://www.reuters.com/world/india/indias-swiggy-posts-bigger-than-expected-quarterly-loss-2026-10-22/
