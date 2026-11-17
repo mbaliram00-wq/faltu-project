@@ -41,6 +41,8 @@ let token = '';
 clearLegacyAuthStorage();
 let me: AuthUser | null = null;
 let orders: Order[] = [];
+let attentionOrders: Order[] = [];
+let attentionOrdersCapped = false;
 let buyerFilter = '';
 let statusFilter = '';
 let orderSearch = '';
@@ -313,6 +315,8 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   if (sid !== refreshedStoreId) {
     // Store-scoped snapshots must never survive a JWT/store switch.
     orders = [];
+    attentionOrders = [];
+    attentionOrdersCapped = false;
     todayOrders = [];
     todayOrdersCapped = false;
     returnsById = new Map();
@@ -363,6 +367,15 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   // Urgency first: acceptance/picking queues before transit/terminal, FIFO inside.
   orders = sortOrdersForOps(await api.listOrders(Object.keys(q).length ? q : undefined));
   try {
+    // Dashboard acceptance work must not inherit the Orders screen's buyer/status filters.
+    attentionOrders = await api.listOrders({ status: 'PAYMENT_CONFIRMED', limit: 50, sort: 'created_asc' });
+    attentionOrdersCapped = attentionOrders.length >= 50;
+  } catch {
+    attentionOrders = [];
+    attentionOrdersCapped = false;
+    refreshIssues.push('Acceptance queue');
+  }
+  try {
     todayOrders = await api.listOrders(todayOrdersQuery(todayRange()));
     // listOrders is capped at 200; exactly 200 rows is ambiguous and cannot safely be treated as a complete day.
     todayOrdersCapped = todayOrders.length >= 200;
@@ -378,6 +391,8 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   }
   if (!sid) {
     // No store claim on the JWT → refuse store-scoped reads rather than guess.
+    attentionOrders = [];
+    attentionOrdersCapped = false;
     products = [];
     inventory = [];
     stockRequestId += 1;
@@ -589,7 +604,7 @@ function renderDashboard(): string {
   const cancelledToday = todayOrders.filter((o) => o.status === 'CANCELLED').length;
   const surface = surfaceFor(me?.role);
   const ops = showsOpsMutations(surface);
-  const waiting = pendingAcceptance(orders);
+  const waiting = pendingAcceptance(attentionOrders);
   const recent = [...orders].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 6);
   const stock = stockSummary
     ? {
@@ -607,10 +622,14 @@ function renderDashboard(): string {
   const attentionRows = ops ? waiting.slice(0, 5) : [];
   return `
     <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">${ops ? 'Needs attention' : 'Floor work'}${attentionRows.length ? ` · ${attentionRows.length}` : ''}</h2>
+      <h2 style="margin:0 0 .6rem;font-size:1rem">${ops ? 'Needs attention' : 'Floor work'}${waiting.length ? ` · ${waiting.length}${attentionOrdersCapped ? '+' : ''}` : ''}</h2>
       ${ops ? '' : '<p class="muted" style="margin:0 0 .5rem">Picking, substitutions, picked quantities and packing are handled in the dedicated Faltu Picker app. This console is read-only for floor work.</p>'}
-      ${attentionRows.length === 0
-        ? `<p class="muted" style="margin:0">${ops ? 'Nothing waiting for accept.' : 'Open the Faltu Picker app to view assigned floor work.'}</p>`
+      ${ops && refreshIssues.includes('Acceptance queue')
+        ? '<p class="data-unavailable" role="alert">Acceptance queue unavailable. Retry before relying on this dashboard.</p>'
+        : attentionOrdersCapped
+          ? '<p class="data-unavailable" role="status">Showing the oldest 50 orders waiting for acceptance. More may be waiting; open Orders to review the full queue.</p>'
+          : attentionRows.length === 0
+            ? `<p class="muted" style="margin:0">${ops ? 'Nothing waiting for accept.' : 'Open the Faltu Picker app to view assigned floor work.'}</p>`
         : `<ul class="attn" style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.4rem">
             ${attentionRows.map((o) => `
               <li class="row" style="justify-content:space-between;gap:.5rem;align-items:center">
