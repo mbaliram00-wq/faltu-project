@@ -384,6 +384,14 @@ describe('summarisePick with a local pick record', () => {
     expect(s.blockReason).toContain('picked short');
   });
 
+  it('does not report an unfinished partial quantity as a confirmed short pick', () => {
+    const s = summarisePick(order({ items: [item({ quantity: 2 })] }), stock({ [A]: 10 }), {
+      [lineKey(A, 0)]: { pickedQty: 1, reason: null },
+    });
+    expect(s.shortPickedLines).toBe(0);
+    expect(s.shortPickedUnits).toBe(0);
+  });
+
   it('does not block on an untouched line - that is just unfinished work', () => {
     const s = summarisePick(order({ items: [item({ quantity: 2 })] }), stock({ [A]: 10 }), {});
     expect(s.canPack).toBe(true);
@@ -523,7 +531,7 @@ describe('deriveBlockers', () => {
 
   it('reports a picker-confirmed short pick, which no stock figure reveals', () => {
     const o = order({ status: 'PICKING', items: [item({ productId: A, quantity: 2 })] });
-    const out = deriveBlockers([o], stock({ [A]: 10 }), pick('o1', { [lineKey(A, 0)]: { pickedQty: 1 } }));
+    const out = deriveBlockers([o], stock({ [A]: 10 }), pick('o1', { [lineKey(A, 0)]: { pickedQty: 1, reason: 'NOT_STOCKED' } }));
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({ blockedLines: 1, shortfallUnits: 1 });
   });
