@@ -81,7 +81,7 @@ describe('dark-store stock and search safety contracts', () => {
 
   it('distinguishes inventory endpoint failure from a valid zero-stock result', async () => {
     const source = await readMainSource();
-    expect(source).toContain('presentStockLevel(invFor(String(p.id)), !stockLevelsError, LOW_STOCK_QTY)');
+    expect(source).toContain('presentStockLevel(invFor(String(p.id)), stockLevelsReady, LOW_STOCK_QTY)');
     expect(source).toContain('stock quantities could not be loaded');
     expect(source).toContain('stockLevelsError = e instanceof Error ? e.message : String(e)');
     expect(source).toContain('stockRequestId += 1; // invalidate any stock page/level response from the previous store');
@@ -91,6 +91,8 @@ describe('dark-store stock and search safety contracts', () => {
     const source = await readMainSource();
     expect(source).toContain("client().getInventory(storeId(), String(product.id))");
     expect(source).toContain('Availability unavailable');
+    expect(source).toContain('Barcode lookup unavailable');
+    expect(source).toContain('scanLookupError = friendlyError(e)');
   });
 
   it('supports local order search by hydrated item names and preserves filter clearing', async () => {
@@ -108,5 +110,31 @@ describe('dark-store stock and search safety contracts', () => {
     expect(source).toContain('Discrepancies unavailable');
     expect(source).toContain('Inventory adjustment history is unavailable');
     expect(source).toContain('Notifications could not be refreshed');
+  });
+});
+
+describe('dark-store inventory mutation safety', () => {
+  async function readMainSource(): Promise<string> {
+    const candidates = [join(process.cwd(), 'src/main.ts'), join(process.cwd(), 'apps/dark-store-web/src/main.ts')];
+    for (const path of candidates) {
+      try { return await readFile(path, 'utf8'); } catch { /* try repository-root path */ }
+    }
+    throw new Error('dark-store-web src/main.ts not found');
+  }
+
+  it('blocks bulk and scanned counts until current stock is confirmed', async () => {
+    const source = await readMainSource();
+    expect(source).toContain('canMutateStock(stockLevelsSyncedAt !== null, Boolean(storeId()), stockLevelsError)');
+    expect(source).toContain('canMutateScannedProduct(scanInventoryLevel, scanInventoryError)');
+    expect(source).toContain('Confirm this item’s current stock before posting a count');
+    expect(source).toContain('Stock levels are not confirmed for this store. Retry before posting counts');
+  });
+
+  it('invalidates old stock rows as soon as a new search is typed', async () => {
+    const source = await readMainSource();
+    expect(source).toContain('Old rows belong to the previous query');
+    expect(source).toContain('stockRequestId += 1;');
+    expect(source).toContain('stockLevelsSyncedAt = null;');
+    expect(source).toContain('stockLoading = true;');
   });
 });
