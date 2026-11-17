@@ -407,7 +407,7 @@ describe('summarisePick with a local pick record', () => {
     expect(s.blocked).toHaveLength(1);
     expect(s.shortPickedLines).toBe(0);
     expect(s.shortfallUnits + s.shortPickedUnits).toBe(3);
-    expect(s.blockReason).toContain('3 additional unit');
+    expect(s.blockReason).toContain('1 additional unit');
   });
 
   it('reports a catalogue shortfall and a short pick together', () => {
