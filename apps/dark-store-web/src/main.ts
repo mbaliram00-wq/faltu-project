@@ -27,6 +27,7 @@ import { relativeTime } from '@faltu/utils/time';
 import { statusTone, summarizeOrders, stockAlerts, OPEN_ORDER_STATUSES, statusLabel, sortOrdersForOps, pendingAcceptance, surfaceFor, showsOpsMutations, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
 import './style.css';
 import { createRefreshScheduler } from './refresh-scheduler';
+import { presentStockLevel } from './stock-presentation';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -48,7 +49,12 @@ let stockOffset = 0;
 let stockHasMore = false;
 let stockLoading = false;
 let stockError = '';
+let stockLevelsError = '';
+let stockLevelsSyncedAt: string | null = null;
 let stockRequestId = 0;
+let scanRequestId = 0;
+let scanInventoryLevel: InventoryLevel | null = null;
+let scanInventoryError = '';
 let stockDebounce: ReturnType<typeof setTimeout> | null = null;
 let stockSummary: { totalProducts: number; outCount: number; lowCount: number } | null = null;
 let dispatchQueue: DispatchQueueItem[] = [];
@@ -201,8 +207,11 @@ async function loadStock(reset: boolean): Promise<void> {
   if (reset) {
     stockOffset = 0;
     stockProducts = [];
+    inventory = [];
     stockHasMore = false;
     stockError = '';
+    stockLevelsError = '';
+    stockLevelsSyncedAt = null;
   }
   const reqId = ++stockRequestId;
   stockLoading = true;
@@ -230,14 +239,20 @@ async function loadStock(reset: boolean): Promise<void> {
           }
         }
         inventory = merged;
+        stockLevelsError = '';
+        stockLevelsSyncedAt = new Date().toISOString();
       }
-    } catch { /* keep prior levels; do not fabricate */ }
+    } catch (e) {
+      if (reqId === stockRequestId) {
+        stockLevelsError = e instanceof Error ? e.message : String(e);
+        stockLevelsSyncedAt = null;
+      }
+    }
     if (reqId !== stockRequestId) return;
     stockProducts = reset ? page : stockProducts.concat(page);
     stockOffset = stockProducts.length;
     stockHasMore = page.length === 50;
     stockError = '';
-    lastSyncAt = new Date().toISOString();
   } catch (e) {
     if (reqId !== stockRequestId) return;
     stockError = e instanceof Error ? e.message : String(e);
@@ -373,6 +388,35 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   }
 }
 
+async function resolveStockBarcode(barcode: string): Promise<void> {
+  const requestId = ++scanRequestId;
+  invScanHit = null;
+  scanInventoryLevel = null;
+  scanInventoryError = '';
+  invScanResult = 'Looking up barcode…';
+  render();
+  try {
+    const product = await client().scanStoreBarcode(storeId(), barcode);
+    if (requestId !== scanRequestId) return;
+    invScanHit = { id: String(product.id), name: product.name };
+    invScanCount = '';
+    invScanResult = `${product.name} · ${product.location ?? 'shelf unknown'}`;
+    render();
+    try {
+      scanInventoryLevel = await client().getInventory(storeId(), String(product.id));
+    } catch (e) {
+      if (requestId === scanRequestId) scanInventoryError = e instanceof Error ? e.message : String(e);
+    }
+  } catch {
+    if (requestId !== scanRequestId) return;
+    invScanHit = null;
+    scanInventoryLevel = null;
+    scanInventoryError = '';
+    invScanResult = 'Barcode not found in this store — check the GTIN or try again';
+  } finally {
+    if (requestId === scanRequestId) render();
+  }
+}
 function invFor(productId: string): InventoryLevel | undefined {
   return inventory.find((i) => i.productId === productId);
 }
@@ -674,15 +718,7 @@ function render() {
   bindEvent(document.querySelector('#invScanBtn'), 'click', () => {
     const b = invScanBarcode.trim();
     if (!b) return;
-    loading = true;
-    void client().scanStoreBarcode(storeId(), b).then((p) => {
-      invScanHit = { id: String(p.id), name: p.name };
-      invScanCount = '';
-      invScanResult = `${p.name} · ${p.location ?? 'shelf blank'}`;
-    }).catch(() => {
-      invScanHit = null;
-      invScanResult = 'Unknown barcode — type it or scan again';
-    }).finally(() => { loading = false; render(); });
+    void resolveStockBarcode(b);
   });
   bindEvent(document.querySelector('#scanCountQty'), 'input', () => {
     invScanCount = (document.querySelector('#scanCountQty') as HTMLInputElement).value.replace(/\D/g, '');
@@ -898,17 +934,7 @@ function render() {
             close();
             invScanBarcode = hit;
             loading = true;
-            void client().scanStoreBarcode(storeId(), hit)
-              .then((p) => {
-                invScanHit = { id: String(p.id), name: p.name };
-                invScanCount = '';
-                invScanResult = `${p.name} · ${p.location ?? 'shelf blank'}`;
-              })
-              .catch(() => {
-                invScanHit = null;
-                invScanResult = 'Unknown barcode — type it or scan again';
-              })
-              .finally(() => { loading = false; render(); });
+            void resolveStockBarcode(hit).finally(() => { loading = false; render(); });
             return;
           }
           requestAnimationFrame(tick);
@@ -1141,7 +1167,7 @@ function renderDispatch(): string {
       <table aria-label="Rider loads">
         <thead><tr><th scope="col">Rider</th><th scope="col">Active</th><th scope="col">km</th><th scope="col">Vehicle</th></tr></thead>
         <tbody>
-          ${riderLoads.length ? riderLoads.map((r) => `
+          ${refreshIssues.includes('Rider availability') ? '<tr><td colspan="4" class="muted">Rider availability is unavailable. Retry refresh before assigning deliveries.</td></tr>' : riderLoads.length ? riderLoads.map((r) => `
             <tr>
               <td><code>${short(r.riderId)}</code></td>
               <td><span class="badge${r.active > 0 ? ' status-info' : ''}">${r.active}</span></td>
@@ -1159,7 +1185,7 @@ function renderDispatch(): string {
       <table aria-label="Dispatch queue">
         <thead><tr><th scope="col">Order</th><th scope="col">Status</th><th scope="col">Rider</th><th scope="col">Actions</th></tr></thead>
         <tbody>
-          ${dispatchQueue.length ? dispatchQueue.map((q) => {
+          ${refreshIssues.includes('Dispatch queue') ? '<tr><td colspan="4" class="muted">Dispatch queue unavailable. Retry refresh before assigning deliveries.</td></tr>' : dispatchQueue.length ? dispatchQueue.map((q) => {
             const rider = q.assignment?.riderId ? short(String(q.assignment.riderId)) : '—';
             const canAssign = String(q.status) === 'PACKED';
             const tone = statusTone(String(q.status));
@@ -1195,38 +1221,36 @@ function renderInventory(): string {
         <button type="button" id="invScanBtn"${lock()}>Find</button>
         <button type="button" id="invCamBtn" class="ghost"${lock()}>Camera</button>
         ${invScanResult ? `<span class="badge">${escapeHtml(invScanResult)}</span>` : ''}
-        ${invScanHit ? `<span class="badge">${invFor(String(invScanHit.id))?.available ?? 0} avail</span><button type="button" id="scanRestock10"${lock()}>+10</button><input id="scanCountQty" value="${escapeHtml(invScanCount)}" placeholder="count" inputmode="numeric" style="width:5rem" /><button type="button" id="scanCountPost"${lock()}>Post count</button>` : ''}
+        ${invScanHit ? `<span class="badge">${scanInventoryLevel ? `${scanInventoryLevel.available} avail` : scanInventoryError ? 'Availability unavailable' : 'Loading availability…'}</span>${scanInventoryError ? `<span role="status" class="muted">${escapeHtml(scanInventoryError)}</span>` : ''}<button type="button" id="scanRestock10"${lock()}>+10</button><input id="scanCountQty" value="${escapeHtml(invScanCount)}" placeholder="count" inputmode="numeric" style="width:5rem" /><button type="button" id="scanCountPost"${lock()}>Post count</button>` : ''}
         <button type="button" id="countToggle" class="${countMode ? '' : 'ghost'}"${lock()}>${countMode ? 'Count mode: on' : 'Count mode'}</button>
         ${countMode ? `<button type="button" id="countPost"${lock()}>Post count (${[...countDraft.values()].filter((v) => v !== '').length} lines)</button>` : ''}
       </div>
+      ${stockLevelsError ? `<p class="data-unavailable" role="alert">Stock quantities could not be loaded: ${escapeHtml(stockLevelsError)}. Quantities and stock adjustments are disabled until you retry.</p><button type="button" class="ghost" id="stockRetry"${stockLoading ? ' disabled' : ''}>Retry stock levels</button>` : ''}
       <table aria-label="Store inventory">
         <thead><tr><th scope="col">Product</th><th scope="col">On hand</th><th scope="col">Avail</th><th scope="col">Reserved</th><th scope="col">Consumed</th><th scope="col">Actions</th></tr></thead>
         <tbody>
           ${stockLoading && stockProducts.length === 0 ? skeletonRows(4, 6) : stockError ? `<tr><td colspan="6" class="muted">Failed to load stock — ${escapeHtml(stockError)} <button type="button" class="ghost" id="stockRetry">Retry</button></td></tr>` : stockProducts.length ? [...stockProducts].map((p) => {
-            const inv = invFor(String(p.id));
-            const avail = inv?.available ?? 0;
-            const reserved = inv?.reserved ?? 0;
-            const consumed = inv?.consumed ?? 0;
-            const onHand = avail + reserved;
+            const level = presentStockLevel(invFor(String(p.id)), !stockLevelsError, LOW_STOCK_QTY);
+            const actionLock = lock() || level.state !== 'ready' ? ' disabled' : '';
             return `
             <tr>
               <td>${escapeHtml(p.name)}<br/><span class="muted">${escapeHtml([p.brand, p.packSize, p.pricePaisa != null ? paisa(p.pricePaisa) : '', p.location, p.barcode ? `scan:${p.barcode}` : ''].filter(Boolean).join(' · ') || 'No pack or price on file')}</span></td>
-              <td>${onHand}</td>
-              <td><span class="badge${avail <= 0 ? ' status-error' : avail <= LOW_STOCK_QTY ? ' status-warning' : ''}">${avail}${avail <= 0 ? ' out' : avail <= LOW_STOCK_QTY ? ' low' : ''}</span></td>
-              <td>${reserved}</td>
-              <td class="muted">${consumed}</td>
+              <td>${level.state === 'ready' ? level.onHand : '—'}</td>
+              <td>${level.state === 'ready' ? `<span class="badge ${level.tone === 'error' ? 'status-error' : level.tone === 'warning' ? 'status-warning' : 'status-success'}">${level.available} ${level.label}</span>` : '<span class="badge status-warning">Unavailable</span>'}</td>
+              <td>${level.state === 'ready' ? level.reserved : '—'}</td>
+              <td class="muted">${level.state === 'ready' ? level.consumed : '—'}</td>
               <td>${
                 countMode
-                  ? `<input type="number" min="0" step="1" inputmode="numeric" data-count="${p.id}" data-focus-key="count-${p.id}" value="${escapeHtml(countDraft.get(String(p.id)) ?? '')}" placeholder="counted" aria-label="Counted quantity for ${escapeHtml(p.name)}"${lock()}/>`
-                  : `<button type="button" data-restock="${p.id}" aria-label="+10, restock 10 units of ${escapeHtml(p.name)}"${lock()}>+10</button>
-                <button type="button" class="ghost" data-restock50="${p.id}" aria-label="+50, restock 50 units of ${escapeHtml(p.name)}"${lock()}>+50</button>`
+                  ? `<input type="number" min="0" step="1" inputmode="numeric" data-count="${p.id}" data-focus-key="count-${p.id}" value="${escapeHtml(countDraft.get(String(p.id)) ?? '')}" placeholder="counted" aria-label="Counted quantity for ${escapeHtml(p.name)}"${actionLock}/>`
+                  : `<button type="button" data-restock="${p.id}" aria-label="+10, restock 10 units of ${escapeHtml(p.name)}"${actionLock}>+10</button>
+                <button type="button" class="ghost" data-restock50="${p.id}" aria-label="+50, restock 50 units of ${escapeHtml(p.name)}"${actionLock}>+50</button>`
               }</td>
             </tr>`;
           }).join('') : stockLoading ? '' : stockQuery.trim() ? '<tr><td colspan="6" class="muted">No products match — clear search</td></tr>' : '<tr><td colspan="6" class="muted">No products</td></tr>'}
         </tbody>
       </table>
       ${stockHasMore ? `<div class="row" style="margin-top:.5rem"><button type="button" id="stockMore"${lock() || stockLoading ? ' disabled' : ''}>Load more</button>${stockLoading ? '<span class="muted">Loading…</span>' : ''}</div>` : ''}
-      ${stockProducts.length ? `<p class="muted" style="margin:.4rem 0 0;font-size:.75rem">Showing ${stockProducts.length} · last sync ${lastSyncAt ? escapeHtml(relativeTime(lastSyncAt) || 'just now') : 'unknown'}</p>` : ''}
+      ${stockProducts.length ? `<p class="muted" style="margin:.4rem 0 0;font-size:.75rem">Showing ${stockProducts.length} · stock levels ${stockLevelsSyncedAt && !stockLevelsError ? `updated ${escapeHtml(relativeTime(stockLevelsSyncedAt) || 'just now')}` : 'not confirmed'}</p>` : ''}
     </section>`;
 }
 
@@ -1331,11 +1355,11 @@ function renderAudit(): string {
     <section class="card" aria-busy="${loading}">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Reconciliation (read-only)</h2>
       <p class="muted" style="margin:0 0 .5rem">Never mutates stock. Stale data? Last sync ${lastSyncAt ? escapeHtml(relativeTime(lastSyncAt) || 'just now') : 'unknown'}.</p>
-      ${reconcileReport ? `<p class="muted" style="margin:0 0 .5rem;font-size:.8rem">Checked ${escapeHtml(relativeTime(reconcileReport.checkedAt) || reconcileReport.checkedAt)}</p>` : ''}
+      ${reconcileReport && !refreshIssues.includes('Stock reconciliation') ? `<p class="muted" style="margin:0 0 .5rem;font-size:.8rem">Checked ${escapeHtml(relativeTime(reconcileReport.checkedAt) || reconcileReport.checkedAt)}</p>` : ''}${refreshIssues.includes('Stock reconciliation') ? '<p class="data-unavailable" role="alert">Reconciliation could not be refreshed. Existing values are not treated as current.</p>' : ''}
       <h3 style="margin:.4rem 0 .3rem;font-size:.9rem">Discrepancies (${disc.length})</h3>
-      ${disc.length ? `<ul style="margin:0;padding-left:1.2rem">${disc.map((d) => `<li><span class="badge status-error">${escapeHtml(d.kind)}</span> ${escapeHtml(d.detail)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No discrepancies detected.</p>'}
+      ${refreshIssues.includes('Stock reconciliation') ? '<p class="muted">Discrepancies unavailable</p>' : disc.length ? `<ul style="margin:0;padding-left:1.2rem">${disc.map((d) => `<li><span class="badge status-error">${escapeHtml(d.kind)}</span> ${escapeHtml(d.detail)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No discrepancies detected.</p>'}
       <h3 style="margin:.6rem 0 .3rem;font-size:.9rem">Stuck operations (${stuck.length})</h3>
-      ${stuck.length ? `<ul style="margin:0;padding-left:1.2rem">${stuck.map((s) => `<li><code>${escapeHtml(s.operationKey)}</code> · ${escapeHtml(s.kind)} · ${s.createdAt === null ? 'no source event (legacy)' : escapeHtml(relativeTime(s.createdAt) || s.createdAt)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No stuck operations.</p>'}
+      ${refreshIssues.includes('Stock reconciliation') ? '<p class="muted">Stuck operations unavailable</p>' : stuck.length ? `<ul style="margin:0;padding-left:1.2rem">${stuck.map((s) => `<li><code>${escapeHtml(s.operationKey)}</code> · ${escapeHtml(s.kind)} · ${s.createdAt === null ? 'no source event (legacy)' : escapeHtml(relativeTime(s.createdAt) || s.createdAt)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No stuck operations.</p>'}
       <p class="muted" style="margin:.6rem 0 0;font-size:.8rem">Recovery is manual — the UI never silently overwrites inventory to hide a discrepancy.</p>
     </section>
     <section class="card" aria-busy="${loading}">
@@ -1343,7 +1367,7 @@ function renderAudit(): string {
       <table aria-label="Inventory adjustments">
         <thead><tr><th scope="col">When</th><th scope="col">Product</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Delta</th></tr></thead>
         <tbody>
-          ${adjustments.length ? adjustments.map((a) => `
+          ${refreshIssues.includes('Inventory audit') ? '<tr><td colspan="5" class="muted">Inventory adjustment history is unavailable. Retry refresh before treating this as empty.</td></tr>' : adjustments.length ? adjustments.map((a) => `
             <tr>
               <td class="muted">${escapeHtml(relativeTime(a.createdAt) || a.createdAt)}</td>
               <td><code title="${a.productId}">${escapeHtml(short(a.productId))}</code></td>
@@ -1364,6 +1388,7 @@ function renderNotifications(): string {
         <h2 style="margin:0;font-size:1rem">Notifications (${notifications.length}${unread.length ? ` · ${unread.length} unread` : ''})</h2>
         ${unread.length ? `<button type="button" id="markall"${lock()}>Mark all read</button>` : ''}
       </div>
+      ${refreshIssues.includes('Notifications') ? '<p class="data-unavailable" role="alert">Notifications could not be refreshed. Previously loaded items are retained; this is not an empty inbox.</p>' : ''}
       <table aria-label="Notifications">
         <thead><tr><th scope="col">When</th><th scope="col">Title</th><th scope="col">Body</th><th scope="col">Actions</th></tr></thead>
         <tbody>
@@ -1381,7 +1406,7 @@ function renderNotifications(): string {
                 ${oid ? `<button type="button" class="ghost" data-open-notif="${n.id}" aria-label="Open, order ${short(oid)}"${lock()}>Open</button>` : ''}
               </td>
             </tr>`;
-          }).join('') : '<tr><td colspan="4" class="muted">No notifications yet</td></tr>'}
+          }).join('') : refreshIssues.includes('Notifications') ? '<tr><td colspan="4" class="muted">Notification contents unavailable</td></tr>' : '<tr><td colspan="4" class="muted">No notifications yet</td></tr>'}
         </tbody>
       </table>
     </section>`;
