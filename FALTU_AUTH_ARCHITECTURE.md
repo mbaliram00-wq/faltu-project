@@ -1,24 +1,23 @@
-# FALTU_AUTH_ARCHITECTURE.md
+# Faltu Authentication Architecture — Superseded
 
-## Recommended Authentication and Authorization Design
+**Status:** Historical reference; do not use as an implementation specification.
 
-### Core Principles
-- Keep `apps/backend/monolith` OTP. Do not add Firebase, DPoP, or a session microservice for these bugs.
-- One canonicalizer at `normalizePhone` (call `toPhoneE164`).
-- One refresh contract: `{ token }`.
-- Logout deletes the refresh row and deny-lists `jti` for the refresh lifetime (7 days).
-- Refresh refuses a revoked `jti`.
-- OTP consume becomes one Redis op (HMAC + GETDEL).
-- Do not add Firebase or rewrite working auth components.
+This older design note contains stale claims about JWTs, browser `localStorage`, dev-token paste flows and app-specific login paths. Those claims conflict with the current source implementation.
 
-### Per-App Matrix
-- **Buyer mobile**: OTP. Fix phone normalization. Fix refresh body. Fix token TTL assumption.
-- **Buyer web**: Dev login + passkey. Not the OTP screen.
-- **Restaurant web + mobile**: OTP, `role=partner`, `toPhoneE164`. Keep approval gate.
-- **Delivery mobile**: OTP, `role=rider`, E.164.
-- **Rider web**: Dev login or pasted JWT in `localStorage`.
-- **Admin, manager, picker, supplier, dark-store webs**: Pasted JWT in `localStorage`.
-- **Picker, support, dark-store, manager, supplier mobiles**: Dev login or token paste.
+Use these canonical references instead:
 
-### Staff & Admin
-- Stay token-paste until a real employee is the user. Building OTP for admin-web now is scope the need does not justify.
+- [Authentication guide](docs/AUTHENTICATION.md) — phone OTP, opaque Redis access sessions, refresh, logout, browser cookies and native storage.
+- [Authorization guide](docs/AUTHORIZATION.md) — roles, resource ownership, Staff/store scope and operational boundaries.
+- [Current authentication audit](FALTU_AUTH_AUDIT.md) — source-backed findings, Phase 1 remediation and remaining gaps.
+- [Release readiness](FALTU_AUTH_RELEASE_READINESS.md) — production release gates and verification status.
+
+## Current architecture summary
+
+- Phone OTP proves control of a phone number; it does not grant a role or operational approval.
+- Successful login creates a random opaque access session resolved from Redis, not a self-authenticating JWT.
+- Refresh credentials are opaque, single-use and rotated server-side.
+- Web uses HttpOnly session/refresh cookies and CSRF double-submit protection; native clients use bearer session tokens and platform storage where implemented.
+- Backend authorization derives identity/role and outlet/staff scope from the database. Client role/store hints do not grant privileges.
+- Buyer, partner, store staff, rider, support and admin journeys remain separate experiences with distinct provisioning and approval requirements.
+
+Do not copy the recommendations in the historical sections below from git history into new code. Update the canonical guides when implementation changes.

@@ -1,7 +1,7 @@
 /**
- * ADR-024 BFF token management (ROADMAP 140) — HttpOnly cookie auth on top of
- * bearer JWT. No cookie-parser dep: manual Set-Cookie (JWT + uuid are both
- * cookie-safe base64url/hex, no encoding needed).
+ * ADR-024 BFF token management — HttpOnly cookie auth alongside opaque bearer
+ * sessions. No cookie-parser dependency: cookies are parsed locally and tokens
+ * are generated from URL-safe random bytes.
  */
 import type { Request, Response, NextFunction } from 'express';
 import { resolveSession, type AuthPayload, type SessionKv } from '@faltu/utils/auth';
@@ -93,7 +93,11 @@ async function resolveUser(kv: SessionKv, req: Request): Promise<AuthPayload | u
   const token = parseCookies(req)[SESSION_COOKIE];
   if (!token) return undefined;
   const user = await resolveSession(kv, token);
-  if (user) (req as unknown as Record<string, unknown>).user = user;
+  if (user) {
+    const requestContext = req as unknown as Record<string, unknown>;
+    requestContext['user'] = user;
+    requestContext['authSource'] = 'cookie';
+  }
   return user ?? undefined;
 }
 
@@ -117,12 +121,14 @@ export function requireCookieAuth(kv: SessionKv) {
 }
 
 /**
- * Double-submit CSRF: mutating requests authed via cookie must echo the
- * (non-HttpOnly) csrf cookie in `x-csrf-token`. Bearer-authed requests are
- * immune (no ambient cookie authority) and skip the check.
+ * Double-submit CSRF: mutating requests authenticated by cookie must echo
+ * the non-HttpOnly CSRF cookie in `x-csrf-token`. Only a bearer credential
+ * that expressAuth successfully resolved is exempt; header presence alone is
+ * never treated as proof of bearer authentication.
  */
 export function csrfGuard(req: Request, res: Response, next: NextFunction): void {
-  if (req.headers['authorization'] || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+  const authSource = (req as unknown as Record<string, unknown>)['authSource'];
+  if (authSource === 'bearer' || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
     next();
     return;
   }

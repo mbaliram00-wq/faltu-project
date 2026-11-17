@@ -107,11 +107,14 @@ export async function bumpPhoneLimit(kv: { incr: (k: string) => Promise<number>;
 export async function issueRefreshToken(
   kv: { set: (k: string, v: string, ttlSec: number) => Promise<unknown> },
   userId: string,
-  jti?: string,
+  jti: string | undefined,
+  role: string,
 ): Promise<string> {
-  const token = randomBytes(32).toString('hex');  // The session id rides along so a refresh re-mints into the same session
-  // (logout revokes it).
-  await kv.set(refreshKey(token), jti ? `${userId}:${jti}` : userId, REFRESH_TTL_SEC);
+  const token = randomBytes(32).toString('hex');
+  // Bind the refresh credential to the role at issuance. A later database
+  // role change must not let this credential mint a session with new rights.
+  // Empty jti keeps a stable delimiter layout for callers without a family id.
+  await kv.set(refreshKey(token), `${userId}:${jti ?? ''}:${role}`, REFRESH_TTL_SEC);
   return token;
 }
 
@@ -121,16 +124,26 @@ export async function issueRefreshToken(
  *   result == ''       no row (missing/expired) OR the row's session id is on
  *                      the revocation deny-list — the row is consumed either
  *                      way and the caller must fail closed (no successor)
- *   result == <value>  the (now deleted) row: 'userId' or 'userId:jti' —
- *                      caller may rotate into the same session id
+ *   result == <value>  the (now deleted) row: 'userId:jti:role' for current
+ *                      credentials, or an older role-less row that the route
+ *                      rejects and requires the user to re-authenticate
  * A returned value cannot resurrect anything: its row is already gone.
  */
 export const REFRESH_CONSUME_SCRIPT = `
 local stored = redis.call('GET', KEYS[1])
 if not stored then return '' end
 local sep = string.find(stored, ':')
-local jti = sep and string.sub(stored, sep + 1)
-if jti and redis.call('EXISTS', ARGV[1] .. jti) == 1 then
+local secondSep = sep and string.find(stored, ':', sep + 1)
+local jti = nil
+if sep then
+  if secondSep then
+    jti = string.sub(stored, sep + 1, secondSep - 1)
+  else
+    -- Legacy userId:jti rows remain revocable during the seven-day drain.
+    jti = string.sub(stored, sep + 1)
+  end
+end
+if jti and jti ~= '' and redis.call('EXISTS', ARGV[1] .. jti) == 1 then
   redis.call('DEL', KEYS[1])
   return ''
 end
@@ -143,15 +156,30 @@ export const refreshKey = (token: string): string => `faltu:auth:refresh:${token
 export async function verifyRefreshToken(
   kv: { eval: (script: string, numKeys: number, ...args: (string | number)[]) => Promise<unknown> },
   token: string,
-): Promise<{ userId: string; jti?: string } | null> {
+): Promise<{ userId: string; jti?: string; role?: string } | null> {
   const raw = await kv.eval(REFRESH_CONSUME_SCRIPT, 1, refreshKey(token), REVOKED_PREFIX);
   // Strict coercion by design: a non-string reply (number, buffer, nil) can
   // only be a consumed credential or a malformed Redis result — fail closed.
   const stored = typeof raw === 'string' ? raw : raw == null ? '' : String(raw);
   if (!stored) return null;
-  const sep = stored.indexOf(':');
-  if (sep === -1) return { userId: stored };
-  return { userId: stored.slice(0, sep), jti: stored.slice(sep + 1) };
+  const firstSep = stored.indexOf(':');
+  if (firstSep === -1) return { userId: stored }; // Legacy: no family or issuance role.
+  const secondSep = stored.indexOf(':', firstSep + 1);
+  if (secondSep === -1) {
+    // Legacy userId:jti credentials do not carry an issuance role. The route
+    // rejects them and requires OTP re-authentication rather than guessing.
+    return { userId: stored.slice(0, firstSep), jti: stored.slice(firstSep + 1) };
+  }
+  return {
+    userId: stored.slice(0, firstSep),
+    jti: stored.slice(firstSep + 1, secondSep) || undefined,
+    role: stored.slice(secondSep + 1) || undefined,
+  };
+}
+
+/** A refresh is permitted only when its issuance role is still authoritative. */
+export function refreshRoleMatches(issuedRole: string | undefined, currentRole: string): boolean {
+  return typeof issuedRole === 'string' && issuedRole.length > 0 && issuedRole === currentRole;
 }
 
 export const OTP_LIMITS = { SEND_MAX, VERIFY_MAX, SEND_TTL_SEC, VERIFY_TTL_SEC, REFRESH_TTL_SEC, GLOBAL_SEND_MAX };

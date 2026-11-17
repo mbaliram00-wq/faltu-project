@@ -42,6 +42,7 @@ import {
   otpSendKey,
   otpResendKey,
   otpVerifyKey,
+  refreshRoleMatches,
   verifyRefreshToken,
 } from './auth-otp.js';
 import {
@@ -692,10 +693,10 @@ const SUBSTITUTION_WINDOW_LABEL =
 /**
  * Prometheus (v3) cannot send custom headers, so a scrape presents the
  * dedicated metrics credential as `Authorization: Bearer <token>`. The global
- * JWT middleware would reject that non-JWT bearer with 401 before any route
- * runs, so the credential is moved to x-metrics-token here. Only the exact
- * metrics credential is affected — every other bearer token still goes through
- * the normal JWT path.
+ * opaque-session middleware would reject that non-session bearer with 401 before
+ * any route runs, so the credential is moved to x-metrics-token here. Only the
+ * exact metrics credential is affected — user bearer credentials still go
+ * through normal opaque-session resolution.
  */
 app.use(metricsAuthMiddleware(METRICS_TOKEN));
 
@@ -715,7 +716,10 @@ async function accountStatusGuard(req: Request, res: Response, next: NextFunctio
     next();
     return;
   }
-  const row = await prisma.user.findUnique({ where: { id: user.sub }, select: { deletedAt: true } });
+  const row = await prisma.user.findUnique({
+    where: { id: user.sub },
+    select: { deletedAt: true, role: true },
+  });
   let staffActive = false;
   if (STORE_SCOPED_ROLES.has(user.role) && user.storeId) {
     const hit = await prisma.staff.findFirst({
@@ -735,6 +739,15 @@ async function accountStatusGuard(req: Request, res: Response, next: NextFunctio
   const verdict = accountVerdict(user, row, staffActive, partnerOwnsStore);
   if (verdict === 'revoked') {
     res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Session revoked' } });
+    return;
+  }
+  if (verdict === 'role-mismatch') {
+    // A role change invalidates the old privilege context. Revoke this login
+    // family so a refresh cannot silently re-issue a session with new rights.
+    if (user.jti) await revokeSessionFamily(redisKv, user.jti);
+    res.status(401).json({
+      error: { code: 'UNAUTHORIZED', message: 'Account permissions changed; sign in again' },
+    });
     return;
   }
   if (verdict === 'disabled') {
@@ -1993,7 +2006,7 @@ app.post(
         throw new AppError(403, 'PARTNER_NOT_REGISTERED', 'No active restaurant is registered for this account');
       }
       const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, { sub: partnerId, role: 'partner', storeId: storeId ?? undefined });
-      const refreshToken = await issueRefreshToken(otpKv, partnerId, sessionId);
+      const refreshToken = await issueRefreshToken(otpKv, partnerId, sessionId, 'partner');
       setAuthCookies(res, token, refreshToken);
       res.json({ token, refreshToken, userId: partnerId, role: 'partner', storeId: storeId ?? null, outlets });
       return;
@@ -2028,7 +2041,7 @@ app.post(
       storeId = assignment.storeId;
     }
     const { token, sessionId } = await createSession(otpKv as unknown as SessionKv, { sub: user.id, role: user.role, storeId });
-    const refreshToken = await issueRefreshToken(otpKv, user.id, sessionId);
+    const refreshToken = await issueRefreshToken(otpKv, user.id, sessionId, user.role);
     setAuthCookies(res, token, refreshToken);
     res.json({ token, refreshToken, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
@@ -2047,6 +2060,12 @@ app.post(
     // Deleted account (Play/DPDP): the row is kept for FK integrity but the
     // session must not renew — this is the only server-side choke point.
     if (user.deletedAt) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    if (!refreshRoleMatches(session.role, user.role)) {
+      // Legacy role-less refresh credentials and credentials issued under a
+      // different role fail closed. Consume already happened; revoke siblings.
+      if (session.jti) await revokeSessionFamily(otpKv, session.jti);
+      throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    }
     const assignment = classifyStaffAssignment(user.role, await staffRowsFor(user.id, user.role));
     if (!staffAssignmentAllowsAuthentication(user.role, assignment)) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     let storeId: string | undefined;
@@ -2069,14 +2088,14 @@ app.post(
       storeId,
       jti: familyId,
     });
-    const nextRefresh = await issueRefreshToken(otpKv, user.id, familyId);
+    const nextRefresh = await issueRefreshToken(otpKv, user.id, familyId, user.role);
     setAuthCookies(res, token, nextRefresh);
     res.json({ token, refreshToken: nextRefresh, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
 );
 
 /**
- * Dev/local JWT mint without CLI. Dead in production; elsewhere dead unless
+ * Dev/local opaque-session mint without CLI. Dead in production; elsewhere dead unless
  * AUTH_DEV_LOGIN=1 (explicit opt-in — audit H1: NODE_ENV defaulted to
  * development, so any unconfigured deploy could mint admin tokens).
  * Body: { userId, role?, storeId? } — userId must exist in User table (or seed UUID).

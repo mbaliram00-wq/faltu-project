@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
 import { CSRF_COOKIE, SESSION_COOKIE, attachCookieAuth, clearAuthCookies, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
-import { createSession } from '@faltu/utils/auth';
+import { createSession, expressAuth } from '@faltu/utils/auth';
 import type { SessionKv } from '@faltu/utils/auth';
 
 process.env['OTP_HMAC_SECRET'] = 'cookie-test-secret-not-for-production';
@@ -60,9 +60,9 @@ function call(
 describe('setAuthCookies', () => {
   it('sets HttpOnly session + non-HttpOnly csrf cookies (SameSite=Strict, 24h)', () => {
     const { res, setCookies } = mockRes();
-    setAuthCookies(res, 'jwt.token.here');
+    setAuthCookies(res, 'opaque.token.here');
     const out = setCookies();
-    expect(out).toContain(`${SESSION_COOKIE}=jwt.token.here`);
+    expect(out).toContain(`${SESSION_COOKIE}=opaque.token.here`);
     expect(out).toContain('HttpOnly');
     expect(out).toContain('SameSite=Strict');
     expect(out).toContain('Max-Age=86400');
@@ -89,9 +89,9 @@ describe('production session-cookie hardening', () => {
     try {
       const productionCookies = await import('./cookies.js');
       const { res, setCookies } = mockRes();
-      productionCookies.setAuthCookies(res, 'jwt.production');
+      productionCookies.setAuthCookies(res, 'opaque.production');
       const out = setCookies();
-      const sessionLine = out.split(String.fromCharCode(10)).find((line) => line.startsWith('__Host-faltu_session=jwt.production'));
+      const sessionLine = out.split(String.fromCharCode(10)).find((line) => line.startsWith('__Host-faltu_session=opaque.production'));
       expect(sessionLine).toBeDefined();
       expect(sessionLine).toContain('Secure');
       expect(sessionLine).toContain('Path=/');
@@ -117,11 +117,58 @@ describe('csrfGuard', () => {
     expect(status).toBe(0);
   });
 
-  it('skips when Authorization header present (bearer — CSRF not applicable)', () => {
-    const req = mockReq({ headers: { authorization: 'Bearer x', cookie: `${SESSION_COOKIE}=a; ${CSRF_COOKIE}=b` } });
-    const { next, status } = call(csrfGuard, req, mockRes().res);
-    expect(next).toBe(true);
+  it('skips CSRF only after expressAuth resolves a valid bearer session', async () => {
+    const token = await mintToken('bearer-user', 'buyer');
+    const req = mockReq({
+      headers: {
+        authorization: `Bearer ${token}`,
+        cookie: `${SESSION_COOKIE}=cookie-token; ${CSRF_COOKIE}=cookie-csrf`,
+      },
+    });
+    await new Promise<void>((resolve) => {
+      void expressAuth(kv)(req, mockRes().res, (() => resolve()) as NextFunction);
+    });
+    expect((req as unknown as { authSource?: string }).authSource).toBe('bearer');
+    const { next: passed, status } = call(csrfGuard, req, mockRes().res);
+    expect(passed).toBe(true);
     expect(status).toBe(0);
+  });
+
+  it('does not skip CSRF for a cookie session with an unrelated Authorization scheme', async () => {
+    const token = await mintToken('cookie-basic-user', 'buyer');
+    const req = mockReq({
+      headers: {
+        authorization: 'Basic dXNlcjpwYXNz',
+        cookie: `${SESSION_COOKIE}=${token}; ${CSRF_COOKIE}=csrf-value`,
+      },
+    });
+    await new Promise<void>((resolve) => {
+      void attachCookieAuth(kv)(req, mockRes().res, (() => resolve()) as NextFunction);
+    });
+    expect((req as unknown as { authSource?: string }).authSource).toBe('cookie');
+    const { next: passed, status } = call(csrfGuard, req, mockRes().res);
+    expect(passed).toBe(false);
+    expect(status).toBe(403);
+  });
+
+  it('does not skip CSRF for an empty Bearer header plus a valid session cookie', async () => {
+    const token = await mintToken('cookie-empty-bearer-user', 'buyer');
+    const req = mockReq({
+      headers: {
+        authorization: 'Bearer ',
+        cookie: `${SESSION_COOKIE}=${token}; ${CSRF_COOKIE}=csrf-value`,
+      },
+    });
+    await new Promise<void>((resolve) => {
+      void expressAuth(kv)(req, mockRes().res, (() => resolve()) as NextFunction);
+    });
+    await new Promise<void>((resolve) => {
+      void attachCookieAuth(kv)(req, mockRes().res, (() => resolve()) as NextFunction);
+    });
+    expect((req as unknown as { authSource?: string }).authSource).toBe('cookie');
+    const { next: passed, status } = call(csrfGuard, req, mockRes().res);
+    expect(passed).toBe(false);
+    expect(status).toBe(403);
   });
 
   it('skips non-mutating methods', () => {
@@ -158,6 +205,7 @@ describe('requireCookieAuth', () => {
     });
     expect(result.next).toBe(true);
     expect((req as unknown as { user: { sub: string } }).user.sub).toBe('u1');
+    expect((req as unknown as { authSource?: string }).authSource).toBe('cookie');
   });
 
   it('401 without bearer or valid cookie', async () => {
@@ -182,6 +230,7 @@ describe('attachCookieAuth', () => {
     });
     expect(nexted).toBe(true);
     expect((req as unknown as { user: { sub: string } }).user.sub).toBe('u2');
+    expect((req as unknown as { authSource?: string }).authSource).toBe('cookie');
 
     const anon = mockReq();
     const anonNexted = await new Promise<boolean>((resolve) => {

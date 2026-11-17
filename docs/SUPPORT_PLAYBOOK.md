@@ -15,12 +15,12 @@ Help L1/L2 support engineers diagnose order and payment issues against Stage 1 s
 
 | Action | Who |
 | --- | --- |
-| Read order/payment by id | Support with admin JWT **or** eng |
+| Read order/payment by id | Support with admin opaque session **or** eng |
 | Force status transition | Policy-gated; prefer eng for illegal edges |
 | Refund | **Automatic** — cancelling a paid order refunds the Payment row in-process; returns refund on approve (inspectReturnRequest). No manual PSP console step in Stage 1 |
 | Export user data | Privacy process |
 
-Never share raw JWT secrets or dumps with PII over chat.
+Never share raw bearer tokens, session dumps or PII over chat.
 
 ## 3. Common issues
 

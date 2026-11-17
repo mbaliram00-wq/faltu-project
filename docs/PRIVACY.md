@@ -15,14 +15,14 @@ Describe what personal data Stage 1 stores, how long it is kept, how logs are re
 
 | Data | Store | Sensitivity | Notes |
 | --- | --- | --- | --- |
-| User id (UUID) | PostgreSQL `User` | Medium | Primary key; JWT `sub` |
-| Role | PostgreSQL / JWT | Low–Medium | |
+| User id (UUID) | PostgreSQL `User` | Medium | Primary key; session `sub` is stored in the Redis session record |
+| Role | PostgreSQL / Redis session record | Low–Medium | |
 | Phone / email | PostgreSQL `User` nullable | High | May be null in seed |
 | Order history | `Order`, `OrderItem`, `OrderEvent` | Medium–High | Linked to buyerId |
 | Payments | `Payment` amounts in paisa | High (financial) | No raw card data in DB |
 | Inventory slots | `StockSlot` | Low | Store/product quantities |
 | Request logs | Process stdout (Pino) | Medium | PII fields redacted in logger config |
-| JWT | Client-held | Critical | Not stored server-side in Stage 1 |
+| Opaque access token | Client-held; SHA-256 digest indexes Redis session record | Critical | Raw credential is not stored in PostgreSQL or used as a self-authenticating JWT |
 
 **Not in Stage 1 runtime:** Firestore profiles, Scylla location history, marketing CDP — treat as Planned when those systems ship.
 
@@ -57,7 +57,7 @@ Stage 1: no self-serve privacy API — handle via engineering/support runbooks (
 
 ## 6. Logging & PII
 
-Pino redacts auth headers, cookies, password, token fields ([OBSERVABILITY.md](./OBSERVABILITY.md)). Do not add `console.log` of bodies containing phone/email.
+Pino redacts authorization headers, cookies, password and token fields ([OBSERVABILITY.md](./OBSERVABILITY.md)). Do not add `console.log` of bodies containing phone/email.
 
 ## 7. Processors (planned / optional)
 

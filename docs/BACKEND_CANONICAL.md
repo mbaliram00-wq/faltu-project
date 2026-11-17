@@ -117,7 +117,7 @@ Order of application (simplified):
 2. JSON body parser (1mb)
 3. `X-Request-Id` assignment
 4. Request logging on finish
-5. `expressAuth` (optional JWT parse)
+5. `expressAuth` (optional opaque bearer-session resolution)
 6. Global rate limit (`RATE_LIMIT_MAX` / 60s, Redis store when ready)
 7. Routes
 8. Error middleware (`AppError` → `{ error: { code, message, details? } }`)

@@ -30,7 +30,7 @@ See APP_ARCHITECTURE for full tree.
 | --- | --- | --- |
 | Server state | TanStack Query (`@faltu/api-client` Planned) | Align with ADR-004 evolution; avoid dual RTK+TQ |
 | Client/UI state | Zustand | Ephemeral UI |
-| Auth session | Secure store (mobile) / HttpOnly cookie BFF (web Planned) | Stage 1 API is raw JWT |
+| Auth session | Secure store (mobile) / HttpOnly cookie BFF (web Planned) | Stage 1 API uses opaque Redis-backed bearer sessions and HttpOnly browser cookies |
 
 ## 4. Navigation
 

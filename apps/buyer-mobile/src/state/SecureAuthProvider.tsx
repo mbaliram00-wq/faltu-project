@@ -1,7 +1,7 @@
 /**
  * SecureAuthProvider — wraps AuthProvider with SecureStore persistence + auto-refresh.
- * AD-02: JWT persisted to expo-secure-store (not AsyncStorage).
- * AD-03: refresh timer before token expiry (structure; refresh endpoint wired but not in api-client yet).
+ * AD-02: opaque access and refresh credentials persisted to expo-secure-store.
+ * AD-03: this provider rotates the opaque session through POST /auth/refresh.
  *
  * Also owns the ApiClient singleton — initializes it once with a stable getToken
  * that reads from React state at call time (not at client-creation time).
@@ -20,7 +20,7 @@ const TOKEN_KEY = 'faltu_auth_token';
 const REFRESH_KEY = 'faltu_refresh_token';
 const PUSH_TOKEN_KEY = 'faltu_push_device_token';
 const PENDING_LOGOUT_KEY = 'faltu_pending_logout_revocations';
-const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24h — matches server-issued JWT expiry
+const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24h — server opaque access-session TTL
 const REFRESH_BEFORE_MS = 5 * 60 * 1000; // refresh 5 min before expiry
 const MAX_PENDING_LOGOUTS = 5;
 

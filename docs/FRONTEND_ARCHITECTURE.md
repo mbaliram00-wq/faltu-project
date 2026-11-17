@@ -14,7 +14,7 @@
 | Framework | React + Vite |
 | Routing | React Router |
 | Server state | TanStack Query |
-| Auth (target) | BFF session cookie (ADR-024); Stage 1 API is JWT Bearer |
+| Authentication | Browser: HttpOnly session/refresh cookies with CSRF double-submit. Native/internal clients: opaque Redis-backed bearer sessions. No upstream JWT exchange. |
 | UI | `@faltu/ui` + design tokens |
 | Errors | Sentry (Planned) |
 
@@ -24,7 +24,7 @@ Live: `apps/*-web` (9) — buyer, admin, partner, support, picker, rider, kitche
 
 ## 3. BFF boundary
 
-Browsers should not hold long-lived JWT in `localStorage` in production designs. Prefer BFF that exchanges session cookie for upstream JWT. Stage 1 can use Bearer tokens for internal tools only over trusted networks.
+Browsers must not persist bearer credentials in `localStorage`. The current monolith issues HttpOnly session and refresh cookies for browser clients and enforces CSRF double-submit on unsafe cookie-authenticated requests. Native and explicitly bearer-based clients use opaque Redis-backed sessions. The browser cookie is resolved by the same monolith; it is not exchanged for an upstream JWT.
 
 ## 4. Folder conventions
 
