@@ -73,4 +73,19 @@ describe('picker floor workflow contracts', () => {
     expect(orderCard).toContain("t('recorded')");
     expect(orderCard).toContain('progress !== undefined');
   });
+
+  it('ignores stale substitution candidate results after a newer request or session reset', () => {
+    expect(hook).toContain('const candidateRequestId = useRef(0)');
+    expect(hook).toContain('isLatestRequest(requestId, candidateRequestId.current)');
+    expect(hook).toContain('generation === sessionGeneration.current');
+    expect(hook).toContain('candidateRequestId.current += 1');
+    expect(hook).toContain('if (!isCurrent()) return;');
+  });
+
+  it('keeps order history scoped to the active order and invalidates reads on cleanup', () => {
+    expect(screen).toContain('const eventRequestId = useRef(0)');
+    expect(screen).toContain('isLatestRequest(requestId, eventRequestId.current)');
+    expect(screen).toContain('eventRequestId.current += 1');
+    expect(screen).toContain('eventState?.orderId === id');
+  });
 });
