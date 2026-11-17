@@ -48,6 +48,8 @@ export function OrderCard({
   const summary = summarisePick(order, availableOf, progress);
   const progressStats = progressSummary(summary.lines, keysFor(summary.lines), progress ?? {});
   const transition = floorTransition(status, job);
+  const progressUnavailable = transition?.action === 'pack' && progress === undefined;
+  const primaryLocked = Boolean(pending) || progressUnavailable;
   const tone = STAGE_TONE[stage] ?? 'neutral';
   const tc = toneColors(tone, theme.colors);
   const now = useNow(1000, true);
@@ -170,29 +172,29 @@ export function OrderCard({
         (() => {
           // Packing a blocked order must never look like the ordinary action.
           const override = transition.action === 'pack' && !summary.canPack;
-          const label = pending
-            ? transition.action === 'start'
-              ? t('starting')
-              : t('packing')
+          const label = primaryLocked
+            ? pending
+              ? transition.action === 'start' ? t('starting') : t('packing')
+              : t('loadingProgress')
             : transition.action === 'start'
               ? t('startPick')
               : override
                 ? `${t('packAnyway')} (${unitsShort} short)`
                 : t('markPacked');
-          const bg = pending
+          const bg = primaryLocked
             ? theme.colors.surfaceHigh
             : override
               ? theme.colors.statusError
               : theme.colors.accent;
-          const fg = pending ? theme.colors.textSecondary : theme.colors.textOnAccent;
+          const fg = primaryLocked ? theme.colors.textSecondary : theme.colors.textOnAccent;
           return (
             <TouchableOpacity
               style={[styles.primaryBtn, { backgroundColor: bg, borderRadius: theme.radius.md, marginTop: theme.space.sm }]}
               activeOpacity={0.8}
-              disabled={pending}
+              disabled={primaryLocked}
               onPress={onPrimary}
               accessibilityRole="button"
-              accessibilityState={{ disabled: !!pending, busy: !!pending }}
+              accessibilityState={{ disabled: primaryLocked, busy: !!pending }}
               accessibilityLabel={`${label}, order ${orderRef(order.id)}`}
             >
               <Text style={[styles.primaryText, { color: fg }]}>{label}</Text>
