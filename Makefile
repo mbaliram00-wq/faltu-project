@@ -43,8 +43,8 @@ setup:
 	@docker info >/dev/null 2>&1 || (echo "Docker required"; exit 1)
 	@echo "==> Configuring environment..."
 	@cp -n .env.example .env 2>/dev/null; true
-	@if grep -q "your-jwt-secret" .env 2>/dev/null; then \
-		sed -i "s|<your-jwt-secret>|$$(openssl rand -hex 32)|" .env; \
+	@if grep -q '^OTP_HMAC_SECRET=REPLACE_WITH_LOCAL_RANDOM_SECRET$' .env 2>/dev/null; then \
+		sed -i "s|^OTP_HMAC_SECRET=REPLACE_WITH_LOCAL_RANDOM_SECRET$|OTP_HMAC_SECRET=$(openssl rand -hex 32)|" .env; \
 	fi
 	@echo "==> Installing dependencies..."
 	@pnpm install
