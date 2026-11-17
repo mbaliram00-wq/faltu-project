@@ -178,3 +178,13 @@ Tests are authored but remain unexecuted in this session. No TypeScript, unit-te
 - CI run `44107450635` and Mobile CI run `44107450540` both concluded `failure`. Every returned job had `steps: null` and no job log URL. This supplies no evidence that tests, typecheck, web build, Android build or integration steps actually executed.
 - The failure metadata does not establish a source-code regression; it also does not establish a pass. No local test/build commands, web rendering, emulator, physical-device or TalkBack verification were performed in this session.
 - PR #277 remains `open` and merged: `false`. PR #278 remains stacked on its outlet-session branch and must not be retargeted to `master` until #277 is merged.
+
+
+## Picker/packer safety and progress refinement — 2026-11-17
+
+40. **Distinguish pending from short:** the server creates every picklist row at `pickedQty = 0`. A zero or partial quantity with no `reason` is therefore still pending, not a picker-confirmed short. Only a short quantity with an explicit server reason (`DAMAGED`, `EXPIRED`, or `NOT_STOCKED`) counts as a completed short decision. Full quantity is complete.
+41. **Pack requires decisions, not merely rows:** detail footer and queue-card primary actions now require every line to be either fully picked or explicitly short-reasoned. Picklist row existence alone is not completion. This prevents the initial zero-filled picklist from showing false 100% progress or enabling packing.
+42. **Keep unfinished work at the top:** the detail view now advances past a line only when it is fully picked or has an explicit short-pick reason. A deliberate zero-quantity short can still offer substitution.
+43. **Regression coverage:** pure logic tests cover zero/partial untouched rows, reasoned zero-quantity shorts, server-created picklist rows and short-pick blocker calculations; screen contracts cover the completed-work pack guard.
+
+These are source-level changes only. Unit tests, typecheck, Android build, emulator, physical device and accessibility verification have not been executed in this session.
