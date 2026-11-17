@@ -203,3 +203,12 @@ These are source-level changes only. Unit tests, typecheck, Android build, emula
 - CI run `44113070255` and Mobile CI run `44113070232` both concluded `failure`. Returned job records again had `steps: null` and no job log URLs. There is no executable evidence that tests, typecheck, integration or Android builds ran.
 - Do not interpret these results as a code test failure or a passing check. Local test/build, emulator, physical device and TalkBack checks remain unverified.
 - PR #277 remains `open` and merged: `false`; PR #278 remains stacked on it.
+
+## Picker/packer stale-request isolation (2026-11-17)
+
+- Substitution candidate reads now carry a monotonically increasing request id and the current auth-session generation. Only the latest request in the active session may publish candidates or errors.
+- Starting a newer candidate lookup supersedes the older one; closing the candidate sheet invalidates its outstanding read; logout/session replacement prevents a prior session's response from repopulating candidate state.
+- Order history is now stored with its order id. The screen renders history only for the currently open order and ignores older responses when a newer load starts.
+- Order-history reads are invalidated when the order screen changes or unmounts, preventing late results from leaking into the next order's history.
+- Added pure latest-request helper tests and floor-workflow contract coverage for candidate/session and order-screen ownership.
+- These tests are authored but not run in this GitHub-only session. CI, typecheck, Expo build, emulator/device, and TalkBack verification remain outstanding.
