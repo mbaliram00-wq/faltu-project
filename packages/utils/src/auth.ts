@@ -152,7 +152,10 @@ export function expressAuth(kv: SessionKv) {
       res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Invalid or expired session' } });
       return;
     }
-    (req as unknown as Record<string, unknown>).user = user;
+    const requestContext = req as unknown as Record<string, unknown>;
+    requestContext['user'] = user;
+    // Only a successfully resolved bearer token may bypass browser CSRF checks.
+    requestContext['authSource'] = 'bearer';
     next();
   };
 }
