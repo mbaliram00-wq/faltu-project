@@ -170,3 +170,11 @@ Tests are authored but remain unexecuted in this session. No TypeScript, unit-te
 
 39. **Web order-window honesty:** the web console now detects when a filtered order read returns the backend maximum of 200 rows and displays a warning that older matching orders may be omitted. The warning tells operators to narrow status or buyer filters before interpreting a missing result. It does not imply pagination or complete history.
 - Added a source regression contract in `apps/dark-store-web/src/main.test.ts`.
+
+
+## Latest continuation-pass verification — 2026-11-17
+
+- Exact inspected feature head before this documentation update: `5187048086082cf10e1e4879fec1124a70426f44`.
+- CI run `44107450635` and Mobile CI run `44107450540` both concluded `failure`. Every returned job had `steps: null` and no job log URL. This supplies no evidence that tests, typecheck, web build, Android build or integration steps actually executed.
+- The failure metadata does not establish a source-code regression; it also does not establish a pass. No local test/build commands, web rendering, emulator, physical-device or TalkBack verification were performed in this session.
+- PR #277 remains `open` and merged: `false`. PR #278 remains stacked on its outlet-session branch and must not be retargeted to `master` until #277 is merged.
