@@ -33,6 +33,7 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain("setStoreId('')");
     expect(source).toContain('setInventory([])');
     expect(source).toContain('setCountDraft({})');
+    expect(source).toContain("Stock count saved for the previous store · refresh the current store before continuing");
     expect(source).toContain('setScanHit(null)');
   });
 
