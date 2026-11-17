@@ -72,9 +72,12 @@ export function PickingScreen({
   const progressStats = progressSummary(summary.lines, lineKeys, progress ?? {});
   const progressComplete = summary.lines.length === 0 || (progressReady && progressStats.remainingLines === 0);
   const missingProgressLines = lineKeys.filter((key) => progress?.[key] === undefined).length;
-  const transition = floorTransition(status, floorJob(state.me?.role));
-  const canPick = stage === 'PICKING';
-  const canSubstitute = stage === 'PICKING';
+  const job = floorJob(state.me?.role);
+  const transition = floorTransition(status, job);
+  // Picker owns item decisions; packer may review the same list but only seal.
+  const canPick = stage === 'PICKING' && job === 'picker';
+  const canStartPick = stage === 'TO_START' && job === 'picker';
+  const canSubstitute = canPick;
   // Everything the customer will not receive: catalogue shortfall plus units
   // the picker counted short off the shelf.
   const shortUnits = summary.shortfallUnits + summary.shortPickedUnits;
@@ -320,6 +323,7 @@ export function PickingScreen({
             imageUrl={product?.imageUrl ?? null}
             theme={theme}
             canPick={canPick}
+            canStartPick={canStartPick}
             canSubstitute={canSubstitute}
             busy={busyFor(line.productId)}
             active={current?.line.productId === line.productId}
