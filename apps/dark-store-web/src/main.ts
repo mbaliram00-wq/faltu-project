@@ -29,6 +29,7 @@ import './style.css';
 import { createRefreshScheduler } from './refresh-scheduler';
 import { presentStockLevel } from './stock-presentation';
 import { matchesOrderSearch } from './order-search';
+import { canMutateScannedProduct, canMutateStock } from './inventory-actions';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -758,6 +759,19 @@ function render() {
   if (stockQueryInput) {
     stockQueryInput.addEventListener('input', () => {
       stockQuery = stockQueryInput.value;
+      // Old rows belong to the previous query. Remove their count/restock affordances
+      // immediately while the debounced server search is pending.
+      stockRequestId += 1;
+      stockProducts = [];
+      inventory = [];
+      stockOffset = 0;
+      stockHasMore = false;
+      stockLevelsSyncedAt = null;
+      stockLevelsError = '';
+      stockError = '';
+      countDraft.clear();
+      countMode = false;
+      stockLoading = true;
       render();
       const next = document.querySelector('#stockQuery') as HTMLInputElement | null;
       if (next) { next.focus(); next.setSelectionRange(next.value.length, next.value.length); }
@@ -779,7 +793,7 @@ function render() {
   });
   bindEvent(document.querySelector('#scanCountPost'), 'click', () => {
     if (!invScanHit || invScanCount === '') return;
-    if (!scanInventoryLevel || scanInventoryError) {
+    if (!canMutateScannedProduct(scanInventoryLevel, scanInventoryError)) {
       setStatus('Confirm this item’s current stock before posting a count');
       return;
     }
@@ -949,7 +963,7 @@ function render() {
     });
   });
   bindEvent(document.querySelector('#countPost'), 'click', () => {
-    if (!stockLevelsSyncedAt || stockLevelsError || !storeId()) {
+    if (!canMutateStock(stockLevelsSyncedAt !== null, Boolean(storeId()), stockLevelsError)) {
       setStatus('Stock levels are not confirmed for this store. Retry before posting counts');
       return;
     }
@@ -1281,7 +1295,7 @@ function renderDispatch(): string {
 }
 
 function renderInventory(): string {
-  const stockLevelsReady = stockLevelsSyncedAt !== null && !stockLevelsError;
+  const stockLevelsReady = canMutateStock(stockLevelsSyncedAt !== null, Boolean(storeId()), stockLevelsError);
   return `
     <section class="card" aria-busy="${loading}">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Stock</h2>
