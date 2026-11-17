@@ -2115,27 +2115,28 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         </View>
         {countMode ? (
           <Btn
-            title={`Post count (${Object.values(countDraft).filter((v) => v !== '').length})`}
+            title={(() => {
+              const total = Object.values(countDraft).filter((v) => v !== '').length;
+              return total > 50 ? `Post next 50 of ${total}` : `Post count (${total})`;
+            })()}
             variant="soft"
             compact
             loading={busy === 'count-post'}
             onPress={() => {
               const sid = storeId;
               const requestGeneration = loadRequestId.current;
-              const lines = Object.entries(countDraft)
+              const allLines = Object.entries(countDraft)
                 .filter(([, v]) => v !== '')
                 .map(([productId, v]) => ({ productId, countedQty: Number(v) }))
                 .sort((a, b) => a.productId.localeCompare(b.productId));
-              if (!lines.length) { say('Type a counted qty first — blank lines stay unchanged', 'warning'); return; }
-              if (lines.length > 50) {
-                say('Count requests support up to 50 lines. Post a batch of 50 or fewer, then continue with the remaining lines.', 'warning');
-                return;
-              }
+              if (!allLines.length) { say('Type a counted qty first — blank lines stay unchanged', 'warning'); return; }
+              const lines = allLines.slice(0, 50);
+              const remainingCount = allLines.length - lines.length;
               if (lines.some((line) => !Number.isSafeInteger(line.countedQty) || line.countedQty < 0)) {
                 say('Every count must be a whole number at or above zero', 'warning');
                 return;
               }
-              Alert.alert('Post count?', `Updates ${lines.length} line(s). Uncounted lines stay as they are.`, [
+              Alert.alert('Post count?', `Posts ${lines.length} line(s). ${remainingCount ? `${remainingCount} additional line(s) will remain in this draft.` : 'Uncounted lines stay as they are.'}`, [
                 { text: 'Cancel', style: 'cancel' },
                 {
                   text: 'Post',
@@ -2148,10 +2149,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                       api.postInventoryCount(sid, lines, { idempotencyKey }),
                     );
                     if (!r) return 'This stock count is already being submitted';
-                    setCountDraft({});
-                    setCountMode(false);
+                    const postedIds = new Set(lines.map((line) => line.productId));
+                    if (remainingCount === 0) {
+                      setCountDraft({});
+                      setCountMode(false);
+                    } else {
+                      setCountDraft((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !postedIds.has(id))));
+                    }
                     void load({ quiet: true });
-                    return `Count posted for ${r.counted} line(s)`;
+                    return `Count posted for ${r.counted} line(s)${remainingCount ? `; ${remainingCount} line(s) remain in the draft` : ''}`;
                   }),
                 },
               ]);
