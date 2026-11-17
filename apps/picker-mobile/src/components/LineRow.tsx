@@ -53,6 +53,7 @@ export function LineRow({
   imageUrl,
   theme,
   canPick,
+  canStartPick = true,
   progressReady = true,
   canSubstitute,
   busy,
@@ -74,8 +75,10 @@ export function LineRow({
   location?: string | null;
   imageUrl?: string | null;
   theme: FaltuTheme;
-  /** The order is PICKING, so units may be recorded. */
+  /** The order is PICKING and this account is the picker, so units may be recorded. */
   canPick: boolean;
+  /** Picker-only hint shown while an order is waiting to start. */
+  canStartPick?: boolean;
   /** Server picklist loaded successfully; never write over an assumed zero. */
   progressReady?: boolean;
   /** The order is PICKING, so the server will accept a substitution. */
@@ -275,7 +278,7 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
         </View>
       ) : canPick ? (
         <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{progressReady ? t('lineProgressUnavailable') : t('loadingProgress')}</Text>
-      ) : needsDecision ? (
+      ) : canStartPick && needsDecision ? (
         <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{t('startPick')}</Text>
       ) : null}
 
