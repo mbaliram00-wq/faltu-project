@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createIdempotencyKeyStore, runIdempotentMutation } from './idempotency';
+import { createIdempotencyKeyStore, runIdempotentMutation } from './idempotency.js';
 
 describe('idempotent mutation attempts', () => {
   it('retains the same key after an ambiguous failure and clears it only after success', async () => {
