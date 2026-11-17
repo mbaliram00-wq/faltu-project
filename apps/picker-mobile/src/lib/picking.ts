@@ -188,8 +188,12 @@ export function summarisePick(
     // Picklist rows are created with pickedQty=0. Only a reason proves that
     // the picker has finished this line short; otherwise it is still pending.
     if (missing > 0 && record.reason != null) {
-      shortPickedLines += 1;
-      shortPickedUnits += missing;
+      const catalogueShortfall = line.quantity - line.fulfilable;
+      // Do not count the same missing units twice when the catalogue already
+      // predicted a shortage. Only the additional shelf-vs-system deficit is
+      // added to the catalogue shortfall.
+      shortPickedUnits += Math.max(0, missing - catalogueShortfall);
+      if (line.issue !== 'SHORT' && line.issue !== 'OUT_OF_STOCK') shortPickedLines += 1;
     }
   });
 
@@ -200,10 +204,11 @@ export function summarisePick(
       `${blocked.length} line${blocked.length === 1 ? '' : 's'} cannot be fulfilled (${units} unit${units === 1 ? '' : 's'} short)`,
     );
   }
-  if (shortPickedLines > 0) {
-    reasons.push(
-      `${shortPickedLines} line${shortPickedLines === 1 ? '' : 's'} picked short (${shortPickedUnits} unit${shortPickedUnits === 1 ? '' : 's'} missing from the shelf)`,
-    );
+  if (shortPickedLines > 0 || shortPickedUnits > 0) {
+    const label = shortPickedLines > 0
+      ? `${shortPickedLines} additional line${shortPickedLines === 1 ? '' : 's'} picked short`
+      : 'Picker-confirmed additional shelf shortfall';
+    reasons.push(`${label} (${shortPickedUnits} additional unit${shortPickedUnits === 1 ? '' : 's'} missing)`);
   }
 
   return {
