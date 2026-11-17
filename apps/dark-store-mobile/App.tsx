@@ -649,12 +649,17 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     [say, degraded],
   );
 
-  const accept = (id: string) =>
-    run(`accept:${id}`, async () => {
+  const accept = (id: string) => {
+    if (!canAcceptStoreOrder(me?.role)) {
+      say('This role cannot accept grocery orders', 'warning');
+      return;
+    }
+    return run(`accept:${id}`, async () => {
       await api.transitionOrderStatus(id, 'STORE_ACCEPTED');
       await load({ quiet: true });
       return `Accepted ${short(id)}`;
     });
+  };
 
   const decline = (id: string) =>
     run(`decline:${id}`, async () => {
