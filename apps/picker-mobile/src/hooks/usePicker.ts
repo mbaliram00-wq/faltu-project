@@ -3,9 +3,9 @@
  *
  * Two guarantees:
  *
- * 1. NO PICKING MUTATION RUNS WITHOUT CONFIRMATION. Every action that changes an
- *    order goes through `request()` → the ConfirmSheet → `confirm()`. There is no
- *    code path that fires a request straight from a tap.
+ * 1. HIGH-IMPACT ORDER ACTIONS REQUIRE CONFIRMATION. Start/pack/substitution
+ *    actions go through `request()` → ConfirmSheet → `confirm()`. Frequent line
+ *    quantity edits are absolute, order-locked server writes with no optimistic UI.
  *
  * 2. FRESHNESS IS HONEST. Stock moves while the picker walks, so every surface
  *    tracks its own load state, the last successful load, and the realtime
@@ -82,8 +82,9 @@ export interface PickerState {
   candidates: { orderId: string; productId: string; items: SubstituteCandidate[]; loading: boolean; error: string | null } | null;
 
   /**
-   * Per-order pick progress, sourced from GET /orders/:id/picklist. The server
-   * owns it; this is a cache of what the server last said, keyed by the same
+   * Per-order pick progress, sourced from GET /orders/:id/picklist and the
+   * updated response from PATCH /orders/:id/picklist/item. The server owns it;
+   * this is a cache of what the server last said, keyed by the same
    * lineKey the UI renders with.
    */
   pickProgress: Record<string, ProgressMap>;
@@ -627,7 +628,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [api, storeId, reloadPicklist],
+    [api, storeId, disconnect],
   );
 
   const request = useCallback(
