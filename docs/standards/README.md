@@ -1,6 +1,6 @@
 # Documentation Standards
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-11-17
 **Status: Implemented** — normative for all Faltu docs work
 
 | Document | Role |
@@ -12,6 +12,8 @@
 | [SWIGGY_BACKEND_PATTERNS.md](./SWIGGY_BACKEND_PATTERNS.md) | Public Swiggy backend patterns, source caveats and Faltu modular-monolith adaptations |
 | [liquid-glass.md](./liquid-glass.md) | **Liquid Glass standard** — functional-layer glass rules, platform policy, budgets, a11y |
 | [documentation-audit-report.md](./documentation-audit-report.md) | Historical audit report — superseded by `docs/audit/` gap analyses |
+
+Current audit evidence: [DOCUMENTATION_AUDIT_2026-11-17.md](../audit/DOCUMENTATION_AUDIT_2026-11-17.md).
 
 ## Continuous loop
 

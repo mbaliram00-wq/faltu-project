@@ -1,201 +1,168 @@
 # Product Requirements Document
 
-**Last Updated:** 2026-07-24
-**Status: Planned** (product intent — not a runtime contract)
+**Last Updated:** 2026-11-17
+**Status: Planned** — product intent and acceptance direction; not a runtime contract.
 
-> Faltu — Hyperlocal q-commerce. Ultra-fast delivery. Dark-store & restaurant partners.
-> Engineering live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+> **Product boundary:** Faltu serves two commerce verticals only: grocery / quick commerce and restaurant food delivery. Dine-in, table booking, pharmacy, travel, rides, events and unrelated service verticals are out of scope.
+>
+> **Implementation authority:** Current behavior is defined by source code and [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md). This PRD does not certify any feature as implemented.
+>
+> **Related references:** [Architecture](./ARCHITECTURE.md) · [API contract](./API.md) · [Roadmap](./ROADMAP.md) · [Documentation index](./README.md).
 
-## Product Thesis
+## 1. Product direction
 
-**The promise is 10 minutes.** Not "same-day." Not "within an hour." Ten minutes from order placement to doorstep.
+Faltu is a Bihar-first hyperlocal commerce product. It helps buyers order everyday groceries and prepared food from serviceable local stores and restaurants, with fulfilment coordinated by the relevant store, partner, picker, kitchen and delivery operations.
 
-Faltu operates a hybrid model: small Faltu-owned dark stores for essentials and Partners for food. Both are served by
-gig-economy riders with an ultra-fast target. The Buyer never enters the store/kitchen.
+The product objective includes fast, dependable delivery. The often-used **10-minute objective is a target, not a universal promise or measured SLO**. Do not display or market a guaranteed delivery time unless serviceability, capacity and production telemetry support that claim for the specific order.
 
-**Target market:** Indian urban neighborhoods (2-3 km delivery radius per dark store). Initial launch: Gurgaon NCR.
+The initial launch city, service areas, store coverage, operating hours, delivery fees and capacity limits require explicit product and operations approval. Do not infer them from old planning documents or hard-code a city based on historical PRD text.
 
-## Actors
+## 2. Product principles
 
-| Actor | App | Core Job |
-|-------|-----|----------|
-| **Buyer** | `buyer-app` | Discover products, place orders, track delivery, rate experience |
-| **Rider** | `delivery-app` | Receive dispatch, navigate, pick up, deliver |
-| **Picker** | `picker-packer-app` | Pick items from store shelves, scan barcodes, handle shortages |
-| **Packer** | `picker-packer-app` | Verify picked items, pack bags, weight check, rider handoff |
-| **Chef / Kitchen Staff** | `kitchen-app` | Prepare food orders, station management, plating |
-| **Partner** | `partner-app` | Manage catalog/menu, monitor sales, track settlements |
-| **Manager** | `manager-app` | Multi-store oversight, team scheduling, inventory, compliance |
-| **Support Agent** | `support-agent-app` | Ticket queue, refund processing, AI-assisted replies |
-| **Supplier** | `supplier-app` | B2B inventory management, order fulfillment, pricing, settlements |
-| **Admin** | `admin-app` | Fleet health, dispatch override, system config, fraud, ads |
+1. **Two verticals, distinct fulfilment:** grocery picking and restaurant preparation have different catalog, availability, preparation and handoff requirements.
+2. **Local serviceability first:** show only stores and restaurants that can serve the buyer's selected delivery location under current operating constraints.
+3. **Honest availability and ETA:** communicate unavailable items, closed outlets, capacity limits and uncertain delivery estimates clearly.
+4. **Reliable money movement:** represent money in integer paisa; keep payment, refund, settlement and payout decisions server-authoritative.
+5. **Operational visibility:** buyers, partners, store staff, riders, support and administrators need role-appropriate status and recovery paths.
+6. **Low-end Android and variable networks:** prioritize responsive screens, recoverable requests, accessible controls and useful offline/error states.
+7. **Measured simplicity:** do not add services, infrastructure or AI features without evidence of user value, operational ownership and acceptable unit economics.
 
-## Core User Flows
+## 3. Users and operational roles
 
-### Flow 1: Buyer Places an Order
+| Role | Primary responsibility |
+|---|---|
+| Buyer | Discover serviceable groceries or restaurants, manage a cart, pay, track and raise an issue |
+| Restaurant partner / kitchen staff | Maintain food availability, accept and prepare orders, hand orders to riders |
+| Store / picker / packer staff | Maintain grocery availability, pick and pack items, report shortages and hand over orders |
+| Rider | Receive eligible delivery work, collect orders, deliver and report exceptions |
+| Support staff | Investigate order/payment/fulfilment issues and apply authorized resolutions |
+| Manager / administrator | Monitor operations, manage access and configuration, investigate exceptions |
+| Supplier | Support store replenishment and supplier workflows where implemented |
 
-1. Buyer selects location → app determines nearest dark store or Partner
-2. Product catalog loads (filtered by `storeId` — hyperlocal constraint)
-3. Buyer adds items to cart → cart validates real-time availability
-4. Checkout → Order created (CREATED) → Payment session (PENDING_PAYMENT)
-5. Payment completes → Webhook fires → Order confirmed (PAYMENT_CONFIRMED)
-6. Buyer sees live order tracking with push notifications on every state change
+Role names describe product responsibilities, not a guarantee that a dedicated app or complete workflow exists. Check [MONOREPO.md](./MONOREPO.md) and [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) for actual workspace and capability status.
 
-**Acceptance Criteria:**
+## 4. Buyer journeys
 
-- Product queries always scoped to `storeId`
-- Order creation is idempotent (fingerprint: `userId + vendorId + totalAmount`)
-- Payment webhook idempotent (dedup via `processed_webhooks` table)
+### 4.1 Grocery / quick commerce
 
-### Flow 2: Dark Store Fulfills
+1. Buyer selects or confirms a delivery location.
+2. The application resolves serviceability and eligible store/catalog context.
+3. Buyer browses or searches available grocery items and sees price and availability.
+4. Buyer adds items to a cart and reviews quantities, fees, discounts and total.
+5. Server validates current availability, pricing, serviceability and order eligibility at checkout.
+6. Buyer completes the supported payment flow and receives an authoritative order result.
+7. Buyer follows fulfilment and delivery updates, then reports missing, damaged or incorrect items through supported support flows.
 
-1. Picker/Chef receives order → accepts (STORE_ACCEPTED)
-   - 90-second acceptance timeout (server-side, not app)
-2. Picker picks items or Chef prepares food (PICKING/PREPARING) — row-level locks prevent oversell
-3. All items ready → READY_FOR_PICKUP
-4. Dispatch auto-assigns nearest rider
+### 4.2 Restaurant food delivery
 
-### Flow 3: Rider Delivers
+1. Buyer selects or confirms a delivery location.
+2. The application shows serviceable restaurants and their current operating/ordering availability.
+3. Buyer reviews a restaurant menu, item options and prices.
+4. Buyer adds food items to a cart and reviews the complete payable amount.
+5. Server validates restaurant availability, item availability, pricing and order eligibility at checkout.
+6. Restaurant / kitchen fulfils the order; delivery operations coordinate rider handoff.
+7. Buyer follows order and delivery updates and can report an issue through supported support flows.
 
-1. Rider receives offer → accepts → navigates to store (ASSIGNED)
-2. Picks up order → navigates to Buyer (IN_TRANSIT)
-   - Buyer sees live rider location (Firestore listener)
-   - ETA from Logistics service (never client-computed)
-3. Confirms delivery (DELIVERED) → triggers payout processing
+### 4.3 Shared buyer expectations
 
-### Flow 4: Financial Settlement
+- Never silently change item price, quantity or order total.
+- Explain when a store or restaurant is unavailable or outside the delivery area.
+- Prevent duplicate payment/order effects through server-side idempotency appropriate to the operation.
+- Preserve a clear distinction between pending, confirmed, failed and cancelled outcomes using the canonical order/payment contracts.
+- Show loading, empty, error, retry, stale-data and offline states.
+- Do not claim live tracking, push delivery, substitutions, partial fulfilment or refunds are available unless the current implementation status and API contract confirm them.
 
-1. DELIVERED triggers POST to Payout service
-2. Calculate rider + Partner earnings (idempotent upsert by orderId)
-3. Weekly batch: aggregate PENDING → create settlements → mark SETTLED
-4. All monetary values in paisa (integer). Never floats.
+## 5. Operational journeys
 
-## Edge Cases
+### Restaurant partner and kitchen
 
-| ID | Scenario | Handling | | | --- | --- | --- | --- | | EC-1 | Payment failure mid-checkout | Order stays
-PENDING_PAYMENT. Soft reservation TTL expires. | | EC-2 | Out of stock during picking | `INSUFFICIENT_STOCK` error.
-Buyer notified. Full cancel (partial fulfillment: Phase 2). | | EC-3 | Duplicate Razorpay webhook |
-`INSERT ON CONFLICT DO NOTHING` on `processed_webhooks`. Return 200. No double settlement. | | EC-4 | Rider
-rejection/timeout | Re-assign next nearest rider. Escalation: admin force-assign. | | EC-5 | Two concurrent orders for
-last unit | `SELECT FOR UPDATE` row lock. One succeeds, one fails at pick stage. | | EC-6 | Firestore listener
-disconnect | App detects disconnect, shows stale-data indicator, fallback polling. | | EC-7 | AI assistant hallucinates
-product | Guardrails reject ungrounded response. Fallback: "I couldn't find that. Try searching manually." Logged as
-eval dataset entry. | | EC-8 | AI assistant timeout (>5s) | Deterministic fallback: skip LLM stages, return keyword
-search results. Phase 2: async pre-computation. | | EC-9 | MCP mandate expired (TTL exceeded) | Session invalidated.
-Return `410 Gone` with `X-Retry-After`. Agent must re-create checkout. | | EC-10 | MCP consumer gateway rate-limited |
-Return `429 Too Many Requests` with `Retry-After`. Agent backs off exponentially. | | EC-11 | AI agent requests
-out-of-catalogue item | MCP `search_products` returns empty. Agent must clarify or adjust query. No hallucinated
-fallback. | | EC-12 | Subscription payment fails mid-cycle | Grace period: 7 days. Accrued Z-Coins frozen. Priority
-dispatch revoked. Points forfeited after 30 days. |
-| EC-13 | Buyer receives spoiled/expired item | Auto-initate return + full refund. FSSAI compliance report generated if applicable. Evidence upload via support chat. |
-| EC-14 | Rider's vehicle is non-EV in EV-mandate city | Dispatch blocks non-compliant rider assignment. Fleet telemetry flag elevated to admin. |
-| EC-15 | Gig worker crosses 90-day engagement threshold | Compliance service triggers social security registration. Central portal sync activated. |
-| EC-16 | Buyer forgets item after checkout | Add After Checkout window (5 min post-payment) allows cart addition without duplicate order. Original delivery timeline preserved. |
-| EC-17 | Return pickup fails (rider cannot reach buyer) | Retry once. If second attempt fails, store credit issued. Returned item marked for disposal if perishable. |
+The intended workflow covers menu/availability maintenance, order visibility, acceptance or rejection, preparation progress, ready-for-pickup handoff and operational issue reporting. Exact states and permitted actions must follow the canonical order state machine and implemented partner routes.
 
-## Success Metrics
+### Store, picker and packer
 
-| Metric | Target | Measurement | | | --- | --- | --- | --- | | Order-to-delivery time | p95 < 10 min | CREATED →
-DELIVERED timestamps | | Order success rate | > 95% | DELIVERED / total created | | Payment success rate | > 98% |
-Successful webhooks / sessions | | Cancellation rate | < 5% | FAILED / total orders | | Rider dispatch time | < 60s |
-READY_FOR_PICKUP → ASSIGNED | | Stock accuracy | > 99% | Successful picks / total attempts | | Settlement accuracy |
-100% | Zero double settlements | | App cold start | < 2s | Mid-range Android | | API p99 latency | < 200ms | API Gateway
-| | AI assistant conversion rate | > 15% | `cart_added / assistant_invoked` | | AI assistant p95 latency | < 5s |
-Session start → cart returned | | MCP gateway p99 latency | < 200ms per tool call | MCP server logs | | Subscription
-renewal rate (monthly) | > 60% | Active subs at month end / start | | Subscription renewal rate (quarterly) | > 40% |
-Active subs at quarter end / start | | Premium gourmet dark-store AOV | > ₹700 | Revenue / gourmet order count | |
-Agentic experiment velocity | > 10 experiments/month active | Unique experiment IDs in flight |
+The intended workflow covers store-scoped catalog/stock visibility, picking, quantity verification, shortage reporting, packing and rider handoff. Inventory changes must use the authoritative inventory operations; a UI action or mock screen is not proof that stock has been committed.
 
-## Feature Priority
+### Rider
 
-### Phase 1 — MVP (Current) ✅
+The intended workflow covers eligibility, availability, delivery offer handling, pickup, transit, proof/completion and exception reporting. Dispatch assignment, location access and order transitions must be authorized and server-controlled. Do not assume an onboarding or KYC workflow is live solely because a package or screen exists.
 
-Product discovery, cart, Razorpay payments, 8-state order machine, real-time tracking, rider dispatch, live location,
-dark-store picking, push notifications, financial settlement, admin telemetry.
+### Support, manager and administrator
 
-### Phase 2 — Growth
+These roles need scoped access to order investigations, payment/refund context, operational exceptions, configuration and audit history. Sensitive actions require explicit authorization, traceability and safe failure behavior. Do not promise automated refunds, payout execution or privileged overrides unless verified in current code and policy.
 
-WebSocket push layer, Redis dispatch with surge detection, partial fulfillment, coupons/promos, rider earnings
-dashboard, rider economics & retention features (last-order-near-home, transparent earnings, fatigue management),
-**rider-onboarding-app** (KYC/document upload/liveness/training), **Fleet Ops Console** (Eagle Eye Pro for dispatch
-supervisors), multi-store management, event-driven services, ML ETA engine, demand forecasting, event-sourced orders
-(CQRS), multi-city deployment.
+## 6. Cross-cutting requirements
 
-**New this round:** **Compliance Service** (gig worker registration, state welfare fee tracking, Shram Suvidha portal sync — regulatory deadlines are immediate, not Phase 5), **EV Fleet Telemetry** (track vehicle type compliance per city mandate), **Add After Checkout** (buyer-app: post-payment item addition within 5-min window), **Returns Module** (dedicated `RETURN_REQUESTED` state, return pickup flow, AI image classification for claims). See [EV_FLEET_TRANSITION.md](EV_FLEET_TRANSITION.md), [GIG_WORKER_COMPLIANCE.md](GIG_WORKER_COMPLIANCE.md), [REVERSE_LOGISTICS.md](REVERSE_LOGISTICS.md).
+| Area | Requirement |
+|---|---|
+| Serviceability | Resolve location, eligible vertical, outlet/store and delivery capacity before promising fulfilment |
+| Catalog | Enforce store/restaurant scope and current availability at read and checkout boundaries |
+| Cart and checkout | Revalidate price, quantity, availability, fees and eligibility server-side |
+| Orders | Use the canonical state machine; preserve append-only order event history |
+| Payments | Verify provider callbacks, authenticate webhooks and make processing idempotent |
+| Money | Store and calculate integer paisa; format currency only at presentation boundaries |
+| Inventory | Prevent oversell through authoritative transactional stock operations |
+| Dispatch | Enforce rider/order eligibility and server-side assignment rules |
+| Realtime | Treat PostgreSQL as durable business truth; Redis and WebSocket delivery are coordination/notification mechanisms, not a replacement for durable state |
+| Security | Apply role- and resource-scoped authorization, rate limits, secret handling and audit trails |
+| Privacy | Minimize personal/location data, restrict access and document retention before launch |
+| Reliability | Handle retries, duplicate requests, provider timeouts, network loss and stale client state safely |
+| Accessibility | Support readable contrast, scalable text, touch targets, screen readers and clear validation |
+| Localization | Design for Bihar users and support Hindi and relevant regional-language experiences where actually implemented |
 
-### Phase 2.5 — AI Foundation
+## 7. Product metrics and launch gates
 
-- AI Gateway Service — centralized LLM access with model routing, caching, fallback chain, cost tracking
-- Semantic Search RRF Fusion — wire Qwen2 embeddings into Typesense via Reciprocal Rank Fusion for hybrid search
-- AI Reorder Button — one-tap reorder from order history via single LLM call
+The following are measurement requirements, not claims that targets are already achieved. Product and operations owners must approve numeric thresholds and baselines before launch.
 
-### Phase 3 — Growth & Monetisation
+| Metric | Measurement definition | Gate |
+|---|---|---|
+| Order completion | Successfully delivered orders / eligible confirmed orders | Establish baseline and approved target |
+| Delivery duration | Confirmed order timestamp to delivery completion, segmented by vertical and service area | Report p50/p90/p95; approve a realistic service promise |
+| Cancellation | Cancelled orders / eligible created orders, with reason breakdown | Establish baseline and owner-approved threshold |
+| Payment reliability | Successful verified payment outcomes / valid payment attempts | Include pending, timeout, duplicate and webhook reconciliation |
+| Inventory accuracy | Correct fulfilled quantities / requested quantities | Segment store, SKU and shortage reason |
+| Dispatch reliability | Eligible orders assigned within the approved operating window | Segment by area, time and rider supply |
+| Refund and settlement accuracy | Reconciled financial entries with no duplicate or unexplained movement | Zero unexplained ledger imbalance; prove with reconciliation |
+| App performance | Cold start, screen responsiveness and crash-free sessions on representative Android devices | Set device-specific budgets and measure |
+| Support quality | Resolution time, reopen rate and reason distribution | Establish baseline before automation |
 
-- **Private Labels Launch** — Start with staples, home cleaning, dairy. Margins 25-40% vs 9% third-party. Target 25%
-  mix. Instamart Noice benchmark. **CRITICAL — #1 profitability lever.**
-- **Retail Media / Ad Platform** — Sponsored search, cart injection, brand shelves. Build after 100K+ orders/month.
-  ₹4,900 Cr industry ad market. **HIGHEST margin revenue lever.**
-- **Supplier App** — Mobile app for B2B supply chain suppliers. Inventory, orders, pricing, settlements.
-- Dark Store Layout Optimization — Fishbone layout, velocity-based SKU placement, picker heat mapping.
-- Smart Substitutions V1 — deterministic substitution engine (cosine + price + brand) when item is OOS
+A 10-minute delivery objective may be evaluated only for eligible service areas and order types with measured operational capacity. Do not aggregate grocery and restaurant results in a way that hides different fulfilment constraints.
 
-### Phase 3.5 — Identity Platform
+## 8. Explicit non-goals
 
-- Passkeys — passwordless auth with WebAuthn for buyers and riders
-- BFF (Backend for Frontend) — token management, session refresh, payload shaping per app surface
-- DPoP (Demonstrating Proof of Possession) — sender-constrained token binding to prevent replay
-- SCIM — automated user provisioning/deprovisioning for enterprise partners
-- Session Manager — centralized session lifecycle across all apps
-- Security Center — fraud detection, account activity audit, device trust scoring
-- ReBAC (Relationship-Based Access Control) — authorization via entity relationships
+Faltu is not a general-purpose super-app. The following are excluded from this product scope:
 
-### Phase 4 — Smart Commerce
+- Dine-in discovery, table booking or restaurant reservations.
+- Pharmacy or prescription fulfilment.
+- Travel, ride-hailing, events or ticketing.
+- Unrelated financial, social or utility marketplaces.
+- New microservices, databases, message brokers, maps vendors or AI infrastructure without a documented Faltu-specific business and engineering case.
 
-- MCP Consumer Gateway — UCP/AP2 protocol for AI agent ordering
-- Pharmacy Fulfilment — regulated supply chain with prescription validation
-- Micro-Kitchen — in-store food prep (Blinkit Bistro / Zepto Cafe pattern)
-- Premium Gourmet Vertical — private-label fresh produce with dedicated dark stores
-- Category Expansion — partner-fulfilment for regulated utilities (LPG)
-- Smart Substitutions V2 — ML reasoning layer on top of V1 acceptance data
-- **BNPL/Pay Later** — LazyPay/Simpl/ZestMoney at checkout for orders >₹499. Drives AOV +20-30%.
+Future ideas belong in a clearly labeled proposal or roadmap entry and require product, engineering, security and operations review before becoming requirements.
 
-### Phase 5 — AI-Native Commerce
+## 9. Prioritization
 
-- AI Shopping Assistant — multi-prompt state graph (ADR-021, Uber Eats pattern)
-- LLM-Enhanced Substitutions V2 — reasoning layer on top of V1 acceptance data
+Prioritize work in this order:
 
-#### Deferred
+1. Correct and safe grocery and restaurant order lifecycles.
+2. Serviceability, catalog, pricing, cart and checkout correctness.
+3. Inventory, payment, refund, settlement and dispatch integrity.
+4. Buyer, partner, store, rider, support and admin failure recovery.
+5. Security, privacy, observability, accessibility and low-end Android reliability.
+6. Unit economics, operational efficiency and measured conversion improvements.
+7. Experiments and optional intelligence features only after their owners, costs, guardrails and success metrics are defined.
 
-- Voice Commerce — on-device Whisper STT + LLM for Hinglish ordering (pulled forward to Phase 2 — competitive window closing)
+The [ROADMAP](./ROADMAP.md) is a planning artifact, not evidence of delivery. Reconcile every proposed milestone with [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) before treating it as available.
 
-### Phase 6 — Autonomous Commerce
+## 10. Change control
 
-- Agentic Experimentation — 7-agent Signal→Content automated A/B pipeline
-- Social Listening — compliance-first Reddit/social monitoring for brand intelligence
-- Dark Store Robotics — AMR picking, predictive maintenance, event-driven integration
+A requirement is ready for implementation only when it has:
 
-### Phase 7 — Restaurant Food Delivery Marketplace *(Deferred: 2028+)*
+- A named product and engineering owner.
+- A user problem and measurable outcome.
+- Buyer and operational workflows, including failure and recovery paths.
+- Authorization, privacy and financial implications.
+- Acceptance criteria that can be tested.
+- Explicit dependencies and rollout/rollback considerations.
+- A source-backed implementation-status update when behavior changes.
 
-- Restaurant listing, food catalog, and discovery within buyer-app
-- Dedicated food rider pool with food-specific dispatch scoring
-- Late-night food module (11 PM - 3 AM, high AOV, low competition)
-- Restaurant onboarding via extended partner-app
-- Aggregator API integration (Swiggy/Zomato comparison for restaurant acquisition)
-- **Prerequisites:** Phase 1-6 operational in 10+ cities, profitable q-commerce, 500+ dark stores
-
-## Design & User Experience
-
-The Faltu experience is defined by **Liquid Design**—a premium, high-speed interface that reflects the efficiency of
-our logistics.
-
-**Design Specification:** [UI_UX_SYSTEM.md](UI_UX_SYSTEM.md)
-
-- **Speed as Aesthetic**: Animations are used to mask network latency and provide instant feedback.
-- **Visual Trust**: Clean, high-contrast interfaces for riders and partners in high-stress environments.
-- **Cohesion**: A unified design language across all 11 apps (10 active + 1 archived).
-
-## Non-Functional Requirements
-
-| Requirement | Target | | | --- | --- | --- | --- | | Availability | 99.9% (6 AM – midnight) | | Concurrent users |
-10,000 per city (Stage 1) | | Data retention | Orders: 7 years. Rider location: 30 days. | | PII compliance | DPDP Act.
-No PII in logs. | | Payment compliance | PCI-DSS Level 4 (via Razorpay) |
+For live behavior, source code and executed tests outrank this PRD. Keep API, environment, schema, operational and implementation-status documentation synchronized in the same change that alters those contracts.

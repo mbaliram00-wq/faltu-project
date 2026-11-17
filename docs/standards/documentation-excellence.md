@@ -1,6 +1,6 @@
 # Enterprise Documentation Excellence Framework
 
-**Last Updated:** 2026-07-24
+**Last Updated:** 2026-11-17
 **Status: Implemented**
 
 > Normative documentation standard. See [README.md](./README.md).
@@ -283,6 +283,19 @@ When implementation changes:
 pnpm check:api-contract   # API surface sync
 pnpm check:docs           # docs hygiene + API contract
 ```
+
+
+### Canonical ownership and supersession
+
+- Keep one canonical document for each subject. Indexes, onboarding paths and role guides should link to it instead of copying its detailed contract.
+- State the owning domain or responsible role for high-risk operational, security, financial and API documentation. Do not invent an individual owner when none has been assigned.
+- A dated audit is an evidence snapshot for its reviewed commit and date. It is not a permanent source of truth and must name its reviewed ref, scope and verification limits.
+- When a document is replaced, mark it **Superseded**, link the replacement and explain what changed. Preserve historical evidence when it supports a decision, incident or audit trail.
+- Before archiving or deleting a document, inspect inbound links and preserve decisions or operational evidence that remain relevant.
+- Do not update a document's date merely to make it look current. Reconcile its claims against source, configuration or an executed procedure first.
+- Keep proposals and research labeled as such. A roadmap checkbox, package, route, screen or pull request is not proof of an implemented capability.
+- When a behavior surface changes, update the canonical documentation in the same pull request and run the relevant source-aware check.
+- Prefer removing duplicated prose and linking to the canonical source over creating another parallel standard, checklist or audit report.
 
 ---
 
