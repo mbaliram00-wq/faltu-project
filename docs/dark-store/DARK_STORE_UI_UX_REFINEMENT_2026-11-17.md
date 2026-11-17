@@ -100,6 +100,7 @@ The follow-on pass tightened the operational safety boundaries rather than addin
 28. **Operational read truth:** mobile now distinguishes a successful empty rider/dispatch result from a failed read. Failed dispatch data disables Auto-assign and displays an unavailable/retry state; a failed store-details read displays an unknown status rather than implying the store is still loading or healthy.
 29. **Barcode feedback:** native scanning now ignores stale responses after another scan or manual code edit, and separates “barcode not found” from temporary API/network failure.
 30. **Authentication boundary:** the web mutation-key cache is cleared when the user signs out or the session is rejected; mobile clears it during session reset.
+31. **Stale snapshot messaging:** Dashboard, Orders, Inventory and Dispatch now share a last-confirmed notice when the primary mobile refresh fails. It displays the last successful refresh age when available and states that mutations remain disabled until a successful refresh.
 
 ### Regression tests added
 
@@ -112,7 +113,8 @@ Tests are authored only. They have **not** been executed locally or verified as 
 
 ### Verification and residual risks
 
-- At the previous inspected head `cc6cb56`, GitHub Actions created CI run `44103050888` and Mobile CI run `44103050933`. GitHub reported all jobs failed within seconds with `steps: null` and no job log URLs. No test, typecheck, build or Gradle step was returned as executed. The failure cause is not established by the available run metadata.
+- At inspected head `2991e04`, GitHub Actions created CI run `44103457734` and Mobile CI run `44103457736`. All returned jobs failed within seconds with `steps: null` and no job log URLs; fetching representative gate and dark-store typecheck logs returned Azure `BlobNotFound`. No test, typecheck, build or Gradle step was returned as executed. The failure cause is not established by the available run metadata.
+- The exact current head at this documentation update (`634404f`) had no workflow runs or combined status records returned by the GitHub API. Therefore it has no executable CI evidence yet; do not infer a pass or code-level failure from absent records.
 - The package export was corrected and the updated `packages/utils/package.json` was successfully parsed as JSON. This is a source-content check, not a TypeScript build.
 - The idempotency key cache is intentionally **in-memory**. A full browser reload or mobile process restart loses a key after an ambiguous network failure; a persistent per-session key adapter is a follow-up hardening item if operators need safe retry across process restarts. Do not claim cross-restart retry protection.
 - Mobile order history still has no paging UI and no server-side daily aggregate. The screen is explicit about the 200-order cap rather than inventing completeness.
