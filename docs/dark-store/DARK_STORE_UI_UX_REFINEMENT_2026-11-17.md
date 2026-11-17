@@ -84,3 +84,38 @@ Manual/device checks: partner and manager acceptance; picker/packer isolation; s
 ## Branch dependency and CI
 
 This branch is based on `fix/auth-switch-store-session-scope-2026-11-17` (PR #277 head) so outlet-session changes remain intact. Keep PR #278 in draft until full CI produces executable job steps/logs, all required checks pass, and app/device checks pass. Merge/rebase sequencing must preserve the dependency; merge PR #277 first, then retarget #278 to `master`.
+
+## Deep polish follow-on — 2026-11-17
+
+The follow-on pass tightened the operational safety boundaries rather than adding speculative warehouse UI.
+
+### Additional fixes
+
+22. **Store-wide dashboard query:** the web Today query now sends only the local-day range and 200-row limit. It no longer inherits the Orders screen's active buyer or status filters, which previously could make store-wide daily totals appear complete while actually being filtered.
+23. **Idempotent stock mutations:** added `@faltu/utils/idempotency` and applied it to all five web restock/count entry points and the mobile restock, count and adjustment writes. Each key is scoped to store + operation + canonical payload. Concurrent identical actions are ignored. When a request fails ambiguously, its key is retained in the active page/app runtime so an operator retry replays the same server operation; the key is discarded only after the API confirms success.
+24. **Write result vs refresh result:** a successful write is not reported as failed merely because the follow-up stock read fails. The UI now says the mutation was saved and asks the operator to refresh stock. This avoids a second additive restock caused by confusing a read failure with a write failure.
+25. **Count request contract:** web and mobile validate whole-number non-negative quantities and stop count requests above the server's 50-line limit. The operator is directed to post smaller batches; unsubmitted draft lines are not silently discarded.
+26. **Native order window honesty:** mobile loads the latest 200 orders in descending creation order. If 200 are returned, the screen marks that snapshot as potentially truncated, labels the Orders view as latest-200-only, and hides daily KPIs rather than presenting an incomplete list as a store-wide daily total. A paginated order list and server-side daily aggregate remain the correct long-term design.
+27. **Outlet switching:** mobile invalidates older load/search/scan generations only after the server confirms a store switch, then clears the old outlet's orders, stock, dispatch, supply, statements, scan, count and catalog context before loading the new outlet. Late responses from older load generations are discarded, including store-list, supply, statements and notification reads.
+28. **Operational read truth:** mobile now distinguishes a successful empty rider/dispatch result from a failed read. Failed dispatch data disables Auto-assign and displays an unavailable/retry state; a failed store-details read displays an unknown status rather than implying the store is still loading or healthy.
+29. **Barcode feedback:** native scanning now ignores stale responses after another scan or manual code edit, and separates “barcode not found” from temporary API/network failure.
+30. **Authentication boundary:** the web mutation-key cache is cleared when the user signs out or the session is rejected; mobile clears it during session reset.
+
+### Regression tests added
+
+- `packages/utils/src/idempotency.test.ts` — same key survives an ambiguous failure, success consumes it, concurrent duplicate is blocked, and scopes stay separate.
+- `apps/dark-store-web/src/today-orders-query.test.ts` — Today totals query excludes active Orders filters.
+- `apps/dark-store-web/src/main.test.ts` — idempotent stock entry points, write-vs-refresh messaging, max 50 lines and whole-number validation.
+- `apps/dark-store-mobile/src/app-safety-contracts.test.ts` — capped order window, idempotent stock writes, store-switch invalidation, dispatch/rider error states, count limits and barcode errors.
+
+Tests are authored only. They have **not** been executed locally or verified as passing in CI.
+
+### Verification and residual risks
+
+- At the previous inspected head `cc6cb56`, GitHub Actions created CI run `44103050888` and Mobile CI run `44103050933`. GitHub reported all jobs failed within seconds with `steps: null` and no job log URLs. No test, typecheck, build or Gradle step was returned as executed. The failure cause is not established by the available run metadata.
+- The package export was corrected and the updated `packages/utils/package.json` was successfully parsed as JSON. This is a source-content check, not a TypeScript build.
+- The idempotency key cache is intentionally **in-memory**. A full browser reload or mobile process restart loses a key after an ambiguous network failure; a persistent per-session key adapter is a follow-up hardening item if operators need safe retry across process restarts. Do not claim cross-restart retry protection.
+- Mobile order history still has no paging UI and no server-side daily aggregate. The screen is explicit about the 200-order cap rather than inventing completeness.
+- No emulator or physical Moto G85 verification, TalkBack pass, browser screenshot, network fault injection or live-store workflow run has been performed in this session.
+
+The release gate remains unchanged: keep PR #278 in draft; obtain executable CI logs and passing required checks for the exact latest head; run web/mobile/device checks; then review the final combined diff after PR #277 merges and retarget this PR to `master`.
