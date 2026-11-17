@@ -51,6 +51,7 @@ import {
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { statusTone, summarizeOrders, statusLabel, sortOrdersForOps, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
 import { relativeTime } from '@faltu/utils/time';
+import { createIdempotencyKeyStore, runIdempotentMutation } from '@faltu/utils/idempotency';
 import { paisa } from '@faltu/utils/ui';
 import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t, LOCALES, type Locale } from './src/copy';
@@ -84,6 +85,7 @@ const LOCALE_KEY = 'faltu_partner_locale';
 const APP_NAME = 'Faltu Dark Store';
 const LOW_STOCK_QTY = 5;
 const PRODUCT_PAGE = 40;
+const stockMutationAttempts = createIdempotencyKeyStore();
 /** Store may decline/cancel only up to PACKED (pre-dispatch). */
 const DECLINABLE_STATUSES = [
   'CREATED',
@@ -192,6 +194,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [myStores, setMyStores] = useState<{ id: string; name: string }[]>([]);
   const [store, setStore] = useState<Store | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersCapped, setOrdersCapped] = useState(false);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [inventory, setInventory] = useState<InventoryLevel[]>([]);
   const [dispatchQueue, setDispatchQueue] = useState<DispatchQueueItem[]>([]);
@@ -217,6 +220,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [catalogSelected, setCatalogSelected] = useState<StoreProduct | null>(null);
   const productSearchRequestId = useRef(0);
   const catalogSearchRequestId = useRef(0);
+  const loadRequestId = useRef(0);
+  const scanRequestId = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
   const [scanBarcode, setScanBarcode] = useState('');
   const [scanResult, setScanResult] = useState('');
@@ -267,7 +272,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setToken('');
     setTokenDraft('');
     setMe(null);
+    loadRequestId.current += 1;
+    scanRequestId.current += 1;
+    stockMutationAttempts.clear();
     setOrders([]);
+    setOrdersCapped(false);
     setProducts([]);
     setInventory([]);
     setDispatchQueue([]);
@@ -410,33 +419,38 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const load = useCallback(
     async (opts: { quiet?: boolean } = {}) => {
+      const requestId = ++loadRequestId.current;
       if (!opts.quiet) setLoading(true);
       try {
         const u = await api.me();
+        if (requestId !== loadRequestId.current) return;
         setMe(u);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
         try {
           const mine = await api.listMyStores();
-          setMyStores(mine.stores);
+          if (requestId === loadRequestId.current) setMyStores(mine.stores);
         } catch {
-          setMyStores([]);
+          if (requestId === loadRequestId.current) setMyStores([]);
         }
         if (!sid) {
           setProducts([]);
           setInventory([]);
+          setOrdersCapped(false);
           setDegraded(false);
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
         }
         const [o, inv, q, loads, st] = await Promise.all([
-          api.listOrders(),
+          api.listOrders({ limit: 200, sort: 'created_desc' }),
           api.listStoreInventory(sid),
           api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
           api.listDispatchLoads().catch(() => [] as RiderLoad[]),
           api.getStore(sid).catch(() => null),
         ]);
+        if (requestId !== loadRequestId.current) return;
         setOrders(o);
+        setOrdersCapped(o.length >= 200);
         const assignedIds = new Set(o.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
         setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
         setInventory(inv);
@@ -465,10 +479,12 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           /* alerts are best-effort */
         }
       } catch (e) {
-        setDegraded(true);
-        say(friendlyError(e), 'error');
+        if (requestId === loadRequestId.current) {
+          setDegraded(true);
+          say(friendlyError(e), 'error');
+        }
       } finally {
-        setLoading(false);
+        if (requestId === loadRequestId.current) setLoading(false);
       }
     },
     [api, say],
@@ -476,6 +492,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const switchToStore = useCallback(
     async (sid: string) => {
+      loadRequestId.current += 1;
+      scanRequestId.current += 1;
       const r = await api.switchStore(sid);
       // Bearer clients get the same token back; cookie clients keep their
       // HttpOnly cookie. The active store scope is always re-read from /me.
@@ -486,6 +504,16 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       }
       setSelected(null);
       setPickupHandoverCodes({});
+      setCountDraft({});
+      setCountMode(false);
+      setAdjustTarget(null);
+      setAdjustQty('');
+      setScanBarcode('');
+      setScanResult('');
+      setScanHit(null);
+      setScanCount('');
+      setProductQuery('');
+      setStockFilter('all');
       await load({ quiet: true });
       say(`Switched to ${r.storeName}`, 'success');
     },
