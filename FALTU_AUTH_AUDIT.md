@@ -48,7 +48,11 @@ The catalog `POST /me/switch-store` handler previously called `updateSession(kv,
 - Refresh creates a new token-specific `sessionId` while deliberately preserving `jti`.
 - `updateSession` accepts the token-specific `sessionId`; passing the family id can target a missing Redis key and leave the outlet scope unchanged after a refreshed session.
 
-The follow-up branch changes the handler to update `user.sessionId` and fail closed if the active session id or Redis adapter is unavailable. It adds a route regression test with deliberately different `sessionId` and `jti` values, proving the rotated access record changes and the family key is not used. It also corrects docs/UI copy: outlet switching updates the current session in place; it does not mint a new token.
+The follow-up branch changes the handler to update `user.sessionId` and fail closed if the active session id or Redis adapter is unavailable. It adds a route regression test with deliberately different `sessionId` and `jti` values, proving the rotated access record changes and the family key is not used.
+
+A second defect in the same handler was fixed: it read `req.cookies` even though the monolith parses cookies locally and does not install `cookie-parser`, then appended `faltu_session` even when no raw cookie token was available. That could emit an empty cookie and shadow a valid development session. The handler now never rewrites cookies; cookie-authenticated callers keep the existing HttpOnly cookie and receive no `token` field, while bearer callers receive the same token. API-client types and all web/mobile switch call sites now treat `token` as optional and refresh the `/me` store context after switching.
+
+The added cookie-route regression verifies that an outlet switch response does not set a cookie and that the session row is updated. It does not replace a full browser-cookie integration test. Documentation now describes outlet switching as an in-place scope update, not token minting.
 
 This fix is **not merged yet** and its test has not been executed. Review the actual branch diff and confirm it against the current master before merge.
 
