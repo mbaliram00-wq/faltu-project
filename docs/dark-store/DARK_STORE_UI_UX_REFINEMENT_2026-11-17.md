@@ -1,33 +1,50 @@
 # Faltu Dark Store UI/UX refinement — 2026-11-17
 
-**Status:** Implementation on a feature branch; build, test and device verification pending.
-**Scope:** Grocery/dark-store manager and partner operations console (`dark-store-mobile`, `dark-store-web`). Picker/packer floor execution remains in `picker-mobile`. Restaurant kitchen/menu preparation is out of scope.
+**Status:** Implemented on a feature branch; test/build and device verification pending.
+**Scope:** Grocery/dark-store partner and manager console (`dark-store-mobile`, `dark-store-web`). Picker/packer floor execution remains in `picker-mobile`. Restaurant kitchen/menu preparation is out of scope.
 
 ## Evidence boundary
 
-- **FACT — repository implementation:** the dark-store console already has role-aware orders, store intake, inventory, catalog, dispatch, supply, statements, notifications, scanner/count flows, and light/dark themes.
-- **FACT — authorization code:** `packages/modules/order/src/access.ts` allows both `partner` and `manager` store roles to transition paid grocery orders to `STORE_ACCEPTED`; picker and packer use a separate floor workflow.
-- **FACT — existing research limits:** the repository's Swiggy dark-store research contains partial vendor-app observations, not a complete, directly inspected private operator UI. Internal Swiggy screens, APIs, warehouse processes and algorithms remain unknown.
-- **INFERENCE — UX direction:** prioritize exception-first work, stable queue context, visible data freshness, state-correct actions, and minimal high-frequency operator decisions. This is a Faltu design, not a clone.
+- **FACT — Faltu source:** the console has role-aware orders, store intake, inventory, catalog, dispatch, supply, statements, notifications, scan/count and audit views. It uses the monolith API through `@faltu/api-client`; this is not a Firestore-backed store app.
+- **FACT — authorization:** `packages/modules/order/src/access.ts` permits partner and manager store roles to accept eligible paid grocery orders. Neither role owns picker/packer floor transitions. The picker who claims an order owns picklist changes; packers seal eligible picker-claimed work.
+- **FACT — official public competitor material:** the public Google Play listing for IM Retails Tasks describes an Instamart dark-store operations app. Its screenshots show task-state cards (unloading, item QC, put-away), a location-coded put-away task with a 1D/2D scan prompt, a placement confirmation and a simple store-layout schematic. This is public visual evidence only; it is not access to private Swiggy code, APIs, databases, internal processes or algorithms.
+- **INFERENCE — Faltu design direction:** prioritise exception-first work, queue clarity, state-correct actions, authoritative stock truth and freshness over dashboard decoration. Do not copy visual identity or infer undocumented competitor internals.
+- **UNKNOWN:** Swiggy's bin schema, route optimisation, concurrency, capacity rules, offline semantics and actual receiving workflow implementation. Faltu's current API also does not establish GRN/unloading/QC/put-away task support.
 
-## Changes made
+## Changes implemented
 
-1. Centralized native order-accept capability in `canAcceptStoreOrder()` and aligned both order-card and order-detail CTAs with the backend role matrix.
-2. Added native role tests for partner, manager, admin, picker, packer, rider, support and null roles.
-3. Refined the web shell with a stronger identity header, store command surface, horizontally scrollable section navigation, responsive layout, focus visibility and reduced-motion handling.
-4. Limited the web exception queue to five items; the Orders view remains the place for deeper queue review.
-5. Aligned web order acceptance with the backend contract for partner, manager and admin roles.
-6. Added a testable realtime refresh scheduler: event bursts debounce, in-flight events create one follow-up refresh, and an immediate manual refresh consumes an already scheduled timer.
-7. Hid Today's KPIs and quick actions when the Today's orders read fails; dispatch queue and rider availability failures are explicitly labelled unavailable, and cached stock summaries are labelled as last-confirmed.
-8. Updated the dark-store mobile README runtime version to Expo SDK 58 based on the app's package manifest and documented role boundaries.
+### Mobile role integrity
+1. Added `canAcceptStoreOrder()` as the shared UI capability for partner, manager and admin.
+2. Applied it to the mobile order card, detail CTA and accept action handler. Visibility and handler now use the same guard.
+3. Added role regression cases for partner/manager/admin and picker/packer/rider/support/null.
+4. Corrected the dark-store mobile README to the package's Expo SDK 58 runtime and documented the manager-vs-picker/packer boundary.
 
-## Tests added
+### Web command centre
+5. Added a clearer store identity header, store status/intake command surface and horizontally scrollable navigation.
+6. Tightened responsive layout, button/input targets, focus visibility and reduced-motion handling.
+7. Limited the priority/attention list to five rows; the Orders view remains the place for deeper work.
+8. Aligned web acceptance CTAs with the backend matrix for partner, manager and admin.
+9. Added local search over the currently loaded store orders by order ID, buyer ID, product ID/SKU, hydrated item name, catalog product name and brand. It does not claim to search server-side pages that have not been loaded.
 
-- `apps/dark-store-mobile/src/role-surface.test.ts`: order acceptance role matrix.
-- `apps/dark-store-web/src/refresh-scheduler.test.ts`: debounce, in-flight coalescing and manual-refresh behavior.
-- `apps/dark-store-web/src/main.test.ts`: role visibility, refresh integration and unavailable-metric presentation contracts.
+### Reliability and stock truth
+10. Added a testable realtime scheduler: event bursts debounce; events during an active refresh schedule one follow-up; an immediate manual refresh consumes a pending timer.
+11. Hid Today KPIs/actions when the Today-orders read fails instead of rendering stale or zero-valued metrics.
+12. Added a stock presentation helper that distinguishes an endpoint failure from a successful response with a missing inventory row. Failed stock reads render unavailable values and disable restock/count controls; a missing level becomes zero only after the inventory endpoint succeeds.
+13. Barcode scan now reads the authoritative inventory level after resolving the product. It no longer substitutes `0 available` after a failed inventory read, and blind +10 restock is disabled until the current stock level is known.
+14. Empty product-search pages do not call the inventory endpoint without `productIds`, avoiding an accidental unbounded inventory fetch.
+15. Store switching invalidates in-flight stock/scan reads, clears store-specific search/count/scan state and cancels the old stock debounce timer.
+16. Dispatch, rider availability, handoff, reconciliation, inventory audit, notifications, supply and statements now show unavailable/last-confirmed messaging rather than implying a healthy empty result when a read fails.
+17. Added the stacked PR base branch to the full CI workflow's PR branch allow-list so the `pnpm verify` gate can run for this temporary stack. PR #278 must be retargeted to `master` after PR #277 merges.
 
-Tests have been authored but were **not executed** in this connector session. No build, browser rendering, Android emulator or physical-device result is claimed.
+## Regression coverage authored
+
+- `apps/dark-store-mobile/src/role-surface.test.ts` — order acceptance role matrix.
+- `apps/dark-store-web/src/refresh-scheduler.test.ts` — debounce, in-flight coalescing and manual refresh.
+- `apps/dark-store-web/src/stock-presentation.test.ts` — failed inventory read vs successful missing row and stock thresholds.
+- `apps/dark-store-web/src/order-search.test.ts` — order/buyer/product/SKU/brand search and empty query.
+- `apps/dark-store-web/src/main.test.ts` — role, refresh, stock freshness, barcode and error-state contracts.
+
+Tests have been authored but have **not been successfully executed in this connector session**. Builds, browser rendering, emulator and physical-device results are not claimed.
 
 ## Required verification before merge
 
@@ -39,16 +56,26 @@ pnpm --filter @faltu/dark-store-web build
 pnpm verify
 ```
 
-Manual/device checks: partner and manager accept; picker/packer role separation; camera permission denied; stale and offline reads; realtime event burst; multi-store switch; light/dark; narrow viewport; keyboard focus; large text; TalkBack; low-memory Android.
+Manual/device checks: partner and manager acceptance; picker/packer isolation; store switching during stock search/scan; inventory 403/500/offline/empty responses; camera denied; stock retry; realtime burst; dark/light; narrow viewport; keyboard focus; large text; TalkBack; low-memory Android.
+
+## Swiggy patterns: adoption decisions
+
+| Public pattern | Faltu decision | Guardrail |
+|---|---|---|
+| Task cards with state | Adopt for the existing picker/packer work queue | Task state remains server-owned and the picker lock remains authoritative |
+| Location-coded picking | Use current `Product.location` only | Missing location stays unknown; no invented aisle/bin/map |
+| Scan prompt and completion feedback | Adopt where existing scan APIs provide a product match | Wrong/unknown SKU causes no stock write; no client-only completion |
+| Unloading, item QC, put-away | Defer | No current receiving/GRN/put-away task API or stock-receipt state |
+| Store-layout schematic | Defer | No authoritative store bin graph, capacity, or route model |
 
 ## Non-goals retained
 
-- No invented shelf/bin coordinates or warehouse map.
+- No invented shelf/bin coordinates, layout maps or route optimisation.
 - No unsupported multi-order/batch picking or offline mutation queue.
 - No AI reorder/substitution recommendation without SKU-level evidence.
 - No kitchen, chef, menu-prep or dine-in functionality.
 - No claims of faster picking, improved conversion or shorter dispatch time until measured in a controlled pilot.
 
-## Branch dependency
+## Branch dependency and CI
 
-This branch is based on `fix/auth-switch-store-session-scope-2026-11-17` (the head branch of PR #277) so that the UI changes build on the current outlet-session work without overwriting its dark-store caller changes. Merge/rebase sequencing must preserve that dependency.
+This branch is based on `fix/auth-switch-store-session-scope-2026-11-17` (PR #277 head) so outlet-session changes remain intact. Keep PR #278 in draft until the latest full CI has executable job steps/logs and the app/device checks pass. Merge/rebase sequencing must preserve the dependency; merge PR #277 first, then retarget #278 to `master`.
