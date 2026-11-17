@@ -436,6 +436,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         } catch {
           if (requestId === loadRequestId.current) setMyStores([]);
         }
+        if (requestId !== loadRequestId.current) return;
         if (!sid) {
           setProducts([]);
           setInventory([]);
@@ -475,22 +476,31 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         setDegraded(false);
         setLastSyncAt(new Date());
         try {
-          setSupplyOrders(await api.listSupplyOrders());
+          const nextSupplyOrders = await api.listSupplyOrders();
+          if (requestId !== loadRequestId.current) return;
+          setSupplyOrders(nextSupplyOrders);
           setSupplyAvailable(true);
         } catch {
+          if (requestId !== loadRequestId.current) return;
           setSupplyAvailable(false);
           setSupplyOrders([]);
         }
         try {
-          setStatements(await api.listSupplierStatements());
+          const nextStatements = await api.listSupplierStatements();
+          if (requestId !== loadRequestId.current) return;
+          setStatements(nextStatements);
           setStatementsAvailable(true);
         } catch {
+          if (requestId !== loadRequestId.current) return;
           setStatementsAvailable(false);
           setStatements([]);
         }
         try {
-          setNotifications(await api.listNotifications({ limit: 40 }));
+          const nextNotifications = await api.listNotifications({ limit: 40 });
+          if (requestId !== loadRequestId.current) return;
+          setNotifications(nextNotifications);
         } catch {
+          if (requestId !== loadRequestId.current) return;
           /* alerts are best-effort */
         }
       } catch (e) {
