@@ -26,6 +26,7 @@ export interface ScanTarget {
 type Feedback =
   | { kind: 'idle' }
   | { kind: 'busy' }
+  | { kind: 'saving' }
   | { kind: 'match'; name: string }
   | { kind: 'wrong'; scannedName: string | null }
   | { kind: 'unknown' }
@@ -47,8 +48,8 @@ export function ScanSheet({
   theme: FaltuTheme;
   /** Barcode → catalogue product in this store (null when unknown). */
   onResolve: (barcode: string) => Promise<{ id: string; name: string } | null>;
-  /** Called only after the scan provably matches the expected product. */
-  onConfirm: (qty: number) => void;
+  /** Resolves true only after the server confirms the absolute pick quantity. */
+  onConfirm: (qty: number) => Promise<boolean>;
   onClose: () => void;
 }) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -80,8 +81,10 @@ export function ScanSheet({
         }
         const verdict = scanVerdict(code, target, resolved?.id ?? null);
         if (verdict === 'MATCH') {
-          setFeedback({ kind: 'match', name: resolved?.name ?? target.name });
-          onConfirm(scannedQty(target.quantity));
+          setFeedback({ kind: 'saving' });
+          const saved = await onConfirm(scannedQty(target.quantity));
+          if (saved) setFeedback({ kind: 'match', name: resolved?.name ?? target.name });
+          else setFeedback({ kind: 'error', message: t('pickSaveFailed') });
         } else if (verdict === 'WRONG_PRODUCT') {
           setFeedback({ kind: 'wrong', scannedName: resolved?.name ?? null });
         } else if (verdict === 'NO_BARCODE') {
@@ -89,6 +92,8 @@ export function ScanSheet({
         } else {
           setFeedback({ kind: 'unknown' });
         }
+      } catch (e) {
+        setFeedback({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
       } finally {
         processingRef.current = false;
       }
@@ -120,7 +125,7 @@ export function ScanSheet({
             </View>
             <TouchableOpacity
               onPress={close}
-              disabled={feedback.kind === 'busy'}
+              disabled={feedback.kind === 'busy' || feedback.kind === 'saving'}
               style={styles.closeBtn}
               accessibilityRole="button"
               accessibilityLabel={t('close')}
@@ -129,7 +134,7 @@ export function ScanSheet({
               <Feather
                 name="x"
                 size={20}
-                color={feedback.kind === 'busy' ? theme.colors.textMuted : theme.colors.textSecondary}
+                color={feedback.kind === 'busy' || feedback.kind === 'saving' ? theme.colors.textMuted : theme.colors.textSecondary}
               />
             </TouchableOpacity>
           </View>
@@ -162,6 +167,11 @@ export function ScanSheet({
                   <View style={[styles.reticle, { borderColor: theme.colors.accent }]} />
                 </View>
                 <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{t('pointAtBarcode')}</Text>
+                {['wrong', 'unknown', 'error'].includes(feedback.kind) ? (
+                  <TouchableOpacity onPress={() => setFeedback({ kind: 'idle' })} accessibilityRole="button" accessibilityLabel={t('scanAgain')}>
+                    <Text style={[styles.link, { color: theme.colors.accent }]}>{t('scanAgain')}</Text>
+                  </TouchableOpacity>
+                ) : null}
                 <TouchableOpacity onPress={() => setUseCamera(false)} accessibilityRole="button" accessibilityLabel={t('typeInstead')}>
                   <Text style={[styles.link, { color: theme.colors.accent }]}>{t('typeInstead')}</Text>
                 </TouchableOpacity>
@@ -201,20 +211,20 @@ export function ScanSheet({
                   style={[
                     styles.checkBtn,
                     {
-                      backgroundColor: typed.trim() && feedback.kind !== 'busy' ? theme.colors.accent : theme.colors.surfaceHigh,
+                      backgroundColor: typed.trim() && feedback.kind !== 'busy' && feedback.kind !== 'saving' ? theme.colors.accent : theme.colors.surfaceHigh,
                       borderRadius: theme.radius.sm,
                     },
                   ]}
-                  disabled={!typed.trim() || feedback.kind === 'busy'}
+                  disabled={!typed.trim() || feedback.kind === 'busy' || feedback.kind === 'saving'}
                   onPress={() => void check(typed)}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: !typed.trim() || feedback.kind === 'busy' }}
+                  accessibilityState={{ disabled: !typed.trim() || feedback.kind === 'busy' || feedback.kind === 'saving' }}
                   accessibilityLabel={t('checkBarcode')}
                 >
                   <Text
                     style={[
                       styles.checkText,
-                      { color: typed.trim() && feedback.kind !== 'busy' ? theme.colors.textOnAccent : theme.colors.textMuted },
+                      { color: typed.trim() && feedback.kind !== 'busy' && feedback.kind !== 'saving' ? theme.colors.textOnAccent : theme.colors.textMuted },
                     ]}
                   >
                     {t('checkBarcode')}
@@ -230,6 +240,7 @@ export function ScanSheet({
 
             {/* Scan outcome: word + icon, never colour alone. */}
             {feedback.kind === 'busy' ? <Spinner theme={theme} label={t('checkingBarcode')} /> : null}
+            {feedback.kind === 'saving' ? <Spinner theme={theme} label={t('savingPick')} /> : null}
             {feedback.kind === 'match' ? (
               <View
                 style={[styles.msgRow, { backgroundColor: theme.colors.statusSuccessSurface, borderRadius: theme.radius.sm }]}
