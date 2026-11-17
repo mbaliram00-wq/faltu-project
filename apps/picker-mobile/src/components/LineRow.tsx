@@ -102,7 +102,7 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
   // shelf-vs-system mismatch — the surprising case, so it is called out.
   const mismatch = known && picked < line.quantity && line.issue === 'OK';
   /** Short in any sense, including a picker-confirmed short pick. */
-  const needsDecision = shortByCatalogue || (known && picked > 0 && picked < line.quantity);
+  const needsDecision = shortByCatalogue || (known && picked < line.quantity && (picked > 0 || progress?.reason != null));
 
   // Clamp to what the order actually needs — the server clamps too, but the UI
   // must never offer a number the order cannot accept.
