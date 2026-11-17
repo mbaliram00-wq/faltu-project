@@ -388,8 +388,8 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
               .map(async (x) => {
                 try {
                   await loadPicklistFor(String(x.id), x);
-                } catch {
-                  /* progress stays absent → PENDING; never guessed */
+                } catch (e) {
+                  setOrderErrors((prev) => ({ ...prev, [String(x.id)]: messageOf(e) }));
                 }
               }),
           );
