@@ -250,7 +250,7 @@ const en: Record<Key, string> = {
   recorded: 'Recorded',
   loadingProgress: 'Loading confirmed pick progress…',
   lineProgressUnavailable: 'No confirmed pick record for this line. Retry before recording.',
-  progressIncomplete: 'Some order lines have no confirmed pick record. Retry before packing.',
+  progressIncomplete: 'Some lines are still unfinished. Pick the full quantity or record a short-pick reason before packing.',
   scanWrong: 'Wrong item',
   scanUnknown: 'Barcode not found in this store',
   pickNext: 'Pick this next',
