@@ -769,6 +769,10 @@ function render() {
   });
   bindEvent(document.querySelector('#scanCountPost'), 'click', () => {
     if (!invScanHit || invScanCount === '') return;
+    if (!scanInventoryLevel || scanInventoryError) {
+      setStatus('Confirm this item’s current stock before posting a count');
+      return;
+    }
     const hit = invScanHit;
     const qty = Number(invScanCount);
     loading = true;
@@ -935,6 +939,10 @@ function render() {
     });
   });
   bindEvent(document.querySelector('#countPost'), 'click', () => {
+    if (!stockLevelsSyncedAt || stockLevelsError || !storeId()) {
+      setStatus('Stock levels are not confirmed for this store. Retry before posting counts');
+      return;
+    }
     const lines = [...countDraft.entries()]
       .filter(([, v]) => v !== '')
       .map(([productId, v]) => ({ productId, countedQty: Number(v) }));
@@ -1263,6 +1271,7 @@ function renderDispatch(): string {
 }
 
 function renderInventory(): string {
+  const stockLevelsReady = stockLevelsSyncedAt !== null && !stockLevelsError;
   return `
     <section class="card" aria-busy="${loading}">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Stock</h2>
@@ -1279,17 +1288,17 @@ function renderInventory(): string {
         <button type="button" id="invScanBtn"${lock()}>Find</button>
         <button type="button" id="invCamBtn" class="ghost"${lock()}>Camera</button>
         ${invScanResult ? `<span class="badge">${escapeHtml(invScanResult)}</span>` : ''}
-        ${invScanHit ? `<span class="badge">${scanInventoryLevel ? `${scanInventoryLevel.available} avail` : scanInventoryError ? 'Availability unavailable' : 'Loading availability…'}</span>${scanInventoryError ? `<span role="status" class="muted">${escapeHtml(scanInventoryError)}</span>` : ''}<button type="button" id="scanRestock10"${lock() || !scanInventoryLevel ? ' disabled' : ''}>+10</button><input id="scanCountQty" value="${escapeHtml(invScanCount)}" placeholder="count" inputmode="numeric" style="width:5rem" /><button type="button" id="scanCountPost"${lock()}>Post count</button>` : ''}
-        <button type="button" id="countToggle" class="${countMode ? '' : 'ghost'}"${lock()}>${countMode ? 'Count mode: on' : 'Count mode'}</button>
-        ${countMode ? `<button type="button" id="countPost"${lock()}>Post count (${[...countDraft.values()].filter((v) => v !== '').length} lines)</button>` : ''}
+        ${invScanHit ? `<span class="badge">${scanInventoryLevel ? `${scanInventoryLevel.available} avail` : scanInventoryError ? 'Availability unavailable' : 'Loading availability…'}</span>${scanInventoryError ? `<span role="status" class="muted">${escapeHtml(scanInventoryError)}</span>` : ''}<button type="button" id="scanRestock10"${lock() || !scanInventoryLevel ? ' disabled' : ''}>+10</button><input id="scanCountQty" value="${escapeHtml(invScanCount)}" placeholder="count" inputmode="numeric" style="width:5rem" /><button type="button" id="scanCountPost"${lock() || !scanInventoryLevel || !!scanInventoryError ? ' disabled' : ''}>Post count</button>` : ''}
+        <button type="button" id="countToggle" class="${countMode ? '' : 'ghost'}"${lock() || !stockLevelsReady ? ' disabled' : ''}>${countMode ? 'Count mode: on' : 'Count mode'}</button>
+        ${countMode ? `<button type="button" id="countPost"${lock() || !stockLevelsReady ? ' disabled' : ''}>Post count (${[...countDraft.values()].filter((v) => v !== '').length} lines)</button>` : ''}
       </div>
       ${stockLevelsError ? `<p class="data-unavailable" role="alert">Stock quantities could not be loaded: ${escapeHtml(stockLevelsError)}. Quantities and stock adjustments are disabled until you retry.</p><button type="button" class="ghost" id="stockRetry"${stockLoading ? ' disabled' : ''}>Retry stock levels</button>` : ''}
       <table aria-label="Store inventory">
         <thead><tr><th scope="col">Product</th><th scope="col">On hand</th><th scope="col">Avail</th><th scope="col">Reserved</th><th scope="col">Consumed</th><th scope="col">Actions</th></tr></thead>
         <tbody>
           ${stockLoading && stockProducts.length === 0 ? skeletonRows(4, 6) : stockError ? `<tr><td colspan="6" class="muted">Failed to load stock — ${escapeHtml(stockError)} <button type="button" class="ghost" id="stockRetry">Retry</button></td></tr>` : stockProducts.length ? [...stockProducts].map((p) => {
-            const level = presentStockLevel(invFor(String(p.id)), !stockLevelsError, LOW_STOCK_QTY);
-            const actionLock = lock() || level.state !== 'ready' ? ' disabled' : '';
+            const level = presentStockLevel(invFor(String(p.id)), stockLevelsReady, LOW_STOCK_QTY);
+            const actionLock = lock() || !stockLevelsReady || level.state !== 'ready' ? ' disabled' : '';
             return `
             <tr>
               <td>${escapeHtml(p.name)}<br/><span class="muted">${escapeHtml([p.brand, p.packSize, p.pricePaisa != null ? paisa(p.pricePaisa) : '', p.location, p.barcode ? `scan:${p.barcode}` : ''].filter(Boolean).join(' · ') || 'No pack or price on file')}</span></td>
