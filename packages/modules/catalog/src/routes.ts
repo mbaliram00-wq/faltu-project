@@ -628,7 +628,12 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       });
       if (!store) throw forbidden('Not your store');
       const kv = (req as unknown as { app: { locals: { sessionKv?: SessionKv } } }).app.locals.sessionKv;
-      if (user.jti && kv) await updateSession(kv, user.jti, { storeId: store.id });
+      // `jti` is the shared login-family revocation id. After refresh rotation it
+      // intentionally differs from this token's Redis session key (`sessionId`).
+      // Update the active credential's record; otherwise outlet switching silently
+      // targets a non-existent key after the first refresh.
+      if (!user.sessionId || !kv) throw forbidden('Active session scope is unavailable');
+      await updateSession(kv, user.sessionId, { storeId: store.id });
       const presented =
         (req.headers['authorization']?.startsWith('Bearer ') ? req.headers['authorization'].slice(7) : undefined) ??
         (req as unknown as { cookies?: Record<string, string> }).cookies?.['faltu_session'];
