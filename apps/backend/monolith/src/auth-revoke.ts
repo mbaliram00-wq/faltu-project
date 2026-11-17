@@ -1,8 +1,9 @@
 /**
  * Server-side session revocation.
  *
- * A JWT is valid until it expires, so logout alone cannot end a session.
- * Every token minted for one login shares a session id (`jti`); logout
+ * An opaque access token remains valid while its Redis session record exists,
+ * so clearing client state alone cannot end a session. Every token minted
+ * for one login shares a session id (`jti`); logout
  * writes that id to a deny-list and the guard rejects the whole session —
  * including tokens re-minted later (outlet switch, refresh).
  */
