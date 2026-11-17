@@ -2089,6 +2089,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 .map(([productId, v]) => ({ productId, countedQty: Number(v) }))
                 .sort((a, b) => a.productId.localeCompare(b.productId));
               if (!lines.length) { say('Type a counted qty first — blank lines stay unchanged', 'warning'); return; }
+              if (lines.length > 50) {
+                say('Count requests support up to 50 lines. Post a batch of 50 or fewer, then continue with the remaining lines.', 'warning');
+                return;
+              }
               if (lines.some((line) => !Number.isSafeInteger(line.countedQty) || line.countedQty < 0)) {
                 say('Every count must be a whole number at or above zero', 'warning');
                 return;
