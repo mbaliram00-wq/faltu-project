@@ -171,7 +171,8 @@ describe('dark-store daily metrics and stock-write contracts', () => {
 
   it('matches the inventory API count limit and rejects unsafe quantities', async () => {
     const source = await readMainSource();
-    expect(source).toContain('if (lines.length > 50)');
+    expect(source).toContain('const lines = allLines.slice(0, 50)');
+    expect(source).toContain('for (const line of lines) countDraft.delete(line.productId)');
     expect(source).toContain('Number.isSafeInteger(line.countedQty)');
   });
 });
