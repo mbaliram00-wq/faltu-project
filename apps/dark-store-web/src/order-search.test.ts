@@ -7,7 +7,7 @@ describe('matchesOrderSearch', () => {
     expect(matchesOrderSearch('BUYER-9', ['ORD-123', 'buyer-9'])).toBe(true);
   });
 
-  it('matches hydrated product names, SKUs and brands supplied by the caller', () => {
+  it('matches hydrated product names, barcodes and brands supplied by the caller', () => {
     const fields = ['ORD-123', 'Amul Toned Milk 500 ml', '8901234567890', 'Amul'];
     expect(matchesOrderSearch('toned milk', fields)).toBe(true);
     expect(matchesOrderSearch('8901234567890', fields)).toBe(true);
