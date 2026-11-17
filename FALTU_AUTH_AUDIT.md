@@ -13,7 +13,7 @@ Faltu does **not** currently use Firebase Authentication or JWTs for end-user se
 - OTP verification is consumed atomically by a Redis Lua script. Phone identity is normalized to Indian E.164 before rate-limit, challenge and user lookup.
 - Login creates a random 32-byte base64url opaque access token. Only its SHA-256 digest indexes the Redis session record.
 - Access-session lifetime is 24 hours by default. The session record contains the database-derived user id, role, optional store scope, session-family id and restriction state.
-- Refresh uses a random, single-use, seven-day opaque credential. Lua atomically checks revocation and consumes the credential before rotation.
+- Refresh uses a random, single-use, seven-day opaque credential bound to the role at issuance. Lua atomically checks revocation and consumes the credential before rotation; the route rejects any missing or mismatched issuance role before issuing a successor.
 - Logout revokes the login's session family in Redis and consumes the presented refresh credential.
 - Browser clients use HttpOnly session/refresh cookies and a non-HttpOnly CSRF cookie. Native clients use bearer access tokens; buyer and delivery apps and the migrated partner/store apps use OS-backed secure storage.
 - The HTTP request pipeline resolves bearer/cookie authentication, checks revocation, verifies current account state and enforces cookie CSRF before protected route handlers.
@@ -29,6 +29,7 @@ The following source changes are on `fix/auth-phase1-hardening-2026-11-17` and a
 |---|---|---|
 | CSRF skipped for any Authorization header, including Basic or malformed/empty Bearer | `expressAuth` now marks `authSource=bearer` only after a valid opaque token resolves; cookie auth marks `authSource=cookie`; `csrfGuard` skips only the server-marked bearer source | Valid bearer, Basic + valid cookie, and empty Bearer + valid cookie cases in `cookies.test.ts` |
 | HTTP middleware did not compare session role to current `User.role` | `accountStatusGuard` now loads `deletedAt` and `role`; mismatch returns 401 and revokes the session family | Unit cases for changed buyer/admin/picker role in `auth-account.test.ts` |
+| Refresh could reissue a session after a role change | Refresh records now store issuance role; refresh compares it to current DB role, rejects missing/mismatched roles and revokes the family | Unit tests for role binding/legacy rejection plus a real-Postgres/Redis route integration test added; not executed yet |
 | Several auth files/docs called the opaque token a JWT | Corrected comments and current authentication/readiness references | Source and documentation review |
 
 A role change is not silently refreshed into a different privilege context. Existing sessions with the stale role must authenticate again. The HTTP guard revokes a mismatched login family; other stale sessions for the same user are independently denied when they next reach the guard.
@@ -51,6 +52,7 @@ These are not included in Phase 1 and remain open:
 The GitHub connector was used to inspect source and write a remediation branch. It cannot execute the repository's shell commands, install dependencies, start PostgreSQL/Redis, run browser automation or run Android device tests.
 
 Tests were **added or updated but not executed** in this task:
+- `apps/backend/monolith/src/auth-refresh.integration.test.ts`
 - `apps/backend/monolith/src/cookies.test.ts`
 - `apps/backend/monolith/src/auth-account.test.ts`
 
