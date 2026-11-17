@@ -52,6 +52,17 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain('{staleDataNotice}');
   });
 
+  it('searches orders by product, brand, barcode and pack metadata', async () => {
+    const source = await appSource;
+    expect(source).toContain('matchesOrderSearch(search, [');
+    expect(source).toContain('item.name');
+    expect(source).toContain('product?.brand');
+    expect(source).toContain('product?.barcode');
+    expect(source).toContain('product?.category');
+    expect(source).toContain('product?.packSize');
+    expect(source).toContain('Order, buyer, product, brand or barcode');
+  });
+
   it('distinguishes barcode misses from temporary lookup failures', async () => {
     const source = await appSource;
     expect(source).toContain('Barcode not found — verify the code or search by product name');
