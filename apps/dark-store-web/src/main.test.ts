@@ -145,3 +145,33 @@ describe('dark-store inventory mutation safety', () => {
     expect(source).toContain('stockLoading = true;');
   });
 });
+
+describe('dark-store daily metrics and stock-write contracts', () => {
+  async function readMainSource(): Promise<string> {
+    const candidates = [join(process.cwd(), 'src/main.ts'), join(process.cwd(), 'apps/dark-store-web/src/main.ts')];
+    for (const path of candidates) {
+      try { return await readFile(path, 'utf8'); } catch { /* try repository-root path */ }
+    }
+    throw new Error('dark-store-web src/main.ts not found');
+  }
+
+  it('keeps daily dashboard totals independent from active order filters', async () => {
+    const source = await readMainSource();
+    expect(source).toContain('todayOrdersQuery(todayRange())');
+    expect(source).not.toContain('api.listOrders({ ...q, ...todayRange(), limit: 200 })');
+  });
+
+  it('uses server idempotency keys for every web restock and count mutation', async () => {
+    const source = await readMainSource();
+    expect(source).toContain('createIdempotencyKeyStore');
+    expect(source.match(/runIdempotentMutation\\(stockMutationAttempts/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(source).toContain('idempotencyKey }');
+    expect(source).toContain('stock refresh failed; retry refresh to confirm the latest level');
+  });
+
+  it('matches the inventory API count limit and rejects unsafe quantities', async () => {
+    const source = await readMainSource();
+    expect(source).toContain('if (lines.length > 50)');
+    expect(source).toContain('Number.isSafeInteger(line.countedQty)');
+  });
+});
