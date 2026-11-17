@@ -449,6 +449,8 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     refreshRequestId.current += 1;
     pendingOrderLocks.current.clear();
     picklistReadIds.current.clear();
+    candidateRequestId.current += 1;
+    setCandidates(null);
     setPendingOrders(new Set());
     setOrderErrors({});
     setLineErrors({});
