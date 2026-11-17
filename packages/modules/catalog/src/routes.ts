@@ -634,13 +634,14 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       // targets a non-existent key after the first refresh.
       if (!user.sessionId || !kv) throw forbidden('Active session scope is unavailable');
       await updateSession(kv, user.sessionId, { storeId: store.id });
-      const presented =
-        (req.headers['authorization']?.startsWith('Bearer ') ? req.headers['authorization'].slice(7) : undefined) ??
-        (req as unknown as { cookies?: Record<string, string> }).cookies?.['faltu_session'];
-      const token = presented ?? '';
-      const secure = process.env['NODE_ENV'] === 'production' ? '; Secure' : '';
-      res.append('Set-Cookie', `faltu_session=${token}; HttpOnly; Max-Age=86400; Path=/; SameSite=Strict${secure}`);
-      res.json({ token, storeId: store.id, storeName: store.name });
+      // Bearer clients already hold the raw opaque token; return it unchanged.
+      // Cookie-authenticated clients keep their existing HttpOnly cookie. The raw
+      // token is intentionally not recoverable from Redis, so never emit an empty
+      // legacy cookie or attempt to mint a replacement during an in-place scope update.
+      const token = req.headers['authorization']?.startsWith('Bearer ')
+        ? req.headers['authorization'].slice(7)
+        : undefined;
+      res.json({ ...(token ? { token } : {}), storeId: store.id, storeName: store.name });
     }),
   );
 
