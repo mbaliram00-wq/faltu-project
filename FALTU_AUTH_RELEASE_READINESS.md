@@ -136,7 +136,7 @@ Merged behavior:
 
 A new source review found a P1 outlet-switch defect in `packages/modules/catalog/src/routes.ts`: `POST /me/switch-store` passed `user.jti` (the shared login-family ID) to `updateSession`, which expects `user.sessionId` (the current token-specific Redis session key). These values diverge after refresh rotation, so switching outlets could silently update the wrong/non-existent key.
 
-The follow-up branch `fix/auth-switch-store-session-scope-2026-11-17` now updates `user.sessionId` and fails closed when the active session identifier or Redis adapter is unavailable. A regression test constructs different values for `sessionId` and `jti` and checks that only the current access-session record changes. Related guide, API contract, dark-store and restaurant-console copy now correctly say that switching updates the current session in place; it does not mint a new token.
+The follow-up branch `fix/auth-switch-store-session-scope-2026-11-17` now updates `user.sessionId` rather than the shared `jti`, and fails closed when the active session identifier or Redis adapter is unavailable. It also removes the handler's unsupported `req.cookies` lookup and empty `Set-Cookie` write. Bearer callers receive the same token; cookie callers retain their existing HttpOnly cookie and receive no token field. Mobile/web callers reload the selected outlet context. Regression tests cover distinct `sessionId`/`jti` values and the absence of a `Set-Cookie` response; a full browser cookie integration test remains outstanding.
 
 **Follow-up branch is not merged and has not been executed by a test runner.** Do not treat the added test as passing.
 
