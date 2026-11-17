@@ -832,11 +832,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const restock = (productId: string, qty: number) =>
     run(`restock:${productId}:${qty}`, async () => {
       const sid = storeId;
+      const requestGeneration = loadRequestId.current;
       const scope = JSON.stringify(['restock', sid, productId, qty]);
       const result = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
         api.restockInventory(sid, productId, qty, { idempotencyKey }),
       );
       if (!result) return 'This stock update is already being submitted';
+      if (requestGeneration !== loadRequestId.current) {
+        return `Restock saved for the previous store · refresh the current store before continuing`;
+      }
       try {
         setInventory(await api.listStoreInventory(sid));
         return `Restocked +${qty} · ${short(productId)}`;
@@ -2046,6 +2050,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             loading={busy === 'count-post'}
             onPress={() => {
               const sid = storeId;
+              const requestGeneration = loadRequestId.current;
               const lines = Object.entries(countDraft)
                 .filter(([, v]) => v !== '')
                 .map(([productId, v]) => ({ productId, countedQty: Number(v) }))
@@ -2060,6 +2065,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 {
                   text: 'Post',
                   onPress: () => void run('count-post', async () => {
+                    if (requestGeneration !== loadRequestId.current) {
+                      return 'Store changed — reopen stock count before posting';
+                    }
                     const scope = JSON.stringify(['count', sid, lines]);
                     const r = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
                       api.postInventoryCount(sid, lines, { idempotencyKey }),
@@ -2210,12 +2218,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                       disabled={adjustQty === ''}
                       onPress={() => {
                         const qty = Number(adjustQty);
-                        if (!qty && adjustMode !== 'set') { say('Enter a quantity', 'warning'); return; }
+                        if (!Number.isSafeInteger(qty) || qty < 0 || (!qty && adjustMode !== 'set')) { say('Enter a valid whole-number quantity', 'warning'); return; }
                         const cur = invFor(String(adjustTarget.id))?.available ?? 0;
                         const reserved = invFor(String(adjustTarget.id))?.reserved ?? 0;
                         const nextQty = adjustMode === 'add' ? cur + qty : adjustMode === 'remove' ? Math.max(0, cur - qty) : qty;
                         void run('adjust-stock', async () => {
                           const sid = storeId;
+                          const requestGeneration = loadRequestId.current;
                           const lines = [{ productId: String(adjustTarget.id), countedQty: nextQty + reserved }];
                           const scope = JSON.stringify(['count', sid, lines]);
                           // countLines treats countedQty as physical on-hand and subtracts reserved.
@@ -2223,6 +2232,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                             api.postInventoryCount(sid, lines, { idempotencyKey }),
                           );
                           if (!result) return 'This stock count is already being submitted';
+                          if (requestGeneration !== loadRequestId.current) {
+                            return 'Stock update saved for the previous store · refresh the current store before continuing';
+                          }
                           setAdjustTarget(null);
                           setAdjustQty('');
                           void load({ quiet: true });
