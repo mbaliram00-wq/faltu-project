@@ -207,7 +207,7 @@ These are source-level changes only. Unit tests, typecheck, Android build, emula
 ## Picker/packer stale-request isolation (2026-11-17)
 
 - Substitution candidate reads now carry a monotonically increasing request id and the current auth-session generation. Only the latest request in the active session may publish candidates or errors.
-- Starting a newer candidate lookup supersedes the older one; closing the candidate sheet invalidates its outstanding read; logout/session replacement prevents a prior session's response from repopulating candidate state.
+- Starting a newer candidate lookup supersedes the older one; closing the candidate sheet or leaving the order screen invalidates its outstanding read; logout/session replacement clears candidate state and prevents a prior session's response from repopulating it.
 - Order history is now stored with its order id. The screen renders history only for the currently open order and ignores older responses when a newer load starts.
 - Order-history reads are invalidated when the order screen changes or unmounts, preventing late results from leaking into the next order's history.
 - Added pure latest-request helper tests and floor-workflow contract coverage for candidate/session and order-screen ownership.
