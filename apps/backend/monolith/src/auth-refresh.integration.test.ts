@@ -12,6 +12,7 @@
  * Runs via `pnpm test:integration` (isolated Redis DB 1).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -134,10 +135,24 @@ describe('POST /auth/refresh lifecycle (real monolith)', () => {
   });
 
   it('rejects refresh after the account role changes and revokes the old access family', async () => {
-    const { token, refreshToken } = await freshSession();
+    // Use an isolated identity so this mutation cannot affect other integration
+    // tests that share the seeded buyer account.
+    const phone = '+91' + randomUUID().replace(/-/g, '').slice(0, 10);
+    const created = await prisma.user.create({ data: { phone, role: 'buyer' } });
+    let accessToken: string | undefined;
     try {
+      const login = await fetchJson('/auth/dev-login', {
+        method: 'POST',
+        body: JSON.stringify({ userId: created.id, role: 'buyer' }),
+      });
+      expect(login.status).toBe(200);
+      accessToken = login.body.token;
+      const payload = await resolveSession(kv as unknown as Parameters<typeof resolveSession>[0], login.body.token);
+      if (!payload?.jti) throw new Error('temporary buyer session had no family id');
+      const refreshToken = await issueRefreshToken(kv, created.id, payload.jti, 'buyer');
+
       await prisma.user.update({
-        where: { id: SEED_BUYER },
+        where: { id: created.id },
         data: { role: 'admin' },
       });
 
@@ -150,14 +165,11 @@ describe('POST /auth/refresh lifecycle (real monolith)', () => {
       // Refresh mismatch revokes the same family, including the original
       // access credential issued before the database role changed.
       const oldAccess = await fetchJson('/orders', {
-        headers: { authorization: `Bearer ${token}` },
+        headers: { authorization: 'Bearer ' + accessToken },
       });
       expect(oldAccess.status).toBe(401);
     } finally {
-      await prisma.user.update({
-        where: { id: SEED_BUYER },
-        data: { role: 'buyer' },
-      });
+      await prisma.user.delete({ where: { id: created.id } });
     }
   });
 
