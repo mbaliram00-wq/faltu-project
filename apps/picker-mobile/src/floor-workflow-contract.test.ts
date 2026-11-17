@@ -41,6 +41,8 @@ describe('picker floor workflow contracts', () => {
     expect(lineRow).toContain('const known = progressReady && progress != null');
     expect(screen).toContain('progressStats.remainingLines === 0');
     expect(screen).toContain("lineStateOf(r.line.quantity, progress?.[r.key]) === 'PENDING'");
+    expect(screen).toContain("lineStateOf(r.line.quantity, progress?.[r.key]) !== 'PENDING'");
+    expect(screen).toContain("lineStateOf(r.line.quantity, progress?.[r.key]) === 'PENDING'");
     expect(screen).toContain("missingProgressLines > 0");
     expect(screen).toContain("t('progressIncomplete')");
     expect(hook).toContain('progressFromPicklist(order.items ?? [], picklist.items ?? [])');
@@ -50,6 +52,7 @@ describe('picker floor workflow contracts', () => {
     expect(screen).toContain('transition.action === \'pack\' && !progressReady');
     expect(orderCard).toContain('transition?.action === \'pack\' && progress === undefined');
     expect(orderCard).toContain('progress !== undefined');
+    expect(orderCard).toContain('progressStats.remainingLines === 0');
   });
 
   it('reports barcode success only after the server confirms the picked quantity', () => {
