@@ -9,7 +9,7 @@
  * product carries a barcode; the rest are confirmed from the list and the UI
  * says which case it is rather than implying a capability it lacks.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -32,6 +32,7 @@ import {
   summarisePick,
 } from '../lib/picking';
 import { orderRef, plural, relativeAge, shortId } from '../lib/format';
+import { isLatestRequest } from '../lib/latest-request';
 import { humanizeEnum, t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
 import { LineRow } from '../components/LineRow';
@@ -53,8 +54,12 @@ export function PickingScreen({
   onBack: () => void;
 }) {
   const now = useNow(1000, true);
-  const [events, setEvents] = useState<OrderEvent[] | null>(null);
-  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [eventState, setEventState] = useState<{
+    orderId: string;
+    events: OrderEvent[] | null;
+    error: string | null;
+  } | null>(null);
+  const eventRequestId = useRef(0);
   const [subOpen, setSubOpen] = useState(false);
   const [scanFor, setScanFor] = useState<string | null>(null);
   // The tab bar hides while an order is open, so the pinned footer loses the
@@ -130,17 +135,30 @@ export function PickingScreen({
   };
 
   const loadEvents = () => {
-    setEvents(null);
-    setEventsError(null);
+    const requestId = ++eventRequestId.current;
+    const orderId = id;
+    setEventState({ orderId, events: null, error: null });
     void actions
-      .loadOrderEvents(id)
-      .then(setEvents)
-      .catch((e) => setEventsError(e instanceof Error ? e.message : String(e)));
+      .loadOrderEvents(orderId)
+      .then((events) => {
+        if (isLatestRequest(requestId, eventRequestId.current)) {
+          setEventState({ orderId, events, error: null });
+        }
+      })
+      .catch((e) => {
+        if (isLatestRequest(requestId, eventRequestId.current)) {
+          setEventState({ orderId, events: null, error: e instanceof Error ? e.message : String(e) });
+        }
+      });
   };
 
   useEffect(() => {
     loadEvents();
     void actions.loadPicklist(id);
+    return () => {
+      // Invalidate history reads when this order screen changes or unmounts.
+      eventRequestId.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -150,6 +168,12 @@ export function PickingScreen({
     if (mutationAt) loadEvents();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mutationAt]);
+
+  const visibleEventState = eventState?.orderId === id
+    ? eventState
+    : { orderId: id, events: null, error: null };
+  const events = visibleEventState.events;
+  const eventsError = visibleEventState.error;
 
   const pending = state.pendingOrders.has(id);
   const error = state.orderErrors[id] ?? null;
