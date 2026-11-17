@@ -216,7 +216,7 @@ export function PickingScreen({
           </Text>
 
           {/* How far along the pick is. Device-local, so it says so. */}
-          {canPick ? (
+          {canPick && progressReady ? (
             <View
               style={styles.progressWrap}
               accessibilityRole="progressbar"
@@ -409,29 +409,33 @@ export function PickingScreen({
             style={[
               styles.primaryBtn,
               {
-                backgroundColor: pending ? theme.colors.surfaceHigh : summary.canPack || transition.action === 'start' ? theme.colors.accent : theme.colors.statusError,
+                backgroundColor: pending || (transition.action === 'pack' && !progressReady) ? theme.colors.surfaceHigh : summary.canPack || transition.action === 'start' ? theme.colors.accent : theme.colors.statusError,
                 borderRadius: theme.radius.md,
               },
             ]}
             activeOpacity={0.85}
-            disabled={pending}
+            disabled={pending || (transition.action === 'pack' && !progressReady)}
             onPress={primary}
             accessibilityRole="button"
-            accessibilityState={{ disabled: pending, busy: pending }}
+            accessibilityState={{ disabled: pending || (transition.action === 'pack' && !progressReady), busy: pending }}
             accessibilityLabel={
               transition.action === 'start'
                 ? t('startPick')
-                : summary.canPack
+                : !progressReady
+                  ? t('loadingProgress')
+                  : summary.canPack
                   ? t('markPacked')
                   : t('packAnyway')
             }
           >
-            <Text style={[styles.primaryText, { color: pending ? theme.colors.textSecondary : theme.colors.textOnAccent }]}>
+            <Text style={[styles.primaryText, { color: pending || (transition.action === 'pack' && !progressReady) ? theme.colors.textSecondary : theme.colors.textOnAccent }]}>
               {pending
                 ? transition.action === 'start'
                   ? t('starting')
                   : t('packing')
-                : transition.action === 'start'
+                : transition.action === 'pack' && !progressReady
+                  ? t('loadingProgress')
+                  : transition.action === 'start'
                   ? t('startPick')
                   : summary.canPack
                     ? t('markPacked')
