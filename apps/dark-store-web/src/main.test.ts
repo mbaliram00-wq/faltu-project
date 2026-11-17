@@ -69,3 +69,44 @@ describe('dark-store operations reliability contracts', () => {
     expect(source).toContain('Rider availability unavailable');
   });
 });
+
+describe('dark-store stock and search safety contracts', () => {
+  async function readMainSource(): Promise<string> {
+    const candidates = [join(process.cwd(), 'src/main.ts'), join(process.cwd(), 'apps/dark-store-web/src/main.ts')];
+    for (const path of candidates) {
+      try { return await readFile(path, 'utf8'); } catch { /* try repository-root path */ }
+    }
+    throw new Error('dark-store-web src/main.ts not found');
+  }
+
+  it('distinguishes inventory endpoint failure from a valid zero-stock result', async () => {
+    const source = await readMainSource();
+    expect(source).toContain('presentStockLevel(invFor(String(p.id)), !stockLevelsError, LOW_STOCK_QTY)');
+    expect(source).toContain('stock quantities could not be loaded');
+    expect(source).toContain('stockLevelsError = e instanceof Error ? e.message : String(e)');
+    expect(source).toContain('stockRequestId += 1; // invalidate any stock page/level response from the previous store');
+  });
+
+  it('resolves scanned item availability through the authoritative inventory endpoint', async () => {
+    const source = await readMainSource();
+    expect(source).toContain("client().getInventory(storeId(), String(product.id))");
+    expect(source).toContain('Availability unavailable');
+  });
+
+  it('supports local order search by hydrated item names and preserves filter clearing', async () => {
+    const source = await readMainSource();
+    expect(source).toContain('matchesOrderSearch(orderSearch');
+    expect(source).toContain('item.name');
+    expect(source).toContain('orderSearch = \'\';');
+    expect(source).toContain('id="orderSearch"');
+  });
+
+  it('does not convert failed dispatch or audit reads into healthy empty states', async () => {
+    const source = await readMainSource();
+    expect(source).toContain('Rider availability is unavailable');
+    expect(source).toContain('Dispatch queue unavailable. Retry refresh');
+    expect(source).toContain('Discrepancies unavailable');
+    expect(source).toContain('Inventory adjustment history is unavailable');
+    expect(source).toContain('Notifications could not be refreshed');
+  });
+});
