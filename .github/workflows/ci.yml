@@ -16,9 +16,9 @@ jobs:
       matrix:
         node-version: [24]
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
@@ -44,7 +44,7 @@ jobs:
         run: pnpm verify
       - name: Upload test artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: gate-artifacts
           path: |
@@ -62,19 +62,19 @@ jobs:
       matrix:
         app: [buyer-mobile, delivery-mobile, picker-mobile, dark-store-mobile, restaurant-mobile, support-mobile, admin-mobile, manager-mobile, supplier-mobile]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
         with:
           ref: ${{ github.event.pull_request.head.ref }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # pinned
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # pinned
         with:
           # The action's default "tools" package was removed from current SDK repositories.
           packages: platform-tools
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
         with:
           node-version: 24
           cache: pnpm
@@ -130,9 +130,9 @@ jobs:
           --health-timeout 3s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
         with:
           node-version: 24
           cache: pnpm
@@ -183,7 +183,7 @@ jobs:
       - name: Integration coverage report (monolith over HTTP)
         run: node scripts/integration-coverage.mjs
       - name: Upload integration coverage
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: integration-coverage
           path: coverage/integration
@@ -220,7 +220,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
       - run: docker build -t monolith -f apps/backend/monolith/Dockerfile .
       - run: docker build -t ws-gateway -f apps/backend/ws-gateway/Dockerfile .
 

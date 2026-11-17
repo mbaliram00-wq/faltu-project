@@ -9,6 +9,8 @@ RUN pnpm install --offline && pnpm -r --filter "./packages/**" --filter "./apps/
 
 FROM node:24-slim
 WORKDIR /app
-COPY --from=builder /app .
+ENV NODE_ENV=production
+COPY --from=builder --chown=node:node /app .
+USER node
 EXPOSE 3000
 CMD ["node", "apps/backend/monolith/node_modules/tsx/dist/cli.mjs", "apps/backend/monolith/dist/server.js"]

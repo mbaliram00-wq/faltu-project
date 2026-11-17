@@ -1,6 +1,6 @@
 # Authorization Guide
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-11-16
 **Status: Partial** — Stage 1 owner-or-admin Implemented; full RBAC/ABAC/ReBAC Planned (ADR-026).
 
 > **AuthN:** [AUTHENTICATION.md](./AUTHENTICATION.md) · **API:** [API.md](./API.md) · **Code:** module `routes.ts` files under `packages/modules/*`
@@ -14,7 +14,7 @@
 | Concept | Implementation |
 | --- | --- |
 | Role strings accepted by dev-login | `buyer`, `rider`, `picker`, `packer`, `partner`, `store`, `ops`, `manager`, `admin`, `supplier`, `kitchen`, `pharmacy`, `pharmacist`, `finance`, `support` (server `ALLOW_ROLES`) |
-| Default role | `buyer` if claim missing when token parses |
+| Session model | Random opaque bearer token resolved through Redis; the role is revalidated against the current account record. |
 | Helpers | `requireRole(...roles)` exists in `@faltu/utils/auth` (available; routes primarily use ownership checks) |
 | Ownership | Resource `buyerId` / payment owner must match `user.sub` unless `admin` |
 
@@ -28,16 +28,16 @@
 | Order status | `PATCH /orders/:id/status` | Owner **or** `admin`; else **404**. `actorId` = `user.sub` on `OrderEvent` |
 | Payment checkout | `POST /payments/checkout` | Authenticated; `userId` set from `user.sub` |
 | Payment get / confirm | `GET` / `POST …/confirm` | Owner (`payment.userId`) **or** `admin`; else **404** |
-| Inventory read | `GET /inventory/:storeId` / `.../:productId` | Any JWT |
-| Inventory restock | `POST .../restock` | admin or partner with matching `storeId` claim |
+| Inventory read | `GET /inventory/:storeId` / `.../:productId` | Admin; owning partner (`Store.partnerId`); active manager/supplier Staff assignment for the exact store. |
+| Inventory writes | Restock, count, reserve/release, consume/promote, soft-hold, adjustments, summary and reconciliation | Admin; owning partner; active manager/supplier Staff assignment for the exact store. Each route calls the DB-backed `canManageStore` guard. |
 
 **Important:** failed ownership on get/list/status often surfaces as `404 NOT_FOUND` (not 403) to avoid leaking existence.
 
-**Known Stage 1 gaps (track in SECURITY / backlog):**
+**Remaining authorization work:**
 
-1. Inventory read is not store-scoped by partner role.
-2. Status transitions are not role-gated by lifecycle actor (buyer vs picker vs admin) — only owner-or-admin.
-3. No fine-grained ReBAC (ADR-026 Planned).
+1. Complete and continuously test the mounted-route × role × resource matrix; this guide is a summary, not a substitute for route guards.
+2. Full fine-grained ReBAC / relationship policy remains planned under ADR-026.
+3. Keep privileged role provisioning, cross-store realtime scope and financial operations behind explicit, audited server-side checks.
 
 ## 3. Forbidden response
 
@@ -103,7 +103,7 @@ Order transitions append `OrderEvent` with `actorId` ([ORDER_STATE_MACHINE.md](.
 - **Kitchen:** restaurant/menu-store accept and preparation workflow; no grocery dark-store floor actions. Restaurant partners retain the corresponding menu-store prep transitions; this exception does not apply to grocery stores.
 - **Manager:** store acceptance, permitted cancellation, inventory and dispatch/ops actions for the matching store; floor progress is read-only.
 - **Support:** list all orders/payments; cancel / refund / refund-advice. A confirmed-payment cancellation and an explicit refund require a refund-intent support case linked to the exact order and in OPEN or RESOLVED state; the server validates the case.
-- **Supplier:** restock + inventory/products for JWT storeId.
+- **Supplier:** store-specific inventory and replenishment actions only with an active Staff assignment for the exact store; the session `storeId` is not sufficient authorization proof.
 - **Admin:** any legal transition.
 - **List filter:** optional `?status=` on `GET /orders`.
 
@@ -175,11 +175,11 @@ The current route-level policy is store-scoped. These endpoints are operational 
 | `POST /supplier/replenishments` | Admin; partner for their own store | Same store check; product must belong to the requested store |
 | `POST /supplier/receipts` | Admin, owning partner, or active store manager/supplier | Resolve request/receipt store server-side, then check `canManageStore` before stock mutation |
 
-The supplier routes previously required only a JWT for list and receipt operations. This allowed a non-admin user to query the unfiltered replenishment queue and call the only retail stock receiving path without proving access to the target store. The scoped remediation is tracked in the current supplier-security PR; keep it unmerged until the route tests and exact-head CI run pass.
+The current mounted routes enforce store scope before listing, requesting or receiving goods. Non-admin list requests must name a store and pass `canManageStore`; replenishment creation is limited to admin/partner with server-side store authorization; receipt handling resolves the store from the persisted request/receipt before checking the caller's current entitlement. Keep the route tests in `packages/modules/supplier/src/routes.receipt-idempotency.test.ts` and `packages/modules/inventory/src/access.test.ts` in the required CI gate.
 
 The receipt resolver must check an existing `receiptId` first, because an idempotent replay returns the existing receipt regardless of the new requestId field. Authorization must therefore be performed against the store of the receipt that will actually be returned. Missing resolver or authorization dependencies fail closed.
 
 
 ## Dispatch escalation tenant scope — 2026-11-06
 
-The shared Redis escalation log is not itself an authorization boundary. Partner and manager access to `GET /dispatch/escalations` is filtered by each event's target order and the persisted target-store entitlement. The `POST /dispatch/escalations/:id/resolve` and `POST /dispatch/escalations/:id/reassign` routes must verify that same target order before mutating the escalation or assigning a rider. Missing target-store authorization fails closed. Admin/support retain global dispatch access. A JWT `storeId` or client-supplied store identifier is not proof of escalation ownership.
+The shared Redis escalation log is not itself an authorization boundary. Partner and manager access to `GET /dispatch/escalations` is filtered by each event's target order and the persisted target-store entitlement. The `POST /dispatch/escalations/:id/resolve` and `POST /dispatch/escalations/:id/reassign` routes must verify that same target order before mutating the escalation or assigning a rider. Missing target-store authorization fails closed. Admin/support retain global dispatch access. A session `storeId` or client-supplied store identifier is not proof of escalation ownership.

@@ -63,3 +63,115 @@ describe('getEnv', () => {
   });
 });
 
+describe('production environment safety', () => {
+  const productionDefaults = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://faltu:DbProd8K4sN7vP3mR9xT2cW6aH5qL1zB@postgres:5432/faltu?schema=public&sslmode=require',
+    REDIS_URL: 'rediss://:RedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-state:6379',
+    REDIS_FALLBACK_URL: 'rediss://:FallbackRedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-fallback:6379',
+    RATE_LIMIT_MAX: '200',
+    OTP_HMAC_SECRET: 'OtpProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
+    PAYMENT_WEBHOOK_SECRET: 'PaymentProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
+    AUTH_DEV_LOGIN: '0',
+    API_URL: 'https://api.faltu.app',
+    CORS_ORIGINS: 'https://faltu.app,https://admin.faltu.app',
+  };
+
+  async function withProductionEnv(overrides: Record<string, string>, run: (getEnv: () => unknown) => void) {
+    const keys = new Set([...Object.keys(productionDefaults), ...Object.keys(overrides)]);
+    const previous = new Map([...keys].map((key) => [key, process.env[key]]));
+    for (const [key, value] of Object.entries({ ...productionDefaults, ...overrides })) process.env[key] = value;
+    const { getEnv, resetEnvCache } = await import('./env.js');
+    resetEnvCache();
+    try {
+      run(getEnv);
+    } finally {
+      for (const key of keys) {
+        const value = previous.get(key);
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      resetEnvCache();
+    }
+  }
+
+  it('accepts explicit production-safe database, Redis, secret and HTTPS settings', async () => {
+    await withProductionEnv({}, (getEnv) => expect(getEnv()).toMatchObject({ NODE_ENV: 'production', AUTH_DEV_LOGIN: '0' }));
+  });
+
+  it('rejects production PostgreSQL URLs without TLS enforcement', async () => {
+    await withProductionEnv({ DATABASE_URL: 'postgresql://faltu:DbProd8K4sN7vP3mR9xT2cW6aH5qL1zB@postgres:5432/faltu?schema=public' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects production limiter values that activate test scaling', async () => {
+    await withProductionEnv({ RATE_LIMIT_MAX: '100000' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects production database loopback aliases', async () => {
+    await withProductionEnv({ DATABASE_URL: 'postgresql://faltu:DbProd8K4sN7vP3mR9xT2cW6aH5qL1zB@127.0.0.2:5432/faltu?sslmode=require' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects plaintext fallback Redis', async () => {
+    await withProductionEnv({ REDIS_FALLBACK_URL: 'redis://:FallbackRedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-fallback:6379' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects low-diversity production secrets', async () => {
+    await withProductionEnv({ OTP_HMAC_SECRET: 'a'.repeat(64) }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects the committed development database password', async () => {
+    await withProductionEnv({ DATABASE_URL: 'postgresql://faltu:werpassword@postgres:5432/faltu' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects plaintext or weakly protected production Redis', async () => {
+    await withProductionEnv({ REDIS_URL: 'redis://:RedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-state:6379' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects a fallback Redis URL that reuses the primary Redis password', async () => {
+    await withProductionEnv({
+      REDIS_FALLBACK_URL: 'rediss://:RedisProd8K4sN7vP3mR9xT2cW6aH5qL1zB@redis-fallback:6379',
+    }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('rejects placeholder Razorpay key identifiers and provider secrets', async () => {
+    await withProductionEnv({
+      RAZORPAY_KEY_ID: '<your-razorpay-key-id>',
+      RAZORPAY_KEY_SECRET: '<your-razorpay-key-secret>',
+      RAZORPAY_WEBHOOK_SECRET: 'RazorpayWebhook8K4sN7vP3mR9xT2cW6aH5qL1zB_random',
+    }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('accepts a configured provider-issued Razorpay key pair without imposing the HMAC-key length rule', async () => {
+    await withProductionEnv({
+      RAZORPAY_KEY_ID: 'rzp_live_1234567890',
+      RAZORPAY_KEY_SECRET: 's3cr3tKey890AbCdEf12',
+      RAZORPAY_WEBHOOK_SECRET: 'RazorpayWebhook8K4sN7vP3mR9xT2cW6aH5qL1zB_random',
+    }, (getEnv) => {
+      expect(getEnv()).toMatchObject({ NODE_ENV: 'production' });
+    });
+  });
+
+  it('rejects development webhook secrets and non-HTTPS public origins', async () => {
+    await withProductionEnv({ PAYMENT_WEBHOOK_SECRET: 'dev-webhook-secret-change-me', CORS_ORIGINS: 'http://faltu.app' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+});

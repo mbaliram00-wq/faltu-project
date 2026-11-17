@@ -12,6 +12,8 @@ RUN pnpm install --offline && pnpm -r --filter "./packages/**" build && pnpm --f
 
 FROM node:24-slim
 WORKDIR /app
-COPY --from=builder /app .
+ENV NODE_ENV=production
+COPY --from=builder --chown=node:node /app .
+USER node
 EXPOSE 3001
 CMD ["node", "apps/backend/ws-gateway/node_modules/tsx/dist/cli.mjs", "apps/backend/ws-gateway/dist/server.js"]

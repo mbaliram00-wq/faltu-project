@@ -1,7 +1,7 @@
 # Authentication Guide
 
-**Last Updated:** 2026-10-20
-**Status: Partial** — Stage 1 JWT + phone OTP login are Implemented; Firebase / passkeys / BFF / DPoP are Planned.
+**Last Updated:** 2026-11-16
+**Status: Partial** — Stage 1 phone OTP and Redis-backed opaque sessions are implemented; Firebase / passkeys / DPoP are planned.
 
 > **Code:** `packages/utils/src/auth.ts` · `apps/backend/monolith/src/auth-otp.ts` · `auth-partner.ts` · `auth-revoke.ts` · **HTTP:** [API.md](./API.md) · **Threat model:** [SECURITY.md](./SECURITY.md)
 > **AuthZ:** [AUTHORIZATION.md](./AUTHORIZATION.md) · **Status:** [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · **Swiggy parity evidence:** [audit/swiggy-partner-auth-evidence.md](./audit/swiggy-partner-auth-evidence.md)
@@ -12,14 +12,15 @@
 
 | Topic | Reality |
 | --- | --- |
-| Mechanism | Bearer JWT, **HS256**, signed with `OTP_HMAC_SECRET` |
-| Library | `jose` via `@faltu/utils/auth` |
+| Mechanism | Random opaque bearer session token; it is **not a JWT**. The token's SHA-256 digest indexes a server-side Redis session record. |
+| Token generation / lookup | `node:crypto` random bytes + SHA-256 session key; session resolution in `packages/utils/src/auth.ts` |
+| OTP digest | HMAC-SHA256 keyed by `OTP_HMAC_SECRET`; this secret is **not** a JWT signing key. |
 | Login endpoint | `POST /auth/otp/send` → `POST /auth/otp/verify` (phone + OTP) |
 | Partner login | `POST /auth/partner/register` → `POST /auth/otp/verify` with `role: "partner"` |
 | Session | `POST /auth/refresh` (single-use 7-day refresh token) · `POST /auth/logout` (server-side revoke) |
 | Browser session | ADR-024: production uses HttpOnly `__Host-faltu_session` (`Path=/`, `Secure`, no `Domain`); development/test use `faltu_session`. CSRF remains non-HttpOnly `faltu_csrf`; refresh remains HttpOnly `faltu_refresh` (`Path=/auth`). Cookies use `SameSite=Strict`. Web consoles do not persist bearer tokens in `localStorage`. |
-| Claims | `sub` (user id), `role` (default `buyer`), optional `storeId`, `jti` (session id) |
-| TTL | 24 hours (`setExpirationTime('24h')`) |
+| Session record | `sub`, database-derived `role`, optional database-backed `storeId`, session-family `jti`, and restriction state live in Redis; claims are not self-authenticating JWT claims. |
+| Access session TTL | 24 hours by default (`SESSION_TTL_SEC`) |
 | Middleware | `expressAuth` (optional parse) + `attachCookieAuth` (cookie parse) + `requireAuth` (hard 401) + `revocationGuard` |
 
 ### Public routes (no auth)
@@ -33,7 +34,7 @@ All `/orders`, `/payments`, `/inventory` routes use `requireAuth`.
 ### Middleware behavior
 
 ```text
-Authorization: Bearer <jwt>   (or the HttpOnly session cookie)
+Authorization: Bearer <opaque-session-token>   (or the HttpOnly session cookie)
         │
         ▼
   expressAuth ── invalid/missing → req.user unset (anonymous)
@@ -49,15 +50,15 @@ Authorization: Bearer <jwt>   (or the HttpOnly session cookie)
   handler (may check ownership / role)
 ```
 
-Invalid or expired Bearer tokens now return 401 directly from `expressAuth`; a missing header stays anonymous.
+Invalid or expired opaque bearer session tokens now return 401 directly from `expressAuth`; a missing header stays anonymous.
 
 ## 2. Phone + OTP login
 
 | Step | Endpoint | Notes |
 | --- | --- | --- |
-| 1 | `POST /auth/otp/send` `{ phone, role? }` | 6-digit code, sha256-hashed in Redis (`faltu:auth:otp:*`, 5-min TTL), timing-safe compare. 5 sends/phone/hour, 5 verifies/phone/15 min. Response carries the **server-driven policy**: `{ otpLength, expiresIn, resendAfter, remainingAttempts }` — the client renders the countdown, it never decides it. |
-| 2 | `POST /auth/otp/verify` `{ phone, code, role?, acceptRoles? }` | Buyer path: find-or-create the buyer, issue the JWT. Any other accepted role for an unknown phone is 403 `ROLE_MISMATCH` and does **not** create a buyer. `acceptRoles` is a constraint; the issued role is the database role. Partner path (`role: "partner"`): complete a staged registration, add an outlet for an existing partner, or sign in a known partner — the response then carries `outlets[]`. Store-scoped roles get `storeId` from an active `Staff` row. |
-| 3 | `POST /auth/refresh` `{ token }` or the HttpOnly refresh cookie | Single-use 7-day refresh token → new access token **in the same session** (`jti` preserved). |
+| 1 | `POST /auth/otp/send` `{ phone, role? }` | 6-digit code, stored as an HMAC-SHA256 digest keyed by `OTP_HMAC_SECRET` in Redis (`faltu:auth:otp:*`, 5-minute TTL), compared and atomically consumed once. Phone/global send and verification limits are enforced server-side. Response carries the **server-driven policy**: `{ otpLength, expiresIn, resendAfter, remainingAttempts }` — the client renders the countdown, it never decides it. |
+| 2 | `POST /auth/otp/verify` `{ phone, code, role?, acceptRoles? }` | Buyer path: find-or-create the buyer, create a random opaque session and store the session record in Redis. Any other accepted role for an unknown phone is 403 `ROLE_MISMATCH` and does **not** create a buyer. `acceptRoles` is a constraint; the issued role is the database role. Partner path (`role: "partner"`): complete a staged registration, add an outlet for an existing partner, or sign in a known partner — the response then carries `outlets[]`. Store-scoped roles get `storeId` from an active `Staff` row. |
+| 3 | `POST /auth/refresh` `{ token }` or the HttpOnly refresh cookie | Single-use random 7-day refresh token → new opaque access session **in the same session family** (`jti` preserved). |
 | 4 | `POST /auth/logout` `{ token? }` | Revokes the session id (Redis deny-list `faltu:auth:revoked:<jti>`), drops the presented refresh token, clears the session + CSRF cookies. |
 
 `role` is never trusted for authorization: the server decides the role from the database, and a phone that is not the requested role is refused (`ROLE_MISMATCH`).
@@ -72,24 +73,19 @@ Swiggy's owner app: registered phone → OTP → "enter restaurant details" → 
 | 2 | `POST /auth/otp/verify` `{ phone, code, role: "partner" }` | Creates `User(role=partner)` + the first `Store` — closed (`isOpen=false`, `intakeMode=CLOSED`) and **unapproved** (`approvedAt = null`). Response: `{ token, refreshToken, userId, role, storeId, outlets[] }`. |
 | 3 | `POST /stores/:storeId/approve` (admin) | Stamps `Store.approvedAt`. Until then the partner gets 403 on `PATCH /stores/:storeId/open` and `.../intake` — a restaurant cannot approve itself. |
 | 4 | `GET /me/stores` | The partner's outlets (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt`). |
-| 5 | `POST /me/switch-store` `{ storeId }` | Re-mints the token scoped to that outlet — same session id, so logout revokes it too. |
+| 5 | `POST /me/switch-store` `{ storeId }` | Re-mints the opaque session scoped to that outlet — same session family, so logout revokes it too. |
 
-## 4. Token minting (local)
+## 4. Local demo-session minting
+
+`pnpm mint-token` bypasses OTP and creates a Redis session for a seeded demo identity. It is disabled unless both guards are explicitly set:
 
 ```bash
-node --input-type=module <<'EOF'
-import { signToken } from '@faltu/utils/auth';
-const token = await signToken({
-  sub: '11111111-1111-4111-8111-111111111111',
-  role: 'buyer',
-});
-console.log(token);
-EOF
+NODE_ENV=development ALLOW_DEV_SESSION_MINT=1 pnpm mint-token buyer
 ```
 
-Requires `OTP_HMAC_SECRET` in env (see `.env.example` / [ENV.md](./ENV.md)). Production: secret ≥ 32 characters; never commit real values.
+The script refuses to run unless `NODE_ENV=development` and `ALLOW_DEV_SESSION_MINT=1`. Use only with isolated local Redis and seeded demo accounts. Never point this script at shared, staging or production Redis. The printed credential is an opaque bearer session token; keep it private.
 
-Seed users: [ONBOARDING.md](./ONBOARDING.md) / [API.md](./API.md).
+Normal buyer, rider and partner authentication must use the OTP flow. `AUTH_DEV_LOGIN` is a separate local-only API bypass and must remain disabled outside isolated development.
 
 ## 5. Client usage
 
@@ -126,7 +122,8 @@ Do not implement clients against Planned flows until listed Live in IMPLEMENTATI
 - Short-lived tokens + refresh; refresh tokens are single-use and rotated.
 - Logout is server-side: the session id goes on a deny-list, so every token minted for that login dies (not just the cookies).
 - `User.phone` is unique — one account per phone.
-- Rotate `OTP_HMAC_SECRET` with coordinated redeploy ([SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md)).
+- `OTP_HMAC_SECRET` protects OTP digests; rotate it with a coordinated redeploy ([SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md)).
+- Access tokens are opaque bearer credentials resolved from Redis. Store them in platform secure storage and never log or expose them.
 - TLS at edge in production (not terminated in monolith today).
 - Never log raw tokens (Pino redaction in logger).
 
@@ -149,4 +146,4 @@ See [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) § Authentication.
 
 ## Payment webhook (Stage 1)
 
-`POST /payments/webhook` — header `x-webhook-secret` must match `PAYMENT_WEBHOOK_SECRET`. Not JWT. [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
+`POST /payments/webhook` uses the configured shared secret and/or the provider-specific Razorpay HMAC signature over the raw body. This is provider authentication, not a user session. See [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
