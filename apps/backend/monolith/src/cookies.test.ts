@@ -60,9 +60,9 @@ function call(
 describe('setAuthCookies', () => {
   it('sets HttpOnly session + non-HttpOnly csrf cookies (SameSite=Strict, 24h)', () => {
     const { res, setCookies } = mockRes();
-    setAuthCookies(res, 'jwt.token.here');
+    setAuthCookies(res, 'opaque.token.here');
     const out = setCookies();
-    expect(out).toContain(`${SESSION_COOKIE}=jwt.token.here`);
+    expect(out).toContain(`${SESSION_COOKIE}=opaque.token.here`);
     expect(out).toContain('HttpOnly');
     expect(out).toContain('SameSite=Strict');
     expect(out).toContain('Max-Age=86400');
@@ -89,9 +89,9 @@ describe('production session-cookie hardening', () => {
     try {
       const productionCookies = await import('./cookies.js');
       const { res, setCookies } = mockRes();
-      productionCookies.setAuthCookies(res, 'jwt.production');
+      productionCookies.setAuthCookies(res, 'opaque.production');
       const out = setCookies();
-      const sessionLine = out.split(String.fromCharCode(10)).find((line) => line.startsWith('__Host-faltu_session=jwt.production'));
+      const sessionLine = out.split(String.fromCharCode(10)).find((line) => line.startsWith('__Host-faltu_session=opaque.production'));
       expect(sessionLine).toBeDefined();
       expect(sessionLine).toContain('Secure');
       expect(sessionLine).toContain('Path=/');
