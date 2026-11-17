@@ -195,3 +195,11 @@ These are source-level changes only. Unit tests, typecheck, Android build, emula
 
 45. **Picker/packer capability split:** picker-only quantity steppers, scan confirmation, short reasons and substitutions are now hidden from packer sessions. The packer can review the order and use the pack transition only after the picker has claimed it and every line has a completed decision.
 46. **Server enforcement:** the picklist PATCH route now calls the existing `canUpdatePicklist` policy, which requires role `picker`, order status `PICKING`, and `pickerId === user.sub`. Packer, partner, manager, admin and kitchen cannot write line quantities even if they call the endpoint directly. A route-level regression test exercises packer denial and assigned-picker success.
+
+
+## Picker/packer continuation verification — 2026-11-17
+
+- Latest source changes inspected at route-test commit `99c9c9de07409c59d1605fdc8a01f6dc69a4995f`; latest PR head before this note: `1a521cd8ca2a6012c7dd088c95f5651b3fe6cb23`.
+- CI run `44113070255` and Mobile CI run `44113070232` both concluded `failure`. Returned job records again had `steps: null` and no job log URLs. There is no executable evidence that tests, typecheck, integration or Android builds ran.
+- Do not interpret these results as a code test failure or a passing check. Local test/build, emulator, physical device and TalkBack checks remain unverified.
+- PR #277 remains `open` and merged: `false`; PR #278 remains stacked on it.
