@@ -22,6 +22,7 @@ import {
   floorTransition,
   keysFor,
   lineKey,
+  pickLineMutationKey,
   progressSummary,
   scanVerdict,
   scannedQty,
@@ -75,7 +76,9 @@ export function PickingScreen({
   const shortUnits = summary.shortfallUnits + summary.shortPickedUnits;
 
   /** A write is in flight for this line — do not stack another. */
-  const busyFor = (productId: string) => state.pendingOrders.has(productId);
+  // A single server picklist PATCH updates the whole order snapshot. Lock all
+  // line controls in this order until that response is reconciled.
+  const busyFor = (_productId: string) => state.pendingOrders.has(id);
 
   /** Current line, its hydrated product, and the order list re-keyed by index. */
   const { current, sortedLines } = useMemo(() => {
@@ -98,11 +101,11 @@ export function PickingScreen({
 
   /** A rejected write for a line this order owns, named for the operator. */
   const lineErrors = sortedLines
-    .filter((r) => state.orderErrors[r.line.productId])
+    .filter((r) => state.lineErrors[pickLineMutationKey(id, r.line.productId)])
     .map((r) => ({
       productId: r.line.productId,
       name: r.product?.name ?? shortId(r.line.productId),
-      message: state.orderErrors[r.line.productId] as string,
+      message: state.lineErrors[pickLineMutationKey(id, r.line.productId)] as string,
     }));
 
   /**
