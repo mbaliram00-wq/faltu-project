@@ -450,7 +450,17 @@ function renderTodayKpis(summary: ReturnType<typeof summarizeOrders>, deliveredT
     return '<p class="data-unavailable" role="alert">Today metrics could not be refreshed. Counts and sales are hidden rather than presented as zero. Retry to reload.</p>';
   }
   return `
-${renderTodayKpis(summary, deliveredToday, cancelledToday)}
+      <div class="kpi-strip" role="group" aria-label="Store summary">
+        <div class="kpi"><span class="kpi-value">${summary.total}</span><span class="kpi-label">Orders</span></div>
+        <div class="kpi"><span class="kpi-value">${escapeHtml(paisaShort(summary.revenuePaisa))}</span><span class="kpi-label">Revenue</span></div>
+        <div class="kpi"><span class="kpi-value">${summary.total ? escapeHtml(paisa(summary.avgOrderPaisa)) : '—'}</span><span class="kpi-label">Avg order</span></div>
+        <div class="kpi kpi-warn"><span class="kpi-value">${summary.unaccepted}</span><span class="kpi-label">To accept</span></div>
+        <div class="kpi"><span class="kpi-value">${summary.preparing}</span><span class="kpi-label">Preparing</span></div>
+        <div class="kpi"><span class="kpi-value">${summary.readyToDispatch}</span><span class="kpi-label">To dispatch</span></div>
+        <div class="kpi"><span class="kpi-value">${summary.inDelivery}</span><span class="kpi-label">In delivery</span></div>
+        <div class="kpi"><span class="kpi-value">${deliveredToday}</span><span class="kpi-label">Delivered</span></div>
+        <div class="kpi"><span class="kpi-value">${cancelledToday}</span><span class="kpi-label">Cancelled</span></div>
+      </div>
   `;
 }
 function renderDashboard(): string {
@@ -467,7 +477,7 @@ function renderDashboard(): string {
         lowCount: stockSummary.lowCount,
         tone: stockSummary.outCount ? 'status-error' : stockSummary.lowCount ? 'status-warning' : 'status-success',
         label: stockSummary.outCount ? `${stockSummary.outCount} out of stock` : stockSummary.lowCount ? `${stockSummary.lowCount} low stock` : 'stock healthy',
-        unavailable: false,
+        unavailable: refreshIssues.includes('Stock summary'),
       }
     : { outCount: 0, lowCount: 0, tone: 'status-warning', label: 'stock status unavailable', unavailable: true };
 
@@ -510,17 +520,7 @@ function renderDashboard(): string {
     ${ops ? `
     <section class="card" aria-busy="${loading}">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Today</h2>
-      <div class="kpi-strip" role="group" aria-label="Store summary">
-        <div class="kpi"><span class="kpi-value">${summary.total}</span><span class="kpi-label">Orders</span></div>
-        <div class="kpi"><span class="kpi-value">${escapeHtml(paisaShort(summary.revenuePaisa))}</span><span class="kpi-label">Revenue</span></div>
-        <div class="kpi"><span class="kpi-value">${summary.total ? escapeHtml(paisa(summary.avgOrderPaisa)) : '—'}</span><span class="kpi-label">Avg order</span></div>
-        <div class="kpi kpi-warn"><span class="kpi-value">${summary.unaccepted}</span><span class="kpi-label">To accept</span></div>
-        <div class="kpi"><span class="kpi-value">${summary.preparing}</span><span class="kpi-label">Preparing</span></div>
-        <div class="kpi"><span class="kpi-value">${summary.readyToDispatch}</span><span class="kpi-label">To dispatch</span></div>
-        <div class="kpi"><span class="kpi-value">${summary.inDelivery}</span><span class="kpi-label">In delivery</span></div>
-        <div class="kpi"><span class="kpi-value">${deliveredToday}</span><span class="kpi-label">Delivered</span></div>
-        <div class="kpi"><span class="kpi-value">${cancelledToday}</span><span class="kpi-label">Cancelled</span></div>
-      </div>
+${renderTodayKpis(summary, deliveredToday, cancelledToday)}
       <div class="row" style="gap:.4rem;flex-wrap:wrap">
         <button type="button" id="dash-accept" class="ghost"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Review ${summary.unaccepted} to accept</button>
         <button type="button" id="dash-accept-all"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''} aria-label="Accept all ${summary.unaccepted} orders waiting for acceptance">Accept all ${summary.unaccepted}</button>
@@ -585,7 +585,7 @@ function render() {
       ${loadFailed ? '<p role="alert" class="badge status-error">Refresh failed. Reload before changing orders or stock.</p>' : ''}
       ${refreshIssues.length ? `<p role="alert" class="badge status-warning">Some data could not be refreshed: ${escapeHtml(refreshIssues.join(', '))}. Last confirmed values are retained; retry before treating these sections as empty.</p>` : ''}
       ${me && !storeId() ? '<p role="alert" class="badge status-error">No store is assigned to this account. Ask an admin before changing stock or orders.</p>' : ''}
-      <p class="muted store-command">${store?.name ? escapeHtml(store.name) : 'Store ops'}${store?.intakeMode && store.intakeMode !== 'OPEN' ? ` · ${escapeHtml(store.intakeMode.toLowerCase())}` : store?.isOpen === false ? ' · Closed' : store?.openNow === false ? ' · Closed for hours' : store?.openNow === true ? ' · Open' : ''}${me ? ` · ${escapeHtml(me.role)}` : ''}
+      <div class="muted store-command">${store?.name ? escapeHtml(store.name) : 'Store ops'}${store?.intakeMode && store.intakeMode !== 'OPEN' ? ` · ${escapeHtml(store.intakeMode.toLowerCase())}` : store?.isOpen === false ? ' · Closed' : store?.openNow === false ? ' · Closed for hours' : store?.openNow === true ? ' · Open' : ''}${me ? ` · ${escapeHtml(me.role)}` : ''}
         ${ops && storeId() ? `<button type="button" id="toggle-open"${lock()}>${store?.isOpen === false ? 'Reopen store' : 'Close store'}</button>
         <label class="field" style="display:inline-flex">Intake
           <select id="intakeMode"${lock()}>
@@ -595,7 +595,7 @@ function render() {
         <span class="badge" id="live" role="status">${wsLive ? 'LIVE' : 'SYNCING'}</span>
         ${lastSyncAt ? `<span class="muted" style="font-size:.75rem">synced ${escapeHtml(relativeTime(lastSyncAt) || 'just now')}</span>` : ''}
         <button type="button" class="ghost" id="themeToggle">${document.documentElement.classList.contains('dark') ? 'Light mode' : 'Dark mode'}</button>
-      </p>
+      </div>
 
       <section class="card">
         ${
@@ -1095,7 +1095,7 @@ function renderOrders(): string {
               <td class="nowrap">${escapeHtml(paisa(o.totalPaisa ?? 0))}</td>
               <td class="muted nowrap">${escapeHtml(relativeTime(o.createdAt) || '—')}</td>
               <td class="row">
-                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
+                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
 
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'STORE_ACCEPTED' ? '<span class="badge status-info">Waiting for picker</span>' : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PICKING' ? '<span class="badge status-info">Picking in progress</span>' : ''}
