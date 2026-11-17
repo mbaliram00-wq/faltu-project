@@ -36,11 +36,11 @@
 | `apps/backend/monolith/src/account-delete.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 8 tests |
-| `apps/backend/monolith/src/auth-account.test.ts` | monolith | 4 tests |
-| `apps/backend/monolith/src/auth-otp.test.ts` | monolith | 28 tests |
+| `apps/backend/monolith/src/auth-account.test.ts` | monolith | 5 tests |
+| `apps/backend/monolith/src/auth-otp.test.ts` | monolith | 30 tests |
 | `apps/backend/monolith/src/auth-partner.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/auth-revoke.test.ts` | monolith | 4 tests |
-| `apps/backend/monolith/src/cookies.test.ts` | monolith | 11 tests |
+| `apps/backend/monolith/src/cookies.test.ts` | monolith | 13 tests |
 | `apps/backend/monolith/src/failure-counters.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/fulfilment.test.ts` | monolith | 6 tests |
 | `apps/backend/monolith/src/metrics-auth.test.ts` | monolith | 7 tests |
@@ -370,7 +370,7 @@
 | --- | --- | --- |
 | `apps/backend/monolith/src/auth-otp.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
-| `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 8 tests |
+| `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 9 tests |
 | `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 14 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 11 tests |
