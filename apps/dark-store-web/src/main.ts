@@ -328,6 +328,8 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     stockLevelsError = '';
     stockLevelsSyncedAt = null;
     stockQuery = '';
+    orderSearch = '';
+    buyerFilter = '';
     countDraft.clear();
     countMode = false;
     scanRequestId += 1;
@@ -377,6 +379,15 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     invScanHit = null;
     scanInventoryLevel = null;
     scanInventoryError = '';
+    scanLookupError = '';
+    invScanResult = '';
+    invScanBarcode = '';
+    invScanCount = '';
+    countDraft.clear();
+    countMode = false;
+    stockQuery = '';
+    orderSearch = '';
+    buyerFilter = '';
     store = null;
     dispatchQueue = [];
     riderLoads = [];
