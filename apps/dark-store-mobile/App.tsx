@@ -1058,7 +1058,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         return true;
       }),
     );
-  }, [orders, orderView, statusFilter, search, invFor, slaMinutes, now]);
+  }, [orders, products, orderView, statusFilter, search, invFor, slaMinutes, now]);
 
   const filteredProducts = useMemo(
     () =>
