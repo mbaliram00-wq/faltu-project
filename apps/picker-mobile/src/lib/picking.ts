@@ -233,6 +233,11 @@ export function lineKey(productId: string, index: number): string {
   return `${productId}#${index}`;
 }
 
+/** Stable identity for an in-flight write or error on one order line. */
+export function pickLineMutationKey(orderId: string, productId: string): string {
+  return JSON.stringify([String(orderId), String(productId)]);
+}
+
 export interface LineProgress {
   /** Units the picker physically placed in the bag. */
   pickedQty: number;
