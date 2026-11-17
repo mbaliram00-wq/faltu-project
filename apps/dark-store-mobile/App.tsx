@@ -406,19 +406,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     say('Signed out');
   }, [clearSession, say]);
 
-  const switchToStore = useCallback(
-    async (sid: string) => {
-      const r = await api.switchStore(sid);
-      setToken(r.token);
-      setTokenDraft(r.token);
-      await SecureStore.setItemAsync(TOKEN_KEY, r.token);
-      setSelected(null);
-      setPickupHandoverCodes({});
-      say(`Switched to ${r.storeName}`, 'success');
-    },
-    [api, say],
-  );
-
   /* ── Data loading ────────────────────────────────────────────────────── */
 
   const load = useCallback(
@@ -485,6 +472,24 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       }
     },
     [api, say],
+  );
+
+  const switchToStore = useCallback(
+    async (sid: string) => {
+      const r = await api.switchStore(sid);
+      // Bearer clients get the same token back; cookie clients keep their
+      // HttpOnly cookie. The active store scope is always re-read from /me.
+      if (r.token) {
+        setToken(r.token);
+        setTokenDraft(r.token);
+        await SecureStore.setItemAsync(TOKEN_KEY, r.token);
+      }
+      setSelected(null);
+      setPickupHandoverCodes({});
+      await load({ quiet: true });
+      say(`Switched to ${r.storeName}`, 'success');
+    },
+    [api, load, say],
   );
 
   useEffect(() => {
