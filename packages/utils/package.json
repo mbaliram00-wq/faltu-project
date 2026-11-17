@@ -97,7 +97,7 @@
       "import": "./dist/phone.js",
       "default": "./dist/phone.js"
     },
-    "./login-otp": {
+    "./idempotency": {\n      "types": "./dist/idempotency.d.ts",\n      "import": "./dist/idempotency.js",\n      "default": "./dist/idempotency.js"\n    },\n    "./login-otp": {
       "types": "./dist/login-otp.d.ts",
       "import": "./dist/login-otp.js",
       "default": "./dist/login-otp.js"
