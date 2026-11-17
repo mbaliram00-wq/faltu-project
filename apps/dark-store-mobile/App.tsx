@@ -54,7 +54,7 @@ import { relativeTime } from '@faltu/utils/time';
 import { paisa } from '@faltu/utils/ui';
 import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t, LOCALES, type Locale } from './src/copy';
-import { showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
+import { canAcceptStoreOrder, showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
 import {
   Btn,
   Card,
@@ -1088,7 +1088,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const aging = urgency.kind === 'aging';
     // State-aware CTA — never show Accept for every order.
     const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
-      st === 'PAYMENT_CONFIRMED' && opsMutations && (me?.role === 'manager' || me?.role === 'admin')
+      st === 'PAYMENT_CONFIRMED' && opsMutations && canAcceptStoreOrder(me?.role)
 
         ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
         : st === 'PACKED' && opsMutations
@@ -1549,7 +1549,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Text style={{ color: colors.text, flex: 1, textAlign: 'right' }}>{String(o.deliveryNote)}</Text>
             </View>
           ) : null}
-          {opsMutations && (me?.role === 'partner' || me?.role === 'admin') && st === 'PAYMENT_CONFIRMED' ? (
+          {opsMutations && canAcceptStoreOrder(me?.role) && st === 'PAYMENT_CONFIRMED' ? (
             <View style={{ marginTop: space.sm }}>
               <Btn title={t(locale, 'acceptOrder')} disabled={degraded} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
             </View>
