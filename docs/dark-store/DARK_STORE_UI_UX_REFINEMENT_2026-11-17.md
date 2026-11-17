@@ -140,3 +140,6 @@ The release gate remains unchanged: keep PR #278 in draft; obtain executable CI 
 33. **Quick restock parity in mobile:** wired the documented +10 and +50 controls into the Add mode of the existing stock-adjustment sheet. Both actions require an explicit confirmation, use the same idempotent restock handler, show operation loading state and are disabled while another action is running or the app is degraded. The help copy now matches actual controls.
 34. **Stock-count batching:** web and mobile sort count drafts by product ID, submit the next batch of at most 50 lines, remove only API-confirmed lines from the draft, and retain the remainder for the next post. The confirmation and success copy state how many lines remain. Failed writes preserve the complete attempted batch and its idempotency key for retry; no later draft lines are silently dropped.
 
+
+
+33. **Dashboard queue isolation:** the web dashboard now fetches the oldest 50 `PAYMENT_CONFIRMED` orders independently of the Orders screen's buyer/status filters. It labels a 50-row result as potentially capped and displays an explicit unavailable state if the queue read fails. Queue-read failure is scoped to the dashboard queue; it does not unnecessarily disable unrelated inventory or dispatch mutations. A regression contract covers the independent query and scoped error state.
