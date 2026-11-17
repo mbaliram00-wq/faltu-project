@@ -124,8 +124,9 @@ export async function issueRefreshToken(
  *   result == ''       no row (missing/expired) OR the row's session id is on
  *                      the revocation deny-list — the row is consumed either
  *                      way and the caller must fail closed (no successor)
- *   result == <value>  the (now deleted) row: 'userId' or 'userId:jti' —
- *                      caller may rotate into the same session id
+ *   result == <value>  the (now deleted) row: 'userId:jti:role' for current
+ *                      credentials, or an older role-less row that the route
+ *                      rejects and requires the user to re-authenticate
  * A returned value cannot resurrect anything: its row is already gone.
  */
 export const REFRESH_CONSUME_SCRIPT = `
