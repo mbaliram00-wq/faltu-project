@@ -17,7 +17,7 @@
 | OTP digest | HMAC-SHA256 keyed by `OTP_HMAC_SECRET`; this secret is **not** a JWT signing key. |
 | Login endpoint | `POST /auth/otp/send` → `POST /auth/otp/verify` (phone + OTP) |
 | Partner login | `POST /auth/partner/register` → `POST /auth/otp/verify` with `role: "partner"` |
-| Session | `POST /auth/refresh` (single-use 7-day refresh token) · `POST /auth/logout` (server-side revoke) |
+| Session | `POST /auth/refresh` (single-use 7-day opaque refresh token bound to the role at issuance) · `POST /auth/logout` (server-side revoke) |
 | Browser session | ADR-024: production uses HttpOnly `__Host-faltu_session` (`Path=/`, `Secure`, no `Domain`); development/test use `faltu_session`. CSRF remains non-HttpOnly `faltu_csrf`; refresh remains HttpOnly `faltu_refresh` (`Path=/auth`). Cookies use `SameSite=Strict`. Web consoles do not persist bearer tokens in `localStorage`. |
 | Session record | `sub`, database-derived `role`, optional database-backed `storeId`, session-family `jti`, and restriction state live in Redis; claims are not self-authenticating JWT claims. |
 | Access session TTL | 24 hours by default (`SESSION_TTL_SEC`) |
@@ -52,9 +52,11 @@ Authorization: Bearer <opaque-session-token>   (or the HttpOnly session cookie)
 
 Invalid or expired opaque bearer session tokens now return 401 directly from `expressAuth`; a missing header stays anonymous.
 
-### Current account role enforcement (HTTP)
+### Current account role enforcement (HTTP and refresh)
 
-Every authenticated HTTP request loads the current `User.deletedAt` and `User.role` from PostgreSQL. The role in the Redis session must match the current database role. If the role has changed, the request is rejected with 401 and that login's session family is revoked; the user must authenticate again. Store-scoped roles still require an active Staff assignment for the session store, and partners still require current ownership of the selected outlet.
+Every authenticated HTTP request loads the current `User.deletedAt` and `User.role` from PostgreSQL. The role in the Redis session must match the current database role. If the role has changed, the request is rejected with 401 and that login's session family is revoked; the user must authenticate again.
+
+Refresh credentials also bind the role at issuance. `POST /auth/refresh` compares the stored role with the current database role before creating a successor session. A role mismatch revokes the session family and returns 401. Pre-upgrade refresh rows do not contain an issuance role; they are consumed and rejected, so users holding those older credentials must complete OTP sign-in once after this rollout. Store-scoped roles still require an active Staff assignment for the session store, and partners still require current ownership of the selected outlet.
 
 ### Browser CSRF authentication-source enforcement
 
@@ -66,7 +68,7 @@ The global middleware records whether the request was authenticated by a success
 | --- | --- | --- |
 | 1 | `POST /auth/otp/send` `{ phone, role? }` | 6-digit code, stored as an HMAC-SHA256 digest keyed by `OTP_HMAC_SECRET` in Redis (`faltu:auth:otp:*`, 5-minute TTL), compared and atomically consumed once. Phone/global send and verification limits are enforced server-side. Response carries the **server-driven policy**: `{ otpLength, expiresIn, resendAfter, remainingAttempts }` — the client renders the countdown, it never decides it. |
 | 2 | `POST /auth/otp/verify` `{ phone, code, role?, acceptRoles? }` | Buyer path: find-or-create the buyer, create a random opaque session and store the session record in Redis. Any other accepted role for an unknown phone is 403 `ROLE_MISMATCH` and does **not** create a buyer. `acceptRoles` is a constraint; the issued role is the database role. Partner path (`role: "partner"`): complete a staged registration, add an outlet for an existing partner, or sign in a known partner — the response then carries `outlets[]`. Store-scoped roles get `storeId` from an active `Staff` row. |
-| 3 | `POST /auth/refresh` `{ token }` or the HttpOnly refresh cookie | Single-use random 7-day refresh token → new opaque access session **in the same session family** (`jti` preserved). |
+| 3 | `POST /auth/refresh` `{ token }` or the HttpOnly refresh cookie | Single-use random 7-day refresh token bound to the issuance role → new opaque access session **in the same session family** (`jti` preserved), only when the current DB role still matches. Older role-less refresh rows are rejected; OTP sign-in is required. |
 | 4 | `POST /auth/logout` `{ token? }` | Revokes the session id (Redis deny-list `faltu:auth:revoked:<jti>`), drops the presented refresh token, clears the session + CSRF cookies. |
 
 `role` is never trusted for authorization: the server decides the role from the database, and a phone that is not the requested role is refused (`ROLE_MISMATCH`).
