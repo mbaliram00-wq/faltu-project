@@ -2482,7 +2482,7 @@ function render() {
       void client()
         .switchStore(id)
         .then(async (r) => {
-          token = r.token;
+          if (r.token) token = r.token;
           tokenDraft = '';
           restartOpsSocket();
           expandedIds.clear();
