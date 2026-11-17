@@ -220,11 +220,11 @@ export function PickingScreen({
             <View
               style={styles.progressWrap}
               accessibilityRole="progressbar"
-              accessibilityLabel={`${t('picked')} ${progressStats.handledLines} of ${progressStats.totalLines}`}
+              accessibilityLabel={`${t('recorded')} ${progressStats.handledLines} of ${progressStats.totalLines}`}
             >
               <View style={styles.progressRow}>
                 <Text style={[styles.progressLabel, { color: theme.colors.text }]}>
-                  {t('picked')} {progressStats.handledLines}/{progressStats.totalLines}
+                  {t('recorded')} {progressStats.handledLines}/{progressStats.totalLines}
                 </Text>
                 <Text style={[styles.progressPct, { color: theme.colors.textMuted }]}>{progressStats.percent}%</Text>
               </View>
