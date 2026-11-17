@@ -13,13 +13,13 @@ World-class here means an operator finishes the real job faster, with fewer mist
 
 One install for grocery / dark-store ops. Session role picks the queue. Tabs do not rebuild mid-task.
 
-| JWT role today | Surface | Home |
+| Session role today | Surface | Home |
 |---|---|---|
 | `picker` | Faltu Picker | Claims assigned grocery work, records picked quantities, handles substitutions and progresses only its own claimed task |
 | `packer` | Faltu Picker | Reads claimed work and seals a picker-claimed order; no picklist writes or task claiming |
 | `partner`, `manager`, anyone else | Dark Store Console Ops | Store acceptance, inventory, permitted cancellation and dispatch; floor progress is read-only |
 
-Owner, inventory manager, and store staff are jobs in the target model. They are not JWT roles. Do not paint a tab for a role the token cannot enforce. See `research/BACKEND_REQUIREMENTS.md`.
+Owner, inventory manager, and store staff are jobs in the target model. They are not session roles. Do not paint a tab for a role the session role cannot enforce. See `research/BACKEND_REQUIREMENTS.md`.
 
 Header, every screen: store **name**, person role, Open/Closed from `openNow`. If the name has not loaded, say unknown. Do not lead with an 8-character store id once `store.name` exists.
 
