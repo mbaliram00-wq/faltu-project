@@ -24,11 +24,13 @@ import '@faltu/web-tokens/components.css';
 import { escapeHtml, short, bindEvent, paisa, paisaShort, captureFocus, restoreFocus } from '@faltu/utils/ui';
 import { LoginOtpError, clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { relativeTime } from '@faltu/utils/time';
+import { createIdempotencyKeyStore, runIdempotentMutation } from '@faltu/utils/idempotency';
 import { statusTone, summarizeOrders, stockAlerts, OPEN_ORDER_STATUSES, statusLabel, sortOrdersForOps, pendingAcceptance, surfaceFor, showsOpsMutations, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
 import './style.css';
 import { createRefreshScheduler } from './refresh-scheduler';
 import { presentStockLevel } from './stock-presentation';
 import { matchesOrderSearch } from './order-search';
+import { todayOrdersQuery } from './today-orders-query';
 import { canMutateScannedProduct, canMutateStock } from './inventory-actions';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -69,6 +71,7 @@ let authCode = '';
 let authPhase: 'phone' | 'otp' = 'phone';
 let authError = '';
 const LOW_STOCK_QTY = 5;
+const stockMutationAttempts = createIdempotencyKeyStore();
 let activeTab = 'orders';
 let todayOrders: Order[] = [];
 let todayOrdersCapped = false;
@@ -359,7 +362,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   // Urgency first: acceptance/picking queues before transit/terminal, FIFO inside.
   orders = sortOrdersForOps(await api.listOrders(Object.keys(q).length ? q : undefined));
   try {
-    todayOrders = await api.listOrders({ ...q, ...todayRange(), limit: 200 });
+    todayOrders = await api.listOrders(todayOrdersQuery(todayRange()));
     // listOrders is capped at 200; exactly 200 rows is ambiguous and cannot safely be treated as a complete day.
     todayOrdersCapped = todayOrders.length >= 200;
   } catch {
@@ -819,9 +822,18 @@ function render() {
     invScanCount = (document.querySelector('#scanCountQty') as HTMLInputElement).value.replace(/\D/g, '');
   });
   bindEvent(document.querySelector('#scanRestock10'), 'click', () => {
-    if (!invScanHit || !scanInventoryLevel) return;
+    const sid = storeId();
+    const hit = invScanHit;
+    if (!sid || !hit || !scanInventoryLevel) return;
+    const scope = JSON.stringify(['restock', sid, hit.id, 10]);
     loading = true;
-    void client().restockInventory(storeId(), invScanHit.id, 10).then(() => refresh()).then(() => setStatus(`Restocked +10 ${invScanHit?.name ?? ''}`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
+    render();
+    void runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+      client().restockInventory(sid, hit.id, 10, { idempotencyKey }),
+    ).then((result) => {
+      if (!result) { setStatus('This stock update is already being submitted'); return; }
+      return refresh().then(() => setStatus(`Restocked +10 ${hit.name}`));
+    }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#scanCountPost'), 'click', () => {
     if (!invScanHit || invScanCount === '') return;
@@ -830,9 +842,20 @@ function render() {
       return;
     }
     const hit = invScanHit;
+    const sid = storeId();
     const qty = Number(invScanCount);
+    if (!sid || !Number.isSafeInteger(qty) || qty < 0) { setStatus('Enter a valid whole-number count'); return; }
+    const lines = [{ productId: hit.id, countedQty: qty }];
+    const scope = JSON.stringify(['count', sid, lines]);
     loading = true;
-    void client().postInventoryCount(storeId(), [{ productId: hit.id, countedQty: qty }]).then(() => refresh()).then(() => { invScanCount = ''; setStatus(`Count posted · ${hit.name}`); }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
+    render();
+    void runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+      client().postInventoryCount(sid, lines, { idempotencyKey }),
+    ).then((result) => {
+      if (!result) { setStatus('This count is already being submitted'); return; }
+      invScanCount = '';
+      return refresh().then(() => setStatus(`Count posted · ${hit.name}`));
+    }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#storeSwitch'), 'change', () => {
     const sel = document.querySelector('#storeSwitch') as HTMLSelectElement;
@@ -930,6 +953,10 @@ function render() {
   bindEvent(document.querySelector('#stockRetry'), 'click', () => { void loadStock(true); });
   document.querySelectorAll('[data-accept]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
+      if (!me || !['partner', 'manager', 'admin'].includes(me.role)) {
+        setStatus('This role cannot accept grocery orders');
+        return;
+      }
       const id = (btn as HTMLElement).dataset['accept']!;
       loading = true;
       void client().transitionOrderStatus(id, 'STORE_ACCEPTED').then(() => refresh()).then(() => setStatus(`Accepted ${short(id)}`)).catch((e) => {
@@ -965,20 +992,36 @@ function render() {
   // "Assign" action that walked PICKING→PACKED→assign from the Orders tab.
   document.querySelectorAll('[data-restock]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
+      const sid = storeId();
       const productId = (btn as HTMLElement).dataset['restock']!;
       const name = products.find((p) => p.id === productId)?.name ?? short(productId);
-      if (!window.confirm(`Add 10 units of ${name}?`)) return;
+      if (!sid || !window.confirm(`Add 10 units of ${name}?`)) return;
+      const scope = JSON.stringify(['restock', sid, productId, 10]);
       loading = true;
-      void client().restockInventory(storeId(), productId, 10).then(() => refresh()).then(() => setStatus(`Restocked +10 ${short(productId)}`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
+      render();
+      void runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+        client().restockInventory(sid, productId, 10, { idempotencyKey }),
+      ).then((result) => {
+        if (!result) { setStatus('This stock update is already being submitted'); return; }
+        return refresh().then(() => setStatus(`Restocked +10 ${short(productId)}`));
+      }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
     });
   });
   document.querySelectorAll('[data-restock50]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
+      const sid = storeId();
       const productId = (btn as HTMLElement).dataset['restock50']!;
       const name = products.find((p) => p.id === productId)?.name ?? short(productId);
-      if (!window.confirm(`Add 50 units of ${name}?`)) return;
+      if (!sid || !window.confirm(`Add 50 units of ${name}?`)) return;
+      const scope = JSON.stringify(['restock', sid, productId, 50]);
       loading = true;
-      void client().restockInventory(storeId(), productId, 50).then(() => refresh()).then(() => setStatus(`Restocked +50 ${short(productId)}`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
+      render();
+      void runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+        client().restockInventory(sid, productId, 50, { idempotencyKey }),
+      ).then((result) => {
+        if (!result) { setStatus('This stock update is already being submitted'); return; }
+        return refresh().then(() => setStatus(`Restocked +50 ${short(productId)}`));
+      }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
     });
   });
   bindEvent(document.querySelector('#countToggle'), 'click', () => {
@@ -1001,14 +1044,28 @@ function render() {
     }
     const lines = [...countDraft.entries()]
       .filter(([, v]) => v !== '')
-      .map(([productId, v]) => ({ productId, countedQty: Number(v) }));
+      .map(([productId, v]) => ({ productId, countedQty: Number(v) }))
+      .sort((a, b) => a.productId.localeCompare(b.productId));
     if (lines.length === 0) { setStatus('Type a counted qty first — blank lines stay unchanged'); return; }
+    if (lines.some((line) => !Number.isSafeInteger(line.countedQty) || line.countedQty < 0)) {
+      setStatus('Every count must be a whole number at or above zero');
+      return;
+    }
     if (!window.confirm(`Post count for ${lines.length} line(s)? Uncounted lines stay as they are.`)) return;
+    const sid = storeId();
+    if (!sid) { setStatus('Select a store before posting counts'); return; }
+    const scope = JSON.stringify(['count', sid, lines]);
     loading = true;
-    void client().postInventoryCount(storeId(), lines)
-      .then((r) => refresh().then(() => setStatus(`Count posted for ${r.counted} line(s)`)))
-      .catch((e) => setStatus(friendlyError(e)))
-      .finally(() => { loading = false; countDraft.clear(); countMode = false; render(); });
+    render();
+    void runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+      client().postInventoryCount(sid, lines, { idempotencyKey }),
+    ).then((result) => {
+      if (!result) { setStatus('This count is already being submitted'); return; }
+      countDraft.clear();
+      countMode = false;
+      return refresh().then(() => setStatus(`Count posted for ${result.counted} line(s)`));
+    }).catch((e) => setStatus(friendlyError(e)))
+      .finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#invCamBtn'), 'click', () => {
     // Native BarcodeDetector only — no JS scanner lib. Unsupported browser says so.
