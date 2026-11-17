@@ -4,6 +4,7 @@ import {
   deriveBlockers,
   groupByCategory,
   groupQueue,
+  hasCompletePickProgress,
   keysFor,
   lineKey,
   pickLineMutationKey,
@@ -271,6 +272,27 @@ describe('lineKey / keysFor', () => {
       `${A}#1`,
       `${B}#2`,
     ]);
+  });
+});
+
+describe('hasCompletePickProgress', () => {
+  const lines = [item({ productId: A }), item({ productId: B })];
+  const keys = keysFor(lines);
+
+  it('requires a server record for each order line', () => {
+    expect(hasCompletePickProgress(lines, {})).toBe(false);
+    expect(hasCompletePickProgress(lines, { [keys[0]!]: { pickedQty: 2 } })).toBe(false);
+  });
+
+  it('accepts explicit zero quantities as known server state', () => {
+    expect(hasCompletePickProgress(lines, {
+      [keys[0]!]: { pickedQty: 0 },
+      [keys[1]!]: { pickedQty: 0 },
+    })).toBe(true);
+  });
+
+  it('treats an empty order as complete', () => {
+    expect(hasCompletePickProgress([], {})).toBe(true);
   });
 });
 
