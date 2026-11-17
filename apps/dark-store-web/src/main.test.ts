@@ -155,6 +155,14 @@ describe('dark-store daily metrics and stock-write contracts', () => {
     throw new Error('dark-store-web src/main.ts not found');
   }
 
+  it('keeps the dashboard acceptance queue independent from Orders filters', async () => {
+    const source = await readMainSource();
+    expect(source).toContain("api.listOrders({ status: 'PAYMENT_CONFIRMED', limit: 50, sort: 'created_asc' })");
+    expect(source).toContain('const waiting = pendingAcceptance(attentionOrders)');
+    expect(source).toContain("refreshIssues.push('Acceptance queue')");
+    expect(source).toContain('attentionOrdersCapped');
+  });
+
   it('keeps daily dashboard totals independent from active order filters', async () => {
     const source = await readMainSource();
     expect(source).toContain('todayOrdersQuery(todayRange())');
