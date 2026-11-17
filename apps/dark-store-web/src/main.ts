@@ -497,10 +497,12 @@ function renderDashboard(): string {
           return pickingDelayed ? `<span class="badge status-error">${pickingDelayed} picking delayed</span>` : '';
         })()}
         ${(() => {
+          if (refreshIssues.includes('Dispatch queue')) return '<span class="badge status-warning">Handoff data unavailable</span>';
           const handoffDelayed = dispatchQueue.filter((q) => (q as { createdAt?: string }).createdAt && (Date.now() - Date.parse(String((q as { createdAt?: string }).createdAt))) > 10 * 60_000).length;
           return handoffDelayed ? `<span class="badge status-error">${handoffDelayed} handoff delayed</span>` : '';
         })()}
         ${(() => {
+          if (refreshIssues.includes('Stock reconciliation')) return '<span class="badge status-warning">Reconciliation unavailable</span>';
           const exc = (reconcileReport?.discrepancies.length ?? 0) + (reconcileReport?.stuckOperations.length ?? 0);
           return exc ? `<span class="badge status-error">${exc} unresolved exception${exc > 1 ? 's' : ''}</span>` : '';
         })()}
@@ -577,7 +579,7 @@ function render() {
       ${loadFailed ? '<p role="alert" class="badge status-error">Refresh failed. Reload before changing orders or stock.</p>' : ''}
       ${refreshIssues.length ? `<p role="alert" class="badge status-warning">Some data could not be refreshed: ${escapeHtml(refreshIssues.join(', '))}. Last confirmed values are retained; retry before treating these sections as empty.</p>` : ''}
       ${me && !storeId() ? '<p role="alert" class="badge status-error">No store is assigned to this account. Ask an admin before changing stock or orders.</p>' : ''}
-      <div class="muted store-command">${store?.name ? escapeHtml(store.name) : 'Store ops'}${store?.intakeMode && store.intakeMode !== 'OPEN' ? ` · ${escapeHtml(store.intakeMode.toLowerCase())}` : store?.isOpen === false ? ' · Closed' : store?.openNow === false ? ' · Closed for hours' : store?.openNow === true ? ' · Open' : ''}${me ? ` · ${escapeHtml(me.role)}` : ''}
+      <div class="muted store-command">${store?.name ? escapeHtml(store.name) : 'Store ops'}${store?.intakeMode && store.intakeMode !== 'OPEN' ? ` · ${escapeHtml(store.intakeMode.toLowerCase())}` : store?.isOpen === false ? ' · Closed' : store?.openNow === false ? ' · Closed for hours' : store?.openNow === true ? ' · Open' : ''}${me ? ` · ${escapeHtml(me.role)}` : ''}${refreshIssues.includes('Store details') ? ' · Last confirmed' : ''}
         ${ops && storeId() ? `<button type="button" id="toggle-open"${lock()}>${store?.isOpen === false ? 'Reopen store' : 'Close store'}</button>
         <label class="field" style="display:inline-flex">Intake
           <select id="intakeMode"${lock()}>
