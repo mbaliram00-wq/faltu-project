@@ -64,7 +64,7 @@ function PickerApp() {
   const { width } = useWindowDimensions();
   const { state, actions } = usePicker();
   const [tab, setTab] = useState<Surface>('queue');
-  const [jwt, setJwt] = useState('');
+  const [sessionToken, setSessionToken] = useState('');
   const [connectTab, setConnectTab] = useState<'phone' | 'token' | 'dev'>('phone');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
@@ -181,7 +181,7 @@ function PickerApp() {
     );
   }
 
-  /** Dev sign-in: mint a seed-picker JWT, then reuse the normal connect path. */
+  /** Dev sign-in: mint a seed-picker opaque session token, then reuse the normal connect path. */
   const devSignIn = () => {
     setDevBusy(true);
     setDevError(null);
@@ -283,8 +283,8 @@ function PickerApp() {
               <TextInput
                 style={s.input}
                 multiline
-                value={jwt}
-                onChangeText={setJwt}
+                value={sessionToken}
+                onChangeText={setSessionToken}
                 placeholder="eyJ…"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -292,12 +292,12 @@ function PickerApp() {
                 accessibilityLabel={t('connectHint')}
               />
               <TouchableOpacity
-                style={[s.primaryBtn, { opacity: jwt.trim() ? 1 : 0.5 }]}
+                style={[s.primaryBtn, { opacity: sessionToken.trim() ? 1 : 0.5 }]}
                 activeOpacity={0.8}
-                disabled={!jwt.trim()}
-                onPress={() => actions.connect(jwt)}
+                disabled={!sessionToken.trim()}
+                onPress={() => actions.connect(sessionToken)}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: !jwt.trim() }}
+                accessibilityState={{ disabled: !sessionToken.trim() }}
                 accessibilityLabel={t('connectAction')}
               >
                 <Text style={s.primaryBtnText}>{t('connectAction')}</Text>
