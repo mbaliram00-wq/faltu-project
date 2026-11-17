@@ -292,6 +292,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 
 ### Audit
 
+| [`audit/architecture-review-2026-11-16-fourth-pass.md`](audit/architecture-review-2026-11-16-fourth-pass.md) | **Current fourth-pass architecture audit** — master SHA `821450aee4172e3632481516a6185d3270388ef6`, newly merged inventory/moderation/mobile work, CI evidence and remaining P0/P1 gates |
 | Document | Purpose |
 | --- | --- |
 | [`audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md`](audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md) | **Latest buyer-mobile UI/UX re-audit** — source-backed findings, device validation gate and prioritized fixes |
