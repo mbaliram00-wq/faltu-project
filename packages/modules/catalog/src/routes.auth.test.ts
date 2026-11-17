@@ -185,6 +185,29 @@ describe('catalog route authorization', () => {
     });
   });
 
+  it('rejects outlet switching when the active access-session record has expired', async () => {
+    activeSession = {
+      sessionId: 'expired-access-session-id',
+      jti: 'expired-login-family-id',
+    };
+
+    // Deliberately do not seed the session key: auth middleware has already
+    // resolved the request, but the record may expire before the mutation.
+    const response = await fetch(`${base}/catalog/me/switch-store`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer expired-access-token',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ storeId: '22222222-2222-4222-8222-222222222222' }),
+    });
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { message: 'Active session has expired; authenticate again' },
+    });
+  });
+
   it('partner can change own store intake', async () => {
     storePartnerId = 'partner-1';
     expect(await req('PATCH', '/catalog/stores/22222222-2222-4222-8222-222222222222/intake', { mode: 'OPEN' })).not.toBe(403);
