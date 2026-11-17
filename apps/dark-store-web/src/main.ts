@@ -667,11 +667,15 @@ function renderDashboard(): string {
       <h2 style="margin:0 0 .6rem;font-size:1rem">Today</h2>
 ${renderTodayKpis(summary, deliveredToday, cancelledToday)}
       <div class="row" style="gap:.4rem;flex-wrap:wrap">
-        ${refreshIssues.includes('Today orders') || todayOrdersCapped ? '<span class="badge status-warning">Today quick actions unavailable: daily order set is incomplete</span>' : `
-        <button type="button" id="dash-accept" class="ghost"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Review ${summary.unaccepted} to accept</button>
-        <button type="button" id="dash-accept-all"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''} aria-label="Accept all ${summary.unaccepted} orders waiting for acceptance">Accept all ${summary.unaccepted}</button>
-        <button type="button" id="auto-assign" class="ghost"${summary.readyToDispatch === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Auto-assign ${summary.readyToDispatch}</button>
+${acceptanceQueueUnavailable || attentionOrdersCapped
+          ? '<span class="badge status-warning">Acceptance actions unavailable: queue is unavailable or capped. Review the full Orders queue.</span>'
+          : refreshIssues.includes('Today orders') || todayOrdersCapped
+            ? '<span class="badge status-warning">Today quick actions unavailable: daily order set is incomplete</span>'
+            : `
+        <button type="button" id="dash-accept" class="ghost"${waiting.length === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Review ${waiting.length} to accept</button>
+        <button type="button" id="dash-accept-all"${waiting.length === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''} aria-label="Accept all ${waiting.length} orders waiting for acceptance">Accept all ${waiting.length}</button>
         `}
+        <button type="button" id="auto-assign" class="ghost"${refreshIssues.includes('Dispatch queue') || summary.readyToDispatch === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Auto-assign ${summary.readyToDispatch}</button>
         <span class="badge ${stock.unavailable ? 'status-warning' : stock.tone}">${stock.unavailable && stock.label !== 'stock status unavailable' ? 'Last confirmed · ' : ''}${stock.label}</span>
         <span class="badge">${refreshIssues.includes('Dispatch queue') ? 'Dispatch queue unavailable' : `${queue} in dispatch queue`}</span>
         <span class="badge">${refreshIssues.includes('Rider availability') ? 'Rider availability unavailable' : `${freeRiders}/${riderLoads.length} riders idle`}</span>
@@ -1163,7 +1167,15 @@ function render() {
     void refresh().then(() => setStatus('Showing orders waiting to be accepted')).catch((e) => setStatus(friendlyError(e)));
   });
   bindEvent(document.querySelector('#dash-accept-all'), 'click', () => {
-    const ids = pendingAcceptance(orders).map((o) => String(o.id));
+    if (!me || !['partner', 'manager', 'admin'].includes(me.role)) {
+      setStatus('This role cannot accept grocery orders');
+      return;
+    }
+    if (acceptanceQueueUnavailable || attentionOrdersCapped) {
+      setStatus('Acceptance queue is unavailable or capped. Review Orders before using bulk acceptance.');
+      return;
+    }
+    const ids = pendingAcceptance(attentionOrders).map((o) => String(o.id));
     if (!ids.length) return;
     if (!window.confirm(`Accept all ${ids.length} orders waiting for acceptance?`)) return;
     loading = true;
