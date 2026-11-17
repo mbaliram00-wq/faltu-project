@@ -1,4 +1,4 @@
-FROM node:24-slim AS builder
+FROM node:26-slim AS builder
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10 --activate
 
@@ -10,7 +10,7 @@ RUN pnpm fetch
 COPY . .
 RUN pnpm install --offline && pnpm -r --filter "./packages/**" build && pnpm --filter @faltu/ws-gateway build
 
-FROM node:24-slim
+FROM node:26-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder --chown=node:node /app .
