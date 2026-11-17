@@ -300,7 +300,9 @@ describe('lineStateOf', () => {
   it('classifies from what the picker recorded', () => {
     expect(lineStateOf(3, undefined)).toBe('PENDING');
     expect(lineStateOf(3, { pickedQty: 3 })).toBe('DONE');
-    expect(lineStateOf(3, { pickedQty: 2 })).toBe('SHORT');
+    expect(lineStateOf(3, { pickedQty: 2 })).toBe('PENDING');
+    expect(lineStateOf(3, { pickedQty: 2, reason: 'NOT_STOCKED' })).toBe('SHORT');
+    expect(lineStateOf(3, { pickedQty: 0, reason: null })).toBe('PENDING');
     expect(lineStateOf(3, { pickedQty: 4 })).toBe('EXCESS');
     expect(lineStateOf(0, { pickedQty: 0 })).toBe('DONE');
   });
@@ -323,10 +325,25 @@ describe('progressSummary', () => {
     });
   });
 
+  it('does not count an initial zero or partial quantity as handled without a reason', () => {
+    const s = progressSummary(lines, keys, {
+      [keys[0]!]: { pickedQty: 0, reason: null },
+      [keys[1]!]: { pickedQty: 1, reason: null },
+    });
+    expect(s).toMatchObject({ handledLines: 0, remainingLines: 3, percent: 0, shortLines: 0, unitsRemaining: 6 });
+  });
+
+  it('counts a zero-quantity short only when the picker records a reason', () => {
+    const s = progressSummary(lines.slice(0, 1), keys.slice(0, 1), {
+      [keys[0]!]: { pickedQty: 0, reason: 'EXPIRED' },
+    });
+    expect(s).toMatchObject({ handledLines: 1, remainingLines: 0, shortLines: 1, unitsRemaining: 0 });
+  });
+
   it('counts a short pick as handled and drops its units from the remainder', () => {
     const s = progressSummary(lines, keys, {
       [keys[0]!]: { pickedQty: 2 },
-      [keys[1]!]: { pickedQty: 1 },
+      [keys[1]!]: { pickedQty: 1, reason: 'NOT_STOCKED' },
     });
     expect(s).toMatchObject({
       handledLines: 2,
@@ -359,7 +376,7 @@ describe('summarisePick with a local pick record', () => {
 
   it('blocks packing on a short pick even though the catalogue had stock', () => {
     const s = summarisePick(order({ items: [item({ quantity: 2 })] }), stock({ [A]: 10 }), {
-      [lineKey(A, 0)]: { pickedQty: 1 },
+      [lineKey(A, 0)]: { pickedQty: 1, reason: 'DAMAGED' },
     });
     expect(s.canPack).toBe(false);
     expect(s.shortPickedLines).toBe(1);
@@ -504,7 +521,7 @@ describe('deriveBlockers', () => {
       status: 'PICKING',
       items: [item({ productId: A, quantity: 3 }), item({ productId: B, quantity: 2 })],
     });
-    const out = deriveBlockers([o], stock({ [A]: 1, [B]: 10 }), pick('o1', { [lineKey(B, 1)]: { pickedQty: 1 } }));
+    const out = deriveBlockers([o], stock({ [A]: 1, [B]: 10 }), pick('o1', { [lineKey(B, 1)]: { pickedQty: 1, reason: 'NOT_STOCKED' } }));
     expect(out[0]).toMatchObject({ blockedLines: 2, shortfallUnits: 3 });
   });
 
