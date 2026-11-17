@@ -191,3 +191,7 @@ These are source-level changes only. Unit tests, typecheck, Android build, emula
 
 
 44. **Overlapping shortage accounting:** when the catalogue already predicts a shortfall for a line, a reasoned picker shortage now adds only the extra shelf deficit beyond that catalogue shortfall. The same line and missing units are not counted twice in blocker totals or the pack-override summary.
+
+
+45. **Picker/packer capability split:** picker-only quantity steppers, scan confirmation, short reasons and substitutions are now hidden from packer sessions. The packer can review the order and use the pack transition only after the picker has claimed it and every line has a completed decision.
+46. **Server enforcement:** the picklist PATCH route now calls the existing `canUpdatePicklist` policy, which requires role `picker`, order status `PICKING`, and `pickerId === user.sub`. Packer, partner, manager, admin and kitchen cannot write line quantities even if they call the endpoint directly. A route-level regression test exercises packer denial and assigned-picker success.
