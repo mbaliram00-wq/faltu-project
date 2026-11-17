@@ -763,7 +763,7 @@ function render() {
     invScanCount = (document.querySelector('#scanCountQty') as HTMLInputElement).value.replace(/\D/g, '');
   });
   bindEvent(document.querySelector('#scanRestock10'), 'click', () => {
-    if (!invScanHit) return;
+    if (!invScanHit || !scanInventoryLevel) return;
     loading = true;
     void client().restockInventory(storeId(), invScanHit.id, 10).then(() => refresh()).then(() => setStatus(`Restocked +10 ${invScanHit?.name ?? ''}`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
   });
@@ -1279,7 +1279,7 @@ function renderInventory(): string {
         <button type="button" id="invScanBtn"${lock()}>Find</button>
         <button type="button" id="invCamBtn" class="ghost"${lock()}>Camera</button>
         ${invScanResult ? `<span class="badge">${escapeHtml(invScanResult)}</span>` : ''}
-        ${invScanHit ? `<span class="badge">${scanInventoryLevel ? `${scanInventoryLevel.available} avail` : scanInventoryError ? 'Availability unavailable' : 'Loading availability…'}</span>${scanInventoryError ? `<span role="status" class="muted">${escapeHtml(scanInventoryError)}</span>` : ''}<button type="button" id="scanRestock10"${lock()}>+10</button><input id="scanCountQty" value="${escapeHtml(invScanCount)}" placeholder="count" inputmode="numeric" style="width:5rem" /><button type="button" id="scanCountPost"${lock()}>Post count</button>` : ''}
+        ${invScanHit ? `<span class="badge">${scanInventoryLevel ? `${scanInventoryLevel.available} avail` : scanInventoryError ? 'Availability unavailable' : 'Loading availability…'}</span>${scanInventoryError ? `<span role="status" class="muted">${escapeHtml(scanInventoryError)}</span>` : ''}<button type="button" id="scanRestock10"${lock() || !scanInventoryLevel ? ' disabled' : ''}>+10</button><input id="scanCountQty" value="${escapeHtml(invScanCount)}" placeholder="count" inputmode="numeric" style="width:5rem" /><button type="button" id="scanCountPost"${lock()}>Post count</button>` : ''}
         <button type="button" id="countToggle" class="${countMode ? '' : 'ghost'}"${lock()}>${countMode ? 'Count mode: on' : 'Count mode'}</button>
         ${countMode ? `<button type="button" id="countPost"${lock()}>Post count (${[...countDraft.values()].filter((v) => v !== '').length} lines)</button>` : ''}
       </div>
