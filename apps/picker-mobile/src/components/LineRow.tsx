@@ -274,7 +274,7 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
           ) : null}
         </View>
       ) : canPick ? (
-        <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{t('loadingProgress')}</Text>
+        <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{progressReady ? t('lineProgressUnavailable') : t('loadingProgress')}</Text>
       ) : needsDecision ? (
         <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{t('startPick')}</Text>
       ) : null}
