@@ -169,6 +169,13 @@ describe('dark-store daily metrics and stock-write contracts', () => {
     expect(source).toContain('Accept all ${waiting.length}');
   });
 
+  it('warns when the Orders read reaches the backend 200-row cap', async () => {
+    const source = await readMainSource();
+    expect(source).toContain('ordersCapped = orders.length >= 200;');
+    expect(source).toContain('ordersCapped ?');
+    expect(source).toContain('This result reached the 200-order limit. Older matching orders may be omitted');
+  });
+
   it('keeps daily dashboard totals independent from active order filters', async () => {
     const source = await readMainSource();
     expect(source).toContain('todayOrdersQuery(todayRange())');
