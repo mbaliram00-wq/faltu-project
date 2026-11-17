@@ -26,7 +26,7 @@ import {
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { actionImpact, type ActionImpact, type PickerActionKind } from '../lib/action-safety';
 import { deriveFreshness, type Freshness } from '../lib/freshness';
-import { progressFromPicklist, stageOf, type ProgressMap } from '../lib/picking';
+import { pickLineMutationKey, progressFromPicklist, stageOf, type ProgressMap } from '../lib/picking';
 import { shapeCandidates, type RawCandidate, type SubstituteCandidate } from '../lib/substitution';
 import { wsUrlFromApi } from '../lib/ws-url';
 import { KEYS, loadSetting, saveSetting } from '../lib/storage';
@@ -71,8 +71,11 @@ export interface PickerState {
   socketOpen: boolean;
   nothingLoaded: boolean;
 
+  /** Order IDs with a line write in flight; all line controls and pack actions are locked. */
   pendingOrders: Set<string>;
   orderErrors: Record<string, string>;
+  /** Per-line failures keyed by pickLineMutationKey(orderId, productId). */
+  lineErrors: Record<string, string>;
   restocking: Set<string>;
 
   /** Candidates currently loaded for a (order, product) pair. */
@@ -178,6 +181,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
 
   const [pendingOrders, setPendingOrders] = useState<Set<string>>(() => new Set());
   const [orderErrors, setOrderErrors] = useState<Record<string, string>>({});
+  const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [restocking, setRestocking] = useState<Set<string>>(() => new Set());
 
   const [candidates, setCandidates] = useState<PickerState['candidates']>(null);
@@ -195,6 +199,11 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
 
   const inFlight = useRef(false);
   const wsDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshRequestId = useRef(0);
+  const sessionGeneration = useRef(0);
+  const picklistReadIds = useRef(new Map<string, number>());
+  const pendingOrderLocks = useRef(new Map<string, number>());
+  const pendingActionId = useRef(0);
   const knownStartable = useRef<Set<string>>(new Set());
   const firstLoadDone = useRef(false);
   /** Latest order list, so picklist loading can key off the order's own lines. */
@@ -216,22 +225,30 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   );
 
   const loadPicklistFor = useCallback(
-    async (orderId: string) => {
-      const order = ordersRef.current.find((o) => String(o.id) === orderId);
+    async (orderId: string, orderOverride?: Order) => {
+      // A line write owns this order until its PATCH response supplies the new
+      // authoritative picklist. Do not let a background GET race and overwrite it.
+      if (pendingOrderLocks.current.has(orderId)) return;
+      const order = orderOverride ?? ordersRef.current.find((o) => String(o.id) === orderId);
       if (!order) return;
+      const requestId = (picklistReadIds.current.get(orderId) ?? 0) + 1;
+      const generation = sessionGeneration.current;
+      picklistReadIds.current.set(orderId, requestId);
       const map = await readPicklist(order);
+      if (
+        generation !== sessionGeneration.current ||
+        picklistReadIds.current.get(orderId) !== requestId ||
+        pendingOrderLocks.current.has(orderId)
+      ) return;
       setPickProgress((prev) => ({ ...prev, [orderId]: map }));
+      setOrderErrors((prev) => {
+        if (!(orderId in prev)) return prev;
+        const next = { ...prev };
+        delete next[orderId];
+        return next;
+      });
     },
     [readPicklist],
-  );
-
-  /** Reload one order's picklist, surfacing a failure instead of swallowing it. */
-  const reloadPicklist = useCallback(
-    (orderId: string) =>
-      loadPicklistFor(orderId).catch((e) => {
-        setOrderErrors((prev) => ({ ...prev, [orderId]: messageOf(e) }));
-      }),
-    [loadPicklistFor],
   );
 
   const storeId = (me?.storeId as string | undefined) ?? '';
@@ -243,6 +260,10 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
 
   /** Clear all cached operational data after auth is revoked or the user signs out. */
   const disconnect = useCallback(() => {
+    sessionGeneration.current += 1;
+    refreshRequestId.current += 1;
+    pendingOrderLocks.current.clear();
+    picklistReadIds.current.clear();
     void saveSetting(KEYS.token, null);
     setToken('');
     setMe(null);
@@ -251,7 +272,12 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     setProducts([]);
     setInventory([]);
     setNotifications([]);
+    setPendingOrders(new Set());
+    setOrderErrors({});
+    setLineErrors({});
+    setPickProgress({});
     setLastLoadedAt(null);
+    setRefreshing(false);
     setNothingLoaded(true);
     setLastAttemptFailed(false);
     firstLoadDone.current = false;
@@ -262,9 +288,14 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const refresh = useCallback(
     async (opts: { silent?: boolean } = {}) => {
       if (!token) return;
+      const requestId = ++refreshRequestId.current;
+      const generation = sessionGeneration.current;
+      const isCurrent = () =>
+        requestId === refreshRequestId.current && generation === sessionGeneration.current;
       if (!opts.silent) setRefreshing(true);
       try {
         const u = await api.me();
+        if (!isCurrent()) return;
         if (!isFloorRole(u.role)) {
           setMe(null);
           setOrders([]);
@@ -296,10 +327,12 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         let o: Order[] = [];
         try {
           o = await api.listOrders({ limit: 200 });
+          if (!isCurrent()) return;
           setOrders(o);
           setErrors((prev) => ({ ...prev, queue: null }));
           ordersLoaded = true;
         } catch (e) {
+          if (!isCurrent()) return;
           if (isUnauthorized(e)) {
             disconnect();
             return;
@@ -317,9 +350,11 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         ) => {
           try {
             const value = await fn();
+            if (!isCurrent()) return;
             apply(value);
             setErrors((prev) => ({ ...prev, [surface]: null }));
           } catch (e) {
+            if (!isCurrent()) return;
             if (isUnauthorized(e)) {
               disconnect();
               throw e;
@@ -337,20 +372,22 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         ]).catch(() => {
           // Unauthorized errors already triggered disconnect().
         });
+        if (!isCurrent()) return;
 
         if (ordersLoaded) setLastLoadedAt(Date.now());
         setLastAttemptFailed(anyReadFailed);
         setNothingLoaded(false);
 
         // Only reconcile pick progress against a successfully refreshed queue.
+        // Each order read has its own request identity; in-flight line writes
+        // temporarily own that order and are applied from their PATCH response.
         if (ordersLoaded) {
           void Promise.all(
             o
               .filter((x) => stageOf(String(x.status)) === 'PICKING' || stageOf(String(x.status)) === 'TO_START')
               .map(async (x) => {
                 try {
-                  const map = await readPicklist(x);
-                  setPickProgress((prev) => ({ ...prev, [String(x.id)]: map }));
+                  await loadPicklistFor(String(x.id), x);
                 } catch {
                   /* progress stays absent → PENDING; never guessed */
                 }
@@ -368,6 +405,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
           firstLoadDone.current = true;
         }
       } catch (e) {
+        if (!isCurrent()) return;
         if (isUnauthorized(e)) {
           disconnect();
           return;
@@ -375,10 +413,11 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         setLastAttemptFailed(true);
         setErrors((p) => ({ ...p, queue: messageOf(e) }));
       } finally {
-        setRefreshing(false);
+        // Older polling/socket responses must not mark a newer refresh complete.
+        if (isCurrent()) setRefreshing(false);
       }
     },
-    [api, token, disconnect, readPicklist],
+    [api, token, disconnect, loadPicklistFor],
   );
 
   const loadSurface = useCallback(
@@ -391,6 +430,14 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
 
   const connect = useCallback((jwt: string) => {
     const trimmed = jwt.trim();
+    sessionGeneration.current += 1;
+    refreshRequestId.current += 1;
+    pendingOrderLocks.current.clear();
+    picklistReadIds.current.clear();
+    setPendingOrders(new Set());
+    setOrderErrors({});
+    setLineErrors({});
+    setPickProgress({});
     setToken(trimmed);
     void saveSetting(KEYS.token, trimmed);
   }, []);
@@ -513,30 +560,58 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         return { message: `Restocked +${quantity}.`, reference: `item ${productId.slice(0, 8)}` };
       },
       setPickedQty: async (orderId, productId, pickedQty, reason) => {
-        // No optimistic write: a stepper tap is cheap to repeat, and a false
-        // "picked" that the server rejected is worse than a spinner.
-        setPendingOrders((prev) => new Set(prev).add(productId));
+        // Lock one order at a time. This prevents two line writes or a pack
+        // transition from racing while the server returns a whole picklist.
+        if (pendingOrderLocks.current.has(orderId)) return false;
+        const lockId = ++pendingActionId.current;
+        const generation = sessionGeneration.current;
+        pendingOrderLocks.current.set(orderId, lockId);
+        // Invalidate any earlier GET; the PATCH response below is the freshest
+        // complete picklist and removes the need for a second network request.
+        const picklistRequestId = (picklistReadIds.current.get(orderId) ?? 0) + 1;
+        picklistReadIds.current.set(orderId, picklistRequestId);
+        const lineKey = pickLineMutationKey(orderId, productId);
+        setPendingOrders((prev) => new Set(prev).add(orderId));
         try {
-          await api.setPickItemPickedQty(orderId, productId, pickedQty, reason);
-          // Server is the source of truth; re-read rather than trusting the
-          // value we sent, so a server-side clamp shows up immediately.
-          await reloadPicklist(orderId);
+          const picklist = await api.setPickItemPickedQty(orderId, productId, pickedQty, reason);
+          if (
+            generation !== sessionGeneration.current ||
+            pendingOrderLocks.current.get(orderId) !== lockId ||
+            picklistReadIds.current.get(orderId) !== picklistRequestId
+          ) return false;
+          const order = ordersRef.current.find((o) => String(o.id) === orderId);
+          if (!order) return false;
+          const map = progressFromPicklist(order.items ?? [], picklist.items ?? []);
+          setPickProgress((prev) => ({ ...prev, [orderId]: map }));
           setOrderErrors((prev) => {
-            if (!(productId in prev)) return prev;
+            if (!(orderId in prev)) return prev;
             const next = { ...prev };
-            delete next[productId];
+            delete next[orderId];
+            return next;
+          });
+          setLineErrors((prev) => {
+            if (!(lineKey in prev)) return prev;
+            const next = { ...prev };
+            delete next[lineKey];
             return next;
           });
           return true;
         } catch (e) {
-          setOrderErrors((prev) => ({ ...prev, [productId]: messageOf(e) }));
+          if (generation === sessionGeneration.current) {
+            if (isUnauthorized(e)) disconnect();
+            else setLineErrors((prev) => ({ ...prev, [lineKey]: messageOf(e) }));
+          }
           return false;
         } finally {
-          setPendingOrders((prev) => {
-            const next = new Set(prev);
-            next.delete(productId);
-            return next;
-          });
+          // An old request must never release a newer session's same-order lock.
+          if (pendingOrderLocks.current.get(orderId) === lockId) {
+            pendingOrderLocks.current.delete(orderId);
+            setPendingOrders((prev) => {
+              const next = new Set(prev);
+              next.delete(orderId);
+              return next;
+            });
+          }
         }
       },
     }),
@@ -685,6 +760,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     nothingLoaded,
     pendingOrders,
     orderErrors,
+    lineErrors,
     restocking,
     candidates,
     pickProgress,
