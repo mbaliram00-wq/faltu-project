@@ -28,6 +28,7 @@ import { statusTone, summarizeOrders, stockAlerts, OPEN_ORDER_STATUSES, statusLa
 import './style.css';
 import { createRefreshScheduler } from './refresh-scheduler';
 import { presentStockLevel } from './stock-presentation';
+import { matchesOrderSearch } from './order-search';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -39,6 +40,7 @@ let me: AuthUser | null = null;
 let orders: Order[] = [];
 let buyerFilter = '';
 let statusFilter = '';
+let orderSearch = '';
 let returnsById = new Map<string, ReturnRequest>();
 let products: StoreProduct[] = [];
 let inventory: InventoryLevel[] = [];
@@ -797,6 +799,10 @@ function render() {
     buyerFilter = buyerFilter.trim();
     applyFilters();
   });
+  bindEvent(document.querySelector('#orderSearch'), 'input', () => {
+    orderSearch = (document.querySelector('#orderSearch') as HTMLInputElement).value;
+    render();
+  });
   bindEvent(document.querySelector('#statusFilter'), 'change', () => {
     statusFilter = (document.querySelector('#statusFilter') as HTMLSelectElement).value;
     applyFilters();
@@ -970,6 +976,7 @@ function render() {
   bindEvent(document.querySelector('#clearFilters'), 'click', () => {
     buyerFilter = '';
     statusFilter = '';
+    orderSearch = '';
     void refresh().then(() => setStatus('Filters cleared')).catch((e) => setStatus(friendlyError(e)));
   });
   bindEvent(document.querySelector('#dash-accept'), 'click', () => {
@@ -1096,11 +1103,24 @@ function render() {
 
 function renderOrders(): string {
   const statusChoices = ['', ...OPEN_ORDER_STATUSES, 'DELIVERED', 'CANCELLED', 'RETURN_REQUESTED'];
-  const shown = sortOrdersForOps(orders).slice(0, 50);
+  const filtered = sortOrdersForOps(orders).filter((o) => matchesOrderSearch(orderSearch, [
+    o.id,
+    o.buyerId,
+    (o as Order & { userId?: string }).userId,
+    ...(o.items ?? []).flatMap((item) => [
+      item.productId,
+      products.find((p) => p.id === item.productId)?.name,
+      products.find((p) => p.id === item.productId)?.brand,
+    ]),
+  ]));
+  const shown = filtered.slice(0, 50);
   return `
     <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${orders.length})${buyerFilter ? ` · buyer <code>${short(buyerFilter)}</code>` : ''}${statusFilter ? ` · ${escapeHtml(statusLabel(statusFilter))}` : ''}</h2>
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${filtered.length})${buyerFilter ? ` · buyer <code>${short(buyerFilter)}</code>` : ''}${statusFilter ? ` · ${escapeHtml(statusLabel(statusFilter))}` : ''}</h2>
       <div class="row" style="gap:.35rem;align-items:end;flex-wrap:wrap">
+        <label class="field">Search orders
+          <input id="orderSearch" data-focus-key="orderSearch" value="${escapeHtml(orderSearch)}" placeholder="Order ID, buyer, item or SKU" autocomplete="off" />
+        </label>
         <label class="field">Status
           <select id="statusFilter" data-focus-key="statusFilter">
             ${statusChoices.map((s) => `<option value="${s}"${s === statusFilter ? ' selected' : ''}>${s ? statusLabel(s) : 'All'}</option>`).join('')}
@@ -1109,7 +1129,7 @@ function renderOrders(): string {
         <label class="field">Buyer id
           <input id="buyerFilter" data-focus-key="buyerFilter" value="${escapeHtml(buyerFilter)}" placeholder="empty = all" style="min-width:14rem" />
         </label>
-        ${(buyerFilter || statusFilter) ? '<button type="button" class="ghost" id="clearFilters">Clear</button>' : ''}
+        ${(buyerFilter || statusFilter || orderSearch.trim()) ? '<button type="button" class="ghost" id="clearFilters">Clear</button>' : ''}
       </div>
       <div class="table-scroll">
       <table aria-label="Store orders">
@@ -1175,12 +1195,12 @@ function renderOrders(): string {
           }).join('') : loading
             ? skeletonRows(5, 6)
             : (buyerFilter || statusFilter)
-              ? '<tr><td colspan="6" class="muted">No orders match — clear filters</td></tr>'
+              ? `<tr><td colspan="6" class="muted">${orderSearch.trim() ? 'No orders match this search' : 'No orders match — clear filters'}</td></tr>`
               : '<tr><td colspan="6" class="muted">No store orders yet</td></tr>'}
         </tbody>
       </table>
       </div>
-      ${orders.length > 50 ? `<p class="muted" style="margin:.5rem 0 0;font-size:.85rem">Showing 50 of ${orders.length} — filters narrow this</p>` : ''}
+      ${filtered.length > 50 ? `<p class="muted" style="margin:.5rem 0 0;font-size:.85rem">Showing 50 of ${filtered.length} matches — refine search or status</p>` : ''}
     </section>`;
 }
 
