@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
+
+const appSource = readFile(new URL('../App.tsx', import.meta.url), 'utf8');
+
+describe('dark-store mobile data and mutation safety contracts', () => {
+  it('uses a bounded recent-order window and suppresses incomplete day totals', async () => {
+    const source = await appSource;
+    expect(source).toContain("api.listOrders({ limit: 200, sort: 'created_desc' })");
+    expect(source).toContain('setOrdersCapped(o.length >= 200)');
+    expect(source).toContain('Daily totals are hidden because the latest 200-order window may be truncated');
+  });
+
+  it('uses server idempotency for restock and absolute stock-count writes', async () => {
+    const source = await appSource;
+    expect(source).toContain('createIdempotencyKeyStore');
+    expect(source.match(/runIdempotentMutation\(stockMutationAttempts/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(source).toContain('api.restockInventory(sid, productId, qty, { idempotencyKey })');
+    expect(source).toContain('api.postInventoryCount(sid, lines, { idempotencyKey })');
+    expect(source).toContain('Count requests support up to 50 lines');
+  });
+
+  it('invalidates stale responses and clears store-scoped state after an outlet switch', async () => {
+    const source = await appSource;
+    expect(source).toContain('if (requestId !== loadRequestId.current) return;');
+    expect(source).toContain('loadRequestId.current += 1;');
+    expect(source).toContain('scanRequestId.current += 1;');
+    expect(source).toContain("setStoreId('')");
+    expect(source).toContain('setInventory([])');
+    expect(source).toContain('setCountDraft({})');
+    expect(source).toContain('setScanHit(null)');
+  });
+
+  it('does not translate dispatch and rider read failures into empty operational queues', async () => {
+    const source = await appSource;
+    expect(source).toContain("status: 'unavailable' as const");
+    expect(source).toContain('Rider availability unavailable');
+    expect(source).toContain('Dispatch queue unavailable');
+    expect(source).toContain("opsReadAvailability.dispatchQueue !== 'available'");
+  });
+
+  it('distinguishes barcode misses from temporary lookup failures', async () => {
+    const source = await appSource;
+    expect(source).toContain('Barcode not found — verify the code or search by product name');
+    expect(source).toContain('Barcode lookup unavailable');
+    expect(source).toContain('requestId !== scanRequestId.current');
+  });
+});
