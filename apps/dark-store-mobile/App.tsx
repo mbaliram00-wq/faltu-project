@@ -98,6 +98,7 @@ const DECLINABLE_STATUSES = [
 
 type Tab = 'dashboard' | 'orders' | 'inventory' | 'catalog' | 'statements' | 'more';
 type OrderView = '' | 'action' | 'active' | 'ready' | 'history';
+type ReadAvailability = 'unknown' | 'available' | 'unavailable';
 type MoreView =
   | 'dispatch'
   | 'supply'
@@ -199,6 +200,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [inventory, setInventory] = useState<InventoryLevel[]>([]);
   const [dispatchQueue, setDispatchQueue] = useState<DispatchQueueItem[]>([]);
   const [riderLoads, setRiderLoads] = useState<RiderLoad[]>([]);
+  const [opsReadAvailability, setOpsReadAvailability] = useState<{ store: ReadAvailability; dispatchQueue: ReadAvailability; riderLoads: ReadAvailability }>({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [supplyAvailable, setSupplyAvailable] = useState<boolean | null>(null);
   const [statementsAvailable, setStatementsAvailable] = useState<boolean | null>(null);
@@ -281,6 +283,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setInventory([]);
     setDispatchQueue([]);
     setRiderLoads([]);
+    setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
     setNotifications([]);
     setSupplyOrders([]);
     setStatements([]);
@@ -437,16 +440,23 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           setProducts([]);
           setInventory([]);
           setOrdersCapped(false);
+          setOpsReadAvailability({ store: 'unavailable', dispatchQueue: 'unavailable', riderLoads: 'unavailable' });
           setDegraded(false);
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
         }
-        const [o, inv, q, loads, st] = await Promise.all([
+        const [o, inv, qResult, loadsResult, storeResult] = await Promise.all([
           api.listOrders({ limit: 200, sort: 'created_desc' }),
           api.listStoreInventory(sid),
-          api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
-          api.listDispatchLoads().catch(() => [] as RiderLoad[]),
-          api.getStore(sid).catch(() => null),
+          api.listDispatchQueue()
+            .then((data) => ({ data, status: 'available' as const }))
+            .catch(() => ({ data: [] as DispatchQueueItem[], status: 'unavailable' as const })),
+          api.listDispatchLoads()
+            .then((data) => ({ data, status: 'available' as const }))
+            .catch(() => ({ data: [] as RiderLoad[], status: 'unavailable' as const })),
+          api.getStore(sid)
+            .then((data) => ({ data, status: 'available' as const }))
+            .catch(() => ({ data: null, status: 'unavailable' as const })),
         ]);
         if (requestId !== loadRequestId.current) return;
         setOrders(o);
@@ -454,9 +464,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         const assignedIds = new Set(o.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
         setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
         setInventory(inv);
-        setDispatchQueue(q);
-        setRiderLoads(loads);
-        setStore(st);
+        setDispatchQueue(qResult.data);
+        setRiderLoads(loadsResult.data);
+        setStore(storeResult.data);
+        setOpsReadAvailability({
+          store: storeResult.status,
+          dispatchQueue: qResult.status,
+          riderLoads: loadsResult.status,
+        });
         setDegraded(false);
         setLastSyncAt(new Date());
         try {
@@ -1217,7 +1232,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     return slaUrgency(ageMin, slaMinutes).kind === 'over';
   }).length;
   const statusExplain = store === null
-    ? 'Loading store status…'
+    ? opsReadAvailability.store === 'unavailable'
+      ? 'Store status unavailable — refresh to retry'
+      : 'Loading store status…'
     : storeStatus === 'Open'
     ? 'Accepting grocery orders'
     : storeStatus === 'Scheduled'
@@ -1784,8 +1801,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const renderDispatch = () => (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
-      <SectionTitle>Rider loads ({riderLoads.length})</SectionTitle>
-      {riderLoads.length === 0 ? (
+      <SectionTitle>{opsReadAvailability.riderLoads === 'unavailable' ? 'Rider loads · unavailable' : `Rider loads (${riderLoads.length})`}</SectionTitle>
+      {opsReadAvailability.riderLoads === 'unavailable' ? (
+        <Empty icon="alert-circle" title="Rider availability unavailable" sub="Refresh to retry. No online/offline conclusion can be made from this failed read." />
+      ) : riderLoads.length === 0 ? (
         <Empty icon="truck" title="No riders online" sub="Riders appear when they ping location" />
       ) : (
         riderLoads.map((r) => (
@@ -1801,13 +1820,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         ))
       )}
       <View style={styles.rowBetween}>
-        <SectionTitle>Dispatch queue ({dispatchQueue.length})</SectionTitle>
+        <SectionTitle>{opsReadAvailability.dispatchQueue === 'unavailable' ? 'Dispatch queue · unavailable' : `Dispatch queue (${dispatchQueue.length})`}</SectionTitle>
         <Btn
           title="Auto-assign"
           variant="soft"
           compact
           loading={busy === 'auto-assign'}
-          disabled={dispatchQueue.length === 0}
+          disabled={dispatchQueue.length === 0 || opsReadAvailability.dispatchQueue !== 'available' || degraded}
           onPress={() =>
             Alert.alert('Auto-assign?', 'Assigns packed orders in the queue to riders.', [
               { text: 'Cancel', style: 'cancel' },
@@ -1816,7 +1835,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           }
         />
       </View>
-      {dispatchQueue.length === 0 ? (
+      {opsReadAvailability.dispatchQueue === 'unavailable' ? (
+        <Empty icon="alert-circle" title="Dispatch queue unavailable" sub="Refresh to retry. Do not treat this as an empty dispatch queue." />
+      ) : dispatchQueue.length === 0 ? (
         <Empty icon="truck" title="Empty queue" sub="Pack orders first, then dispatch" />
       ) : (
         dispatchQueue.map((q) => {
@@ -3014,7 +3035,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   };
 
   const storeStatus = store === null
-    ? '…'
+    ? opsReadAvailability.store === 'unavailable' ? 'Unknown' : '…'
     : store.intakeMode === 'SCHEDULED'
       ? ((store.intakeResumeAt && Date.parse(String(store.intakeResumeAt)) > now) ? 'Scheduled' : 'Open')
     : store.intakeMode && store.intakeMode !== 'OPEN'
