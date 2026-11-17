@@ -1272,6 +1272,19 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       : String(o.status) === 'PICKING' || String(o.status) === 'PACKING',
   );
 
+  const staleDataNotice = degraded ? (
+    <Card style={{ borderColor: colors.statusWarning }}>
+      <Text accessibilityRole="alert" style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>
+        Last confirmed data
+      </Text>
+      <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 3 }}>
+        {lastSyncAt
+          ? `Showing data last confirmed ${relativeTime(lastSyncAt.toISOString(), now)}. Mutations are disabled until refresh succeeds.`
+          : 'Store data is unavailable. Refresh before changing orders, dispatch or stock.'}
+      </Text>
+    </Card>
+  ) : null;
+
   const renderDashboard = () => {
   const delayedCount = orders.filter((o) => {
     if (String(o.status) !== 'PAYMENT_CONFIRMED' || !o.createdAt || !(slaMinutes > 0)) return false;
@@ -1341,6 +1354,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           </View>
         ) : null}
       </Card>
+      {staleDataNotice}
       {surface !== 'ops' ? (
         <>
           <SectionTitle>
@@ -1525,6 +1539,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               Latest 200 only — older orders are not loaded in this screen yet.
             </Text>
           ) : null}
+          {staleDataNotice}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
             <TextInput
               style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -1848,6 +1863,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const renderDispatch = () => (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
+      {staleDataNotice}
       <SectionTitle>{opsReadAvailability.riderLoads === 'unavailable' ? 'Rider loads · unavailable' : `Rider loads (${riderLoads.length})`}</SectionTitle>
       {opsReadAvailability.riderLoads === 'unavailable' ? (
         <Empty icon="alert-circle" title="Rider availability unavailable" sub="Refresh to retry. No online/offline conclusion can be made from this failed read." />
@@ -1996,6 +2012,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         <Text style={{ color: colors.textMuted, fontSize: 12 }}>
           {storeLabel}{store?.location ? ` · ${store.location}` : ''} · {invCount} product{invCount === 1 ? '' : 's'}
         </Text>
+        {staleDataNotice}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
           <TextInput
             style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
