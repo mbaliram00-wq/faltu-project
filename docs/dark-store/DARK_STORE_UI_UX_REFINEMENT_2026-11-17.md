@@ -143,3 +143,11 @@ The release gate remains unchanged: keep PR #278 in draft; obtain executable CI 
 
 
 33. **Dashboard queue isolation:** the web dashboard now fetches the oldest 50 `PAYMENT_CONFIRMED` orders independently of the Orders screen's buyer/status filters. It labels a 50-row result as potentially capped and displays an explicit unavailable state if the queue read fails. Queue-read failure is scoped to the dashboard queue; it does not unnecessarily disable unrelated inventory or dispatch mutations. A regression contract covers the independent query and scoped error state.
+
+
+### Verification update after dashboard queue correction
+
+- Exact inspected head: `940b9691f84e61f75262cb3fd138071aba2a844a`.
+- CI run `44105562267` and Mobile CI run `44105562255` both failed immediately. The returned job records have `steps: null` and no job log URLs; fetching the gate log returned Azure `BlobNotFound`. The CI workflow's `gate`, `integration`, `docker` and required-result jobs failed; all mobile matrix jobs also failed without executable step evidence.
+- This repeated pattern still does not identify the cause or establish a source-code failure. It also does not establish a passing build. The latest commit must be rechecked after GitHub Actions provides usable logs.
+- PR #277 status at this inspection: `open`, merged: `false`. PR #278 remains stacked on its branch until that dependency is resolved.
