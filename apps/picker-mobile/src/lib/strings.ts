@@ -114,6 +114,7 @@ type Key =
   | 'pickSaveFailed'
   | 'recorded'
   | 'loadingProgress'
+  | 'lineProgressUnavailable'
   | 'scanWrong'
   | 'scanUnknown'
   | 'pickNext'
@@ -247,6 +248,7 @@ const en: Record<Key, string> = {
   pickSaveFailed: 'Barcode matched, but the pick was not saved. Retry.',
   recorded: 'Recorded',
   loadingProgress: 'Loading confirmed pick progress…',
+  lineProgressUnavailable: 'No confirmed pick record for this line. Retry before recording.',
   scanWrong: 'Wrong item',
   scanUnknown: 'Barcode not found in this store',
   pickNext: 'Pick this next',
