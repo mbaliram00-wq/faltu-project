@@ -194,7 +194,7 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
               accessibilityLabel={`One fewer ${name}`}
               accessibilityState={{ disabled: !!busy || picked <= 0 }}
             >
-              <Feather name="minus" size={18} color={picked <= 0 ? theme.colors.textMuted : theme.colors.text} />
+              <Feather name="minus" size={18} color={busy || picked <= 0 ? theme.colors.textMuted : theme.colors.text} />
             </TouchableOpacity>
             <Text
               style={[styles.count, { color: theme.colors.text }]}
@@ -214,7 +214,7 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
               accessibilityLabel={`One more ${name}`}
               accessibilityState={{ disabled: !!busy }}
             >
-              <Feather name="plus" size={18} color={theme.colors.text} />
+              <Feather name="plus" size={18} color={busy ? theme.colors.textMuted : theme.colors.text} />
             </TouchableOpacity>
           </View>
 
@@ -234,7 +234,7 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
             accessibilityState={{ disabled: !!busy }}
           >
             <Feather name="check" size={14} color={picked === line.quantity ? theme.colors.accent : theme.colors.textSecondary} />
-            <Text style={[styles.allText, { color: picked === line.quantity ? theme.colors.accent : theme.colors.textSecondary }]}>
+            <Text style={[styles.allText, { color: busy ? theme.colors.textMuted : picked === line.quantity ? theme.colors.accent : theme.colors.textSecondary }]}>
               {t('pickAll')}
             </Text>
           </TouchableOpacity>
