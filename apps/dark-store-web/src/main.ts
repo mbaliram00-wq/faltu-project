@@ -307,7 +307,21 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     stockSummary = null;
     stockOffset = 0;
     stockHasMore = false;
+    stockRequestId += 1; // invalidate any stock page/level response from the previous store
+    stockLoading = false;
     stockError = '';
+    stockLevelsError = '';
+    stockLevelsSyncedAt = null;
+    stockQuery = '';
+    countDraft.clear();
+    countMode = false;
+    scanRequestId += 1;
+    invScanHit = null;
+    scanInventoryLevel = null;
+    scanInventoryError = '';
+    invScanResult = '';
+    invScanBarcode = '';
+    invScanCount = '';
     store = null;
     dispatchQueue = [];
     riderLoads = [];
@@ -335,6 +349,16 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     // No store claim on the JWT → refuse store-scoped reads rather than guess.
     products = [];
     inventory = [];
+    stockRequestId += 1;
+    stockLoading = false;
+    stockProducts = [];
+    stockError = '';
+    stockLevelsError = '';
+    stockLevelsSyncedAt = null;
+    scanRequestId += 1;
+    invScanHit = null;
+    scanInventoryLevel = null;
+    scanInventoryError = '';
     store = null;
     dispatchQueue = [];
     riderLoads = [];
@@ -1262,7 +1286,7 @@ function renderStore(): string {
         lowCount: stockSummary.lowCount,
         tone: stockSummary.outCount ? 'status-error' : stockSummary.lowCount ? 'status-warning' : 'status-success',
         label: stockSummary.outCount ? `${stockSummary.outCount} out of stock` : stockSummary.lowCount ? `${stockSummary.lowCount} low stock` : 'stock healthy',
-        unavailable: false,
+        unavailable: refreshIssues.includes('Stock summary'),
       }
     : { outCount: 0, lowCount: 0, tone: 'status-warning', label: 'stock status unavailable', unavailable: true };
 
@@ -1275,9 +1299,9 @@ function renderStore(): string {
               <div><dt class="muted" style="font-size:.75rem">Store</dt><dd style="margin:.1rem 0 0">${store?.name ? escapeHtml(store.name) : `<code title="${escapeHtml(String(me.storeId))}">${short(String(me.storeId))}</code>`}${store?.openNow === true ? ' · Open' : store?.openNow === false ? ' · Closed' : ''}</dd></div>
               <div><dt class="muted" style="font-size:.75rem">Role</dt><dd style="margin:.1rem 0 0"><span class="badge">${escapeHtml(me.role)}</span></dd></div>
               <div><dt class="muted" style="font-size:.75rem">Catalog</dt><dd style="margin:.1rem 0 0">${products.length} product(s)</dd></div>
-              <div><dt class="muted" style="font-size:.75rem">Inventory</dt><dd style="margin:.1rem 0 0">${inventory.length} tracked${stock.unavailable ? ' · <span class="badge status-warning">unavailable</span>' : stock.outCount ? ` · <span class="badge status-error">${stock.outCount} out</span>` : stock.lowCount ? ` · <span class="badge status-warning">${stock.lowCount} low</span>` : ' · <span class="badge status-success">healthy</span>'}</dd></div>
+              <div><dt class="muted" style="font-size:.75rem">Inventory</dt><dd style="margin:.1rem 0 0">${stock.unavailable ? '<span class="badge status-warning">unavailable</span>' : `${inventory.length} tracked${stock.outCount ? ` · <span class="badge status-error">${stock.outCount} out</span>` : stock.lowCount ? ` · <span class="badge status-warning">${stock.lowCount} low</span>` : ' · <span class="badge status-success">healthy</span>'}`}</dd></div>
               <div><dt class="muted" style="font-size:.75rem">Orders</dt><dd style="margin:.1rem 0 0">${summary.total} total · ${summary.unaccepted} to accept</dd></div>
-              <div><dt class="muted" style="font-size:.75rem">Dispatch</dt><dd style="margin:.1rem 0 0">${dispatchQueue.length} queued · ${riderLoads.length} riders</dd></div>
+              <div><dt class="muted" style="font-size:.75rem">Dispatch</dt><dd style="margin:.1rem 0 0">${refreshIssues.includes('Dispatch queue') ? 'Queue unavailable' : `${dispatchQueue.length} queued`} · ${refreshIssues.includes('Rider availability') ? 'rider data unavailable' : `${riderLoads.length} riders`}</dd></div>
             </dl>`
           : '<p class="muted">Token has no storeId — mint a store-scoped partner token</p>'
       }
@@ -1385,7 +1409,7 @@ function renderNotifications(): string {
   return `
     <section class="card" aria-busy="${loading}">
       <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
-        <h2 style="margin:0;font-size:1rem">Notifications (${notifications.length}${unread.length ? ` · ${unread.length} unread` : ''})</h2>
+        <h2 style="margin:0;font-size:1rem">Notifications${refreshIssues.includes('Notifications') ? ` · last confirmed ${notifications.length}` : ` (${notifications.length}${unread.length ? ` · ${unread.length} unread` : ''})`}</h2>
         ${unread.length ? `<button type="button" id="markall"${lock()}>Mark all read</button>` : ''}
       </div>
       ${refreshIssues.includes('Notifications') ? '<p class="data-unavailable" role="alert">Notifications could not be refreshed. Previously loaded items are retained; this is not an empty inbox.</p>' : ''}
