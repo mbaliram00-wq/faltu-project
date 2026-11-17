@@ -121,3 +121,15 @@ Tests are authored only. They have **not** been executed locally or verified as 
 - No emulator or physical Moto G85 verification, TalkBack pass, browser screenshot, network fault injection or live-store workflow run has been performed in this session.
 
 The release gate remains unchanged: keep PR #278 in draft; obtain executable CI logs and passing required checks for the exact latest head; run web/mobile/device checks; then review the final combined diff after PR #277 merges and retarget this PR to `master`.
+
+
+## Latest deep-review correction — 2026-11-17
+
+32. **Delayed count completion after outlet switch:** the native stock-count flow now rechecks the captured store/load generation after the server confirms the count write and before it clears or edits the current count draft. If the operator switched outlets while the old request was in flight, the write remains correctly attributed to the old store, but the response cannot clear or rewrite the new store's draft. The UI reports that the previous-store count was saved and asks the operator to refresh the current store. A regression contract covers this guard in `app-safety-contracts.test.ts`.
+
+### Exact latest verification snapshot
+
+- Latest branch head after this correction: `9dd0fecaf7f849e7fb85884b4b903cadcb21bd48`.
+- GitHub returned no PR workflow-run records yet for this exact head when inspected.
+- The immediately preceding head `1c29ce46af184cc8e8a33d4b80818463e0180689` had CI run `44104678788` and Mobile CI run `44104678727`; all returned jobs failed immediately with `steps: null` and no log URLs. The combined commit-status endpoint returned no individual status entries.
+- This metadata still does not establish whether source tests or builds pass or fail. No local commands, browser preview, emulator, physical-device or TalkBack verification were executed in this session.
