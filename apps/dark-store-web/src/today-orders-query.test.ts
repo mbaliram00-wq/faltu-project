@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { todayOrdersQuery } from './today-orders-query';
+import { todayOrdersQuery } from './today-orders-query.js';
 
 describe('todayOrdersQuery', () => {
   it('requests store-wide daily totals without order-screen filters', () => {
