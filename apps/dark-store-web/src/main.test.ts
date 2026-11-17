@@ -159,7 +159,7 @@ describe('dark-store daily metrics and stock-write contracts', () => {
     const source = await readMainSource();
     expect(source).toContain("api.listOrders({ status: 'PAYMENT_CONFIRMED', limit: 50, sort: 'created_asc' })");
     expect(source).toContain('const waiting = pendingAcceptance(attentionOrders)');
-    expect(source).toContain("refreshIssues.push('Acceptance queue')");
+    expect(source).toContain('acceptanceQueueUnavailable = true;');
     expect(source).toContain('attentionOrdersCapped');
   });
 
