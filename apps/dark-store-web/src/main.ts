@@ -57,6 +57,7 @@ let stockRequestId = 0;
 let scanRequestId = 0;
 let scanInventoryLevel: InventoryLevel | null = null;
 let scanInventoryError = '';
+let scanLookupError = '';
 let stockDebounce: ReturnType<typeof setTimeout> | null = null;
 let stockSummary: { totalProducts: number; outCount: number; lowCount: number } | null = null;
 let dispatchQueue: DispatchQueueItem[] = [];
@@ -332,6 +333,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     invScanHit = null;
     scanInventoryLevel = null;
     scanInventoryError = '';
+    scanLookupError = '';
     invScanResult = '';
     invScanBarcode = '';
     invScanCount = '';
@@ -432,6 +434,7 @@ async function resolveStockBarcode(barcode: string): Promise<void> {
   invScanHit = null;
   scanInventoryLevel = null;
   scanInventoryError = '';
+  scanLookupError = '';
   invScanResult = 'Looking up barcode…';
   render();
   try {
@@ -446,12 +449,19 @@ async function resolveStockBarcode(barcode: string): Promise<void> {
     } catch (e) {
       if (requestId === scanRequestId) scanInventoryError = e instanceof Error ? e.message : String(e);
     }
-  } catch {
+  } catch (e) {
     if (requestId !== scanRequestId) return;
     invScanHit = null;
     scanInventoryLevel = null;
     scanInventoryError = '';
-    invScanResult = 'Barcode not found in this store — check the GTIN or try again';
+    const status = (e as { status?: unknown } | null)?.status;
+    if (status === 404) {
+      scanLookupError = '';
+      invScanResult = 'Barcode not found in this store — check the GTIN or try again';
+    } else {
+      scanLookupError = friendlyError(e);
+      invScanResult = 'Barcode lookup unavailable';
+    }
   } finally {
     if (requestId === scanRequestId) render();
   }
@@ -1287,7 +1297,7 @@ function renderInventory(): string {
         </label>
         <button type="button" id="invScanBtn"${lock()}>Find</button>
         <button type="button" id="invCamBtn" class="ghost"${lock()}>Camera</button>
-        ${invScanResult ? `<span class="badge">${escapeHtml(invScanResult)}</span>` : ''}
+        ${invScanResult ? `<span class="badge">${escapeHtml(invScanResult)}</span>` : ''}${scanLookupError ? `<span role="alert" class="muted">${escapeHtml(scanLookupError)}</span>` : ''}
         ${invScanHit ? `<span class="badge">${scanInventoryLevel ? `${scanInventoryLevel.available} avail` : scanInventoryError ? 'Availability unavailable' : 'Loading availability…'}</span>${scanInventoryError ? `<span role="status" class="muted">${escapeHtml(scanInventoryError)}</span>` : ''}<button type="button" id="scanRestock10"${lock() || !scanInventoryLevel ? ' disabled' : ''}>+10</button><input id="scanCountQty" value="${escapeHtml(invScanCount)}" placeholder="count" inputmode="numeric" style="width:5rem" /><button type="button" id="scanCountPost"${lock() || !scanInventoryLevel || !!scanInventoryError ? ' disabled' : ''}>Post count</button>` : ''}
         <button type="button" id="countToggle" class="${countMode ? '' : 'ghost'}"${lock() || !stockLevelsReady ? ' disabled' : ''}>${countMode ? 'Count mode: on' : 'Count mode'}</button>
         ${countMode ? `<button type="button" id="countPost"${lock() || !stockLevelsReady ? ' disabled' : ''}>Post count (${[...countDraft.values()].filter((v) => v !== '').length} lines)</button>` : ''}
