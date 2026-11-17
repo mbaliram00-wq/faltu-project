@@ -633,7 +633,8 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       // Update the active credential's record; otherwise outlet switching silently
       // targets a non-existent key after the first refresh.
       if (!user.sessionId || !kv) throw forbidden('Active session scope is unavailable');
-      await updateSession(kv, user.sessionId, { storeId: store.id });
+      const updated = await updateSession(kv, user.sessionId, { storeId: store.id });
+      if (!updated) throw forbidden('Active session has expired; authenticate again');
       // Bearer clients already hold the raw opaque token; return it unchanged.
       // Cookie-authenticated clients keep their existing HttpOnly cookie. The raw
       // token is intentionally not recoverable from Redis, so never emit an empty
