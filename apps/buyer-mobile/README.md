@@ -1,6 +1,6 @@
 # Faltu Buyer Mobile (Expo)
 
-**Status: Partial** — real Expo app (Food + Grocery). Guest Home/Search/Cart; Orders/Profile need JWT.
+**Status: Partial** — real Expo app (Food + Grocery). Guest Home/Search/Cart; Orders/Profile need an authenticated opaque session.
 
 ## Run
 
