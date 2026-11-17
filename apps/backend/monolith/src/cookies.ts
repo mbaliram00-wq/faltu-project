@@ -121,9 +121,10 @@ export function requireCookieAuth(kv: SessionKv) {
 }
 
 /**
- * Double-submit CSRF: mutating requests authed via cookie must echo the
- * (non-HttpOnly) csrf cookie in `x-csrf-token`. Bearer-authed requests are
- * immune (no ambient cookie authority) and skip the check.
+ * Double-submit CSRF: mutating requests authenticated by cookie must echo
+ * the non-HttpOnly CSRF cookie in `x-csrf-token`. Only a bearer credential
+ * that expressAuth successfully resolved is exempt; header presence alone is
+ * never treated as proof of bearer authentication.
  */
 export function csrfGuard(req: Request, res: Response, next: NextFunction): void {
   const authSource = (req as unknown as Record<string, unknown>)['authSource'];
