@@ -27,7 +27,7 @@ check() {
 MDFILES() {
   {
     # Root entry-point documentation is part of the same quality gate.
-    printf '%s\\n' "$DOCS_DIR/../README.md"
+    printf '%s\n' "$DOCS_DIR/../README.md"
     find "$DOCS_DIR" -name '*.md' \
       -not -path '*/scripts/*' \
       -not -path '*/archive/*' \
