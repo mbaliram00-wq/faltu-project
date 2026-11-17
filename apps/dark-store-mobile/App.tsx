@@ -1550,7 +1550,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       history: ['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED'],
     };
     const secondaryStatuses = ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'ASSIGNED', 'DELIVERED', 'DELAYED', 'EXCEPTIONS', 'CANCELLED'];
-    const inView = orderView === '' ? orders : orders.filter((o) => viewToStatuses[orderView].includes(String(o.status)));
     return (
       <View style={styles.flex}>
         <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, gap: space.xs }}>
@@ -1558,7 +1557,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             Orders
           </Text>
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-            {storeLabel} · {inView.length} order{inView.length === 1 ? '' : 's'}
+            {storeLabel} · {filteredOrders.length} order{filteredOrders.length === 1 ? '' : 's'} shown
           </Text>
           {ordersCapped ? (
             <Text style={{ color: colors.statusWarning, fontSize: 12 }}>
@@ -1612,7 +1611,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               return (
                 <Press
                   key={s}
-                  onPress={() => setStatusFilter(selectedChip ? '' : s)}
+                  onPress={() => { setStatusFilter(selectedChip ? '' : s); setOrderView(''); }}
                   accessibilityLabel={`Filter ${label}`}
                   accessibilityState={{ selected: selectedChip }}
                   style={{
