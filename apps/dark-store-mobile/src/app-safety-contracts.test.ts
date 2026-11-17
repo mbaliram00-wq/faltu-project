@@ -52,6 +52,13 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain('{staleDataNotice}');
   });
 
+  it('shows the actual filtered order count and clears view buckets when a status chip is chosen', async () => {
+    const source = await appSource;
+    expect(source).toContain('{filteredOrders.length} order{filteredOrders.length === 1 ? \'\' : \'s\'} shown');
+    expect(source).toContain("setStatusFilter(selectedChip ? '' : s); setOrderView('');");
+    expect(source).not.toContain('{inView.length}');
+  });
+
   it('searches orders by product, brand, barcode and pack metadata', async () => {
     const source = await appSource;
     expect(source).toContain('matchesOrderSearch(search, [');
