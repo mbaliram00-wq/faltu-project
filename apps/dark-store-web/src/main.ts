@@ -263,10 +263,10 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     if (refreshWaiter) await refreshWaiter;
     return;
   }
+  const api = client();
   refreshPending = true;
   realtimeRefresh.start();
   refreshWaiter = new Promise((resolve) => { releaseRefreshWaiter = resolve; });
-  const api = client();
   if (!opts.quiet) loading = true;
   refreshInFlightCount += 1;
 
@@ -364,12 +364,12 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     if (!opts.quiet) loading = false;
     refreshInFlightCount = Math.max(0, refreshInFlightCount - 1);
     refreshPending = false;
+    realtimeRefresh.finish();
     const release = releaseRefreshWaiter;
     releaseRefreshWaiter = null;
     refreshWaiter = null;
-    render();
     release?.();
-    realtimeRefresh.finish();
+    render();
   }
 }
 
