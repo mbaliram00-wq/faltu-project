@@ -1,6 +1,7 @@
 FROM node:26-slim AS builder
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10 --activate
+# Node ≥25 no longer bundles corepack; install it explicitly.
+RUN npm install -g corepack@latest && corepack enable && corepack prepare pnpm@10 --activate
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/*/package.json ./packages/
