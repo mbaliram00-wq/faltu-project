@@ -18,7 +18,7 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/supplier-mobile st
 
 ## Stage 1 scope
 
-- Paste supplier JWT (store-scoped)
+- Use local supplier demo session token (store-scoped)
 - Product search (`?q=`)
 - Restock +10 / +50
 
