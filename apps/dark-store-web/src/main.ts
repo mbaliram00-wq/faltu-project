@@ -1187,7 +1187,7 @@ function renderOrders(): string {
 function renderDispatch(): string {
   return `
     <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .5rem;font-size:1rem">Rider loads (${riderLoads.length})</h2>
+      <h2 style="margin:0 0 .5rem;font-size:1rem">Rider loads${refreshIssues.includes('Rider availability') ? ' · unavailable' : ` (${riderLoads.length})`}</h2>
       <table aria-label="Rider loads">
         <thead><tr><th scope="col">Rider</th><th scope="col">Active</th><th scope="col">km</th><th scope="col">Vehicle</th></tr></thead>
         <tbody>
@@ -1203,7 +1203,7 @@ function renderDispatch(): string {
     </section>
     <section class="card" aria-busy="${loading}">
       <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
-        <h2 style="margin:0;font-size:1rem">Dispatch queue (${dispatchQueue.length})</h2>
+        <h2 style="margin:0;font-size:1rem">Dispatch queue${refreshIssues.includes('Dispatch queue') ? ' · unavailable' : ` (${dispatchQueue.length})`}</h2>
         <button type="button" id="auto-assign" class="ghost"${lock()}>Auto-assign</button>
       </div>
       <table aria-label="Dispatch queue">
@@ -1380,14 +1380,14 @@ function renderAudit(): string {
       <h2 style="margin:0 0 .6rem;font-size:1rem">Reconciliation (read-only)</h2>
       <p class="muted" style="margin:0 0 .5rem">Never mutates stock. Stale data? Last sync ${lastSyncAt ? escapeHtml(relativeTime(lastSyncAt) || 'just now') : 'unknown'}.</p>
       ${reconcileReport && !refreshIssues.includes('Stock reconciliation') ? `<p class="muted" style="margin:0 0 .5rem;font-size:.8rem">Checked ${escapeHtml(relativeTime(reconcileReport.checkedAt) || reconcileReport.checkedAt)}</p>` : ''}${refreshIssues.includes('Stock reconciliation') ? '<p class="data-unavailable" role="alert">Reconciliation could not be refreshed. Existing values are not treated as current.</p>' : ''}
-      <h3 style="margin:.4rem 0 .3rem;font-size:.9rem">Discrepancies (${disc.length})</h3>
+      <h3 style="margin:.4rem 0 .3rem;font-size:.9rem">Discrepancies${refreshIssues.includes('Stock reconciliation') ? ' (unavailable)' : ` (${disc.length})`}</h3>
       ${refreshIssues.includes('Stock reconciliation') ? '<p class="muted">Discrepancies unavailable</p>' : disc.length ? `<ul style="margin:0;padding-left:1.2rem">${disc.map((d) => `<li><span class="badge status-error">${escapeHtml(d.kind)}</span> ${escapeHtml(d.detail)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No discrepancies detected.</p>'}
-      <h3 style="margin:.6rem 0 .3rem;font-size:.9rem">Stuck operations (${stuck.length})</h3>
+      <h3 style="margin:.6rem 0 .3rem;font-size:.9rem">Stuck operations${refreshIssues.includes('Stock reconciliation') ? ' (unavailable)' : ` (${stuck.length})`}</h3>
       ${refreshIssues.includes('Stock reconciliation') ? '<p class="muted">Stuck operations unavailable</p>' : stuck.length ? `<ul style="margin:0;padding-left:1.2rem">${stuck.map((s) => `<li><code>${escapeHtml(s.operationKey)}</code> · ${escapeHtml(s.kind)} · ${s.createdAt === null ? 'no source event (legacy)' : escapeHtml(relativeTime(s.createdAt) || s.createdAt)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No stuck operations.</p>'}
       <p class="muted" style="margin:.6rem 0 0;font-size:.8rem">Recovery is manual — the UI never silently overwrites inventory to hide a discrepancy.</p>
     </section>
     <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Adjustment audit (${adjustments.length})</h2>
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Adjustment audit${refreshIssues.includes('Inventory audit') ? ' (unavailable)' : ` (${adjustments.length})`}</h2>
       <table aria-label="Inventory adjustments">
         <thead><tr><th scope="col">When</th><th scope="col">Product</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Delta</th></tr></thead>
         <tbody>
