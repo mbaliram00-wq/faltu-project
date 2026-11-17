@@ -872,25 +872,36 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     });
   };
 
-  const restock = (productId: string, qty: number) =>
-    run(`restock:${productId}:${qty}`, async () => {
-      const sid = storeId;
-      const requestGeneration = loadRequestId.current;
+  const restock = (productId: string, qty: number) => {
+    const sid = storeId;
+    const requestGeneration = loadRequestId.current;
+    if (!sid) { say('Select a store before restocking', 'warning'); return; }
+    return run(`restock:${productId}:${qty}`, async () => {
+      if (requestGeneration !== loadRequestId.current) return 'Store changed — reopen inventory before restocking';
       const scope = JSON.stringify(['restock', sid, productId, qty]);
       const result = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
         api.restockInventory(sid, productId, qty, { idempotencyKey }),
       );
       if (!result) return 'This stock update is already being submitted';
       if (requestGeneration !== loadRequestId.current) {
-        return `Restock saved for the previous store · refresh the current store before continuing`;
+        return 'Restock saved for the previous store · refresh the current store before continuing';
       }
       try {
-        setInventory(await api.listStoreInventory(sid));
+        const nextInventory = await api.listStoreInventory(sid);
+        if (requestGeneration !== loadRequestId.current) {
+          return 'Restock saved for the previous store · refresh the current store before continuing';
+        }
+        setInventory(nextInventory);
         return `Restocked +${qty} · ${short(productId)}`;
       } catch {
+        if (requestGeneration === loadRequestId.current) {
+          setDegraded(true);
+          void load({ quiet: true });
+        }
         return `Restock saved · refresh stock to confirm ${short(productId)}`;
       }
     });
+  };
 
   const markRead = (id: string) =>
     run(`read:${id}`, async () => {
@@ -2271,6 +2282,38 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   accessibilityLabel={`Quantity to ${adjustMode}`}
                   testID="adjust-qty"
                 />
+                {adjustMode === 'add' ? (
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: space.xs }}>
+                    <View style={{ flex: 1 }}>
+                      <Btn
+                        title="+10"
+                        variant="soft"
+                        compact
+                        loading={busy === `restock:${String(adjustTarget.id)}:10`}
+                        disabled={degraded}
+                        onPress={() => Alert.alert('Restock +10 units?', `Add 10 units of ${adjustTarget.name} to this store?`, [
+                          { text: 'Cancel', style: 'cancel' },
+                          { text: 'Restock +10', onPress: () => void restock(String(adjustTarget.id), 10) },
+                        ])}
+                        accessibilityLabel={`Restock 10 units of ${adjustTarget.name}`}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Btn
+                        title="+50"
+                        variant="soft"
+                        compact
+                        loading={busy === `restock:${String(adjustTarget.id)}:50`}
+                        disabled={degraded}
+                        onPress={() => Alert.alert('Restock +50 units?', `Add 50 units of ${adjustTarget.name} to this store?`, [
+                          { text: 'Cancel', style: 'cancel' },
+                          { text: 'Restock +50', onPress: () => void restock(String(adjustTarget.id), 50) },
+                        ])}
+                        accessibilityLabel={`Restock 50 units of ${adjustTarget.name}`}
+                      />
+                    </View>
+                  </View>
+                ) : null}
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: space.sm }}>
                   <View style={{ flex: 1 }}>
                     <Btn title="Cancel" variant="ghost" onPress={() => { setAdjustTarget(null); setAdjustQty(''); }} />
