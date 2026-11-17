@@ -48,7 +48,7 @@
 - `apps/dark-store-web/src/order-search.test.ts` — order/buyer/product/SKU/brand search and empty query.
 - `apps/dark-store-web/src/main.test.ts` — role, refresh, stock freshness, barcode and error-state contracts.
 
-Tests have been authored but have **not yet been verified as passing**. The full CI gate has now been triggered for the latest head; check-run results are pending. Builds, browser rendering, emulator and physical-device results are not claimed.
+Tests have been authored but have **not been verified as passing**. The full CI workflow ran for code commit `86dcb9d` but failed after approximately five seconds: `gate`, `integration`, `docker` and `Required CI result` all failed with empty step arrays; the log endpoint returned `BlobNotFound`. The Mobile CI matrix has shown the same no-step/no-log failure pattern. This does not establish a code test failure or a passing build; it establishes that the runner did not provide executable evidence. The most recent docs-only commit did not trigger CI because of path filters. Builds, browser rendering, emulator and physical-device results are not claimed.
 
 ## Required verification before merge
 
@@ -82,4 +82,4 @@ Manual/device checks: partner and manager acceptance; picker/packer isolation; s
 
 ## Branch dependency and CI
 
-This branch is based on `fix/auth-switch-store-session-scope-2026-11-17` (PR #277 head) so outlet-session changes remain intact. Keep PR #278 in draft until the latest full CI has executable job steps/logs and the app/device checks pass. Merge/rebase sequencing must preserve the dependency; merge PR #277 first, then retarget #278 to `master`.
+This branch is based on `fix/auth-switch-store-session-scope-2026-11-17` (PR #277 head) so outlet-session changes remain intact. Keep PR #278 in draft until full CI produces executable job steps/logs, all required checks pass, and app/device checks pass. Merge/rebase sequencing must preserve the dependency; merge PR #277 first, then retarget #278 to `master`.
