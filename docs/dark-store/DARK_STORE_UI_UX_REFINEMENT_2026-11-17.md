@@ -188,3 +188,6 @@ Tests are authored but remain unexecuted in this session. No TypeScript, unit-te
 43. **Regression coverage:** pure logic tests cover zero/partial untouched rows, reasoned zero-quantity shorts, server-created picklist rows and short-pick blocker calculations; screen contracts cover the completed-work pack guard.
 
 These are source-level changes only. Unit tests, typecheck, Android build, emulator, physical device and accessibility verification have not been executed in this session.
+
+
+44. **Overlapping shortage accounting:** when the catalogue already predicts a shortfall for a line, a reasoned picker shortage now adds only the extra shelf deficit beyond that catalogue shortfall. The same line and missing units are not counted twice in blocker totals or the pack-override summary.
