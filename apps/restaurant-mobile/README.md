@@ -11,15 +11,15 @@ pnpm --filter @faltu/restaurant-mobile start
 # or: make restaurant-mobile
 ```
 
-Mint a partner JWT scoped to a **cuisine** store:
+Mint a partner opaque session token scoped to a **cuisine** store:
 
 ```bash
 pnpm mint-token partner
 ```
 
-Paste the JWT on first launch. Stored on device only.
+Paste the opaque session token on first launch. Stored on device only.
 
-**Login (primary):** Swiggy Partner-style phone + SMS OTP — registered restaurant number → `POST /auth/otp/send` → 6-digit OTP → `POST /auth/otp/verify` (partner role; role comes from the DB user, never the client). Local dev without an SMS webhook: set `SMS_WEBHOOK_URL` to a receiver and read the code it logs. JWT paste stays as a dev/CI fallback card.
+**Login (primary):** Swiggy Partner-style phone + SMS OTP — registered restaurant number → `POST /auth/otp/send` → 6-digit OTP → `POST /auth/otp/verify` (partner role; role comes from the DB user, never the client). Local dev without an SMS webhook: set `SMS_WEBHOOK_URL` to a receiver and read the code it logs. opaque session token paste stays as a dev/CI fallback card.
 
 **Sign-in screen (Swiggy parity):** the auth screen mirrors the live Swiggy partner console (`src/auth-screen.tsx`, tokens + copy in `src/auth-copy.ts`) — wordmark + headline over the dark surface, a white "Get Started" card (radius 20, title 24px `#2a3a50`), the identifier field (radius 16, 56px), a full-width "Continue" (radius 5, 46px) that stays grey until the number is valid, the terms line, the 3-step panel and the "documents handy" list. The OTP stage shows the server-driven policy (code length, expiry, attempts left) and errors render inline under the field.
 
