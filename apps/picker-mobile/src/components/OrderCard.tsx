@@ -8,7 +8,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import type { Order } from '@faltu/api-client';
-import { floorTransition, hasCompletePickProgress, keysFor, progressSummary, stageLabel, stageOf, summarisePick, type FloorJob, type ProgressMap } from '../lib/picking';
+import { floorTransition, keysFor, progressSummary, stageLabel, stageOf, summarisePick, type FloorJob, type ProgressMap } from '../lib/picking';
 import { orderRef, plural, relativeAge } from '../lib/format';
 import { t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
@@ -48,7 +48,7 @@ export function OrderCard({
   const summary = summarisePick(order, availableOf, progress);
   const progressStats = progressSummary(summary.lines, keysFor(summary.lines), progress ?? {});
   const transition = floorTransition(status, job);
-  const progressComplete = summary.lines.length === 0 || (progress !== undefined && hasCompletePickProgress(summary.lines, progress));
+  const progressComplete = summary.lines.length === 0 || (progress !== undefined && progressStats.remainingLines === 0);
   const progressUnavailable = transition?.action === 'pack' && !progressComplete;
   const primaryLocked = Boolean(pending) || progressUnavailable;
   const tone = STAGE_TONE[stage] ?? 'neutral';
