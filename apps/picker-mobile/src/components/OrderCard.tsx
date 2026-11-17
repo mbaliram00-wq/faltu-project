@@ -94,15 +94,16 @@ export function OrderCard({
             {plural(summary.totalLines, t('line'), t('lines'))} · {plural(summary.totalUnits, t('unit'), t('units'))}
           </Text>
         </View>
-        {stage === 'PICKING' && progressStats.totalLines > 0 ? (
+        {stage === 'PICKING' && progress !== undefined && progressStats.totalLines > 0 ? (
           <View
             style={styles.progressWrap}
             accessibilityRole="progressbar"
-            accessibilityLabel={`Picked ${progressStats.handledLines} of ${progressStats.totalLines} lines, ${progressStats.percent} percent`}
+            accessibilityLabel={`${t('recorded')} ${progressStats.handledLines} of ${progressStats.totalLines} lines, ${progressStats.percent} percent`}
+            accessibilityValue={{ min: 0, max: 100, now: progressStats.percent }}
           >
             <View style={styles.progressHead}>
               <Text style={[styles.progressLabel, { color: theme.colors.text }]}>
-                Picked {progressStats.handledLines}/{progressStats.totalLines} lines
+                {t('recorded')} {progressStats.handledLines}/{progressStats.totalLines} lines
               </Text>
               <Text style={[styles.progressPercent, { color: theme.colors.textSecondary }]}>
                 {progressStats.percent}%
@@ -126,6 +127,9 @@ export function OrderCard({
               </Text>
             ) : null}
           </View>
+        ) : null}
+        {stage === 'PICKING' && progress === undefined && !error ? (
+          <Text style={[styles.progressHint, { color: theme.colors.textMuted }]}>{t('loadingProgress')}</Text>
         ) : null}
 
         {summary.substitutedLines > 0 ? (
