@@ -30,21 +30,25 @@
 10. Added a testable realtime scheduler: event bursts debounce; events during an active refresh schedule one follow-up; an immediate manual refresh consumes a pending timer.
 11. Hid Today KPIs/actions when the Today-orders read fails instead of rendering stale or zero-valued metrics.
 12. Added a stock presentation helper that distinguishes an endpoint failure from a successful response with a missing inventory row. Failed stock reads render unavailable values and disable restock/count controls; a missing level becomes zero only after the inventory endpoint succeeds.
-13. Barcode scan now reads the authoritative inventory level after resolving the product. It no longer substitutes `0 available` after a failed inventory read, and blind +10 restock is disabled until the current stock level is known.
+13. Barcode scan now reads the authoritative inventory level after resolving the product. It no longer substitutes `0 available` after a failed inventory read; scan restock/count actions require the exact product's level to be confirmed. A barcode lookup outage is not mislabeled as an unknown barcode.
 14. Empty product-search pages do not call the inventory endpoint without `productIds`, avoiding an accidental unbounded inventory fetch.
-15. Store switching invalidates in-flight stock/scan reads, clears store-specific search/count/scan state and cancels the old stock debounce timer.
-16. Dispatch, rider availability, handoff, reconciliation, inventory audit, notifications, supply and statements now show unavailable/last-confirmed messaging rather than implying a healthy empty result when a read fails.
-17. Added the stacked PR base branch to the full CI workflow's PR branch allow-list so the `pnpm verify` gate can run for this temporary stack. PR #278 must be retargeted to `master` after PR #277 merges.
+15. Stock mutations require a successful inventory-level read for the currently selected store. Bulk count mode and scanned count posting are blocked when levels are stale, unavailable or the store context is missing.
+16. Typing a new stock search immediately invalidates old rows, pagination and count drafts; old products cannot be counted/restocked while the debounced query is pending.
+17. Barcode lookup errors distinguish a product miss from network/server failures; the latter remain visible as lookup outages instead of being falsely reported as a missing GTIN.
+18. Store switching invalidates in-flight stock/scan reads, clears store-specific search/count/scan state and cancels the old stock debounce timer.
+19. Dispatch, rider availability, handoff, reconciliation, inventory audit, notifications, supply and statements now show unavailable/last-confirmed messaging rather than implying a healthy empty result when a read fails.
+20. Added the stacked PR base branch to the full CI workflow's PR branch allow-list so the `pnpm verify` gate can run for this temporary stack. PR #278 must be retargeted to `master` after PR #277 merges.
 
 ## Regression coverage authored
 
 - `apps/dark-store-mobile/src/role-surface.test.ts` — order acceptance role matrix.
 - `apps/dark-store-web/src/refresh-scheduler.test.ts` — debounce, in-flight coalescing and manual refresh.
 - `apps/dark-store-web/src/stock-presentation.test.ts` — failed inventory read vs successful missing row and stock thresholds.
+- `apps/dark-store-web/src/inventory-actions.test.ts` — mutation readiness for store-wide and scanned-product counts.
 - `apps/dark-store-web/src/order-search.test.ts` — order/buyer/product/SKU/brand search and empty query.
 - `apps/dark-store-web/src/main.test.ts` — role, refresh, stock freshness, barcode and error-state contracts.
 
-Tests have been authored but have **not been successfully executed in this connector session**. Builds, browser rendering, emulator and physical-device results are not claimed.
+Tests have been authored but have **not yet been verified as passing**. The full CI gate has now been triggered for the latest head; check-run results are pending. Builds, browser rendering, emulator and physical-device results are not claimed.
 
 ## Required verification before merge
 
