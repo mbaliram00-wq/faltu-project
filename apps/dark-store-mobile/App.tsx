@@ -793,23 +793,41 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const resolveScan = (code: string) => {
     const b = code.trim();
-    if (!b || !storeId) return;
-    void api.scanStoreBarcode(storeId, b).then((p) => {
+    const sid = storeId;
+    if (!b || !sid) return;
+    const requestId = ++scanRequestId.current;
+    setScanHit(null);
+    setScanResult('Looking up barcode…');
+    void api.scanStoreBarcode(sid, b).then((p) => {
+      if (requestId !== scanRequestId.current) return;
       setScanHit(p);
       setScanCount('');
       setScanResult(`${p.name} @ ${paisa(p.pricePaisa)}`);
       setProductQuery(p.name);
-    }).catch(() => {
+    }).catch((e) => {
+      if (requestId !== scanRequestId.current) return;
       setScanHit(null);
-      setScanResult('Unknown barcode — type it or scan again');
+      const reason = friendlyError(e);
+      setScanResult(/404|not found/i.test(reason)
+        ? 'Barcode not found — verify the code or search by product name'
+        : `Barcode lookup unavailable — ${reason}`);
     });
   };
 
   const restock = (productId: string, qty: number) =>
     run(`restock:${productId}:${qty}`, async () => {
-      await api.restockInventory(storeId, productId, qty);
-      setInventory(await api.listStoreInventory(storeId));
-      return `Restocked +${qty} · ${short(productId)}`;
+      const sid = storeId;
+      const scope = JSON.stringify(['restock', sid, productId, qty]);
+      const result = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+        api.restockInventory(sid, productId, qty, { idempotencyKey }),
+      );
+      if (!result) return 'This stock update is already being submitted';
+      try {
+        setInventory(await api.listStoreInventory(sid));
+        return `Restocked +${qty} · ${short(productId)}`;
+      } catch {
+        return `Restock saved · refresh stock to confirm ${short(productId)}`;
+      }
     });
 
   const markRead = (id: string) =>
@@ -1277,6 +1295,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           )}
         </>
       ) : null}
+      {ordersCapped ? (
+        <Card>
+          <Text style={{ color: colors.statusWarning, fontSize: 12 }}>
+            Showing the latest 200 orders. Queue counts and attention totals may be incomplete until older orders can be paged.
+          </Text>
+        </Card>
+      ) : null}
       <SectionTitle>Needs attention</SectionTitle>
       {loading && orders.length === 0 ? (
         <SkeletonList rows={3} />
@@ -1377,7 +1402,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         <Btn title="Scan" icon="camera" compact onPress={() => setTab('inventory')} accessibilityHint="Opens stock to scan a barcode" />
       </View>
       <SectionTitle>Created today</SectionTitle>
-      {loading && orders.length === 0 ? (
+      {ordersCapped ? (
+        <Text style={{ color: colors.statusWarning, fontSize: 12, marginTop: space.xs }}>
+          Daily totals are hidden because the latest 200-order window may be truncated. A complete store-wide daily summary is not available from this snapshot.
+        </Text>
+      ) : loading && orders.length === 0 ? (
         <SkeletonList rows={3} />
       ) : (
         <>
@@ -1427,6 +1456,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>
             {storeLabel} · {inView.length} order{inView.length === 1 ? '' : 's'}
           </Text>
+          {ordersCapped ? (
+            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>
+              Latest 200 only — older orders are not loaded in this screen yet.
+            </Text>
+          ) : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
             <TextInput
               style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -1930,7 +1964,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             <TextInput
               style={[styles.input, { flex: 1, minWidth: 100, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
               value={scanBarcode}
-              onChangeText={(v) => { setScanBarcode(v); setScanResult(''); setScanHit(null); }}
+              onChangeText={(v) => { scanRequestId.current += 1; setScanBarcode(v); setScanResult(''); setScanHit(null); }}
               placeholder="Barcode"
               placeholderTextColor={colors.textMuted}
               accessibilityLabel="Barcode lookup"
@@ -1990,16 +2024,26 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             compact
             loading={busy === 'count-post'}
             onPress={() => {
+              const sid = storeId;
               const lines = Object.entries(countDraft)
                 .filter(([, v]) => v !== '')
-                .map(([productId, v]) => ({ productId, countedQty: Number(v) }));
+                .map(([productId, v]) => ({ productId, countedQty: Number(v) }))
+                .sort((a, b) => a.productId.localeCompare(b.productId));
               if (!lines.length) { say('Type a counted qty first — blank lines stay unchanged', 'warning'); return; }
+              if (lines.some((line) => !Number.isSafeInteger(line.countedQty) || line.countedQty < 0)) {
+                say('Every count must be a whole number at or above zero', 'warning');
+                return;
+              }
               Alert.alert('Post count?', `Updates ${lines.length} line(s). Uncounted lines stay as they are.`, [
                 { text: 'Cancel', style: 'cancel' },
                 {
                   text: 'Post',
                   onPress: () => void run('count-post', async () => {
-                    const r = await api.postInventoryCount(storeId, lines);
+                    const scope = JSON.stringify(['count', sid, lines]);
+                    const r = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+                      api.postInventoryCount(sid, lines, { idempotencyKey }),
+                    );
+                    if (!r) return 'This stock count is already being submitted';
                     setCountDraft({});
                     setCountMode(false);
                     void load({ quiet: true });
@@ -2150,11 +2194,17 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         const reserved = invFor(String(adjustTarget.id))?.reserved ?? 0;
                         const nextQty = adjustMode === 'add' ? cur + qty : adjustMode === 'remove' ? Math.max(0, cur - qty) : qty;
                         void run('adjust-stock', async () => {
+                          const sid = storeId;
+                          const lines = [{ productId: String(adjustTarget.id), countedQty: nextQty + reserved }];
+                          const scope = JSON.stringify(['count', sid, lines]);
                           // countLines treats countedQty as physical on-hand and subtracts reserved.
-                          await api.postInventoryCount(storeId, [{ productId: String(adjustTarget.id), countedQty: nextQty + reserved }]);
-                          setInventory(await api.listStoreInventory(storeId));
+                          const result = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+                            api.postInventoryCount(sid, lines, { idempotencyKey }),
+                          );
+                          if (!result) return 'This stock count is already being submitted';
                           setAdjustTarget(null);
                           setAdjustQty('');
+                          void load({ quiet: true });
                           return `Stock updated · ${adjustTarget.name} → ${nextQty} units`;
                         });
                       }}
