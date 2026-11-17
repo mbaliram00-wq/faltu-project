@@ -1,5 +1,6 @@
 # Security Release Gate
 
+**Status:** Partial — release gates defined here are executable in-repo; branch protection, runner-backed CI and production validation remain owner actions (see §2).
 **Last updated:** 2026-11-16
 **Applies to:** Faltu private repository and production release candidates.
 
