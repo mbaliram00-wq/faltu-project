@@ -128,14 +128,15 @@ export async function updateSession(
   sessionId: string,
   patch: Partial<Pick<AuthPayload, 'role' | 'storeId' | 'restricted'>>,
   ttlSec: number = SESSION_TTL_SEC,
-): Promise<void> {
+): Promise<boolean> {
   const raw = await kv.get(sessionKey(sessionId));
-  if (!raw) return;
+  if (!raw) return false;
   const data = JSON.parse(raw) as Record<string, unknown>;
   if (patch.role !== undefined) data['role'] = patch.role;
   if (patch.storeId !== undefined) data['storeId'] = patch.storeId;
   if (patch.restricted !== undefined) data['restricted'] = patch.restricted;
   await kv.set(sessionKey(sessionId), JSON.stringify(data), ttlSec);
+  return true;
 }
 
 export function expressAuth(kv: SessionKv) {
