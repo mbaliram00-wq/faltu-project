@@ -1,7 +1,7 @@
 # Faltu Authentication Audit
 
 **Last reviewed:** 2026-11-17  
-**Reviewed ref:** `master` at `a6254feb38d04e9ca17ecc8445c89e61db7e2f53`; Phase 1 remediation is on `fix/auth-phase1-hardening-2026-11-17`.  
+**Review baseline:** branch was created from `master` at `a6254feb38d04e9ca17ecc8445c89e61db7e2f53`; upstream `master` has advanced since then. Phase 1 remediation is on `fix/auth-phase1-hardening-2026-11-17` and remains in draft PR #276.  
 **Status:** Source audit completed; remediation committed on a review branch. Runtime verification is pending.  
 **Canonical implementation guide:** [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) · [Authorization](docs/AUTHORIZATION.md).
 
