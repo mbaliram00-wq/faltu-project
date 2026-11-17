@@ -45,7 +45,7 @@
 | Live account status | `auth-account.ts`, `server.ts` | `accountStatusGuard` middleware |
 | Browser cookie session | `cookies.ts`, web apps | `faltu_refresh` cookie, `restoreBrowserSession` |
 | WebSocket subprotocol | `ws.ts`, `gateway.ts` | `['faltu-auth', token]`, `handleProtocols` returns `'faltu-auth'` |
-| Support-web OTP login | `support-web/src/main.ts` | Phone + OTP card, dev-only paste JWT |
+| Support-web OTP login | `support-web/src/main.ts` | Phone + OTP card, dev-only paste bearer token |
 | Native secure storage | `restaurant-mobile`, `dark-store-mobile` | `expo-secure-store` with migration |
 | CORS wildcard rejection | `env.ts` | Production rejects `*` origins |
 | Global OTP cap | `auth-otp.ts`, `server.ts` | 200/hour Redis counter |
@@ -90,7 +90,7 @@ Not run: `pnpm verify` (full suite), real browser tests (no Playwright), device 
 - **MFA:** No TOTP library, no secret encryption facility. High-impact actions have no second factor.
 - **Staff/rider provisioning:** No invitation or approval endpoints. OTP cannot create these roles.
 - **SMS provider:** `SMS_WEBHOOK_URL` is not configured. The new fail-closed route behavior is pending CI; the 200/hour cap remains a local demo ceiling and must be reconciled with the provider's rate/spend contract.
-- **Support-web paste JWT:** Dev-only.
+- **Support-web paste bearer token:** Dev-only.
 - **Native token storage:** Buyer, delivery, dark-store and restaurant mobile credentials use `expo-secure-store`; picker mobile remains in-memory only.
 
 ## 7. Release blockers by severity
@@ -102,7 +102,7 @@ Not run: `pnpm verify` (full suite), real browser tests (no Playwright), device 
 - No MFA for refunds, payouts, role changes, dispatch overrides.
 - No trusted provisioning for riders/staff.
 - No production SMS provider configured.
-- Support-web paste JWT bypass (dev-only).
+- Support-web paste bearer token bypass (dev-only).
 
 ## 8. Release decision
 
