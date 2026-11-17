@@ -124,6 +124,7 @@ Phase 1 hardening is being delivered on branch `fix/auth-phase1-hardening-2026-1
 - CSRF bypass requires a server-recorded, successfully resolved bearer authentication source. Arbitrary Authorization-header presence no longer exempts cookie requests.
 - The HTTP account guard now compares the current database role with the role stored in the session. A mismatch returns 401 and revokes the session family.
 - Regression tests cover the CSRF header cases and changed-role decisions.
+- New refresh credentials bind the issuance role; a mismatch or a pre-upgrade role-less refresh record returns 401 and revokes the family where possible. Users holding pre-upgrade refresh credentials must complete OTP sign-in once after rollout.
 - Source comments and authentication docs use opaque-session terminology.
 
 These changes are on a review branch, not yet merged. The tests have been authored but **not run**. GitHub Actions attempts inspected for the current repository state have failed before job execution (runner id zero and no steps); no passing result is claimed. Browser and Android verification are also outstanding.
