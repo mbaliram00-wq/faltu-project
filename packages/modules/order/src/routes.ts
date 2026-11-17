@@ -15,6 +15,7 @@ import {
   listsStoreOrders,
   listsAllOrders,
   riderOwnsAssignment,
+  canUpdatePicklist,
   pickFloorBlocked,
   kitchenFloorBlocked,
   reattemptBlocked,
@@ -1316,8 +1317,10 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
     if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
-    if (!['picker', 'packer', 'partner', 'manager', 'admin', 'kitchen'].includes(user.role)) {
-      throw forbidden('Only store staff can update the picklist');
+    // Only the picker who claimed this in-progress order may record line
+    // quantities. Packer, partner, manager and admin surfaces are read-only.
+    if (!canUpdatePicklist(user, existing)) {
+      throw forbidden('Only the assigned picker may update pick quantities');
     }
     // ETERNAL_SPLIT: a menu store has no picklist line to write against.
     const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
