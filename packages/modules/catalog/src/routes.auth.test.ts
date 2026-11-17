@@ -149,6 +149,42 @@ describe('catalog route authorization', () => {
     expect(sessionRows.has(sessionKey(session.jti))).toBe(false);
   });
 
+
+  it('does not overwrite a cookie-authenticated session with an empty legacy cookie during outlet switching', async () => {
+    const session = {
+      sessionId: 'cookie-access-session-id',
+      jti: 'cookie-login-family-id',
+    };
+    activeSession = session;
+    const key = sessionKey(session.sessionId);
+    sessionRows.set(key, JSON.stringify({
+      sub: 'partner-1',
+      role: 'partner',
+      storeId: 'old-store',
+      jti: session.jti,
+    }));
+
+    const response = await fetch(`${base}/catalog/me/switch-store`, {
+      method: 'POST',
+      headers: {
+        cookie: 'faltu_session=existing-opaque-cookie-token',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ storeId: '22222222-2222-4222-8222-222222222222' }),
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      storeId: '22222222-2222-4222-8222-222222222222',
+      storeName: 'Test Store',
+    });
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(JSON.parse(sessionRows.get(key) ?? '{}')).toMatchObject({
+      storeId: '22222222-2222-4222-8222-222222222222',
+      jti: session.jti,
+    });
+  });
+
   it('partner can change own store intake', async () => {
     storePartnerId = 'partner-1';
     expect(await req('PATCH', '/catalog/stores/22222222-2222-4222-8222-222222222222/intake', { mode: 'OPEN' })).not.toBe(403);
