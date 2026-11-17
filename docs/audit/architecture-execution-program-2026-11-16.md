@@ -87,3 +87,58 @@ Once GitHub runners are healthy, execute these checks on the PR's exact head SHA
 ## 7. Release decision
 
 **Not release-ready.** The source contains several good safety mechanisms, but the critical current-head CI evidence is still zero-step and the core rider, city, inventory reconciliation, add-items idempotency and ETA measurement gates remain open. This branch contains one bounded supplier-mobile lifecycle fix and this execution record; it does not claim that all six phases are complete.
+
+
+---
+
+## 8. Follow-up execution update — 2026-11-16
+
+This section supersedes the earlier CI run IDs and records the latest execution attempt. The preceding sections are retained as the historical first execution pass.
+
+**Current baseline:** `master` at `821450aee4172e3632481516a6185d3270388ef6`  
+**Follow-up branch:** `fix/moderation-worker-admission-2026-11-16`  
+**Follow-up PR:** [#254 — separate regex capacity from policy blocks](https://github.com/mbaliram00-wq/faltu-project/pull/254)  
+**PR state:** Draft; not merged.
+
+### Work executed in this follow-up
+
+The moderation capacity gap from issue [#252](https://github.com/mbaliram00-wq/faltu-project/issues/252) has a source-level implementation on PR #254:
+
+- Four active regex workers remain the process limit. A FIFO queue admits at most eight more passes and each queued pass expires after 2.5 seconds.
+- Queue saturation or queue expiry returns HTTP 503 `MODERATION_CAPACITY` with `Retry-After: 3`, before a moderation result or review is persisted.
+- Actual regex timeout, worker failure, invalid legacy patterns and the 128-pattern configuration limit remain fail-closed.
+- Low-cardinality worker/queue counters, gauges and duration histograms are wired without content or PII labels.
+- Worker and service tests were updated in-place; test declarations were not added. Moderation docs, API docs, contract matrix and OpenAPI now describe the response.
+
+**Verification boundary:** source and API diffs were inspected through GitHub. The tests are authored, not executed. No local `pnpm` command, typecheck, build, database integration test, Docker build or physical-device test was run.
+
+### Current CI evidence
+
+| Ref | Workflow run | Latest observed result |
+|---|---:|---|
+| Master | [CI 43868986721](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43868986721) | Attempt 2 failed; jobs have no step records |
+| Master | [Mobile CI 43868986480](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43868986480) | Attempt 2 failed; all jobs have no step records |
+| PR #254 | [CI 43877274551](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43877274551) | Failed before any project steps; no job step records |
+| PR #254 | [Mobile CI 43877274164](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43877274164) | Failed before any project steps; all jobs have no step records |
+
+These results prove that the workflows did not run repository commands. They do not identify the account/platform cause and do not prove that source tests pass or fail. The owner must restore runner allocation and then rerun the exact PR head.
+
+### Updated phase ledger
+
+| Phase | Current status | Exit gate |
+|---|---|---|
+| 0 — CI and repository governance | **BLOCKED** | Restore runner allocation, execute exact-head CI/integration/Mobile CI, and technically protect `master`. |
+| 1 — Rider and financial safety | **PARTIAL / GO-LIVE BLOCKED** | Legal/Operations-approved rider eligibility lifecycle and safe existing-rider transition (#98/#99); verified payout beneficiary lifecycle before live transfers (#31); request-scoped add-items idempotency and recovery (#229). |
+| 2 — Commerce correctness | **PARTIAL** | Complete read-only stock-effect and open-demand reconciliation, then separately approve any audited physical-count repair process (#172). Existing supplier/dispatch/WebSocket source still needs runner-backed PostgreSQL/Redis verification. |
+| 3 — Bihar city provisioning | **BLOCKED ON OPERATING INPUTS** | Approved first-city/outlet coordinates, hours, service boundaries, fees, capacity, rider supply and SLA; then durable PostgreSQL draft/review/publish/disable lifecycle (#228). No values are guessed or published. |
+| 4 — Operational reliability and ETA | **PARTIAL** | Execute WebSocket/webhook integration suites (#53/#121); build mode-separated ETA snapshots and representative p50/p90/p95, error, fallback and GPS-freshness evidence (#173). Moderation worker admission is implemented only on draft PR #254 and remains unverified. |
+| 5 — Maintainability and role-app coverage | **IN PROGRESS / UNVERIFIED** | Verify the supplier-mobile effect lifecycle fix (#249), moderation worker changes (#254), then expand lint/E2E coverage package-by-package (#208). Do not perform broad composition refactors before CI recovers. |
+
+### Required next actions
+
+1. Repository/account owner: inspect Actions enablement, hosted-runner availability, concurrency/billing limits and runner restrictions. Do not raise spend or introduce untrusted self-hosted runners as a shortcut.
+2. After runner allocation recovers: run the exact PR #254 head through moderation tests, root `pnpm verify`, API/docs checks and applicable integration suites. Keep #254 draft until every required job has a real runner, readable logs and passing results.
+3. Keep the existing order-add-items kill switch disabled, live PSP payouts disabled, rider eligibility gated, inventory reconciliation read-only and all unapproved city configuration unpublished.
+4. Resume the remaining domain phases only with their documented Legal/Operations inputs and runner-backed verification.
+
+**Release decision remains: NOT RELEASE-READY.** Only the moderation capacity phase received new source changes in this follow-up. No other architecture phase is represented as complete.

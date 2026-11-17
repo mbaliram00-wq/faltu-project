@@ -532,17 +532,17 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once; URL host must be public (SSRF guard) |
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
 | `DELETE` | `/webhooks/:id` | admin | Delete webhook |
-| `POST` | `/moderation/moderate` | admin | Moderate `{ contentId, contentType, text, category? }` → ALLOW/FLAG/BLOCK |
+| `POST` | `/moderation/moderate` | admin | Moderate `{ contentId, contentType, text, category? }` → ALLOW/FLAG/BLOCK; bounded regex capacity exhaustion returns retryable `503 MODERATION_CAPACITY` with `Retry-After: 3` (no policy result persisted) |
 | `POST` | `/moderation/classify` | admin | Advisory review-queue classify `{ text }` → `classes` + optional `llm` + `ticket` routing intent |
 | `GET` | `/moderation/blocklist` | admin | Enabled zero-ML blocklist rules |
-| `POST` | `/moderation/blocklist` | admin | Add rule `{ pattern, type, reason?, action? }` |
+| `POST` | `/moderation/blocklist` | admin | Add rule `{ pattern, type, reason?, action? }`; regex validation worker capacity returns retryable `503 MODERATION_CAPACITY` with `Retry-After: 3` |
 | `DELETE` | `/moderation/blocklist/:id` | admin | Delete rule |
 | `GET` | `/moderation/queue` | admin | Review queue; optional `?status=` filter |
 | `PATCH` | `/moderation/queue/:id` | admin | `{ action }`: APPROVE overrules, REJECT keeps, ESCALATE |
 | `POST` | `/moderation/reply-suggestions` | admin | B.6: AI reply drafts for `{ text }` → `{ drafts }` (Ollama when `LLM_ENABLED=1`, else canned) |
 | `GET` | `/moderation/rules` | admin | List moderation policy rules (incl. disabled) |
-| `POST` | `/moderation/rules` | admin | Create rule `{ name, pattern, action?, reason?, excludeCategories? }` → 201 |
-| `PATCH` | `/moderation/rules/:id` | admin | Update rule (any of pattern/action/reason/excludeCategories/enabled) |
+| `POST` | `/moderation/rules` | admin | Create rule `{ name, pattern, action?, reason?, excludeCategories? }` → 201; validation worker capacity returns retryable `503 MODERATION_CAPACITY` with `Retry-After: 3` |
+| `PATCH` | `/moderation/rules/:id` | admin | Update rule (any of pattern/action/reason/excludeCategories/enabled); pattern validation worker capacity returns retryable `503 MODERATION_CAPACITY` with `Retry-After: 3` |
 | `DELETE` | `/moderation/rules/:id` | admin | Delete rule (204) |
 | `POST` | `/moderation/sla-scan` | admin | Escalate PENDING reviews past SLA (`{ olderThanMs? }`); idempotent → `{ escalated, count }` |
 | `GET` | `/inventory/:storeId` | Yes | Stock levels; `?limit=` (1–500) and `?productIds=` (comma-separated, max 100) for bounded page reads |

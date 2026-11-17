@@ -21,6 +21,7 @@
 | 8 | [Architecture review — second pass, 2026-11-15](audit/architecture-review-2026-11-15.md) | Re-audited master, PR queue, boundaries, security and execution blockers |
 | 7 | [Architecture review — third pass, 2026-11-15](audit/architecture-review-2026-11-15-third-pass.md) | Re-audited merged remediations, current master source, CI, governance and open correctness risks |
 | 8 | [Architecture execution audit — 2026-11-14](audit/architecture-execution-2026-11-14.md) | Previous remediation status and city/outlet mapping work |
+| 9 | [Architecture execution programme — 2026-11-16](audit/architecture-execution-program-2026-11-16.md) | Six-phase execution ledger, current CI evidence, moderation capacity PR and remaining release gates |
 
 If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_STATUS + API.md.
 

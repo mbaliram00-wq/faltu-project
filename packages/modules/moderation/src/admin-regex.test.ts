@@ -52,17 +52,23 @@ describe('administrator regex worker guard', () => {
     );
 
     await expect(evaluateAdminRegexes(patterns, 'text')).resolves.toEqual({
-      status: 'overloaded',
+      status: 'pattern_limit',
     });
   });
 
-  it('caps concurrent workers and returns a guard state instead of queuing unbounded work', async () => {
-    const work = Array.from({ length: 5 }, () =>
-      evaluateAdminRegexes([{ pattern: 'simple' }], 'simple text'),
+  it('queues a bounded burst, drains admitted work, and rejects beyond the queue cap', async () => {
+    const events: string[] = [];
+    const observe = (metric: { event: string }) => events.push(metric.event);
+    const work = Array.from({ length: 13 }, () =>
+      evaluateAdminRegexes([{ pattern: 'simple' }], 'simple text', observe),
     );
     const results = await Promise.all(work);
 
     expect(results.filter((result) => result.status === 'overloaded')).toHaveLength(1);
-    expect(results.every((result) => result.status === 'ok' || result.status === 'overloaded')).toBe(true);
-  }, 3_000);
+    expect(results.filter((result) => result.status === 'ok')).toHaveLength(12);
+    expect(events).toContain('worker_queued');
+    expect(events).toContain('queue_admitted');
+    expect(events).toContain('capacity_rejected');
+    expect(events).toContain('slot_released');
+  }, 5_000);
 });

@@ -2905,6 +2905,25 @@ app.use(
   adminLimiter,
   createModerationRoutes({
     prisma,
+    onRegexMetric: (metric) => {
+      incCounter(`moderation_regex_${metric.event}_total`, {});
+      setGauge('moderation_regex_workers_active', {}, metric.activeWorkers);
+      setGauge('moderation_regex_workers_queued', {}, metric.queuedWorkers);
+      if (metric.durationMs !== undefined) {
+        observeDuration(
+          'moderation_regex_worker_duration_seconds',
+          { outcome: metric.event },
+          metric.durationMs / 1_000,
+        );
+      }
+      if (metric.queueWaitMs !== undefined) {
+        observeDuration(
+          'moderation_regex_worker_queue_wait_seconds',
+          {},
+          metric.queueWaitMs / 1_000,
+        );
+      }
+    },
     llm:
       env.LLM_ENABLED === '1'
         ? async (text: string) => {
