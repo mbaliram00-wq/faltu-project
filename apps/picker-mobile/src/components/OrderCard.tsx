@@ -8,7 +8,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import type { Order } from '@faltu/api-client';
-import { floorTransition, keysFor, progressSummary, stageLabel, stageOf, summarisePick, type FloorJob, type ProgressMap } from '../lib/picking';
+import { floorTransition, hasCompletePickProgress, keysFor, progressSummary, stageLabel, stageOf, summarisePick, type FloorJob, type ProgressMap } from '../lib/picking';
 import { orderRef, plural, relativeAge } from '../lib/format';
 import { t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
@@ -48,7 +48,8 @@ export function OrderCard({
   const summary = summarisePick(order, availableOf, progress);
   const progressStats = progressSummary(summary.lines, keysFor(summary.lines), progress ?? {});
   const transition = floorTransition(status, job);
-  const progressUnavailable = transition?.action === 'pack' && progress === undefined;
+  const progressComplete = summary.lines.length === 0 || (progress !== undefined && hasCompletePickProgress(summary.lines, progress));
+  const progressUnavailable = transition?.action === 'pack' && !progressComplete;
   const primaryLocked = Boolean(pending) || progressUnavailable;
   const tone = STAGE_TONE[stage] ?? 'neutral';
   const tc = toneColors(tone, theme.colors);
@@ -130,7 +131,9 @@ export function OrderCard({
             ) : null}
           </View>
         ) : null}
-        {stage === 'PICKING' && progress === undefined && !error ? (
+        {stage === 'PICKING' && progress !== undefined && !progressComplete ? (
+          <Text style={[styles.progressHint, { color: theme.colors.statusWarning }]}>{t('progressIncomplete')}</Text>
+        ) : stage === 'PICKING' && progress === undefined && !error ? (
           <Text style={[styles.progressHint, { color: theme.colors.textMuted }]}>{t('loadingProgress')}</Text>
         ) : null}
 
@@ -175,7 +178,7 @@ export function OrderCard({
           const label = primaryLocked
             ? pending
               ? transition.action === 'start' ? t('starting') : t('packing')
-              : t('loadingProgress')
+              : progress === undefined ? t('loadingProgress') : t('progressIncomplete')
             : transition.action === 'start'
               ? t('startPick')
               : override
