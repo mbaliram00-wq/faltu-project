@@ -134,6 +134,17 @@ This is evidence that the jobs were not assigned to a runner; it is **not** evid
 
 The connector did not expose a diagnostic message explaining why no runner was assigned. Root cause is therefore **unknown**. Do not change workflow commands or suppress required checks based on this evidence. A repository administrator should inspect Actions availability, hosted-runner eligibility/usage limits and any account or GitHub service restriction, then rerun the exact-head workflows after runner assignment is restored.
 
+### Follow-up — current PR head
+
+After the evidence above was recorded, GitHub triggered new workflow runs against the updated report commit, exact head `ec3afc9f704431f6686d2b9d3ff2c02ba4821311`:
+
+| Workflow | Run | Result |
+|---|---:|---|
+| CI | [44018959626](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44018959626) | Failed before job steps |
+| Security | [44018959635](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44018959635) | Failed before job steps |
+
+The current-head Jobs API again reports `runner_id: 0` and zero recorded steps for every failed job. CI failed for gate (24), integration, docker and the required aggregate result; Security failed for dependency review, production dependency audit, container scan/SBOM and secret-history scan. Expo Android and CodeQL were skipped by their conditions. The repeated current-head results confirm the PR remains unverified until runner allocation is restored; they still do not indicate any test or scanner command executed.
+
 ## 5. Verification limitations
 
 - This report is based on GitHub source inspection and file updates only.
