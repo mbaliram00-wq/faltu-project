@@ -8,7 +8,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import type { Order } from '@faltu/api-client';
-import { floorTransition, stageLabel, stageOf, summarisePick, type FloorJob, type ProgressMap } from '../lib/picking';
+import { floorTransition, keysFor, progressSummary, stageLabel, stageOf, summarisePick, type FloorJob, type ProgressMap } from '../lib/picking';
 import { orderRef, plural, relativeAge } from '../lib/format';
 import { t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
@@ -46,6 +46,7 @@ export function OrderCard({
   const status = String(order.status);
   const stage = stageOf(status);
   const summary = summarisePick(order, availableOf, progress);
+  const progressStats = progressSummary(summary.lines, keysFor(summary.lines), progress ?? {});
   const transition = floorTransition(status, job);
   const tone = STAGE_TONE[stage] ?? 'neutral';
   const tc = toneColors(tone, theme.colors);
@@ -93,6 +94,39 @@ export function OrderCard({
             {plural(summary.totalLines, t('line'), t('lines'))} · {plural(summary.totalUnits, t('unit'), t('units'))}
           </Text>
         </View>
+        {stage === 'PICKING' && progressStats.totalLines > 0 ? (
+          <View
+            style={styles.progressWrap}
+            accessibilityRole="progressbar"
+            accessibilityLabel={`Picked ${progressStats.handledLines} of ${progressStats.totalLines} lines, ${progressStats.percent} percent`}
+          >
+            <View style={styles.progressHead}>
+              <Text style={[styles.progressLabel, { color: theme.colors.text }]}>
+                Picked {progressStats.handledLines}/{progressStats.totalLines} lines
+              </Text>
+              <Text style={[styles.progressPercent, { color: theme.colors.textSecondary }]}>
+                {progressStats.percent}%
+              </Text>
+            </View>
+            <View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceHigh, borderRadius: theme.radius.sm }]}>
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${progressStats.percent}%`,
+                    backgroundColor: progressStats.shortLines > 0 ? theme.colors.statusWarning : theme.colors.accent,
+                    borderRadius: theme.radius.sm,
+                  },
+                ]}
+              />
+            </View>
+            {progressStats.shortLines > 0 ? (
+              <Text style={[styles.progressHint, { color: theme.colors.statusWarning }]}>
+                {progressStats.shortLines} short · {progressStats.shortLines === 1 ? 'line needs review' : 'lines need review'}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
 
         {summary.substitutedLines > 0 ? (
           <View style={styles.subRow}>
@@ -181,6 +215,13 @@ const styles = StyleSheet.create({
   age: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
   meta: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  progressWrap: { marginTop: 9, gap: 5 },
+  progressHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  progressLabel: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  progressPercent: { fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  progressTrack: { height: 6, overflow: 'hidden' },
+  progressFill: { height: 6 },
+  progressHint: { fontSize: 11, fontWeight: '700' },
   subRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 5 },
   subText: { fontSize: 11, fontWeight: '600' },
   blocked: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, marginTop: 8 },
