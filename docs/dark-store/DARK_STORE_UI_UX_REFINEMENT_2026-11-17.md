@@ -24,11 +24,11 @@
 6. Tightened responsive layout, button/input targets, focus visibility and reduced-motion handling.
 7. Limited the priority/attention list to five rows; the Orders view remains the place for deeper work.
 8. Aligned web acceptance CTAs with the backend matrix for partner, manager and admin.
-9. Added local search over the currently loaded store orders by order ID, buyer ID, product ID/SKU, hydrated item name, catalog product name and brand. It does not claim to search server-side pages that have not been loaded.
+9. Added local search over the currently loaded store orders by order ID, buyer ID, product ID, hydrated item name, catalog product name, brand, barcode, category and pack/variant metadata. It does not claim to search server-side pages that have not been loaded.
 
 ### Reliability and stock truth
 10. Added a testable realtime scheduler: event bursts debounce; events during an active refresh schedule one follow-up; an immediate manual refresh consumes a pending timer.
-11. Hid Today KPIs/actions when the Today-orders read fails instead of rendering stale or zero-valued metrics.
+11. Hid Today KPIs/actions when the Today-orders read fails instead of rendering stale or zero-valued metrics. The API client caps `listOrders` at 200; when exactly 200 rows are returned, the dashboard now treats the result as potentially truncated, suppresses daily totals and disables bulk quick actions rather than pretending the set is complete. A server-side aggregate is the proper long-term fix.
 12. Added a stock presentation helper that distinguishes an endpoint failure from a successful response with a missing inventory row. Failed stock reads render unavailable values and disable restock/count controls; a missing level becomes zero only after the inventory endpoint succeeds.
 13. Barcode scan now reads the authoritative inventory level after resolving the product. It no longer substitutes `0 available` after a failed inventory read; scan restock/count actions require the exact product's level to be confirmed. A barcode lookup outage is not mislabeled as an unknown barcode.
 14. Empty product-search pages do not call the inventory endpoint without `productIds`, avoiding an accidental unbounded inventory fetch.
@@ -45,7 +45,7 @@
 - `apps/dark-store-web/src/refresh-scheduler.test.ts` — debounce, in-flight coalescing and manual refresh.
 - `apps/dark-store-web/src/stock-presentation.test.ts` — failed inventory read vs successful missing row and stock thresholds.
 - `apps/dark-store-web/src/inventory-actions.test.ts` — mutation readiness for store-wide and scanned-product counts.
-- `apps/dark-store-web/src/order-search.test.ts` — order/buyer/product/SKU/brand search and empty query.
+- `apps/dark-store-web/src/order-search.test.ts` — order/buyer/product/barcode/brand search and empty query.
 - `apps/dark-store-web/src/main.test.ts` — role, refresh, stock freshness, barcode and error-state contracts.
 
 Tests have been authored but have **not been verified as passing**. The full CI workflow ran for code commit `86dcb9d` but failed after approximately five seconds: `gate`, `integration`, `docker` and `Required CI result` all failed with empty step arrays; the log endpoint returned `BlobNotFound`. The Mobile CI matrix has shown the same no-step/no-log failure pattern. This does not establish a code test failure or a passing build; it establishes that the runner did not provide executable evidence. The most recent docs-only commit did not trigger CI because of path filters. Builds, browser rendering, emulator and physical-device results are not claimed.
