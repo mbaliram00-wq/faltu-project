@@ -2149,6 +2149,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                       api.postInventoryCount(sid, lines, { idempotencyKey }),
                     );
                     if (!r) return 'This stock count is already being submitted';
+                    if (requestGeneration !== loadRequestId.current) {
+                      return 'Stock count saved for the previous store · refresh the current store before continuing';
+                    }
                     const postedIds = new Set(lines.map((line) => line.productId));
                     if (remainingCount === 0) {
                       setCountDraft({});
