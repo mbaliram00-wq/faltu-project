@@ -106,14 +106,14 @@ The follow-on pass tightened the operational safety boundaries rather than addin
 
 - `packages/utils/src/idempotency.test.ts` — same key survives an ambiguous failure, success consumes it, concurrent duplicate is blocked, and scopes stay separate.
 - `apps/dark-store-web/src/today-orders-query.test.ts` — Today totals query excludes active Orders filters.
-- `apps/dark-store-web/src/main.test.ts` — idempotent stock entry points, write-vs-refresh messaging, max 50 lines and whole-number validation.
-- `apps/dark-store-mobile/src/app-safety-contracts.test.ts` — capped order window, idempotent stock writes, store-switch invalidation, dispatch/rider error states, count limits and barcode errors.
+- `apps/dark-store-web/src/main.test.ts` — idempotent stock entry points, write-vs-refresh messaging, 50-line batch slicing, successful-line removal, remaining-draft retention and whole-number validation.
+- `apps/dark-store-mobile/src/app-safety-contracts.test.ts` — capped order window, idempotent stock writes, 50-line batch/remainder behavior, quick +10/+50 restock actions, store-switch invalidation, dispatch/rider error states, stale snapshot warning and barcode errors.
 
 Tests are authored only. They have **not** been executed locally or verified as passing in CI.
 
 ### Verification and residual risks
 
-- At inspected head `5e69500`, GitHub Actions created CI run `44104006951` and Mobile CI run `44104006791`. Every returned job failed within seconds with `steps: null` and no job log URLs; fetching representative gate and dark-store typecheck logs returned Azure `BlobNotFound`. No test, typecheck, build or Gradle step was returned as executed. The failure cause is not established by the available run metadata. Combined commit status contained no individual status records.
+- At inspected code head `3e719e0`, GitHub Actions created CI run `44105204203` and Mobile CI run `44105204227`. Every returned job failed within seconds with `steps: null` and no job log URLs; fetching representative gate and dark-store typecheck logs returned Azure `BlobNotFound`. No test, typecheck, build or Gradle step was returned as executed. The failure cause is not established by the available run metadata. Combined commit status contained no individual status records.
 - This check metadata does **not** establish that the source passes or fails. Keep the PR blocked until the exact latest head has executable job steps/logs and passing required checks.
 - The package export was corrected and the updated `packages/utils/package.json` was successfully parsed as JSON. This is a source-content check, not a TypeScript build.
 - The idempotency key cache is intentionally **in-memory**. A full browser reload or mobile process restart loses a key after an ambiguous network failure; a persistent per-session key adapter is a follow-up hardening item if operators need safe retry across process restarts. Do not claim cross-restart retry protection.
@@ -133,3 +133,10 @@ The release gate remains unchanged: keep PR #278 in draft; obtain executable CI 
 - GitHub returned no PR workflow-run records yet for this exact head when inspected.
 - The immediately preceding head `1c29ce46af184cc8e8a33d4b80818463e0180689` had CI run `44104678788` and Mobile CI run `44104678727`; all returned jobs failed immediately with `steps: null` and no log URLs. The combined commit-status endpoint returned no individual status entries.
 - This metadata still does not establish whether source tests or builds pass or fail. No local commands, browser preview, emulator, physical-device or TalkBack verification were executed in this session.
+
+
+## Final operator-workflow polish — 2026-11-17
+
+33. **Quick restock parity in mobile:** wired the documented +10 and +50 controls into the Add mode of the existing stock-adjustment sheet. Both actions require an explicit confirmation, use the same idempotent restock handler, show operation loading state and are disabled while another action is running or the app is degraded. The help copy now matches actual controls.
+34. **Stock-count batching:** web and mobile sort count drafts by product ID, submit the next batch of at most 50 lines, remove only API-confirmed lines from the draft, and retain the remainder for the next post. The confirmation and success copy state how many lines remain. Failed writes preserve the complete attempted batch and its idempotency key for retry; no later draft lines are silently dropped.
+
