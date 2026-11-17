@@ -95,6 +95,8 @@ describe('dark-store stock and search safety contracts', () => {
     expect(source).toContain('Availability unavailable');
     expect(source).toContain('Barcode lookup unavailable');
     expect(source).toContain('scanLookupError = friendlyError(e)');
+    expect(source).toContain('const level = await client().getInventory(sid, String(product.id));');
+    expect(source).toContain('if (requestId !== scanRequestId) return;');
   });
 
   it('supports local order search by hydrated item names and preserves filter clearing', async () => {
