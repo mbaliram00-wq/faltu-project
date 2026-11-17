@@ -394,7 +394,7 @@ describe('summarisePick with a local pick record', () => {
     const s = summarisePick(
       order({ items: [item({ productId: A, quantity: 2 }), item({ productId: B, quantity: 3 })] }),
       stock({ [A]: 10, [B]: 1 }),
-      { [lineKey(A, 0)]: { pickedQty: 1 } },
+      { [lineKey(A, 0)]: { pickedQty: 1, reason: 'NOT_STOCKED' } },
     );
     expect(s.canPack).toBe(false);
     expect(s.blockReason).toContain('cannot be fulfilled');
@@ -469,6 +469,18 @@ describe('progressFromPicklist', () => {
     const map = progressFromPicklist(lines(A, B), [row(A, 2), row(B, 0)]);
     expect(map[lineKey(A, 0)]).toEqual({ pickedQty: 2, reason: null });
     expect(map[lineKey(B, 1)]).toEqual({ pickedQty: 0, reason: null });
+  });
+
+  it('does not turn server-created zero rows into handled short picks', () => {
+    const map = progressFromPicklist(lines(A, B), [row(A, 0), row(B, 0)]);
+    const resolved = summarisePick(order({ items: [item({ productId: A, quantity: 1 }), item({ productId: B, quantity: 1 })] }), stock({ [A]: 5, [B]: 5 }), map);
+    expect(progressSummary(resolved.lines, keysFor(resolved.lines), map)).toMatchObject({
+      handledLines: 0,
+      remainingLines: 2,
+      percent: 0,
+      shortLines: 0,
+    });
+    expect(resolved.shortPickedLines).toBe(0);
   });
 
   it('matches by product when the picklist arrives in a different order', () => {
