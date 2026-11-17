@@ -166,3 +166,7 @@ The release gate remains unchanged: keep PR #278 in draft; obtain executable CI 
 - `apps/dark-store-mobile/src/app-safety-contracts.test.ts` covers product-aware search fields, product metadata dependency, accurate filtered counts and mutually consistent status filters.
 
 Tests are authored but remain unexecuted in this session. No TypeScript, unit-test, emulator or physical-device result is claimed for these changes.
+
+
+39. **Web order-window honesty:** the web console now detects when a filtered order read returns the backend maximum of 200 rows and displays a warning that older matching orders may be omitted. The warning tells operators to narrow status or buyer filters before interpreting a missing result. It does not imply pagination or complete history.
+- Added a source regression contract in `apps/dark-store-web/src/main.test.ts`.
