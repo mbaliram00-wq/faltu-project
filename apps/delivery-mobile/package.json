@@ -15,7 +15,7 @@
     "eas-build-post-install": "sh -c 'cd \"$(git rev-parse --show-toplevel)\" && pnpm --filter \"@faltu/delivery-mobile^...\" build'"
   },
   "dependencies": {
-    "@babel/runtime": "^7.26.0",
+    "@babel/runtime": "^8.1.2",
     "@expo/vector-icons": "^15.0.2",
     "@faltu/api-client": "workspace:*",
     "@faltu/delivery-app": "workspace:*",
@@ -30,7 +30,7 @@
     "expo-secure-store": "~58.0.2",
     "expo-sensors": "~58.0.4",
     "expo-task-manager": "~58.0.13",
-    "react": "19.3.0",
+    "react": "19.3.1",
     "react-native": "0.88.1",
     "react-native-safe-area-context": "~5.10.1",
     "expo-status-bar": "~58.0.4",
