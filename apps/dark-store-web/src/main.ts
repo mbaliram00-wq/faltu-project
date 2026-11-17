@@ -147,6 +147,7 @@ function handleUnauthorized(msg = 'Session expired — sign in again') {
   if (!token && msg !== 'Signed out') return;
   token = '';
   tokenDraft = '';
+  stockMutationAttempts.clear();
   opsSocket?.close();
   opsSocket = null;
   wsLive = false;
