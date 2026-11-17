@@ -1,7 +1,7 @@
 export interface StockLevelLike {
   available: number;
   reserved: number;
-  consumed: number;
+  consumed?: number;
 }
 
 export type StockLevelPresentation =
