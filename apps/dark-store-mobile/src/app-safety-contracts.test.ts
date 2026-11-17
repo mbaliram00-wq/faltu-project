@@ -17,7 +17,8 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source.match(/runIdempotentMutation\(stockMutationAttempts/g)?.length).toBeGreaterThanOrEqual(3);
     expect(source).toContain('api.restockInventory(sid, productId, qty, { idempotencyKey })');
     expect(source).toContain('api.postInventoryCount(sid, lines, { idempotencyKey })');
-    expect(source).toContain('Count requests support up to 50 lines');
+    expect(source).toContain('const lines = allLines.slice(0, 50)');
+    expect(source).toContain('additional line(s) will remain in this draft');
     expect(source).toContain('title="+10"');
     expect(source).toContain('title="+50"');
     expect(source).toContain('restock(String(adjustTarget.id), 10)');
