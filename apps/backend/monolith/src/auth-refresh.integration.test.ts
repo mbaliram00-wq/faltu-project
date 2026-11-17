@@ -19,6 +19,7 @@ import { Redis } from 'ioredis';
 import { issueRefreshToken, verifyRefreshToken } from './auth-otp.js';
 import { revokeSession } from './auth-revoke.js';
 import { resolveSession } from '@faltu/utils/auth';
+import { prisma } from '@faltu/db';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -130,6 +131,34 @@ describe('POST /auth/refresh lifecycle (real monolith)', () => {
     const second = await fetchJson('/auth/refresh', { method: 'POST', body: JSON.stringify({ token: first.body.refreshToken }) });
     expect(second.status).toBe(200);
     expect(second.body.refreshToken).toBeTruthy();
+  });
+
+  it('rejects refresh after the account role changes and revokes the old access family', async () => {
+    const { token, refreshToken } = await freshSession();
+    try {
+      await prisma.user.update({
+        where: { id: SEED_BUYER },
+        data: { role: 'admin' },
+      });
+
+      const rejected = await fetchJson('/auth/refresh', {
+        method: 'POST',
+        body: JSON.stringify({ token: refreshToken }),
+      });
+      expect(rejected.status).toBe(401);
+
+      // Refresh mismatch revokes the same family, including the original
+      // access credential issued before the database role changed.
+      const oldAccess = await fetchJson('/orders', {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(oldAccess.status).toBe(401);
+    } finally {
+      await prisma.user.update({
+        where: { id: SEED_BUYER },
+        data: { role: 'buyer' },
+      });
+    }
   });
 
   it('two simultaneous requests with one credential produce exactly one rotation', async () => {
