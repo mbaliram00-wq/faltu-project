@@ -832,7 +832,10 @@ function render() {
       client().restockInventory(sid, hit.id, 10, { idempotencyKey }),
     ).then((result) => {
       if (!result) { setStatus('This stock update is already being submitted'); return; }
-      return refresh().then(() => setStatus(`Restocked +10 ${hit.name}`));
+      return refresh().then(
+        () => setStatus(`Restocked +10 ${hit.name}`),
+        () => setStatus(`Restocked +10 ${hit.name} · stock refresh failed; retry refresh to confirm the latest level`),
+      );
     }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#scanCountPost'), 'click', () => {
@@ -854,7 +857,10 @@ function render() {
     ).then((result) => {
       if (!result) { setStatus('This count is already being submitted'); return; }
       invScanCount = '';
-      return refresh().then(() => setStatus(`Count posted · ${hit.name}`));
+      return refresh().then(
+        () => setStatus(`Count posted · ${hit.name}`),
+        () => setStatus(`Count saved · stock refresh failed; retry refresh to confirm the latest level`),
+      );
     }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#storeSwitch'), 'change', () => {
@@ -1003,7 +1009,10 @@ function render() {
         client().restockInventory(sid, productId, 10, { idempotencyKey }),
       ).then((result) => {
         if (!result) { setStatus('This stock update is already being submitted'); return; }
-        return refresh().then(() => setStatus(`Restocked +10 ${short(productId)}`));
+        return refresh().then(
+          () => setStatus(`Restocked +10 ${short(productId)}`),
+          () => setStatus(`Restocked +10 ${short(productId)} · stock refresh failed; retry refresh to confirm the latest level`),
+        );
       }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
     });
   });
@@ -1020,7 +1029,10 @@ function render() {
         client().restockInventory(sid, productId, 50, { idempotencyKey }),
       ).then((result) => {
         if (!result) { setStatus('This stock update is already being submitted'); return; }
-        return refresh().then(() => setStatus(`Restocked +50 ${short(productId)}`));
+        return refresh().then(
+          () => setStatus(`Restocked +50 ${short(productId)}`),
+          () => setStatus(`Restocked +50 ${short(productId)} · stock refresh failed; retry refresh to confirm the latest level`),
+        );
       }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
     });
   });
@@ -1063,7 +1075,10 @@ function render() {
       if (!result) { setStatus('This count is already being submitted'); return; }
       countDraft.clear();
       countMode = false;
-      return refresh().then(() => setStatus(`Count posted for ${result.counted} line(s)`));
+      return refresh().then(
+        () => setStatus(`Count posted for ${result.counted} line(s)`),
+        () => setStatus(`Count saved for ${result.counted} line(s) · stock refresh failed; retry refresh to confirm the latest level`),
+      );
     }).catch((e) => setStatus(friendlyError(e)))
       .finally(() => { loading = false; render(); });
   });
