@@ -155,7 +155,7 @@ export interface PickSummary {
    * not a catalogue shortfall — and it must be resolved before the bag closes.
    */
   shortPickedLines: number;
-  /** Units missing because of those short picks. */
+  /** Additional units missing beyond the catalogue-predicted shortfall. */
   shortPickedUnits: number;
   /**
    * Whether the order may be packed without an explicit override. False while
