@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getLevelParamsSchema } from './validators.js';
 import { sumAvailable, sumReserved, sumConsumed, toInventoryLevel, type StockGroupRow } from './aggregate.js';
@@ -109,12 +110,18 @@ vi.mock('@faltu/db', () => {
     create: vi.fn(),
     upsert: vi.fn(),
   };
+  const stockOperation = {
+    findUnique: vi.fn().mockResolvedValue(null),
+    findMany: vi.fn().mockResolvedValue([]),
+    create: vi.fn().mockResolvedValue({}),
+  };
   return {
     prisma: {
       stockSlot,
+      stockOperation,
       $transaction: vi.fn(async (fn: (tx: never) => Promise<void>) => {
         const inventoryAdjustment = { create: vi.fn().mockResolvedValue({}) };
-        await fn({ stockSlot, inventoryAdjustment } as never);
+        await fn({ stockSlot, stockOperation, inventoryAdjustment } as never);
       }),
     },
   };
@@ -280,6 +287,83 @@ describe('reserveLines (service)', () => {
         { productId: p2, quantity: 1 },
       ]),
     ).toBe(false);
+  });
+});
+
+describe('StockOperation durable idempotency (service)', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue(null as never);
+  });
+
+  it('writes the stock journal through the transaction client with the stock movement', async () => {
+    const operationKey = `reserve:${crypto.randomUUID()}`;
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    expect(await reserveLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      operationKey,
+    )).toBe(true);
+
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    expect(prisma.stockOperation.create).toHaveBeenCalledWith({
+      data: {
+        operationKey,
+        storeId,
+        kind: 'reserve',
+        status: 'committed',
+        requestHash,
+        response: { ok: true, lines: [{ productId, quantity: 2 }] },
+      },
+    });
+  });
+
+  it('replays a committed operation with the same request hash without moving stock again', async () => {
+    const operationKey = `reserve:${crypto.randomUUID()}`;
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue({
+      status: 'committed',
+      requestHash,
+      response: { ok: true },
+    } as never);
+
+    expect(await reserveLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      operationKey,
+    )).toBe(true);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.stockSlot.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects a committed key reused with a different request hash', async () => {
+    const operationKey = `reserve:${crypto.randomUUID()}`;
+    vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue({
+      status: 'committed',
+      requestHash: 'different-request-hash',
+      response: { ok: true },
+    } as never);
+
+    await expect(reserveLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      operationKey,
+    )).rejects.toMatchObject({
+      details: { code: 'IDEMPOTENCY_KEY_CONFLICT' },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
 
