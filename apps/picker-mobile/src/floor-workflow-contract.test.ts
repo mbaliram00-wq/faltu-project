@@ -41,6 +41,10 @@ describe('picker floor workflow contracts', () => {
     expect(lineRow).toContain('const known = progressReady && progress != null');
     expect(screen).toContain('progressStats.remainingLines === 0');
     expect(screen).toContain("lineStateOf(r.line.quantity, progress?.[r.key]) === 'PENDING'");
+    expect(screen).toContain("const canPick = stage === 'PICKING' && job === 'picker'");
+    expect(screen).toContain("const canStartPick = stage === 'TO_START' && job === 'picker'");
+    expect(screen).toContain("canStartPick={canStartPick}");
+    expect(lineRow).toContain("canStartPick && needsDecision");
     expect(screen).toContain("lineStateOf(r.line.quantity, progress?.[r.key]) !== 'PENDING'");
     expect(screen).toContain("lineStateOf(r.line.quantity, progress?.[r.key]) === 'PENDING'");
     expect(screen).toContain("missingProgressLines > 0");
