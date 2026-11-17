@@ -66,6 +66,23 @@ export interface HealthResponse {
   [key: string]: unknown;
 }
 
+/** Server-authoritative per-order picking progress returned by GET and PATCH picklist routes. */
+export interface OrderPicklistItem {
+  id: string;
+  productId: string;
+  quantity: number;
+  pickedQty: number;
+  picked: boolean;
+  reason?: string | null;
+}
+
+export interface OrderPicklistResponse {
+  orderId: string;
+  storeId: string;
+  status: string;
+  items: OrderPicklistItem[];
+}
+
 export interface Order {
   id: string;
   userId: string;
@@ -699,8 +716,9 @@ export interface FaltuApiClient {
     id: string,
     decision: 'confirm' | 'deny',
   ) => Promise<Order>;
-  getOrderPicklist: (orderId: string) => Promise<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>;
-  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => Promise<unknown>;
+  getOrderPicklist: (orderId: string) => Promise<OrderPicklistResponse>;
+  /** PATCH returns the updated server picklist; callers should not issue a redundant GET. */
+  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => Promise<OrderPicklistResponse>;
   /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
   substituteOrderItem: (
     orderId: string,
