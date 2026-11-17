@@ -22,6 +22,7 @@ import {
   floorTransition,
   keysFor,
   lineKey,
+  lineStateOf,
   pickLineMutationKey,
   progressSummary,
   scanVerdict,
@@ -68,9 +69,9 @@ export function PickingScreen({
   const summary = summarisePick(order, availableOf, progress);
   const progressReady = progress !== undefined;
   const lineKeys = keysFor(summary.lines);
+  const progressStats = progressSummary(summary.lines, lineKeys, progress ?? {});
   const progressComplete = summary.lines.length === 0 || (progressReady && progressStats.remainingLines === 0);
   const missingProgressLines = lineKeys.filter((key) => progress?.[key] === undefined).length;
-  const progressStats = progressSummary(summary.lines, lineKeys, progress ?? {});
   const transition = floorTransition(status, floorJob(state.me?.role));
   const canPick = stage === 'PICKING';
   const canSubstitute = stage === 'PICKING';
@@ -96,8 +97,8 @@ export function PickingScreen({
 
     // Unfinished lines lead, in order. A short pick counts as handled — the
     // picker decided, so do not nag them about it again.
-    const open = rows.filter((r) => r.picked < r.line.quantity);
-    const rest = rows.filter((r) => r.picked >= r.line.quantity);
+    const open = rows.filter((r) => lineStateOf(r.line.quantity, progress?.[r.key]) === 'PENDING');
+    const rest = rows.filter((r) => lineStateOf(r.line.quantity, progress?.[r.key]) !== 'PENDING');
     const ordered = [...open, ...rest];
     return { current: open[0] ?? null, sortedLines: ordered };
   }, [canPick, summary.lines, lineKeys, progress, state.productMap]);
