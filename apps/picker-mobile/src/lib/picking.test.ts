@@ -398,6 +398,18 @@ describe('summarisePick with a local pick record', () => {
     expect(s.shortPickedLines).toBe(0);
   });
 
+  it('does not double-count the same line or units when catalogue and shelf both report a shortage', () => {
+    const s = summarisePick(
+      order({ items: [item({ productId: A, quantity: 3 })] }),
+      stock({ [A]: 1 }),
+      { [lineKey(A, 0)]: { pickedQty: 0, reason: 'NOT_STOCKED' } },
+    );
+    expect(s.blocked).toHaveLength(1);
+    expect(s.shortPickedLines).toBe(0);
+    expect(s.shortfallUnits + s.shortPickedUnits).toBe(3);
+    expect(s.blockReason).toContain('3 additional unit');
+  });
+
   it('reports a catalogue shortfall and a short pick together', () => {
     const s = summarisePick(
       order({ items: [item({ productId: A, quantity: 2 }), item({ productId: B, quantity: 3 })] }),
