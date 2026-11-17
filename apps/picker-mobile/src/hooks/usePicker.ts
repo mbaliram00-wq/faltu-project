@@ -30,6 +30,7 @@ import { pickLineMutationKey, progressFromPicklist, stageOf, type ProgressMap } 
 import { shapeCandidates, type RawCandidate, type SubstituteCandidate } from '../lib/substitution';
 import { wsUrlFromApi } from '../lib/ws-url';
 import { KEYS, loadSetting, saveSetting } from '../lib/storage';
+import { isLatestRequest } from '../lib/latest-request';
 import type { ActionOutcome, ConfirmTarget } from '../components/ConfirmSheet';
 
 const API_BASE =
@@ -203,6 +204,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const refreshRequestId = useRef(0);
   const sessionGeneration = useRef(0);
   const picklistReadIds = useRef(new Map<string, number>());
+  const candidateRequestId = useRef(0);
   const pendingOrderLocks = useRef(new Map<string, number>());
   const pendingActionId = useRef(0);
   const knownStartable = useRef<Set<string>>(new Set());
@@ -276,6 +278,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     refreshRequestId.current += 1;
     pendingOrderLocks.current.clear();
     picklistReadIds.current.clear();
+    candidateRequestId.current += 1;
     void saveSetting(KEYS.token, null);
     setToken('');
     setMe(null);
@@ -556,6 +559,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
       applySubstitute: async (orderId, productId, substituteProductId, substituteName) => {
         const res = await api.substituteOrderItem(orderId, { productId, substituteProductId });
         const delta = (res as { substitutionDeltaPaisa?: number }).substitutionDeltaPaisa;
+        candidateRequestId.current += 1;
         setCandidates(null);
         return {
           message:
@@ -681,11 +685,16 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
    */
   const loadCandidates = useCallback(
     (orderId: string, productId: string) => {
+      const requestId = ++candidateRequestId.current;
+      const generation = sessionGeneration.current;
+      const isCurrent = () =>
+        isLatestRequest(requestId, candidateRequestId.current) && generation === sessionGeneration.current;
       setCandidates({ orderId, productId, items: [], loading: true, error: null });
       void (async () => {
         try {
           const original = productMap.get(String(productId));
           const raw = (await api.suggestSubstituteCandidates(orderId, productId)) as RawCandidate[];
+          if (!isCurrent()) return;
           const shaped = shapeCandidates(
             Array.isArray(raw) ? raw : [],
             {
@@ -696,8 +705,10 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
             productMap,
             availableOf,
           );
+          if (!isCurrent()) return;
           setCandidates({ orderId, productId, items: shaped, loading: false, error: null });
         } catch (e) {
+          if (!isCurrent()) return;
           setCandidates({ orderId, productId, items: [], loading: false, error: messageOf(e) });
         }
       })();
@@ -705,7 +716,10 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     [api, productMap, availableOf],
   );
 
-  const clearCandidates = useCallback(() => setCandidates(null), []);
+  const clearCandidates = useCallback(() => {
+    candidateRequestId.current += 1;
+    setCandidates(null);
+  }, []);
 
   const loadPicklist = useCallback(
     async (orderId: string) => {
