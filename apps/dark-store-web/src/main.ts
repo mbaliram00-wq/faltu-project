@@ -71,6 +71,7 @@ let authError = '';
 const LOW_STOCK_QTY = 5;
 let activeTab = 'orders';
 let todayOrders: Order[] = [];
+let todayOrdersCapped = false;
 let sessionOpen = false;
 const CANCELLABLE = ['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'];
 let supplyOrders: { id: string; supplierId: string; storeId: string; status: string; grossPaisa: number; commissionPaisa: number; netPaisa: number; createdAt: string }[] = [];
@@ -309,6 +310,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     // Store-scoped snapshots must never survive a JWT/store switch.
     orders = [];
     todayOrders = [];
+    todayOrdersCapped = false;
     returnsById = new Map();
     expandedOrder = null;
     timelineById.clear();
@@ -356,7 +358,14 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   if (statusFilter) q.status = statusFilter;
   // Urgency first: acceptance/picking queues before transit/terminal, FIFO inside.
   orders = sortOrdersForOps(await api.listOrders(Object.keys(q).length ? q : undefined));
-  try { todayOrders = await api.listOrders({ ...q, ...todayRange(), limit: 200 }); } catch { refreshIssues.push('Today orders'); }
+  try {
+    todayOrders = await api.listOrders({ ...q, ...todayRange(), limit: 200 });
+    // listOrders is capped at 200; exactly 200 rows is ambiguous and cannot safely be treated as a complete day.
+    todayOrdersCapped = todayOrders.length >= 200;
+  } catch {
+    todayOrdersCapped = false;
+    refreshIssues.push('Today orders');
+  }
   if (me && ['admin', 'support'].includes(me.role)) {
     try {
       const returns = await api.listReturnRequests({ limit: 200 });
@@ -544,6 +553,9 @@ function renderTodayKpis(summary: ReturnType<typeof summarizeOrders>, deliveredT
   if (refreshIssues.includes('Today orders')) {
     return '<p class="data-unavailable" role="alert">Today metrics could not be refreshed. Counts and sales are hidden rather than presented as zero. Retry to reload.</p>';
   }
+  if (todayOrdersCapped) {
+    return '<p class="data-unavailable" role="status">At least 200 orders matched today. This screen is capped at 200 records, so daily totals are hidden rather than presented as complete. Review the Orders view; use a server-side aggregate before relying on these KPIs.</p>';
+  }
   return `
       <div class="kpi-strip" role="group" aria-label="Store summary">
         <div class="kpi"><span class="kpi-value">${summary.total}</span><span class="kpi-label">Orders</span></div>
@@ -619,7 +631,7 @@ function renderDashboard(): string {
       <h2 style="margin:0 0 .6rem;font-size:1rem">Today</h2>
 ${renderTodayKpis(summary, deliveredToday, cancelledToday)}
       <div class="row" style="gap:.4rem;flex-wrap:wrap">
-        ${refreshIssues.includes('Today orders') ? '<span class="badge status-warning">Today actions unavailable until metrics refresh</span>' : `
+        ${refreshIssues.includes('Today orders') || todayOrdersCapped ? '<span class="badge status-warning">Today quick actions unavailable: daily order set is incomplete</span>' : `
         <button type="button" id="dash-accept" class="ghost"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Review ${summary.unaccepted} to accept</button>
         <button type="button" id="dash-accept-all"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''} aria-label="Accept all ${summary.unaccepted} orders waiting for acceptance">Accept all ${summary.unaccepted}</button>
         <button type="button" id="auto-assign" class="ghost"${summary.readyToDispatch === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Auto-assign ${summary.readyToDispatch}</button>
@@ -1168,6 +1180,10 @@ function renderOrders(): string {
       item.name,
       products.find((p) => p.id === item.productId)?.name,
       products.find((p) => p.id === item.productId)?.brand,
+      products.find((p) => p.id === item.productId)?.barcode,
+      products.find((p) => p.id === item.productId)?.category,
+      products.find((p) => p.id === item.productId)?.variantLabel,
+      products.find((p) => p.id === item.productId)?.packSize,
     ]),
   ]));
   const shown = filtered.slice(0, 50);
@@ -1176,7 +1192,7 @@ function renderOrders(): string {
       <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${filtered.length})${buyerFilter ? ` · buyer <code>${short(buyerFilter)}</code>` : ''}${statusFilter ? ` · ${escapeHtml(statusLabel(statusFilter))}` : ''}</h2>
       <div class="row" style="gap:.35rem;align-items:end;flex-wrap:wrap">
         <label class="field">Search orders
-          <input id="orderSearch" data-focus-key="orderSearch" value="${escapeHtml(orderSearch)}" placeholder="Order ID, buyer, item or SKU" autocomplete="off" />
+          <input id="orderSearch" data-focus-key="orderSearch" value="${escapeHtml(orderSearch)}" placeholder="Order ID, buyer, product or barcode" autocomplete="off" />
         </label>
         <label class="field">Status
           <select id="statusFilter" data-focus-key="statusFilter">
