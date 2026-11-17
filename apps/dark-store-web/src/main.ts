@@ -1059,6 +1059,10 @@ function render() {
       .map(([productId, v]) => ({ productId, countedQty: Number(v) }))
       .sort((a, b) => a.productId.localeCompare(b.productId));
     if (lines.length === 0) { setStatus('Type a counted qty first — blank lines stay unchanged'); return; }
+    if (lines.length > 50) {
+      setStatus('Count requests support up to 50 lines. Post a batch of 50 or fewer, then continue with the remaining lines.');
+      return;
+    }
     if (lines.some((line) => !Number.isSafeInteger(line.countedQty) || line.countedQty < 0)) {
       setStatus('Every count must be a whole number at or above zero');
       return;
