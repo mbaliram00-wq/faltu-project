@@ -457,16 +457,25 @@ async function resolveStockBarcode(barcode: string): Promise<void> {
   scanInventoryError = '';
   scanLookupError = '';
   invScanResult = 'Looking up barcode…';
+  const sid = storeId();
+  if (!sid) {
+    scanLookupError = 'Select a store before looking up inventory';
+    invScanResult = 'Store unavailable';
+    render();
+    return;
+  }
   render();
   try {
-    const product = await client().scanStoreBarcode(storeId(), barcode);
+    const product = await client().scanStoreBarcode(sid, barcode);
     if (requestId !== scanRequestId) return;
     invScanHit = { id: String(product.id), name: product.name };
     invScanCount = '';
     invScanResult = `${product.name} · ${product.location ?? 'shelf unknown'}`;
     render();
     try {
-      scanInventoryLevel = await client().getInventory(storeId(), String(product.id));
+      const level = await client().getInventory(sid, String(product.id));
+      if (requestId !== scanRequestId) return;
+      scanInventoryLevel = level;
     } catch (e) {
       if (requestId === scanRequestId) scanInventoryError = e instanceof Error ? e.message : String(e);
     }
