@@ -15,7 +15,7 @@
     "eas-build-post-install": "sh -c 'cd \"$(git rev-parse --show-toplevel)\" && pnpm --filter \"@faltu/delivery-mobile^...\" build'"
   },
   "dependencies": {
-    "@babel/runtime": "^7.26.0",
+    "@babel/runtime": "^8.1.2",
     "@expo/vector-icons": "^15.0.2",
     "@faltu/api-client": "workspace:*",
     "@faltu/delivery-app": "workspace:*",
