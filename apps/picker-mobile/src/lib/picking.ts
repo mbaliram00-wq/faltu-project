@@ -365,6 +365,11 @@ export function keysFor(lines: { productId: string }[]): string[] {
   return lines.map((l, i) => lineKey(l.productId, i));
 }
 
+/** True only when the server supplied a record for every order line. */
+export function hasCompletePickProgress(lines: { productId: string }[], progress: ProgressMap): boolean {
+  return keysFor(lines).every((key) => Object.prototype.hasOwnProperty.call(progress, key));
+}
+
 /**
  * Group lines by catalogue category. The catalogue has no aisle or shelf, so
  * this is the only real grouping available — and it is labelled as a category,
