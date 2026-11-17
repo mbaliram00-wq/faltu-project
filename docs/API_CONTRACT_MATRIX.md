@@ -276,7 +276,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `store-approve` | POST | `/stores/:storeId/approve` | `packages/modules/catalog/src/routes.ts` | admin | `approveStore` | Stamps `Store.approvedAt` — a self-registered restaurant can then open intake |
 | `store-scan-barcode` | GET | `/stores/:storeId/scan` | `packages/modules/catalog/src/routes.ts` | JWT | `scanProductByBarcode` | Exact GTIN hit; 404 if unknown |
 | `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`) |
-| `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | JWT | `switchStore` | New token scoped to that store |
+| `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | opaque session | `switchStore` | Mutates the active access-session's store scope; same credential and login family |
 | `order-picklist` | GET | `/orders/:id/picklist` | `packages/modules/order/src/routes.ts` | owner / matching store staff / admin / support | `getOrderPicklist` | Server-owned, read-only pick progress for operational consoles |
 | `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | assigned picker | `setPickItemPickedQty` | Requires `PICKING` and persisted `pickerId === auth.sub`; short-pick reason (DAMAGED/EXPIRED/NOT_STOCKED) |
 | `store-products` | GET | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | JWT | `listStoreProducts` | List/filter; Stage 24 `available`; Stage 35 `inStock`; `variantGroupId` siblings; `veg` dietary flag |
