@@ -37,3 +37,35 @@ describe('dark-store floor workflow ownership', () => {
     expect(source).toContain('Packing in progress');
   });
 });
+
+describe('dark-store operations reliability contracts', () => {
+  async function readMainSource(): Promise<string> {
+    const candidates = [join(process.cwd(), 'src/main.ts'), join(process.cwd(), 'apps/dark-store-web/src/main.ts')];
+    for (const path of candidates) {
+      try { return await readFile(path, 'utf8'); } catch { /* try repository-root path */ }
+    }
+    throw new Error('dark-store-web src/main.ts not found');
+  }
+
+  it('keeps order acceptance visible for every role authorized by the backend', async () => {
+    const source = await readMainSource();
+    expect(source).toContain("me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin'");
+    expect(source).not.toContain('awaiting manager accept');
+  });
+
+  it('coalesces realtime refreshes and serializes concurrent reads', async () => {
+    const source = await readMainSource();
+    expect(source).toContain('createRefreshScheduler');
+    expect(source).toContain('if (refreshPending)');
+    expect(source).toContain('realtimeRefresh.schedule()');
+    expect(source).toContain('realtimeRefresh.finish()');
+  });
+
+  it('does not display failed today metrics as zero-valued KPIs', async () => {
+    const source = await readMainSource();
+    expect(source).toContain("refreshIssues.includes('Today orders')");
+    expect(source).toContain('Counts and sales are hidden rather than presented as zero');
+    expect(source).toContain('Dispatch queue unavailable');
+    expect(source).toContain('Rider availability unavailable');
+  });
+});
