@@ -1055,20 +1055,18 @@ function render() {
       setStatus('Stock levels are not confirmed for this store. Retry before posting counts');
       return;
     }
-    const lines = [...countDraft.entries()]
+    const allLines = [...countDraft.entries()]
       .filter(([, v]) => v !== '')
       .map(([productId, v]) => ({ productId, countedQty: Number(v) }))
       .sort((a, b) => a.productId.localeCompare(b.productId));
-    if (lines.length === 0) { setStatus('Type a counted qty first — blank lines stay unchanged'); return; }
-    if (lines.length > 50) {
-      setStatus('Count requests support up to 50 lines. Post a batch of 50 or fewer, then continue with the remaining lines.');
-      return;
-    }
+    if (allLines.length === 0) { setStatus('Type a counted qty first — blank lines stay unchanged'); return; }
+    const lines = allLines.slice(0, 50);
+    const remainingCount = allLines.length - lines.length;
     if (lines.some((line) => !Number.isSafeInteger(line.countedQty) || line.countedQty < 0)) {
       setStatus('Every count must be a whole number at or above zero');
       return;
     }
-    if (!window.confirm(`Post count for ${lines.length} line(s)? Uncounted lines stay as they are.`)) return;
+    if (!window.confirm(`Post ${lines.length} count line(s)? ${remainingCount ? `${remainingCount} additional line(s) will remain in this draft.` : 'Uncounted lines stay as they are.'}`)) return;
     const sid = storeId();
     if (!sid) { setStatus('Select a store before posting counts'); return; }
     const scope = JSON.stringify(['count', sid, lines]);
@@ -1078,11 +1076,14 @@ function render() {
       client().postInventoryCount(sid, lines, { idempotencyKey }),
     ).then((result) => {
       if (!result) { setStatus('This count is already being submitted'); return; }
-      countDraft.clear();
-      countMode = false;
+      for (const line of lines) countDraft.delete(line.productId);
+      if (remainingCount === 0) {
+        countDraft.clear();
+        countMode = false;
+      }
       return refresh().then(
-        () => setStatus(`Count posted for ${result.counted} line(s)`),
-        () => setStatus(`Count saved for ${result.counted} line(s) · stock refresh failed; retry refresh to confirm the latest level`),
+        () => setStatus(`Count posted for ${result.counted} line(s)${remainingCount ? `; ${remainingCount} line(s) remain in the draft` : ''}`),
+        () => setStatus(`Count saved for ${result.counted} line(s)${remainingCount ? `; ${remainingCount} line(s) remain in the draft` : ''} · stock refresh failed; retry refresh to confirm the latest level`),
       );
     }).catch((e) => setStatus(friendlyError(e)))
       .finally(() => { loading = false; render(); });
