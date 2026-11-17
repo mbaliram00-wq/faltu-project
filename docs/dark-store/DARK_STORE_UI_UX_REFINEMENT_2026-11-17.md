@@ -151,3 +151,18 @@ The release gate remains unchanged: keep PR #278 in draft; obtain executable CI 
 - CI run `44105562267` and Mobile CI run `44105562255` both failed immediately. The returned job records have `steps: null` and no job log URLs; fetching the gate log returned Azure `BlobNotFound`. The CI workflow's `gate`, `integration`, `docker` and required-result jobs failed; all mobile matrix jobs also failed without executable step evidence.
 - This repeated pattern still does not identify the cause or establish a source-code failure. It also does not establish a passing build. The latest commit must be rechecked after GitHub Actions provides usable logs.
 - PR #277 status at this inspection: `open`, merged: `false`. PR #278 remains stacked on its branch until that dependency is resolved.
+
+
+## Mobile Orders usability pass — 2026-11-17
+
+35. **Product-aware order search:** mobile Orders search now matches order ID, buyer/user ID, product ID, item name, catalog product name, brand, barcode, category, variant and pack-size metadata from the currently loaded store-scoped snapshot. Search remains local and does not imply server-wide pagination. Matching is case-insensitive and whitespace-only input leaves the list unfiltered.
+36. **Accurate result count:** the Orders header now reports the post-filter result count, so search, lifecycle bucket and status filters no longer leave a misleading pre-search count on screen.
+37. **Consistent filter interaction:** selecting a secondary status chip clears the primary lifecycle bucket. This prevents mutually incompatible selections (for example, an Active bucket plus a Delivered chip) from creating a confusing empty result.
+38. **Search metadata freshness:** the memoized order filter now depends on the product catalogue snapshot, so a refresh that updates product names/barcodes also updates search matches. The helper uses locale-independent Unicode lowercasing to avoid runtime-specific locale-data requirements on low-end Android/Hermes builds.
+
+### Regression coverage
+
+- `apps/dark-store-mobile/src/order-search.test.ts` covers order/buyer/product/brand/barcode matching, case-insensitive matching, blank queries and misses.
+- `apps/dark-store-mobile/src/app-safety-contracts.test.ts` covers product-aware search fields, product metadata dependency, accurate filtered counts and mutually consistent status filters.
+
+Tests are authored but remain unexecuted in this session. No TypeScript, unit-test, emulator or physical-device result is claimed for these changes.
