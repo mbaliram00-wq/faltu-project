@@ -18,7 +18,7 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/support-mobile sta
 
 ## Auth
 
-In-memory JWT only — no paste field, no AsyncStorage. Local builds show **Dev sign in (seed support)** on the auth screen; it mints via `POST /auth/dev-login` (dead in production unless `AUTH_DEV_LOGIN=1`).
+In-memory opaque bearer session only — no paste field, no AsyncStorage. Local builds show **Dev sign in (seed support)** on the auth screen; it mints via `POST /auth/dev-login` (dead in production unless `AUTH_DEV_LOGIN=1`).
 
 ## Layout
 
