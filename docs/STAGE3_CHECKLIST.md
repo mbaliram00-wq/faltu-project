@@ -12,7 +12,7 @@
 
 | # | Check | How |
 | --- | --- | --- |
-| A1 | Reorder API | `POST /cart/reorder` with buyer JWT after a DELIVERED order exists |
+| A1 | Reorder API | `POST /cart/reorder` with buyer opaque session after a DELIVERED order exists |
 | A2 | Explicit order | Body `{ orderId }` must own the order and fill cart lines |
 | A3 | Default last | Empty body uses last DELIVERED (else newest with items) |
 | A4 | Buyer UI | buyer-web / buyer-mobile **Order again** + recent orders list (per-row Again) |
