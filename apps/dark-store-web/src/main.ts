@@ -977,6 +977,7 @@ function render() {
     buyerFilter = '';
     statusFilter = '';
     orderSearch = '';
+    orderSearch = '';
     void refresh().then(() => setStatus('Filters cleared')).catch((e) => setStatus(friendlyError(e)));
   });
   bindEvent(document.querySelector('#dash-accept'), 'click', () => {
@@ -1109,6 +1110,7 @@ function renderOrders(): string {
     (o as Order & { userId?: string }).userId,
     ...(o.items ?? []).flatMap((item) => [
       item.productId,
+      item.name,
       products.find((p) => p.id === item.productId)?.name,
       products.find((p) => p.id === item.productId)?.brand,
     ]),
