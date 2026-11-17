@@ -1595,7 +1595,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const switchOutlet = (id: string) =>
     run(`switch:${id}`, async () => {
       const r = await api.switchStore(id);
-      await signIn(r.token);
+      if (r.token) await signIn(r.token);
+      await loadRef.current?.({ quiet: true });
       return `Switched · ${r.storeName}`;
     });
 
