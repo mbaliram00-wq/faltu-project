@@ -11,15 +11,18 @@ The public listing screenshots were reviewed on 2026-11-17. This is direct visua
 1. **Task tracking:** the screenshot titled "Track & work on tasks at the store" presents separate work cards with visible task-state labels including `UNLOADING`, `ITEM QC` and `PUT AWAY`.
 2. **Location-led put-away:** the screenshot titled "Go to specific locations in the store" shows a put-away task with a location code (example visible: `A-3-D`), item count and a scan prompt referring to a 1D/2D QR code.
 3. **Put-away location view:** the screenshot titled "Put away items around the store successfully" shows products positioned against short location identifiers such as `A2D`, `B5C` and `C0A`.
+4. **Store layout context:** another public screenshot shows a simplified store-layout schematic with named location markers. It does not expose an authoritative route graph, navigation algorithm, shelf capacity model or task-optimisation rules.
 
-These observations support task-state visibility, location-specific execution and scan-confirmed work in the floor workflow. The screenshots do not establish Swiggy's actual backend design, concurrency model, bin schema or exact process rules.
+These observations support task-state visibility, location-specific execution, scan-confirmed work and clear completion feedback in a public floor-work flow. The screenshots do not establish Swiggy's actual backend design, concurrency model, bin schema, capacity logic, route optimisation or exact process rules.
 
 ## Application to Faltu
 
 | Pattern | Faltu destination | Decision | Constraint |
 |---|---|---|---|
 | Explicit task cards with state | `apps/picker-mobile` | Adopt the pattern | Keep one claimed task per picker until lock/route evidence supports batching |
-| Location-specific put-away/pick guidance | Picker floor workflow | Test only | Faltu can display only catalog-provided `Product.location`; no invented aisle/bin coordinates |
+| Location-specific pick guidance | Picker floor workflow | Adopt only from current catalog fields | Faltu can display only catalog-provided `Product.location`; no invented aisle/bin coordinates or map paths |
+| Inbound unloading, item QC and put-away task cards | Future receiving workflow | Defer | Faltu has no verified receiving/GRN/put-away task contract in the current dark-store API; do not simulate state locally |
+| Store-layout schematic | Future store configuration | Defer | No authoritative Faltu bin graph, aisle map, capacity data or route service exists; do not draw a decorative map |
 | Scan before confirming the item/location | Existing inventory and picker scan flows | Adopt where API-backed | Resolve the scanned code through the server; unknown barcode remains an explicit error |
 | Manager/store operations dashboard | `apps/dark-store-mobile` and `apps/dark-store-web` | Keep role-specific | Manager/partner manage acceptance, inventory and dispatch; they do not own picker/packer transitions |
 
@@ -27,6 +30,7 @@ These observations support task-state visibility, location-specific execution an
 
 - Whether the public screenshots represent all current Instamart floor workflows.
 - Whether every store uses the same location-code grammar or put-away sequence.
+- Whether the public store-layout schematic is a location index, a route guide or only a visual orientation aid; the screenshot alone cannot establish that.
 - How Swiggy handles scan failure, substitutions, task reassignment, bin capacity, cycle counts and offline floor work internally.
 - Any internal data model, service boundaries, routing algorithm or SLA not explicitly visible in public evidence.
 
