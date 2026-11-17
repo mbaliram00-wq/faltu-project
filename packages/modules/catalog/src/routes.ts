@@ -1085,7 +1085,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         outlets = pick(all);
       } else {
         // Managers see only the outlet with a currently active, DB-backed
-        // Staff assignment. Never infer financial access from a JWT storeId.
+        // Staff assignment. Never infer financial access from a session storeId.
         if (!user.storeId || !(await canManageCatalogStore(user, user.storeId))) {
           throw forbidden('Not allowed to view this store business report');
         }
