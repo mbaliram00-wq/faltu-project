@@ -1,6 +1,6 @@
 # Documentation Index
 
-**Last Updated:** 2026-11-14 (agent inventory and ownership remediation)
+**Last Updated:** 2026-11-17 (documentation index and authority reconciliation)
 **Status: Implemented** — navigation index only; this page does not certify implementation status.
 
 > **For project overview and quick start, start with [`../README.md`](../README.md).**
@@ -17,13 +17,13 @@
 | 3 | [BACKEND_CANONICAL.md](BACKEND_CANONICAL.md) | Where backend code lives |
 | 4 | [ARCHITECTURE.md](ARCHITECTURE.md) | System design (**Partial** — mix of Stage 1 + Stage 2+) |
 | 5 | [adr/](adr/) + [ROADMAP.md](ROADMAP.md) | Decisions and future work; see [ADR-047: explicit store city association](adr/047-explicit-store-city-association.md) |
-| 6 | [Architecture execution audit — 2026-11-15](audit/architecture-execution-2026-11-15.md) | Current topology, release blockers, implementation priorities and verification evidence |
-| 8 | [Architecture review — second pass, 2026-11-15](audit/architecture-review-2026-11-15.md) | Re-audited master, PR queue, boundaries, security and execution blockers |
-| 7 | [Architecture review — third pass, 2026-11-15](audit/architecture-review-2026-11-15-third-pass.md) | Re-audited merged remediations, current master source, CI, governance and open correctness risks |
-| 8 | [Architecture execution audit — 2026-11-14](audit/architecture-execution-2026-11-14.md) | Previous remediation status and city/outlet mapping work |
-| 9 | [Architecture execution programme — 2026-11-16](audit/architecture-execution-program-2026-11-16.md) | Six-phase execution ledger, current CI evidence, moderation capacity PR and remaining release gates |
+| 6 | [Architecture execution programme — 2026-11-16](audit/architecture-execution-program-2026-11-16.md) | Latest dated execution ledger; source changes, blocked gates and owner actions (not production certification) |
+| 7 | [Architecture review — fourth pass, 2026-11-16](audit/architecture-review-2026-11-16-fourth-pass.md) | Latest reviewed master snapshot, release blockers and verification limitations |
+| 8 | [Ecosystem documentation reconciliation — 2026-11-13](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | Repository inventory and documentation reconciliation evidence |
 
-If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_STATUS + API.md.
+Earlier architecture reviews and execution reports are historical snapshots. Read their reviewed SHA/date before reusing findings.
+
+If two documents disagree about **live** behavior, inspect current code and runtime wiring first; then use IMPLEMENTATION_STATUS.md for source-reconciled capability status and API.md + openapi.yml + API_CONTRACT_MATRIX.md for the HTTP contract. A dated audit is evidence only for its reviewed commit and timestamp. A merged PR, authored test, CI workflow definition or zero-step workflow failure is not proof of a passing test or production behavior.
 
 ---
 
@@ -292,6 +292,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 
 ### Audit
 
+| [`audit/architecture-review-2026-11-16-fourth-pass.md`](audit/architecture-review-2026-11-16-fourth-pass.md) | **Current fourth-pass architecture audit** — master SHA `821450aee4172e3632481516a6185d3270388ef6`, newly merged inventory/moderation/mobile work, CI evidence and remaining P0/P1 gates |
 | Document | Purpose |
 | --- | --- |
 | [`audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md`](audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md) | **Latest buyer-mobile UI/UX re-audit** — source-backed findings, device validation gate and prioritized fixes |
