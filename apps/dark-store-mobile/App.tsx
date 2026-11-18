@@ -1820,7 +1820,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 />
               ) : (
                 <Text style={{ color: colors.statusWarning, fontSize: 12, textAlign: 'center' }}>
-                  Reached the API offset limit after {orders.length} orders. Narrow the date or status filters to inspect a smaller range.
+                  Reached the API offset limit after {orders.length} orders. Older history needs a server-side date/status filter, which this screen does not expose yet.
                 </Text>
               )}
               <Text style={{ color: colors.textMuted, fontSize: 11, textAlign: 'center' }}>
