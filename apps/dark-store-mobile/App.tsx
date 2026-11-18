@@ -1092,18 +1092,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         .slice(0, 5),
     [orders],
   );
-  const inDeliveryToday = useMemo(
-    () => orders.filter((o) => ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(String(o.status))).length,
-    [orders],
-  );
-  const deliveredToday = useMemo(
-    () => orders.filter((o) => String(o.status) === 'DELIVERED' && Date.parse(String(o.createdAt ?? '')) >= todayStart).length,
-    [orders, todayStart],
-  );
-  const cancelledToday = useMemo(
-    () => orders.filter((o) => String(o.status) === 'CANCELLED' && Date.parse(String(o.createdAt ?? '')) >= todayStart).length,
-    [orders, todayStart],
-  );
   const stock = useMemo(() => {
     if (inventoryReadAvailability !== 'available') return { known: false, lowCount: 0, outCount: 0 };
     let lowCount = 0;
