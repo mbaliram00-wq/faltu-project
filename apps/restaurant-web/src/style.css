@@ -501,3 +501,265 @@ html.partner-console .side-nav a:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* ── Partner console UX refresh (2026-11-18) ───────────────────────────────
+   Keep the existing workflows and server contracts. Improve hierarchy,
+   working space, keyboard use and small-screen table access without changing
+   order-state behavior or introducing new partner capabilities. */
+html.partner-console {
+  color-scheme: light dark;
+  scroll-behavior: smooth;
+}
+
+#restaurant-main.wrap {
+  width: min(100% - 2.5rem, 94rem);
+  max-width: 94rem;
+  margin-inline: auto;
+  padding-block: 1.25rem 3rem;
+}
+
+#restaurant-main > h1 {
+  font-size: clamp(1.45rem, 2vw, 1.9rem);
+  letter-spacing: -.035em;
+  line-height: 1.15;
+}
+
+#restaurant-main > p.muted {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+  margin: .55rem 0 1rem;
+  font-size: .84rem;
+}
+
+.console-layout {
+  display: grid;
+  grid-template-columns: 13.5rem minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+
+.console-main {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.console-main > .card,
+#restaurant-main > .card,
+#business-card {
+  min-width: 0;
+  margin: 0;
+  padding: clamp(.9rem, 1.5vw, 1.25rem);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .05), 0 8px 24px rgb(0 0 0 / .035);
+}
+
+.console-main > .card > h2,
+#business-card h2 {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: 1.05rem !important;
+  letter-spacing: -.015em;
+}
+
+.side-nav {
+  top: 1rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: .55rem;
+  border-radius: 1rem;
+  background: var(--color-surface, var(--color-bg));
+  box-shadow: 0 1px 2px rgb(0 0 0 / .04);
+}
+
+.side-nav a {
+  display: flex;
+  align-items: center;
+  min-height: 2.65rem;
+  padding: .55rem .7rem;
+  border-radius: .7rem;
+  font-size: .875rem;
+  transition: background-color .15s ease, color .15s ease;
+}
+
+.side-nav a:hover,
+.side-nav a:focus-visible {
+  background: var(--color-bg-raised);
+}
+
+#business-card {
+  margin-top: .8rem;
+}
+
+#business-card .row {
+  align-items: center;
+}
+
+.console-main table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: .875rem;
+}
+
+.console-main th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: .7rem .65rem;
+  text-align: left;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .035em;
+  text-transform: uppercase;
+  color: var(--color-text-muted, var(--color-muted));
+  background: var(--color-bg-raised);
+}
+
+.console-main td {
+  padding: .7rem .65rem;
+  vertical-align: middle;
+  border-top: 1px solid var(--color-border);
+}
+
+.console-main tbody tr:hover > td {
+  background: var(--color-bg-raised);
+}
+
+.console-main button,
+.console-main input,
+.console-main select,
+.console-main textarea {
+  min-height: 2.65rem;
+}
+
+.console-main button {
+  border-radius: .65rem;
+}
+
+.console-main :where(input, select, textarea) {
+  max-width: 100%;
+}
+
+#owner-hub [role="tablist"] {
+  padding-bottom: .5rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+#owner-hub [role="tab"] {
+  min-height: 2.5rem;
+  padding-inline: .8rem;
+  border-radius: .65rem;
+}
+
+#owner-hub [role="tab"][aria-selected="true"] {
+  color: var(--color-accent);
+  background: var(--color-bg-raised);
+  text-decoration: none !important;
+}
+
+#restaurant-main :where(.partner-outlet-warning, .partner-sync-warning) {
+  border-radius: .8rem;
+}
+
+#restaurant-main :where(button, a, input, select, textarea, summary):focus-visible {
+  outline-offset: 3px;
+}
+
+@media (min-width: 76rem) {
+  .console-main > #owner-hub {
+    scroll-margin-top: 1rem;
+  }
+}
+
+@media (max-width: 64rem) {
+  .console-layout {
+    grid-template-columns: 1fr;
+    gap: .85rem;
+  }
+
+  .side-nav {
+    position: sticky;
+    z-index: 5;
+    top: .35rem;
+    max-height: none;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    white-space: nowrap;
+    background: var(--color-bg);
+  }
+
+  .side-nav a {
+    flex: 0 0 auto;
+    min-height: 2.75rem;
+  }
+}
+
+@media (max-width: 42rem) {
+  #restaurant-main.wrap {
+    width: min(100% - 1rem, 94rem);
+    padding-block: .65rem 2rem;
+  }
+
+  #restaurant-main > p.muted code {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .side-nav {
+    margin-bottom: 0;
+    padding: .35rem;
+    border-radius: .8rem;
+  }
+
+  .side-nav a {
+    min-height: 2.75rem;
+    padding-inline: .7rem;
+    font-size: .82rem;
+  }
+
+  .console-main > .card,
+  #restaurant-main > .card,
+  #business-card {
+    padding: .85rem;
+    border-radius: .85rem;
+  }
+
+  .console-main {
+    gap: .75rem;
+  }
+
+  .console-main table {
+    display: block;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .console-main th,
+  .console-main td {
+    padding: .65rem .55rem;
+  }
+
+  .console-main :where(button, input, select, textarea) {
+    min-height: 2.75rem;
+  }
+
+  #business-card .row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.partner-console { scroll-behavior: auto; }
+  html.partner-console .side-nav a { transition: none; }
+}
