@@ -16,6 +16,7 @@ import type { StoreProduct } from '@faltu/api-client';
 import { availableLookup, type PickerActions, type PickerState } from '../hooks/usePicker';
 import { paisa } from '../lib/format';
 import { presentPickerStockLevel } from '../lib/stock-presentation';
+import { matchesStockProductSearch } from '../lib/stock-search';
 import { t } from '../lib/strings';
 import { FilterBar } from '../components/FilterBar';
 import { EmptyState, SectionHeader, SkeletonList, toneColors, type Tone } from '../components/ui';
@@ -65,12 +66,7 @@ export function StockScreen({
       .filter((p) => {
         const level = presentPickerStockLevel(state.inventoryLoaded, availableOf(String(p.id)), LOW_STOCK_AT);
         if (state.inventoryLoaded && band && level.band !== band) return false;
-        if (!q) return true;
-        return (
-          String(p.name ?? '').toLowerCase().includes(q) ||
-          String(p.category ?? '').toLowerCase().includes(q) ||
-          String(p.id).toLowerCase().includes(q)
-        );
+        return matchesStockProductSearch(p, q);
       })
       // Restock queue order: out first, then low, then healthy.
       .sort((a, b) => {
