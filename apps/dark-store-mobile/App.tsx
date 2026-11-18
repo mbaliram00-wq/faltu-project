@@ -1384,7 +1384,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       </Text>
       <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 3 }}>
         {inventory.length > 0 && inventoryLastSyncAt
-          ? `Showing last confirmed stock from ${relativeTime(inventoryLastSyncAt.toISOString(), now)}. Stock changes and counts are disabled until refresh succeeds.`
+          ? inventoryReadAvailability === 'loading'
+            ? `Refreshing stock. Showing last confirmed data from ${relativeTime(inventoryLastSyncAt.toISOString(), now)}.`
+            : 'Latest refresh failed: ' + (inventoryReadError || 'temporarily unavailable') + '. Showing last confirmed stock from ' + relativeTime(inventoryLastSyncAt.toISOString(), now) + '. Stock changes and counts are disabled until refresh succeeds.'
           : inventoryReadError || 'Stock levels have not been confirmed for this store. Refresh before making stock decisions.'}
       </Text>
       <Btn title="Retry stock refresh" variant="soft" compact onPress={onRefresh} accessibilityLabel="Retry inventory refresh" />
@@ -1740,8 +1742,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           ListEmptyComponent={
             loading ? (
               <SkeletonList rows={5} />
-            ) : ordersReadAvailability !== 'available' ? (
+            ) : ordersReadAvailability === 'unavailable' ? (
               <Empty icon="package" title="Orders unavailable" sub="Retry when the connection is restored" />
+            ) : ordersReadAvailability === 'loading' && orders.length === 0 ? (
+              <SkeletonList rows={5} />
             ) : degraded ? (
               <Empty icon="package" title="Couldn't load orders" sub="Pull to refresh when you're back online" />
             ) : search.trim() ? (
@@ -2210,15 +2214,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               style={{
                 borderRadius: radius.full,
                 borderWidth: 1,
-                borderColor: stockFilter === f ? colors.accent : colors.border,
-                backgroundColor: stockFilter === f ? colors.accent : colors.surface,
+                borderColor: (inventoryReadAvailability === 'available' ? stockFilter : 'all') === f ? colors.accent : colors.border,
+                backgroundColor: (inventoryReadAvailability === 'available' ? stockFilter : 'all') === f ? colors.accent : colors.surface,
                 paddingHorizontal: 12,
                 paddingVertical: 6,
                 minHeight: 36,
                 justifyContent: 'center',
               }}
             >
-              <Text style={{ color: stockFilter === f ? colors.textOnAccentPrimary : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
+              <Text style={{ color: (inventoryReadAvailability === 'available' ? stockFilter : 'all') === f ? colors.textOnAccentPrimary : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
                 {stockFilterLabel(f)}
               </Text>
             </Press>
@@ -3306,7 +3310,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         ? 'Closed'
         : 'Open';
   const openIntake = () => {
-    if (!storeId || degraded) return;
+    if (!storeId || degraded || opsReadAvailability.store !== 'available') return;
     const pick = (mode: 'OPEN' | 'BUSY' | 'PAUSED', label: string) => ({
       text: label,
       onPress: () => void run('store-pause', async () => {
@@ -3328,7 +3332,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     ]);
   };
   const confirmStoreOpen = () => {
-    if (!storeId || degraded) return;
+    if (!storeId || degraded || opsReadAvailability.store !== 'available') return;
     const next = store?.isOpen === false;
     Alert.alert(
       next ? t(locale, 'reopenStore') : t(locale, 'closeStore'),
@@ -3388,7 +3392,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         </View>
       </View>
 
-      {ordersReadAvailability === 'unavailable' ? (
+      {!degraded && ordersReadAvailability === 'unavailable' ? (
         <View accessibilityRole="alert" style={{ marginHorizontal: space.md, marginTop: space.xs, padding: space.xs, borderRadius: radius.md, backgroundColor: colors.statusWarningSurface }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Text style={{ flex: 1, color: colors.statusWarning, fontWeight: '600' }}>{lastSyncAt ? `Orders unavailable. Showing last confirmed data from ${relativeTime(lastSyncAt.toISOString(), now)}.` : 'Orders unavailable. No confirmed order list is loaded.'}</Text>
