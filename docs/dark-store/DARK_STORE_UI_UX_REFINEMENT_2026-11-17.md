@@ -358,7 +358,7 @@ Repository inspection confirmed that the existing order API already supports `li
 - Resets pagination state on sign-out, outlet switch and fresh load.
 - Keeps local search/filter counts explicitly scoped to the pages already loaded.
 - Keeps Home attention counts and daily KPIs marked incomplete while another page remains; daily totals become visible only after a short final page confirms the loaded window is exhausted.
-- Stops at the existing API offset ceiling (10,000; at most 10,200 rows with 200-row pages) and tells operators to narrow date/status filters rather than implying unlimited history.
+- Stops at the existing API offset ceiling (10,000; at most 10,200 rows with 200-row pages) and explicitly states that this screen does not yet expose server-side date/status filters for older history.
 - Fixed a malformed JSX opening tag in the Orders search row found during the same source pass.
 
 ### Limitations
