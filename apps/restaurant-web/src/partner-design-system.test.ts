@@ -13,6 +13,8 @@ describe('restaurant partner console design system', () => {
 
   it('keeps a wide desktop work area with a persistent section rail', () => {
     expect(css).toContain('width: min(calc(100% - 2rem), 94rem)');
+    expect(css).toContain('max-width: 94rem;');
+    expect(css).not.toContain('max-width: 58rem');
     expect(css).toContain('grid-template-columns: minmax(12rem, 14rem) minmax(0, 1fr)');
     expect(css).toContain('.side-nav {');
     expect(css).toContain('position: sticky;');
