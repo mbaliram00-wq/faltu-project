@@ -331,7 +331,7 @@
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
 | `packages/modules/order/src/report.test.ts` | order | 10 tests |
 | `packages/modules/order/src/repository.cursor.test.ts` | order | 4 tests |
-| `packages/modules/order/src/routes.cursor.test.ts` | order | 5 tests |
+| `packages/modules/order/src/routes.cursor.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 12 tests |
 | `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 27 tests |
