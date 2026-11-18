@@ -1055,6 +1055,22 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     if (cursorMode && !listsStoreOrders(user.role)) {
       throw badRequest('Cursor pagination is available only on store order queues');
     }
+    if (cursorMode) {
+      const unsupported = [
+        'status', 'offset', 'sort', 'buyerId', 'storeId', 'since', 'until',
+        'updatedSince', 'updatedUntil', 'statusPrefix', 'statusSuffix',
+        'statusContains', 'minTotalPaisa', 'maxTotalPaisa', 'storeIdPrefix',
+        'storeIdSuffix', 'storeIdContains', 'buyerIdPrefix', 'buyerIdSuffix',
+        'buyerIdContains', 'excludeStatus', 'excludeStatusPrefix',
+        'excludeStatusSuffix', 'excludeStatusContains', 'excludeStoreId',
+        'excludeStoreIdPrefix', 'excludeStoreIdSuffix', 'excludeStoreIdContains',
+        'excludeBuyerId', 'excludeBuyerIdPrefix', 'excludeBuyerIdSuffix',
+        'excludeBuyerIdContains',
+      ];
+      if (unsupported.some((key) => req.query[key] !== undefined)) {
+        throw badRequest('Cursor pagination accepts only pagination, cursor, limit and partner storeIds');
+      }
+    }
     // Admin/support: all (optional buyerId). Store staff: store. Buyer: own.
     if (listsStoreOrders(user.role)) {
       // Partner board = every outlet they own (Swiggy "All Outlets"), optionally
