@@ -15,6 +15,7 @@ import type {
   RiderLoad,
   Store,
   StoreProduct,
+  StoreReport,
 } from '@faltu/api-client';
 import { buildMockDay, canTransition, orderTotalPaisa, scenarioData, statusPath, type MockDay, type ScenarioKey } from './mockData';
 
@@ -92,6 +93,55 @@ export function makeMockClient(scenario: ScenarioKey) {
     },
     async listMyStores() {
       return { stores: [{ id: STORE_ID, name: state.store.name }] };
+    },
+    async getStoreReport(storeId: string, days = 7): Promise<StoreReport> {
+      assertDemoStore(storeId);
+      const now = Date.now();
+      const midnight = new Date(now);
+      midnight.setHours(0, 0, 0, 0);
+      const today = state.orders.filter((order) => {
+        const createdAt = Date.parse(order.createdAt);
+        return createdAt >= midnight.getTime() && createdAt <= now;
+      });
+      const statusCounts = new Map<string, { count: number; totalPaisa: number }>();
+      for (const order of today) {
+        const status = String(order.status);
+        const existing = statusCounts.get(status) ?? { count: 0, totalPaisa: 0 };
+        existing.count += 1;
+        existing.totalPaisa += Number(order.totalPaisa) || 0;
+        statusCounts.set(status, existing);
+      }
+      const groups = [...statusCounts.entries()].map(([status, value]) => ({ status, ...value }));
+      const openStatuses = ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'];
+      const revenueGroups = groups.filter((group) => !['CANCELLED', 'REFUNDED', 'REJECTED'].includes(group.status));
+      const revenuePaisa = revenueGroups.reduce((sum, group) => sum + group.totalPaisa, 0);
+      const revenueOrders = revenueGroups.reduce((sum, group) => sum + group.count, 0);
+      const count = (statuses: string[]) => groups
+        .filter((group) => statuses.includes(group.status))
+        .reduce((sum, group) => sum + group.count, 0);
+      const todayOps = {
+        total: today.length,
+        open: count(openStatuses),
+        unaccepted: count(['PAYMENT_CONFIRMED']),
+        preparing: count(['STORE_ACCEPTED', 'PICKING', 'PACKING']),
+        readyToDispatch: count(['PACKED']),
+        inDelivery: count(['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']),
+        delivered: count(['DELIVERED']),
+        cancelled: count(['CANCELLED']),
+        revenuePaisa,
+        avgOrderPaisa: revenueOrders > 0 ? Math.round(revenuePaisa / revenueOrders) : 0,
+      };
+      return {
+        storeId,
+        windowDays: days,
+        today: { salesPaisa: revenuePaisa, orders: revenueOrders, cancelled: count(['CANCELLED', 'REFUNDED', 'REJECTED']) },
+        window: { salesPaisa: 0, orders: 0, cancelled: 0 },
+        prevWindow: { salesPaisa: 0, orders: 0 },
+        byHour: Array.from({ length: 24 }, () => 0),
+        byDay: Array.from({ length: days }, () => 0),
+        prevByDay: Array.from({ length: days }, () => 0),
+        todayOps,
+      };
     },
     async getStore(storeId: string) {
       assertDemoStore(storeId);
