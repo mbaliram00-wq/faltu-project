@@ -312,7 +312,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const [token, setToken] = useState('');
   const [tokenDraft, setTokenDraft] = useState('');
-  /** Swiggy Partner-style phone + SMS OTP login (reuses /auth/otp/*). */
+  /** Partner phone + SMS OTP login (reuses /auth/otp/*). */
   const [authPhone, setAuthPhone] = useState('');
   const [authOtp, setAuthOtp] = useState('');
   const [authStage, setAuthStage] = useState<'phone' | 'otp'>('phone');
@@ -2794,6 +2794,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 style={{
                   paddingHorizontal: 12,
                   paddingVertical: 6,
+                  minHeight: 44,
+                  justifyContent: 'center',
+                  alignItems: 'center',
                   borderRadius: 999,
                   backgroundColor: on ? colors.text : colors.surfaceHigh,
                   borderWidth: 1,
@@ -3331,6 +3334,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   style={{
                     paddingHorizontal: 10,
                     paddingVertical: 6,
+                    minHeight: 44,
+                    justifyContent: 'center',
+                    alignItems: 'center',
                     borderRadius: radius.full,
                     backgroundColor: orderFilter === f.key ? colors.accent : colors.surfaceHigh,
                     borderWidth: 1,
@@ -3415,6 +3421,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 style={{
                   paddingHorizontal: 14,
                   paddingVertical: 7,
+                  minHeight: 44,
+                  justifyContent: 'center',
+                  alignItems: 'center',
                   borderRadius: 999,
                   backgroundColor: on ? colors.text : colors.surfaceHigh,
                   borderWidth: 1,
@@ -3958,7 +3967,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       </Card>
       {isOwnerRole ? (
         <>
-          <SectionTitle>Manage Outlets &amp; Staff</SectionTitle>
+          <SectionTitle>Outlets</SectionTitle>
           <Card>
             {myStores.length === 0 ? (
               <Text style={{ color: colors.textMuted, fontSize: 12 }}>No outlets yet</Text>
@@ -4858,7 +4867,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     </View>
                   ) : null}
                 </View>
-                <Text style={{ fontSize: 10, fontWeight: '600', color: active ? colors.accent : colors.textMuted }}>{label}</Text>
+                <Text style={{ fontSize: 11, fontWeight: '600', color: active ? colors.accent : colors.textMuted }}>{label}</Text>
               </Press>
             </View>
           );
@@ -4873,7 +4882,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       >
         <View style={[styles.modalBackdrop, { backgroundColor: colors.overlay, padding: space.lg }]}>
           <Card>
-            <SectionTitle>Outlets & staff</SectionTitle>
+            <SectionTitle>Choose outlets</SectionTitle>
             <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.xs }}>
               {outletScopeTitle(scoped.length)} · tap an outlet to include or exclude it from the board.
             </Text>
