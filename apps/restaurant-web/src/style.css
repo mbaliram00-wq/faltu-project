@@ -567,10 +567,21 @@ html.partner-console .side-nav a:focus-visible {
   transition: background-color 120ms ease, color 120ms ease;
 }
 
+.side-nav[hidden] {
+  display: none;
+}
+
 .side-nav a:hover,
 .side-nav a:focus-visible {
   color: var(--color-text);
   background: var(--color-bg-raised);
+}
+
+.side-nav a[aria-current="location"] {
+  color: var(--color-text);
+  background: var(--color-accent-soft);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+  font-weight: 700;
 }
 
 #restaurant-main section[id] {
