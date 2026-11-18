@@ -21,13 +21,15 @@ export interface ScanTarget {
   /** Null = this SKU has no GTIN, so it cannot be scan-confirmed. */
   barcode: string | null;
   quantity: number;
+  /** Units already confirmed by the server before this scan session. */
+  pickedQty: number;
 }
 
 type Feedback =
   | { kind: 'idle' }
   | { kind: 'busy' }
   | { kind: 'saving' }
-  | { kind: 'match'; name: string }
+  | { kind: 'match'; name: string; pickedQty: number; remaining: number }
   | { kind: 'wrong'; scannedName: string | null }
   | { kind: 'unknown' }
   | { kind: 'none' }
@@ -81,10 +83,25 @@ export function ScanSheet({
         }
         const verdict = scanVerdict(code, target, resolved?.id ?? null);
         if (verdict === 'MATCH') {
+          // One scan verifies one unit. The operator must scan each physical
+          // unit; a SKU match is not evidence that the whole line was picked.
+          const nextPickedQty = scannedQty(target.quantity, target.pickedQty);
+          if (nextPickedQty <= target.pickedQty) {
+            setFeedback({ kind: 'error', message: 'All ordered units are already recorded. Close this sheet to continue.' });
+            return;
+          }
           setFeedback({ kind: 'saving' });
-          const saved = await onConfirm(scannedQty(target.quantity));
-          if (saved) setFeedback({ kind: 'match', name: resolved?.name ?? target.name });
-          else setFeedback({ kind: 'error', message: t('pickSaveFailed') });
+          const saved = await onConfirm(nextPickedQty);
+          if (saved) {
+            setFeedback({
+              kind: 'match',
+              name: resolved?.name ?? target.name,
+              pickedQty: nextPickedQty,
+              remaining: Math.max(0, target.quantity - nextPickedQty),
+            });
+          } else {
+            setFeedback({ kind: 'error', message: t('pickSaveFailed') });
+          }
         } else if (verdict === 'WRONG_PRODUCT') {
           setFeedback({ kind: 'wrong', scannedName: resolved?.name ?? null });
         } else if (verdict === 'NO_BARCODE') {
@@ -120,7 +137,7 @@ export function ScanSheet({
                 {t('scanTitle')}
               </Text>
               <Text style={[styles.subtitle, { color: theme.colors.textMuted }]} numberOfLines={2}>
-                {target.name} · {target.quantity} needed
+                {target.name} · {Math.max(0, target.quantity - target.pickedQty)} remaining to scan
               </Text>
             </View>
             <TouchableOpacity
@@ -249,7 +266,22 @@ export function ScanSheet({
                 accessibilityLiveRegion="polite"
               >
                 <Feather name="check-circle" size={16} color={theme.colors.statusSuccess} />
-                <Text style={[styles.msg, { color: theme.colors.statusSuccess }]}>{t('scanMatch')}</Text>
+                <Text style={[styles.msg, { color: theme.colors.statusSuccess }]}>
+                  {feedback.name}: {feedback.pickedQty}/{target.quantity} units recorded
+                  {feedback.remaining > 0 ? '. Scan one unit at a time; scan the next unit or close and record a short pick.' : ''}
+                </Text>
+                {feedback.remaining > 0 ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setFeedback({ kind: 'idle' });
+                      setTyped('');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('scanAgain')}
+                  >
+                    <Text style={[styles.link, { color: theme.colors.accent }]}>{t('scanAgain')}</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             ) : null}
             {feedback.kind === 'wrong' ? (
