@@ -23,6 +23,11 @@ export interface TodayStatusAggregate {
   totalPaisa: number;
 }
 
+export interface TodayRefundAggregate {
+  settledCount: number;
+  settledTotalPaisa: number;
+}
+
 /** Convert local midnight in an IANA timezone to its UTC instant. */
 export function startOfLocalDay(nowMs: number, timeZone: string): Date {
   const formatter = new Intl.DateTimeFormat('en-CA', {
@@ -65,7 +70,10 @@ export function startOfLocalDay(nowMs: number, timeZone: string): Date {
   return new Date(candidate);
 }
 
-export function buildTodayOpsSummary(groups: readonly TodayStatusAggregate[]): TodayOpsSummary {
+export function buildTodayOpsSummary(
+  groups: readonly TodayStatusAggregate[],
+  refundedSettled: TodayRefundAggregate = { settledCount: 0, settledTotalPaisa: 0 },
+): TodayOpsSummary {
   const summary: TodayOpsSummary = {
     total: 0,
     open: 0,
@@ -93,8 +101,16 @@ export function buildTodayOpsSummary(groups: readonly TodayStatusAggregate[]): T
     if (status === 'DELIVERED') summary.delivered += count;
     if (status === 'CANCELLED') summary.cancelled += count;
     if (countsTowardRevenue(status)) {
-      summary.revenuePaisa += amount;
-      revenueOrderCount += count;
+      // Some returns/refunds leave the order status SETTLED. The payment
+      // ledger is authoritative for whether that settled money was returned.
+      const refundedCount = status === 'SETTLED'
+        ? Math.min(count, Math.max(0, refundedSettled.settledCount))
+        : 0;
+      const refundedPaisa = status === 'SETTLED'
+        ? Math.min(amount, Math.max(0, refundedSettled.settledTotalPaisa))
+        : 0;
+      summary.revenuePaisa += amount - refundedPaisa;
+      revenueOrderCount += count - refundedCount;
     }
   }
 
