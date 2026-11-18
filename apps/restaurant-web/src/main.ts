@@ -40,6 +40,7 @@ import { awaitingIds, freshIds, shouldChime } from './alerts.js';
 import { isStaleOrderVersion } from './order-errors.js';
 import { buildOrdersScopeKey, snapshotForScope } from './order-sync.js';
 import { ticketPrintHtml } from './ticket-print.js';
+import { resolvePartnerNavigationItems } from './partner-navigation.js';
 import {
   endPartnerSession,
   refreshPartnerSession,
@@ -53,7 +54,7 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
-// Partner palette (Swiggy): orange accent, scoped to this console only.
+// Faltu restaurant console uses the shared brand tokens in web-tokens.
 document.documentElement.classList.add('partner-console');
 
 const BUCKET_LABELS: Record<string, string> = {
@@ -495,7 +496,7 @@ async function refresh() {
     adCampaigns = [];
   }
   try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
-  // Swiggy side-nav destinations Finance + Complaints (partner/admin reads).
+  // Partner operations summaries use existing store-scoped API reads.
   settlements = (await api.listMySettlements(6).catch(() => [])) as PayoutSettlement[];
   try { supportCases = await api.getStoreSupportCases(sid); } catch { supportCases = []; }
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
@@ -790,7 +791,8 @@ function menuReadOnlyRows(rows: StoreProduct[]): string {
 }
 
 function renderMenu() {
-  if (!me || !CONSOLE_ROLES.has(String(me.role))) return '';
+  // Menu changes are owner/manager actions; kitchen gets no dead-end menu link.
+  if (!me || !INTAKE_ROLES.has(String(me.role))) return '';
   const rows = menuRows();
   const staleBanner = menuLoadError
     ? `<div class="partner-menu-sync-warning" role="alert">
@@ -1182,7 +1184,7 @@ function renderIntake() {
   const rushHourActive = Boolean(store?.rushHourActive);
   const rushHourExtraMinutes = store?.rushHourExtraMinutes ?? 15;
   return `
-    <section class="card">
+    <section class="card" id="intake-section">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Intake</h2>
       <p class="row" style="gap:.5rem;align-items:center">
         <span class="badge ${intake === 'Open' ? 'status-success' : 'status-warning'}">${escapeHtml(intake)}</span>
@@ -1356,7 +1358,7 @@ function renderOutlets(): string {
   // Single outlet and nothing to switch to → still show the rollup pill? Only if >1.
   if (myStores.length === 1) return '';
   return `
-    <section class="card">
+    <section class="card" id="outlets-section">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Outlets (${total}) ${pill}</h2>
       ${rows}
       <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">Switching mints a store-scoped token — the console reloads on that outlet.</p>
@@ -1695,7 +1697,7 @@ function renderNotifications() {
         .join('')
     : '<tr><td colspan="3" class="muted">No notifications</td></tr>';
   return `
-    <section class="card">
+    <section class="card" id="notifications-section">
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:.4rem">
         <h2 style="margin:0;font-size:1rem">Notifications (${notifications.length})</h2>
         ${unread ? `<button type="button" class="ghost" id="markall">Mark all read</button>` : ''}
@@ -1750,18 +1752,6 @@ function splitDishRatings(
  * Faltu serves the same destinations from one dashboard, so the side nav
  * scrolls to the matching section.
  */
-const SIDE_NAV: { label: string; target: string }[] = [
-  { label: 'Orders', target: 'board' },
-  { label: 'Growth Buddy', target: 'owner-hub' },
-  { label: 'Growth', target: 'grow-section' },
-  { label: 'Menu', target: 'menu-section' },
-  { label: 'Complaints', target: 'support-section' },
-  { label: 'Ratings', target: 'feedback-section' },
-  { label: 'Reports', target: 'owner-hub' },
-  { label: 'Finance', target: 'finance-section' },
-  { label: 'Manage Outlets & Staff', target: 'scope-section' },
-];
-
 /** Swiggy's Business card tabs (partner app, measured 2026-10-21). */
 const BUSINESS_TABS = [
   { id: 'sales', label: 'Sales' },
@@ -1882,6 +1872,66 @@ function renderAuthCard(): string {
     </section>`);
 }
 
+let partnerSectionObserver: IntersectionObserver | null = null;
+
+/** Keep section navigation honest as role-gated cards appear/disappear on render. */
+function bindPartnerNavigation(): void {
+  partnerSectionObserver?.disconnect();
+  partnerSectionObserver = null;
+  const nav = document.querySelector<HTMLElement>('.side-nav');
+  if (!nav) return;
+  if (!me || !CONSOLE_ROLES.has(String(me.role))) {
+    nav.hidden = true;
+    nav.replaceChildren();
+    return;
+  }
+
+  const availableTargets = new Set(
+    Array.from(document.querySelectorAll<HTMLElement>('.console-main [id]')).map((section) => section.id),
+  );
+  const items = resolvePartnerNavigationItems(availableTargets);
+  nav.innerHTML = items
+    .map((item) => `<a href="#${item.target}">${escapeHtml(item.label)}</a>`)
+    .join('\\n');
+  nav.hidden = items.length === 0;
+
+  const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>('a[href^="#"]'));
+  const setCurrent = (target: string): void => {
+    for (const link of links) {
+      if (link.hash === `#${target}`) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  };
+  for (const link of links) {
+    bindEvent(link, 'click', () => setCurrent(link.hash.slice(1)));
+  }
+
+  const sections = items
+    .map((item) => document.getElementById(item.target))
+    .filter((section): section is HTMLElement => section instanceof HTMLElement);
+  if (sections.length && typeof IntersectionObserver !== 'undefined') {
+    const visible = new Set<HTMLElement>();
+    partnerSectionObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const section = entry.target as HTMLElement;
+          if (entry.isIntersecting) visible.add(section);
+          else visible.delete(section);
+        }
+        const current = [...visible].sort(
+          (left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top,
+        )[0];
+        if (current) setCurrent(current.id);
+      },
+      { rootMargin: '-12% 0px -72% 0px', threshold: 0 },
+    );
+    sections.forEach((section) => partnerSectionObserver?.observe(section));
+  }
+
+  const hashTarget = decodeURIComponent(window.location.hash.slice(1));
+  if (availableTargets.has(hashTarget)) setCurrent(hashTarget);
+}
+
 function render() {
   const themeLabel = document.documentElement.classList.contains('dark') ? 'Light mode' : 'Dark mode';
   root!.innerHTML = `
@@ -1923,12 +1973,14 @@ function render() {
         ${
           me && !CONSOLE_ROLES.has(String(me.role))
             ? `<div class="console-main">${renderRoleNotice()}</div>`
-            : `<nav class="side-nav" aria-label="Partner sections">${SIDE_NAV.map((n) => `<a href="#${n.target}">${escapeHtml(n.label)}</a>`).join('\n')}</nav>
+            : `<nav class="side-nav" aria-label="Restaurant sections"></nav>
         <div class="console-main">${renderBoard() + renderIntake() + renderOutlets() + renderMenu() + renderOwnerHub() + renderFeedback() + renderFinance() + renderComplaints() + renderSpark() + renderNotifications() + renderGrow()}</div>`
         }
       </div>
     </main>
   `;
+
+  bindPartnerNavigation();
 
   bindEvent(document.querySelector('#token'), 'input', () => {
     tokenDraft = (document.querySelector('#token') as HTMLTextAreaElement).value;
