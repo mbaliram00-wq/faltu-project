@@ -1598,7 +1598,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   justifyContent: 'center',
                 }}
               >
-                <Text style={{ color: orderView === v ? colors.textOnAccent : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                <Text style={{ color: orderView === v ? colors.textOnAccentPrimary : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
                   {VIEW_LABELS[v]}
                 </Text>
               </Press>
@@ -1623,7 +1623,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     paddingVertical: 5,
                   }}
                 >
-                  <Text style={{ color: selectedChip ? (isDark ? colors.accentDeep : colors.textOnAccent) : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                  <Text style={{ color: selectedChip ? (isDark ? colors.accentDeep : colors.textOnAccentPrimary) : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
                     {label}
                   </Text>
                 </Press>
@@ -2052,7 +2052,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           {productQuery ? (
             <Btn title="Clear" variant="ghost" compact onPress={() => setProductQuery('')} accessibilityLabel="Clear inventory search" />
           ) : null}
-          <Press
+          <Btn
+            title="Scan"
+            compact
+            variant="soft"
+            icon="camera"
             onPress={() => {
               if (camPermission?.granted) { setCameraOn(true); return; }
               void requestCamPermission().then((granted) => {
@@ -2060,14 +2064,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 else setScanResult('Camera permission denied — type the barcode instead');
               });
             }}
-            accessibilityRole="button"
             accessibilityLabel="Scan barcode"
             accessibilityHint="Opens the camera to scan a GS1 barcode"
             testID="inv-camera"
-            style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
-          >
-            <Feather name="camera" size={18} color={colors.accent} />
-          </Press>
+          />
         </View>
         {scanBarcode || scanResult || scanHit ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -2113,7 +2113,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 justifyContent: 'center',
               }}
             >
-              <Text style={{ color: stockFilter === f ? colors.textOnAccent : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
+              <Text style={{ color: stockFilter === f ? colors.textOnAccentPrimary : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
                 {stockFilterLabel(f)}
               </Text>
             </Press>
@@ -2211,10 +2211,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           const tone: Tone = avail <= 0 ? 'error' : avail <= LOW_STOCK_QTY ? 'warning' : 'neutral';
           return (
             <Press
-              onPress={() => setAdjustTarget(item)}
-              accessibilityRole="button"
-              accessibilityLabel={`${item.name}, ${item.brand ?? ''} ${item.packSize ?? ''}, stock ${avail} units, ${stockLabel}`}
-              accessibilityHint="Opens stock adjustment"
+              onPress={() => { if (!countMode) setAdjustTarget(item); }}
+              disabled={countMode}
+              accessibilityRole={countMode ? 'none' : 'button'}
+              accessibilityLabel={countMode
+                ? `${item.name}, ${stockLabel}, enter physical count below`
+                : `${item.name}, ${item.brand ?? ''} ${item.packSize ?? ''}, stock ${avail} units, ${stockLabel}`}
+              accessibilityHint={countMode ? 'Enter the observed shelf quantity in the count field' : 'Opens stock adjustment'}
               testID={`inv-row-${item.id}`}
               style={{
                 paddingVertical: 10,
@@ -2232,6 +2235,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 <Text style={{ color: colors.textMuted, fontSize: 12 }} numberOfLines={1}>
                   {[item.brand, item.packSize].filter(Boolean).join(' · ')}
                 </Text>
+                {item.location || item.barcode ? (
+                  <Text style={{ color: colors.textMuted, fontSize: 11 }} numberOfLines={1}>
+                    {[item.location ? `Shelf ${item.location}` : '', item.barcode ? `Barcode ${item.barcode}` : ''].filter(Boolean).join(' · ')}
+                  </Text>
+                ) : null}
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>
                   {item.pricePaisa != null ? paisa(item.pricePaisa) : '—'}
                 </Text>
@@ -2289,7 +2297,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         justifyContent: 'center',
                       }}
                     >
-                      <Text style={{ color: adjustMode === m ? colors.textOnAccent : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
+                      <Text style={{ color: adjustMode === m ? colors.textOnAccentPrimary : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
                         {m === 'add' ? 'Add' : m === 'remove' ? 'Remove' : 'Set'}
                       </Text>
                     </Press>
@@ -2449,7 +2457,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 justifyContent: 'center',
               }}
             >
-              <Text style={{ color: catalogCategory === c ? colors.textOnAccent : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
+              <Text style={{ color: catalogCategory === c ? colors.textOnAccentPrimary : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
                 {c || 'All'}
               </Text>
             </Press>
@@ -3313,7 +3321,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   alignSelf: 'stretch',
                   flex: 1,
                   borderRadius: 14,
-                  backgroundColor: active ? colors.accentPale : 'transparent',
+                  backgroundColor: active ? (isDark ? colors.accentDeep : colors.accentPale) : 'transparent',
                   marginHorizontal: 4,
                   paddingVertical: 4,
                 }}
