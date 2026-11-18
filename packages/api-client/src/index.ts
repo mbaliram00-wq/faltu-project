@@ -572,6 +572,13 @@ export interface Notification {
   [key: string]: unknown;
 }
 
+/** Authenticated store-queue keyset page. The cursor is opaque to clients. */
+export interface StoreOrdersPage {
+  items: Order[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
 export interface FaltuApiClient {
   baseUrl: string;
   health: () => Promise<HealthResponse>;
@@ -656,6 +663,8 @@ export interface FaltuApiClient {
     /** Stage 514 */
     excludeStoreIdSuffix?: string;
 }) => Promise<Order[]>;
+  /** Keyset-paged partner/store queue; retains listOrders array API for legacy callers. */
+  listStoreOrderPage: (opts?: { limit?: number; cursor?: string }) => Promise<StoreOrdersPage>;
   getOrder: (id: string, opts?: { includeEvents?: boolean }) => Promise<Order & { events?: OrderEvent[] }>;
   getOrderEvents: (
     id: string,
@@ -2974,6 +2983,13 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.excludeStoreIdSuffix) params.set('excludeStoreIdSuffix', opts.excludeStoreIdSuffix);
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<Order[]>('GET', `/orders${q}`);
+    },
+    listStoreOrderPage: (opts) => {
+      const params = new URLSearchParams();
+      params.set('pagination', 'cursor');
+      params.set('limit', String(opts?.limit ?? 200));
+      if (opts?.cursor) params.set('cursor', opts.cursor);
+      return request<StoreOrdersPage>('GET', `/orders?${params.toString()}`);
     },
     getOrder: (id, opts) => {
       const params = new URLSearchParams();
