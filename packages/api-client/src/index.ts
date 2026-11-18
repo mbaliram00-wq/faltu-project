@@ -309,6 +309,19 @@ export interface StoreReport {
   byDay: number[];
   /** Same for the equal-length window before — the sparkline comparison basis. */
   prevByDay: number[];
+  /** Uncapped operational KPI for all orders created in the outlet's local day. */
+  todayOps: {
+    total: number;
+    open: number;
+    unaccepted: number;
+    preparing: number;
+    readyToDispatch: number;
+    inDelivery: number;
+    delivered: number;
+    cancelled: number;
+    revenuePaisa: number;
+    avgOrderPaisa: number;
+  };
 }
 
 export interface Store {
