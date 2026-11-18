@@ -289,3 +289,38 @@ A deeper source review found a false-exception path in the native order queue: `
 ### Verification boundary
 
 The source and test files were read back from GitHub. Tests have not been executed; exact-head CI, typecheck, Android build, browser and device verification remain pending. This change narrows a false-positive operational signal; it does not change inventory APIs or stock mutation permissions.
+
+## Independent read-state and picker stock-search refinement — 2026-11-18
+
+### Dark-store mobile read isolation
+
+- Added `settleRead` so the core Orders and Inventory requests resolve to independent `available/unavailable` results instead of one rejection aborting their shared `Promise.all`.
+- Introduced separate Orders and Inventory read states and independent last-confirmed timestamps/errors. A stock endpoint failure no longer marks the order queue unavailable; an order endpoint failure no longer discards a successful inventory result.
+- Store details, Dispatch queue and rider availability retain their own availability states. The `/me` session boundary remains global: an authentication/session failure still clears the session and blocks all mutations.
+- The mutation dispatcher now accepts explicit read scopes: Orders, Inventory, Store, Dispatch or None. Dispatch actions require both a confirmed order snapshot and dispatch queue; inventory writes/counts require a confirmed inventory snapshot; intake/open operations require confirmed store details; notification acknowledgements do not depend on unrelated reads.
+- The Inventory screen distinguishes syncing, unavailable, last-confirmed and current stock. It never labels unconfirmed quantities as out of stock, disables stock filters/mutations/count posting until inventory is current, and reports the latest refresh error alongside last-confirmed stock.
+- The Orders screen distinguishes an empty successful queue, a loading queue and an unavailable queue. Last-confirmed orders remain visible as stale context, but order actions are blocked until a successful order read.
+- Home stock alerts and order-substitution exceptions are based only on confirmed inventory. Stock badges are suppressed while inventory is unknown.
+- Store-intake handlers now check the store-read state in the UI handler as well as the mutation dispatcher.
+
+### Picker stock-search refinement
+
+- Extracted stock search into `matchesStockProductSearch`.
+- Search now matches product name, category, SKU, brand, barcode, pack size, variant label and shelf/location, case-insensitively.
+- Search uses only catalogue fields that are actually returned; no location or barcode is fabricated.
+- Added four focused tests covering brand/barcode, pack/shelf, existing name/category/SKU behaviour, and empty/missing metadata.
+
+### Regression coverage and catalogue
+
+- Added `apps/dark-store-mobile/src/read-state.test.ts` — 3 tests for success, isolated failure and mixed independent reads.
+- Expanded `apps/dark-store-mobile/src/app-safety-contracts.test.ts` to 10 checks, including read isolation and resource-specific mutation gates.
+- Added `apps/picker-mobile/src/lib/stock-search.test.ts` — 4 search tests.
+- `docs/TEST_CATALOG.md` now contains 357 unit-test rows. The catalogue was checked for duplicate paths, inclusion of both new suites and the generator's default lexical path ordering. The generator's executable `--check` command was not run.
+
+### Verification boundary
+
+- Latest exact-head runs for source head `c656cf42ce95a709c8e15439bfd2406ebc76c7be`: CI [44226765454](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44226765454) and Mobile CI [44226765653](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44226765653).
+- The raw Jobs API reports runner ID `0`, no runner name and zero steps for all applicable jobs; jobs ended approximately 1–2 seconds after start. There are no individual commit-status records. The runs provide no evidence that TypeScript, Vitest, Vite, Expo, Gradle, integration or Docker commands executed.
+- This repeats the runner-allocation failure tracked in [issue #54](https://github.com/mbaliram00-wq/faltu-project/issues/54). It is not evidence of a source-code failure or a pass.
+- Tests are authored and read back from GitHub, not executed. No browser screenshot, Android build, emulator or physical-device/TalkBack check is claimed.
+- PR #278 remains draft and stacked on PR #277. Do not merge or retarget until PR #277 is resolved, current-head checks have executable passing steps, and browser/Android verification is completed.
