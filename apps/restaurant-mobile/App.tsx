@@ -195,11 +195,9 @@ type OrderFilter =
   | 'delayed';
 
 /**
- * Bottom bar, ordered like Swiggy's partner nav (their own bundle:
- * Orders, Growth Buddy, Growth, Menu, Complaints, Ratings, Reports, Finance).
- * The destinations Faltu has today are Orders, the business dashboard
- * (Swiggy's "Growth Buddy"), Menu, Ratings, and an overflow that carries
- * Growth, Complaints, Finance and Manage Outlets & Staff.
+ * Faltu restaurant navigation prioritises frequent operator tasks: Orders,
+ * business overview, Menu and Ratings. Less-frequent owner workflows stay in
+ * More to preserve thumb reach and avoid crowding the primary navigation.
  */
 const TABS: { key: Tab; labelKey: MessageKey; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
   { key: 'orders', labelKey: 'tabs.orders', icon: 'clipboard' },
