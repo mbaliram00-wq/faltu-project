@@ -241,3 +241,12 @@ These are source-level changes only. Unit tests, typecheck, Android build, emula
 - Repository issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) records the same pre-runner failure pattern. The exact cause is still unknown; the metadata does not establish a source-code failure or a passing test/build.
 - No web screenshot, browser interaction, emulator, physical Android, camera-permission, TalkBack, offline-network or Moto G85 verification is claimed.
 - PR #278 remains a draft stacked on PR #277. Keep it draft and do not merge or retarget it until PR #277 is resolved, exact-head CI has actual steps and green results, and web/mobile/device checks pass.
+
+### Exact-head CI recheck — 2026-11-18
+
+After the source, regression-test and generated-catalogue commits, the latest PR head is `04998fe0efe7262020baab3ddc4244df65f5a74e`.
+
+- CI run [44218435572](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44218435572) and Mobile CI run [44218435521](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44218435521) both failed within seconds.
+- The raw GitHub Jobs API for both exact-head runs reports `runner_id: 0`, an empty runner name and zero steps for every applicable job. Representative timestamps are 2026-11-18 01:47:09–01:47:13 UTC.
+- No TypeScript, Vitest, Vite, Expo, Gradle, integration or Docker command is reported as executed. Commit status has no individual status records.
+- This remains a runner-allocation/observability blocker consistent with issue #54. It neither proves source failure nor supplies passing verification. Do not promote or merge the PR.
