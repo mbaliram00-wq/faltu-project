@@ -20,5 +20,7 @@ describe('dark-store web visual theme contract', () => {
     expect(source).not.toContain('--color-accent: #');
     expect(source).toContain('background:var(--color-accent)');
     expect(source).toContain('color:var(--color-text-on-accent-primary)');
+    expect(source).toContain('box-shadow: var(--shadow-sm)');
+    expect(source).toContain('border-radius: var(--radius-lg, 14px)');
   });
 });
