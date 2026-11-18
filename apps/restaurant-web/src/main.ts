@@ -1307,7 +1307,7 @@ function renderBusinessCard(): string {
     </section>`;
 }
 
-/** Outlet scope picker (Swiggy "Outlets & staff"): tick the outlets for the board. */
+/** Limit the order board to selected, authorised outlets. */
 function renderScopePicker(): string {
   if (myStores.length <= 1) return '';
   const rows = myStores
