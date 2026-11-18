@@ -518,6 +518,7 @@ async function refresh() {
     settlements = [];
     settlementsLoadError = '';
   }
+  if (refreshSequence !== ordersRefreshSequence) return;
   try {
     supportCases = await api.getStoreSupportCases(sid);
     supportCasesLoadError = '';
@@ -525,6 +526,7 @@ async function refresh() {
     supportCases = [];
     supportCasesLoadError = friendlyError(error);
   }
+  if (refreshSequence !== ordersRefreshSequence) return;
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
   try { storeReport = await api.getStoreReport(sid, reportDays); } catch { storeReport = null; }
   try { storeMetrics = await api.getStoreMetrics(sid, reportDays); } catch { storeMetrics = null; }
@@ -1087,7 +1089,7 @@ function renderBoard() {
               : b === 'HANDED_OFF'
                 ? 'Rider on the way'
                 : 'waiting for rider';
-          // Swiggy names the outlet on every card once the board spans outlets.
+          // Multi-outlet order rows show the outlet location to prevent kitchen mix-ups.
           const orderOutlet = myStores.find((st) => st.id === String(o.storeId ?? ''));
           const outletLine =
             myStores.length > 1 && orderOutlet
@@ -1837,7 +1839,7 @@ function renderRoleNotice() {
 }
 
 /**
- * Sign-in card (Swiggy partner shape): phone -> OTP -> session.
+ * Faltu phone-first partner sign-in: phone -> OTP -> session.
  * A phone with no restaurant yet is offered the registration form.
  */
 /** Swiggy's rating ranges + the low/top split (partner app, measured 2026-10-21). */
@@ -1857,15 +1859,7 @@ function splitDishRatings(
   return { low: sorted.slice(0, limit), top: sorted.slice(-limit).reverse() };
 }
 
-/**
- * Swiggy's partner side nav — taken from their own console bundle
- * (vendor-webapp build 1.0.02-1131, 2026-10-21): the nav is a `side-nav`
- * of eight permission-gated destinations, each with an icon + active icon and
- * a dropdown (Orders → Manage/Past Orders, Reports → Overview/Discount
- * Performance/Ads Performance, Finance → Payout Overview/Download Reports).
- * Faltu serves the same destinations from one dashboard, so the side nav
- * scrolls to the matching section.
- */
+/** Faltu partner-console navigation is resolved from the sections available to the current role. */
 /** Business views available in the Faltu partner console. */
 const BUSINESS_TABS = [
   { id: 'sales', label: 'Sales' },
@@ -2651,7 +2645,11 @@ function render() {
         () => client().patchStoreSupportCase(sid, id, { status: 'RESOLVED' }),
         'Support case resolved',
         (updated) => {
-          supportCases = supportCases.map((item) => item.id === id ? updated : item);
+          supportCases = supportCases.map((item) =>
+            item.id === id
+              ? { ...item, ...updated, messages: updated.messages ?? item.messages }
+              : item,
+          );
         },
       );
     });
