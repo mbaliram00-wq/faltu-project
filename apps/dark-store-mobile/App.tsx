@@ -1469,14 +1469,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 title={storeStatus === 'Open' ? t(locale, 'closeStore') : storeStatus === 'Closed' ? t(locale, 'reopenStore') : 'Open'}
                 variant={storeStatus === 'Open' ? 'ghost' : 'soft'}
                 compact
-                disabled={degraded}
+                disabled={degraded || opsReadAvailability.store !== 'available'}
                 onPress={storeStatus === 'Busy' || storeStatus === 'Paused' ? () => void run('store-pause', async () => { const u = await api.setStoreIntake(storeId, 'OPEN'); setStore(u); return 'Intake open'; }, 'store') : confirmStoreOpen}
               />
               <Btn
                 title="Manage intake"
                 variant="ghost"
                 compact
-                disabled={degraded}
+                disabled={degraded || opsReadAvailability.store !== 'available'}
                 onPress={openIntake}
               />
             </View>
@@ -1668,7 +1668,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             </Text>
           ) : null}
           {staleDataNotice}
-          {inventoryReadNotice}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}
             <TextInput
               style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -2144,6 +2143,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           {storeLabel}{store?.location ? ` · ${store.location}` : ''} · {invCount} product{invCount === 1 ? '' : 's'}
         </Text>
         {staleDataNotice}
+        {inventoryReadNotice}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
           <TextInput
             style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -3391,6 +3391,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         </View>
       </View>
 
+      {ordersReadAvailability === 'unavailable' ? (
+        <View accessibilityRole="alert" style={{ marginHorizontal: space.md, marginTop: space.xs, padding: space.xs, borderRadius: radius.md, backgroundColor: colors.statusWarningSurface }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={{ flex: 1, color: colors.statusWarning, fontWeight: '600' }}>{lastSyncAt ? `Orders unavailable. Showing last confirmed data from ${relativeTime(lastSyncAt.toISOString(), now)}.` : 'Orders unavailable. No confirmed order list is loaded.'}</Text>
+            <Btn title="Retry" variant="soft" compact onPress={onRefresh} accessibilityLabel="Retry orders refresh" />
+          </View>
+        </View>
+      ) : null}
       {degraded ? (
         <View accessibilityRole="alert" style={{ marginHorizontal: space.md, marginTop: space.xs, padding: space.xs, borderRadius: radius.md, backgroundColor: colors.statusWarningSurface }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
