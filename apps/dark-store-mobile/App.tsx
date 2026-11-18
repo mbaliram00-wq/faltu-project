@@ -56,7 +56,7 @@ import { paisa } from '@faltu/utils/ui';
 import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t, LOCALES, type Locale } from './src/copy';
 import { canAcceptStoreOrder, showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
-import { matchesOrderSearch } from './src/order-search';
+import { matchesOrderFilter } from './src/order-filter';
 import {
   Btn,
   Card,
@@ -1022,40 +1022,36 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       orders.filter((o) => {
         const st = String(o.status);
         if (orderView && !VIEW_TO_STATUSES[orderView].includes(st)) return false;
-        if (statusFilter === 'DELAYED') {
-          if (st !== 'PAYMENT_CONFIRMED' || !o.createdAt || !(slaMinutes > 0)) return false;
-          const ageMin = Math.max(0, Math.round((now - Date.parse(String(o.createdAt))) / 60_000));
-          return slaUrgency(ageMin, slaMinutes).kind === 'over';
-        }
-        if (statusFilter === 'EXCEPTIONS') {
-          return (
-            st === 'PICKING' &&
-            (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0)
-          );
-        }
-        if (statusFilter === 'IN_DELIVERY') {
-          return ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(st);
-        }
-        if (statusFilter && st !== statusFilter) return false;
-        if (!matchesOrderSearch(search, [
-          o.id,
-          o.userId,
-          (o as Order & { buyerId?: string }).buyerId,
-          ...(o.items ?? []).flatMap((item) => {
-            const product = products.find((candidate) => String(candidate.id) === String(item.productId));
-            return [
-              item.productId,
-              item.name,
-              product?.name,
-              product?.brand,
-              product?.barcode,
-              product?.category,
-              product?.variantLabel,
-              product?.packSize,
-            ];
-          }),
-        ])) return false;
-        return true;
+        const ageMin = o.createdAt
+          ? Math.max(0, Math.round((now - Date.parse(String(o.createdAt))) / 60_000))
+          : 0;
+        const delayed = st === 'PAYMENT_CONFIRMED' && slaMinutes > 0 && slaUrgency(ageMin, slaMinutes).kind === 'over';
+        const exception = st === 'PICKING' &&
+          (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0);
+        return matchesOrderFilter(
+          statusFilter,
+          st,
+          { delayed, exception },
+          search,
+          [
+            o.id,
+            o.userId,
+            (o as Order & { buyerId?: string }).buyerId,
+            ...(o.items ?? []).flatMap((item) => {
+              const product = products.find((candidate) => String(candidate.id) === String(item.productId));
+              return [
+                item.productId,
+                item.name,
+                product?.name,
+                product?.brand,
+                product?.barcode,
+                product?.category,
+                product?.variantLabel,
+                product?.packSize,
+              ];
+            }),
+          ],
+        );
       }),
     );
   }, [orders, products, orderView, statusFilter, search, invFor, slaMinutes, now]);
