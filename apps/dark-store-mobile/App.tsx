@@ -1906,7 +1906,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
                     × {it.quantity}
                     {p?.packSize ? ` · ${p.packSize}` : ''}
-                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {degraded ? (inv ? `last confirmed ${inv.available}` : 'unavailable') : (inv?.available ?? 0)}
+                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {inventoryReadAvailability === 'available' ? (inv?.available ?? 0) : inv ? `last confirmed ${inv.available}` : 'unavailable'}
                   </Text>
                 </View>
                 {st === 'PICKING' && !it.substituteOfProductId ? (
@@ -2194,8 +2194,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 title="Adjust"
                 compact
                 variant="soft"
+                disabled={inventoryReadAvailability !== 'available'}
                 onPress={() => setAdjustTarget(scanHit)}
-                accessibilityLabel={`Adjust stock for ${scanHit.name}`}
+                accessibilityLabel={inventoryReadAvailability === 'available' ? `Adjust stock for ${scanHit.name}` : `Stock adjustment unavailable for ${scanHit.name} until stock is confirmed`}
               />
             ) : null}
           </View>
@@ -2205,8 +2206,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             <Press
               key={f}
               onPress={() => setStockFilter(f)}
+              disabled={f !== 'all' && inventoryReadAvailability !== 'available'}
               accessibilityRole="button"
-              accessibilityState={{ selected: stockFilter === f }}
+              accessibilityState={{ selected: (inventoryReadAvailability === 'available' ? stockFilter : 'all') === f, disabled: f !== 'all' && inventoryReadAvailability !== 'available' }}
               accessibilityLabel={stockFilterLabel(f)}
               style={{
                 borderRadius: radius.full,
@@ -2229,6 +2231,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             title={countMode ? 'Stock count · on' : 'Stock count'}
             variant={countMode ? 'primary' : 'soft'}
             compact
+            disabled={inventoryReadAvailability !== 'available' || degraded}
             onPress={() => { setCountMode(!countMode); if (countMode) setCountDraft({}); }}
             accessibilityHint="Type shelf counts; blank lines stay unchanged when posted"
           />
@@ -2242,6 +2245,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             variant="soft"
             compact
             loading={busy === 'count-post'}
+            disabled={inventoryReadAvailability !== 'available' || degraded || busy !== ''}
             onPress={() => {
               const sid = storeId;
               const requestGeneration = loadRequestId.current;
@@ -2297,6 +2301,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         ListEmptyComponent={
           loading ? (
             <SkeletonList rows={4} />
+          ) : inventoryReadAvailability !== 'available' ? (
+            <Empty icon="list" title="Stock levels unavailable" sub="Product names may still be shown, but stock cannot be confirmed. Retry refresh." />
           ) : degraded ? (
             <Empty icon="list" title="Couldn't load inventory" sub="Pull to refresh when you're back online" />
           ) : productQuery.trim() ? (
@@ -2311,19 +2317,22 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         }
         renderItem={({ item }) => {
           const inv = invFor(String(item.id));
+          const stockConfirmed = inventoryReadAvailability === 'available';
           const avail = inv?.available ?? 0;
           const reserved = inv?.reserved ?? 0;
-          const stockLabel = avail <= 0 ? 'Out of stock' : avail <= LOW_STOCK_QTY ? 'Low stock' : 'In stock';
-          const tone: Tone = avail <= 0 ? 'error' : avail <= LOW_STOCK_QTY ? 'warning' : 'neutral';
+          const stockLabel = stockConfirmed ? (avail <= 0 ? 'Out of stock' : avail <= LOW_STOCK_QTY ? 'Low stock' : 'In stock') : inv ? 'Last confirmed' : 'Unavailable';
+          const tone: Tone = stockConfirmed ? (avail <= 0 ? 'error' : avail <= LOW_STOCK_QTY ? 'warning' : 'neutral') : 'warning';
           return (
             <Press
-              onPress={() => { if (!countMode) setAdjustTarget(item); }}
-              disabled={countMode}
-              accessibilityRole={countMode ? 'none' : 'button'}
+              onPress={() => { if (!countMode && stockConfirmed) setAdjustTarget(item); }}
+              disabled={countMode || !stockConfirmed || degraded}
+              accessibilityRole={countMode || !stockConfirmed ? 'none' : 'button'}
               accessibilityLabel={countMode
                 ? `${item.name}, ${stockLabel}, enter physical count below`
-                : `${item.name}, ${item.brand ?? ''} ${item.packSize ?? ''}, stock ${avail} units, ${stockLabel}`}
-              accessibilityHint={countMode ? 'Enter the observed shelf quantity in the count field' : 'Opens stock adjustment'}
+                : stockConfirmed
+                  ? `${item.name}, ${item.brand ?? ''} ${item.packSize ?? ''}, stock ${avail} units, ${stockLabel}`
+                  : `${item.name}, ${stockLabel}${inv ? `, last confirmed ${avail} units` : ''}`}
+              accessibilityHint={countMode ? 'Enter the observed shelf quantity in the count field' : stockConfirmed ? 'Opens stock adjustment' : 'Refresh inventory before stock adjustment'}
               testID={`inv-row-${item.id}`}
               style={{
                 paddingVertical: 10,
@@ -2351,7 +2360,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 </Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
                   <Text style={{ color: colors.text, fontWeight: '600', fontSize: 13 }}>
-                    {avail} units{reserved > 0 ? ` · ${reserved} reserved` : ''}
+                    {stockConfirmed ? `${avail} units${reserved > 0 ? ` · ${reserved} reserved` : ''}` : inv ? `Last confirmed ${avail} units${reserved > 0 ? ` · ${reserved} reserved` : ''}` : 'Stock unavailable'}
                   </Text>
                   <Pill label={stockLabel} tone={tone} />
                 </View>
@@ -2427,7 +2436,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         variant="soft"
                         compact
                         loading={busy === `restock:${String(adjustTarget.id)}:10`}
-                        disabled={degraded || busy !== ''}
+                        disabled={degraded || inventoryReadAvailability !== 'available' || busy !== ''}
                         onPress={() => Alert.alert('Restock +10 units?', `Add 10 units of ${adjustTarget.name} to this store?`, [
                           { text: 'Cancel', style: 'cancel' },
                           { text: 'Restock +10', onPress: () => void restock(String(adjustTarget.id), 10) },
@@ -2441,7 +2450,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         variant="soft"
                         compact
                         loading={busy === `restock:${String(adjustTarget.id)}:50`}
-                        disabled={degraded || busy !== ''}
+                        disabled={degraded || inventoryReadAvailability !== 'available' || busy !== ''}
                         onPress={() => Alert.alert('Restock +50 units?', `Add 50 units of ${adjustTarget.name} to this store?`, [
                           { text: 'Cancel', style: 'cancel' },
                           { text: 'Restock +50', onPress: () => void restock(String(adjustTarget.id), 50) },
@@ -2459,7 +2468,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     <Btn
                       title="Save"
                       loading={busy === 'adjust-stock'}
-                      disabled={degraded || busy !== '' || adjustQty === ''}
+                      disabled={degraded || inventoryReadAvailability !== 'available' || busy !== '' || adjustQty === ''}
                       onPress={() => {
                         const qty = Number(adjustQty);
                         if (!Number.isSafeInteger(qty) || qty < 0 || (!qty && adjustMode !== 'set')) { say('Enter a valid whole-number quantity', 'warning'); return; }
@@ -3344,7 +3353,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const badges: Partial<Record<Tab, number>> = {
     orders: summary.unaccepted || 0,
-    inventory: stock.lowCount + stock.outCount || 0,
+    inventory: stock.known ? (stock.lowCount + stock.outCount || 0) : 0,
     more: unread || 0,
   };
 
