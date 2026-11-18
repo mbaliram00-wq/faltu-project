@@ -115,4 +115,10 @@ describe('GET /orders — store cursor pagination', () => {
     expect(modeResponse.status).toBe(400);
     expect(prisma.order.findMany).not.toHaveBeenCalled();
   });
+
+  it('does not let store staff widen or replace their session store with partner storeIds', async () => {
+    const response = await fetch(`${base}/orders?pagination=cursor&storeIds=store-9`);
+    expect(response.status).toBe(400);
+    expect(prisma.order.findMany).not.toHaveBeenCalled();
+  });
 });
