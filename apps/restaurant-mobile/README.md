@@ -19,7 +19,7 @@ pnpm mint-token partner
 
 Paste the JWT on first launch. Stored on device only.
 
-**Login (primary):** Swiggy Partner-style phone + SMS OTP — registered restaurant number → `POST /auth/otp/send` → 6-digit OTP → `POST /auth/otp/verify` (partner role; role comes from the DB user, never the client). Local dev without an SMS webhook: set `SMS_WEBHOOK_URL` to a receiver and read the code it logs. JWT paste stays as a dev/CI fallback card.
+**Login (primary):** phone + SMS OTP — registered restaurant number → `POST /auth/otp/send` → 6-digit OTP → `POST /auth/otp/verify` (partner role; role comes from the DB user, never the client). Local dev without an SMS webhook: set `SMS_WEBHOOK_URL` to a receiver and read the code it logs. JWT paste stays as a dev/CI fallback card.
 
 **Sign-in screen:** Faltu uses a phone-first flow with a branded headline, high-contrast form card, 44+ dp controls, inline errors and a full-width primary action that stays disabled until the identifier is valid. The OTP stage displays server-driven policy (code length, expiry, attempts left); resend timing comes from the server response. The layout follows common partner-onboarding conventions but uses Faltu-owned copy and its shared teal brand tokens.
 
