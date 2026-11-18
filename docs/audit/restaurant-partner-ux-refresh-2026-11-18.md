@@ -62,6 +62,7 @@ Previously the web surface was a read-only complaints table, while mobile alread
 - Added reply, resolve and create-case actions using existing API-client methods already used by mobile.
 - Added input limits, escaped server content, draft retention across re-renders and draft clearing on outlet change/sign-out.
 - Added explicit loading-error messaging and Retry. A failed read is not rendered as an empty inbox.
+- A previously confirmed case list is retained only for the same user, role and outlet; it is cleared when that scope changes.
 - Support reads and writes are limited to partner/manager/admin roles and a selected store. Kitchen does not load the owner support inbox.
 
 ### 4. Finance role and failure-state correction
@@ -102,9 +103,10 @@ The settlements endpoint is self-scoped to the authenticated partner; mobile req
 Changes were authored via GitHub repository APIs because a local checkout/shell was unavailable in this session.
 
 - Source/package scripts and current components were inspected before editing.
-- Regression tests were added/extended for navigation anchors and visibility, Faltu tokens, support inbox behavior, and mobile touch targets.
+- Regression tests were added/extended for navigation anchors and visibility, Faltu tokens, partner-only finance states, support inbox scope/retry behavior, Faltu English/Hindi shortcut copy, and mobile touch targets.
 - **Not run locally:** Vitest, TypeScript, Vite, Expo, browser screenshots, Android emulator/device, TalkBack or full monorepo pnpm verify.
-- Latest GitHub Actions results must be inspected on the current head. The connector's workflow log endpoint has returned Azure BlobNotFound; job-step queries returned no detailed steps, so exact failure causes could not be established.
+- Latest checked head: 64418934cbc97d1b3b1a5b6347440dcb46c9f930. CI #2397 failed (gate, integration and docker jobs); Security #162 failed (production dependency audit, dependency review, secret-history scan and container vulnerability/SBOM jobs); Mobile CI #701 failed, including restaurant-mobile typecheck/tests and Android build, plus multiple other mobile workspaces.
+- The GitHub job-step endpoint returned no step records. The workflow-log endpoint returned Azure BlobNotFound, so exact failure causes and annotations could not be inspected. Do not assume the failures are caused by these UI changes or that they are harmless baseline failures; root cause remains unverified.
 - CI, Security, and Mobile CI must pass on the final head before merge. Check both restaurant web and restaurant mobile directly; do not treat unrelated monorepo failures as proof that these changes pass or fail.
 - Keep this PR in draft until required checks are green and a reviewer has manually checked the partner/manager/kitchen/admin role matrix.
 
