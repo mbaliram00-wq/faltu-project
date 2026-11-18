@@ -135,7 +135,7 @@ html.partner-console {
   --color-on-primary: var(--color-text-on-accent-primary);
 }
 
-/* Scope header + business card (Swiggy "All Outlets"). */
+/* Faltu multi-outlet scope summary and business overview. */
 #business-card .row > div > p:first-child {
   letter-spacing: .01em;
 }
