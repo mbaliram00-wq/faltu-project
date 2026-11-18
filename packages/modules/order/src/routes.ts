@@ -1044,6 +1044,17 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   orderRoutes.get('/', requireAuth, asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const filter = listFilter(req as { query: Record<string, unknown> });
+    const cursorMode = req.query['pagination'] === 'cursor';
+    const rawCursor = req.query['cursor'];
+    if (rawCursor !== undefined && (typeof rawCursor !== 'string' || !rawCursor)) {
+      throw badRequest('cursor must be a non-empty order UUID');
+    }
+    if (rawCursor !== undefined && !cursorMode) {
+      throw badRequest('cursor requires pagination=cursor');
+    }
+    if (cursorMode && !listsStoreOrders(user.role)) {
+      throw badRequest('Cursor pagination is available only on store order queues');
+    }
     // Admin/support: all (optional buyerId). Store staff: store. Buyer: own.
     if (listsStoreOrders(user.role)) {
       // Partner board = every outlet they own (Swiggy "All Outlets"), optionally
@@ -1063,7 +1074,25 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         }
       }
       if (storeIds.length === 0) {
-        res.json([]);
+        res.json(cursorMode ? { items: [], nextCursor: null, hasMore: false } : []);
+        return;
+      }
+      if (cursorMode) {
+        const page = await service.listOrdersByStoresPage(
+          storeIds,
+          { limit: filter.limit, cursor: typeof rawCursor === 'string' ? rawCursor : undefined },
+          deps,
+        );
+        const items = await Promise.all(
+          page.items.map(async (order) => ({
+            ...order,
+            mac:
+              (await service.readMacPending(String(order.id), deps.noteKv)) !== null
+                ? ('PENDING' as const)
+                : null,
+          })),
+        );
+        res.json({ ...page, items });
         return;
       }
       const orders = await service.listOrdersByStores(storeIds, filter, deps);
