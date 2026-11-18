@@ -24,6 +24,7 @@ import {
   type StoreProduct,
 } from '@faltu/api-client';
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
+import { createIdempotencyKeyStore, runIdempotentMutation } from '@faltu/utils/idempotency';
 import { actionImpact, type ActionImpact, type PickerActionKind } from '../lib/action-safety';
 import { deriveFreshness, type Freshness } from '../lib/freshness';
 import { pickLineMutationKey, progressFromPicklist, stageOf, type ProgressMap } from '../lib/picking';
@@ -61,6 +62,10 @@ export interface PickerState {
   products: StoreProduct[];
   productMap: Map<string, StoreProduct>;
   inventory: InventoryLevel[];
+  /** True only after this session has successfully read the inventory endpoint. */
+  inventoryLoaded: boolean;
+  /** Latest inventory-read failure; cached levels remain visible but writes are blocked. */
+  stockLevelsError: string | null;
   notifications: Notification[];
 
   loading: Record<Surface, boolean>;
@@ -171,6 +176,8 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [inventory, setInventory] = useState<InventoryLevel[]>([]);
+  const [inventoryLoaded, setInventoryLoaded] = useState(false);
+  const [stockLevelsError, setStockLevelsError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
 
   const [loading, setLoading] = useState<Record<Surface, boolean>>(NO_LOADING);
@@ -185,6 +192,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const [orderErrors, setOrderErrors] = useState<Record<string, string>>({});
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [restocking, setRestocking] = useState<Set<string>>(() => new Set());
+  const stockMutationAttempts = useRef(createIdempotencyKeyStore());
 
   const [candidates, setCandidates] = useState<PickerState['candidates']>(null);
   const [pickProgress, setPickProgress] = useState<Record<string, ProgressMap>>({});
@@ -279,6 +287,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     pendingOrderLocks.current.clear();
     picklistReadIds.current.clear();
     candidateRequestId.current += 1;
+    stockMutationAttempts.current.clear();
     void saveSetting(KEYS.token, null);
     setToken('');
     setMe(null);
@@ -286,13 +295,18 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     setOrders([]);
     setProducts([]);
     setInventory([]);
+    setInventoryLoaded(false);
+    setStockLevelsError(null);
     setNotifications([]);
     setPendingOrders(new Set());
+    setRestocking(new Set());
     setOrderErrors({});
     setLineErrors({});
     setPickProgress({});
     setLastLoadedAt(null);
     setRefreshing(false);
+    setLoading(NO_LOADING);
+    setErrors(NO_ERRORS);
     setNothingLoaded(true);
     setLastAttemptFailed(false);
     firstLoadDone.current = false;
@@ -316,6 +330,8 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
           setOrders([]);
           setProducts([]);
           setInventory([]);
+          setInventoryLoaded(false);
+          setStockLevelsError(null);
           setNothingLoaded(false);
           setLastAttemptFailed(true);
           setErrors({
@@ -330,6 +346,8 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
           setOrders([]);
           setProducts([]);
           setInventory([]);
+          setInventoryLoaded(false);
+          setStockLevelsError(null);
           setErrors({ ...NO_ERRORS, queue: 'This token has no store claim. Mint a store-scoped picker token.' });
           setNothingLoaded(false);
           setLastAttemptFailed(true);
@@ -379,9 +397,30 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
           }
         };
 
+        // Product catalogue and stock levels are separate reads. Do not let a
+        // successful product response clear an inventory-read error (or vice
+        // versa): stock numbers remain unknown until that endpoint succeeds.
+        const loadInventory = async () => {
+          try {
+            const levels = await api.listStoreInventory(sid);
+            if (!isCurrent()) return;
+            setInventory(levels);
+            setInventoryLoaded(true);
+            setStockLevelsError(null);
+          } catch (e) {
+            if (!isCurrent()) return;
+            if (isUnauthorized(e)) {
+              disconnect();
+              throw e;
+            }
+            anyReadFailed = true;
+            setStockLevelsError(messageOf(e));
+          }
+        };
+
         await Promise.all([
           runOptional('stock', () => api.listStoreProducts(sid), setProducts),
-          runOptional('stock', () => api.listStoreInventory(sid), setInventory),
+          loadInventory(),
           runOptional('alerts', () => api.listNotifications({ limit: 30 }), setNotifications),
           runOptional('profile', () => api.getStore(sid), setStore),
         ]).catch(() => {
@@ -450,11 +489,26 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     pendingOrderLocks.current.clear();
     picklistReadIds.current.clear();
     candidateRequestId.current += 1;
+    stockMutationAttempts.current.clear();
     setCandidates(null);
+    setMe(null);
+    setStore(null);
+    setOrders([]);
+    setProducts([]);
+    setInventory([]);
+    setInventoryLoaded(false);
+    setStockLevelsError(null);
+    setNotifications([]);
     setPendingOrders(new Set());
+    setRestocking(new Set());
     setOrderErrors({});
     setLineErrors({});
     setPickProgress({});
+    setLastLoadedAt(null);
+    setLastAttemptFailed(false);
+    setNothingLoaded(true);
+    setErrors(NO_ERRORS);
+    setLoading(NO_LOADING);
     setToken(trimmed);
     void saveSetting(KEYS.token, trimmed);
   }, []);
@@ -572,10 +626,59 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         };
       },
       restock: async (productId, quantity) => {
-        if (!storeId) throw new Error('No store on this token');
-        await api.restockInventory(storeId, productId, quantity);
-        setInventory(await api.listStoreInventory(storeId).catch(() => [] as InventoryLevel[]));
-        return { message: `Restocked +${quantity}.`, reference: `item ${productId.slice(0, 8)}` };
+        const sid = storeId;
+        const generation = sessionGeneration.current;
+        if (!sid) throw new Error('No store on this token');
+        if (!inventoryLoaded || stockLevelsError) {
+          throw new Error('Stock levels are not confirmed. Refresh stock before replenishing.');
+        }
+        setRestocking((prev) => new Set(prev).add(productId));
+        try {
+          const scope = JSON.stringify(['restock', sid, productId, quantity]);
+          const result = await runIdempotentMutation(stockMutationAttempts.current, scope, (idempotencyKey) =>
+            api.restockInventory(sid, productId, quantity, { idempotencyKey }),
+          );
+          if (!result) throw new Error('This restock is already being submitted');
+          if (generation !== sessionGeneration.current || sid !== storeId) {
+            return { message: 'Restock saved for the previous store. Refresh the current store before continuing.', reference: `item ${productId.slice(0, 8)}` };
+          }
+          try {
+            const levels = await api.listStoreInventory(sid);
+            if (generation !== sessionGeneration.current || sid !== storeId) {
+              return { message: 'Restock saved for the previous store. Refresh the current store before continuing.', reference: `item ${productId.slice(0, 8)}` };
+            }
+            setInventory(levels);
+            setInventoryLoaded(true);
+            setStockLevelsError(null);
+            return { message: `Restocked +${quantity}.`, reference: `item ${productId.slice(0, 8)}` };
+          } catch (e) {
+            if (generation !== sessionGeneration.current) {
+              return { message: 'Restock saved for the previous store. Refresh the current store before continuing.', reference: `item ${productId.slice(0, 8)}` };
+            }
+            if (isUnauthorized(e)) {
+              disconnect();
+              throw e;
+            }
+            // The write succeeded. Keep the last confirmed snapshot; a failed
+            // read must never turn every SKU into zero stock.
+            setStockLevelsError(messageOf(e));
+            return {
+              message: `Restocked +${quantity}. Stock refresh failed; refresh to confirm the latest balance.`,
+              reference: `item ${productId.slice(0, 8)}`,
+            };
+          }
+        } catch (e) {
+          if (generation === sessionGeneration.current && isUnauthorized(e)) disconnect();
+          throw e;
+        } finally {
+          if (generation === sessionGeneration.current) {
+            setRestocking((prev) => {
+              const next = new Set(prev);
+              next.delete(productId);
+              return next;
+            });
+          }
+        }
       },
       setPickedQty: async (orderId, productId, pickedQty, reason) => {
         // Lock one order at a time. This prevents two line writes or a pack
@@ -634,7 +737,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [api, storeId, disconnect],
+    [api, storeId, disconnect, inventoryLoaded, stockLevelsError],
   );
 
   const request = useCallback(
@@ -778,6 +881,8 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     products,
     productMap,
     inventory,
+    inventoryLoaded,
+    stockLevelsError,
     notifications,
     loading,
     errors,
