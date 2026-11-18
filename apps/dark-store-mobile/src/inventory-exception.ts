@@ -27,6 +27,23 @@ export function confirmedAvailableForProduct(
  * Only surface a picking shortage when the store inventory snapshot was
  * successfully loaded. Substituted lines do not create an original-SKU alert.
  */
+/**
+ * Reserved stock is also required when deriving an absolute physical-count
+ * write. Do not silently assume zero reservations for a malformed row.
+ */
+export function confirmedReservedForProduct(
+  inventoryAvailable: boolean,
+  productId: string,
+  inventory: readonly InventoryLevel[],
+): number | null {
+  if (!inventoryAvailable) return null;
+  const level = inventory.find((row) => String(row.productId) === String(productId));
+  if (!level) return 0;
+  return typeof level.reserved === 'number' && Number.isFinite(level.reserved)
+    ? level.reserved
+    : null;
+}
+
 export function hasConfirmedInventoryShortage(
   inventoryAvailable: boolean,
   items: readonly ShortageCheckItem[],
