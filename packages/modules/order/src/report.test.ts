@@ -126,6 +126,20 @@ describe('today operational aggregate', () => {
     expect(startOfLocalDay(instant, 'UTC').toISOString()).toBe('2026-11-18T00:00:00.000Z');
   });
 
+  it('excludes SETTLED orders whose payment ledger confirms a refund from daily revenue and AOV', () => {
+    const result = buildTodayOpsSummary(
+      [
+        { status: 'SETTLED', count: 3, totalPaisa: 12_000 },
+        { status: 'CANCELLED', count: 1, totalPaisa: 2_000 },
+      ],
+      { settledCount: 2, settledTotalPaisa: 7_000 },
+    );
+    expect(result.total).toBe(4);
+    expect(result.cancelled).toBe(1);
+    expect(result.revenuePaisa).toBe(5_000);
+    expect(result.avgOrderPaisa).toBe(5_000);
+  });
+
   it('uses an aggregate override rather than the incomplete historical row sample', () => {
     const todayOps = buildTodayOpsSummary([
       { status: 'DELIVERED', count: 250, totalPaisa: 250_000 },
