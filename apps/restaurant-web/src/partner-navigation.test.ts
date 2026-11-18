@@ -19,7 +19,7 @@ describe('restaurant partner navigation', () => {
     ]);
   });
 
-  it('does not advertise staff administration until a staff-management surface exists', () => {
+  it('does not claim web staff administration when the web console only exposes outlet scope', () => {
     expect(PARTNER_NAVIGATION.some((item) => /staff/i.test(item.label))).toBe(false);
   });
 });
