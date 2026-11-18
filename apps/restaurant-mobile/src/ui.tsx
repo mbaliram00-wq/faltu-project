@@ -386,7 +386,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnCompact: { minHeight: 34, paddingHorizontal: 12, paddingVertical: 6 },
+  btnCompact: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 6, justifyContent: 'center' },
   btnText: { fontSize: 14, fontWeight: '700' },
   btnTextCompact: { fontSize: 12 },
 });
