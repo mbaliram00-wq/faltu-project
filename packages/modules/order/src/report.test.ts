@@ -129,7 +129,8 @@ describe('today operational aggregate', () => {
   it('excludes SETTLED orders whose payment ledger confirms a refund from daily revenue and AOV', () => {
     const result = buildTodayOpsSummary(
       [
-        { status: 'SETTLED', count: 3, totalPaisa: 12_000 },
+        { status: 'SETTLED', count: 1, totalPaisa: 5_000 },
+        { status: 'SETTLED', count: 2, totalPaisa: 7_000 },
         { status: 'CANCELLED', count: 1, totalPaisa: 2_000 },
       ],
       { settledCount: 2, settledTotalPaisa: 7_000 },
