@@ -1824,7 +1824,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           ) : null}
           {opsMutations && canAcceptStoreOrder(me?.role) && st === 'PAYMENT_CONFIRMED' ? (
             <View style={{ marginTop: space.sm }}>
-              <Btn title={t(locale, 'acceptOrder')} disabled={degraded} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
+              <Btn title={t(locale, 'acceptOrder')} disabled={degraded || ordersReadAvailability !== 'available'} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
             </View>
           ) : null}
           {opsMutations && ['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
