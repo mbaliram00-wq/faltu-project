@@ -1047,6 +1047,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     [orders, todayStart],
   );
   const stock = useMemo(() => {
+    if (inventoryReadAvailability !== 'available') return { known: false, lowCount: 0, outCount: 0 };
     let lowCount = 0;
     let outCount = 0;
     for (const row of inventory) {
@@ -1054,8 +1055,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       if (avail <= 0) outCount++;
       else if (avail <= LOW_STOCK_QTY) lowCount++;
     }
-    return { lowCount, outCount };
-  }, [inventory]);
+    return { known: true, lowCount, outCount };
+  }, [inventory, inventoryReadAvailability]);
 
   const unread = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
   // ponytail: no per-order due field server-side — age vs store SLA (fallback 30m).
@@ -1079,7 +1080,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const priorityOrder = useMemo(() => {
     const needsSub = orders.find(
-      (o) => String(o.status) === 'PICKING' && hasConfirmedInventoryShortage(!degraded, (o.items ?? []).map((it) => ({ productId: String(it.productId), substituteOfProductId: it.substituteOfProductId })), inventory),
+      (o) => String(o.status) === 'PICKING' && hasConfirmedInventoryShortage(inventoryReadAvailability === 'available', (o.items ?? []).map((it) => ({ productId: String(it.productId), substituteOfProductId: it.substituteOfProductId })), inventory),
     );
     if (needsSub) return needsSub;
     const overSla = orders.find((o) => {
@@ -1090,7 +1091,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     if (overSla) return overSla;
     if (toAccept[0]) return toAccept[0];
     return orders.find((o) => String(o.status) === 'STORE_ACCEPTED') ?? null;
-  }, [orders, inventory, degraded, slaMinutes, now, toAccept]);
+  }, [orders, inventory, inventoryReadAvailability, slaMinutes, now, toAccept]);
 
 
   const filteredOrders = useMemo(() => {
@@ -1110,7 +1111,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           : 0;
         const delayed = st === 'PAYMENT_CONFIRMED' && slaMinutes > 0 && slaUrgency(ageMin, slaMinutes).kind === 'over';
         const exception = st === 'PICKING' &&
-          hasConfirmedInventoryShortage(!degraded, (o.items ?? []).map((it) => ({ productId: String(it.productId), substituteOfProductId: it.substituteOfProductId })), inventory);
+          hasConfirmedInventoryShortage(inventoryReadAvailability === 'available', (o.items ?? []).map((it) => ({ productId: String(it.productId), substituteOfProductId: it.substituteOfProductId })), inventory);
         return matchesOrderFilter(
           statusFilter,
           st,
@@ -1137,23 +1138,25 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         );
       }),
     );
-  }, [orders, products, inventory, degraded, orderView, statusFilter, search, slaMinutes, now]);
+  }, [orders, products, inventory, inventoryReadAvailability, orderView, statusFilter, search, slaMinutes, now]);
 
   const filteredProducts = useMemo(
     () =>
       products
         .filter((p) => {
+          if (inventoryReadAvailability !== 'available') return true;
           const avail = inventory.find((i) => String(i.productId) === String(p.id))?.available ?? 0;
           if (stockFilter === 'out') return avail <= 0;
           if (stockFilter === 'low') return avail > 0 && avail <= LOW_STOCK_QTY;
           return true;
         })
         .sort((a, b) => {
+          if (inventoryReadAvailability !== 'available') return String(a.name).localeCompare(String(b.name));
           const aa = inventory.find((i) => String(i.productId) === String(a.id))?.available ?? 0;
           const bb = inventory.find((i) => String(i.productId) === String(b.id))?.available ?? 0;
           return stockRank(aa, LOW_STOCK_QTY) - stockRank(bb, LOW_STOCK_QTY);
         }),
-    [products, stockFilter, inventory],
+    [products, stockFilter, inventory, inventoryReadAvailability],
   );
 
   const catalogCategories = useMemo(
@@ -1360,7 +1363,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               title={cta.title}
               variant={cta.variant ?? 'soft'}
               compact
-              disabled={degraded}
+              disabled={degraded || ordersReadAvailability !== 'available'}
               loading={cta.loadingKey ? busy === cta.loadingKey : false}
               onPress={cta.onPress}
               accessibilityLabel={`${cta.title} for ${glance || short(String(o.id))}`}
@@ -1375,6 +1378,20 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     surface === 'floor-pick'
       ? String(o.status) === 'STORE_ACCEPTED' || String(o.status) === 'PICKING'
       : String(o.status) === 'PICKING' || String(o.status) === 'PACKING',
+  );
+
+  const inventoryReadNotice = inventoryReadAvailability === 'available' ? null : (
+    <Card style={{ borderColor: colors.statusWarning }}>
+      <Text accessibilityRole="alert" style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>
+        {inventoryReadAvailability === 'loading' ? 'Stock syncing' : 'Stock levels unavailable'}
+      </Text>
+      <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 3 }}>
+        {inventory.length > 0 && inventoryLastSyncAt
+          ? `Showing last confirmed stock from ${relativeTime(inventoryLastSyncAt.toISOString(), now)}. Stock changes and counts are disabled until refresh succeeds.`
+          : inventoryReadError || 'Stock levels have not been confirmed for this store. Refresh before making stock decisions.'}
+      </Text>
+      <Btn title="Retry stock refresh" variant="soft" compact onPress={onRefresh} accessibilityLabel="Retry inventory refresh" />
+    </Card>
   );
 
   const staleDataNotice = degraded ? (
@@ -1413,7 +1430,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     (o) =>
       String(o.status) === 'PICKING' &&
       hasConfirmedInventoryShortage(
-        !degraded,
+        inventoryReadAvailability === 'available',
         (o.items ?? []).map((it) => ({
           productId: String(it.productId),
           substituteOfProductId: it.substituteOfProductId,
@@ -1429,8 +1446,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   if (delayedCount > 0) attentionItems.push({ key: 'late', count: delayedCount, label: delayedCount === 1 ? 'delayed' : 'delayed', tone: 'error', onPress: () => { setStatusFilter('DELAYED'); setTab('orders'); } });
   if (opsMutations && toAccept.length > 0) attentionItems.push({ key: 'wait', count: toAccept.length, label: toAccept.length === 1 ? 'new order' : 'new orders', tone: 'warning', onPress: () => { setStatusFilter('PAYMENT_CONFIRMED'); setTab('orders'); } });
   if (exceptionCount > 0) attentionItems.push({ key: 'exc', count: exceptionCount, label: exceptionCount === 1 ? 'substitution' : 'substitutions', tone: 'warning', onPress: () => { setStatusFilter('EXCEPTIONS'); setTab('orders'); } });
-  if (stock.outCount > 0) attentionItems.push({ key: 'out', count: stock.outCount, label: 'out of stock', tone: 'error', onPress: () => { setStockFilter('out'); setTab('inventory'); }, testID: 'attention-out' });
-  if (stock.lowCount > 0) attentionItems.push({ key: 'low', count: stock.lowCount, label: 'low stock', tone: 'warning', onPress: () => { setStockFilter('low'); setTab('inventory'); } });
+  if (stock.known && stock.outCount > 0) attentionItems.push({ key: 'out', count: stock.outCount, label: 'out of stock', tone: 'error', onPress: () => { setStockFilter('out'); setTab('inventory'); }, testID: 'attention-out' });
+  if (stock.known && stock.lowCount > 0) attentionItems.push({ key: 'low', count: stock.lowCount, label: 'low stock', tone: 'warning', onPress: () => { setStockFilter('low'); setTab('inventory'); } });
   return (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}>
       <Card style={{ marginTop: space.sm, borderColor: store === null || storeStatus === 'Open' ? colors.border : colors.statusWarning }}>
@@ -1651,7 +1668,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             </Text>
           ) : null}
           {staleDataNotice}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+          {inventoryReadNotice}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}
             <TextInput
               style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
               value={search}
@@ -1726,6 +1744,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           ListEmptyComponent={
             loading ? (
               <SkeletonList rows={5} />
+            ) : ordersReadAvailability !== 'available' ? (
+              <Empty icon="package" title="Orders unavailable" sub="Retry when the connection is restored" />
             ) : degraded ? (
               <Empty icon="package" title="Couldn't load orders" sub="Pull to refresh when you're back online" />
             ) : search.trim() ? (
