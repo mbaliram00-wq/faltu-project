@@ -49,10 +49,14 @@ export function startOfLocalDay(nowMs: number, timeZone: string): Date {
     throw new RangeError('Could not determine the local calendar day');
   }
 
-  // Solve UTC = local midnight - timezone offset. Iteration handles offsets
-  // that change across DST boundaries without assuming a fixed UTC offset.
-  let candidate = Date.UTC(year, month - 1, day);
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // Treat the requested local midnight as a calendar value in UTC, then
+  // iteratively correct the candidate until the formatter returns that exact
+  // local calendar value. Comparing against the candidate itself is wrong for
+  // negative UTC offsets (e.g. New York can still be on the prior local day at
+  // 00:00 UTC). This also avoids assuming a fixed DST offset.
+  const targetLocalMidnight = Date.UTC(year, month - 1, day);
+  let candidate = targetLocalMidnight;
+  for (let attempt = 0; attempt < 4; attempt++) {
     const parts = formatter.formatToParts(new Date(candidate));
     const part = (kind: string) => Number(parts.find((entry) => entry.type === kind)?.value);
     const representedAsUtc = Date.UTC(
@@ -63,9 +67,9 @@ export function startOfLocalDay(nowMs: number, timeZone: string): Date {
       part('minute'),
       part('second'),
     );
-    const correction = representedAsUtc - candidate;
+    const correction = targetLocalMidnight - representedAsUtc;
     if (!Number.isFinite(correction) || correction === 0) break;
-    candidate -= correction;
+    candidate += correction;
   }
   return new Date(candidate);
 }
