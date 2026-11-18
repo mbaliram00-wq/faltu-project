@@ -140,6 +140,7 @@ const menuAddons = new Map<string, Addon[]>();
 let feedbackRating: { average: number; count: number } | null = null;
 let feedback: StoreOrderRating[] = [];
 let settlements: PayoutSettlement[] = [];
+let settlementsLoadError = '';
 let supportCases: SupportCase[] = [];
 let supportCasesLoadError = '';
 let supportReplyDrafts = new Map<string, string>();
@@ -503,7 +504,20 @@ async function refresh() {
   }
   try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
   // Partner operations summaries use existing store-scoped API reads.
-  settlements = (await api.listMySettlements(6).catch(() => [])) as PayoutSettlement[];
+  if (String(me?.role ?? '') === 'partner') {
+    try {
+      settlements = (await api.listMySettlements(6)) as PayoutSettlement[];
+      settlementsLoadError = '';
+    } catch (error) {
+      // Preserve the distinction between an empty statement list and a failed read.
+      settlements = [];
+      settlementsLoadError = friendlyError(error);
+    }
+  } else {
+    // This endpoint is self-scoped to the authenticated partner, not a staff finance view.
+    settlements = [];
+    settlementsLoadError = '';
+  }
   try {
     supportCases = await api.getStoreSupportCases(sid);
     supportCasesLoadError = '';
@@ -1648,6 +1662,14 @@ const SPARK_SUGGESTIONS = [
 
 /** Weekly settlement summaries returned by the payout API. */
 function renderFinance(): string {
+  if (String(me?.role ?? '') !== 'partner') return '';
+  const loadNotice = settlementsLoadError
+    ? `<div class="partner-sync-warning" role="alert">
+        <strong>Settlement data could not be refreshed.</strong>
+        <p>${escapeHtml(settlementsLoadError)}${settlements.length ? ' Showing the last confirmed data.' : ''}</p>
+        <button type="button" class="ghost" id="finance-retry"${loading ? ' disabled' : ''}>Retry finance sync</button>
+      </div>`
+    : '';
   const body = settlements.length
     ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view.</p>
       <table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
@@ -1657,13 +1679,14 @@ function renderFinance(): string {
         <td>${paisa(w.deductionsPaisa)}</td>
         <td><strong>${paisa(w.netPaisa)}</strong></td>
         <td><span class="badge">${escapeHtml(w.status)}</span></td>
-      </tr>`).join('\n')}
+      </tr>`).join('')}
     </tbody></table>`
-    : `<p class="muted">No settlement records loaded. Refresh after checking your connection; this is not confirmation that no payout is due.</p>`;
-  return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${body}</section>`;
+    : settlementsLoadError
+      ? '<p class="muted">Settlement information is unavailable until the sync succeeds. Do not treat this as a zero balance.</p>'
+      : '<p class="muted">No settlement statements are available yet. Check again after the next payout run.</p>';
+  return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${loadNotice}${body}</section>`;
 }
 
-/** Store-scoped support cases for the restaurant partner. */
 function runSupportAction<T>(
   action: () => Promise<T>,
   successMessage: string,
@@ -2578,6 +2601,10 @@ function render() {
         .then(() => { loading = false; render(); })
         .catch(actionFailed);
     });
+  });
+
+  bindEvent(document.querySelector('#finance-retry'), 'click', () => {
+    void refresh().catch((error) => setStatus(friendlyError(error)));
   });
 
   // Support inbox: drafts survive re-render and all writes remain store-scoped.
