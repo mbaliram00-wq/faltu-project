@@ -159,7 +159,7 @@
 | `apps/buyer-web/src/lib/validate.test.ts` | buyer-web | 11 tests |
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/promo-offers.test.ts` | buyer-web | 2 tests |
-| `apps/dark-store-mobile/src/app-safety-contracts.test.ts` | dark-store-mobile | 12 tests |
+| `apps/dark-store-mobile/src/app-safety-contracts.test.ts` | dark-store-mobile | 13 tests |
 | `apps/dark-store-mobile/src/copy.test.ts` | dark-store-mobile | 2 tests |
 | `apps/dark-store-mobile/src/inventory-exception.test.ts` | dark-store-mobile | 10 tests |
 | `apps/dark-store-mobile/src/mock/mockData.test.ts` | dark-store-mobile | 11 tests |
@@ -329,7 +329,7 @@
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
-| `packages/modules/order/src/report.test.ts` | order | 6 tests |
+| `packages/modules/order/src/report.test.ts` | order | 10 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 12 tests |
 | `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 27 tests |
