@@ -159,9 +159,9 @@
 | `apps/buyer-web/src/lib/validate.test.ts` | buyer-web | 11 tests |
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/promo-offers.test.ts` | buyer-web | 2 tests |
-| `apps/dark-store-mobile/src/app-safety-contracts.test.ts` | dark-store-mobile | 10 tests |
+| `apps/dark-store-mobile/src/app-safety-contracts.test.ts` | dark-store-mobile | 12 tests |
 | `apps/dark-store-mobile/src/copy.test.ts` | dark-store-mobile | 2 tests |
-| `apps/dark-store-mobile/src/inventory-exception.test.ts` | dark-store-mobile | 5 tests |
+| `apps/dark-store-mobile/src/inventory-exception.test.ts` | dark-store-mobile | 10 tests |
 | `apps/dark-store-mobile/src/mock/mockData.test.ts` | dark-store-mobile | 11 tests |
 | `apps/dark-store-mobile/src/order-search.test.ts` | dark-store-mobile | 3 tests |
 | `apps/dark-store-mobile/src/pickup-handover.test.ts` | dark-store-mobile | 8 tests |
