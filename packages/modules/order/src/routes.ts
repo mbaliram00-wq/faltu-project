@@ -1074,6 +1074,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (unsupported.some((key) => req.query[key] !== undefined)) {
         throw badRequest('Cursor pagination accepts only pagination, cursor, limit and partner storeIds');
       }
+      if (user.role !== 'partner' && req.query['storeIds'] !== undefined) {
+        throw badRequest('storeIds may be supplied only by partner cursor queues');
+      }
     }
     // Admin/support: all (optional buyerId). Store staff: store. Buyer: own.
     if (listsStoreOrders(user.role)) {
