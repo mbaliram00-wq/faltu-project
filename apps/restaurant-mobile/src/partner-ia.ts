@@ -1,8 +1,8 @@
 /**
- * Swiggy partner-app home IA — measured off the Play Store screenshots
+ * Restaurant partner home IA — adapted from publicly observable partner-app patterns
  * (in.swiggy.partnerapp, fetched 2026-10-21).
  *
- * Swiggy's home is a business card (Sales | Feedback | Customers) plus a
+ * The home is a business card (Sales | Feedback | Customers) plus a
  * 4x2 grid of feature tiles; the tiles open the deep screens. Kept free of
  * react-native imports so the node test runner can parse it.
  */
@@ -14,14 +14,14 @@ export interface BusinessTabDef {
   label: string;
 }
 
-/** The segmented control inside Swiggy's Business card. */
+/** Segmented control inside Faltu's business card. */
 export const BUSINESS_TABS: BusinessTabDef[] = [
   { id: 'sales', label: 'Sales' },
   { id: 'feedback', label: 'Feedback' },
   { id: 'customers', label: 'Customers' },
 ];
 
-/** Feature tiles on Swiggy's home, in their order. */
+/** Faltu business shortcuts shown on the partner home. */
 export type TileId = 'ratings' | 'growth' | 'ads' | 'payouts' | 'help' | 'past';
 
 export interface FeatureTile {
@@ -29,7 +29,7 @@ export interface FeatureTile {
   label: string;
   /** Feather icon (the app's icon set) standing in for Swiggy's illustrated tile. */
   icon: string;
-  /** Swiggy marks Growth Buddy as NEW. */
+  /** Highlights the recently introduced business insights shortcut. */
   badge?: 'NEW';
 }
 
@@ -39,8 +39,8 @@ export interface FeatureTile {
  */
 export const FEATURE_TILES: FeatureTile[] = [
   { id: 'ratings', label: 'Customer\nRatings', icon: 'star' },
-  { id: 'growth', label: 'Growth\nBuddy', icon: 'trending-up', badge: 'NEW' },
-  // Swiggy also lists Restaurant Services and Discounts; Faltu has no
+  { id: 'growth', label: 'Business\nInsights', icon: 'trending-up', badge: 'NEW' },
+  // Some partner apps list services and discounts; Faltu has no
   // services catalogue and no partner discount builder, so those doors are
   // not rendered rather than pointed at something else.
   { id: 'ads', label: 'Ads', icon: 'speaker' },
@@ -49,7 +49,7 @@ export const FEATURE_TILES: FeatureTile[] = [
   { id: 'past', label: 'Past Orders', icon: 'rotate-ccw' },
 ];
 
-/** Swiggy's rating-performance ranges (Ratings screen). */
+/** Partner rating-performance ranges (Ratings screen). */
 export const RATING_RANGES = [
   { id: 'week', label: 'This week' },
   { id: 'lastweek', label: 'Last week' },
