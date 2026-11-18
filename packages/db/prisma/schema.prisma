@@ -388,6 +388,7 @@ model Order {
   creationIdempotencies OrderCreationIdempotency[]
 
   @@index([storeId])
+  @@index([storeId, createdAt, id])
   @@index([status])
   @@index([buyerId, status])
   @@index([createdAt])
