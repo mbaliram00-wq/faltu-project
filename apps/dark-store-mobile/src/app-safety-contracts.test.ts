@@ -96,4 +96,14 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain("disabled={inventoryReadAvailability !== 'available' || degraded}");
     expect(source).toContain('Stock levels unavailable');
   });
+
+  it('does not coerce malformed inventory quantities into zero-stock UI or absolute writes', async () => {
+    const source = await appSource;
+    expect(source).toContain('confirmedAvailableForProduct(snapshotAvailable, String(item.id), inventory)');
+    expect(source).toContain("snapshotAvailable ? 'Stock data unavailable'");
+    expect(source).toContain("confirmedAvailableForProduct(true, String(adjustTarget.id), inventory) === null");
+    expect(source).toContain('Current stock is unavailable — refresh before adjusting');
+    expect(source).toContain('No confirmed out-of-stock products');
+    expect(source).not.toContain('?.available ?? 0');
+  });
 });
