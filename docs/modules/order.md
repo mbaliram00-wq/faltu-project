@@ -54,7 +54,7 @@ export type { Order, CreateOrderInput } from './types.js';
 | Method | Path | AuthZ | Success |
 | --- | --- | --- | --- |
 | `POST` | `/orders` | Any JWT; `buyerId` forced from `sub` | `201` Order (`CREATED`); optional `deviceId`/`deliveryAddress` fingerprints feed fraud velocity rules (FRAUD_DETECTION.md) |
-| `GET` | `/orders` | Buyer → own; admin → optional `?buyerId=` / Stage 52 `?limit=` | `200` Order[] |
+| `GET` | `/orders` | Buyer → own; admin/support → role-limited legacy list; partner/manager/picker/packer/kitchen → authorized store(s). Legacy `?limit=`/`?offset=` remains. Store queues may use `?pagination=cursor&limit=200&cursor=<last-order-id>` (cursor omitted for first page). | Legacy `200` Order[] or cursor `200` `{ items: Order[], nextCursor: string | null, hasMore: boolean }` |
 | `GET` | `/orders/:id` | Owner or admin | `200` / `404` |
 | `GET` | `/orders/:id/timeline` | Same ACL | Stages 12–13 + 17 + 33 + 37 + 51: status, events, actions, ETA/phase, rating flags |
 | `PATCH` | `/orders/:id/rating` | Buyer owner | Stage 51: edit existing rating |
