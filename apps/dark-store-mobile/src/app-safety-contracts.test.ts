@@ -118,4 +118,15 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain('Search and counts apply only to pages loaded so far.');
     expect(source).toContain('Daily totals are hidden while older order pages remain unloaded');
   });
+
+  it('uses the store-authorized uncapped daily report instead of summing loaded order cards', async () => {
+    const source = await appSource;
+    expect(source).toContain("settleRead(() => activeApi.getStoreReport(sid, 7))");
+    expect(source).toContain("reportReadAvailability === 'loading'");
+    expect(source).toContain('todayOpsSummary.revenuePaisa');
+    expect(source).toContain('todayOpsSummary.delivered');
+    expect(source).toContain('reportReadAvailability !== \'available\' || !todayOpsSummary');
+    expect(source).not.toContain('summarizeOrders(orders.filter((o) => Date.parse(String(o.createdAt ??'))');
+    expect(source).not.toContain('Daily totals are hidden while older order pages remain unloaded');
+  });
 });
