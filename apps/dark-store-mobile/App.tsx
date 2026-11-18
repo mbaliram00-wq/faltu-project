@@ -422,17 +422,18 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   /* ── Data loading ────────────────────────────────────────────────────── */
 
   const load = useCallback(
-    async (opts: { quiet?: boolean } = {}) => {
+    async (opts: { quiet?: boolean; api?: FaltuApiClient } = {}) => {
+      const activeApi = opts.api ?? api;
       const requestId = ++loadRequestId.current;
       if (!opts.quiet) setLoading(true);
       try {
-        const u = await api.me();
+        const u = await activeApi.me();
         if (requestId !== loadRequestId.current) return;
         setMe(u);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
         try {
-          const mine = await api.listMyStores();
+          const mine = await activeApi.listMyStores();
           if (requestId === loadRequestId.current) setMyStores(mine.stores);
         } catch {
           if (requestId === loadRequestId.current) setMyStores([]);
@@ -448,15 +449,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           return;
         }
         const [o, inv, qResult, loadsResult, storeResult] = await Promise.all([
-          api.listOrders({ limit: 200, sort: 'created_desc' }),
-          api.listStoreInventory(sid),
-          api.listDispatchQueue()
+          activeApi.listOrders({ limit: 200, sort: 'created_desc' }),
+          activeApi.listStoreInventory(sid),
+          activeApi.listDispatchQueue()
             .then((data) => ({ data, status: 'available' as const }))
             .catch(() => ({ data: [] as DispatchQueueItem[], status: 'unavailable' as const })),
-          api.listDispatchLoads()
+          activeApi.listDispatchLoads()
             .then((data) => ({ data, status: 'available' as const }))
             .catch(() => ({ data: [] as RiderLoad[], status: 'unavailable' as const })),
-          api.getStore(sid)
+          activeApi.getStore(sid)
             .then((data) => ({ data, status: 'available' as const }))
             .catch(() => ({ data: null, status: 'unavailable' as const })),
         ]);
@@ -477,7 +478,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         setDegraded(false);
         setLastSyncAt(new Date());
         try {
-          const nextSupplyOrders = await api.listSupplyOrders();
+          const nextSupplyOrders = await activeApi.listSupplyOrders();
           if (requestId !== loadRequestId.current) return;
           setSupplyOrders(nextSupplyOrders);
           setSupplyAvailable(true);
@@ -487,7 +488,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           setSupplyOrders([]);
         }
         try {
-          const nextStatements = await api.listSupplierStatements();
+          const nextStatements = await activeApi.listSupplierStatements();
           if (requestId !== loadRequestId.current) return;
           setStatements(nextStatements);
           setStatementsAvailable(true);
@@ -497,7 +498,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           setStatements([]);
         }
         try {
-          const nextNotifications = await api.listNotifications({ limit: 40 });
+          const nextNotifications = await activeApi.listNotifications({ limit: 40 });
           if (requestId !== loadRequestId.current) return;
           setNotifications(nextNotifications);
         } catch {
@@ -566,17 +567,30 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setSearch('');
       // Bearer clients get the same token back; cookie clients keep their
       // HttpOnly cookie. The active store scope is always re-read from /me.
+      let nextApi = api;
       if (r.token) {
-        setToken(r.token);
-        setTokenDraft(r.token);
-        await SecureStore.setItemAsync(TOKEN_KEY, r.token).catch(() => {
+        const nextToken = r.token;
+        setToken(nextToken);
+        setTokenDraft(nextToken);
+        // The current callback still closes over the previous token. Hydrate the
+        // new outlet with a client bound to the server-issued token immediately;
+        // do not wait for React to render a new api/load closure.
+        nextApi = createApiClient({
+          baseUrl: API_BASE,
+          getToken: () => nextToken,
+          onUnauthorized: () => {
+            clearSession();
+            say('Session expired — sign in again', 'error');
+          },
+        });
+        await SecureStore.setItemAsync(TOKEN_KEY, nextToken).catch(() => {
           say('Store changed, but the session could not be saved securely on this device', 'warning');
         });
       }
-      await load({ quiet: true });
+      await load({ quiet: true, api: nextApi });
       say(`Switched to ${r.storeName}`, 'success');
     },
-    [api, load, say],
+    [api, load, say, clearSession],
   );
 
   useEffect(() => {
