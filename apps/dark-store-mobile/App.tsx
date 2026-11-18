@@ -57,7 +57,7 @@ import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-
 import { t, LOCALES, type Locale } from './src/copy';
 import { canAcceptStoreOrder, showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
 import { matchesOrderFilter } from './src/order-filter';
-import { confirmedAvailableForProduct, hasConfirmedInventoryShortage } from './src/inventory-exception';
+import { confirmedAvailableForProduct, confirmedReservedForProduct, hasConfirmedInventoryShortage } from './src/inventory-exception';
 import { settleRead } from './src/read-state';
 import {
   Btn,
@@ -1901,6 +1901,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         {(o.items ?? []).map((it, idx) => {
           const p = products.find((x) => String(x.id) === String(it.productId));
           const inv = invFor(String(it.productId));
+          const currentAvailable = confirmedAvailableForProduct(inventoryReadAvailability === 'available', String(it.productId), inventory);
+          const lastConfirmedAvailable = typeof inv?.available === 'number' && Number.isFinite(inv.available) ? inv.available : null;
+          const stockText = currentAvailable !== null
+            ? String(currentAvailable)
+            : inventoryReadAvailability === 'available'
+              ? 'unavailable'
+              : lastConfirmedAvailable !== null
+                ? `last confirmed ${lastConfirmedAvailable}`
+                : 'unavailable';
           return (
             <Card key={idx} style={{ marginBottom: space.xs }}>
               <View style={styles.rowBetween}>
@@ -1909,7 +1918,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
                     × {it.quantity}
                     {p?.packSize ? ` · ${p.packSize}` : ''}
-                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {confirmedAvailableForProduct(inventoryReadAvailability === 'available', String(it.productId), inventory) !== null ? confirmedAvailableForProduct(true, String(it.productId), inventory) : inventoryReadAvailability === 'available' ? 'unavailable' : typeof inv?.available === 'number' && Number.isFinite(inv.available) ? `last confirmed ${inv.available}` : 'unavailable'}
+                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {stockText}
                   </Text>
                 </View>
                 {st === 'PICKING' && !it.substituteOfProductId ? (
@@ -2473,14 +2482,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     <Btn
                       title="Save"
                       loading={busy === 'adjust-stock'}
-                      disabled={degraded || inventoryReadAvailability !== 'available' || confirmedAvailableForProduct(true, String(adjustTarget.id), inventory) === null || busy !== '' || adjustQty === ''}
+                      disabled={degraded || inventoryReadAvailability !== 'available' || confirmedAvailableForProduct(true, String(adjustTarget.id), inventory) === null || confirmedReservedForProduct(true, String(adjustTarget.id), inventory) === null || busy !== '' || adjustQty === ''}
                       onPress={() => {
                         const qty = Number(adjustQty);
                         if (!Number.isSafeInteger(qty) || qty < 0 || (!qty && adjustMode !== 'set')) { say('Enter a valid whole-number quantity', 'warning'); return; }
                         const cur = confirmedAvailableForProduct(true, String(adjustTarget.id), inventory);
                         if (cur === null) { say('Current stock is unavailable — refresh before adjusting', 'warning'); return; }
-                        const reservedValue = invFor(String(adjustTarget.id))?.reserved;
-                        const reserved = typeof reservedValue === 'number' && Number.isFinite(reservedValue) ? reservedValue : 0;
+                        const reserved = confirmedReservedForProduct(true, String(adjustTarget.id), inventory);
+                        if (reserved === null) { say('Reserved stock is unavailable — refresh before adjusting', 'warning'); return; }
                         const nextQty = adjustMode === 'add' ? cur + qty : adjustMode === 'remove' ? Math.max(0, cur - qty) : qty;
                         void run('adjust-stock', async () => {
                           const sid = storeId;
