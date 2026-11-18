@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import type { InventoryLevel } from '@faltu/api-client';
+import { hasConfirmedInventoryShortage } from './inventory-exception';
+
+const inventory: InventoryLevel[] = [
+  { storeId: 'store-1', productId: 'milk', available: 0, reserved: 0 },
+  { storeId: 'store-1', productId: 'rice', available: 8, reserved: 0 },
+];
+
+describe('confirmed inventory exceptions', () => {
+  it('does not turn an unavailable inventory read into a shortage', () => {
+    expect(hasConfirmedInventoryShortage(false, [{ productId: 'milk' }], inventory)).toBe(false);
+    expect(hasConfirmedInventoryShortage(false, [{ productId: 'missing' }], [])).toBe(false);
+  });
+
+  it('treats a missing row as zero only after a successful inventory read', () => {
+    expect(hasConfirmedInventoryShortage(true, [{ productId: 'missing' }], [])).toBe(true);
+  });
+
+  it('detects explicit zero stock and ignores positive stock', () => {
+    expect(hasConfirmedInventoryShortage(true, [{ productId: 'milk' }], inventory)).toBe(true);
+    expect(hasConfirmedInventoryShortage(true, [{ productId: 'rice' }], inventory)).toBe(false);
+  });
+
+  it('does not classify a substituted order line as an original-SKU shortage', () => {
+    expect(hasConfirmedInventoryShortage(true, [{ productId: 'milk', substituteOfProductId: 'original' }], inventory)).toBe(false);
+  });
+
+  it('does not infer a shortage from invalid numeric stock data', () => {
+    const invalid = [{ storeId: 'store-1', productId: 'milk', available: Number.NaN, reserved: 0 }] as InventoryLevel[];
+    expect(hasConfirmedInventoryShortage(true, [{ productId: 'milk' }], invalid)).toBe(false);
+  });
+});
