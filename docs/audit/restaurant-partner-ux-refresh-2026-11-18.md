@@ -1,90 +1,119 @@
-# Restaurant Partner UX Refresh — 2026-11-18
+# Restaurant Partner UX — REA and implementation update
 
-**Status:** Partial
+**Date:** 18 November 2026  
+**Status:** Draft implementation; verification incomplete  
+**Scope:** Restaurant delivery partner web and mobile only
 
-## Goal
+## Objective
 
-Refresh Faltu's restaurant-partner web and mobile presentation using workflow patterns observable in restaurant-partner products, while keeping the Faltu identity and existing backend contracts. This is a presentation and design-system change, not a claim of full Swiggy feature parity.
+Use public, observable restaurant-partner product workflows as research input, then improve Faltu's own restaurant operations experience. This is not a claim of full Swiggy parity. No Swiggy brand assets, proprietary source, credentials, or private APIs are copied.
 
-## Evidence boundary
+## Evidence and confidence
 
-- **Public product fact:** Swiggy's official Partner App listing describes order management, menu updates, customer complaints, performance/financial information and promotional tools. Source: [Swiggy Partner App on Google Play](https://play.google.com/store/apps/details?id=in.swiggy.partnerapp), checked 2026-11-18.
-- **Faltu source fact:** current repository code already implements role-scoped order lanes and actions, intake controls, multi-outlet scope, menu editing/recovery, business reports, ratings/feedback, finance summaries, complaints/support and notifications. These are source-level capabilities; this review did not authenticate against live partner accounts.
-- **Historical research only:** earlier Faltu REA notes describe a partner APK artifact and public web observations captured in October 2026. They are not proof of current Swiggy production internals.
-- **Unknown:** Swiggy's private component system, backend APIs, ranking/dispatch logic, operational policies and current authenticated screen details. No proprietary code, assets, credentials or branding are copied.
+### Public Swiggy product facts
 
-## Changes in this refresh
+- The [official Swiggy Partner App Play Store listing](https://play.google.com/store/apps/details?id=in.swiggy.partnerapp), checked 18 November 2026 (listing last updated 15 October 2026), advertises phone-based access, order handling, menu changes including photos/prices/add-ons, customer complaints, ratings and feedback, sales/item insights, financial information and promotional tools.
+- Swiggy's [Market Intelligence dashboard article](https://blog.swiggy.com/2024/07/29/introducing-swiggys-market-intelligence-dashboard/) dated 29 July 2024 describes overview, business, operations, funnel and spend reporting. This is historical public product information, not proof of the current partner-app screen design.
 
-1. **Web work area:** replaced the narrow fixed-width layout with a wider responsive two-column console. The section rail stays visible on desktop and becomes a horizontally scrollable rail on smaller screens.
-2. **Order board fit:** table content can scroll inside its card on narrow screens rather than forcing the whole page wider. Core order actions and status meaning remain server-owned.
-3. **Faltu identity:** removed the Swiggy-orange override from the partner web palette and restored the shared Faltu light/dark accent tokens. The lane chips and primary controls derive their foreground from semantic token pairs.
-4. **Mobile visual hierarchy:** the restaurant app now uses the shared Faltu light/dark palette, larger rounded cards and more legible KPI value/label sizing.
-5. **Partner sign-in:** retained phone → OTP, server-provided OTP policy, inline errors and disabled/loading states. Updated the accent, copy and background to Faltu-owned values; renamed the old Swiggy-specific token exports.
-6. **Regression guardrails:** added web and mobile source-contract tests for brand-token use, responsive navigation, touch sizing and component hierarchy.
+### Faltu source facts
+
+Checked master and the active PR branch. Source inspection confirms these implemented surfaces:
+
+- **Web:** live order board and server-owned transitions; intake and rush-hour actions; outlet scoping/switching; menu editing with stale-menu recovery; business reports; ratings and replies; finance summary; store-scoped support cases; Spark; notifications; partner/admin campaign management.
+- **Mobile:** Orders, Business, Menu, Ratings and More; order alerts and live refresh; outlet selection/switching; owner/manager staff roster operations; campaign controls; payout statements/export; complaints and support case create/reply/resolve; language and theme controls.
+- **Existing API contracts:** the mobile app already uses getStoreSupportCases, createStoreSupportCase, replyStoreSupportCase and patchStoreSupportCase. The web implementation in this PR calls those same API-client methods with the current store scope. No endpoint or database change was introduced.
+- **Role evidence:** mobile's owner-role set is partner/manager/admin; kitchen has restaurant order operations but not owner finance, staff, menu or support-management access. Payout statements are fetched for the authenticated partner and checked against the JWT subject.
+
+These are repository-source findings. They do not prove live production data, backend deployment parity, or behavior on a real partner account.
+
+### Historical REA only
+
+Earlier repository research under docs/audit/rea-swiggy-restaurant-partner-uiux-2026-10-29.md and docs/research/swiggy-ecosystem/RESTAURANT_PARTNER_WORKFLOWS.md records public web observations and a historical APK artifact. Treat those as dated research snapshots, not current Swiggy production facts.
+
+### Unknown
+
+Swiggy's private design system, source code, backend contracts, dispatch/ranking logic, internal operational policies and authenticated production details are not known. Public screenshots/listings do not reveal those internals.
+
+## Findings and changes in this PR
+
+### 1. Responsive Faltu web workspace
+
+- Replaced a narrow layout with a wider two-column workspace.
+- Desktop section rail remains visible; mobile rail scrolls horizontally.
+- Kept order tables inside their cards with horizontal overflow rather than widening the whole screen.
+- Added anchor offsets, visible focus styles, reduced-motion handling and 44 px web controls.
+- Restored shared Faltu semantic teal/light-dark tokens instead of a competitor palette.
+
+### 2. Correct, permission-aware web navigation
+
+The earlier rail used duplicate destinations and described an order-board filter as “Manage Outlets & Staff”. The filter only selects authorised outlets for the current board; it is not a staff-management screen.
+
+- Replaced that rail with Faltu-owned section labels.
+- A link is rendered only when its target section is currently present for the signed-in role/scope.
+- Added active-section state while scrolling and on link selection.
+- Kitchen staff do not get the owner business-insights link; campaign, finance, support, menu and outlet links remain governed by the existing available surfaces.
+- The real staff roster (add, pause/resume, remove) remains in the existing mobile owner area. This PR does not pretend that the web scope picker manages staff.
+
+### 3. Web support inbox now matches the existing mobile workflow
+
+Previously the web surface was a read-only complaints table, while mobile already supported the store case lifecycle.
+
+- Added a store-scoped case list with status, intent and recent message history.
+- Added reply, resolve and create-case actions using existing API-client methods already used by mobile.
+- Added input limits, escaped server content, draft retention across re-renders and draft clearing on outlet change/sign-out.
+- Added explicit loading-error messaging and Retry. A failed read is not rendered as an empty inbox.
+- Support reads and writes are limited to partner/manager/admin roles and a selected store. Kitchen does not load the owner support inbox.
+
+### 4. Finance role and failure-state correction
+
+The settlements endpoint is self-scoped to the authenticated partner; mobile requests it only for the partner role and validates settlement ownership.
+
+- Web now renders the payout summary only for the partner role.
+- A failed statement read is distinct from an empty statement list and offers Retry.
+- The page explicitly avoids presenting a failed read as a zero balance.
+- Detailed itemised fee/tax reconciliation is still not available in this web view; no derived values were invented.
+
+### 5. Mobile touch-target improvements and Faltu copy
+
+- Shared compact mobile buttons now have a 44 dp minimum height.
+- Order filters, menu tabs and rating-range chips have 44 dp minimum height.
+- Increased bottom-navigation labels slightly for readability.
+- Replaced the Swiggy-specific “Growth Buddy” visible label with Faltu's “Business Insights” (and a Hindi label: “कारोबार की जानकारी”).
+- Kept the existing staff, payout, order and support workflows intact.
 
 ## Explicit non-changes
 
-- No new API endpoints, database fields, permissions or package dependencies.
-- No client-owned order status transition or duplicate order state machine.
-- No change to outlet-scoping or stale-menu recovery behavior.
-- No dine-in, table booking, grocery operations or unrelated services were added to this partner app.
-- No dead links were added for unimplemented services, discounts, refunds, KYC, staff administration or live rider maps.
+- No new API endpoints, database fields, package dependencies or order-state transitions.
+- No changes to OTP policy, authentication/session mechanics, outlet authorization or server-owned order status transitions.
+- No new dine-in, table booking, grocery/dark-store, or unrelated workflows in the restaurant app.
+- No new web staff CRUD surface; mobile staff roster remains the existing source-backed path.
+- No claim that web settlement details reconcile every deduction or tax item.
 
-## Verification
+## Remaining product/engineering gaps
 
-The changes were authored through GitHub's repository API because a local checkout and shell were not available in this session.
+1. **Settlement reconciliation:** web still presents weekly gross/deductions/net only. Before expanding it, define a backend-backed itemised reconciliation contract and reconcile every number with the payout ledger.
+2. **Web staff management:** mobile has staff operations; the web console currently does not. Add only if the web experience is a required operator workflow and its exact role/permission contracts are tested.
+3. **Read freshness across every panel:** order and menu sync have more mature recovery than some report, notification and rating reads. Continue distinguishing loading, stale, empty and failed states rather than defaulting failed reads to zero/empty.
+4. **Real-device UX:** verify 360–400 dp, low-memory Android, keyboard overlap, TalkBack, dark/light themes and network loss during order/support actions.
+5. **Operational telemetry:** measure order-action latency, failed refresh rate, support reply failures and notification delivery/acknowledgement. Avoid adding expensive tracking until the event definitions and retention policy are clear.
 
-- Source and existing package scripts were inspected before edits.
-- New visual regression tests were added to both partner packages.
-- **Not executed here:** Vitest, TypeScript build, Vite build, Expo build, full repository verification, browser visual review, Android emulator, TalkBack or physical-device tests.
-- Pull-request CI and real-device checks must pass before merge. Validate at minimum a desktop viewport, a 360–400 dp Android viewport, light/dark modes, keyboard navigation, and reduced-motion preference.
+## Verification and release gate
 
-## Follow-up checks before release
+Changes were authored via GitHub repository APIs because a local checkout/shell was unavailable in this session.
 
-- Verify the sticky web section rail does not obscure anchor targets or keyboard focus.
-- Review order-table overflow and high-density kitchen tickets at 360–400 dp.
-- Check all partner roles (partner, manager, kitchen, admin) retain their current visibility/permission rules.
-- Verify auth button text contrast in both themes and the 44 dp target sizes on an Android device.
-- Capture screenshots using seeded, non-production orders; never expose real customer data in artifacts.
+- Source/package scripts and current components were inspected before editing.
+- Regression tests were added/extended for navigation anchors and visibility, Faltu tokens, support inbox behavior, and mobile touch targets.
+- **Not run locally:** Vitest, TypeScript, Vite, Expo, browser screenshots, Android emulator/device, TalkBack or full monorepo pnpm verify.
+- Latest GitHub Actions results must be inspected on the current head. The connector's workflow log endpoint has returned Azure BlobNotFound; job-step queries returned no detailed steps, so exact failure causes could not be established.
+- CI, Security, and Mobile CI must pass on the final head before merge. Check both restaurant web and restaurant mobile directly; do not treat unrelated monorepo failures as proof that these changes pass or fail.
+- Keep this PR in draft until required checks are green and a reviewer has manually checked the partner/manager/kitchen/admin role matrix.
 
+## Minimum manual release matrix
 
-## Second-pass product and interaction review
-
-### Observable reference patterns and Faltu decisions
-
-- **Operator-first order handling (public product fact):** Swiggy's partner product publicly documents order receipt/management. Older public release notes also describe a single operator view for accepting and tracking orders under preparation. **Faltu decision:** keep the live order board as the operational centre; prioritise NEW orders and expose the next valid action, prep-time entry and item-level unavailability handling without bypassing server state transitions.
-- **Owner/operator separation (public product fact):** Swiggy's listing describes owner-only access to business metrics. **Faltu decision:** preserve the existing role gates so kitchen staff focus on fulfilment while partner/manager roles access business, finance and outlet administration. Never hide a forbidden API failure as an empty data state.
-- **Multi-outlet oversight (public product fact):** Swiggy describes consolidated outlet snapshots. **Faltu decision:** use explicit outlet scope, identify the outlet on each order when multiple outlets are visible, and invalidate stale outlet-scoped data on scope changes.
-- **Menu control (public product fact):** Swiggy documents item photos, prices and add-ons. **Faltu decision:** retain distinct item/add-on editing, clear listed/unlisted state, and read-only stale-menu recovery when the latest catalog cannot be confirmed.
-- **Feedback and complaints (public product fact):** Swiggy documents ratings and complaint views. **Faltu decision:** keep ratings and support cases separate from urgent order actions; surface unresolved cases and recovery actions without mixing them into the kitchen queue.
-- **Business and finance insights (public product fact):** Swiggy documents item performance, revenue trends, promotions and financial information. **Faltu decision:** show only metrics supported by Faltu API responses; never fabricate benchmark data or payout states.
-
-### Verified second-pass defect and fix
-
-- **P1 — Desktop workspace width was accidentally capped:** the earlier 94rem workspace rule was overridden later by a more specific `#restaurant-main.wrap { max-width: 58rem; }` declaration. This defeated the intended wide order-operations layout despite the earlier width rule. Removed the conflicting cap and added a regression assertion that rejects the 58rem override. This is a source-inspected fix; visual confirmation still requires a browser run.
-
-### Interaction quality gates
-
-1. **New order urgency:** visible NEW count, repeat alert while unaccepted, clear accept/reject action, prep time and a stale-version recovery path. Sound must be user-mutable and must not be the only signal.
-2. **Order correctness:** item modifiers, quantities, dietary labels, customer notes, delivery notes and bill breakdown must remain inspectable before fulfilment actions. Destructive/refusal actions require an explicit reason; item unavailability must target selected lines only.
-3. **Outlet safety:** outlet identity must remain visible in multi-outlet mode. A scope switch must clear old rows immediately and ignore late responses from the previous outlet.
-4. **Data confidence:** distinguish loading, confirmed empty, stale/read-only, permission denied, offline and retryable failures. Never render a failed fetch as zero revenue, zero complaints or an empty menu.
-5. **Small-screen operations:** preserve 44 dp minimum targets, horizontal containment for dense order details, safe-area spacing and keyboard avoidance. Validate on 360–400 dp Android widths and low-memory devices.
-6. **Accessibility:** labels for icon-only controls, visible focus, screen-reader announcements for new orders/status changes, semantic status text and reduced-motion support.
-7. **Localization:** keep labels externalized; prepare Hindi first and Bhojpuri/Maithili terminology review with actual restaurant operators before adding voice-led flows.
-
-### Prioritised next work (not claimed as implemented)
-
-| Priority | Recommendation | Decision | Reason |
-|---|---|---|---|
-| P0 | Resolve red CI and run partner web/mobile builds and tests | Must do | Current PR cannot be release-approved without verification |
-| P1 | Real-device order-board usability test with kitchen staff | Adopt | Order acceptance latency directly affects cancellations and fulfilment |
-| P1 | Audit every loading/empty/stale/offline/permission state across screens | Adopt | Prevents operators acting on misleading data |
-| P1 | Add event/alert observability for missed new-order notifications | Test | Reliability matters more than decorative UI polish |
-| P2 | Hindi labels and operator terminology study in Bihar | Test | Local comprehension benefit; avoid unvalidated translations |
-| P2 | Conversational AI for metrics/menu/payout queries | Defer | Requires trustworthy analytics, permissions and audited write actions first |
-| P3 | Competitor-style ads/marketing console expansion | Defer | Not core to order fulfilment; can increase partner complexity and support cost |
-
-### Evidence limits
-
-The public app listing and Swiggy's public materials establish feature categories, not exact current screen layouts, private navigation implementation, APIs, dispatch logic, SLA policies or internal design tokens. Faltu's implementation decisions above are based on the repository's actual UI and API client contracts. No claim of pixel-level Swiggy parity is made.
+- Web desktop 1280 px and mobile web 360–400 px; keyboard navigation and active nav anchors.
+- Mobile Android low-end device, portrait, light/dark, TalkBack, 44 dp controls and keyboard-open support forms.
+- Partner: multi-outlet scope, intake, menu, business insights, campaigns, support create/reply/resolve, finance.
+- Manager: own-store order/menu/support/insights where permitted; no partner-self payout view or partner-only outlet/campaign controls.
+- Kitchen: order actions only, no owner menu/support/staff/finance/business analytics.
+- Admin: existing admin-authorised controls, without broadening outlet scope.
+- Network loss during refresh, support reply and resolution; verify retry and that no failed read looks like a confirmed empty/zero state.
