@@ -106,4 +106,13 @@ describe('GET /orders — store cursor pagination', () => {
     expect(response.status).toBe(400);
     expect(prisma.order.findMany).not.toHaveBeenCalled();
   });
+
+  it('rejects offset filters and unknown pagination modes in cursor requests', async () => {
+    const offsetResponse = await fetch(`${base}/orders?pagination=cursor&offset=0`);
+    expect(offsetResponse.status).toBe(400);
+
+    const modeResponse = await fetch(`${base}/orders?pagination=offset`);
+    expect(modeResponse.status).toBe(400);
+    expect(prisma.order.findMany).not.toHaveBeenCalled();
+  });
 });
