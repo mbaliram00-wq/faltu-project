@@ -83,6 +83,8 @@
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/nav/tabBarColors.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/nav/tabVisibility.test.ts` | buyer-mobile | 2 tests |
+| `apps/buyer-mobile/src/screens/RestaurantDetailScreen.delivery.test.ts` | buyer-mobile | 2 tests |
+| `apps/buyer-mobile/src/screens/SearchScreen.voice.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/address-selection.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/screens/checkout-address-recovery.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/checkout-location-source.test.ts` | buyer-mobile | 3 tests |
@@ -93,13 +95,11 @@
 | `apps/buyer-mobile/src/screens/product-detail-request.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/restaurant-detail-availability.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/restaurant-menu-refresh.test.ts` | buyer-mobile | 4 tests |
-| `apps/buyer-mobile/src/screens/RestaurantDetailScreen.delivery.test.ts` | buyer-mobile | 2 tests |
-| `apps/buyer-mobile/src/screens/SearchScreen.voice.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/seed-copy.test.ts` | buyer-mobile | 1 tests |
 | `apps/buyer-mobile/src/screens/store-detail-media.test.ts` | buyer-mobile | 1 tests |
+| `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-mobile/src/state/deepLinkRoute.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/state/recentSearches.test.ts` | buyer-mobile | 6 tests |
-| `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-mobile/src/theme/adaptive.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/theme/colorContrast.test.ts` | buyer-mobile | 22 tests |
 | `apps/buyer-mobile/src/utils/addressDisplay.test.ts` | buyer-mobile | 6 tests |
