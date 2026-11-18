@@ -107,16 +107,19 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).not.toContain('?.available ?? 0');
   });
 
-  it('pages older orders with the existing bounded offset API and rejects stale page results', async () => {
+  it('loads older orders through stable cursor pages and rejects stale page results', async () => {
     const source = await appSource;
-    expect(source).toContain("api.listOrders({ limit: 200, offset, sort: 'created_desc' })");
-    expect(source).toContain('offset > 10_000');
-    expect(source).toContain('setOrdersNextOffset(offset + page.length)');
+    expect(source).toContain("settleRead(() => activeApi.listStoreOrderPage({ limit: 200 }))");
+    expect(source).toContain('api.listStoreOrderPage({ limit: 200, cursor })');
+    expect(source).toContain('const cursor = ordersNextCursor');
+    expect(source).toContain('setOrdersNextCursor(page.nextCursor)');
+    expect(source).toContain('setOrdersCapped(page.hasMore)');
     expect(source).toContain('const seen = new Set(current.map((order) => String(order.id)))');
     expect(source).toContain('generation !== loadRequestId.current');
     expect(source).toContain('ListFooterComponent={ordersCapped ?');
     expect(source).toContain('Search and counts apply only to pages loaded so far.');
-    expect(source).toContain('Daily totals are hidden while older order pages remain unloaded');
+    expect(source).not.toContain('ordersNextOffset');
+    expect(source).not.toContain('offset > 10_000');
   });
 
   it('uses the store-authorized uncapped daily report instead of summing loaded order cards', async () => {
