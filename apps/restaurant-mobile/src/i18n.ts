@@ -120,7 +120,7 @@ const EN = {
   'hub.title.last': "Owner's Hub · last {n} days",
 
   'tile.ratings': 'Customer\nRatings',
-  'tile.growth': 'Growth\nBuddy',
+  'tile.growth': 'Business\nInsights',
   'tile.ads': 'Ads',
   'tile.payouts': 'Payouts &\nFinance',
   'tile.help': 'Help\nCentre',
@@ -324,7 +324,7 @@ const HI: Record<MessageKey, string> = {
   'hub.title.last': "Owner's Hub · आखिरी {n} दिन",
 
   'tile.ratings': 'कस्टमर\nरेटिंग',
-  'tile.growth': 'ग्रोथ\nबडी',
+  'tile.growth': 'कारोबार\nकी जानकारी',
   'tile.ads': 'विज्ञापन',
   'tile.payouts': 'पेआउट और\nफाइनेंस',
   'tile.help': 'मदद\nकेंद्र',
