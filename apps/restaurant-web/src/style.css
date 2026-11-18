@@ -160,8 +160,8 @@ html.dark button.lane-chip:not(.is-on):not(.ghost):not(.danger) {
 }
 button.lane-chip.is-on:not(.ghost):not(.danger),
 html.dark button.lane-chip.is-on:not(.ghost):not(.danger) {
-  background: var(--color-accent, var(--color-accent));
-  border-color: var(--color-accent, var(--color-accent));
+  background: var(--color-accent);
+  border-color: var(--color-accent);
   color: var(--color-on-primary, #fff);
 }
 
