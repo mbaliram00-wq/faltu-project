@@ -261,7 +261,7 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 27 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 28 tests |
 | `packages/db/prisma/seed-guard.test.ts` | db | 8 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
@@ -330,6 +330,8 @@
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
 | `packages/modules/order/src/report.test.ts` | order | 10 tests |
+| `packages/modules/order/src/repository.cursor.test.ts` | order | 4 tests |
+| `packages/modules/order/src/routes.cursor.test.ts` | order | 4 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 12 tests |
 | `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 27 tests |
