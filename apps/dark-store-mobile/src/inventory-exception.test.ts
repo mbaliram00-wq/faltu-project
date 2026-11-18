@@ -1,11 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import type { InventoryLevel } from '@faltu/api-client';
-import { hasConfirmedInventoryShortage } from './inventory-exception';
+import { confirmedAvailableForProduct, hasConfirmedInventoryShortage } from './inventory-exception';
 
 const inventory: InventoryLevel[] = [
   { storeId: 'store-1', productId: 'milk', available: 0, reserved: 0 },
   { storeId: 'store-1', productId: 'rice', available: 8, reserved: 0 },
 ];
+
+describe('confirmed inventory quantities', () => {
+  it('keeps unavailable inventory unknown', () => {
+    expect(confirmedAvailableForProduct(false, 'milk', inventory)).toBeNull();
+    expect(confirmedAvailableForProduct(false, 'missing', [])).toBeNull();
+  });
+
+  it('treats a missing row as zero only after a successful complete read', () => {
+    expect(confirmedAvailableForProduct(true, 'missing', [])).toBe(0);
+  });
+
+  it('returns explicit finite numeric quantities', () => {
+    expect(confirmedAvailableForProduct(true, 'milk', inventory)).toBe(0);
+    expect(confirmedAvailableForProduct(true, 'rice', inventory)).toBe(8);
+  });
+
+  it('keeps null, strings and non-finite values unknown instead of coercing them to zero', () => {
+    const invalid = [
+      { storeId: 'store-1', productId: 'null-stock', available: null, reserved: 0 },
+      { storeId: 'store-1', productId: 'string-stock', available: '0', reserved: 0 },
+      { storeId: 'store-1', productId: 'nan-stock', available: Number.NaN, reserved: 0 },
+      { storeId: 'store-1', productId: 'infinite-stock', available: Number.POSITIVE_INFINITY, reserved: 0 },
+    ] as unknown as InventoryLevel[];
+
+    for (const productId of ['null-stock', 'string-stock', 'nan-stock', 'infinite-stock']) {
+      expect(confirmedAvailableForProduct(true, productId, invalid)).toBeNull();
+    }
+  });
+});
 
 describe('confirmed inventory exceptions', () => {
   it('does not turn an unavailable inventory read into a shortage', () => {
@@ -26,8 +55,10 @@ describe('confirmed inventory exceptions', () => {
     expect(hasConfirmedInventoryShortage(true, [{ productId: 'milk', substituteOfProductId: 'original' }], inventory)).toBe(false);
   });
 
-  it('does not infer a shortage from invalid numeric stock data', () => {
-    const invalid = [{ storeId: 'store-1', productId: 'milk', available: Number.NaN, reserved: 0 }] as InventoryLevel[];
+  it('does not infer a shortage from malformed numeric stock data', () => {
+    const invalid = [
+      { storeId: 'store-1', productId: 'milk', available: null, reserved: 0 },
+    ] as unknown as InventoryLevel[];
     expect(hasConfirmedInventoryShortage(true, [{ productId: 'milk' }], invalid)).toBe(false);
   });
 });
