@@ -59,6 +59,10 @@ The changes were authored through GitHub's repository API because a local checko
 - **Feedback and complaints (public product fact):** Swiggy documents ratings and complaint views. **Faltu decision:** keep ratings and support cases separate from urgent order actions; surface unresolved cases and recovery actions without mixing them into the kitchen queue.
 - **Business and finance insights (public product fact):** Swiggy documents item performance, revenue trends, promotions and financial information. **Faltu decision:** show only metrics supported by Faltu API responses; never fabricate benchmark data or payout states.
 
+### Verified second-pass defect and fix
+
+- **P1 — Desktop workspace width was accidentally capped:** the earlier 94rem workspace rule was overridden later by a more specific `#restaurant-main.wrap { max-width: 58rem; }` declaration. This defeated the intended wide order-operations layout despite the earlier width rule. Removed the conflicting cap and added a regression assertion that rejects the 58rem override. This is a source-inspected fix; visual confirmation still requires a browser run.
+
 ### Interaction quality gates
 
 1. **New order urgency:** visible NEW count, repeat alert while unaccepted, clear accept/reject action, prep time and a stale-version recovery path. Sound must be user-mutable and must not be the only signal.
