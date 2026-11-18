@@ -704,4 +704,29 @@ describe('admin moderation queue API contract', () => {
     await client.listModerationQueue();
     expect(fetchImpl.mock.calls[0]?.[0]).toBe('http://localhost:3000/moderation/queue');
   });
+
+  it('requests an authenticated store order keyset page with an opaque cursor', async () => {
+    const page = {
+      items: [{ id: 'order-1', status: 'PICKING' }],
+      nextCursor: 'order-1',
+      hasMore: true,
+    };
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify(page),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'partner-token',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(client.listStoreOrderPage({ limit: 200, cursor: 'order-1' })).resolves.toEqual(page);
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:3000/orders?pagination=cursor&limit=200&cursor=order-1');
+    expect(init.method).toBe('GET');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer partner-token');
+  });
 });
