@@ -159,12 +159,13 @@
 | `apps/buyer-web/src/lib/validate.test.ts` | buyer-web | 11 tests |
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/promo-offers.test.ts` | buyer-web | 2 tests |
-| `apps/dark-store-mobile/src/app-safety-contracts.test.ts` | dark-store-mobile | 8 tests |
+| `apps/dark-store-mobile/src/app-safety-contracts.test.ts` | dark-store-mobile | 10 tests |
 | `apps/dark-store-mobile/src/copy.test.ts` | dark-store-mobile | 2 tests |
 | `apps/dark-store-mobile/src/inventory-exception.test.ts` | dark-store-mobile | 5 tests |
 | `apps/dark-store-mobile/src/mock/mockData.test.ts` | dark-store-mobile | 11 tests |
 | `apps/dark-store-mobile/src/order-search.test.ts` | dark-store-mobile | 3 tests |
 | `apps/dark-store-mobile/src/pickup-handover.test.ts` | dark-store-mobile | 8 tests |
+| `apps/dark-store-mobile/src/read-state.test.ts` | dark-store-mobile | 3 tests |
 | `apps/dark-store-mobile/src/role-ownership-regression.test.ts` | dark-store-mobile | 4 tests |
 | `apps/dark-store-mobile/src/role-recovery-regression.test.ts` | dark-store-mobile | 3 tests |
 | `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 3 tests |
@@ -214,6 +215,7 @@
 | `apps/picker-mobile/src/lib/freshness.test.ts` | picker-mobile | 8 tests |
 | `apps/picker-mobile/src/lib/latest-request.test.ts` | picker-mobile | 2 tests |
 | `apps/picker-mobile/src/lib/picking.test.ts` | picker-mobile | 64 tests |
+| `apps/picker-mobile/src/lib/stock-search.test.ts` | picker-mobile | 4 tests |
 | `apps/picker-mobile/src/lib/substitution.test.ts` | picker-mobile | 13 tests |
 | `apps/picker-web/src/main.test.ts` | picker-web | 1 tests |
 | `apps/restaurant-mobile/src/alerts.test.ts` | restaurant-mobile | 12 tests |
