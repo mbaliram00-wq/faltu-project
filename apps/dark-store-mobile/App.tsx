@@ -57,6 +57,7 @@ import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-
 import { t, LOCALES, type Locale } from './src/copy';
 import { canAcceptStoreOrder, showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
 import { matchesOrderFilter } from './src/order-filter';
+import { hasConfirmedInventoryShortage } from './src/inventory-exception';
 import {
   Btn,
   Card,
@@ -1010,7 +1011,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const priorityOrder = useMemo(() => {
     const needsSub = orders.find(
-      (o) => String(o.status) === 'PICKING' && (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0),
+      (o) => String(o.status) === 'PICKING' && hasConfirmedInventoryShortage(!degraded, (o.items ?? []).map((it) => ({ productId: String(it.productId), substituteOfProductId: it.substituteOfProductId })), inventory),
     );
     if (needsSub) return needsSub;
     const overSla = orders.find((o) => {
@@ -1021,7 +1022,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     if (overSla) return overSla;
     if (toAccept[0]) return toAccept[0];
     return orders.find((o) => String(o.status) === 'STORE_ACCEPTED') ?? null;
-  }, [orders, invFor, slaMinutes, now, toAccept]);
+  }, [orders, inventory, degraded, slaMinutes, now, toAccept]);
 
 
   const filteredOrders = useMemo(() => {
@@ -1041,7 +1042,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           : 0;
         const delayed = st === 'PAYMENT_CONFIRMED' && slaMinutes > 0 && slaUrgency(ageMin, slaMinutes).kind === 'over';
         const exception = st === 'PICKING' &&
-          (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0);
+          hasConfirmedInventoryShortage(!degraded, (o.items ?? []).map((it) => ({ productId: String(it.productId), substituteOfProductId: it.substituteOfProductId })), inventory);
         return matchesOrderFilter(
           statusFilter,
           st,
@@ -1068,7 +1069,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         );
       }),
     );
-  }, [orders, products, orderView, statusFilter, search, invFor, slaMinutes, now]);
+  }, [orders, products, inventory, degraded, orderView, statusFilter, search, slaMinutes, now]);
 
   const filteredProducts = useMemo(
     () =>
