@@ -497,6 +497,11 @@ export function PickingScreen({
                 name: state.productMap.get(scanFor)?.name ?? shortId(scanFor),
                 barcode: state.productMap.get(scanFor)?.barcode ?? null,
                 quantity: summary.lines.find((l) => l.productId === scanFor)?.quantity ?? 0,
+                pickedQty: (() => {
+                  const index = summary.lines.findIndex((line) => line.productId === scanFor);
+                  const key = index >= 0 ? lineKeys[index] : undefined;
+                  return key ? progress?.[key]?.pickedQty ?? 0 : 0;
+                })(),
               }
         }
         storeId={state.storeId}
@@ -506,10 +511,14 @@ export function PickingScreen({
           return p ? { id: String(p.id), name: p.name } : null;
         }}
         onConfirm={async (qty) => {
-          // The scan sheet shows "saved" only after this server write returns true.
+          // A scan increments one unit. Keep the sheet open until the operator
+          // has scanned the full line; a short shelf count is recorded from the
+          // line's explicit short-pick reason controls after closing the sheet.
           if (!scanFor) return false;
+          const line = summary.lines.find((item) => item.productId === scanFor);
+          if (!line) return false;
           const ok = await commitQty(scanFor, qty);
-          if (ok) setScanFor(null);
+          if (ok && qty >= line.quantity) setScanFor(null);
           return ok;
         }}
         onClose={() => setScanFor(null)}
