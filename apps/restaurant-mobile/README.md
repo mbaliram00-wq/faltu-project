@@ -21,7 +21,7 @@ Paste the JWT on first launch. Stored on device only.
 
 **Login (primary):** Swiggy Partner-style phone + SMS OTP — registered restaurant number → `POST /auth/otp/send` → 6-digit OTP → `POST /auth/otp/verify` (partner role; role comes from the DB user, never the client). Local dev without an SMS webhook: set `SMS_WEBHOOK_URL` to a receiver and read the code it logs. JWT paste stays as a dev/CI fallback card.
 
-**Sign-in screen (Swiggy parity):** the auth screen mirrors the live Swiggy partner console (`src/auth-screen.tsx`, tokens + copy in `src/auth-copy.ts`) — wordmark + headline over the dark surface, a white "Get Started" card (radius 20, title 24px `#2a3a50`), the identifier field (radius 16, 56px), a full-width "Continue" (radius 5, 46px) that stays grey until the number is valid, the terms line, the 3-step panel and the "documents handy" list. The OTP stage shows the server-driven policy (code length, expiry, attempts left) and errors render inline under the field.
+**Sign-in screen:** Faltu uses a phone-first flow with a branded headline, high-contrast form card, 44+ dp controls, inline errors and a full-width primary action that stays disabled until the identifier is valid. The OTP stage displays server-driven policy (code length, expiry, attempts left); resend timing comes from the server response. The layout follows common partner-onboarding conventions but uses Faltu-owned copy and its shared teal brand tokens.
 
 ## Screens
 
