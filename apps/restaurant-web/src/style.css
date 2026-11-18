@@ -579,9 +579,82 @@ html.partner-console .side-nav a:focus-visible {
 
 .side-nav a[aria-current="location"] {
   color: var(--color-text);
-  background: var(--color-accent-soft);
+  background: var(--color-bg-raised);
   box-shadow: inset 3px 0 0 var(--color-accent);
   font-weight: 700;
+}
+
+.support-case-list {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.support-case {
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.85rem;
+  background: var(--color-surface);
+}
+
+.support-case-heading {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.support-case-meta {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+}
+
+.support-messages {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.65rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.support-message {
+  min-width: 0;
+  padding: 0.6rem 0.7rem;
+  border-radius: 0.6rem;
+  background: var(--color-bg-raised);
+  overflow-wrap: anywhere;
+}
+
+.support-message-meta {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+}
+
+.support-message p {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+}
+
+.support-reply,
+.support-new-case {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
+
+.support-reply .row {
+  flex-wrap: wrap;
+}
+
+.support-new-case {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.support-new-case h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
 }
 
 #restaurant-main section[id] {
