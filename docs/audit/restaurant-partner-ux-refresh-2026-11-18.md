@@ -12,7 +12,7 @@ Use public, observable restaurant-partner product workflows as research input, t
 
 ### Public Swiggy product facts
 
-- The [official Swiggy Partner App Play Store listing](https://play.google.com/store/apps/details?id=in.swiggy.partnerapp), checked 18 November 2026 (listing last updated 15 October 2026), advertises phone-based access, order handling, menu changes including photos/prices/add-ons, customer complaints, ratings and feedback, sales/item insights, financial information and promotional tools.
+- The [official Swiggy Partner App Play Store listing](https://play.google.com/store/apps/details?id=in.swiggy.partnerapp), checked 18 November 2026 (listing last updated 14 November 2026), advertises phone-based access, order handling, menu changes including photos/prices/add-ons, customer complaints, ratings and feedback, sales/item insights, financial information and promotional tools.
 - Swiggy's [Market Intelligence dashboard article](https://blog.swiggy.com/2024/07/29/introducing-swiggys-market-intelligence-dashboard/) dated 29 July 2024 describes overview, business, operations, funnel and spend reporting. This is historical public product information, not proof of the current partner-app screen design.
 
 ### Faltu source facts
