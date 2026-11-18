@@ -1353,7 +1353,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}
           accessibilityLabel={`Store status, ${storeStatus}, ${statusExplain}`}
         >
-          <Text style={{ color: storeStatus === 'Open' ? '#0C831F' : storeStatus === 'Closed' ? colors.statusError : '#C77700', fontSize: 16 }}>●</Text>
+          <Text style={{ color: storeStatus === 'Open' ? colors.statusSuccess : storeStatus === 'Closed' ? colors.statusError : colors.statusWarning, fontSize: 16 }}>●</Text>
           <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800' }}>{storeStatus}</Text>
         </View>
         <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 4 }}>{statusExplain}</Text>
@@ -3313,7 +3313,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   alignSelf: 'stretch',
                   flex: 1,
                   borderRadius: 14,
-                  backgroundColor: active ? '#E7F6EA' : 'transparent',
+                  backgroundColor: active ? colors.accentPale : 'transparent',
                   marginHorizontal: 4,
                   paddingVertical: 4,
                 }}
@@ -3366,5 +3366,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 3,
   },
-  badgeText: { color: '#fff', fontSize: 9, fontWeight: '700' },
+  badgeText: { fontSize: 9, fontWeight: '700' },
 });
