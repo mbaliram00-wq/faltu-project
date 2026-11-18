@@ -324,3 +324,23 @@ The source and test files were read back from GitHub. Tests have not been execut
 - This repeats the runner-allocation failure tracked in [issue #54](https://github.com/mbaliram00-wq/faltu-project/issues/54). It is not evidence of a source-code failure or a pass.
 - Tests are authored and read back from GitHub, not executed. No browser screenshot, Android build, emulator or physical-device/TalkBack check is claimed.
 - PR #278 remains draft and stacked on PR #277. Do not merge or retarget until PR #277 is resolved, current-head checks have executable passing steps, and browser/Android verification is completed.
+
+
+## Malformed inventory quantity and reserved-stock safety — 2026-11-18
+
+A follow-up review of the native stock surface found that null/string/non-finite quantities could still be coerced to zero in the stock list and adjustment flow. The adjustment path also defaulted malformed reserved stock to zero even though the server count endpoint subtracts reservations from the submitted physical on-hand quantity.
+
+### Implemented
+
+- Added `confirmedAvailableForProduct`: unavailable snapshots and malformed quantities return unknown; only a successfully loaded complete snapshot may interpret a missing SKU row as zero.
+- Added `confirmedReservedForProduct`: a missing row in a confirmed snapshot means zero reservations, but an existing row with malformed reservation data remains unknown.
+- Stock filters now include only products with confirmed numeric values; unknown rows are not falsely classified as low/out of stock and sort after confirmed quantities.
+- Inventory rows show “Stock data unavailable” for malformed values and disable quantity-derived adjustment actions for that row.
+- Out-of-stock/low-stock empty states now say “No confirmed…” and explicitly exclude products with unknown quantities.
+- Order detail stock copy no longer prints malformed values or coerces them to zero.
+- Absolute stock adjustments require both a valid available quantity and a valid reserved quantity. If either is unknown, the operator must refresh rather than submit a potentially incorrect count.
+- Added focused tests for null, string, NaN, Infinity and malformed reserved quantities; expanded the app safety contract to prohibit the previous `?.available ?? 0` fallback.
+
+### Verification boundary
+
+Changes and tests were read back from the feature branch. No local Vitest, TypeScript, Expo, Android, emulator or device command was executed. GitHub Actions has repeatedly failed before returning any runner steps on this PR; exact-head checks must be inspected again after this commit. Keep PR #278 draft and stacked on PR #277 until executable CI and device/accessibility verification pass.
