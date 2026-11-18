@@ -583,12 +583,12 @@ html.partner-console .side-nav a:focus-visible {
 }
 
 .console-main button:not(.lane-chip) {
-  min-height: 40px;
+  min-height: 44px;
   border-radius: 0.65rem;
 }
 
 .lane-chip {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0.45rem 0.85rem;
 }
 
