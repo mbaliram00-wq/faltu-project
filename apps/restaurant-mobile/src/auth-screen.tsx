@@ -61,7 +61,7 @@ export function AuthScreen(props: AuthScreenProps) {
         <Text style={styles.wordmark}>PARTNER WITH FALTU</Text>
         <View style={styles.brandRule} />
         <Text style={styles.headline}>{PARTNER_HEADLINES[0]}</Text>
-        <Text style={styles.subheadline}>Reach customers far away from you</Text>
+        <Text style={styles.subheadline}>Reach more customers in your area</Text>
       </View>
 
       {/* The sign-in card. */}
