@@ -370,3 +370,34 @@ Repository inspection confirmed that the existing order API already supports `li
 ### Verification boundary
 
 Pagination and regression-contract source were read back from GitHub. Tests/typecheck/Expo build were not executed because the available GitHub Actions runs have no runner steps/logs. No Android device, TalkBack, network interruption or production-store verification is claimed.
+
+
+## Server-backed daily operations summary and stable order cursors — 2026-11-18
+
+### Daily Home KPIs
+
+- Added an uncapped operational aggregate to the existing store report response. The aggregate groups all orders created in the outlet's local calendar day by status in Postgres; it does not depend on the 200-order list cap or the historical chart sample.
+- Partner "All Outlets" summaries group outlets by their configured IANA timezone and compute each local-day boundary independently. Missing or invalid outlet timezone metadata falls back to `Asia/Kolkata`.
+- Home now consumes the report's `todayOps` payload for total orders, open, unaccepted, preparing, ready-to-dispatch, in-delivery, delivered, cancelled, revenue and AOV.
+- Report reads are independent of Orders and Inventory reads. A failed/missing report displays an explicit unavailable state instead of a false zero.
+- Refunds are reconciled against the payment ledger for `SETTLED` orders created today. The refunded settlement amount/count is removed once from revenue/AOV after status groups from all outlet timezones have been consolidated.
+- Added tests for all-status grouping, the uncapped override, refunded `SETTLED` records, India/UTC day boundaries and US daylight-saving boundaries.
+- The historical sales chart remains a separate bounded 20,000-row sample; this change only makes operational daily KPIs complete. A fully SQL-aggregated historical chart is still a separate optimization.
+
+### Stable keyset order pagination
+
+- Added `GET /orders?pagination=cursor&limit=200` for authenticated store queue roles. The first request omits `cursor`; subsequent requests send the previous page's `nextCursor`.
+- The database uses a deterministic `createdAt DESC, id DESC` tuple and fetches one extra row to calculate `hasMore`.
+- The service resolves the cursor anchor and verifies that its `storeId` belongs to the already-authorized store scope. A partner may narrow the page to owned `storeIds`; a manager/picker/packer/kitchen caller cannot override the session store.
+- Cursor mode rejects buyer/global-list roles, malformed/cross-store cursor anchors, offset, sort and unrelated filters instead of silently ignoring them.
+- The response shape is `{ items, nextCursor, hasMore }`. The legacy `GET /orders` Order[] and offset path remain unchanged for existing callers.
+- Added the composite `Order(storeId, createdAt, id)` index and a migration to support the cursor scan.
+- Mobile Dark Store now uses the cursor page client for initial and subsequent queue reads. It keeps ID de-duplication and ignores late page results after refresh, sign-out or store switch. Search and filters still apply only to locally loaded pages.
+- Added API-client, repository and route regression tests for request shape, stable tuple ordering, paging limit, store-scope authorization, cross-store cursor rejection and invalid mixed pagination modes.
+
+### Verification boundary
+
+- Source, migration, documentation, mock client and test files were read back from the feature branch.
+- Tests are authored, not executed. The latest Actions runs continue to fail before runner allocation with empty job step arrays and no job logs; this is not evidence of a source test failure or a pass.
+- No local Prisma migration check, Vitest, TypeScript, Expo/Gradle build, browser render, Android emulator, physical Moto G85, TalkBack or network-fault verification is claimed.
+- Keep PR #278 draft and stacked on PR #277 until Actions exposes executable steps and the complete web/mobile/device release gate passes.
