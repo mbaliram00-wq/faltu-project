@@ -364,7 +364,6 @@ html.partner-console.dark button.auth-cta:disabled:not(.ghost):not(.danger):not(
 
 /* Faltu partner section rail: persistent desktop orientation, compact mobile
    navigation. This is a common operations-console pattern, not copied UI. */
-#restaurant-main.wrap { max-width: 58rem; }
 .console-layout { display: flex; gap: 1.25rem; align-items: flex-start; }
 .console-main { flex: 1; min-width: 0; }
 .side-nav {
