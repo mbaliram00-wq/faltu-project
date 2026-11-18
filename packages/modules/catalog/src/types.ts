@@ -30,6 +30,19 @@ export interface StoreReport {
   prevWindow: { salesPaisa: number; orders: number };
   /** Today's completed sales in paisa per local hour, index 0–23. */
   byHour: number[];
+  /** Uncapped operational KPI for all orders created in the outlet's local day. */
+  todayOps: {
+    total: number;
+    open: number;
+    unaccepted: number;
+    preparing: number;
+    readyToDispatch: number;
+    inDelivery: number;
+    delivered: number;
+    cancelled: number;
+    revenuePaisa: number;
+    avgOrderPaisa: number;
+  };
 }
 
 /**
