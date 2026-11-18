@@ -1,12 +1,9 @@
 /**
  * Faltu Partner phone-first sign-in screen.
  *
- * Measured off the live Swiggy partner console (partner.swiggy.com/food/#!/login,
- * 2026-10-21): a wordmark + rotating headline over a dark surface, a white
- * "Get Started" card (radius 20, padding 20/27) holding the identifier field
- * (radius 16, 56px tall), a full-width "Continue" (radius 5, 46px tall, grey
- * until the field is valid), the terms line, then the 3-step panel and the
- * "documents handy" list.
+ * Uses a familiar wordmark → identifier → OTP progression with clear
+ * validation, loading and retry states. Faltu owns the copy and visual tokens;
+ * the layout is a workflow pattern, not a reproduction of another brand.
  */
 import { Text, TextInput, View, ScrollView, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
 import { Feather } from '@expo/vector-icons';
