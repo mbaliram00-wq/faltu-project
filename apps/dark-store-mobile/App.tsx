@@ -1555,7 +1555,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       {ordersCapped ? (
         <Card>
           <Text style={{ color: colors.statusWarning, fontSize: 12 }}>
-            Showing ${orders.length} loaded orders. Attention counts may be incomplete until older pages are loaded in Orders.
+            Showing {orders.length} loaded orders. Attention counts may be incomplete until older pages are loaded in Orders.
           </Text>
         </Card>
       ) : null}
@@ -1661,7 +1661,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       <SectionTitle>Created today</SectionTitle>
       {ordersCapped ? (
         <Text style={{ color: colors.statusWarning, fontSize: 12, marginTop: space.xs }}>
-          Daily totals are hidden because the latest 200-order window may be truncated. A complete store-wide daily summary is not available from this snapshot.
+          Daily totals are hidden while older order pages remain unloaded. Load the remaining pages in Orders for a complete summary within the API window.
         </Text>
       ) : loading && orders.length === 0 ? (
         <SkeletonList rows={3} />
@@ -1714,7 +1714,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           </Text>
           {ordersCapped ? (
             <Text style={{ color: colors.statusWarning, fontSize: 12 }}>
-              Showing ${orders.length} loaded orders. Older pages are available below.
+              Showing {orders.length} loaded orders. Older pages are available below.
             </Text>
           ) : null}
           {staleDataNotice}
