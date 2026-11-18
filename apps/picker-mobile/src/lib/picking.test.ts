@@ -169,6 +169,18 @@ describe('summarisePick', () => {
     expect(s.shortfallUnits).toBe(5);
   });
 
+  it('allocates one SKU stock balance across repeated order lines', () => {
+    const s = summarisePick(
+      order({ items: [item({ productId: A, quantity: 2 }), item({ productId: A, quantity: 2 })] }),
+      stock({ [A]: 3 }),
+    );
+    expect(s.lines.map((line) => line.available)).toEqual([3, 1]);
+    expect(s.lines.map((line) => line.fulfilable)).toEqual([2, 1]);
+    expect(s.fulfilableUnits).toBe(3);
+    expect(s.shortfallUnits).toBe(1);
+    expect(s.canPack).toBe(false);
+  });
+
   it('handles an order with no items without claiming it is blocked', () => {
     const s = summarisePick(order({ items: [] }), stock({}));
     expect(s.canPack).toBe(true);
@@ -456,9 +468,23 @@ describe('scanVerdict', () => {
 });
 
 describe('scannedQty', () => {
-  it('confirms everything requested, never a partial by accident', () => {
-    expect(scannedQty(3)).toBe(3);
+  it('counts one unit for one scan rather than assuming the full line was picked', () => {
+    expect(scannedQty(3)).toBe(1);
+    expect(scannedQty(1)).toBe(1);
     expect(scannedQty(0)).toBe(0);
+  });
+
+  it('increments the server-confirmed quantity and never exceeds the order need', () => {
+    expect(scannedQty(3, 1)).toBe(2);
+    expect(scannedQty(3, 2)).toBe(3);
+    expect(scannedQty(3, 3)).toBe(3);
+    expect(scannedQty(3, 99)).toBe(3);
+  });
+
+  it('normalises invalid quantities safely', () => {
+    expect(scannedQty(Number.NaN, 0)).toBe(1);
+    expect(scannedQty(3, Number.NaN)).toBe(1);
+    expect(scannedQty(-2, -1)).toBe(0);
   });
 });
 
