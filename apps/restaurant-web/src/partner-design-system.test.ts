@@ -41,6 +41,15 @@ describe('restaurant partner console design system', () => {
     expect(main).toContain('createStoreSupportCase');
     expect(main).toContain('supportCasesLoadError');
     expect(main).toContain('support-retry');
+    expect(main).toContain('supportCasesScopeKey');
+    expect(main).toContain('requestedSupportScope');
+  });
+
+  it('renders partner-only finance and distinguishes a failed statement read', () => {
+    expect(main).toContain("if (String(me?.role ?? '') !== 'partner') return '';");
+    expect(main).toContain('settlementsLoadError');
+    expect(main).toContain('finance-retry');
+    expect(main).toContain('Do not treat this as a zero balance.');
   });
 
   it('preserves reduced-motion and visible-focus accessibility rules', () => {
