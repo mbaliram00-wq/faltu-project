@@ -3018,7 +3018,48 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         ) : null}
       </View>
       {silenceBanner}
-      {business ? renderBusinessCard() : null}
+      <View style={{ paddingHorizontal: space.md }}>
+        <SectionTitle>{t(lang, 'home.priority')}</SectionTitle>
+        {priority ? (
+          (() => {
+            const cta = primaryCta(String(priority.status));
+            const b = bucketOf(String(priority.status));
+            const cd = cta ? ctaLateText(lang, ctaTimer(priority, store?.slaMinutes ?? store?.etaMinutes ?? 0, now)) : '';
+            return (
+              <Card style={{ borderColor: colors.statusWarning }}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.text, fontFamily: 'monospace', fontWeight: '600' }}>{short(String(priority.id))}</Text>
+                    <View style={{ flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
+                      <Pill label={statusLabel(String(priority.status))} tone={bucketTone(b)} />
+                      <Text style={{ color: colors.text, fontWeight: '700' }}>{paisa(priority.totalPaisa ?? 0)}</Text>
+                    </View>
+                    <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 4 }}>{relativeTimeText(lang, priority.createdAt)}</Text>
+                  </View>
+                  {cta ? (
+                    <Btn
+                      title={cd ? `${cta.label} (${cd})` : cta.label}
+                      compact
+                      loading={busy === `${String(priority.id)}:${cta.to}`}
+                      onPress={() => advance(priority, cta.to)}
+                      accessibilityLabel={`${cta.label} priority order ${short(String(priority.id))}`}
+                    />
+                  ) : null}
+                </View>
+              </Card>
+            );
+          })()
+        ) : (
+          <Empty icon="check-circle" title={t(lang, 'home.noLive')} sub={t(lang, 'home.noLiveSub')} />
+        )}
+        <SectionTitle>{t(lang, 'home.live')}</SectionTitle>
+        <View style={styles.kpiGrid}>
+          <Kpi value={String(buckets.NEW)} label={t(lang, 'filter.new')} tone={buckets.NEW ? 'warning' : 'neutral'} />
+          <Kpi value={String(buckets.ACCEPTED)} label={t(lang, 'filter.accepted')} tone="info" />
+          <Kpi value={String(buckets.PREPARING)} label={t(lang, 'filter.preparing')} tone="info" />
+          <Kpi value={String(buckets.READY)} label={t(lang, 'filter.ready')} tone="success" />
+        </View>
+      </View>      {business ? renderBusinessCard() : null}
       {isOwnerRole ? renderFeatureTiles() : null}
       <View style={{ paddingHorizontal: space.md, marginTop: space.xs }}>
         <View style={styles.kpiGrid}>
@@ -3229,48 +3270,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           ): null
         ) : null}
       </View>
-      <View style={{ paddingHorizontal: space.md }}>
-        <SectionTitle>{t(lang, 'home.priority')}</SectionTitle>
-        {priority ? (
-          (() => {
-            const cta = primaryCta(String(priority.status));
-            const b = bucketOf(String(priority.status));
-            const cd = cta ? ctaLateText(lang, ctaTimer(priority, store?.slaMinutes ?? store?.etaMinutes ?? 0, now)) : '';
-            return (
-              <Card style={{ borderColor: colors.statusWarning }}>
-                <View style={styles.rowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: colors.text, fontFamily: 'monospace', fontWeight: '600' }}>{short(String(priority.id))}</Text>
-                    <View style={{ flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
-                      <Pill label={statusLabel(String(priority.status))} tone={bucketTone(b)} />
-                      <Text style={{ color: colors.text, fontWeight: '700' }}>{paisa(priority.totalPaisa ?? 0)}</Text>
-                    </View>
-                    <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 4 }}>{relativeTimeText(lang, priority.createdAt)}</Text>
-                  </View>
-                  {cta ? (
-                    <Btn
-                      title={cd ? `${cta.label} (${cd})` : cta.label}
-                      compact
-                      loading={busy === `${String(priority.id)}:${cta.to}`}
-                      onPress={() => advance(priority, cta.to)}
-                      accessibilityLabel={`${cta.label} priority order ${short(String(priority.id))}`}
-                    />
-                  ) : null}
-                </View>
-              </Card>
-            );
-          })()
-        ) : (
-          <Empty icon="check-circle" title={t(lang, 'home.noLive')} sub={t(lang, 'home.noLiveSub')} />
-        )}
-        <SectionTitle>{t(lang, 'home.live')}</SectionTitle>
-        <View style={styles.kpiGrid}>
-          <Kpi value={String(buckets.NEW)} label={t(lang, 'filter.new')} tone={buckets.NEW ? 'warning' : 'neutral'} />
-          <Kpi value={String(buckets.ACCEPTED)} label={t(lang, 'filter.accepted')} tone="info" />
-          <Kpi value={String(buckets.PREPARING)} label={t(lang, 'filter.preparing')} tone="info" />
-          <Kpi value={String(buckets.READY)} label={t(lang, 'filter.ready')} tone="success" />
-        </View>
-      </View>
+
     </ScrollView>
   );
 
