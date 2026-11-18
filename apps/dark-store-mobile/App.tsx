@@ -1909,7 +1909,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
                     × {it.quantity}
                     {p?.packSize ? ` · ${p.packSize}` : ''}
-                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {inventoryReadAvailability === 'available' ? (inv?.available ?? 0) : inv ? `last confirmed ${inv.available}` : 'unavailable'}
+                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {confirmedAvailableForProduct(inventoryReadAvailability === 'available', String(it.productId), inventory) !== null ? confirmedAvailableForProduct(true, String(it.productId), inventory) : inventoryReadAvailability === 'available' ? 'unavailable' : typeof inv?.available === 'number' && Number.isFinite(inv.available) ? `last confirmed ${inv.available}` : 'unavailable'}
                   </Text>
                 </View>
                 {st === 'PICKING' && !it.substituteOfProductId ? (
@@ -2312,9 +2312,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           ) : productQuery.trim() ? (
             <Empty icon="search" title="No products found" sub={`No matches for "${productQuery.trim()}".`} />
           ) : stockFilter === 'low' ? (
-            <Empty icon="check-circle" title="No low-stock products" sub="Nothing currently matches this filter." />
+            <Empty icon="check-circle" title="No confirmed low-stock products" sub="Products with unknown stock are not included in this filter." />
           ) : stockFilter === 'out' ? (
-            <Empty icon="check-circle" title="All listed products are in stock" sub="Nothing is out of stock right now." />
+            <Empty icon="check-circle" title="No confirmed out-of-stock products" sub="Products with unknown stock are not included in this filter." />
           ) : (
             <Empty icon="list" title="No inventory available" sub="Pull to refresh" />
           )
@@ -2396,7 +2396,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <>
                 <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16 }}>{adjustTarget.name}</Text>
                 <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 2 }}>
-                  Current: {confirmedAvailableForProduct(true, String(adjustTarget.id), inventory) ?? 'Unavailable'}${confirmedAvailableForProduct(true, String(adjustTarget.id), inventory) === null ? '' : ' units'}
+                  Current: {confirmedAvailableForProduct(true, String(adjustTarget.id), inventory) === null ? 'Unavailable' : `${confirmedAvailableForProduct(true, String(adjustTarget.id), inventory)} units`}
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 6, marginTop: space.sm }}>
                   {(['add', 'remove', 'set'] as const).map((m) => (
