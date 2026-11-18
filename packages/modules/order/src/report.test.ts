@@ -120,10 +120,17 @@ describe('today operational aggregate', () => {
     });
   });
 
-  it('calculates local midnight using the outlet IANA timezone', () => {
+  it('calculates local midnight using the outlet IANA timezone across UTC offsets and DST', () => {
     const instant = new Date('2026-11-18T04:30:00.000Z').getTime();
     expect(startOfLocalDay(instant, 'Asia/Kolkata').toISOString()).toBe('2026-11-17T18:30:00.000Z');
     expect(startOfLocalDay(instant, 'UTC').toISOString()).toBe('2026-11-18T00:00:00.000Z');
+
+    // New York changes its UTC offset in 2026; local midnight must still be
+    // the first instant of each local calendar day, not UTC midnight.
+    expect(startOfLocalDay(Date.parse('2026-03-08T16:00:00.000Z'), 'America/New_York').toISOString())
+      .toBe('2026-03-08T05:00:00.000Z');
+    expect(startOfLocalDay(Date.parse('2026-11-01T17:00:00.000Z'), 'America/New_York').toISOString())
+      .toBe('2026-11-01T04:00:00.000Z');
   });
 
   it('excludes SETTLED orders whose payment ledger confirms a refund from daily revenue and AOV', () => {
