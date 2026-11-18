@@ -31,6 +31,16 @@ describe('restaurant partner console design system', () => {
     expect(css).toContain('min-height: 44px;');
   });
 
+  it('styles the threaded support inbox and retry state', () => {
+    expect(css).toContain('.support-case-list');
+    expect(css).toContain('.support-messages');
+    expect(main).toContain('replyStoreSupportCase');
+    expect(main).toContain('patchStoreSupportCase');
+    expect(main).toContain('createStoreSupportCase');
+    expect(main).toContain('supportCasesLoadError');
+    expect(main).toContain('support-retry');
+  });
+
   it('preserves reduced-motion and visible-focus accessibility rules', () => {
     expect(css).toContain(':focus-visible');
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');
