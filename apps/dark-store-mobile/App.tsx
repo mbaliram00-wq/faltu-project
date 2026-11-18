@@ -200,6 +200,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [store, setStore] = useState<Store | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersCapped, setOrdersCapped] = useState(false);
+  const [ordersNextOffset, setOrdersNextOffset] = useState(0);
+  const [ordersLoadingMore, setOrdersLoadingMore] = useState(false);
+  const ordersLoadMoreInFlight = useRef(false);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [inventory, setInventory] = useState<InventoryLevel[]>([]);
   const [dispatchQueue, setDispatchQueue] = useState<DispatchQueueItem[]>([]);
@@ -287,6 +290,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     stockMutationAttempts.clear();
     setOrders([]);
     setOrdersCapped(false);
+    setOrdersNextOffset(0);
+    setOrdersLoadingMore(false);
+    ordersLoadMoreInFlight.current = false;
     setProducts([]);
     setInventory([]);
     setOrdersReadAvailability('unknown');
@@ -438,6 +444,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       const requestId = ++loadRequestId.current;
       if (!opts.quiet) setLoading(true);
       setOrdersReadAvailability('loading');
+      setOrdersLoadingMore(false);
+      ordersLoadMoreInFlight.current = false;
       setInventoryReadAvailability('loading');
       setInventoryReadError('');
       try {
@@ -462,6 +470,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           setInventoryReadError('This session has no store claim. Select a store-scoped session.');
           setInventoryLastSyncAt(null);
           setOrdersCapped(false);
+          setOrdersNextOffset(0);
           setOpsReadAvailability({ store: 'unavailable', dispatchQueue: 'unavailable', riderLoads: 'unavailable' });
           setDegraded(false);
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
@@ -486,6 +495,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           const nextOrders = ordersResult.data;
           setOrders(nextOrders);
           setOrdersCapped(nextOrders.length >= 200);
+          setOrdersNextOffset(nextOrders.length);
           setOrdersReadAvailability('available');
           const assignedIds = new Set(nextOrders.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
           setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
@@ -557,6 +567,41 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     [api, say],
   );
 
+  const loadMoreOrders = useCallback(async () => {
+    const offset = ordersNextOffset;
+    const generation = loadRequestId.current;
+    if (
+      ordersLoadMoreInFlight.current ||
+      !ordersCapped ||
+      ordersReadAvailability !== 'available' ||
+      offset > 10_000 ||
+      degraded
+    ) return;
+
+    ordersLoadMoreInFlight.current = true;
+    setOrdersLoadingMore(true);
+    try {
+      const page = await api.listOrders({ limit: 200, offset, sort: 'created_desc' });
+      if (generation !== loadRequestId.current) return;
+      setOrders((current) => {
+        const seen = new Set(current.map((order) => String(order.id)));
+        return [...current, ...page.filter((order) => !seen.has(String(order.id)))];
+      });
+      setOrdersNextOffset(offset + page.length);
+      setOrdersCapped(page.length === 200);
+      setLastSyncAt(new Date());
+    } catch (error) {
+      if (generation === loadRequestId.current) {
+        say(`Couldn't load older orders — ${friendlyError(error)}`, 'warning');
+      }
+    } finally {
+      if (generation === loadRequestId.current) {
+        ordersLoadMoreInFlight.current = false;
+        setOrdersLoadingMore(false);
+      }
+    }
+  }, [api, ordersNextOffset, ordersCapped, ordersReadAvailability, degraded, say]);
+
   const switchToStore = useCallback(
     async (sid: string) => {
       const r = await api.switchStore(sid);
@@ -573,6 +618,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setStore(null);
       setOrders([]);
       setOrdersCapped(false);
+      setOrdersNextOffset(0);
+      setOrdersLoadingMore(false);
+      ordersLoadMoreInFlight.current = false;
       setProducts([]);
       setInventory([]);
       setOrdersReadAvailability('unknown');
