@@ -1555,7 +1555,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       {ordersCapped ? (
         <Card>
           <Text style={{ color: colors.statusWarning, fontSize: 12 }}>
-            Showing the latest 200 orders. Queue counts and attention totals may be incomplete until older orders can be paged.
+            Showing ${orders.length} loaded orders. Attention counts may be incomplete until older pages are loaded in Orders.
           </Text>
         </Card>
       ) : null}
@@ -1714,11 +1714,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           </Text>
           {ordersCapped ? (
             <Text style={{ color: colors.statusWarning, fontSize: 12 }}>
-              Latest 200 only — older orders are not loaded in this screen yet.
+              Showing ${orders.length} loaded orders. Older pages are available below.
             </Text>
           ) : null}
           {staleDataNotice}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
             <TextInput
               style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
               value={search}
@@ -1807,6 +1807,27 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Empty icon="package" title="No orders" sub="Pull to refresh" />
             )
           }
+          ListFooterComponent={ordersCapped ? (
+            <View style={{ paddingVertical: space.md, gap: space.xs }}>
+              {ordersNextOffset <= 10_000 ? (
+                <Btn
+                  title={ordersLoadingMore ? 'Loading older orders…' : 'Load older orders'}
+                  loading={ordersLoadingMore}
+                  disabled={ordersLoadingMore || degraded || ordersReadAvailability !== 'available'}
+                  variant="soft"
+                  onPress={() => void loadMoreOrders()}
+                  accessibilityHint="Loads the next page of older store orders"
+                />
+              ) : (
+                <Text style={{ color: colors.statusWarning, fontSize: 12, textAlign: 'center' }}>
+                  Reached the API offset limit after {orders.length} orders. Narrow the date or status filters to inspect a smaller range.
+                </Text>
+              )}
+              <Text style={{ color: colors.textMuted, fontSize: 11, textAlign: 'center' }}>
+                Search and counts apply only to pages loaded so far.
+              </Text>
+            </View>
+          ) : null}
           renderItem={({ item }) => orderCard(item)}
         />
       </View>
