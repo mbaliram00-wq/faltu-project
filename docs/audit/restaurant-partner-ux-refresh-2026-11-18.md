@@ -46,3 +46,41 @@ The changes were authored through GitHub's repository API because a local checko
 - Check all partner roles (partner, manager, kitchen, admin) retain their current visibility/permission rules.
 - Verify auth button text contrast in both themes and the 44 dp target sizes on an Android device.
 - Capture screenshots using seeded, non-production orders; never expose real customer data in artifacts.
+
+
+## Second-pass product and interaction review
+
+### Observable reference patterns and Faltu decisions
+
+- **Operator-first order handling (public product fact):** Swiggy's partner product publicly documents order receipt/management. Older public release notes also describe a single operator view for accepting and tracking orders under preparation. **Faltu decision:** keep the live order board as the operational centre; prioritise NEW orders and expose the next valid action, prep-time entry and item-level unavailability handling without bypassing server state transitions.
+- **Owner/operator separation (public product fact):** Swiggy's listing describes owner-only access to business metrics. **Faltu decision:** preserve the existing role gates so kitchen staff focus on fulfilment while partner/manager roles access business, finance and outlet administration. Never hide a forbidden API failure as an empty data state.
+- **Multi-outlet oversight (public product fact):** Swiggy describes consolidated outlet snapshots. **Faltu decision:** use explicit outlet scope, identify the outlet on each order when multiple outlets are visible, and invalidate stale outlet-scoped data on scope changes.
+- **Menu control (public product fact):** Swiggy documents item photos, prices and add-ons. **Faltu decision:** retain distinct item/add-on editing, clear listed/unlisted state, and read-only stale-menu recovery when the latest catalog cannot be confirmed.
+- **Feedback and complaints (public product fact):** Swiggy documents ratings and complaint views. **Faltu decision:** keep ratings and support cases separate from urgent order actions; surface unresolved cases and recovery actions without mixing them into the kitchen queue.
+- **Business and finance insights (public product fact):** Swiggy documents item performance, revenue trends, promotions and financial information. **Faltu decision:** show only metrics supported by Faltu API responses; never fabricate benchmark data or payout states.
+
+### Interaction quality gates
+
+1. **New order urgency:** visible NEW count, repeat alert while unaccepted, clear accept/reject action, prep time and a stale-version recovery path. Sound must be user-mutable and must not be the only signal.
+2. **Order correctness:** item modifiers, quantities, dietary labels, customer notes, delivery notes and bill breakdown must remain inspectable before fulfilment actions. Destructive/refusal actions require an explicit reason; item unavailability must target selected lines only.
+3. **Outlet safety:** outlet identity must remain visible in multi-outlet mode. A scope switch must clear old rows immediately and ignore late responses from the previous outlet.
+4. **Data confidence:** distinguish loading, confirmed empty, stale/read-only, permission denied, offline and retryable failures. Never render a failed fetch as zero revenue, zero complaints or an empty menu.
+5. **Small-screen operations:** preserve 44 dp minimum targets, horizontal containment for dense order details, safe-area spacing and keyboard avoidance. Validate on 360–400 dp Android widths and low-memory devices.
+6. **Accessibility:** labels for icon-only controls, visible focus, screen-reader announcements for new orders/status changes, semantic status text and reduced-motion support.
+7. **Localization:** keep labels externalized; prepare Hindi first and Bhojpuri/Maithili terminology review with actual restaurant operators before adding voice-led flows.
+
+### Prioritised next work (not claimed as implemented)
+
+| Priority | Recommendation | Decision | Reason |
+|---|---|---|---|
+| P0 | Resolve red CI and run partner web/mobile builds and tests | Must do | Current PR cannot be release-approved without verification |
+| P1 | Real-device order-board usability test with kitchen staff | Adopt | Order acceptance latency directly affects cancellations and fulfilment |
+| P1 | Audit every loading/empty/stale/offline/permission state across screens | Adopt | Prevents operators acting on misleading data |
+| P1 | Add event/alert observability for missed new-order notifications | Test | Reliability matters more than decorative UI polish |
+| P2 | Hindi labels and operator terminology study in Bihar | Test | Local comprehension benefit; avoid unvalidated translations |
+| P2 | Conversational AI for metrics/menu/payout queries | Defer | Requires trustworthy analytics, permissions and audited write actions first |
+| P3 | Competitor-style ads/marketing console expansion | Defer | Not core to order fulfilment; can increase partner complexity and support cost |
+
+### Evidence limits
+
+The public app listing and Swiggy's public materials establish feature categories, not exact current screen layouts, private navigation implementation, APIs, dispatch logic, SLA policies or internal design tokens. Faltu's implementation decisions above are based on the repository's actual UI and API client contracts. No claim of pixel-level Swiggy parity is made.
