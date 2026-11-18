@@ -170,7 +170,23 @@ export function summarisePick(
   progress?: ProgressMap,
 ): PickSummary {
   const items = order.items ?? [];
-  const lines = items.map((it) => resolveLine(it, availableOf));
+  // Inventory availability is SKU-level, not line-level. If the same SKU
+  // appears on multiple order lines, allocate its available units across the
+  // lines instead of showing the full shelf quantity against every line.
+  const remainingByProduct = new Map<string, number>();
+  const lines = items.map((it) => {
+    const productId = String(it.productId);
+    const available = remainingByProduct.has(productId)
+      ? remainingByProduct.get(productId) ?? 0
+      : Math.max(0, Number(availableOf(productId)) || 0);
+    const line = resolveLine(it, () => available);
+    // A substituted line is already resolved by a replacement choice. Do not
+    // consume the original SKU's shelf availability a second time.
+    if (!line.substituted) {
+      remainingByProduct.set(productId, Math.max(0, available - line.fulfilable));
+    }
+    return line;
+  });
   const blocked = lines.filter((l) => l.issue === 'OUT_OF_STOCK' || l.issue === 'SHORT');
   const totalUnits = lines.reduce((n, l) => n + l.quantity, 0);
   const fulfilableUnits = lines.reduce((n, l) => n + l.fulfilable, 0);
@@ -438,11 +454,15 @@ export function scanVerdict(
 }
 
 /**
- * Quantity a confirming scan should write for this line: everything requested.
- * A short pick is a deliberate action afterwards, never a side effect of a scan.
+ * A barcode scan proves one physical unit matches the expected SKU; it does
+ * not prove that the whole ordered quantity was picked. Return the next
+ * absolute line count, preserving prior server-confirmed units and capping at
+ * the order quantity. Short quantities remain an explicit picker decision.
  */
-export function scannedQty(need: number): number {
-  return Math.max(0, Math.floor(need));
+export function scannedQty(need: number, alreadyPicked = 0): number {
+  const max = Number.isFinite(need) ? Math.max(0, Math.floor(need)) : 0;
+  const current = Number.isFinite(alreadyPicked) ? Math.max(0, Math.floor(alreadyPicked)) : 0;
+  return Math.min(max, current + 1);
 }
 
 // ── Work queue ──────────────────────────────────────────────────────────────
