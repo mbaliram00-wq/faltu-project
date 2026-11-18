@@ -141,6 +141,7 @@ let feedbackRating: { average: number; count: number } | null = null;
 let feedback: StoreOrderRating[] = [];
 let settlements: PayoutSettlement[] = [];
 let supportCases: SupportCase[] = [];
+let supportCasesLoadError = '';
 let supportReplyDrafts = new Map<string, string>();
 let supportNewSubject = '';
 let supportNewMessage = '';
@@ -373,6 +374,8 @@ async function refresh() {
     ordersScopeKey = null;
     ordersSyncError = '';
     notifications = [];
+    supportCases = [];
+    supportCasesLoadError = '';
     store = null;
     render();
     return;
@@ -501,7 +504,13 @@ async function refresh() {
   try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
   // Partner operations summaries use existing store-scoped API reads.
   settlements = (await api.listMySettlements(6).catch(() => [])) as PayoutSettlement[];
-  try { supportCases = await api.getStoreSupportCases(sid); } catch { supportCases = []; }
+  try {
+    supportCases = await api.getStoreSupportCases(sid);
+    supportCasesLoadError = '';
+  } catch (error) {
+    supportCases = [];
+    supportCasesLoadError = friendlyError(error);
+  }
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
   try { storeReport = await api.getStoreReport(sid, reportDays); } catch { storeReport = null; }
   try { storeMetrics = await api.getStoreMetrics(sid, reportDays); } catch { storeMetrics = null; }
@@ -1663,15 +1672,18 @@ function runSupportAction<T>(
   if (loading) return;
   loading = true;
   render();
+  let statusMessage = successMessage;
   void action()
     .then((result) => {
       onSuccess(result);
-      setStatus(successMessage);
     })
-    .catch((error) => setStatus(friendlyError(error)))
+    .catch((error) => {
+      statusMessage = friendlyError(error);
+    })
     .finally(() => {
       loading = false;
       render();
+      setStatus(statusMessage);
     });
 }
 
@@ -1681,6 +1693,13 @@ function renderComplaints(): string {
   if (!me || !INTAKE_ROLES.has(role) || !me.storeId) return '';
 
   const openCount = supportCases.filter((c) => c.status === 'OPEN').length;
+  const loadBanner = supportCasesLoadError
+    ? `<div class="partner-sync-warning" role="alert">
+        <strong>Support cases could not be refreshed.</strong>
+        <p>${escapeHtml(supportCasesLoadError)}${supportCases.length ? ' Showing the last confirmed cases.' : ''}</p>
+        <button type="button" class="ghost" id="support-retry"${loading ? ' disabled' : ''}>Retry support sync</button>
+      </div>`
+    : '';
   const rows = supportCases.length
     ? supportCases.slice(0, 12).map((c) => {
         const id = String(c.id);
@@ -1713,7 +1732,9 @@ function renderComplaints(): string {
             ${reply}
           </article>`;
       }).join('')
-    : '<p class="muted">No support cases yet. Open a case below when you need help.</p>';
+    : supportCasesLoadError
+      ? ''
+      : '<p class="muted">No support cases yet. Open a case below when you need help.</p>';
 
   return `
     <section class="card" id="support-section">
@@ -1723,6 +1744,7 @@ function renderComplaints(): string {
           <p class="muted" style="margin:0;font-size:.85rem">Store support cases · ${openCount} open</p>
         </div>
       </div>
+      ${loadBanner}
       <div class="support-case-list">${rows}</div>
       <div class="support-new-case">
         <h3>Contact Faltu support</h3>
@@ -2198,6 +2220,7 @@ function render() {
       me = null;
       store = null;
       supportCases = [];
+      supportCasesLoadError = '';
       supportReplyDrafts.clear();
       supportNewSubject = '';
       supportNewMessage = '';
@@ -2558,6 +2581,9 @@ function render() {
   });
 
   // Support inbox: drafts survive re-render and all writes remain store-scoped.
+  bindEvent(document.querySelector('#support-retry'), 'click', () => {
+    void refresh().catch((error) => setStatus(friendlyError(error)));
+  });
   bindEvent(document.querySelector('#support-new-subject'), 'input', () => {
     supportNewSubject = (document.querySelector('#support-new-subject') as HTMLInputElement).value;
   });
@@ -2679,6 +2705,8 @@ function render() {
         .then(async (r) => {
           token = r.token;
           tokenDraft = '';
+          supportCases = [];
+          supportCasesLoadError = '';
           supportReplyDrafts.clear();
           supportNewSubject = '';
           supportNewMessage = '';
