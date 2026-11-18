@@ -65,8 +65,8 @@ export {
   saveRating,
   RATEABLE_STATUSES,
 } from './rating.js';
-export { buildStoreReport } from './report.js';
-export type { StoreReport, StoreReportBucket } from './report.js';
+export { buildStoreReport, buildTodayOpsSummary, startOfLocalDay } from './report.js';
+export type { StoreReport, StoreReportBucket, TodayOpsSummary, TodayStatusAggregate } from './report.js';
 export { buyerOrderCounts, topProducts } from './repository.js';
 export { countGrocerySubstitutionWindow, SUBSTITUTION_WINDOW_MS } from './metrics.js';
 export type { SubstitutionWindowCounts } from './metrics.js';
