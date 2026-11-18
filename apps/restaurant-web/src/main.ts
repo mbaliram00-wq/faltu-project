@@ -1888,6 +1888,8 @@ function bindPartnerNavigation(): void {
   const availableTargets = new Set(
     Array.from(document.querySelectorAll<HTMLElement>('.console-main [id]')).map((section) => section.id),
   );
+  // Kitchen staff can run orders but do not have owner business-report access.
+  if (String(me.role) === 'kitchen') availableTargets.delete('owner-hub');
   const items = resolvePartnerNavigationItems(availableTargets);
   nav.innerHTML = items
     .map((item) => `<a href="#${item.target}">${escapeHtml(item.label)}</a>`)
