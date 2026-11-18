@@ -16,6 +16,11 @@ describe('t', () => {
     expect(t('hi', 'tabs.orders')).toBe('ऑर्डर');
   });
 
+  it('uses Faltu-owned copy for the business insights shortcut', () => {
+    expect(t('en', 'tile.growth')).toBe('Business\\nInsights');
+    expect(t('hi', 'tile.growth')).toBe('कारोबार\\nकी जानकारी');
+  });
+
   it('localizes partner settlement statement details', () => {
     expect(t('en', 'more.ordersIncluded', { n: 3 })).toBe('3 orders included');
     expect(t('hi', 'more.ordersIncluded', { n: 3 })).toBe('3 ऑर्डर शामिल');
