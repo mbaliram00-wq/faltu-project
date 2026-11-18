@@ -61,7 +61,7 @@ describe('dark-store mobile data and mutation safety contracts', () => {
 
   it('searches orders by product, brand, barcode and pack metadata', async () => {
     const source = await appSource;
-    expect(source).toContain('[orders, products, orderView, statusFilter, search, invFor, slaMinutes, now]');
+    expect(source).toContain('[orders, products, inventory, inventoryReadAvailability, orderView, statusFilter, search, slaMinutes, now]');
     expect(source).toContain('matchesOrderFilter(\n          statusFilter,');
     expect(source).toContain('item.name');
     expect(source).toContain('product?.brand');
@@ -85,5 +85,15 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain('nextApi = createApiClient({');
     expect(source).toContain('getToken: () => nextToken');
     expect(source).toContain('await load({ quiet: true, api: nextApi })');
+  });
+
+  it('settles order and inventory reads independently and scopes mutations to their source data', async () => {
+    const source = await appSource;
+    expect(source).toContain("settleRead(() => activeApi.listOrders({ limit: 200, sort: 'created_desc' }))");
+    expect(source).toContain('settleRead(() => activeApi.listStoreInventory(sid))');
+    expect(source).toContain("scope === 'orders' ? ordersReadAvailability");
+    expect(source).toContain("scope === 'inventory' ? inventoryReadAvailability");
+    expect(source).toContain("disabled={inventoryReadAvailability !== 'available' || degraded}");
+    expect(source).toContain('Stock levels unavailable');
   });
 });
