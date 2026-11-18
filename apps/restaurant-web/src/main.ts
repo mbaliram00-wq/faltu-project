@@ -1150,7 +1150,7 @@ function renderBoard() {
         .join('')
     : '<tr><td colspan="4" class="muted">No active orders</td></tr>';
   return `
-    <section class="card">
+    <section class="card" id="board">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${shown.length})</h2>
       <div class="lane-row" role="group" aria-label="Order lanes">${laneChips}</div>
       <table>
@@ -1229,7 +1229,7 @@ function renderScopeHeader(): string {
     </div>`;
 }
 
-/** Swiggy's Business card: scope, window, the money pair, the way in. */
+/** Faltu business summary: outlet scope, reporting window and key measures. */
 function renderBusinessCard(): string {
   if (!business) return '';
   const b = business.window;
@@ -1326,8 +1326,8 @@ function renderScopePicker(): string {
     .join('');
   return `
     <section class="card" id="scope-section">
-      <h2 style="margin:0 0 .4rem;font-size:1rem">Outlets &amp; staff</h2>
-      <p class="muted" style="margin:0 0 .4rem;font-size:.85rem">Tick the outlets the board shows.</p>
+      <h2 style="margin:0 0 .4rem;font-size:1rem">Order board scope</h2>
+      <p class="muted" style="margin:0 0 .4rem;font-size:.85rem">Choose which authorised outlets appear in this order board.</p>
       ${rows}
       <div class="row" style="margin-top:.5rem">
         <button type="button" id="scope-apply">Apply</button>
@@ -1634,7 +1634,7 @@ const SPARK_SUGGESTIONS = [
   'Were there many cancellations?',
 ];
 
-/** Swiggy's Finance destination: the store's weekly settlement statements. */
+/** Weekly settlement summaries returned by the payout API. */
 function renderFinance(): string {
   const body = settlements.length
     ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view.</p>
@@ -1651,7 +1651,7 @@ function renderFinance(): string {
   return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${body}</section>`;
 }
 
-/** Swiggy's Complaints destination: the store's support cases. */
+/** Store-scoped support cases for the restaurant partner. */
 function renderComplaints(): string {
   const body = supportCases.length
     ? `<table><thead><tr><th>Subject</th><th>Intent</th><th>Status</th><th>Opened</th></tr></thead><tbody>
@@ -1752,14 +1752,14 @@ function splitDishRatings(
  * Faltu serves the same destinations from one dashboard, so the side nav
  * scrolls to the matching section.
  */
-/** Swiggy's Business card tabs (partner app, measured 2026-10-21). */
+/** Business views available in the Faltu partner console. */
 const BUSINESS_TABS = [
   { id: 'sales', label: 'Sales' },
   { id: 'feedback', label: 'Feedback' },
   { id: 'customers', label: 'Customers' },
 ] as const;
 
-/** Swiggy partner-app auth copy (measured 2026-10-21) — see the mobile screen. */
+/** Faltu partner onboarding steps, shared by the web sign-in surface. */
 const AUTH_STEPS = [
   { step: 'STEP 1', title: 'Sign in with your phone number' },
   { step: 'STEP 2', title: 'Verify the OTP we text you' },
@@ -1789,8 +1789,7 @@ function renderAuthCard(): string {
   const policy = authPolicy
     ? `<p class="muted">${authPolicy.otpLength}-digit code · expires in ${Math.round(authPolicy.expiresIn / 60)} min · ${authPolicy.remainingAttempts} attempt(s) left</p>`
     : '';
-  // Swiggy's auth screen: wordmark + headline, then the white "Get Started"
-  // card, then the 3-step panel and the documents list.
+  // Faltu's phone-first sign-in: branded introduction, form, steps and documents.
   const shell = (card: string) => `
     <div class="auth-shell">
       <div class="auth-brand">
@@ -1892,7 +1891,7 @@ function bindPartnerNavigation(): void {
   const items = resolvePartnerNavigationItems(availableTargets);
   nav.innerHTML = items
     .map((item) => `<a href="#${item.target}">${escapeHtml(item.label)}</a>`)
-    .join('\\n');
+    .join('');
   nav.hidden = items.length === 0;
 
   const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>('a[href^="#"]'));
@@ -1928,7 +1927,13 @@ function bindPartnerNavigation(): void {
     sections.forEach((section) => partnerSectionObserver?.observe(section));
   }
 
-  const hashTarget = decodeURIComponent(window.location.hash.slice(1));
+  const rawHash = window.location.hash.slice(1);
+  let hashTarget = '';
+  try {
+    hashTarget = decodeURIComponent(rawHash);
+  } catch {
+    // Ignore malformed external fragments; the section observer remains active.
+  }
   if (availableTargets.has(hashTarget)) setCurrent(hashTarget);
 }
 
