@@ -126,7 +126,9 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain('todayOpsSummary.revenuePaisa');
     expect(source).toContain('todayOpsSummary.delivered');
     expect(source).toContain('reportReadAvailability !== \'available\' || !todayOpsSummary');
-    expect(source).not.toContain('summarizeOrders(orders.filter((o) => Date.parse(String(o.createdAt ??'))');
+    expect(source).not.toContain('summarizeOrders(orders.filter(');
+    expect(source).not.toContain('todayStart');
+    expect(source).not.toContain('todaySummary');
     expect(source).not.toContain('Daily totals are hidden while older order pages remain unloaded');
   });
 });
