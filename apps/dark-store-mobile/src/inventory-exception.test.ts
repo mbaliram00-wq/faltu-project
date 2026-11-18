@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InventoryLevel } from '@faltu/api-client';
-import { confirmedAvailableForProduct, hasConfirmedInventoryShortage } from './inventory-exception';
+import { confirmedAvailableForProduct, confirmedReservedForProduct, hasConfirmedInventoryShortage } from './inventory-exception';
 
 const inventory: InventoryLevel[] = [
   { storeId: 'store-1', productId: 'milk', available: 0, reserved: 0 },
@@ -33,6 +33,15 @@ describe('confirmed inventory quantities', () => {
     for (const productId of ['null-stock', 'string-stock', 'nan-stock', 'infinite-stock']) {
       expect(confirmedAvailableForProduct(true, productId, invalid)).toBeNull();
     }
+  });
+  it('keeps malformed or unavailable reserved quantities unknown', () => {
+    expect(confirmedReservedForProduct(false, 'milk', inventory)).toBeNull();
+    expect(confirmedReservedForProduct(true, 'missing', [])).toBe(0);
+    expect(confirmedReservedForProduct(true, 'milk', inventory)).toBe(0);
+    const invalid = [
+      { storeId: 'store-1', productId: 'bad-reserved', available: 4, reserved: null },
+    ] as unknown as InventoryLevel[];
+    expect(confirmedReservedForProduct(true, 'bad-reserved', invalid)).toBeNull();
   });
 });
 
