@@ -1044,7 +1044,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   orderRoutes.get('/', requireAuth, asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const filter = listFilter(req as { query: Record<string, unknown> });
-    const cursorMode = req.query['pagination'] === 'cursor';
+    const rawPagination = req.query['pagination'];
+    if (rawPagination !== undefined && rawPagination !== 'cursor') {
+      throw badRequest('pagination must be cursor when supplied');
+    }
+    const cursorMode = rawPagination === 'cursor';
     const rawCursor = req.query['cursor'];
     if (rawCursor !== undefined && (typeof rawCursor !== 'string' || !rawCursor)) {
       throw badRequest('cursor must be a non-empty order UUID');
