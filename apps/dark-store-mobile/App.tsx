@@ -47,6 +47,7 @@ import {
   type StoreProduct,
   type DispatchQueueItem,
   type RiderLoad,
+  type StoreReport,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { statusTone, summarizeOrders, statusLabel, sortOrdersForOps, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
@@ -212,6 +213,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [inventoryReadAvailability, setInventoryReadAvailability] = useState<ReadAvailability>('unknown');
   const [inventoryReadError, setInventoryReadError] = useState('');
   const [inventoryLastSyncAt, setInventoryLastSyncAt] = useState<Date | null>(null);
+  const [reportReadAvailability, setReportReadAvailability] = useState<ReadAvailability>('unknown');
+  const [reportReadError, setReportReadError] = useState('');
+  const [todayOpsSummary, setTodayOpsSummary] = useState<StoreReport['todayOps'] | null>(null);
+  const [reportLastSyncAt, setReportLastSyncAt] = useState<Date | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [supplyAvailable, setSupplyAvailable] = useState<boolean | null>(null);
   const [statementsAvailable, setStatementsAvailable] = useState<boolean | null>(null);
@@ -299,6 +304,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setInventoryReadAvailability('unknown');
     setInventoryReadError('');
     setInventoryLastSyncAt(null);
+    setReportReadAvailability('unknown');
+    setReportReadError('');
+    setTodayOpsSummary(null);
+    setReportLastSyncAt(null);
     setDispatchQueue([]);
     setRiderLoads([]);
     setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
@@ -448,6 +457,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       ordersLoadMoreInFlight.current = false;
       setInventoryReadAvailability('loading');
       setInventoryReadError('');
+      setReportReadAvailability('loading');
+      setReportReadError('');
       try {
         const u = await activeApi.me();
         if (requestId !== loadRequestId.current) return;
@@ -469,6 +480,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           setInventoryReadAvailability('unavailable');
           setInventoryReadError('This session has no store claim. Select a store-scoped session.');
           setInventoryLastSyncAt(null);
+          setReportReadAvailability('unavailable');
+          setReportReadError('This session has no store claim.');
+          setTodayOpsSummary(null);
+          setReportLastSyncAt(null);
           setOrdersCapped(false);
           setOrdersNextOffset(0);
           setOpsReadAvailability({ store: 'unavailable', dispatchQueue: 'unavailable', riderLoads: 'unavailable' });
@@ -476,9 +491,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
         }
-        const [ordersResult, inventoryResult, qResult, loadsResult, storeResult] = await Promise.all([
+        const [ordersResult, inventoryResult, reportResult, qResult, loadsResult, storeResult] = await Promise.all([
           settleRead(() => activeApi.listOrders({ limit: 200, sort: 'created_desc' })),
           settleRead(() => activeApi.listStoreInventory(sid)),
+          settleRead(() => activeApi.getStoreReport(sid, 7)),
           activeApi.listDispatchQueue()
             .then((data) => ({ data, status: 'available' as const }))
             .catch(() => ({ data: [] as DispatchQueueItem[], status: 'unavailable' as const })),
@@ -513,6 +529,19 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         } else {
           setInventoryReadAvailability('unavailable');
           setInventoryReadError(friendlyError(inventoryResult.error));
+        }
+
+        if (reportResult.status === 'available' && reportResult.data.todayOps) {
+          setTodayOpsSummary(reportResult.data.todayOps);
+          setReportReadAvailability('available');
+          setReportReadError('');
+          setReportLastSyncAt(new Date());
+        } else {
+          setTodayOpsSummary(null);
+          setReportReadAvailability('unavailable');
+          setReportReadError(reportResult.status === 'unavailable'
+            ? friendlyError(reportResult.error)
+            : 'The server did not return a daily operations summary');
         }
 
         setDispatchQueue(qResult.data);
@@ -558,6 +587,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           setOrdersReadAvailability('unavailable');
           setInventoryReadAvailability('unavailable');
           setInventoryReadError(friendlyError(e));
+          setReportReadAvailability('unavailable');
+          setReportReadError(friendlyError(e));
+          setTodayOpsSummary(null);
           say(friendlyError(e), 'error');
         }
       } finally {
@@ -627,6 +659,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setInventoryReadAvailability('unknown');
       setInventoryReadError('');
       setInventoryLastSyncAt(null);
+      setReportReadAvailability('unknown');
+      setReportReadError('');
+      setTodayOpsSummary(null);
+      setReportLastSyncAt(null);
       setDispatchQueue([]);
       setRiderLoads([]);
       setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
@@ -1049,29 +1085,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   /* ── Derived ─────────────────────────────────────────────────────────── */
 
   const summary = useMemo(() => summarizeOrders(orders), [orders]);
-  const todayStart = useMemo(() => {
-    try {
-      const tz = store?.timezone || undefined;
-      const nowD = new Date();
-      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(nowD);
-      const y = Number(parts.find((x) => x.type === 'year')?.value);
-      const m = Number(parts.find((x) => x.type === 'month')?.value);
-      const d = Number(parts.find((x) => x.type === 'day')?.value);
-      let start = Date.UTC(y, m - 1, d);
-      const hhmm = new Intl.DateTimeFormat('en-CA', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(start));
-      const [hh, mm] = hhmm.split(':').map(Number);
-      start -= (hh * 3600 + mm * 60) * 1000;
-      return start;
-    } catch {
-      const d = new Date();
-      d.setHours(0, 0, 0, 0);
-      return d.getTime();
-    }
-  }, [store?.timezone]);
-  const todaySummary = useMemo(
-    () => summarizeOrders(orders.filter((o) => Date.parse(String(o.createdAt ?? '')) >= todayStart)),
-    [orders, todayStart],
-  );
   const recentOrders = useMemo(
     () =>
       [...orders]
@@ -1659,24 +1672,24 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         <Btn title="Scan" icon="camera" compact onPress={() => setTab('inventory')} accessibilityHint="Opens stock to scan a barcode" />
       </View>
       <SectionTitle>Created today</SectionTitle>
-      {ordersCapped ? (
+      {reportReadAvailability === 'loading' ? (
+        <SkeletonList rows={1} />
+      ) : reportReadAvailability !== 'available' || !todayOpsSummary ? (
         <Text style={{ color: colors.statusWarning, fontSize: 12, marginTop: space.xs }}>
-          Daily totals are hidden while older order pages remain unloaded. Load the remaining pages in Orders for a complete summary within the API window.
+          Daily summary unavailable{reportReadError ? ` — ${reportReadError}` : ''}. Refresh to retry.
         </Text>
-      ) : loading && orders.length === 0 ? (
-        <SkeletonList rows={3} />
       ) : (
         <>
           <View style={styles.kpiGrid}>
-            <Kpi value={todaySummary.total ? paisa(todaySummary.revenuePaisa) : '—'} label="Sales" />
-            <Kpi value={String(todaySummary.total)} label="Orders" />
-            <Kpi value={todaySummary.total ? paisa(todaySummary.avgOrderPaisa) : '—'} label="AOV" />
+            <Kpi value={todayOpsSummary.total ? paisa(todayOpsSummary.revenuePaisa) : '—'} label="Sales" />
+            <Kpi value={String(todayOpsSummary.total)} label="Orders" />
+            <Kpi value={todayOpsSummary.total ? paisa(todayOpsSummary.avgOrderPaisa) : '—'} label="AOV" />
           </View>
           <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: space.xs }}>
-            {todaySummary.total === 0
-              ? `No orders created since midnight${toAccept.length > 0 ? ` · ${toAccept.length} still waiting from earlier` : ''}.`
-              : `${deliveredToday} delivered · ${cancelledToday} cancelled · ${inDeliveryToday} in delivery`}{' '}
-            · {lastSyncAt ? `updated ${relativeTime(lastSyncAt.toISOString(), now)}` : 'not synced yet'}
+            {todayOpsSummary.total === 0
+              ? 'No orders created today.'
+              : `${todayOpsSummary.delivered} delivered · ${todayOpsSummary.cancelled} cancelled · ${todayOpsSummary.inDelivery} in delivery`}{' '}
+            · {reportLastSyncAt ? `updated ${relativeTime(reportLastSyncAt.toISOString(), now)}` : 'not synced yet'}
           </Text>
         </>
       )}
