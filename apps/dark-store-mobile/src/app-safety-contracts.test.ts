@@ -106,4 +106,16 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain('No confirmed out-of-stock products');
     expect(source).not.toContain('?.available ?? 0');
   });
+
+  it('pages older orders with the existing bounded offset API and rejects stale page results', async () => {
+    const source = await appSource;
+    expect(source).toContain("api.listOrders({ limit: 200, offset, sort: 'created_desc' })");
+    expect(source).toContain('offset > 10_000');
+    expect(source).toContain('setOrdersNextOffset(offset + page.length)');
+    expect(source).toContain('const seen = new Set(current.map((order) => String(order.id)))');
+    expect(source).toContain('generation !== loadRequestId.current');
+    expect(source).toContain('ListFooterComponent={ordersCapped ?');
+    expect(source).toContain('Search and counts apply only to pages loaded so far.');
+    expect(source).toContain('Daily totals are hidden while older order pages remain unloaded');
+  });
 });
