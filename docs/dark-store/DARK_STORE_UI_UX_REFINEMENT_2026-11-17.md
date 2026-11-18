@@ -250,3 +250,13 @@ After the source, regression-test and generated-catalogue commits, the latest PR
 - The raw GitHub Jobs API for both exact-head runs reports `runner_id: 0`, an empty runner name and zero steps for every applicable job. Representative timestamps are 2026-11-18 01:47:09–01:47:13 UTC.
 - No TypeScript, Vitest, Vite, Expo, Gradle, integration or Docker command is reported as executed. Commit status has no individual status records.
 - This remains a runner-allocation/observability blocker consistent with issue #54. It neither proves source failure nor supplies passing verification. Do not promote or merge the PR.
+
+### Final exact-head check — 2026-11-18
+
+The catalogue path-order correction advanced the branch to `86dacf201496ec13df19e85f746f528d4cb52347`.
+
+- CI run [44218712215](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44218712215): five jobs returned; gate, integration, Docker and required-result failed, Expo matrix skipped. Applicable jobs had zero steps; raw Jobs API runner IDs were `0` (or null for the skipped matrix).
+- Mobile CI run [44218712593](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44218712593): all 18 jobs failed with zero steps and runner ID `0`.
+- Jobs completed roughly 1–2 seconds after start. The run metadata contains no test/build execution evidence and no individual commit statuses.
+- The current test catalogue has 354 unit-test rows, no duplicate paths, generator-compatible default lexical ordering, date `2026-11-18`, and all 12 paths added in the previous sync pass. The generator's `--check` command itself remains unexecuted because no checkout/runner execution was available.
+- PR #278 remains draft and based on PR #277. No merge, rebase, release or device verification was performed.
