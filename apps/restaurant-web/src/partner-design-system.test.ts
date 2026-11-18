@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
 
 describe('restaurant partner console design system', () => {
   it('uses shared Faltu accent tokens instead of a competitor palette', () => {
@@ -15,6 +16,13 @@ describe('restaurant partner console design system', () => {
     expect(css).toContain('grid-template-columns: minmax(12rem, 14rem) minmax(0, 1fr)');
     expect(css).toContain('.side-nav {');
     expect(css).toContain('position: sticky;');
+  });
+
+  it('highlights the active section and links only to real rendered anchors', () => {
+    expect(css).toContain('.side-nav a[aria-current="location"]');
+    for (const target of ['board', 'intake-section', 'menu-section', 'owner-hub', 'feedback-section', 'support-section', 'finance-section', 'grow-section', 'outlets-section', 'notifications-section']) {
+      expect(main).toContain(`id="${target}"`);
+    }
   });
 
   it('switches the section rail to horizontal scrolling on small screens', () => {
