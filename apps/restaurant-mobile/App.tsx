@@ -2940,7 +2940,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     }
   };
 
-  /** Swiggy's home tile grid — the way into every business surface. */
+  /** Faltu business shortcuts — only surfaces backed by real workflows. */
   const renderFeatureTiles = () => (
     <View style={{ paddingHorizontal: space.md, marginTop: space.md }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
