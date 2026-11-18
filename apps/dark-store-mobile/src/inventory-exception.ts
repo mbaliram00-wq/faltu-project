@@ -6,9 +6,26 @@ export interface ShortageCheckItem {
 }
 
 /**
+ * Return a quantity only when the inventory snapshot is confirmed and the
+ * row contains a finite number. A missing row is zero only after a successful
+ * complete inventory read; malformed or unavailable data remains unknown.
+ */
+export function confirmedAvailableForProduct(
+  inventoryAvailable: boolean,
+  productId: string,
+  inventory: readonly InventoryLevel[],
+): number | null {
+  if (!inventoryAvailable) return null;
+  const level = inventory.find((row) => String(row.productId) === String(productId));
+  if (!level) return 0;
+  return typeof level.available === 'number' && Number.isFinite(level.available)
+    ? level.available
+    : null;
+}
+
+/**
  * Only surface a picking shortage when the store inventory snapshot was
- * successfully loaded. A missing row means zero only after a successful
- * complete inventory read; a failed/stale read is unknown, never zero.
+ * successfully loaded. Substituted lines do not create an original-SKU alert.
  */
 export function hasConfirmedInventoryShortage(
   inventoryAvailable: boolean,
@@ -18,8 +35,7 @@ export function hasConfirmedInventoryShortage(
   if (!inventoryAvailable) return false;
   return items.some((item) => {
     if (item.substituteOfProductId) return false;
-    const level = inventory.find((row) => String(row.productId) === String(item.productId));
-    const available = level ? Number(level.available) : 0;
-    return Number.isFinite(available) && available <= 0;
+    const available = confirmedAvailableForProduct(inventoryAvailable, item.productId, inventory);
+    return available !== null && available <= 0;
   });
 }
