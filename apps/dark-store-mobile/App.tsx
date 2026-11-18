@@ -164,7 +164,7 @@ export default function App() {
   }, []);
   return (
     <SafeAreaProvider>
-      <ThemeProvider dark={dark} floor>
+      <ThemeProvider dark={dark}>
         <PartnerShell dark={dark} themeMode={themeMode} setThemeMode={setThemeModePersist} />
       </ThemeProvider>
     </SafeAreaProvider>
