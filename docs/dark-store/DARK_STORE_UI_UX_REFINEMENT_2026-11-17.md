@@ -212,3 +212,32 @@ These are source-level changes only. Unit tests, typecheck, Android build, emula
 - Order-history reads are invalidated when the order screen changes or unmounts, preventing late results from leaking into the next order's history.
 - Added pure latest-request helper tests and floor-workflow contract coverage for candidate/session and order-screen ownership.
 - These tests are authored but not run in this GitHub-only session. CI, typecheck, Expo build, emulator/device, and TalkBack verification remain outstanding.
+
+## Visual-system and inventory refinement — 2026-11-18
+
+### Implementation changes
+
+32. **Shared semantic palette:** removed the dark-store web-only yellow/paper overrides. The web shell now consumes the shared Faltu light/dark semantic tokens for page surfaces, accent actions, borders and text. The ops mark and active tab foreground use the token's contrast-aware on-accent colour.
+33. **Native token parity:** removed the mobile `FLOOR_LIGHT` override and the `floor` ThemeProvider prop. Dark Store mobile now uses the same `useFaltuTheme({ dark })` semantic light/dark system as the other Faltu apps.
+34. **Primary action contrast:** native primary buttons use `colors.accent` and `colors.textOnAccentPrimary`. This token deliberately changes its foreground with the light/dark palette; it avoids white-on-mint contrast failures.
+35. **Status and navigation semantics:** store availability indicators use semantic success/warning/error tokens. Selected mobile navigation and filter chips use semantic accent surfaces and contrast-aware foregrounds in both themes.
+36. **Elevation consistency:** web cards use shared `--shadow-sm` and `--radius-lg`; native cards/KPIs use the theme's `colors.shadow` token rather than a fixed black shadow.
+37. **Inventory scan affordance:** the native inventory search row has a labelled Scan action with an accessibility label/hint and the existing permission-denied typed-barcode fallback remains available.
+38. **Product identity truth:** native inventory rows show shelf/location and barcode only when the catalogue response supplies those values. The UI does not invent a shelf/bin location.
+39. **Count-mode separation:** while physical count mode is active, tapping a stock row no longer opens the stock-adjustment sheet. The row is disabled as an adjustment action and its accessibility copy directs the operator to the count field.
+40. **Regression coverage:** added web and mobile visual-theme contract tests for token usage, light/dark contrast tokens, inventory scan affordance, optional location/barcode metadata and count-mode tap behaviour.
+41. **Generated test inventory:** regenerated `docs/TEST_CATALOG.md` on 2026-11-18 to include all 12 unit-test files that were absent from the branch's checked-in catalogue, including the two new visual-theme contract tests. Test counts are derived from the test declarations in source; this update is not evidence that those tests executed.
+
+### Source-level review
+
+- Web CSS no longer contains the dark-store yellow/paper colour overrides (`#F8CB46`, `#E6B423`, `#F6F3EA`, `#FDFCF8`).
+- Native dark-store UI no longer contains the `FLOOR_LIGHT` palette, the prior fixed primary yellow, or the old hardcoded floor green.
+- Light primary foreground/background contrast from the shared tokens is approximately 5.47:1; dark primary contrast is approximately 7.77:1. The active light tab combination is approximately 4.86:1. These are token-based calculations, not screenshot measurements.
+- The tests were read back from the branch and the generated catalogue includes all 12 previously missing paths. No local TypeScript, Vitest, Vite, Expo, Gradle or browser command was executed in this GitHub-only session.
+
+### Verification blocker and release state
+
+- GitHub Actions run attempt 2 for head `ebbc72cb8b716f79ebdfb8fb3484f6698a9bf791` still returned runner ID `0`, no runner name, empty step arrays and `BlobNotFound` job logs for both CI and Mobile CI. Re-running the jobs did not change that result.
+- Repository issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) records the same pre-runner failure pattern. The exact cause is still unknown; the metadata does not establish a source-code failure or a passing test/build.
+- No web screenshot, browser interaction, emulator, physical Android, camera-permission, TalkBack, offline-network or Moto G85 verification is claimed.
+- PR #278 remains a draft stacked on PR #277. Keep it draft and do not merge or retarget it until PR #277 is resolved, exact-head CI has actual steps and green results, and web/mobile/device checks pass.
