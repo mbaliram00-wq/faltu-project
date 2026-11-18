@@ -573,6 +573,10 @@ html.partner-console .side-nav a:focus-visible {
   background: var(--color-bg-raised);
 }
 
+#restaurant-main section[id] {
+  scroll-margin-top: 5.75rem;
+}
+
 .console-main :where(button, input:not([type='checkbox']), select, textarea) {
   max-width: 100%;
 }
