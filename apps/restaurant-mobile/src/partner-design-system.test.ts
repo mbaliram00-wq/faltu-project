@@ -12,6 +12,10 @@ describe('restaurant partner mobile design system', () => {
     expect(auth).not.toContain('#e8541f');
   });
 
+  it('keeps compact controls at accessible touch size', () => {
+    expect(ui).toContain("btnCompact: { minHeight: 44");
+  });
+
   it('uses larger rounded information surfaces and readable KPI type', () => {
     expect(ui).toContain('borderRadius: radius.lg');
     expect(ui).toContain('minHeight: 76');
