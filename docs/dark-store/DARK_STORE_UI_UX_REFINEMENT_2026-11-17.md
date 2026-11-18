@@ -344,3 +344,29 @@ A follow-up review of the native stock surface found that null/string/non-finite
 ### Verification boundary
 
 Changes and tests were read back from the feature branch. No local Vitest, TypeScript, Expo, Android, emulator or device command was executed. GitHub Actions has repeatedly failed before returning any runner steps on this PR; exact-head checks must be inspected again after this commit. Keep PR #278 draft and stacked on PR #277 until executable CI and device/accessibility verification pass.
+
+
+## Native order-history pagination — 2026-11-18
+
+Repository inspection confirmed that the existing order API already supports `limit` (1–200) and `offset` (0–10,000), with store scoping resolved from the authenticated session. The native app had not used that capability and stopped at its first 200 rows.
+
+### Implemented
+
+- Added an explicit **Load older orders** action to the Orders list; it requests the next 200-row page only when the operator asks.
+- Appends older results while de-duplicating order IDs, so an overlapping page does not render duplicate cards.
+- Ignores a page response if a refresh, sign-out or store switch has advanced the load generation.
+- Resets pagination state on sign-out, outlet switch and fresh load.
+- Keeps local search/filter counts explicitly scoped to the pages already loaded.
+- Keeps Home attention counts and daily KPIs marked incomplete while another page remains; daily totals become visible only after a short final page confirms the loaded window is exhausted.
+- Stops at the existing API offset ceiling (10,000; at most 10,200 rows with 200-row pages) and tells operators to narrow date/status filters rather than implying unlimited history.
+- Fixed a malformed JSX opening tag in the Orders search row found during the same source pass.
+
+### Limitations
+
+- This is offset pagination, not a snapshot cursor. Concurrent order inserts can cause overlap; client-side ID de-duplication prevents duplicate cards, but stable cursor pagination remains the stronger long-term solution.
+- The API offset ceiling means very old records beyond the accessible window still require narrower server filters or a cursor-based endpoint.
+- No new backend contract was invented; the implementation uses the already-supported route/client parameters.
+
+### Verification boundary
+
+Pagination and regression-contract source were read back from GitHub. Tests/typecheck/Expo build were not executed because the available GitHub Actions runs have no runner steps/logs. No Android device, TalkBack, network interruption or production-store verification is claimed.
