@@ -2755,11 +2755,36 @@ const storeReportForStores = async (storeIds: string[], days: number): Promise<S
       }),
     ),
   )).flat();
+  const settledTodayRows = (await Promise.all(
+    [...storesByTimeZone.entries()].map(([timeZone, ids]) =>
+      prisma.order.findMany({
+        where: {
+          storeId: { in: ids },
+          status: 'SETTLED',
+          createdAt: { gte: startOfLocalDay(nowMs, timeZone), lte: new Date(nowMs) },
+        },
+        select: { id: true, totalPaisa: true },
+      }),
+    ),
+  )).flat();
+  const refundedToday = settledTodayRows.length
+    ? await prisma.payment.findMany({
+        where: { orderId: { in: settledTodayRows.map((row) => row.id) }, status: 'REFUNDED' },
+        select: { orderId: true },
+      })
+    : [];
+  const refundedOrderIds = new Set(refundedToday.map((row) => row.orderId));
+  const refundedSettled = {
+    settledCount: refundedOrderIds.size,
+    settledTotalPaisa: settledTodayRows
+      .filter((row) => refundedOrderIds.has(row.id))
+      .reduce((sum, row) => sum + row.totalPaisa, 0),
+  };
   const todayOps = buildTodayOpsSummary(todayGroups.map((group) => ({
     status: group.status,
     count: group._count._all,
     totalPaisa: group._sum.totalPaisa ?? 0,
-  })));
+  })), refundedSettled);
   const rows = await prisma.order.findMany({
     where: { storeId: { in: storeIds }, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
     select: { id: true, status: true, totalPaisa: true, createdAt: true },
