@@ -160,6 +160,26 @@ export function makeMockClient(scenario: ScenarioKey) {
     async listOrders() {
       return state.orders.map(toOrder);
     },
+    async listStoreOrderPage(opts?: { limit?: number; cursor?: string }) {
+      const sorted = state.orders
+        .map(toOrder)
+        .sort((a, b) =>
+          String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')) ||
+          String(b.id).localeCompare(String(a.id)),
+        );
+      const start = opts?.cursor
+        ? sorted.findIndex((order) => String(order.id) === opts.cursor) + 1
+        : 0;
+      if (opts?.cursor && start === 0) throw new Error('Order cursor not found — refresh the queue');
+      const limit = Math.min(200, Math.max(1, Math.floor(Number(opts?.limit ?? 200)) || 200));
+      const items = sorted.slice(start, start + limit);
+      const hasMore = start + items.length < sorted.length;
+      return {
+        items,
+        nextCursor: hasMore ? String(items[items.length - 1]?.id ?? '') || null : null,
+        hasMore,
+      };
+    },
     async getOrderTimeline(id: string): Promise<OrderTimeline> {
       const o = state.orders.find((x) => x.id === id);
       if (!o) throw new Error('not found');
