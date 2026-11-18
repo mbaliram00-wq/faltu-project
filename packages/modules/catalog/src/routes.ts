@@ -1110,6 +1110,10 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
           byHour: Array.from({ length: 24 }, () => 0),
           byDay: Array.from({ length: days }, () => 0),
           prevByDay: Array.from({ length: days }, () => 0),
+          todayOps: {
+            total: 0, open: 0, unaccepted: 0, preparing: 0, readyToDispatch: 0,
+            inDelivery: 0, delivered: 0, cancelled: 0, revenuePaisa: 0, avgOrderPaisa: 0,
+          },
         };
       res.json({ outlets, days, ...report });
     }),
