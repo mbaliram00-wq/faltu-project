@@ -2764,7 +2764,7 @@ const storeReportForStores = async (storeIds: string[], days: number): Promise<S
     where: { storeId: { in: storeIds }, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
     select: { id: true, status: true, totalPaisa: true, createdAt: true },
     take: 20_000,
-  }));
+  });
   // Money returned to the buyer is not sales; SETTLED rows hide that, so
   // check the payment ledger for the settled ones only.
   const settledIds = rows.filter((r) => r.status === 'SETTLED').map((r) => r.id);
