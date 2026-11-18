@@ -87,11 +87,27 @@ export function buildTodayOpsSummary(
     avgOrderPaisa: 0,
   };
   let revenueOrderCount = 0;
-
+  // Store reports can combine outlets in different timezones. Merge equal
+  // statuses first so the single refunded-settlement adjustment is applied
+  // once across the combined business summary.
+  const groupedByStatus = new Map<string, TodayStatusAggregate>();
   for (const group of groups) {
     const status = String(group.status);
     const count = Number.isSafeInteger(group.count) && group.count > 0 ? group.count : 0;
     const amount = Number.isSafeInteger(group.totalPaisa) && group.totalPaisa >= 0 ? group.totalPaisa : 0;
+    const existing = groupedByStatus.get(status);
+    if (existing) {
+      existing.count += count;
+      existing.totalPaisa += amount;
+    } else {
+      groupedByStatus.set(status, { status, count, totalPaisa: amount });
+    }
+  }
+
+  for (const group of groupedByStatus.values()) {
+    const status = String(group.status);
+    const count = group.count;
+    const amount = group.totalPaisa;
     summary.total += count;
     if ((OPEN_ORDER_STATUSES as readonly string[]).includes(status)) summary.open += count;
     if (status === 'PAYMENT_CONFIRMED') summary.unaccepted += count;
