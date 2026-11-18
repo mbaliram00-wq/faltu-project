@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const ui = readFileSync(new URL('./ui.tsx', import.meta.url), 'utf8');
 const auth = readFileSync(new URL('./auth-copy.ts', import.meta.url), 'utf8');
+const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
 
 describe('restaurant partner mobile design system', () => {
   it('uses the shared Faltu light/dark palette, not a competitor palette', () => {
@@ -14,6 +15,12 @@ describe('restaurant partner mobile design system', () => {
 
   it('keeps compact controls at accessible touch size', () => {
     expect(ui).toContain("btnCompact: { minHeight: 44");
+  });
+
+  it('keeps order filters, menu tabs and rating ranges at 44dp minimum height', () => {
+    expect(app).toContain('minHeight: 44,');
+    expect(app).toContain("fontSize: 11, fontWeight: '600', color: active ? colors.accent");
+    expect(app).toContain('<SectionTitle>Staff</SectionTitle>');
   });
 
   it('uses larger rounded information surfaces and readable KPI type', () => {
