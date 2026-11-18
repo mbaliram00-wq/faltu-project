@@ -2732,10 +2732,23 @@ const storeReportForStores = async (storeIds: string[], days: number): Promise<S
   // Operational home KPIs are a database aggregate, never derived from the
   // 200-card order window or the historical chart sample. Group outlets by
   // their own city timezone so partner "All Outlets" uses each local day.
-  const storeTimeZones = await Promise.all(storeIds.map(async (storeId) => ({
-    storeId,
-    timeZone: (await getStoreFulfillment(storeId))?.timezone || 'Asia/Kolkata',
-  })));
+  // Warm the shared city/timezone cache before resolving outlet metadata
+  // concurrently. Otherwise a cold All Outlets request can issue one full
+  // city/store lookup per outlet during the first report request.
+  await getStoreFulfillment(storeIds[0]!);
+  const storeTimeZones = await Promise.all(storeIds.map(async (storeId) => {
+    const configuredTimeZone = (await getStoreFulfillment(storeId))?.timezone;
+    let timeZone = 'Asia/Kolkata';
+    if (configuredTimeZone) {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: configuredTimeZone });
+        timeZone = configuredTimeZone;
+      } catch {
+        // Invalid/missing outlet timezone must not make daily reporting fail.
+      }
+    }
+    return { storeId, timeZone };
+  }));
   const storesByTimeZone = new Map<string, string[]>();
   for (const entry of storeTimeZones) {
     const ids = storesByTimeZone.get(entry.timeZone) ?? [];
