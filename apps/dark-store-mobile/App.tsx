@@ -789,13 +789,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         scope === 'orders' ? ordersReadAvailability
         : scope === 'inventory' ? inventoryReadAvailability
         : scope === 'store' ? opsReadAvailability.store
-        : scope === 'dispatch' ? opsReadAvailability.dispatchQueue
+        : scope === 'dispatch'
+          ? (ordersReadAvailability !== 'available' ? ordersReadAvailability : opsReadAvailability.dispatchQueue)
         : null;
       if (requiredRead !== null && requiredRead !== 'available') {
         const label = scope === 'orders' ? 'Orders'
           : scope === 'inventory' ? 'Stock levels'
           : scope === 'store' ? 'Store status'
-          : 'Dispatch queue';
+          : (ordersReadAvailability !== 'available' ? 'Orders' : 'Dispatch queue');
         say(requiredRead === 'loading'
           ? `${label} are still syncing — retry after refresh`
           : `${label} are not confirmed — refresh before continuing`, 'warning');
@@ -859,14 +860,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       const a = await api.assignDispatch(id);
       await load({ quiet: true });
       return `Dispatched ${short(id)} · rider ${short(String(a.riderId ?? '—'))}`;
-    });
+    }, 'dispatch');
 
   const offerOrder = (id: string) =>
     run(`offer:${id}`, async () => {
       const r = await api.createDispatchOffers(id);
       await load({ quiet: true });
       return `Offered ${short(id)} to ${r.count} rider(s)`;
-    });
+    }, 'dispatch');
 
   /** Issue a single-use, ten-minute pickup code for an assigned grocery order. */
   const issuePickupHandover = (id: string) =>
@@ -925,7 +926,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       const r = await api.autoAssignDispatch();
       await load({ quiet: true });
       return `Auto-assigned ${r.count} order(s)`;
-    });
+    }, 'dispatch');
 
   const resolveScan = (code: string) => {
     const b = code.trim();
@@ -983,7 +984,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         }
         return `Restock saved · refresh stock to confirm ${short(productId)}`;
       }
-    });
+    }, 'inventory');
   };
 
   const markRead = (id: string) =>
@@ -991,14 +992,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       await api.markNotificationRead(id);
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
       return 'Marked read';
-    });
+    }, 'none');
 
   const markAllRead = () =>
     run('read:all', async () => {
       const r = await api.markAllNotificationsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       return `Marked ${r.updated} read`;
-    });
+    }, 'none');
 
   /* ── Derived ─────────────────────────────────────────────────────────── */
 
@@ -1452,7 +1453,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 variant={storeStatus === 'Open' ? 'ghost' : 'soft'}
                 compact
                 disabled={degraded}
-                onPress={storeStatus === 'Busy' || storeStatus === 'Paused' ? () => void run('store-pause', async () => { const u = await api.setStoreIntake(storeId, 'OPEN'); setStore(u); return 'Intake open'; }) : confirmStoreOpen}
+                onPress={storeStatus === 'Busy' || storeStatus === 'Paused' ? () => void run('store-pause', async () => { const u = await api.setStoreIntake(storeId, 'OPEN'); setStore(u); return 'Intake open'; }, 'store') : confirmStoreOpen}
               />
               <Btn
                 title="Manage intake"
@@ -2260,7 +2261,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     }
                     void load({ quiet: true });
                     return `Count posted for ${r.counted} line(s)${remainingCount ? `; ${remainingCount} line(s) remain in the draft` : ''}`;
-                  }),
+                  }, 'inventory'),
                 },
               ]);
             }}
@@ -2462,7 +2463,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                           setAdjustQty('');
                           void load({ quiet: true });
                           return `Stock updated · ${adjustTarget.name} → ${nextQty} units`;
-                        });
+                        }, 'inventory');
                       }}
                     />
                   </View>
@@ -3286,7 +3287,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         const updated = await api.setStoreIntake(storeId, mode);
         setStore(updated);
         return `Intake ${mode.toLowerCase()}`;
-      }),
+      }, 'store'),
     });
     Alert.alert('Intake mode', 'Busy and paused both stop new orders.', [
       { text: 'Cancel', style: 'cancel' },
@@ -3297,7 +3298,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         const updated = await api.setStoreIntake(storeId, 'SCHEDULED', new Date(Date.now() + 30 * 60_000).toISOString());
         setStore(updated);
         return 'Intake scheduled';
-      }) },
+      }, 'store') },
     ]);
   };
   const confirmStoreOpen = () => {
@@ -3315,7 +3316,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             const updated = await api.setStoreOpen(storeId, next);
             setStore(updated);
             return next ? 'Store open' : 'Store closed';
-          }),
+          }, 'store'),
         },
       ],
     );
