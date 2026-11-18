@@ -201,7 +201,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [store, setStore] = useState<Store | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersCapped, setOrdersCapped] = useState(false);
-  const [ordersNextOffset, setOrdersNextOffset] = useState(0);
+  const [ordersNextCursor, setOrdersNextCursor] = useState<string | null>(null);
   const [ordersLoadingMore, setOrdersLoadingMore] = useState(false);
   const ordersLoadMoreInFlight = useRef(false);
   const [products, setProducts] = useState<StoreProduct[]>([]);
@@ -295,7 +295,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     stockMutationAttempts.clear();
     setOrders([]);
     setOrdersCapped(false);
-    setOrdersNextOffset(0);
+    setOrdersNextCursor(null);
     setOrdersLoadingMore(false);
     ordersLoadMoreInFlight.current = false;
     setProducts([]);
@@ -485,14 +485,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           setTodayOpsSummary(null);
           setReportLastSyncAt(null);
           setOrdersCapped(false);
-          setOrdersNextOffset(0);
+          setOrdersNextCursor(null);
           setOpsReadAvailability({ store: 'unavailable', dispatchQueue: 'unavailable', riderLoads: 'unavailable' });
           setDegraded(false);
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
         }
         const [ordersResult, inventoryResult, reportResult, qResult, loadsResult, storeResult] = await Promise.all([
-          settleRead(() => activeApi.listOrders({ limit: 200, sort: 'created_desc' })),
+          settleRead(() => activeApi.listStoreOrderPage({ limit: 200 })),
           settleRead(() => activeApi.listStoreInventory(sid)),
           settleRead(() => activeApi.getStoreReport(sid, 7)),
           activeApi.listDispatchQueue()
@@ -508,10 +508,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         if (requestId !== loadRequestId.current) return;
 
         if (ordersResult.status === 'available') {
-          const nextOrders = ordersResult.data;
+          const nextPage = ordersResult.data;
+          const nextOrders = nextPage.items;
           setOrders(nextOrders);
-          setOrdersCapped(nextOrders.length >= 200);
-          setOrdersNextOffset(nextOrders.length);
+          setOrdersCapped(nextPage.hasMore);
+          setOrdersNextCursor(nextPage.nextCursor);
           setOrdersReadAvailability('available');
           const assignedIds = new Set(nextOrders.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
           setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
@@ -600,27 +601,27 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   );
 
   const loadMoreOrders = useCallback(async () => {
-    const offset = ordersNextOffset;
+    const cursor = ordersNextCursor;
     const generation = loadRequestId.current;
     if (
       ordersLoadMoreInFlight.current ||
       !ordersCapped ||
+      !cursor ||
       ordersReadAvailability !== 'available' ||
-      offset > 10_000 ||
       degraded
     ) return;
 
     ordersLoadMoreInFlight.current = true;
     setOrdersLoadingMore(true);
     try {
-      const page = await api.listOrders({ limit: 200, offset, sort: 'created_desc' });
+      const page = await api.listStoreOrderPage({ limit: 200, cursor });
       if (generation !== loadRequestId.current) return;
       setOrders((current) => {
         const seen = new Set(current.map((order) => String(order.id)));
-        return [...current, ...page.filter((order) => !seen.has(String(order.id)))];
+        return [...current, ...page.items.filter((order) => !seen.has(String(order.id)))];
       });
-      setOrdersNextOffset(offset + page.length);
-      setOrdersCapped(page.length === 200);
+      setOrdersNextCursor(page.nextCursor);
+      setOrdersCapped(page.hasMore);
       setLastSyncAt(new Date());
     } catch (error) {
       if (generation === loadRequestId.current) {
@@ -632,7 +633,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         setOrdersLoadingMore(false);
       }
     }
-  }, [api, ordersNextOffset, ordersCapped, ordersReadAvailability, degraded, say]);
+  }, [api, ordersNextCursor, ordersCapped, ordersReadAvailability, degraded, say]);
 
   const switchToStore = useCallback(
     async (sid: string) => {
@@ -650,7 +651,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setStore(null);
       setOrders([]);
       setOrdersCapped(false);
-      setOrdersNextOffset(0);
+      setOrdersNextCursor(null);
       setOrdersLoadingMore(false);
       ordersLoadMoreInFlight.current = false;
       setProducts([]);
@@ -1810,7 +1811,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           }
           ListFooterComponent={ordersCapped ? (
             <View style={{ paddingVertical: space.md, gap: space.xs }}>
-              {ordersNextOffset <= 10_000 ? (
+              {ordersNextCursor ? (
                 <Btn
                   title={ordersLoadingMore ? 'Loading older orders…' : 'Load older orders'}
                   loading={ordersLoadingMore}
@@ -1821,7 +1822,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 />
               ) : (
                 <Text style={{ color: colors.statusWarning, fontSize: 12, textAlign: 'center' }}>
-                  Reached the API offset limit after {orders.length} orders. Older history needs a server-side date/status filter, which this screen does not expose yet.
+                  More orders are reported by the server but no cursor was returned. Refresh the queue before continuing.
                 </Text>
               )}
               <Text style={{ color: colors.textMuted, fontSize: 11, textAlign: 'center' }}>
