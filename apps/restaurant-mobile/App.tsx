@@ -1969,8 +1969,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     return (
       <View style={[styles.flex, { backgroundColor: colors.bg }, safePad]}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        {/* Swiggy-shaped sign-in: wordmark + headline, white "Get Started" card,
-            3-step panel, documents list. The dev card stays below it. */}
+        {/* Faltu-branded phone-first sign-in with server-driven OTP policy.
+            The dev token card remains a separate development-only fallback. */}
         <AuthScreen
           apiBase={API_BASE}
           stage={authStage}
