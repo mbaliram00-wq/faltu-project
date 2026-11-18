@@ -519,12 +519,17 @@ async function refresh() {
     settlementsLoadError = '';
   }
   if (refreshSequence !== ordersRefreshSequence) return;
-  try {
-    supportCases = await api.getStoreSupportCases(sid);
-    supportCasesLoadError = '';
-  } catch (error) {
+  if (INTAKE_ROLES.has(String(me?.role ?? '')) && sid) {
+    try {
+      supportCases = await api.getStoreSupportCases(sid);
+      supportCasesLoadError = '';
+    } catch (error) {
+      supportCases = [];
+      supportCasesLoadError = friendlyError(error);
+    }
+  } else {
     supportCases = [];
-    supportCasesLoadError = friendlyError(error);
+    supportCasesLoadError = '';
   }
   if (refreshSequence !== ordersRefreshSequence) return;
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
