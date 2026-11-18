@@ -243,7 +243,7 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
           </TouchableOpacity>
 
           {/* Scan is the primary path on the active card; substitution stays secondary. */}
-          {onScan ? (
+          {onScan && picked < line.quantity ? (
             <TouchableOpacity
               style={[
                 styles.scanBtn,
