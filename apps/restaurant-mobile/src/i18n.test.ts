@@ -17,8 +17,8 @@ describe('t', () => {
   });
 
   it('uses Faltu-owned copy for the business insights shortcut', () => {
-    expect(t('en', 'tile.growth')).toBe('Business\\nInsights');
-    expect(t('hi', 'tile.growth')).toBe('कारोबार\\nकी जानकारी');
+    expect(t('en', 'tile.growth')).toBe('Business\nInsights');
+    expect(t('hi', 'tile.growth')).toBe('कारोबार\nकी जानकारी');
   });
 
   it('localizes partner settlement statement details', () => {
