@@ -143,6 +143,7 @@ let settlements: PayoutSettlement[] = [];
 let settlementsLoadError = '';
 let supportCases: SupportCase[] = [];
 let supportCasesLoadError = '';
+let supportCasesScopeKey = '';
 let supportReplyDrafts = new Map<string, string>();
 let supportNewSubject = '';
 let supportNewMessage = '';
@@ -377,6 +378,7 @@ async function refresh() {
     notifications = [];
     supportCases = [];
     supportCasesLoadError = '';
+    supportCasesScopeKey = '';
     store = null;
     render();
     return;
@@ -520,16 +522,23 @@ async function refresh() {
   }
   if (refreshSequence !== ordersRefreshSequence) return;
   if (INTAKE_ROLES.has(String(me?.role ?? '')) && sid) {
+    const requestedSupportScope = `${String(me?.sub ?? '')}|${String(me?.role ?? '')}|${sid}`;
+    if (supportCasesScopeKey !== requestedSupportScope) {
+      // Never display a previous user's or outlet's support cases.
+      supportCases = [];
+      supportCasesScopeKey = requestedSupportScope;
+    }
     try {
       supportCases = await api.getStoreSupportCases(sid);
       supportCasesLoadError = '';
     } catch (error) {
-      supportCases = [];
+      // Preserve the last confirmed data only for the same subject, role and outlet.
       supportCasesLoadError = friendlyError(error);
     }
   } else {
     supportCases = [];
     supportCasesLoadError = '';
+    supportCasesScopeKey = '';
   }
   if (refreshSequence !== ordersRefreshSequence) return;
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
@@ -2243,6 +2252,7 @@ function render() {
       store = null;
       supportCases = [];
       supportCasesLoadError = '';
+      supportCasesScopeKey = '';
       supportReplyDrafts.clear();
       supportNewSubject = '';
       supportNewMessage = '';
@@ -2737,6 +2747,7 @@ function render() {
           tokenDraft = '';
           supportCases = [];
           supportCasesLoadError = '';
+          supportCasesScopeKey = '';
           supportReplyDrafts.clear();
           supportNewSubject = '';
           supportNewMessage = '';
