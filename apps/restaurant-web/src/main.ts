@@ -141,6 +141,9 @@ let feedbackRating: { average: number; count: number } | null = null;
 let feedback: StoreOrderRating[] = [];
 let settlements: PayoutSettlement[] = [];
 let supportCases: SupportCase[] = [];
+let supportReplyDrafts = new Map<string, string>();
+let supportNewSubject = '';
+let supportNewMessage = '';
 let feedbackLoadError = '';
 let feedbackActionError = '';
 let feedbackQuery = '';
@@ -1652,18 +1655,84 @@ function renderFinance(): string {
 }
 
 /** Store-scoped support cases for the restaurant partner. */
+function runSupportAction<T>(
+  action: () => Promise<T>,
+  successMessage: string,
+  onSuccess: (result: T) => void,
+): void {
+  if (loading) return;
+  loading = true;
+  render();
+  void action()
+    .then((result) => {
+      onSuccess(result);
+      setStatus(successMessage);
+    })
+    .catch((error) => setStatus(friendlyError(error)))
+    .finally(() => {
+      loading = false;
+      render();
+    });
+}
+
+/** Store-scoped support inbox; writes use the same API methods as mobile. */
 function renderComplaints(): string {
-  const body = supportCases.length
-    ? `<table><thead><tr><th>Subject</th><th>Intent</th><th>Status</th><th>Opened</th></tr></thead><tbody>
-      ${supportCases.slice(0, 12).map((c) => `<tr>
-        <td>${escapeHtml(c.subject)}</td>
-        <td><span class="badge">${escapeHtml(c.intent)}</span></td>
-        <td><span class="badge">${escapeHtml(c.status)}</span></td>
-        <td class="muted">${escapeHtml(c.createdAt.slice(0, 10))}</td>
-      </tr>`).join('\n')}
-    </tbody></table>`
-    : `<p class="muted">No complaints — open cases land here.</p>`;
-  return `<section class="card" id="support-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Complaints</h2>${body}</section>`;
+  const role = String(me?.role ?? '');
+  if (!me || !INTAKE_ROLES.has(role) || !me.storeId) return '';
+
+  const openCount = supportCases.filter((c) => c.status === 'OPEN').length;
+  const rows = supportCases.length
+    ? supportCases.slice(0, 12).map((c) => {
+        const id = String(c.id);
+        const safeId = escapeHtml(id);
+        const messages = (c.messages ?? []).slice(-3).map((message) => `
+          <li class="support-message">
+            <span class="support-message-meta">${escapeHtml(message.authorRole)} · ${escapeHtml(String(message.createdAt ?? '').slice(0, 16).replace('T', ' '))}</span>
+            <p>${escapeHtml(message.body)}</p>
+          </li>`).join('');
+        const reply = c.status === 'OPEN'
+          ? `<div class="support-reply">
+              <label for="support-reply-${safeId}">Reply to this case</label>
+              <textarea id="support-reply-${safeId}" data-support-reply="${safeId}" rows="2" maxlength="1000" placeholder="Write a clear update…"${loading ? ' disabled' : ''}>${escapeHtml(supportReplyDrafts.get(id) ?? '')}</textarea>
+              <div class="row">
+                <button type="button" data-support-send="${safeId}"${loading ? ' disabled' : ''}>Send reply</button>
+                <button type="button" class="ghost" data-support-resolve="${safeId}"${loading ? ' disabled' : ''}>Resolve case</button>
+              </div>
+            </div>`
+          : `<p class="muted support-case-closed">This case is ${escapeHtml(c.status.toLowerCase())}.</p>`;
+        return `
+          <article class="support-case">
+            <div class="row support-case-heading">
+              <div>
+                <strong>${escapeHtml(c.subject)}</strong>
+                <p class="muted support-case-meta">#${escapeHtml(short(id))} · ${escapeHtml(c.intent)} · Opened ${escapeHtml(c.createdAt.slice(0, 10))}</p>
+              </div>
+              <span class="badge ${c.status === 'OPEN' ? 'status-warning' : 'status-success'}">${escapeHtml(c.status)}</span>
+            </div>
+            <ul class="support-messages">${messages || '<li class="muted">No messages on this case yet.</li>'}</ul>
+            ${reply}
+          </article>`;
+      }).join('')
+    : '<p class="muted">No support cases yet. Open a case below when you need help.</p>';
+
+  return `
+    <section class="card" id="support-section">
+      <div class="row support-inbox-heading">
+        <div>
+          <h2 style="margin:0 0 .2rem;font-size:1rem">Complaints &amp; support</h2>
+          <p class="muted" style="margin:0;font-size:.85rem">Store support cases · ${openCount} open</p>
+        </div>
+      </div>
+      <div class="support-case-list">${rows}</div>
+      <div class="support-new-case">
+        <h3>Contact Faltu support</h3>
+        <label for="support-new-subject">Subject</label>
+        <input id="support-new-subject" value="${escapeHtml(supportNewSubject)}" maxlength="120" placeholder="e.g. Payout statement query"${loading ? ' disabled' : ''}>
+        <label for="support-new-message">Describe the issue</label>
+        <textarea id="support-new-message" rows="3" maxlength="2000" placeholder="Include the order or payout reference when relevant. Do not include passwords or OTPs."${loading ? ' disabled' : ''}>${escapeHtml(supportNewMessage)}</textarea>
+        <button type="button" id="support-create"${loading ? ' disabled' : ''}>Open support case</button>
+      </div>
+    </section>`;
 }
 
 function renderSpark(): string {
@@ -2128,6 +2197,10 @@ function render() {
       tokenDraft = '';
       me = null;
       store = null;
+      supportCases = [];
+      supportReplyDrafts.clear();
+      supportNewSubject = '';
+      supportNewMessage = '';
       orders = [];
       notifications = [];
       clearLegacyAuthStorage();
@@ -2484,6 +2557,69 @@ function render() {
     });
   });
 
+  // Support inbox: drafts survive re-render and all writes remain store-scoped.
+  bindEvent(document.querySelector('#support-new-subject'), 'input', () => {
+    supportNewSubject = (document.querySelector('#support-new-subject') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#support-new-message'), 'input', () => {
+    supportNewMessage = (document.querySelector('#support-new-message') as HTMLTextAreaElement).value;
+  });
+  document.querySelectorAll('[data-support-reply]').forEach((el) => {
+    bindEvent(el, 'input', () => {
+      const id = (el as HTMLElement).dataset['supportReply']!;
+      supportReplyDrafts.set(id, (el as HTMLTextAreaElement).value);
+    });
+  });
+  document.querySelectorAll('[data-support-send]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['supportSend']!;
+      const body = (supportReplyDrafts.get(id) ?? '').trim();
+      const sid = String(me?.storeId ?? '');
+      if (!sid) return setStatus('Select an authorised outlet before replying');
+      if (!body) return setStatus('Write a reply before sending');
+      runSupportAction(
+        () => client().replyStoreSupportCase(sid, id, { body }),
+        'Support reply sent',
+        (message) => {
+          supportCases = supportCases.map((item) =>
+            item.id === id ? { ...item, messages: [...(item.messages ?? []), message] } : item,
+          );
+          supportReplyDrafts.delete(id);
+        },
+      );
+    });
+  });
+  document.querySelectorAll('[data-support-resolve]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['supportResolve']!;
+      const sid = String(me?.storeId ?? '');
+      if (!sid) return setStatus('Select an authorised outlet before resolving a case');
+      runSupportAction(
+        () => client().patchStoreSupportCase(sid, id, { status: 'RESOLVED' }),
+        'Support case resolved',
+        (updated) => {
+          supportCases = supportCases.map((item) => item.id === id ? updated : item);
+        },
+      );
+    });
+  });
+  bindEvent(document.querySelector('#support-create'), 'click', () => {
+    const sid = String(me?.storeId ?? '');
+    const subject = supportNewSubject.trim();
+    const message = supportNewMessage.trim();
+    if (!sid) return setStatus('Select an authorised outlet before opening a case');
+    if (!subject || !message) return setStatus('Enter a subject and describe the issue');
+    runSupportAction(
+      () => client().createStoreSupportCase(sid, { subject, message }),
+      'Support case opened',
+      (created) => {
+        supportCases = [created, ...supportCases.filter((item) => item.id !== created.id)].slice(0, 12);
+        supportNewSubject = '';
+        supportNewMessage = '';
+      },
+    );
+  });
+
   // P2 feedback wiring: search applies on blur/Enter; stars re-filter; reply PATCHes.
   bindEvent(document.querySelector('#feedback-q'), 'input', () => {
     feedbackQuery = (document.querySelector('#feedback-q') as HTMLInputElement).value;
@@ -2543,6 +2679,9 @@ function render() {
         .then(async (r) => {
           token = r.token;
           tokenDraft = '';
+          supportReplyDrafts.clear();
+          supportNewSubject = '';
+          supportNewMessage = '';
           restartOpsSocket();
           expandedIds.clear();
           riderLines.clear();
