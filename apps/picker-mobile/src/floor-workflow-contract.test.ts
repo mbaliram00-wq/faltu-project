@@ -8,6 +8,9 @@ const screen = readFileSync(new URL('./screens/PickingScreen.tsx', import.meta.u
 const lineRow = readFileSync(new URL('./components/LineRow.tsx', import.meta.url), 'utf8');
 const orderCard = readFileSync(new URL('./components/OrderCard.tsx', import.meta.url), 'utf8');
 const scanSheet = readFileSync(new URL('./components/ScanSheet.tsx', import.meta.url), 'utf8');
+const picking = readFileSync(new URL('./lib/picking.ts', import.meta.url), 'utf8');
+const stockScreen = readFileSync(new URL('./screens/StockScreen.tsx', import.meta.url), 'utf8');
+const stockPresentation = readFileSync(new URL('./lib/stock-presentation.ts', import.meta.url), 'utf8');
 
 describe('picker floor workflow contracts', () => {
   it('uses the authoritative picklist returned by PATCH without a redundant GET', () => {
@@ -59,13 +62,30 @@ describe('picker floor workflow contracts', () => {
     expect(orderCard).toContain('progressStats.remainingLines === 0');
   });
 
-  it('reports barcode success only after the server confirms the picked quantity', () => {
+  it('counts one physical unit per scan and only reports success after the server write', () => {
     expect(scanSheet).toContain('onConfirm: (qty: number) => Promise<boolean>');
-    expect(scanSheet).toContain('const saved = await onConfirm(scannedQty(target.quantity))');
-    expect(scanSheet).toContain("if (saved) setFeedback({ kind: 'match'");
+    expect(scanSheet).toContain('const nextPickedQty = scannedQty(target.quantity, target.pickedQty)');
+    expect(scanSheet).toContain('One scan verifies one unit');
+    expect(scanSheet).toContain('remaining: Math.max(0, target.quantity - nextPickedQty)');
     expect(scanSheet).toContain("setFeedback({ kind: 'error', message: t('pickSaveFailed') })");
     expect(scanSheet).toContain("setFeedback({ kind: 'idle' })");
     expect(scanSheet).toContain('t(\'scanAgain\')');
+    expect(picking).toContain('return Math.min(max, current + 1)');
+    expect(screen).toContain('pickedQty: (() =>');
+    expect(screen).toContain('if (ok && qty >= line.quantity) setScanFor(null)');
+    expect(lineRow).toContain('onScan && picked < line.quantity');
+  });
+
+  it('does not show unknown picker stock as zero or permit restock from stale levels', () => {
+    expect(stockPresentation).toContain('if (!inventoryLoaded) return { known: false, available: null, band: null }');
+    expect(hook).toContain('setInventoryLoaded(true)');
+    expect(hook).toContain('setStockLevelsError(messageOf(e))');
+    expect(hook).toContain('runIdempotentMutation(stockMutationAttempts.current, scope');
+    expect(hook).toContain('api.restockInventory(sid, productId, quantity, { idempotencyKey })');
+    expect(hook).not.toContain('setInventory(await api.listStoreInventory(storeId).catch(() => [] as InventoryLevel[]))');
+    expect(stockScreen).toContain('Stock levels not confirmed');
+    expect(stockScreen).toContain('disabled={!canRestock}');
+    expect(stockScreen).toContain('Stock unavailable');
   });
 
   it('labels queue progress as server-recorded line decisions, not guessed local counts', () => {
