@@ -269,3 +269,23 @@ The report update advanced the final branch head to `7ad18560f40bdc897f03dc84085
 - Mobile CI run [44218853053](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44218853053): 18 jobs failed.
 - The raw Jobs API reports zero steps throughout, runner ID `0` and no runner name for every applicable job. Representative jobs ended 1–2 seconds after start.
 - No exact-head test/build command is evidenced as executed. No merge or release action was taken.
+
+## Inventory exception truth refinement — 2026-11-18
+
+A deeper source review found a false-exception path in the native order queue: `inventory.find(... )?.available ?? 0` classified a missing row or a failed core inventory read as zero stock. That could promote an unverified picking order into the Exceptions bucket and the Home attention count.
+
+### Corrective change
+
+- Added `hasConfirmedInventoryShortage` as a pure helper.
+- A shortage is now considered only when the core store inventory snapshot is available (the mobile load is not degraded).
+- A missing SKU row is treated as zero only after the inventory endpoint completed successfully, preserving the existing zero-row contract.
+- Non-finite stock values do not create shortage exceptions.
+- Substituted lines do not trigger an original-SKU shortage.
+- The same helper now drives the Home priority order, Orders > Exceptions predicate and Home exception count.
+- Order detail stock copy now distinguishes unavailable stock from a last-confirmed value during a degraded refresh; it no longer displays an unverified zero.
+- Added five regression cases for unavailable reads, successful missing rows, explicit zero/positive levels, substitutions and invalid numeric values.
+- Registered the new test in `docs/TEST_CATALOG.md` (355 unit-test rows).
+
+### Verification boundary
+
+The source and test files were read back from GitHub. Tests have not been executed; exact-head CI, typecheck, Android build, browser and device verification remain pending. This change narrows a false-positive operational signal; it does not change inventory APIs or stock mutation permissions.
