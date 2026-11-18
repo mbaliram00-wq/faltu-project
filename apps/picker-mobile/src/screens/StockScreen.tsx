@@ -8,28 +8,22 @@
  * stock quantity rather than an availability flag, so this screen manages stock
  * and says so rather than showing dead edit controls.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import type { StoreProduct } from '@faltu/api-client';
 import { availableLookup, type PickerActions, type PickerState } from '../hooks/usePicker';
-import { paisa, shortId } from '../lib/format';
+import { paisa } from '../lib/format';
 import { presentPickerStockLevel } from '../lib/stock-presentation';
 import { t } from '../lib/strings';
 import { FilterBar } from '../components/FilterBar';
-import { EmptyState, Notice, SectionHeader, SkeletonList, toneColors, type Tone } from '../components/ui';
+import { EmptyState, SectionHeader, SkeletonList, toneColors, type Tone } from '../components/ui';
 
 const LOW_STOCK_AT = 5;
 const RESTOCK_QTY = 10;
 
 type Band = 'OUT' | 'LOW' | 'OK';
-
-function bandOf(available: number): Band {
-  if (available <= 0) return 'OUT';
-  if (available <= LOW_STOCK_AT) return 'LOW';
-  return 'OK';
-}
 
 const BAND_TONE: Record<Band, Tone> = { OUT: 'error', LOW: 'warning', OK: 'success' };
 const BAND_LABEL: Record<Band, string> = { OUT: t('outOfStock'), LOW: t('lowStock'), OK: t('inStock') };
@@ -45,7 +39,15 @@ export function StockScreen({
 }) {
   const [query, setQuery] = useState('');
   const [band, setBand] = useState('');
+  const previousStoreId = useRef(state.storeId);
   const availableOf = useMemo(() => availableLookup(state.inventory), [state.inventory]);
+
+  useEffect(() => {
+    if (previousStoreId.current === state.storeId) return;
+    previousStoreId.current = state.storeId;
+    setQuery('');
+    setBand('');
+  }, [state.storeId]);
 
   const counts = useMemo(() => {
     const c = { total: state.products.length, OUT: 0, LOW: 0, OK: 0 };
@@ -73,8 +75,11 @@ export function StockScreen({
       // Restock queue order: out first, then low, then healthy.
       .sort((a, b) => {
         const rank = { OUT: 0, LOW: 1, OK: 2 };
-        const ra = rank[bandOf(availableOf(String(a.id)))];
-        const rb = rank[bandOf(availableOf(String(b.id)))];
+        const aLevel = presentPickerStockLevel(state.inventoryLoaded, availableOf(String(a.id)), LOW_STOCK_AT);
+        const bLevel = presentPickerStockLevel(state.inventoryLoaded, availableOf(String(b.id)), LOW_STOCK_AT);
+        // Unknown levels sort after confirmed stock; they are never treated as OUT.
+        const ra = aLevel.known ? rank[aLevel.band] : 3;
+        const rb = bLevel.known ? rank[bLevel.band] : 3;
         if (ra !== rb) return ra - rb;
         return String(a.name).localeCompare(String(b.name));
       });
@@ -202,7 +207,6 @@ export function StockScreen({
       renderItem={({ item }: { item: StoreProduct }) => {
         const id = String(item.id);
         const level = presentPickerStockLevel(state.inventoryLoaded, availableOf(id), LOW_STOCK_AT);
-        const available = level.available;
         const b = level.band;
         const tc = toneColors(b ? BAND_TONE[b] : 'warning', theme.colors);
         const pending = state.restocking.has(id);
@@ -235,22 +239,27 @@ export function StockScreen({
             <TouchableOpacity
               style={[
                 styles.restockBtn,
-                { borderColor: theme.colors.accent, borderRadius: theme.radius.sm, backgroundColor: pending ? theme.colors.surfaceHigh : 'transparent' },
+                {
+                  borderColor: canRestock ? theme.colors.accent : theme.colors.border,
+                  borderRadius: theme.radius.sm,
+                  backgroundColor: pending ? theme.colors.surfaceHigh : 'transparent',
+                },
               ]}
               activeOpacity={0.7}
               disabled={!canRestock}
-              onPress={() =>
+              onPress={() => {
+                if (!level.known || !canRestock) return;
                 actions.request(
                   'RESTOCK',
-                  { label: 'Item', value: String(item.name), currentState: `${available} on hand`, proposed: `${available + RESTOCK_QTY} on hand` },
+                  { label: 'Item', value: String(item.name), currentState: `${level.available} on hand`, proposed: `${level.available + RESTOCK_QTY} on hand` },
                   () => actions.mutate.restock(id, RESTOCK_QTY),
-                )
-              }
+                );
+              }}
               accessibilityRole="button"
               accessibilityState={{ disabled: !canRestock, busy: pending }}
               accessibilityLabel={canRestock ? `${t('restock')} ${item.name} by ${RESTOCK_QTY}` : `Restock unavailable for ${item.name} until stock levels are confirmed`}
             >
-              <Text style={[styles.restockText, { color: theme.colors.accent }]}>{pending ? '…' : `+${RESTOCK_QTY}`}</Text>
+              <Text style={[styles.restockText, { color: canRestock ? theme.colors.accent : theme.colors.textMuted }]}>{pending ? '…' : canRestock ? `+${RESTOCK_QTY}` : '—'}</Text>
             </TouchableOpacity>
           </View>
         );
