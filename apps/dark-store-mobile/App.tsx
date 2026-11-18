@@ -1344,7 +1344,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const exceptionCount = orders.filter(
     (o) =>
       String(o.status) === 'PICKING' &&
-      (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0),
+      hasConfirmedInventoryShortage(
+        !degraded,
+        (o.items ?? []).map((it) => ({
+          productId: String(it.productId),
+          substituteOfProductId: it.substituteOfProductId,
+        })),
+        inventory,
+      ),
   ).length;
   type AttentionItem = { key: string; count: number; label: string; tone: 'error' | 'warning'; onPress: () => void; testID?: string };
   const attentionItems: AttentionItem[] = [];
@@ -1811,7 +1818,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
                     × {it.quantity}
                     {p?.packSize ? ` · ${p.packSize}` : ''}
-                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {inv?.available ?? 0}
+                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {degraded ? (inv ? `last confirmed ${inv.available}` : 'unavailable') : (inv?.available ?? 0)}
                   </Text>
                 </View>
                 {st === 'PICKING' && !it.substituteOfProductId ? (
