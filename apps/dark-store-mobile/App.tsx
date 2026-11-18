@@ -100,7 +100,8 @@ const DECLINABLE_STATUSES = [
 
 type Tab = 'dashboard' | 'orders' | 'inventory' | 'catalog' | 'statements' | 'more';
 type OrderView = '' | 'action' | 'active' | 'ready' | 'history';
-type ReadAvailability = 'unknown' | 'available' | 'unavailable';
+type ReadAvailability = 'unknown' | 'loading' | 'available' | 'unavailable';
+type MutationReadScope = 'orders' | 'inventory' | 'store' | 'dispatch' | 'none';
 type MoreView =
   | 'dispatch'
   | 'supply'
@@ -203,6 +204,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [dispatchQueue, setDispatchQueue] = useState<DispatchQueueItem[]>([]);
   const [riderLoads, setRiderLoads] = useState<RiderLoad[]>([]);
   const [opsReadAvailability, setOpsReadAvailability] = useState<{ store: ReadAvailability; dispatchQueue: ReadAvailability; riderLoads: ReadAvailability }>({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
+  const [ordersReadAvailability, setOrdersReadAvailability] = useState<ReadAvailability>('unknown');
+  const [inventoryReadAvailability, setInventoryReadAvailability] = useState<ReadAvailability>('unknown');
+  const [inventoryReadError, setInventoryReadError] = useState('');
+  const [inventoryLastSyncAt, setInventoryLastSyncAt] = useState<Date | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [supplyAvailable, setSupplyAvailable] = useState<boolean | null>(null);
   const [statementsAvailable, setStatementsAvailable] = useState<boolean | null>(null);
@@ -283,6 +288,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setOrdersCapped(false);
     setProducts([]);
     setInventory([]);
+    setOrdersReadAvailability('unknown');
+    setInventoryReadAvailability('unknown');
+    setInventoryReadError('');
+    setInventoryLastSyncAt(null);
     setDispatchQueue([]);
     setRiderLoads([]);
     setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
@@ -427,10 +436,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       const activeApi = opts.api ?? api;
       const requestId = ++loadRequestId.current;
       if (!opts.quiet) setLoading(true);
+      setOrdersReadAvailability('loading');
+      setInventoryReadAvailability('loading');
+      setInventoryReadError('');
       try {
         const u = await activeApi.me();
         if (requestId !== loadRequestId.current) return;
         setMe(u);
+        setDegraded(false);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
         try {
@@ -443,15 +456,23 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         if (!sid) {
           setProducts([]);
           setInventory([]);
+          setOrdersReadAvailability('unavailable');
+          setInventoryReadAvailability('unavailable');
+          setInventoryReadError('This session has no store claim. Select a store-scoped session.');
+          setInventoryLastSyncAt(null);
           setOrdersCapped(false);
           setOpsReadAvailability({ store: 'unavailable', dispatchQueue: 'unavailable', riderLoads: 'unavailable' });
           setDegraded(false);
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
         }
-        const [o, inv, qResult, loadsResult, storeResult] = await Promise.all([
-          activeApi.listOrders({ limit: 200, sort: 'created_desc' }),
-          activeApi.listStoreInventory(sid),
+        const [ordersResult, inventoryResult, qResult, loadsResult, storeResult] = await Promise.all([
+          activeApi.listOrders({ limit: 200, sort: 'created_desc' })
+            .then((data) => ({ data, status: 'available' as const }))
+            .catch((error: unknown) => ({ data: null, error, status: 'unavailable' as const })),
+          activeApi.listStoreInventory(sid)
+            .then((data) => ({ data, status: 'available' as const }))
+            .catch((error: unknown) => ({ data: null, error, status: 'unavailable' as const })),
           activeApi.listDispatchQueue()
             .then((data) => ({ data, status: 'available' as const }))
             .catch(() => ({ data: [] as DispatchQueueItem[], status: 'unavailable' as const })),
@@ -463,11 +484,30 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             .catch(() => ({ data: null, status: 'unavailable' as const })),
         ]);
         if (requestId !== loadRequestId.current) return;
-        setOrders(o);
-        setOrdersCapped(o.length >= 200);
-        const assignedIds = new Set(o.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
-        setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
-        setInventory(inv);
+
+        if (ordersResult.status === 'available') {
+          const nextOrders = ordersResult.data;
+          setOrders(nextOrders);
+          setOrdersCapped(nextOrders.length >= 200);
+          setOrdersReadAvailability('available');
+          const assignedIds = new Set(nextOrders.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
+          setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
+          setLastSyncAt(new Date());
+        } else {
+          setOrdersReadAvailability('unavailable');
+          say(`Orders unavailable — ${friendlyError(ordersResult.error)}`, 'warning');
+        }
+
+        if (inventoryResult.status === 'available') {
+          setInventory(inventoryResult.data);
+          setInventoryReadAvailability('available');
+          setInventoryReadError('');
+          setInventoryLastSyncAt(new Date());
+        } else {
+          setInventoryReadAvailability('unavailable');
+          setInventoryReadError(friendlyError(inventoryResult.error));
+        }
+
         setDispatchQueue(qResult.data);
         setRiderLoads(loadsResult.data);
         setStore(storeResult.data);
@@ -477,7 +517,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           riderLoads: loadsResult.status,
         });
         setDegraded(false);
-        setLastSyncAt(new Date());
         try {
           const nextSupplyOrders = await activeApi.listSupplyOrders();
           if (requestId !== loadRequestId.current) return;
@@ -509,6 +548,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       } catch (e) {
         if (requestId === loadRequestId.current) {
           setDegraded(true);
+          setOrdersReadAvailability('unavailable');
+          setInventoryReadAvailability('unavailable');
+          setInventoryReadError(friendlyError(e));
           say(friendlyError(e), 'error');
         }
       } finally {
@@ -536,6 +578,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setOrdersCapped(false);
       setProducts([]);
       setInventory([]);
+      setOrdersReadAvailability('unknown');
+      setInventoryReadAvailability('unknown');
+      setInventoryReadError('');
+      setInventoryLastSyncAt(null);
       setDispatchQueue([]);
       setRiderLoads([]);
       setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
@@ -734,9 +780,25 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   /* ── Actions ─────────────────────────────────────────────────────────── */
 
   const run = useCallback(
-    async (key: string, fn: () => Promise<string>) => {
+    async (key: string, fn: () => Promise<string>, scope: MutationReadScope = 'orders') => {
       if (degraded) {
-        say('Refresh failed — pull to retry before changing orders or stock', 'warning');
+        say('Session data is unavailable — refresh or sign in again before changing operations', 'warning');
+        return;
+      }
+      const requiredRead: ReadAvailability | null =
+        scope === 'orders' ? ordersReadAvailability
+        : scope === 'inventory' ? inventoryReadAvailability
+        : scope === 'store' ? opsReadAvailability.store
+        : scope === 'dispatch' ? opsReadAvailability.dispatchQueue
+        : null;
+      if (requiredRead !== null && requiredRead !== 'available') {
+        const label = scope === 'orders' ? 'Orders'
+          : scope === 'inventory' ? 'Stock levels'
+          : scope === 'store' ? 'Store status'
+          : 'Dispatch queue';
+        say(requiredRead === 'loading'
+          ? `${label} are still syncing — retry after refresh`
+          : `${label} are not confirmed — refresh before continuing`, 'warning');
         return;
       }
       setBusy(key);
@@ -748,7 +810,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         setBusy('');
       }
     },
-    [say, degraded],
+    [say, degraded, ordersReadAvailability, inventoryReadAvailability, opsReadAvailability],
   );
 
   const accept = (id: string) => {
@@ -892,6 +954,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const sid = storeId;
     const requestGeneration = loadRequestId.current;
     if (!sid) { say('Select a store before restocking', 'warning'); return; }
+    if (inventoryReadAvailability !== 'available') { say('Stock levels are not confirmed — refresh inventory before restocking', 'warning'); return; }
     return run(`restock:${productId}:${qty}`, async () => {
       if (requestGeneration !== loadRequestId.current) return 'Store changed — reopen inventory before restocking';
       const scope = JSON.stringify(['restock', sid, productId, qty]);
@@ -908,10 +971,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           return 'Restock saved for the previous store · refresh the current store before continuing';
         }
         setInventory(nextInventory);
+        setInventoryReadAvailability('available');
+        setInventoryReadError('');
+        setInventoryLastSyncAt(new Date());
         return `Restocked +${qty} · ${short(productId)}`;
       } catch {
         if (requestGeneration === loadRequestId.current) {
-          setDegraded(true);
+          setInventoryReadAvailability('unavailable');
+          setInventoryReadError('Stock changed, but the latest quantity could not be refreshed.');
           void load({ quiet: true });
         }
         return `Restock saved · refresh stock to confirm ${short(productId)}`;
