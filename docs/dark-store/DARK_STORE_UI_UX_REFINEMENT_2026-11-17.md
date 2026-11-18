@@ -260,3 +260,12 @@ The catalogue path-order correction advanced the branch to `86dacf201496ec13df19
 - Jobs completed roughly 1–2 seconds after start. The run metadata contains no test/build execution evidence and no individual commit statuses.
 - The current test catalogue has 354 unit-test rows, no duplicate paths, generator-compatible default lexical ordering, date `2026-11-18`, and all 12 paths added in the previous sync pass. The generator's `--check` command itself remains unexecuted because no checkout/runner execution was available.
 - PR #278 remains draft and based on PR #277. No merge, rebase, release or device verification was performed.
+
+### Post-report exact-head recheck — 2026-11-18
+
+The report update advanced the final branch head to `7ad18560f40bdc897f03dc84085fbfafe48eb226`. Its own workflow runs repeated the same blocker:
+
+- CI run [44218853037](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44218853037): five jobs; gate, integration, Docker and required-result failed; Expo matrix skipped.
+- Mobile CI run [44218853053](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44218853053): 18 jobs failed.
+- The raw Jobs API reports zero steps throughout, runner ID `0` and no runner name for every applicable job. Representative jobs ended 1–2 seconds after start.
+- No exact-head test/build command is evidenced as executed. No merge or release action was taken.
