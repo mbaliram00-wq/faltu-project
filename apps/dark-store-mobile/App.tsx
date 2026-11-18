@@ -58,6 +58,7 @@ import { t, LOCALES, type Locale } from './src/copy';
 import { canAcceptStoreOrder, showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
 import { matchesOrderFilter } from './src/order-filter';
 import { hasConfirmedInventoryShortage } from './src/inventory-exception';
+import { settleRead } from './src/read-state';
 import {
   Btn,
   Card,
@@ -467,12 +468,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           return;
         }
         const [ordersResult, inventoryResult, qResult, loadsResult, storeResult] = await Promise.all([
-          activeApi.listOrders({ limit: 200, sort: 'created_desc' })
-            .then((data) => ({ data, status: 'available' as const }))
-            .catch((error: unknown) => ({ data: null, error, status: 'unavailable' as const })),
-          activeApi.listStoreInventory(sid)
-            .then((data) => ({ data, status: 'available' as const }))
-            .catch((error: unknown) => ({ data: null, error, status: 'unavailable' as const })),
+          settleRead(() => activeApi.listOrders({ limit: 200, sort: 'created_desc' })),
+          settleRead(() => activeApi.listStoreInventory(sid)),
           activeApi.listDispatchQueue()
             .then((data) => ({ data, status: 'available' as const }))
             .catch(() => ({ data: [] as DispatchQueueItem[], status: 'unavailable' as const })),
