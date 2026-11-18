@@ -25,8 +25,8 @@ export type Theme = FaltuTheme & { isDark: boolean };
 const ThemeCtx = createContext<Theme | null>(null);
 
 export function ThemeProvider({ dark, children }: { dark: boolean; children: ReactNode }) {
-  // Partner palette (Swiggy partner app: navy surfaces, orange accent).
-  const theme = useFaltuTheme({ dark, palette: 'partner' });
+  // Partner surfaces use Faltu's shared light/dark brand tokens.
+  const theme = useFaltuTheme({ dark });
   return <ThemeCtx.Provider value={theme}>{children}</ThemeCtx.Provider>;
 }
 
@@ -194,7 +194,7 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
       style={[
         {
           backgroundColor: colors.surface,
-          borderRadius: radius.md,
+          borderRadius: radius.lg,
           borderWidth: 1,
           borderColor: colors.border,
           padding: space.md,
@@ -248,17 +248,19 @@ export function Kpi({ value, label, tone = 'neutral' }: { value: string; label: 
     <View
       style={{
         flex: 1,
-        minWidth: 92,
+        minWidth: 104,
+        minHeight: 76,
+        justifyContent: 'center',
         backgroundColor: theme.colors.surface,
-        borderRadius: theme.radius.md,
+        borderRadius: theme.radius.lg,
         borderWidth: 1,
         borderColor: theme.colors.border,
-        padding: theme.space.sm,
+        padding: theme.space.md,
       }}
       accessibilityLabel={`${label}: ${value}`}
     >
-      <Text style={{ color: fg, fontSize: 20, fontWeight: '700' }} numberOfLines={1}>{value}</Text>
-      <Text style={{ color: theme.colors.textMuted, fontSize: 11, marginTop: 2 }} numberOfLines={1}>{label}</Text>
+      <Text style={{ color: fg, fontSize: 22, fontWeight: '800', letterSpacing: -0.5 }} numberOfLines={1}>{value}</Text>
+      <Text style={{ color: theme.colors.textMuted, fontSize: 12, marginTop: 3 }} numberOfLines={1}>{label}</Text>
     </View>
   );
 }
