@@ -50,6 +50,7 @@ export {
   listOrders,
   listOrdersByStore,
   listOrdersByStores,
+  listOrdersByStoresPage,
   listPartnerStoreIds,
   resolveOutletScope,
   listOrderEvents,
