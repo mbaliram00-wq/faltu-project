@@ -86,6 +86,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const [deliveryByKey, setDeliveryByKey] = useState<Record<string, SearchOutletAvailability>>({});
   const deliveryByKeyRef = useRef<Record<string, SearchOutletAvailability>>({});
   const inFlightDeliveryRef = useRef(new Set<string>());
+  const lastDeliveryAttemptRef = useRef(new Map<string, number>());
   const activeLocationKeyRef = useRef(locationKey);
   activeLocationKeyRef.current = locationKey;
   const [deliveryRetry, setDeliveryRetry] = useState(0);
@@ -119,7 +120,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     const pending = storeIds.filter((storeId) => {
       const requestKey = key + '|' + storeId;
       const current = deliveryByKeyRef.current[requestKey];
-      const retryUnknown = deliveryRetry > 0 && current === 'unknown';
+      const retryUnknown = current === 'unknown' && deliveryRetry > (lastDeliveryAttemptRef.current.get(requestKey) ?? 0);
       return (!current || retryUnknown) && !inFlightDeliveryRef.current.has(requestKey);
     });
     if (!pending.length) return;
@@ -128,6 +129,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     for (const storeId of pending) {
       const requestKey = key + '|' + storeId;
       inFlightDeliveryRef.current.add(requestKey);
+      lastDeliveryAttemptRef.current.set(requestKey, deliveryRetry);
       updates[requestKey] = 'checking';
     }
     deliveryByKeyRef.current = { ...deliveryByKeyRef.current, ...updates };
