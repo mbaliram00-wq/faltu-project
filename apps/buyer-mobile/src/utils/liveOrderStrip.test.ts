@@ -31,6 +31,18 @@ describe('liveOrderStripLabel', () => {
     ).toBe('Confirmed · Waiting for store');
   });
 
+  it('uses the active locale for live order status copy', () => {
+    const hindi = (key: string) => ({
+      'liveOrderStrip.runningLate': 'डिलीवरी में देर हो रही है',
+      'status.PICKED_UP': 'डिलीवरी के लिए निकल गया',
+      'liveOrderStrip.arrivingStatus': 'पहुँच रहा है · {status}',
+    }[key] ?? key);
+    expect(liveOrderStripLabel({ status: 'PICKED_UP', countdown: null, overdue: true }, hindi))
+      .toBe('डिलीवरी में देर हो रही है');
+    expect(liveOrderStripLabel({ status: 'PICKED_UP', countdown: null, overdue: false }, hindi))
+      .toBe('पहुँच रहा है · डिलीवरी के लिए निकल गया');
+  });
+
   it('no clock yet → status line', () => {
     expect(
       liveOrderStripLabel({ status: 'PICKED_UP', countdown: null, overdue: false }),
