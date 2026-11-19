@@ -2350,6 +2350,10 @@ const revokeMaskedContactSession = async (orderId: string, riderId: string): Pro
   if (allocationId && maskedContactDeallocator) {
     try {
       await maskedContactDeallocator(allocationId);
+      logger.info(
+        { orderId, riderId, providerAllocationId: allocationId },
+        'Masked rider contact allocation revoked',
+      );
     } catch {
       logger.warn(
         { orderId, riderId, providerAllocationId: allocationId },
@@ -2507,9 +2511,25 @@ const dispatchDeps = {
               maskedNumber: allocation.maskedNumber,
               expiresAt,
             };
-            await redis.set(cacheKey, JSON.stringify(session), 'EX', durationSeconds);
-            await redis.sadd(indexKey, riderId);
-            await redis.expire(indexKey, durationSeconds);
+            try {
+              await redis.set(cacheKey, JSON.stringify(session), 'EX', durationSeconds);
+              await redis.sadd(indexKey, riderId);
+              await redis.expire(indexKey, durationSeconds);
+            } catch {
+              // A provider allocation without a durable cache/cleanup index must
+              // not be returned to the rider or left active longer than needed.
+              await redis.del(cacheKey).catch(() => undefined);
+              await redis.srem(indexKey, riderId).catch(() => undefined);
+              try {
+                await maskedContactDeallocator?.(allocation.allocationId);
+              } catch {
+                logger.warn(
+                  { riderId, orderId, providerAllocationId: allocation.allocationId },
+                  'Unable to revoke an unpersisted masked-call allocation; provider TTL remains the fallback',
+                );
+              }
+              throw new AppError(503, 'UNAVAILABLE', 'Masked customer-call session could not be stored');
+            }
 
             // Close the provider-allocation race: if reassignment/cancellation
             // occurred while Exotel was allocating, revoke before returning.
