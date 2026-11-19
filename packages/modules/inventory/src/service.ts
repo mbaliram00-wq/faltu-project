@@ -804,6 +804,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       where: { storeId, status: { in: ['CANCELLED', 'DELIVERED', 'RETURNED'] } },
       select: {
         id: true,
+        buyerId: true,
         status: true,
         items: { select: { id: true, productId: true, quantity: true, substituteOfProductId: true } },
       },
