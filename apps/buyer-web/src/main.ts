@@ -1114,12 +1114,17 @@ async function loadProducts() {
     searchStores = [];
     searchBackend = '';
     if (!productQuery.trim() && !productCategory) {
+      searchDeliveryRequestId += 1;
+      searchDeliveryPinKey = selectedSearchPin()?.key ?? 'no-pin';
+      searchDeliveryByStore = {};
       productsLoading = false;
       listLoading = false;
       setSharedState({
         products: [],
         categories: [],
         searchStores: [],
+        searchDeliveryByStore,
+        searchDeliveryPinKey,
         searchLoading: false,
         searchError: null,
       });
@@ -1131,6 +1136,8 @@ async function loadProducts() {
       products: [],
       categories: [],
       searchStores: [],
+      searchDeliveryByStore: {},
+      searchDeliveryPinKey: selectedSearchPin()?.key ?? 'no-pin',
       searchLoading: true,
       searchError: null,
     });
@@ -1151,6 +1158,10 @@ async function loadProducts() {
       categories = result.categories ?? [];
       searchStores = result.stores ?? [];
       searchBackend = result.backend ?? '';
+      refreshSearchOutletAvailability([
+        ...searchStores.map((store) => String(store.id)),
+        ...products.map((product) => String(product.storeId ?? '')),
+      ], reqId);
     } catch (e) {
       if (reqId === productsRequestId) {
         setSharedState({ searchError: friendlyError(e) });
