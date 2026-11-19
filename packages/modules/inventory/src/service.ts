@@ -848,6 +848,25 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         items: { select: { id: true, productId: true, quantity: true, substituteOfProductId: true } },
       },
     });
+    // Substitution journals outlive the active fulfilment states. Include every
+    // order with a persisted substitution line (including SETTLEMENT_PENDING,
+    // SETTLED and REFUNDED) without broadening the terminal-hook state scan.
+    const substitutedOrders = await prisma.order.findMany({
+      where: {
+        storeId,
+        items: { some: { substituteOfProductId: { not: null } } },
+      },
+      select: {
+        id: true,
+        buyerId: true,
+        status: true,
+        items: { select: { id: true, productId: true, quantity: true, substituteOfProductId: true } },
+      },
+    });
+    const substitutionOrdersById = new Map(
+      [...openOrders, ...orders, ...substitutedOrders].map((order) => [order.id, order]),
+    );
+    const substitutionOrders = [...substitutionOrdersById.values()];
     const orderIds = orders.map((order) => order.id);
     const returnOrderIds = orders.filter((order) => order.status === 'RETURNED').map((order) => order.id);
 
@@ -891,7 +910,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     }
     // Substitution reserve can be either SOFT→HARD promote or AVAILABLE→HARD
     // reserve. The buyer holderKey is part of the promote request hash.
-    for (const order of [...openOrders, ...orders]) {
+    for (const order of substitutionOrders) {
       for (const item of order.items) {
         if (!item.substituteOfProductId) continue;
         const base = order.id + ':SUBSTITUTE:' + item.substituteOfProductId;
@@ -1046,7 +1065,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     // duplicate lines before validating that single durable journal identity.
     // The two reserve keys reflect the successful paths in reserveWithFallback:
     // SOFT→HARD promote or AVAILABLE→HARD reserve.
-    for (const order of [...openOrders, ...orders]) {
+    for (const order of substitutionOrders) {
       const substitutions = new Map<string, Map<string, number>>();
       for (const item of order.items) {
         const fromProductId = item.substituteOfProductId;
