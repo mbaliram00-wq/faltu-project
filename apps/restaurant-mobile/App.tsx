@@ -974,6 +974,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setMetrics(null);
           }
           if (OWNER_ROLES.has(String(u.role))) {
+            const supportScopeKey = `${String(u.sub ?? '')}|${String(u.role ?? '')}|${sid}`;
+            if (storeCasesScopeRef.current !== supportScopeKey) {
+              storeCasesScopeRef.current = supportScopeKey;
+              setStoreCases([]);
+              setStoreCasesLoadError('');
+            }
             try {
               const result = await api.getStoreStaff(sid);
               if (!isCurrentSession()) return;
@@ -994,9 +1000,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               const result = await api.getStoreSupportCases(sid);
               if (!isCurrentSession()) return;
               setStoreCases(result);
+              setStoreCasesLoadError('');
             } catch {
               if (!isCurrentSession()) return;
-              setStoreCases([]);
+              // Keep only the last confirmed snapshot for this authenticated subject/role/outlet.
+              setStoreCasesLoadError('Support cases could not be refreshed. Pull down to retry; showing the last confirmed cases.');
             }
             try {
               const result = await api.getStoreCategories(sid);
@@ -1010,6 +1018,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setStoreStaff([]);
             setStoreLeaves([]);
             setStoreCases([]);
+            setStoreCasesLoadError('');
+            storeCasesScopeRef.current = '';
             setCategoryConfigs([]);
           }
         } else {
@@ -1023,6 +1033,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setStoreStaff([]);
           setStoreLeaves([]);
           setStoreCases([]);
+          setStoreCasesLoadError('');
+          storeCasesScopeRef.current = '';
           setCategoryConfigs([]);
         }
 
