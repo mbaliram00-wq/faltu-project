@@ -11761,6 +11761,96 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /dispatch/contact-capability:
+    get:
+      tags:
+      - Dispatch
+      summary: Rider masked-customer-call capability
+      description: >-
+        Rider-only. Reports whether an explicitly configured and Privacy/Legal
+        approved one-way masked-call provider is available. This endpoint never
+        exposes either party's real telephone number. Response is private and
+        must not be cached.
+      operationId: getRiderContactCapability
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Masked-call capability
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              example: private, no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - enabled
+                properties:
+                  enabled:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /dispatch/orders/{orderId}/contact-session:
+    post:
+      tags:
+      - Dispatch
+      summary: Create or reuse a masked customer-call session
+      description: >-
+        Rider-only. The backend verifies the authenticated rider is the current
+        assignee of an active delivery, resolves both telephone numbers from
+        the database, and allocates a short-lived one-way Exotel virtual number.
+        The rider can call the customer through this virtual number only. The
+        request accepts no phone numbers; the response contains no real phone
+        numbers. Provider and explicit Privacy/Legal approval must be configured
+        server-side or the route returns 503.
+      operationId: createRiderContactSession
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Short-lived masked call session
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              example: private, no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - maskedNumber
+                - expiresAt
+                properties:
+                  maskedNumber:
+                    type: string
+                    description: Provider-issued virtual number only; never a rider or customer number.
+                    example: "+914048212136"
+                  expiresAt:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No active delivery assignment for this rider and order
+        '409':
+          description: Another request is currently preparing the same session
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /dispatch/my-history:
     get:
       tags:
