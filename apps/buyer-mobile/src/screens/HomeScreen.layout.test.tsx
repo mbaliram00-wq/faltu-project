@@ -45,13 +45,19 @@ describe('buyer home information hierarchy', () => {
   });
 
   it('bounds the initial grocery store directory and uses compact expandable rows', () => {
-    expect(source).toContain('(groceryStoresExpanded ? groceryStores : groceryStores.slice(0, 8))');
-    expect(source).toContain('layout="row"');
-    expect(source).toContain('testID="home-grocery-stores-expand"');
-    expect(source).toContain('accessibilityState={{ expanded: groceryStoresExpanded }}');
+    const start = source.indexOf("title={t('home.groceryStores')}");
+    const end = source.indexOf('/* Promotions sit after shoppable content', start);
+    const groceryDirectory = source.slice(start, end);
+
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    expect(groceryDirectory).toContain('(groceryStoresExpanded ? groceryStores : groceryStores.slice(0, 8))');
+    expect(groceryDirectory).toContain('layout="row"');
+    expect(groceryDirectory).toContain('testID="home-grocery-stores-expand"');
+    expect(groceryDirectory).toContain('accessibilityState={{ expanded: groceryStoresExpanded }}');
     expect(source).toContain('setGroceryStoresExpanded(false)');
-    expect(source).toContain("t('home.showAllGroceryStores')");
-    expect(source).toContain("t('home.showFewerGroceryStores')");
+    expect(groceryDirectory).toContain("t('home.showAllGroceryStores')");
+    expect(groceryDirectory).toContain("t('home.showFewerGroceryStores')");
   });
 
   it('keeps the active service context ahead of service-specific suggestions', () => {
