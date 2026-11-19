@@ -62,7 +62,7 @@ export function CartPage() {
   const runStockTrim = async (): Promise<boolean> => {
     if (checkoutActionInFlight.current) return false;
     if (!trimStockFn) {
-      toast("Couldn't update item availability. Refresh the cart and try again.", 'error');
+      toast(t('cart.stockUpdateError'), 'error');
       return false;
     }
     checkoutActionInFlight.current = true;
@@ -71,7 +71,7 @@ export function CartPage() {
       await trimStockFn();
       return true;
     } catch {
-      toast("Couldn't update item availability. Refresh the cart and try again.", 'error');
+      toast(t('cart.stockUpdateError'), 'error');
       return false;
     } finally {
       checkoutActionInFlight.current = false;
