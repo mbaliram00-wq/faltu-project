@@ -57,6 +57,8 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 | `cart/run-rapid-qty.sh` | post-run server qty assert (`cart/check-qty.mjs`) |
 | `cart/run-visual.sh` | font_scale 1.3 + `wm size` 960x1706/1236x2751 (traps restore baseline 1080x1920) |
 | `address/run-large-font.sh` | 1.8× system font, checkout → saved Home address (`address-saved-home`) → checkout; restores the original emulator font scale |
+| `address/run-gps-permission-denied.sh` | denies location permission for this isolated flow; picker explains the failure and keeps manual/saved-address actions reachable |
+| `address/run-empty-address-book.sh` | requires a unique buyer created with `fresh-account`; asserts the empty address-book state and the manual add path |
 | `payment/run-all.sh` | city hours 00:00–23:59 + wrapper asserts (upi/cancel status, duplicate +1 count, upi-failed checkout→webhook→CANCELLED+stock) |
 | `search/run-all.sh` | `backend-break.sh` destroy + hold |
 | `home/run-error-recovery.sh` | monolith down |
@@ -71,6 +73,9 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 - Default buyer: seed account `11111111-1111-4111-8111-111111111111`; the runner clears only its cart per yaml, not order/address/session history. Do not treat this as full account isolation.
 - For a run-scoped buyer, create one with `node scripts/e2e-fixtures.mjs fresh-account <tag>`, then restart Metro with `EXPO_PUBLIC_E2E_BUYER_ID=<userId>` and run the suite with `E2E_BUYER_ID=<userId>`. The dev-login control uses this id only under `__DEV__`; without it, the seeded buyer remains the fallback.
 - For a deterministic address-book fixture, run `E2E_BUYER_ID=<userId> node scripts/e2e-fixtures.mjs seed-home-pin`. This clears only that local E2E buyer's pins and creates one `Home` pin in the seeded Gurgaon demo serviceability zone, with a long locality/landmark label for text-wrap checks. It is a local test fixture, not a Bihar serviceability test or a real address.
+- Large-font run with a fresh buyer: create the buyer, run `seed-home-pin`, restart Metro with `EXPO_PUBLIC_E2E_BUYER_ID=<userId>`, then run `E2E_BUYER_ID=<userId> apps/buyer-mobile/.maestro/address/run-large-font.sh`.
+- Empty-book run: create a new buyer with `fresh-account`, restart Metro for that user, then run `E2E_BUYER_ID=<userId> apps/buyer-mobile/.maestro/address/run-empty-address-book.sh`. This flow intentionally does not seed a pin.
+- GPS-denied run: after backend/Metro/device preflight, run `apps/buyer-mobile/.maestro/address/run-gps-permission-denied.sh`. It mutates emulator location permission state; re-grant it in Android Settings before running location-success flows.
 - These mutating fixtures are protected by the local-target guard. Do not point them at production or a live customer environment.
 - The runner and mutating fixtures validate `API_URL` / `E2E_API_BASE`: local targets are allowed; remote test targets require `ALLOW_REMOTE_E2E_TARGETS=yes`; `NODE_ENV=production` is always rejected.
 - Never real payment credentials. `AUTH_DEV_LOGIN=1` (compose default), `EXPO_PUBLIC_DEV_LOGIN=1`.
