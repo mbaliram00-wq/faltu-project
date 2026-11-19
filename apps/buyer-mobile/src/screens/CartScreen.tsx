@@ -127,15 +127,17 @@ export function CartScreen() {
     };
   }, [api, cart?.storeId, cart?.items]);
 
-  // Authoritative per-line stock: catalog hides zero-stock SKUs for dark stores,
-  // so cart availability must come from the server stock check, not the shelf.
+  // Authoritative per-line stock: catalog availability is not a stock check.
+  // Preserve checking/verified/error states and reject stale responses for a
+  // previous cart identity.
   useEffect(() => {
     const items = cart?.items ?? [];
     if (items.length === 0) {
-      setStockAvailability({});
+      setStockResult({ key: stockKey, state: 'idle', available: {} });
       return;
     }
     let cancelled = false;
+    setStockResult({ key: stockKey, state: 'checking', available: {} });
     api.raw.checkCartStock()
       .then((res) => {
         if (cancelled) return;
@@ -143,15 +145,15 @@ export function CartScreen() {
         for (const line of res.lines ?? []) {
           next[String(line.productId)] = typeof line.available === 'number' ? line.available : null;
         }
-        setStockAvailability(next);
+        setStockResult({ key: stockKey, state: 'verified', available: next });
       })
       .catch(() => {
-        if (!cancelled) setStockAvailability({});
+        if (!cancelled) setStockResult({ key: stockKey, state: 'error', available: {} });
       });
     return () => {
       cancelled = true;
     };
-  }, [api, cart]);
+  }, [api, stockKey, stockRetry]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
