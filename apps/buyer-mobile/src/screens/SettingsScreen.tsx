@@ -29,10 +29,10 @@ import { useBottomChrome } from '../hooks/useBottomChrome';
 import { maxContentWidth } from '../theme/adaptive';
 import { useLocale } from '../i18n/LocaleProvider';
 
-const APPEARANCE_OPTIONS: { mode: AppearanceMode; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
-  { mode: 'system', label: 'System', icon: 'smartphone' },
-  { mode: 'light', label: 'Light', icon: 'sun' },
-  { mode: 'dark', label: 'Dark', icon: 'moon' },
+const APPEARANCE_OPTIONS: { mode: AppearanceMode; labelKey: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
+  { mode: 'system', labelKey: 'settings.themeSystem', icon: 'smartphone' },
+  { mode: 'light', labelKey: 'settings.themeLight', icon: 'sun' },
+  { mode: 'dark', labelKey: 'settings.themeDark', icon: 'moon' },
 ];
 
 export function SettingsScreen() {
@@ -98,7 +98,7 @@ export function SettingsScreen() {
           description={loading && !me ? undefined : profileName}
           interaction="navigation"
           onPress={() => (navigation as any).navigate('editProfile')}
-          hint="Opens edit profile"
+          hint={t('settings.editProfile')}
           testID="settings-identity"
         />
       </SettingsGroup>
@@ -108,11 +108,11 @@ export function SettingsScreen() {
         <SettingsRow
           icon="bell"
           title={t('settings.notifications')}
-          description="Channels and quiet hours"
-          value={pushOn === null ? undefined : pushOn ? 'App push on' : 'App push off'}
+          description={t('settings.notificationChannelsQuietHours')}
+          value={pushOn === null ? undefined : pushOn ? t('settings.appPushOn') : t('settings.appPushOff')}
           interaction="navigation"
           onPress={() => (navigation as any).navigate('notificationSettings')}
-          hint="Opens notification settings"
+          hint={t('settings.openNotificationSettings')}
           testID="settings-notifications"
         />
       </SettingsGroup>
@@ -122,7 +122,7 @@ export function SettingsScreen() {
         {APPEARANCE_OPTIONS.map((opt) => (
           <AppearanceRow
             key={opt.mode}
-            label={opt.label}
+            label={t(opt.labelKey)}
             icon={opt.icon}
             selected={appearance === opt.mode}
             onPress={() => setAppearance(opt.mode)}
@@ -269,13 +269,14 @@ function AppearanceRow({
   onPress: () => void;
 }) {
   const { colors } = useTheme();
+  const { t } = useLocale();
   return (
     <TouchableOpacity
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityLabel={label}
       accessibilityState={{ selected, checked: selected }}
-      accessibilityHint={`${selected ? 'Currently selected' : 'Selects'} ${label.toLowerCase()} appearance`}
+      accessibilityHint={`${t(selected ? 'settings.currentlySelected' : 'settings.select')} ${label.toLowerCase()} ${t('settings.appearanceSuffix')}`}
       testID={`settings-appearance-${label.toLowerCase()}`}
       style={rowStyles.row}
     >
