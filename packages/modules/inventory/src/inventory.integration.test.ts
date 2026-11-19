@@ -194,6 +194,109 @@ describe('StockOperation journal (real PG)', () => {
     expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 2, reserved: 0 });
   });
 
+  it('reports open-order HARD reservation shortfalls and expired SOFT holds without mutation', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const orderId = randomUUID();
+
+    await svc.restock(productId, storeId, 10);
+    await prisma.order.create({
+      data: {
+        id: orderId,
+        buyerId: buyer.id,
+        storeId,
+        status: 'PICKING',
+        items: { create: [{ productId, quantity: 4, unitPricePaisa: 10000 }] },
+      },
+    });
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }])).toBe(true);
+    await prisma.stockSlot.create({
+      data: {
+        storeId,
+        productId,
+        quantity: 1,
+        status: 'SOFT',
+        holderKey: buyer.id,
+        reservedUntil: new Date(Date.now() - 60_000),
+      },
+    });
+
+    const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'hard_reservation_aggregate_shortfall',
+        detail: expect.stringContaining('openOrderDemand=4, aggregateHardReserved=2'),
+      }),
+      expect.objectContaining({
+        kind: 'soft_reservation_expired',
+        detail: expect.stringContaining('quantity=1'),
+      }),
+    ]));
+    expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
+    expect((await prisma.order.findUnique({ where: { id: orderId }, select: { status: true } }))?.status).toBe('PICKING');
+  });
+
+  it('detects an incomplete substitution release and clears it after the original journalled effect', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId: originalProductId } = await seedStoreProduct();
+    const replacementProductId = randomUUID();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const orderId = randomUUID();
+    const reserveKey = `${orderId}:SUBSTITUTE:${originalProductId}:reserve`;
+    const releaseKey = `${orderId}:SUBSTITUTE:${originalProductId}:release`;
+
+    await prisma.product.create({
+      data: {
+        id: replacementProductId,
+        storeId,
+        name: 'Replacement Milk',
+        pricePaisa: 11000,
+        category: 'Dairy',
+      },
+    });
+    await svc.restock(originalProductId, storeId, 5);
+    await svc.restock(replacementProductId, storeId, 5);
+    await prisma.order.create({
+      data: {
+        id: orderId,
+        buyerId: buyer.id,
+        storeId,
+        status: 'PICKING',
+        items: {
+          create: [{
+            productId: replacementProductId,
+            substituteOfProductId: originalProductId,
+            quantity: 2,
+            unitPricePaisa: 11000,
+          }],
+        },
+      },
+    });
+    expect(await svc.reserveLines(storeId, [{ productId: originalProductId, quantity: 2 }])).toBe(true);
+    expect(await svc.reserveLines(storeId, [{ productId: replacementProductId, quantity: 2 }], buyer.id, reserveKey)).toBe(true);
+
+    const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+    const incomplete = await svc.reconcileStore(storeId);
+    expect(incomplete.stuckOperations).toContainEqual({
+      operationKey: releaseKey,
+      kind: 'release',
+      createdAt: null,
+    });
+    expect(incomplete.discrepancies).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'substitution_reserve_operation_missing' }),
+      expect.objectContaining({ kind: 'hard_reservation_aggregate_shortfall' }),
+    ]));
+    expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
+
+    expect(await svc.releaseLines(storeId, [{ productId: originalProductId, quantity: 2 }], undefined, releaseKey)).toBe(true);
+    const recovered = await svc.reconcileStore(storeId);
+    expect(recovered.stuckOperations).toEqual([]);
+    expect(recovered.discrepancies).toEqual([]);
+  });
+
   it('validates terminal stock journal kind, state, hash and effect quantities without mutation', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();
