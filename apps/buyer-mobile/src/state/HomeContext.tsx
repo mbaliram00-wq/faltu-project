@@ -135,9 +135,13 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         }
       }
       await loadStores().catch((e) => { track(e); return []; });
-      const orders = await api.loadOrders().catch(() => []);
-      setRecentOrders(orders);
-      if (orders[0]) setLastOrder(orders[0]);
+      const orders = await api.loadOrders().catch((e) => { track(e); return null; });
+      // A failed optional history read is not the same as a verified empty list.
+      // Keep the last confirmed orders so Buy Again does not disappear offline.
+      if (orders !== null) {
+        setRecentOrders(orders);
+        setLastOrder(orders[0] ?? null);
+      }
       setStatus(serviceMode === 'grocery' && category ? `Showing ${category}` : '');
     } catch (e) {
       setStatus(errorMessage(e));
@@ -316,8 +320,11 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       try {
         const full = await runBuy(api.raw, storeId, productId);
         setLastOrder(full);
-        const orders = await api.loadOrders().catch(() => []);
-        setRecentOrders(orders);
+        const orders = await api.loadOrders().catch(() => null);
+        if (orders !== null) {
+          setRecentOrders(orders);
+          setLastOrder(orders[0] ?? null);
+        }
         toast('success', 'Order placed!');
         logEvent('order.placed', { orderId: full.id, productId, storeId });
       } catch (e) {
@@ -337,8 +344,11 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       try {
         const o = await api.addOrderItems(String(open.id), [{ productId, quantity: 1 }]);
         setLastOrder(o);
-        const orders = await api.loadOrders().catch(() => []);
-        setRecentOrders(orders);
+        const orders = await api.loadOrders().catch(() => null);
+        if (orders !== null) {
+          setRecentOrders(orders);
+          setLastOrder(orders[0] ?? null);
+        }
         const sec = Math.ceil(((o as any).addItemsWindowMsRemaining ?? 0) / 1000);
         toast('success', `Added to order · ${sec}s left`);
         setStatus(
