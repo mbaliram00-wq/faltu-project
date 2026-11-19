@@ -98,6 +98,71 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     return result;
   }, [deliveryByKey, locationKey]);
 
+  // Resolve global search results against the exact selected pin and outlet.
+  // Quote/checkout remains the authoritative server-side gate.
+  useEffect(() => {
+    const storeIds = [...new Set([
+      ...stores.map((store: any) => String(store.id ?? '')).filter(Boolean),
+      ...products.map((product: any) => String(product.storeId ?? '')).filter(Boolean),
+    ])];
+    if (!storeIds.length) return;
+
+    if (!hasDeliveryPin) {
+      const updates: Record<string, SearchOutletAvailability> = {};
+      for (const storeId of storeIds) updates['no-pin|' + storeId] = 'unknown';
+      deliveryByKeyRef.current = { ...deliveryByKeyRef.current, ...updates };
+      setDeliveryByKey(deliveryByKeyRef.current);
+      return;
+    }
+
+    const key = locationKey;
+    const pending = storeIds.filter((storeId) => {
+      const requestKey = key + '|' + storeId;
+      const current = deliveryByKeyRef.current[requestKey];
+      const retryUnknown = deliveryRetry > 0 && current === 'unknown';
+      return (!current || retryUnknown) && !inFlightDeliveryRef.current.has(requestKey);
+    });
+    if (!pending.length) return;
+
+    const updates: Record<string, SearchOutletAvailability> = {};
+    for (const storeId of pending) {
+      const requestKey = key + '|' + storeId;
+      inFlightDeliveryRef.current.add(requestKey);
+      updates[requestKey] = 'checking';
+    }
+    deliveryByKeyRef.current = { ...deliveryByKeyRef.current, ...updates };
+    setDeliveryByKey(deliveryByKeyRef.current);
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < pending.length) {
+        const storeId = pending[cursor++];
+        const requestKey = key + '|' + storeId;
+        try {
+          const result = await api.raw.checkServiceability({
+            lat: Number(lat),
+            lng: Number(lng),
+            storeId,
+          });
+          if (activeLocationKeyRef.current === key) {
+            const state = resolveSearchOutletAvailability(result, storeId);
+            deliveryByKeyRef.current = { ...deliveryByKeyRef.current, [requestKey]: state };
+            setDeliveryByKey(deliveryByKeyRef.current);
+          }
+        } catch {
+          // A timeout/5xx/missing outlet is unknown, never a confirmed rejection.
+          if (activeLocationKeyRef.current === key) {
+            deliveryByKeyRef.current = { ...deliveryByKeyRef.current, [requestKey]: 'unknown' };
+            setDeliveryByKey(deliveryByKeyRef.current);
+          }
+        } finally {
+          inFlightDeliveryRef.current.delete(requestKey);
+        }
+      }
+    };
+    void Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
+  }, [api, stores, products, hasDeliveryPin, lat, lng, locationKey, deliveryRetry]);
+
   // Hydrate recent searches from AsyncStorage on mount
   useEffect(() => {
     void loadRecentSearches().then(setRecentSearches);
