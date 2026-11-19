@@ -22,12 +22,14 @@ import type { SearchContextValue } from './SearchContext';
 
 const mocks = vi.hoisted(() => ({
   searchGlobal: vi.fn(),
+  checkServiceability: vi.fn(),
 }));
 vi.mock('../hooks/useBuyerApi', () => ({
-  useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal }),
+  useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal, raw: { checkServiceability: mocks.checkServiceability } }),
   errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
 }));
 vi.mock('./ServiceContext', () => ({ useService: () => ({ mode: 'grocery' }) }));
+vi.mock('./LocationContext', () => ({ useLocation: () => ({ lat: null, lng: null }) }));
 vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
 
 let ctx: SearchContextValue;
