@@ -54,7 +54,7 @@ const RATEABLE = new Set(['DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'SETTLEME
 
 export function OrdersScreen() {
   const { colors, space } = useTheme();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const navigation = useNavigation();
   const { height: screenHeight } = useWindowDimensions();
   const api = useBuyerApi();
@@ -145,7 +145,7 @@ export function OrdersScreen() {
               .requestReturn(orderId, code)
               .then((ret) => {
                 toast('success', t('orders.returnRequested'));
-                setStatusMsg(`Return #${ret.id?.slice(0, 8)} · ${ret.status}`);
+                setStatusMsg(t('orders.returnReference').replace('{id}', String(ret.id ?? '').slice(0, 8)).replace('{status}', localizedStatusLabel(String(ret.status ?? ''), t)));
                 return refresh();
               })
               .catch((e) => {
@@ -253,7 +253,7 @@ export function OrdersScreen() {
                 <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min', t)} />
                 {timeline.events.length > 0 ? (
                   <Text style={[styles.mono, { marginTop: 8 }]}>
-                    {t('orders.last').replace('{status}', localizedStatusLabel(String(timeline.events[timeline.events.length - 1].toStatus), t))} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString()}
+                    {t('orders.last').replace('{status}', localizedStatusLabel(String(timeline.events[timeline.events.length - 1].toStatus), t))} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN')}
                   </Text>
                 ) : null}
                 <AppButton title={t('orders.close')} variant="ghost" onPress={() => setTimeline(null)} />
