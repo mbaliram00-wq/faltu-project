@@ -1234,7 +1234,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       throw forbidden('Support cancellation must use POST /orders/:id/cancel');
     }
     // Idempotent replay (timeout → retry): the transition already happened.
-    // Return the committed row and never re-run stock hooks or event stamps.
+    // Return the committed row without appending another event; retry only
+    // journalled, idempotent stock-effect recovery below.
     if (existing.status === req.body.status) {
       // Status is already durable, but an earlier request may have failed
       // after its CAS while releasing/consuming/restocking inventory. Replay
