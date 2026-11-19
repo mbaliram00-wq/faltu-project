@@ -23,6 +23,32 @@ describe('createApiClient', () => {
     expect(init.headers.Authorization).toBeUndefined();
   });
 
+  it('sends the required request-scoped key for post-checkout add-items', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({ id: 'order-1', totalPaisa: 9000, addedPaisa: 4500 }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.addOrderItems(
+      'order-1',
+      [{ productId: 'product-1', quantity: 1 }],
+      { idempotencyKey: 'add-items-test-0001' },
+    );
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'http://localhost:3000/orders/order-1/items',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    const init = fetchImpl.mock.calls[0]?.[1] as { headers: Record<string, string> };
+    expect(init.headers['Idempotency-Key']).toBe('add-items-test-0001');
+  });
+
   it('serves the cached body on a 304 (revalidation) instead of failing', async () => {
     const body = JSON.stringify([{ orderId: 'o1', status: 'OFFERED' }]);
     const fetchImpl = vi
