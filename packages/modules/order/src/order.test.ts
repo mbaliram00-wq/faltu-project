@@ -846,6 +846,77 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
+  it('prices post-checkout add-on customizations from active server catalog records', async () => {
+    const addonOrderId = crypto.randomUUID();
+    const paidAt = new Date();
+    const currentOrder = {
+      id: addonOrderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'base-item', productId, quantity: 1, unitPricePaisa: 4500, customizations: null }],
+    };
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(currentOrder as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([
+      { name: 'Extra cheese', pricePaisa: 1500 },
+    ] as never);
+    vi.mocked(prisma.orderItem.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({
+      ...currentOrder,
+      totalPaisa: 10_500,
+      items: currentOrder.items,
+    } as never);
+
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn().mockImplementation(
+      async (_id: string, amountPaisa: number) => ({ amountPaisa }),
+    );
+    const result = await addItemsToPaidOrder(
+      addonOrderId,
+      [{
+        productId,
+        quantity: 1,
+        customizations: [
+          // A caller cannot waive a priced add-on by submitting zero.
+          { name: 'Extra cheese', value: '', pricePaisa: 0 },
+          // Nor can an unknown add-on name inject a caller-selected charge.
+          { name: 'Bogus addon', value: '', pricePaisa: 99_999 },
+        ],
+      }],
+      buyerId,
+      'add-items-server-priced-0001',
+      { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 60_000),
+    );
+
+    expect(prisma.addon.findMany).toHaveBeenCalledWith({
+      where: { storeId, productId, active: true },
+      select: { name: true, pricePaisa: true },
+    });
+    expect(result.addedPaisa).toBe(6_000);
+    expect(result.paymentAmountPaisa).toBe(10_500);
+    expect(onOrderTotalIncreased).toHaveBeenCalledWith(addonOrderId, 10_500);
+    expect(reserveLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      `${addonOrderId}:ADD_ITEMS:add-items-server-priced-0001`,
+    );
+    const created = vi.mocked(prisma.orderItem.create).mock.lastCall?.[0] as {
+      data: { unitPricePaisa: number; customizations: { name: string; pricePaisa: number }[] };
+    };
+    expect(created.data.unitPricePaisa).toBe(6_000);
+    expect(created.data.customizations).toEqual([
+      { name: 'Extra cheese', value: '', pricePaisa: 1_500 },
+      { name: 'Bogus addon', value: '', pricePaisa: 0 },
+    ]);
+  });
+
   it('releases stock on CANCELLED', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('CREATED') as never);
     vi.mocked(prisma.order.update).mockResolvedValue(orderRow('CANCELLED') as never);
