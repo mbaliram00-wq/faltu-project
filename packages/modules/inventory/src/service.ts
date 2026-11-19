@@ -743,7 +743,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     if (slot.status === 'AVAILABLE') acc.available += slot.quantity;
     else if (slot.status === 'SOFT') {
       acc.soft += slot.quantity;
-      if (!slot.reservedUntil || slot.reservedUntil <= reconciliationNow) {
+      if (slot.quantity > 0 && (!slot.reservedUntil || slot.reservedUntil <= reconciliationNow)) {
         discrepancies.push({
           kind: slot.reservedUntil ? 'soft_reservation_expired' : 'soft_reservation_expiry_missing',
           detail: 'product ' + slot.productId + ': holder=' + (slot.holderKey || 'unknown') +
