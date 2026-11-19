@@ -186,6 +186,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [live, setLive] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: Tone }>({ msg: '', tone: 'neutral' });
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Prevent an older store/session refresh from overwriting the latest one.
+  const loadRequestId = useRef(0);
 
   const [me, setMe] = useState<AuthUser | null>(null);
   const [storeId, setStoreId] = useState('');
@@ -265,18 +267,31 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   }, []);
 
   const clearSession = useCallback(() => {
+    loadRequestId.current += 1;
     void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     setToken('');
     setTokenDraft('');
     setMe(null);
+    setStoreId('');
+    setStore(null);
     setOrders([]);
     setProducts([]);
     setInventory([]);
     setDispatchQueue([]);
     setRiderLoads([]);
+    setDispatchReadError('');
+    setRiderLoadReadError('');
+    setSupplyAvailable(null);
+    setStatementsAvailable(null);
+    setLastSyncAt(null);
     setNotifications([]);
     setSupplyOrders([]);
     setStatements([]);
+    setPicklist(null);
+    setPicklistError('');
+    setPicklistLoading(false);
+    setTimeline(null);
+    setTimelineLoading(false);
     setSelected(null);
     setPickupHandoverCodes({});
     setPickupHandoverEnabled(false);
@@ -411,6 +426,35 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const switchToStore = useCallback(
     async (sid: string) => {
       const r = await api.switchStore(sid);
+      // Never leave the previous outlet's operational data actionable while
+      // the newly-scoped token is loading, or let its late requests win.
+      loadRequestId.current += 1;
+      setLoading(true);
+      setStoreId('');
+      setStore(null);
+      setOrders([]);
+      setProducts([]);
+      setInventory([]);
+      setDispatchQueue([]);
+      setRiderLoads([]);
+      setDispatchReadError('');
+      setRiderLoadReadError('');
+      setNotifications([]);
+      setSupplyOrders([]);
+      setSupplyAvailable(null);
+      setStatements([]);
+      setStatementsAvailable(null);
+      setLastSyncAt(null);
+      setSelected(null);
+      setPicklist(null);
+      setPicklistError('');
+      setPicklistLoading(false);
+      setTimeline(null);
+      setTimelineLoading(false);
+      setPickupHandoverCodes({});
+      setCountMode(false);
+      setCountDraft({});
+      setDegraded(false);
       setToken(r.token);
       setTokenDraft(r.token);
       await SecureStore.setItemAsync(TOKEN_KEY, r.token);
@@ -426,15 +470,20 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const load = useCallback(
     async (opts: { quiet?: boolean } = {}) => {
       if (!opts.quiet) setLoading(true);
+      const requestId = ++loadRequestId.current;
+      const isCurrent = () => loadRequestId.current === requestId;
       try {
         const u = await api.me();
+        if (!isCurrent()) return;
         setMe(u);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
         try {
           const mine = await api.listMyStores();
+          if (!isCurrent()) return;
           setMyStores(mine.stores);
         } catch {
+          if (!isCurrent()) return;
           setMyStores([]);
         }
         if (!sid) {
@@ -455,6 +504,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           api.listDispatchLoads().then((value) => ({ value })).catch((error: unknown) => ({ error })),
           api.getStore(sid).catch(() => null),
         ]);
+        if (!isCurrent()) return;
         setOrders(o);
         const assignedIds = new Set(o.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
         setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
@@ -475,29 +525,40 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         setDegraded(false);
         setLastSyncAt(new Date());
         try {
-          setSupplyOrders(await api.listSupplyOrders());
+          const nextSupplyOrders = await api.listSupplyOrders();
+          if (!isCurrent()) return;
+          setSupplyOrders(nextSupplyOrders);
           setSupplyAvailable(true);
         } catch {
+          if (!isCurrent()) return;
           setSupplyAvailable(false);
           setSupplyOrders([]);
         }
         try {
-          setStatements(await api.listSupplierStatements());
+          const nextStatements = await api.listSupplierStatements();
+          if (!isCurrent()) return;
+          setStatements(nextStatements);
           setStatementsAvailable(true);
         } catch {
+          if (!isCurrent()) return;
           setStatementsAvailable(false);
           setStatements([]);
         }
         try {
-          setNotifications(await api.listNotifications({ limit: 40 }));
+          const nextNotifications = await api.listNotifications({ limit: 40 });
+          if (!isCurrent()) return;
+          setNotifications(nextNotifications);
         } catch {
+          if (!isCurrent()) return;
           /* alerts are best-effort */
         }
       } catch (e) {
-        setDegraded(true);
-        say(friendlyError(e), 'error');
+        if (isCurrent()) {
+          setDegraded(true);
+          say(friendlyError(e), 'error');
+        }
       } finally {
-        setLoading(false);
+        if (isCurrent()) setLoading(false);
       }
     },
     [api, say],
