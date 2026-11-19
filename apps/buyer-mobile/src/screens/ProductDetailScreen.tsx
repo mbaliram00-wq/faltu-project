@@ -45,6 +45,7 @@ import { getApiClient } from '../infrastructure/apiClient';
 import { logEvent, logError } from '../observability/logger';
 import type { Addon, Store, StoreProduct } from '@faltu/api-client';
 import { useLocale } from '../i18n/LocaleProvider';
+import { resolveSearchOutletAvailability, type SearchOutletAvailability } from '../utils/searchOutletAvailability';
 
 export function ProductDetailScreen() {
   const { colors, radius, space, isDark } = useTheme();
@@ -64,7 +65,8 @@ export function ProductDetailScreen() {
 
   const { cart, setQty, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
-  const { serviceable, delivery } = useLocation();
+  const { serviceable, delivery, lat, lng } = useLocation();
+  const hasDeliveryPin = lat != null && lng != null;
 
   const [product, setProduct] = useState<StoreProduct | null>(routeProduct);
   const [fetching, setFetching] = useState(true);
@@ -73,6 +75,19 @@ export function ProductDetailScreen() {
   const [related, setRelated] = useState<StoreProduct[]>([]);
   const [imageFailed, setImageFailed] = useState(false);
   const [store, setStore] = useState<Store | null>(null);
+  const outletProbeKey = storeId + ':' + (hasDeliveryPin ? String(lat) + ':' + String(lng) : 'no-pin');
+  const [outletProbe, setOutletProbe] = useState<{ key: string; state: SearchOutletAvailability }>({ key: '', state: 'unknown' });
+  const outletDeliveryState = outletProbe.key === outletProbeKey
+    ? outletProbe.state
+    : hasDeliveryPin ? 'checking' : 'unknown';
+  const outletDeliveryLabel = outletDeliveryState === 'available'
+    ? t('search.deliveryAvailable')
+    : outletDeliveryState === 'unavailable'
+      ? t('search.deliveryUnavailable')
+      : outletDeliveryState === 'checking'
+        ? t('search.deliveryChecking')
+        : hasDeliveryPin ? t('search.deliveryUnknown') : t('search.deliverySetAddress');
+  const outletCanAdd = outletDeliveryState === 'available';
   const openedRef = useRef<string | null>(null);
   const productRequestId = useRef(0);
 
@@ -236,6 +251,32 @@ export function ProductDetailScreen() {
     };
   }, [storeId]);
 
+  // A city-level delivery hit does not prove that this exact outlet can
+  // serve the selected pin. Probe the product's store, and keep failures unknown.
+  useEffect(() => {
+    if (!storeId || !hasDeliveryPin) {
+      setOutletProbe({ key: outletProbeKey, state: 'unknown' });
+      return;
+    }
+    let cancelled = false;
+    setOutletProbe({ key: outletProbeKey, state: 'checking' });
+    void getApiClient().checkServiceability({ lat: Number(lat), lng: Number(lng), storeId })
+      .then((result) => {
+        if (!cancelled) {
+          setOutletProbe({
+            key: outletProbeKey,
+            state: resolveSearchOutletAvailability(result, storeId),
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setOutletProbe({ key: outletProbeKey, state: 'unknown' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [storeId, lat, lng, hasDeliveryPin, outletProbeKey]);
+
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
     for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
@@ -275,8 +316,9 @@ export function ProductDetailScreen() {
 
   const isFav = currentId ? favorites.has(currentId) : false;
 
+  const canAdd = cta.enabled && outletCanAdd;
   const handleAdd = () => {
-    if (!product || !cta.enabled) return;
+    if (!product || !canAdd) return;
     const chosen = addons.filter((a) => selectedAddonIds.has(String(a.id)));
     void handleAddToCart(
       String(product.id),
@@ -302,7 +344,7 @@ export function ProductDetailScreen() {
   };
 
   const handleInc = async () => {
-    if (!product) return;
+    if (!product || !canAdd) return;
     const next = cartQty + 1;
     try {
       await adjustQty(String(product.id), 1);
@@ -456,6 +498,13 @@ export function ProductDetailScreen() {
           {product.available != null ? <StockBadge stock={product.available} testID="product-detail-stock" /> : null}
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+            <Text
+              testID="product-outlet-delivery"
+              style={[type.caption, { color: outletDeliveryState === 'unavailable' ? colors.statusWarning : colors.textMuted }]}
+              accessibilityLiveRegion="polite"
+            >
+              {outletDeliveryLabel}
+            </Text>
             {serviceable === false ? (
               <>
                 <Feather name="truck" size={12} color={colors.statusWarning} />
@@ -654,13 +703,13 @@ export function ProductDetailScreen() {
           >
             {formatPaisa(stickyPricePaisa)}
           </Text>
-          {cta.hint ? (
+          {cta.hint || !outletCanAdd ? (
             <Text
               style={[type.caption, { color: colors.statusWarning }]}
               accessibilityLiveRegion="polite"
               testID="product-cta-hint"
             >
-              {cta.hint}
+              {cta.hint || outletDeliveryLabel}
             </Text>
           ) : null}
         </View>
@@ -671,6 +720,8 @@ export function ProductDetailScreen() {
           onDec={() => void handleDec()}
           onInc={() => void handleInc()}
           disabled={!cta.enabled}
+          canAdd={outletCanAdd}
+          addDisabledReason={outletDeliveryLabel}
           productLabel={`${a11yTitle}, ${formatPaisa(stickyPricePaisa)}`}
           testIds={{
             add: 'product-add-to-cart',
