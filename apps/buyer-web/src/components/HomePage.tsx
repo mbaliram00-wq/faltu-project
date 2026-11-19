@@ -140,11 +140,11 @@ export function HomePage() {
         {hasCatalog && showHomeFilters && <FilterBar />}
 
         {mode === 'restaurants' ? (
-          <section className="restaurant-grid" aria-label="Restaurants">
+          <section className="restaurant-grid" aria-label={t('search.restaurants')}>
             {stores.length > 0 && <h2 className="discovery-rail-title">{t("home.allRestaurants")}</h2>}
             {stores.length === 0 ? (
               <EmptyState
-                title={offline ? 'Can’t reach Faltu' : token ? t('home.noRestaurants') : t('home.signInBrowse')}
+                title={offline ? t('home.cantReach') : token ? t('home.noRestaurants') : t('home.signInBrowse')}
                 subtitle={offline ? statusMsg : token ? t('home.tryLocation') : t('home.noRestaurantsSignIn')}
                 action={
                   <button
@@ -166,7 +166,7 @@ export function HomePage() {
             )}
           </section>
         ) : (
-          <section aria-label="Products">
+          <section aria-label={t('search.products')}>
             {products.length > 0 && <h2 className="discovery-rail-title">{t("home.shop")}</h2>}
             {products.length === 0 ? (
               <EmptyState
