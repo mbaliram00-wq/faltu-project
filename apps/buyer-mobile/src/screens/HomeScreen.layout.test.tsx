@@ -73,7 +73,7 @@ describe('buyer home information hierarchy', () => {
 
   
   it('offers a bounded Food reorder shelf for completed orders from known restaurant stores', () => {
-    expect(source).toContain("selectRecentDeliveredFoodOrders(recentOrders, stores)");
+    expect(source).toContain("selectRecentDeliveredFoodOrders(recentOrders, stores, serviceableStoreIds)");
     expect(source).toContain('{foodReorderOrders.length > 0 ? (');
     expect(source).toContain('testID="home-food-reorder"');
     expect(source).toContain('data={foodReorderOrders}');
