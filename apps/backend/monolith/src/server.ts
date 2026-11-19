@@ -1451,6 +1451,7 @@ const orderStock: OrderServiceDeps = {
     }
   },
   onStatusChange: createOrderStatusReaction({
+    onDeliveryEnded: (orderId) => revokeAllMaskedContactSessions(orderId),
     notifier,
     analytics: analyticsEvent,
     prisma,
@@ -2305,6 +2306,8 @@ const darkStoreDemandByCell = (() => {
     return cache;
   };
 })();
+let revokeAllMaskedContactSessions: (orderId: string) => Promise<void> = async () => undefined;
+
 const maskedContactProviderOptions =
   env.RIDER_MASKED_CALL_ENABLED === '1' && env.RIDER_MASKED_CALL_PRIVACY_APPROVED === '1'
     ? {
@@ -2359,7 +2362,7 @@ const revokeMaskedContactSession = async (orderId: string, riderId: string): Pro
 };
 
 /** Revoke every rider's virtual number when an order is reassigned or ends. */
-const revokeAllMaskedContactSessions = async (orderId: string): Promise<void> => {
+revokeAllMaskedContactSessions = async (orderId: string): Promise<void> => {
   const indexKey = maskedContactSessionIndexKey(orderId);
   const riderIds = await redis.smembers(indexKey);
   for (const riderId of riderIds) {
@@ -2747,14 +2750,6 @@ const dispatchDeps = {
       }
       const o = await transitionOrder(orderId, status, actorId, orderStock);
       if (!o) return null;
-      if (
-        maskedContactDeallocator &&
-        !['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'FAILED_DELIVERY', 'RE_ATTEMPT'].includes(status)
-      ) {
-        await revokeAllMaskedContactSessions(orderId).catch(() => {
-          logger.warn({ orderId, status }, 'Unable to revoke rider contact allocations after order completion');
-        });
-      }
       return { id: o.id, status: o.status };
     },
   };
