@@ -19,6 +19,9 @@ export function SearchPage() {
   const stockParam = params.get('stock');
   const products = useStore((s) => s.products ?? []);
   const searchStores = useStore((s) => s.searchStores ?? []);
+  const searchDeliveryByStore = useStore((s) => s.searchDeliveryByStore ?? {});
+  const searchDeliveryPinKey = useStore((s) => s.searchDeliveryPinKey ?? 'no-pin');
+  const retrySearchDelivery = useStore((s) => s.retrySearchOutletAvailability);
   const mode = useStore((s) => s.serviceMode ?? 'grocery');
   const searchProducts = useStore((s) => s.searchProducts);
   const searchLoading = useStore((s) => s.searchLoading ?? false);
@@ -63,6 +66,23 @@ export function SearchPage() {
   const typo = query.trim() ? correctTypo(query) : null;
   const qMatch = (intent?.text || query).trim().toLowerCase();
   const shownStores = qMatch.length >= 2 ? searchStores : [];
+  const hasDeliveryPin = searchDeliveryPinKey !== 'no-pin';
+  const deliveryStateFor = (storeId: string) =>
+    searchDeliveryByStore[storeId] ?? (hasDeliveryPin ? 'checking' : 'unknown');
+  const deliveryLabelFor = (state: 'available' | 'unavailable' | 'unknown' | 'checking') => {
+    switch (state) {
+      case 'available': return t('search.deliveryAvailable');
+      case 'unavailable': return t('search.deliveryUnavailable');
+      case 'checking': return t('search.deliveryChecking');
+      default: return hasDeliveryPin ? t('search.deliveryUnknown') : t('search.deliverySetAddress');
+    }
+  };
+  const resultStoreIds = [...new Set([
+    ...shownStores.map((store) => String(store.id)),
+    ...products.map((product) => String((product as { storeId?: string }).storeId ?? '')),
+  ].filter(Boolean))];
+  const hasUnknownDeliveryEligibility = hasDeliveryPin && resultStoreIds.some((id) => deliveryStateFor(id) === 'unknown');
+  const needsDeliveryAddress = !hasDeliveryPin && resultStoreIds.length > 0;
   const empty = !searchLoading && !searchError && (query || cat) && products.length === 0 && shownStores.length === 0;
 
   return (
@@ -99,13 +119,38 @@ export function SearchPage() {
               }
             />
           )}
+          {needsDeliveryAddress && (
+            <p className="muted" role="status" style={{ marginTop: '.75rem' }}>
+              <Link to="/addresses">{t('search.deliverySetAddress')}</Link>
+            </p>
+          )}
+          {hasUnknownDeliveryEligibility && (
+            <button
+              type="button"
+              className="filter-chip"
+              onClick={() => retrySearchDelivery?.()}
+              disabled={!retrySearchDelivery}
+              aria-label={t('search.retryDeliveryCheck')}
+              style={{ marginTop: '.75rem', minHeight: '2.75rem' }}
+            >
+              {t('search.retryDeliveryCheck')}
+            </button>
+          )}
           {shownStores.length > 0 && (
             <section aria-label={isRestaurants ? t('search.restaurants') : t('search.stores')} style={{ marginTop: '1rem' }}>
               <h2 className="section-title">{isRestaurants ? t('search.restaurants') : t('search.stores')}</h2>
               <div className="restaurant-grid__track">
-                {shownStores.map((store) => (
-                  <RestaurantCard key={String(store.id)} store={store as RestaurantCardStore} />
-                ))}
+                {shownStores.map((store) => {
+                  const deliveryState = deliveryStateFor(String(store.id));
+                  return (
+                    <RestaurantCard
+                      key={String(store.id)}
+                      store={store as RestaurantCardStore}
+                      deliveryState={deliveryState}
+                      deliveryLabel={deliveryLabelFor(deliveryState)}
+                    />
+                  );
+                })}
               </div>
             </section>
           )}
@@ -115,13 +160,19 @@ export function SearchPage() {
                 {isRestaurants ? t('search.dishes') : t('search.products')}
               </h2>
               <div className="product-grid">
-                {products.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product as ProductCardProduct}
-                    storeId={String((product as { storeId?: string }).storeId ?? '') || undefined}
-                  />
-                ))}
+                {products.map((product) => {
+                  const storeId = String((product as { storeId?: string }).storeId ?? '');
+                  const deliveryState = deliveryStateFor(storeId);
+                  return (
+                    <ProductCard
+                      key={product.id}
+                      product={product as ProductCardProduct}
+                      storeId={storeId || undefined}
+                      orderable={deliveryState === 'available'}
+                      orderabilityLabel={deliveryLabelFor(deliveryState)}
+                    />
+                  );
+                })}
               </div>
             </>
           )}
