@@ -87,7 +87,7 @@ Order remains the owner of order state and history. In the current service:
 
 The order status and its `OrderEvent` are persisted through the Order repository's versioned transaction. The inventory hook is invoked afterwards through an injected function. These are not one cross-domain database transaction. If the order commit succeeds and the later stock operation fails, inspect the order, slot balances and exact journal key before taking action. A same-status PATCH retry now replays selected idempotent stock effects, including persisted substitution legs; it still does not create a new order event.
 
-Substitutions use a promote-or-reserve operation for the replacement and a separate release operation for the original product. Reconciliation validates those current-line effects using the original journal keys. Post-checkout add-items still uses a non-request-scoped operation identity and is not individually reconciled; issue #229 remains open and the feature must stay disabled until that contract is repaired.
+Substitutions aggregate all commercial lines for one source SKU into a single promote-or-reserve operation for the replacement and a separate release operation for the original product. Reconciliation aggregates persisted substituted lines the same way and validates those effects using the original journal keys. One source SKU mapped to multiple replacement SKUs is reported as ambiguous because the key format cannot prove that split. Post-checkout add-items still uses a non-request-scoped operation identity and is not individually reconciled; issue #229 remains open and the feature must stay disabled until that contract is repaired.
 
 ## Reconciliation: exact scope and limitations
 
