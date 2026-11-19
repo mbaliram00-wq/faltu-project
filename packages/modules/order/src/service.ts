@@ -1100,8 +1100,17 @@ export async function addItemsToPaidOrder(
         lines.map(async (item) => {
           const price = await repo.lookupProductPrice(item.productId, order.storeId);
           if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
-          const addonPaisa = (item.customizations ?? []).reduce((sum, choice) => sum + Math.round(choice.pricePaisa ?? 0), 0);
-          return { ...item, unitPricePaisa: price + addonPaisa };
+          // Match checkout: client-supplied add-on prices are never authoritative.
+          const addonPrices = (item.customizations ?? []).length > 0
+            ? await repo.lookupAddonPrices(order.storeId, item.productId)
+            : new Map<string, number>();
+          const customizations = (item.customizations ?? []).map((choice) => ({
+            name: choice.name,
+            value: choice.value,
+            pricePaisa: addonPrices.get(choice.name) ?? 0,
+          }));
+          const addonPaisa = customizations.reduce((sum, choice) => sum + choice.pricePaisa, 0);
+          return { ...item, customizations, unitPricePaisa: price + addonPaisa };
         }),
       );
       const addTotalPaisa = priced.reduce((sum, item) => sum + item.unitPricePaisa * item.quantity, 0);
