@@ -126,6 +126,8 @@ export function SettingsScreen() {
             icon={opt.icon}
             selected={appearance === opt.mode}
             onPress={() => setAppearance(opt.mode)}
+            hintContext={t('settings.appearanceSuffix')}
+            testID={`settings-appearance-${opt.mode}`}
           />
         ))}
       </SettingsGroup>
@@ -139,6 +141,8 @@ export function SettingsScreen() {
             icon="type"
             selected={locale === id}
             onPress={() => setLocale(id)}
+            hintContext={t('settings.languageSuffix')}
+            testID={`settings-language-${id}`}
           />
         ))}
       </SettingsGroup>
@@ -262,11 +266,15 @@ function AppearanceRow({
   icon,
   selected,
   onPress,
+  hintContext,
+  testID,
 }: {
   label: string;
   icon: React.ComponentProps<typeof Feather>['name'];
   selected: boolean;
   onPress: () => void;
+  hintContext: string;
+  testID: string;
 }) {
   const { colors } = useTheme();
   const { t } = useLocale();
@@ -276,8 +284,8 @@ function AppearanceRow({
       accessibilityRole="radio"
       accessibilityLabel={label}
       accessibilityState={{ selected, checked: selected }}
-      accessibilityHint={`${t(selected ? 'settings.currentlySelected' : 'settings.select')} ${label.toLowerCase()} ${t('settings.appearanceSuffix')}`}
-      testID={`settings-appearance-${label.toLowerCase()}`}
+      accessibilityHint={`${t(selected ? 'settings.currentlySelected' : 'settings.select')} ${label.toLowerCase()} ${hintContext}`}
+      testID={testID}
       style={rowStyles.row}
     >
       <View style={[rowStyles.icon, { backgroundColor: colors.accentPale }]}>
