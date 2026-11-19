@@ -56,6 +56,14 @@ describe('account i18n', () => {
     expect(t('hi', 'tracking.vehicleScooter')).toBe('स्कूटर');
     expect(t('en', 'liveOrderStrip.runningLate')).toBe('Running late');
     expect(t('bho', 'liveOrderStrip.waitingStore')).toContain('स्टोर');
+    expect(t('hi', 'category.title')).toBe('श्रेणी के अनुसार खरीदें');
+    expect(t('bho', 'orderSuccess.title')).toBe('ऑर्डर दे दिहल गइल');
+    expect(t('hi', 'addr.locationUnavailable')).toContain('GPS');
+    expect(t('bho', 'edit.invalidEmail')).toContain('ईमेल');
+    expect(t('hi', 'settings.themeLight')).toBe('लाइट');
+    expect(t('bho', 'settings.languageSuffix')).toBe('भाषा');
+    expect(t('hi', 'filters.priceHighLow')).toContain('अधिक');
+    expect(t('en', 'filters.underAmount')).toContain('{amount}');
 
   });
 
