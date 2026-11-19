@@ -88,6 +88,7 @@ export function SearchScreen() {
     recentSearches,
     stores,
     deliveryByStore,
+    retryOutletAvailability,
     status,
     corrected,
     loadMore,
@@ -234,6 +235,10 @@ export function SearchScreen() {
   // Server already scoped store hits to q (cap 8); only guard the noise floor.
   const qMatch = (intent?.text || query).trim().toLowerCase();
   const shownStores = qMatch.length >= 2 ? stores.slice(0, 5) : [];
+  const hasUnknownDeliveryEligibility = hasDeliveryPin && [...new Set([
+    ...shownStores.map((store: any) => String(store.id ?? '')).filter(Boolean),
+    ...products.map((product: any) => String(product.storeId ?? '')).filter(Boolean),
+  ])].some((storeId) => searchOutletAvailabilityFor(deliveryByStore, storeId, true) === 'unknown');
 
   // Idle grocery: rail of recently ordered products still in the catalog.
   const buyAgain = useMemo(
@@ -662,6 +667,29 @@ export function SearchScreen() {
             <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? t('search.dishes') : t('search.products')}</Text>
           ) : null}
         </View>
+      ) : null}
+      {hasUnknownDeliveryEligibility ? (
+        <TouchableOpacity
+          onPress={retryOutletAvailability}
+          testID="search-retry-delivery-check"
+          accessibilityRole="button"
+          accessibilityLabel={t('search.retryDeliveryCheck')}
+          style={{
+            alignSelf: 'flex-start',
+            minHeight: 40,
+            marginTop: space.xs,
+            paddingHorizontal: space.sm,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.xs,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.border,
+            borderRadius: 8,
+          }}
+        >
+          <Feather name="refresh-cw" size={14} color={colors.accent} />
+          <Text style={[type.label, { color: colors.accent }]}>{t('search.retryDeliveryCheck')}</Text>
+        </TouchableOpacity>
       ) : null}
     </>
   );
