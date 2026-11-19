@@ -184,3 +184,17 @@ Remaining P1/P2 work includes per-order stock attribution (requires a durable ca
 Source, migrations, mobile/web callers and test assertions were inspected through GitHub. Tests are **not executed**: no local checkout, Node/pnpm runtime or disposable PostgreSQL/Redis environment was available. No typecheck, build, lint, API-contract check or docs generator ran. Current catalog rows report `order.test.ts` 167 tests, `inventory.integration.test.ts` 19 tests, and 5 add-items key-helper tests in each buyer client. Confirm generated freshness with `pnpm check:docs`.
 
 The most recent recorded Actions runs before this execution were blocked before runner steps by issue [#54](https://github.com/mbaliram00-wq/faltu-project). Require a current-head green CI gate, guarded PostgreSQL integration, Mobile CI, security scans, `pnpm check:api-contract`, `pnpm check:docs`, and `pnpm verify` before merge. No production inventory or payment data was accessed or mutated.
+
+## Addendum — order mutation concurrency hardening (2026-11-19)
+
+A further source review found a race between post-checkout add-items intent creation and order lifecycle transitions. The service-level pending-mutation check and the mutation insert were separate reads/writes; without a common database serialization point, cancellation/fulfilment could pass its check while an add-items intent was being created, or add-items could price against an earlier order snapshot.
+
+Implemented on `feat/backend-reliability-hardening-20261119`:
+
+- `repository.updateOrderStatus` now takes a PostgreSQL `FOR UPDATE` lock on the Order row before reading current state, checking pending add-items mutations and appending the OrderEvent.
+- It revalidates the canonical state-machine edge and caller's expected status against the locked row; stale or illegal transitions fail closed.
+- `repository.createAddItemsMutation` takes the same Order row lock, then re-reads buyer, status and total before insertion. It rejects terminal/non-payable orders, changed totals, conflicting idempotency payloads and a different unfinished mutation.
+- The two operations therefore serialize on one durable row: intent-first blocks the transition; transition-first causes intent creation to reject the updated order.
+- Added `packages/modules/order/src/order-mutation.integration.test.ts` with two disposable-PostgreSQL cases: the concurrent add-items/cancellation race and stale-total rejection. Added the suite to `docs/TEST_CATALOG.md`; unit-test transaction mocks now expose the raw-query seam.
+
+**Verification:** these new tests, the existing order suite and the full integration suite are authored but not executed in this environment. The branch has not been merged. Require exact-head PostgreSQL integration and `pnpm verify` after GitHub runner allocation is restored. This does not enable add-items, alter payment-provider behavior, or authorize stock repair.
