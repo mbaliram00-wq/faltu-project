@@ -1830,7 +1830,7 @@ function renderComplaints(): string {
       <div class="support-case-list">${rows}</div>
       <div class="support-new-case">
         <h3>Open a support case</h3>
-        <p class="muted">Choose the closest topic so your request reaches the right queue. A case is created only after you submit it.</p>
+        <p class="muted">Choose the closest topic so the support team can understand your request. A case is created only after you submit it.</p>
         <div class="support-topic-grid" role="group" aria-label="Support topic">
           ${PARTNER_SUPPORT_TOPICS.map((item) => `
             <button type="button" class="support-topic${supportNewTopic === item.id ? ' is-on' : ''}" data-support-topic="${item.id}" aria-pressed="${supportNewTopic === item.id}">
