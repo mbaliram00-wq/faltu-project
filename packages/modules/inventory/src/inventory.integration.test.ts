@@ -800,4 +800,128 @@ describe('StockOperation journal (real PG)', () => {
     // Slot untouched by reconciliation.
     expect(await prisma.stockSlot.findMany({ where: { storeId, productId } })).toEqual(before);
   });
+  it('reconciles request-scoped add-items reserve and compensation journals without mutation', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    await svc.restock(productId, storeId, 5);
+
+    const completedOrderId = randomUUID();
+    const completedBaseKey = `${completedOrderId}:ADD_ITEMS:add-items-completed-0001`;
+    await prisma.order.create({
+      data: { id: completedOrderId, buyerId: buyer.id, storeId, status: 'SETTLED', totalPaisa: 12000 },
+    });
+    await prisma.orderMutationIdempotency.create({
+      data: {
+        orderId: completedOrderId,
+        buyerId: buyer.id,
+        key: 'add-items-completed-0001',
+        payloadHash: 'completed-payload-hash',
+        state: 'COMPLETED',
+        stockOperationKey: completedBaseKey,
+        pricedLines: [{ productId, quantity: 2, unitPricePaisa: 6000 }],
+        baseTotalPaisa: 6000,
+        addTotalPaisa: 12000,
+        windowMsRemaining: 0,
+        expiresAt: new Date(),
+      },
+    });
+    expect(await svc.reserveLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      `${completedBaseKey}:reserve`,
+    )).toBe(true);
+
+    const compensatingOrderId = randomUUID();
+    const compensatingBaseKey = `${compensatingOrderId}:ADD_ITEMS:add-items-compensating-0001`;
+    await prisma.order.create({
+      data: { id: compensatingOrderId, buyerId: buyer.id, storeId, status: 'SETTLED', totalPaisa: 6000 },
+    });
+    await prisma.orderMutationIdempotency.create({
+      data: {
+        orderId: compensatingOrderId,
+        buyerId: buyer.id,
+        key: 'add-items-compensating-0001',
+        payloadHash: 'compensating-payload-hash',
+        state: 'COMPENSATING',
+        stockOperationKey: compensatingBaseKey,
+        pricedLines: [{ productId, quantity: 1, unitPricePaisa: 6000 }],
+        baseTotalPaisa: 0,
+        addTotalPaisa: 6000,
+        windowMsRemaining: 0,
+        expiresAt: new Date(),
+      },
+    });
+    expect(await svc.reserveLines(
+      storeId,
+      [{ productId, quantity: 1 }],
+      undefined,
+      `${compensatingBaseKey}:reserve`,
+    )).toBe(true);
+
+    const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+    const report = await svc.reconcileStore(storeId);
+    expect(report.discrepancies.filter((d) => d.kind.startsWith('add_items_'))).toEqual([]);
+    expect(report.stuckOperations).toEqual([
+      expect.objectContaining({
+        operationKey: `${compensatingBaseKey}:rollback`,
+        kind: 'release',
+      }),
+    ]);
+    expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
+
+    // Once the deterministic compensation is journalled, the read-only report
+    // should no longer report an incomplete add-items effect.
+    expect(await svc.releaseLines(
+      storeId,
+      [{ productId, quantity: 1 }],
+      undefined,
+      `${compensatingBaseKey}:rollback`,
+    )).toBe(true);
+    const recovered = await svc.reconcileStore(storeId);
+    expect(recovered.discrepancies.filter((d) => d.kind.startsWith('add_items_'))).toEqual([]);
+    expect(recovered.stuckOperations).toEqual([]);
+  });
+
+  it('reports a missing add-items reservation after PREPARED without changing stock', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const orderId = randomUUID();
+    const baseKey = `${orderId}:ADD_ITEMS:add-items-missing-reserve-0001`;
+    await prisma.order.create({
+      data: { id: orderId, buyerId: buyer.id, storeId, status: 'SETTLED', totalPaisa: 6000 },
+    });
+    await prisma.orderMutationIdempotency.create({
+      data: {
+        orderId,
+        buyerId: buyer.id,
+        key: 'add-items-missing-reserve-0001',
+        payloadHash: 'missing-reserve-payload-hash',
+        state: 'STOCK_RESERVED',
+        stockOperationKey: baseKey,
+        pricedLines: [{ productId, quantity: 1, unitPricePaisa: 6000 }],
+        baseTotalPaisa: 0,
+        addTotalPaisa: 6000,
+        windowMsRemaining: 0,
+        expiresAt: new Date(),
+      },
+    });
+    const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies).toEqual([
+      expect.objectContaining({ kind: 'add_items_stock_operation_missing' }),
+    ]);
+    expect(report.stuckOperations).toEqual([
+      expect.objectContaining({
+        operationKey: baseKey,
+        kind: 'add_items_reserve_or_promote',
+      }),
+    ]);
+    expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
+  });
+
 });
