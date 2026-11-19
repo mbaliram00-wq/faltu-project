@@ -160,7 +160,7 @@ export function AddressPickerScreen() {
     } catch (e) {
       toast('error', errorMessage(e));
     }
-  }, [api, load]);
+  }, [api, load, t]);
 
   const confirmRemove = useCallback((id: string, name: string) => {
     Alert.alert(t('addr.removeTitle'), t('addr.removeBody').replace('{name}', name), [
