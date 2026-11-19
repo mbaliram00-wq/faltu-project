@@ -96,7 +96,9 @@ Regression assertions now cover the dispatch/rider failure states, web refresh c
 - **Base:** `master` at `176a4eb9ed4a7ae9dc2c6829425e8d4dfe89b2c7`
 - **Changes:** manager/partner mobile dispatch read recovery; store-switch data isolation and stale-load fencing; web live-refresh coalescing; focused regression assertions; refreshed audit documentation.
 - **API/schema/migration changes:** none.
-- **Tests/builds/device checks:** not run. This session had GitHub connector access but no local checkout, package installation, test runner, emulator or physical device.
-- **Release:** not merged or deployed. Keep on branch until CI runs on an allocated runner, QA reviews the failure paths and the PR is approved.
+- **Pull request:** [#281](https://github.com/mbaliram00-wq/faltu-project/pull/281), draft, not merged.
+- **CI evidence:** latest PR-head runs [CI #44433992657](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44433992657), [Security #44433992762](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44433992762) and [Mobile CI #44433992597](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44433992597) report failure. The inspected dark-store mobile typecheck/test, Android build, Security and CI gate jobs returned empty step arrays. Earlier job-log retrieval returned 404 because no logs were available. Rerunning the failed jobs produced the same no-step condition. The cause is **unknown**; these results neither prove a code failure nor prove a pass.
+- **Local/device checks:** not run. This session had GitHub connector access but no local checkout, package installation, local test runner, emulator or physical device.
+- **Release:** not merged or deployed. Keep the PR draft until CI produces executable job steps, focused tests/builds pass and QA reviews the failure paths.
 
 Rollback is limited to reverting the files changed in this pull request. Because there is no API or schema change, no database rollback is required.
