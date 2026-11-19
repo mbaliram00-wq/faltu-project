@@ -10,12 +10,12 @@ The current endpoint is a detector, not a repair tool. It does not mutate stock.
 
 Do not:
 - update `StockSlot` or `StockOperation` directly in a production database;
-- retry a generic order status transition to force the inventory hook to run;
+- use a different order status transition or a generic inventory route to simulate an order-owned stock effect;
 - issue release, consume, restock or count operations without confirming the intended physical and ledger effect;
 - infer the inventory-hook attempt time from `stuckOperations[].createdAt`; it is only the latest matching terminal `OrderEvent.createdAt`, or `null` for legacy orders without a matching event;
 - treat an empty report as proof that all reservations and order lines reconcile.
 
-The order transition and inventory mutation are separate commits. The status route returns an already-committed same-status order without executing the hook again. This prevents duplicate effects but means a request retry is not a repair procedure.
+The order transition and inventory mutation are separate commits. A same-status `PATCH /orders/:id/status` retry now invokes bounded recovery for the original terminal stock-operation keys and persisted substitution reserve/release legs. Existing `StockOperation` keys make committed effects no-ops and reject changed payloads. This is a narrowly scoped recovery path, not a general repair facility: it does not recover post-checkout add-items, unkeyed legacy effects, physical counts or unexplained stock discrepancies.
 
 ## 2. Access and execution
 
@@ -25,7 +25,7 @@ The order transition and inventory mutation are separate commits. The status rou
 - partner access is checked against the database `Store.partnerId`;
 - manager/supplier access requires an active `Staff` mapping for the store, authenticated user and matching role.
 
-Use a short-lived operator token and do not paste it into tickets, logs or chat.
+Use a short-lived, role-authorized token and do not paste it into tickets, logs or chat. A same-status retry must still pass normal order ownership/store authorization; do not use another user's or store's order ID as a recovery selector.
 
 ```bash
 export API_BASE="http://localhost:3000"
