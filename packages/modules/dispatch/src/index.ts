@@ -99,3 +99,13 @@ export {
   acceptOfferBodySchema,
   availabilityBodySchema,
 } from './validators.js';
+
+export {
+  createExotelLeadAssistAllocator,
+  normalizeIndiaE164,
+} from './masked-contact.js';
+export type {
+  ExotelLeadAssistOptions,
+  ExotelLeadAssistAllocationInput,
+  ExotelLeadAssistAllocation,
+} from './masked-contact.js';
