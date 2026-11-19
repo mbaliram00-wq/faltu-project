@@ -138,7 +138,7 @@ export function CartPage() {
                   <span>{displayName}</span>
                   {stock && (
                     stock.ok
-                      ? <span className="muted"> · {stock.available} avail</span>
+                      ? <span className="muted"> · {t('cart.availableCount').replace('{count}', String(stock.available))}</span>
                       : <Badge variant="warning">{oos ? t('cart.outOfStock') : t('cart.needHave').replace('{need}', String(stock.quantity)).replace('{have}', String(stock.available))}</Badge>
                   )}
                 </div>
@@ -156,7 +156,7 @@ export function CartPage() {
                   <Button variant="subtle" disabled={stockTrimBusy} onClick={() => {
                     const qty = item.quantity;
                     void removeItem?.(item.productId);
-                    toast(`Removed ${displayName}`, 'info', {
+                    toast(t('cart.removedItem').replace('{item}', displayName), 'info', {
                       label: t('cart.undo'),
                       fn: () => { void updateQty?.(item.productId, qty); },
                     });
