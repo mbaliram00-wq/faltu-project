@@ -71,6 +71,33 @@ describe('Exotel Lead Assist allocator', () => {
     expect(body).not.toHaveProperty('bparty_pins');
   });
 
+  it('accepts Exotel response payloads using the documented green_vn field spelling', async () => {
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(JSON.stringify({
+        success: true,
+        status: 200,
+        data: {
+          connection_id: 'faltu:order:abc123',
+          aparty_numbers: ['+919876543210'],
+          bparty_numbers: ['+919123456789'],
+          usage: 'oneway',
+          state: 'active',
+          green_vn: '+914048212136',
+          greenvn_id: 'provider-allocation-underscored',
+        },
+      }), { status: 200 }),
+    );
+    const allocate = createExotelLeadAssistAllocator({ ...base, fetchImpl: fetchImpl as typeof fetch });
+    await expect(allocate({
+      connectionId: 'faltu:order:abc123',
+      riderPhone: '9876543210',
+      customerPhone: '9123456789',
+    })).resolves.toEqual({
+      allocationId: 'provider-allocation-underscored',
+      maskedNumber: '+914048212136',
+    });
+  });
+
   it('rejects an invalid rider or buyer phone before any provider request', async () => {
     const fetchImpl = vi.fn();
     const allocate = createExotelLeadAssistAllocator({ ...base, fetchImpl: fetchImpl as typeof fetch });
