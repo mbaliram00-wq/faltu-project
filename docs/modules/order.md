@@ -78,6 +78,7 @@ Full bodies and examples: [API.md § orders](../API.md). Seed UUIDs: [ONBOARDING
 2. **Create:** ≥1 line item; UUIDs for storeId/productId; prices looked up server-side.
 2b. **Stock (when wired):** after pricing, `reserveLines(storeId, items)` — fail → **409** `INSUFFICIENT_STOCK`.
 2b′. **Create failure after reserve:** if `repo.createOrder` throws after a successful reserve, service best-effort `releaseLines` so HARD stock does not leak.
+2b″. **Picker substitution:** `POST /:id/substitute` names a source product ID, not an individual order-line ID. The repository mutation updates every commercial `OrderItem` line for that source SKU, so replacement reservation, original release, rollback and reported price delta aggregate all matching line quantities. The stock effect uses one source-SKU operation identity; multiple replacement targets for one source SKU are ambiguous and fail closed during recovery.
 2c. **Cancel (when wired):** `CANCELLED` → `releaseLines` HARD→AVAILABLE; fail → **409** `STOCK_RELEASE_FAILED`.
 2c′. **Returned (when wired):** `RETURNED` → `releaseLines` HARD→AVAILABLE (reverse logistics); `FAILED_DELIVERY` keeps HARD until re-attempt or return.
 2d. **Delivered (when wired):** `DELIVERED` → `consumeLines` HARD→CONSUMED; fail → **409** `STOCK_CONSUME_FAILED`.
