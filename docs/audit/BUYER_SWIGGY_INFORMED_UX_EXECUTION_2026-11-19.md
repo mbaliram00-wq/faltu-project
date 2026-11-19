@@ -10,7 +10,7 @@
 
 - Native buyer app: `apps/buyer-mobile`; Buyer Web: `apps/buyer-web`.
 - Current native app stack in its manifest: Expo ~58.0.25, React Native 0.88.1, React 19.3.1, TypeScript ~6.0.3, Vitest ~4.1.10.
-- The branch was checked against `master`; it is ahead by 165 commits and behind by 0 at the time of this record (64 changed files; 4,084 additions and 815 deletions versus the merge base). It includes the earlier Swiggy-informed UX research/contract, implementation commits and this follow-on tranche.
+- The branch was checked against `master`; it is ahead by 174 commits and behind by 0 at the time of this record (64 changed files; 4,124 additions and 820 deletions versus the merge base). It includes the earlier Swiggy-informed UX research/contract, implementation commits and this follow-on tranche.
 - All code changes were made through the connected GitHub repository tools. This session did not have an executable checkout/terminal, Android emulator, browser session or physical-device session. A connector file write and an authored regression test are not evidence of a passing build or test.
 
 ## Scope decisions
@@ -105,10 +105,10 @@ Existing integrated behavior was reviewed and left intact:
 
 ## Verification and CI evidence
 
-The latest Actions runs inspected for the current branch head `3f7ef925ed019fdc91c91b7daff5f9353886017e` were:
-- [Security — run 44457166826](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44457166826)
-- [Mobile CI — run 44457166807](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44457166807)
-- [CI — run 44457166801](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44457166801)
+The latest Actions runs inspected for the current branch head `3823e59ff220dae63245f83aecf6f3b5ee72f456` were:
+- [Security — run 44458632715](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44458632715)
+- [Mobile CI — run 44458632713](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44458632713)
+- [CI — run 44458632712](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44458632712)
 
 GitHub reports these runs as failed. The buyer typecheck/test and buyer Android build jobs expose `steps: null` and `logs_url: null`; a log fetch returns `BlobNotFound`. Their step-list API returns an empty list. Security and aggregate jobs have the same absence of step/log evidence. Consequently:
 - These runs are **not passing checks**.
