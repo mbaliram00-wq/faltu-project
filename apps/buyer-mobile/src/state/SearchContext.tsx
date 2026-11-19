@@ -25,6 +25,8 @@ import { parseSearchIntent } from '@faltu/buyer-app';
 import { correctQuery } from '@faltu/utils/search';
 import { useService } from './ServiceContext';
 import { type Filters, DEFAULT_FILTERS } from '../utils/applyFilters';
+import { useLocation } from './LocationContext';
+import { resolveSearchOutletAvailability, type SearchOutletAvailability } from '../utils/searchOutletAvailability';
 
 const SEARCH_DEBOUNCE_MS = 250;
 const PAGE_SIZE = 20;
@@ -39,6 +41,8 @@ export interface SearchContextValue {
   products: any[];
   categories: any[];
   stores: any[];
+  /** Per-outlet delivery status for the currently selected pin. */
+  deliveryByStore: Record<string, SearchOutletAvailability>;
   loading: boolean;
   refreshing: boolean;
   hasMore: boolean;
@@ -62,6 +66,9 @@ const SearchCtx = createContext<SearchContextValue | null>(null);
 export function SearchProvider({ children }: { children: React.ReactNode }) {
   const api = useBuyerApi();
   const { mode } = useService();
+  const { lat, lng } = useLocation();
+  const hasDeliveryPin = lat != null && lng != null;
+  const locationKey = hasDeliveryPin ? String(lat) + ':' + String(lng) : 'no-pin';
 
   const [query, setQueryState] = useState('');
   const [category, setCategoryState] = useState('');
@@ -76,6 +83,20 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState('');
   const [corrected, setCorrected] = useState<string | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>(getRecentSearches());
+  const [deliveryByKey, setDeliveryByKey] = useState<Record<string, SearchOutletAvailability>>({});
+  const deliveryByKeyRef = useRef<Record<string, SearchOutletAvailability>>({});
+  const inFlightDeliveryRef = useRef(new Set<string>());
+  const activeLocationKeyRef = useRef(locationKey);
+  activeLocationKeyRef.current = locationKey;
+  const [deliveryRetry, setDeliveryRetry] = useState(0);
+  const deliveryByStore = React.useMemo(() => {
+    const prefix = locationKey + '|';
+    const result: Record<string, SearchOutletAvailability> = {};
+    for (const [key, state] of Object.entries(deliveryByKey)) {
+      if (key.startsWith(prefix)) result[key.slice(prefix.length)] = state;
+    }
+    return result;
+  }, [deliveryByKey, locationKey]);
 
   // Hydrate recent searches from AsyncStorage on mount
   useEffect(() => {
