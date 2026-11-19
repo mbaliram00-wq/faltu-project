@@ -8,6 +8,7 @@ import { statusLabel } from '../lib/labels';
 import { friendlyError } from '../lib/errors';
 import { canCancelOrder, canRequestReturn, isPostPickup } from '../lib/orderHelp';
 import { osmRiderMapUrl } from '../lib/maps';
+import { useWebLocale } from './ui/LocaleProvider';
 
 const FOOD = ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'];
 const GROCERY = ['PAYMENT_CONFIRMED', 'PICKING', 'PACKED', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED'];
@@ -51,14 +52,15 @@ function liveEtaLabel(timeline: TimelineView): string | null {
  * Where the arrival number came from. A number computed from the rider's
  * position and a status estimate must not read the same.
  */
-function etaSourceLabel(timeline: TimelineView): string {
-  if (timeline?.etaBasis !== 'rider-position') return 'estimate — rider position not available yet';
-  if (timeline.etaMode === 'road') return 'from your rider (road route)';
-  if (timeline.etaMode === 'straight-line') return 'from your rider (straight-line estimate)';
-  return 'from your rider';
+function etaSourceLabel(timeline: TimelineView, label: (key: string) => string): string {
+  if (timeline?.etaBasis !== 'rider-position') return label('tracking.etaEstimate');
+  if (timeline.etaMode === 'road') return label('tracking.etaRoad');
+  if (timeline.etaMode === 'straight-line') return label('tracking.etaStraightLine');
+  return label('tracking.etaRider');
 }
 
 export function OrderTrackingPage() {
+  const { t: label } = useWebLocale();
   const { orderId } = useParams<{ orderId: string }>();
   const orders = useStore((s) => s.recentOrders ?? []);
   const timeline = useStore((s) => s.orderTimeline as TimelineView);
@@ -68,8 +70,13 @@ export function OrderTrackingPage() {
   const requestReturn = useStore((s) => s.requestReturn);
   const openSupportCase = useStore((s) => s.openSupportCase);
   const mode = useStore((s) => s.serviceMode ?? 'grocery');
-  const repeatLabel = mode === 'grocery' ? 'Buy again' : 'Order again';
+  const repeatLabel = mode === 'grocery' ? label('orders.buyAgain') : label('orders.orderAgain');
   const fmtPaisa = useStore((s) => s.fmtPaisa!);
+  const localizedStatus = (value: string) => {
+    const key = `status.${value}`;
+    const translated = label(key);
+    return translated === key ? statusLabel(value) : translated;
+  };
 
   const [returnReason, setReturnReason] = useState<string>('QUALITY');
   const [returnBusy, setReturnBusy] = useState(false);
@@ -92,7 +99,7 @@ export function OrderTrackingPage() {
     setNotice(null);
     try {
       await cancelOrder?.(orderId);
-      setNotice({ text: 'Order cancelled' });
+      setNotice({ text: label('tracking.cancelled') });
     } catch (e) {
       setNotice({ text: friendlyError(e), isError: true });
     }
@@ -104,7 +111,7 @@ export function OrderTrackingPage() {
     setNotice(null);
     try {
       await requestReturn?.(orderId, returnReason);
-      setNotice({ text: 'Return requested — track it under Returns' });
+      setNotice({ text: label('tracking.returnRequested') });
       await track?.(orderId);
     } catch (e) {
       setNotice({ text: friendlyError(e), isError: true });
@@ -118,8 +125,8 @@ export function OrderTrackingPage() {
     setCaseBusy(true);
     setNotice(null);
     try {
-      await openSupportCase?.(orderId, `Help needed with order (status: ${statusLabel(status)})`);
-      setNotice({ text: 'Support case opened — our team will reply shortly' });
+      await openSupportCase?.(orderId, `Help needed with order (status: ${localizedStatus(status)})`);
+      setNotice({ text: label('tracking.caseOpened') });
     } catch (e) {
       setNotice({ text: friendlyError(e), isError: true });
     } finally {
@@ -130,7 +137,7 @@ export function OrderTrackingPage() {
   if (!order && !timeline) {
     return (
       <PageContainer narrow>
-        <EmptyState title="Order not found" subtitle="Check your order history" action={<Link to="/orders">Orders</Link>} />
+        <EmptyState title={label('tracking.orderNotFound')} subtitle={label('tracking.checkHistory')} action={<Link to="/orders">{label('tracking.orders')}</Link>} />
       </PageContainer>
     );
   }
@@ -138,14 +145,14 @@ export function OrderTrackingPage() {
   return (
     <PageContainer narrow>
       <main id="main">
-        <p className="muted"><Link to="/orders">← Orders</Link></p>
+        <p className="muted"><Link to="/orders">← {label('tracking.orders')}</Link></p>
         {timeline?.etaMinutes != null && (
           <h1 style={{ fontSize: '1.5rem', margin: '0 0 .5rem' }}>
-            ETA{' '}
+            {label('tracking.eta')}{' '}
             {liveEtaLabel(timeline) ?? `${timeline.etaMinutes} min`}
             <span className="muted" style={{ fontSize: '.85rem', fontWeight: 400 }}>
               {' '}
-              · {etaSourceLabel(timeline)}
+              · {etaSourceLabel(timeline, label)}
             </span>
           </h1>
         )}
@@ -153,7 +160,7 @@ export function OrderTrackingPage() {
           <section className="card" style={{ marginTop: '.75rem' }} data-testid="tracking-map">
             {osmRiderMapUrl(timeline.riderFix.lat, timeline.riderFix.lng) ? (
               <iframe
-                title="Live rider map"
+                title={label('tracking.liveRiderMap')}
                 /* Key on updatedAt: a new fix re-centers, no manual refresh. */
                 key={timeline.riderFix.updatedAt}
                 src={osmRiderMapUrl(timeline.riderFix.lat, timeline.riderFix.lng)}
@@ -162,46 +169,46 @@ export function OrderTrackingPage() {
                 referrerPolicy="no-referrer-when-downgrade"
               />
             ) : (
-              <p className="muted">Map unavailable for this position.</p>
+              <p className="muted">{label('tracking.mapUnavailable')}</p>
             )}
             <p className="muted" data-testid="tracking-rider">
-              Rider at {timeline.riderFix.lat.toFixed(4)}, {timeline.riderFix.lng.toFixed(4)}
-              {timeline.etaDistanceKm != null ? ` · ${timeline.etaDistanceKm.toFixed(1)} km away` : ''} · updated{' '}
+              {label('tracking.riderAt').replace('{lat}', timeline.riderFix.lat.toFixed(4)).replace('{lng}', timeline.riderFix.lng.toFixed(4))}
+              {timeline.etaDistanceKm != null ? ` · ${timeline.etaDistanceKm.toFixed(1)} km away` : ''} · {label('tracking.updated').replace('{time}', '')}{' '}
               {relTime(timeline.riderFix.updatedAt)}
             </p>
           </section>
         )}
         <p style={{ fontWeight: 700 }}>{statusLabel(status)}</p>
-        {order && <p className="muted">{fmtPaisa(order.totalPaisa ?? 0)} · {order.items?.length ?? 0} items</p>}
+        {order && <p className="muted">{fmtPaisa(order.totalPaisa ?? 0)} · {label('orders.items').replace('{count}', String(order.items?.length ?? 0))}</p>}
         <ol className="tracking-steps">
           {steps.map((s, i) => (
             <li key={s} className={i <= idx ? 'is-done' : undefined}>
-              {statusLabel(s)}
+              {localizedStatus(s)}
             </li>
           ))}
         </ol>
 
         <section className="card" aria-labelledby="order-help-h" style={{ marginTop: '1rem' }}>
-          <h2 id="order-help-h" style={{ fontSize: '1rem', margin: '0 0 .5rem' }}>Help with this order</h2>
+          <h2 id="order-help-h" style={{ fontSize: '1rem', margin: '0 0 .5rem' }}>{label('tracking.help')}</h2>
 
           <p className="muted" style={{ margin: '.25rem 0' }}>
-            Payment:{' '}
+            {label('tracking.payment')}:{' '}
             {payment?.status ? (
-              <span className="badge">{statusLabel(payment.status)}{payment.amountPaisa != null ? ` · ${fmtPaisa(payment.amountPaisa)}` : ''}</span>
+              <span className="badge">{localizedStatus(payment.status)}{payment.amountPaisa != null ? ` · ${fmtPaisa(payment.amountPaisa)}` : ''}</span>
             ) : (
-              <span>No payment record for this order</span>
+              <span>{label('tracking.noPayment')}</span>
             )}
           </p>
 
           {isPostPickup(status) && (
             <p className="muted" style={{ margin: '.25rem 0' }}>
-              On the way — you can’t cancel after pickup. Track the order above for live status.
+              {label('tracking.onTheWay')}
             </p>
           )}
 
           {canRequestReturn(status, windowMs) && (
             <div className="row" style={{ gap: '.5rem', marginTop: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-              <label htmlFor="return-reason" className="muted" style={{ fontSize: '.85rem' }}>Item problem</label>
+              <label htmlFor="return-reason" className="muted" style={{ fontSize: '.85rem' }}>{label('tracking.itemProblem')}</label>
               <select
                 id="return-reason"
                 value={returnReason}
@@ -213,18 +220,18 @@ export function OrderTrackingPage() {
                 ))}
               </select>
               <button type="button" className="ghost" onClick={() => void handleReturn()} disabled={returnBusy} aria-busy={returnBusy}>
-                {returnBusy ? 'Submitting…' : 'Request return'}
+                {returnBusy ? label('tracking.submitting') : label('tracking.requestReturn')}
               </button>
             </div>
           )}
 
           <div className="row" style={{ gap: '.5rem', marginTop: '.5rem' }}>
             {canCancelOrder(status) && (
-              <button type="button" className="ghost danger" onClick={() => void handleCancel()}>Cancel</button>
+              <button type="button" className="ghost danger" onClick={() => void handleCancel()}>{label('tracking.cancel')}</button>
             )}
             <button type="button" className="ghost" onClick={() => void reorder?.(orderId)}>{repeatLabel}</button>
             <button type="button" className="ghost" onClick={() => void handleOpenCase()} disabled={caseBusy} aria-busy={caseBusy}>
-              {caseBusy ? 'Opening…' : 'Open a case'}
+              {caseBusy ? label('tracking.opening') : label('tracking.openCase')}
             </button>
           </div>
 
