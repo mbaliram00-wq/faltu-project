@@ -25,6 +25,7 @@ const COMPLETED_ORDER_STATES = new Set(['DELIVERED', 'SETTLEMENT_PENDING', 'SETT
 export function selectRecentDeliveredFoodOrders<T extends FoodOrderRecord>(
   orders: readonly T[],
   stores: readonly FoodStoreRecord[],
+  serviceableStoreIds: readonly string[] | null = null,
   limit = 5,
 ): T[] {
   const safeLimit = Number.isSafeInteger(limit)
@@ -32,6 +33,9 @@ export function selectRecentDeliveredFoodOrders<T extends FoodOrderRecord>(
     : 5;
   if (safeLimit === 0) return [];
 
+  const serviceableIds = serviceableStoreIds === null
+    ? null
+    : new Set(serviceableStoreIds.map(String));
   const restaurantIds = new Set(
     stores
       .filter((store) => typeof store.cuisine === 'string' && store.cuisine.trim().length > 0)
@@ -44,6 +48,7 @@ export function selectRecentDeliveredFoodOrders<T extends FoodOrderRecord>(
       const storeId = String(order.storeId ?? order.store?.id ?? '');
       return (
         restaurantIds.has(storeId) &&
+        (serviceableIds === null || serviceableIds.has(storeId)) &&
         COMPLETED_ORDER_STATES.has(String(order.status ?? '').toUpperCase()) &&
         Array.isArray(order.items) &&
         order.items.length > 0
