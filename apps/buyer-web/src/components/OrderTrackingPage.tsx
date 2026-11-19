@@ -149,7 +149,7 @@ export function OrderTrackingPage() {
         {timeline?.etaMinutes != null && (
           <h1 style={{ fontSize: '1.5rem', margin: '0 0 .5rem' }}>
             {label('tracking.eta')}{' '}
-            {liveEtaLabel(timeline) ?? `${timeline.etaMinutes} min`}
+            {liveEtaLabel(timeline) ?? label('home.minutes').replace('{minutes}', String(timeline.etaMinutes))}
             <span className="muted" style={{ fontSize: '.85rem', fontWeight: 400 }}>
               {' '}
               · {etaSourceLabel(timeline, label)}
@@ -173,12 +173,11 @@ export function OrderTrackingPage() {
             )}
             <p className="muted" data-testid="tracking-rider">
               {label('tracking.riderAt').replace('{lat}', timeline.riderFix.lat.toFixed(4)).replace('{lng}', timeline.riderFix.lng.toFixed(4))}
-              {timeline.etaDistanceKm != null ? ` · ${timeline.etaDistanceKm.toFixed(1)} km away` : ''} · {label('tracking.updated').replace('{time}', '')}{' '}
-              {relTime(timeline.riderFix.updatedAt)}
+              {timeline.etaDistanceKm != null ? ` · ${timeline.etaDistanceKm.toFixed(1)} km away` : ''} · {label('tracking.updated').replace('{time}', relTime(timeline.riderFix.updatedAt))}
             </p>
           </section>
         )}
-        <p style={{ fontWeight: 700 }}>{statusLabel(status)}</p>
+        <p style={{ fontWeight: 700 }}>{localizedStatus(status)}</p>
         {order && <p className="muted">{fmtPaisa(order.totalPaisa ?? 0)} · {label('orders.items').replace('{count}', String(order.items?.length ?? 0))}</p>}
         <ol className="tracking-steps">
           {steps.map((s, i) => (
