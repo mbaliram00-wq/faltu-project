@@ -120,6 +120,35 @@ describe('exact outlet serviceability', () => {
     expect(ctx.deliveryByStore['store-a']).toBe('unknown');
   });
 
+  it('retries an unknown outlet without re-running the catalog search', async () => {
+    mocks.lat = 23.7956;
+    mocks.lng = 86.4304;
+    mocks.searchGlobal.mockResolvedValue({
+      products: [{ ...page('p-a', 'Milk'), storeId: 'store-a' }],
+      stores: [{ id: 'store-a' }],
+      categories: [],
+      total: 1,
+    });
+    mocks.checkServiceability
+      .mockRejectedValueOnce(new Error('temporary network failure'))
+      .mockResolvedValueOnce({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: true }] });
+    mount();
+
+    await act(async () => { ctx.setQuery('milk'); });
+    await tick(DEBOUNCE);
+    await tick(0);
+    expect(ctx.deliveryByStore['store-a']).toBe('unknown');
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
+
+    await act(async () => { ctx.retryOutletAvailability(); });
+    await tick(0);
+    await tick(0);
+
+    expect(mocks.checkServiceability).toHaveBeenCalledTimes(2);
+    expect(ctx.deliveryByStore['store-a']).toBe('available');
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores an old pin response after the buyer changes delivery location', async () => {
     mocks.lat = 23.7;
     mocks.lng = 86.3;
