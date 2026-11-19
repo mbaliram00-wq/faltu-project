@@ -1799,6 +1799,25 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, [orders, now]);
 
   const hiddenCount = useMemo(() => products.filter((p) => p.listed === false).length, [products]);
+  const visibleStoreCases = useMemo(() => {
+    const query = supportCaseSearch.trim().toLowerCase();
+    return [...storeCases]
+      .filter((item) => supportCaseFilter === 'all' || item.status === supportCaseFilter)
+      .filter((item) => {
+        if (!query) return true;
+        const messageText = (item.messages ?? []).map((message) => message.body).join(' ');
+        return [item.subject, item.id, item.intent, messageText]
+          .some((value) => String(value ?? '').toLowerCase().includes(query));
+      })
+      .sort((a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt));
+  }, [storeCases, supportCaseFilter, supportCaseSearch]);
+  const supportCaseCounts = useMemo(() => ({
+    all: storeCases.length,
+    OPEN: storeCases.filter((item) => item.status === 'OPEN').length,
+    RESOLVED: storeCases.filter((item) => item.status === 'RESOLVED').length,
+    CLOSED: storeCases.filter((item) => item.status === 'CLOSED').length,
+  }), [storeCases]);
+  const selectedSupportTopic = getPartnerSupportTopic(ownerForm['case-topic'] ?? 'orders') ?? PARTNER_SUPPORT_TOPICS[0];
   const role = String(me?.role ?? '');
   /** Menu/Pause/report/ratings are partner/manager/admin reads — kitchen 403s them (silently empty). */
   const isOwnerRole = OWNER_ROLES.has(role);
