@@ -329,20 +329,41 @@ describe('StockOperation journal (real PG)', () => {
     const { storeId, productId: originalProductId } = await seedStoreProduct();
     const buyer = await prisma.user.create({ data: { id: randomUUID() } });
     const replacementProductId = randomUUID();
+    const secondOriginalProductId = randomUUID();
+    const secondReplacementProductId = randomUUID();
     const orderId = randomUUID();
     const base = `${orderId}:SUBSTITUTE:${originalProductId}`;
+    const secondBase = `${orderId}:SUBSTITUTE:${secondOriginalProductId}`;
 
-    await prisma.product.create({
-      data: {
-        id: replacementProductId,
-        storeId,
-        name: 'Replacement Curd',
-        pricePaisa: 9000,
-        category: 'Dairy',
-      },
+    await prisma.product.createMany({
+      data: [
+        {
+          id: replacementProductId,
+          storeId,
+          name: 'Replacement Curd',
+          pricePaisa: 9000,
+          category: 'Dairy',
+        },
+        {
+          id: secondOriginalProductId,
+          storeId,
+          name: 'Original Paneer',
+          pricePaisa: 12000,
+          category: 'Dairy',
+        },
+        {
+          id: secondReplacementProductId,
+          storeId,
+          name: 'Replacement Paneer',
+          pricePaisa: 12500,
+          category: 'Dairy',
+        },
+      ],
     });
     await svc.restock(originalProductId, storeId, 3);
     await svc.restock(replacementProductId, storeId, 3);
+    await svc.restock(secondOriginalProductId, storeId, 3);
+    await svc.restock(secondReplacementProductId, storeId, 3);
     await prisma.order.create({
       data: {
         id: orderId,
@@ -350,22 +371,38 @@ describe('StockOperation journal (real PG)', () => {
         storeId,
         status: 'PICKING',
         items: {
-          create: [{
-            productId: replacementProductId,
-            substituteOfProductId: originalProductId,
-            quantity: 1,
-            unitPricePaisa: 9000,
-          }],
+          create: [
+            {
+              productId: replacementProductId,
+              substituteOfProductId: originalProductId,
+              quantity: 1,
+              unitPricePaisa: 9000,
+            },
+            {
+              productId: secondReplacementProductId,
+              substituteOfProductId: secondOriginalProductId,
+              quantity: 2,
+              unitPricePaisa: 12500,
+            },
+          ],
         },
       },
     });
     expect(await svc.reserveLines(storeId, [{ productId: originalProductId, quantity: 1 }])).toBe(true);
+    expect(await svc.reserveLines(storeId, [{ productId: secondOriginalProductId, quantity: 2 }])).toBe(true);
     expect(await svc.softReserveLines(
       storeId,
       [{ productId: replacementProductId, quantity: 1 }],
       undefined,
       buyer.id,
-      `cart-hold:${orderId}`,
+      `cart-hold:${orderId}:one`,
+    )).toBe(true);
+    expect(await svc.softReserveLines(
+      storeId,
+      [{ productId: secondReplacementProductId, quantity: 2 }],
+      undefined,
+      buyer.id,
+      `cart-hold:${orderId}:two`,
     )).toBe(true);
     expect(await svc.promoteLines(
       storeId,
@@ -373,11 +410,23 @@ describe('StockOperation journal (real PG)', () => {
       buyer.id,
       `${base}:promote`,
     )).toBe(true);
+    expect(await svc.promoteLines(
+      storeId,
+      [{ productId: secondReplacementProductId, quantity: 2 }],
+      buyer.id,
+      `${secondBase}:promote`,
+    )).toBe(true);
     expect(await svc.releaseLines(
       storeId,
       [{ productId: originalProductId, quantity: 1 }],
       undefined,
       `${base}:release`,
+    )).toBe(true);
+    expect(await svc.releaseLines(
+      storeId,
+      [{ productId: secondOriginalProductId, quantity: 2 }],
+      undefined,
+      `${secondBase}:release`,
     )).toBe(true);
 
     const report = await svc.reconcileStore(storeId);
