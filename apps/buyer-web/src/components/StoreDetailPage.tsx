@@ -93,7 +93,7 @@ export function StoreDetailPage() {
                     {label('store.freeAbove').replace('{amount}', fmtPaisa(freeAbovePaisa))}
                   </div>
                 )}
-                {hours && <div className="muted" style={{ marginTop: '.25rem' }}>Hours {hours}</div>}
+                {hours && <div className="muted" style={{ marginTop: '.25rem' }}>{label('store.hours').replace('{hours}', hours)}</div>}
               </div>
             </div>
           </Card>
