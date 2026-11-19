@@ -31,6 +31,9 @@ describe('account i18n', () => {
     expect(t('en', 'cart.stockUnknown')).toContain('checkout');
     expect(t('hi', 'cart.stockUnknown')).toContain('चेकआउट');
     expect(t('bho', 'cart.stockUnknown')).toContain('चेकआउट');
+    expect(t('en', 'checkout.waitingTotal')).toBe('Total not ready');
+    expect(t('hi', 'checkout.checkingAddress')).toContain('डिलीवरी');
+    expect(t('bho', 'checkout.quoteExpired')).toContain('भुगतान');
   });
 
   it('falls back to English, never the key', () => {
