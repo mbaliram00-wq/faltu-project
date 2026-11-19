@@ -184,8 +184,8 @@ export function HomeScreen() {
   // are offered; the order-specific reorder API and cart quote re-check stock
   // and current outlet availability before checkout.
   const foodReorderOrders = useMemo(
-    () => selectRecentDeliveredFoodOrders(recentOrders, stores),
-    [recentOrders, stores],
+    () => selectRecentDeliveredFoodOrders(recentOrders, stores, serviceableStoreIds),
+    [recentOrders, stores, serviceableStoreIds],
   );
   const cuisines = useMemo(
     () => [...new Set(foodStores.map((s: any) => s.cuisine).filter(Boolean))] as string[],
