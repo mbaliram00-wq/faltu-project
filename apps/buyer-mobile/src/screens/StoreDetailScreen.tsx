@@ -46,6 +46,7 @@ import { pricedSubtotalPaisa } from '../utils/cartPricing';
 import { buildMenuSections, type MenuSection } from '../utils/menuSections';
 import type { PromoCode, Store, StoreProduct } from '@faltu/api-client';
 import { logEvent } from '../observability/logger';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const STORE_SKELETON: SkeletonBlock[] = [
   { kind: 'image', widthRatio: 1, heightPx: 160 },
@@ -62,6 +63,7 @@ const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5 };
 
 export function StoreDetailScreen() {
   const { colors, radius, space } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
@@ -293,7 +295,7 @@ export function StoreDetailScreen() {
           style={[styles.backBtn, { backgroundColor: colors.cardOverlay }]}
           testID="store-back"
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={t('detail.back')}
         >
           <Feather name="arrow-left" size={20} color={colors.textOnAccent} />
         </TouchableOpacity>
@@ -302,7 +304,7 @@ export function StoreDetailScreen() {
           style={[styles.backBtn, styles.shareBtn, { backgroundColor: colors.cardOverlay }]}
           testID="store-share"
           accessibilityRole="button"
-          accessibilityLabel="Share store"
+          accessibilityLabel={t('detail.shareStore')}
         >
           <Feather name="share-2" size={18} color={colors.textOnAccent} />
         </TouchableOpacity>
@@ -368,7 +370,7 @@ export function StoreDetailScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: space.xs, marginBottom: space.sm }}
           accessibilityRole="list"
-          accessibilityLabel="Offers at this store"
+          accessibilityLabel={t('detail.offers')}
         >
           {promos.map((p) => (
             <View
@@ -391,19 +393,19 @@ export function StoreDetailScreen() {
           style={[styles.searchInput, { color: colors.text }]}
           value={query}
           onChangeText={setQuery}
-          placeholder="Search this store…"
+          placeholder={t('detail.searchStore')}
           placeholderTextColor={colors.textMuted}
           onSubmitEditing={() => { if (products.length >= 200) void loadMenu(query); }}
           returnKeyType="search"
           testID="store-search"
           accessibilityRole="search"
-          accessibilityLabel="Search this store"
+          accessibilityLabel={t('detail.searchStore')}
         />
         {query ? (
           <TouchableOpacity
             onPress={() => { setQuery(''); void loadMenu(''); }}
             accessibilityRole="button"
-            accessibilityLabel="Clear store search"
+            accessibilityLabel={t('detail.clearMenu')}
             testID="store-search-clear"
             style={styles.clearBtn}
           >
@@ -422,9 +424,9 @@ export function StoreDetailScreen() {
         testID="store-about"
         accessibilityRole="button"
         accessibilityState={{ expanded: aboutOpen }}
-        accessibilityLabel="About this store"
+        accessibilityLabel={t('detail.aboutStore')}
       >
-        <Text style={[type.section, { color: colors.text }]}>About</Text>
+        <Text style={[type.section, { color: colors.text }]}>{t('detail.about')}</Text>
         <Feather name={aboutOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
       </TouchableOpacity>
       {aboutOpen ? (
@@ -436,7 +438,7 @@ export function StoreDetailScreen() {
             {status.hoursLabel ? `Hours: ${status.hoursLabel}` : 'Hours vary by day'}
           </Text>
           {status.etaMinutes != null ? (
-            <Text style={[type.body, { color: colors.textSecondary }]}>Delivery in ~{status.etaMinutes} min</Text>
+            <Text style={[type.body, { color: colors.textSecondary }]}>{t('detail.deliveryIn').replace('{eta}', `~${status.etaMinutes} ${t('tracking.minutes')}`)}</Text>
           ) : null}
           {status.deliveryFeePaisa != null ? (
             <Text style={[type.body, { color: colors.textSecondary }]}>
@@ -482,7 +484,7 @@ export function StoreDetailScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: !activeCategory }}
             >
-              <Text style={[type.label, { color: !activeCategory ? colors.textOnAccentPrimary : colors.text }]}>All</Text>
+              <Text style={[type.label, { color: !activeCategory ? colors.textOnAccentPrimary : colors.text }]}>{t('detail.all')}</Text>
             </TouchableOpacity>
             {categories.map((c) => (
               <TouchableOpacity
