@@ -448,7 +448,7 @@ pagination, date ranges, and sparse fieldsets are not implemented.
 | `GET *` | Safe and idempotent by HTTP semantics. |
 | `PATCH /orders/:id/status` | **Idempotent on a same-status replay.** Retrying an already-committed status returns the order with **200**, emits no new `OrderEvent`, and replays journalled stock recovery (terminal transition effects and persisted substitution legs) using the original operation keys. Completed stock operations are no-ops; a failed recovery is surfaced as a conflict. Illegal machine edge → **404**; role forbidden → **403**. |
 
-Other Stage 1 mutations do not support the `Idempotency-Key` header, except the inventory stock mutations (reserve / release / consume / promote / soft-reserve / release-soft / count / restock) — same key + same body replays the recorded response, same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT` (24h, Redis).
+Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, except the inventory stock mutations (reserve / release / consume / promote / soft-reserve / release-soft / count / restock) — same key + same body replays the recorded response, same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT` (24h, Redis). `POST /orders/:id/items` is a separate durable PostgreSQL saga and requires the header; its recovery semantics are described above.
 
 ---
 
