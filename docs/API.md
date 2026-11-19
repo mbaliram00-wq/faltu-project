@@ -445,7 +445,7 @@ pagination, date ranges, and sparse fieldsets are not implemented.
 | `POST /payments/checkout` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same key + same request body → returns the existing `PENDING` payment (200) instead of a duplicate; key stored on the Payment row (unique — race-safe under concurrent double-tap). Same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT`. Without the header, each call creates a new payment. Optional `cardToken` (6–200 chars) → mock-PSP fingerprint stored on the Payment; same card >3 orders in 10 min escalates the order's FraudScore to REVIEW. |
 | `POST /payments/:id/confirm` | **Idempotent by `gatewayTxId`.** Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject. |
 | `GET *` | Safe and idempotent by HTTP semantics. |
-| `PATCH /orders/:id/status` | **Idempotent on a same-status replay.** Retrying a transition already applied (network timeout after the server committed) returns the committed order with **200**; no stock hook or event re-runs. Illegal machine edge → **404**; role forbidden → **403**. |
+| `PATCH /orders/:id/status` | **Idempotent on a same-status replay.** Retrying an already-committed status returns the order with **200**, emits no new `OrderEvent`, and replays journalled stock recovery (terminal transition effects and persisted substitution legs) using the original operation keys. Completed stock operations are no-ops; a failed recovery is surfaced as a conflict. Illegal machine edge → **404**; role forbidden → **403**. |
 
 Other Stage 1 mutations do not support the `Idempotency-Key` header, except the inventory stock mutations (reserve / release / consume / promote / soft-reserve / release-soft / count / restock) — same key + same body replays the recorded response, same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT` (24h, Redis).
 
@@ -1796,6 +1796,7 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 
 | Date | Change |
 | --- | --- |
+| 2026-11-19 | Same-status `PATCH /orders/:id/status` recovery replays committed substitution reserve/release legs as well as terminal stock effects; no additional `OrderEvent` is appended. |
 | 2026-08-20 | `POST /payments/checkout` idempotent via optional `Idempotency-Key` header (alias `X-Idempotency-Key`): same key + same body → 200 with existing payment (key stored on Payment row, unique — race-safe); same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT`; no key → legacy behavior |
 | 2026-08-18 | Added `GET /healthz` (liveness) and `GET /readyz` (readiness) probes; `X-Correlation-ID` accepted as canonical trace header (alias of `X-Request-Id`); `POST /orders` idempotent via optional `Idempotency-Key` header (Redis 24h) |
 | 2026-07-24 | Added `GET /openapi.json` and `GET /openapi.yaml`; payment confirm invalid body returns `400 VALIDATION_ERROR` |
