@@ -2382,7 +2382,7 @@ const dispatchDeps = {
               where: { id: riderId },
               select: { phone: true, deletedAt: true },
             });
-            const riderPhone = rider?.deletedAt === null && rider.phone
+            const riderPhone = rider && rider.deletedAt === null && rider.phone
               ? normalizeIndiaE164(rider.phone)
               : null;
             const customerPhone = assignment.order.buyer.phone
@@ -2392,7 +2392,7 @@ const dispatchDeps = {
               throw new AppError(503, 'UNAVAILABLE', 'Verified contact details are unavailable');
             }
 
-            let allocation: Awaited<ReturnType<typeof maskedContactAllocator>>;
+            let allocation: { allocationId: string; maskedNumber: string };
             try {
               allocation = await maskedContactAllocator({
                 connectionId: `faltu_${randomUUID().replace(/-/g, '')}`,
