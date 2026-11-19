@@ -77,6 +77,7 @@ describe('rider i18n', () => {
     expect(t('en', 'safety.contactCustomer')).toBe('Call customer');
     expect(t('hi', 'safety.contactCustomer')).toBe('ग्राहक को कॉल करें');
     expect(t('hi', 'safety.contactCustomerUnavailable')).toContain('उपलब्ध नहीं');
+    expect(t('hi', 'safety.contactCustomerUnavailableHint')).toContain('मंज़ूरी');
     expect(t('hi', 'safety.contactCustomerHint')).toContain('असली नंबर');
     expect(t('hi', 'verify.photoUpload')).toBe('फ़ोटो अपलोड करें');
     expect(t('hi', 'offerState.new')).toBe('नया');
@@ -122,7 +123,8 @@ const EN_KEYS: Record<string, true> = {
   'bg.heading': true, 'bg.onHint': true, 'bg.offHint': true, 'bg.enabled': true,
   'bg.enable': true, 'bg.enableHint': true,
   'safety.sos': true, 'safety.shareTrip': true, 'safety.heading': true,
-  'safety.contactCustomer': true, 'safety.contactCustomerUnavailable': true, 'safety.contactCustomerHint': true,
+  'safety.contactCustomer': true, 'safety.contactCustomerUnavailable': true,
+  'safety.contactCustomerUnavailableHint': true, 'safety.contactCustomerHint': true,
   'earnings.heading': true, 'inbox.heading': true, 'inbox.markAllRead': true,
   'inbox.empty': true, 'inbox.emptyHint': true,
   'earnings.empty': true, 'earnings.recent': true, 'earnings.payout': true,
