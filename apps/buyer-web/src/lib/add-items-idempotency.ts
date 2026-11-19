@@ -50,7 +50,7 @@ export function isTerminalAddItemsError(error: unknown): boolean {
   const nested = value.details && typeof value.details === 'object'
     ? (value.details as { code?: unknown }).code
     : undefined;
-  const code = typeof value.code === 'string' ? value.code : nested;
+  const code = typeof nested === 'string' ? nested : value.code;
   return typeof code === 'string' && new Set([
     'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
     'ADD_ITEMS_PREVIOUSLY_FAILED',
