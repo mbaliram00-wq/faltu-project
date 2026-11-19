@@ -73,6 +73,7 @@
 | `apps/buyer-mobile/src/components/TrackingTimelineView.test.ts` | buyer-mobile | 15 tests |
 | `apps/buyer-mobile/src/config/apiBaseUrl.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/domain/checkout.test.ts` | buyer-mobile | 14 tests |
+| `apps/buyer-mobile/src/domain/addItemsIdempotency.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/hooks/useAI.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/i18n/account.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/i18n/navigation.test.ts` | buyer-mobile | 2 tests |
@@ -145,6 +146,7 @@
 | `apps/buyer-web/src/components/delivery-location-ux.test.ts` | buyer-web | 5 tests |
 | `apps/buyer-web/src/components/footer-trust.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/components/search-query-state.test.ts` | buyer-web | 4 tests |
+| `apps/buyer-web/src/lib/add-items-idempotency.test.ts` | buyer-web | 5 tests |
 | `apps/buyer-web/src/lib/errors.test.ts` | buyer-web | 9 tests |
 | `apps/buyer-web/src/lib/labels.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/lib/maps.test.ts` | buyer-web | 2 tests |
@@ -311,7 +313,7 @@
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
-| `packages/modules/order/src/order.test.ts` | order | 162 tests |
+| `packages/modules/order/src/order.test.ts` | order | 163 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
@@ -382,7 +384,7 @@
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 3 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 4 tests |
-| `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 17 tests |
+| `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 19 tests |
 | `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.integration.test.ts` | payout-settlement | 3 tests |
