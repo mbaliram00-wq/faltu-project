@@ -19,6 +19,9 @@ interface CartStepperProps {
   onDec: () => void;
   onInc: () => void;
   disabled?: boolean;
+  /** Exact-pin gate: preserve decrement/remove, but prevent new adds/increments. */
+  canAdd?: boolean;
+  addDisabledReason?: string;
   /**
    * Product identity for the screen-reader label ("Amul Taaza Milk, ₹65,
    * Add to cart"). Without it the button announces a bare "Add to cart",
@@ -45,6 +48,8 @@ export const CartStepper = React.memo(function CartStepper({
   onDec,
   onInc,
   disabled,
+  canAdd = true,
+  addDisabledReason,
   productLabel,
   testIds,
 }: CartStepperProps) {
@@ -67,17 +72,18 @@ export const CartStepper = React.memo(function CartStepper({
   };
 
   if (state.mode === 'add') {
-    const fg = disabled ? colors.textMuted : colors.textOnAccentPrimary;
+    const addDisabled = Boolean(disabled || !canAdd);
+    const fg = addDisabled ? colors.textMuted : colors.textOnAccentPrimary;
     return (
       <TouchableOpacity
-        style={[styles.addBtn, { backgroundColor: disabled ? colors.bgRaised : colors.accent, borderRadius: radius.sm, paddingHorizontal: space.sm }]}
+        style={[styles.addBtn, { backgroundColor: addDisabled ? colors.bgRaised : colors.accent, borderRadius: radius.sm, paddingHorizontal: space.sm }]}
         activeOpacity={0.7}
         onPress={handleAdd}
-        disabled={disabled}
+        disabled={addDisabled}
         testID={testIds?.add}
         accessibilityRole="button"
-        accessibilityLabel={productLabel ? `${productLabel}, Add to cart` : 'Add to cart'}
-        accessibilityState={{ disabled }}
+        accessibilityLabel={addDisabled && addDisabledReason ? addDisabledReason : productLabel ? `${productLabel}, Add to cart` : 'Add to cart'}
+        accessibilityState={{ disabled: addDisabled }}
       >
         <Feather name="plus" size={14} color={fg} />
         <Text style={[type.label, { color: fg }]}>Add</Text>
@@ -114,20 +120,20 @@ export const CartStepper = React.memo(function CartStepper({
       <TouchableOpacity
         style={[
           styles.stepBtn,
-          { borderColor: state.canInc ? colors.accent : colors.border, borderRadius: radius.sm },
+          { borderColor: state.canInc && !disabled && canAdd ? colors.accent : colors.border, borderRadius: radius.sm },
         ]}
         activeOpacity={0.7}
         onPress={handleInc}
-        disabled={!state.canInc}
+        disabled={!state.canInc || Boolean(disabled) || !canAdd}
         testID={testIds?.inc}
         accessibilityRole="button"
         accessibilityLabel="Increase quantity"
-        accessibilityState={{ disabled: !state.canInc }}
+        accessibilityState={{ disabled: !state.canInc || Boolean(disabled) || !canAdd }}
       >
         <Feather
           name="plus"
           size={14}
-          color={state.canInc ? colors.accent : colors.textMuted}
+          color={state.canInc && !disabled && canAdd ? colors.accent : colors.textMuted}
         />
       </TouchableOpacity>
 
