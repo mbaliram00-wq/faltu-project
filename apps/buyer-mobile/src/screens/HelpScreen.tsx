@@ -21,7 +21,7 @@ import { useLocale } from '../i18n/LocaleProvider';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { toast } from '../components/ToastContainer';
 import { formatPaisa } from '../components/PriceText';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
 import { helpActions, type HelpActionId } from '../utils/orderHelp';
 import type { Order, Payment, SupportCase, SupportTimelineEntry } from '@faltu/api-client';
 
@@ -302,7 +302,7 @@ export function HelpScreen() {
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>
-              {statusLabel(String(selected.status))}
+              {localizedStatusLabel(String(selected.status), t)}
             </Text>
             <Text style={[type.caption, { color: colors.textMuted }]}>
               {formatPaisa(selected.totalPaisa ?? 0)}
@@ -327,7 +327,7 @@ export function HelpScreen() {
                   { borderColor: on ? colors.accent : colors.border, backgroundColor: on ? colors.accentPale : colors.surface, borderRadius: radius.full },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={statusLabel(String(o.status)) + ' order ' + String(o.id).slice(0, 8)}
+                accessibilityLabel={localizedStatusLabel(String(o.status), t) + ' order ' + String(o.id).slice(0, 8)}
                 accessibilityState={{ selected: on }}
               >
                 <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>
@@ -370,7 +370,7 @@ export function HelpScreen() {
           {payment ? (
             <>
               <Text style={[type.bodyStrong, { color: colors.text, marginTop: 4 }]}>
-                {statusLabel(String(payment.status))} · {formatPaisa(payment.amountPaisa ?? 0)}
+                {localizedStatusLabel(String(payment.status), t)} · {formatPaisa(payment.amountPaisa ?? 0)}
               </Text>
               <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>{t('help.paymentNote')}</Text>
             </>
@@ -500,7 +500,7 @@ export function HelpScreen() {
                   <View key={entry.at + '-' + entry.kind + '-' + index} style={[styles.timelineEntry, { borderLeftColor: entry.kind === 'case' ? colors.accent : colors.borderStrong }]}>
                     <Text style={[type.label, { color: colors.text }]}>{timelineActor(entry, t)}</Text>
                     {entry.note ? <Text style={[type.body, { color: colors.textSecondary, marginTop: 3 }]}>{entry.note}</Text> : null}
-                    {entry.kind === 'order' ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 3 }]}>{statusLabel(entry.label)}</Text> : null}
+                    {entry.kind === 'order' ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 3 }]}>{localizedStatusLabel(entry.label, t)}</Text> : null}
                     <Text style={[type.caption, { color: colors.textMuted, marginTop: 3 }]}>{formatTimelineTime(entry.at)}</Text>
                   </View>
                 ))
