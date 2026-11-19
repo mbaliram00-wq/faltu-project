@@ -111,6 +111,7 @@ const EN: Dict = {
   'safety.heading': 'SAFETY',
   'safety.contactCustomer': 'Call customer',
   'safety.contactCustomerUnavailable': 'Customer calling unavailable',
+  'safety.contactCustomerUnavailableHint': 'Customer calling is disabled until the masked-call provider and privacy approval are configured.',
   'safety.contactCustomerHint': 'Opens the phone dialer with a short-lived masked number. Neither party’s real number is shown.',
 
   'earnings.heading': 'EARNINGS',
@@ -507,6 +508,7 @@ const HI: Dict = {
   'safety.heading': 'सुरक्षा',
   'safety.contactCustomer': 'ग्राहक को कॉल करें',
   'safety.contactCustomerUnavailable': 'ग्राहक कॉल सुविधा उपलब्ध नहीं',
+  'safety.contactCustomerUnavailableHint': 'मास्क कॉल सेवा और निजता की मंज़ूरी मिलने तक ग्राहक कॉल बंद है।',
   'safety.contactCustomerHint': 'फ़ोन डायलर में अस्थायी मास्क किया हुआ नंबर खुलेगा। किसी का असली नंबर साझा नहीं होगा।',
 
   'earnings.heading': 'कमाई',
