@@ -813,12 +813,7 @@ describe('createOrder (service)', () => {
         { reserveLines, releaseLines },
       ),
     ).rejects.toThrow('db down');
-    expect(releaseLines).toHaveBeenCalledWith(
-      storeId,
-      [{ productId, quantity: 1 }],
-      undefined,
-      `${orderId}:ADD_ITEMS:add-items-captured-0001:rollback`,
-    );
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
   });
 });
 
@@ -855,6 +850,23 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     const order = await transitionOrder(orderId, 'CANCELLED', buyerId, { releaseLines });
     expect(order?.status).toBe('CANCELLED');
     expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], undefined, expect.stringContaining(':CANCELLED'));
+  });
+
+  it('blocks order transitions while an add-items mutation is incomplete', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('CREATED') as never);
+    vi.mocked(prisma.orderMutationIdempotency.findFirst).mockResolvedValueOnce({
+      id: 'pending-add-items',
+      state: 'STOCK_RESERVED',
+    } as never);
+
+    await expect(
+      transitionOrder(orderId, 'CANCELLED', buyerId, {}),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ADD_ITEMS_RECOVERY_REQUIRED', mutationState: 'STOCK_RESERVED' },
+    });
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
 
   it('replays a missed CANCELLED stock release after the status was committed', async () => {
