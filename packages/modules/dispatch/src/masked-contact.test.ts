@@ -37,7 +37,7 @@ describe('Exotel Lead Assist allocator', () => {
           bparty_numbers: ['+919123456789'],
           usage: 'oneway',
           state: 'active',
-          greenvn: '+919999999999',
+          greenvn: '+914048212136',
           greenvn_id: 'provider-allocation-1',
         },
       }), { status: 200 }),
@@ -51,7 +51,7 @@ describe('Exotel Lead Assist allocator', () => {
 
     expect(result).toEqual({
       allocationId: 'provider-allocation-1',
-      maskedNumber: '+919999999999',
+      maskedNumber: '+914048212136',
     });
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(String(url)).toBe('https://leadassist.exotel.in/v1/tenants/tenant-123/greenvn');
