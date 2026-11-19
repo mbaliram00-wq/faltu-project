@@ -10,14 +10,16 @@ import { type } from '../theme/type';
 import { useLocation } from '../state/LocationContext';
 import { useNavigation } from '@react-navigation/native';
 import { locationSubtitle } from '../utils/locationPromise';
+import { useLocale } from '../i18n/LocaleProvider';
 
 export function LocationBar() {
   const { colors, space } = useTheme();
   const navigation = useNavigation();
+  const { t } = useLocale();
   const { lat, lng, label, citySlug, serviceable, delivery, loading, error, serviceError, requestLocation, recheckServiceability } = useLocation();
 
   const displayLabel =
-    label ?? citySlug ?? (lat != null && lng != null ? 'Current location' : null);
+    label ?? citySlug ?? (lat != null && lng != null ? t('location.current') : null);
   // The promise belongs here (next to the address), not in a chip below it.
   const promise = locationSubtitle({ serviceable, serviceError, delivery });
 
@@ -30,7 +32,7 @@ export function LocationBar() {
           // Check failed with a fix already on hand — retry the check, not
           // the address book (the sub-line promises a retry).
           recheckServiceability();
-        } else if (!lat && !error) {
+        } else if ((lat == null || lng == null) && !error) {
           void requestLocation();
         } else {
           navigation.navigate('addressPicker' as never);
@@ -39,7 +41,7 @@ export function LocationBar() {
       testID="home-location-bar"
       accessibilityRole="button"
       accessibilityLabel={
-        displayLabel ? `Delivering to ${displayLabel}${promise ? `, ${promise}` : ''}` : 'Set delivery location'
+        displayLabel ? `${t('location.deliveringTo').replace('{address}', displayLabel)}${promise ? `, ${promise}` : ''}` : t('location.set')
       }
       accessibilityLiveRegion="polite"
     >
@@ -48,7 +50,7 @@ export function LocationBar() {
         <ActivityIndicator size="small" color={colors.accent} style={{ marginLeft: 6 }} />
       ) : error ? (
         <Text style={[type.label, styles.label, { color: colors.danger }]} numberOfLines={2}>
-          {error} — tap to set address
+          {error} — {t('location.tapSet')}
         </Text>
       ) : displayLabel ? (
         <View style={styles.label}>
@@ -56,11 +58,11 @@ export function LocationBar() {
           {serviceError ? (
             // The check failed — never claimed as "not delivering here".
             <Text style={[type.caption, { color: colors.danger }]} numberOfLines={2}>
-              Can't check delivery — tap to retry
+              {t('location.serviceCheckFailed')}
             </Text>
           ) : serviceable === false ? (
             <Text style={[type.caption, { color: colors.danger }]} numberOfLines={2}>
-              Not delivering here
+              {t('location.notDelivering')}
             </Text>
           ) : promise ? (
             <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={2}>
@@ -73,7 +75,7 @@ export function LocationBar() {
           ) : null}
         </View>
       ) : (
-        <Text style={[type.label, styles.label, { color: colors.textMuted }]}>Set location</Text>
+        <Text style={[type.label, styles.label, { color: colors.textMuted }]}>{t('location.set')}</Text>
       )}
       {serviceable === false && (
         <View style={[styles.dot, { backgroundColor: colors.danger }]} />
