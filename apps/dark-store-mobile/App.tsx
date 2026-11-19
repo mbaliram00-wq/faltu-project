@@ -58,7 +58,7 @@ import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-
 import { t, LOCALES, type Locale } from './src/copy';
 import { canAcceptStoreOrder, showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
 import { matchesOrderFilter } from './src/order-filter';
-import { confirmedAvailableForProduct, confirmedReservedForProduct, hasConfirmedInventoryShortage } from './src/inventory-exception';
+import { confirmedAvailableForProduct, confirmedReservedForProduct, hasConfirmedInventoryShortage, summarizeInventoryStock } from './src/inventory-exception';
 import { settleRead } from './src/read-state';
 import {
   Btn,
@@ -1093,17 +1093,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         .slice(0, 5),
     [orders],
   );
-  const stock = useMemo(() => {
-    if (inventoryReadAvailability !== 'available') return { known: false, lowCount: 0, outCount: 0 };
-    let lowCount = 0;
-    let outCount = 0;
-    for (const row of inventory) {
-      const avail = row.available ?? 0;
-      if (avail <= 0) outCount++;
-      else if (avail <= LOW_STOCK_QTY) lowCount++;
-    }
-    return { known: true, lowCount, outCount };
-  }, [inventory, inventoryReadAvailability]);
+  const stock = useMemo(
+    () => summarizeInventoryStock(inventoryReadAvailability === 'available', inventory, LOW_STOCK_QTY),
+    [inventory, inventoryReadAvailability],
+  );
 
   const unread = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
   // ponytail: no per-order due field server-side — age vs store SLA (fallback 30m).
@@ -1500,6 +1493,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   if (exceptionCount > 0) attentionItems.push({ key: 'exc', count: exceptionCount, label: exceptionCount === 1 ? 'substitution' : 'substitutions', tone: 'warning', onPress: () => { setStatusFilter('EXCEPTIONS'); setTab('orders'); } });
   if (stock.known && stock.outCount > 0) attentionItems.push({ key: 'out', count: stock.outCount, label: 'out of stock', tone: 'error', onPress: () => { setStockFilter('out'); setTab('inventory'); }, testID: 'attention-out' });
   if (stock.known && stock.lowCount > 0) attentionItems.push({ key: 'low', count: stock.lowCount, label: 'low stock', tone: 'warning', onPress: () => { setStockFilter('low'); setTab('inventory'); } });
+  if (stock.known && stock.unknownCount > 0) attentionItems.push({ key: 'stock-unknown', count: stock.unknownCount, label: 'stock values unavailable', tone: 'warning', onPress: () => { setStockFilter('all'); setTab('inventory'); } });
   return (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}>
       <Card style={{ marginTop: space.sm, borderColor: store === null || storeStatus === 'Open' ? colors.border : colors.statusWarning }}>
@@ -3440,7 +3434,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const badges: Partial<Record<Tab, number>> = {
     orders: summary.unaccepted || 0,
-    inventory: stock.known ? (stock.lowCount + stock.outCount || 0) : 0,
+    inventory: stock.known ? (stock.lowCount + stock.outCount + stock.unknownCount || 0) : 0,
     more: unread || 0,
   };
 
