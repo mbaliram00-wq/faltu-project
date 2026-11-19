@@ -114,9 +114,11 @@ export function HomeScreen() {
   // Food/Grocery switch shows a message about a shelf the new mode doesn't render.
   const scrollRef = useRef<{ scrollTo: (opts: { y: number; animated?: boolean }) => void } | null>(null);
   const [restaurantsExpanded, setRestaurantsExpanded] = useState(false);
+  const [groceryStoresExpanded, setGroceryStoresExpanded] = useState(false);
   useEffect(() => {
     setStatus('');
     setRestaurantsExpanded(false);
+    setGroceryStoresExpanded(false);
     // A Food/Grocery switch replaces the entire feed below. Preserving the old
     // offset opens the new mode mid-shelf with the location bar and search
     // hidden — top is where the new mode actually begins.
@@ -807,9 +809,10 @@ export function HomeScreen() {
                   subtitle={t('home.listed').replace('{count}', String(groceryStores.length))}
                 />
                 <View accessibilityRole="list" accessibilityLabel={t('home.groceryStores')} style={{ gap: space.sm }}>
-                  {groceryStores.map((item: any) => (
+                  {(groceryStoresExpanded ? groceryStores : groceryStores.slice(0, 8)).map((item: any) => (
                     <RestaurantCard
                       key={`gs-${item.id}`}
+                      layout="row"
                       store={item}
                       imageUrl={item.imageUrl}
                       testID="store-card"
@@ -819,6 +822,24 @@ export function HomeScreen() {
                     />
                   ))}
                 </View>
+                {groceryStores.length > 8 ? (
+                  <TouchableOpacity
+                    style={[styles.seeAllRow, { borderColor: colors.border, marginTop: space.sm }]}
+                    onPress={() => setGroceryStoresExpanded((expanded) => !expanded)}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: groceryStoresExpanded }}
+                    accessibilityLabel={groceryStoresExpanded
+                      ? t('home.showFewerGroceryStores')
+                      : t('home.showAllGroceryStores').replace('{count}', String(groceryStores.length))}
+                    testID="home-grocery-stores-expand"
+                  >
+                    <Text style={[type.label, { color: colors.accent }]}>
+                      {groceryStoresExpanded
+                        ? t('home.showFewerGroceryStores')
+                        : t('home.showAllGroceryStores').replace('{count}', String(groceryStores.length))}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
               </>
             ) : null}
 
