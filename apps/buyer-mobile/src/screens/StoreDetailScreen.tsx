@@ -83,6 +83,7 @@ export function StoreDetailScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [storeError, setStoreError] = useState('');
   const [menuError, setMenuError] = useState('');
+  const menuRequestIdRef = useRef(0);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [railVisible, setRailVisible] = useState(false);
   const [promos, setPromos] = useState<PromoCode[]>([]);
@@ -114,13 +115,17 @@ export function StoreDetailScreen() {
 
   const loadMenu = useCallback(async (q?: string) => {
     if (!storeId) return;
+    // A slower earlier query or previous store must never overwrite the latest
+    // buyer intent. Restaurant Detail already uses the same request fence.
+    const requestId = ++menuRequestIdRef.current;
     try {
       const r = await api.searchCatalog(storeId, { q: q?.trim() || undefined });
+      if (requestId !== menuRequestIdRef.current) return;
       setProducts(r.products ?? []);
       setCategories(r.categories ?? []);
       setMenuError('');
     } catch (e) {
-      setMenuError(errorMessage(e));
+      if (requestId === menuRequestIdRef.current) setMenuError(errorMessage(e));
     }
   }, [api, storeId]);
 
