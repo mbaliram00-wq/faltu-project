@@ -93,6 +93,9 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const [cities, setCities] = useState<any[]>([]);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [lastOrder, setLastOrder] = useState<any>(null);
+  // Keep a just-confirmed order visible until the history read catches up.
+  // Order creation and history indexing may complete on different requests.
+  const pendingOrderRef = useRef<any>(null);
   const { cart, cartCount, cartItems, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder } = useCart();
   const [feed, setFeed] = useState<any>(null);
   const [popularIds, setPopularIds] = useState<string[]>([]);
@@ -139,8 +142,14 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       // A failed optional history read is not the same as a verified empty list.
       // Keep the last confirmed orders so Buy Again does not disappear offline.
       if (orders !== null) {
-        setRecentOrders(orders);
-        setLastOrder(orders[0] ?? null);
+        const pending = pendingOrderRef.current;
+        const pendingIncluded = pending && orders.some((order: any) => String(order.id) === String(pending.id));
+        if (pendingIncluded) pendingOrderRef.current = null;
+        const visibleOrders = pending && !pendingIncluded
+          ? [pending, ...orders.filter((order: any) => String(order.id) !== String(pending.id))]
+          : orders;
+        setRecentOrders(visibleOrders);
+        setLastOrder(visibleOrders[0] ?? null);
       }
       setStatus(serviceMode === 'grocery' && category ? `Showing ${category}` : '');
     } catch (e) {
@@ -319,11 +328,18 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       setLoading(true);
       try {
         const full = await runBuy(api.raw, storeId, productId);
+        pendingOrderRef.current = full;
+        setRecentOrders((current) => [full, ...current.filter((order: any) => String(order.id) !== String(full.id))]);
         setLastOrder(full);
         const orders = await api.loadOrders().catch(() => null);
         if (orders !== null) {
-          setRecentOrders(orders);
-          setLastOrder(orders[0] ?? null);
+          const pendingIncluded = orders.some((order: any) => String(order.id) === String(full.id));
+          if (pendingIncluded) pendingOrderRef.current = null;
+          const visibleOrders = pendingIncluded
+            ? orders
+            : [full, ...orders.filter((order: any) => String(order.id) !== String(full.id))];
+          setRecentOrders(visibleOrders);
+          setLastOrder(visibleOrders.find((order: any) => String(order.id) === String(full.id)) ?? visibleOrders[0] ?? full);
         }
         toast('success', 'Order placed!');
         logEvent('order.placed', { orderId: full.id, productId, storeId });
@@ -343,11 +359,18 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       setLoading(true);
       try {
         const o = await api.addOrderItems(String(open.id), [{ productId, quantity: 1 }]);
+        pendingOrderRef.current = o;
+        setRecentOrders((current) => [o, ...current.filter((order: any) => String(order.id) !== String(o.id))]);
         setLastOrder(o);
         const orders = await api.loadOrders().catch(() => null);
         if (orders !== null) {
-          setRecentOrders(orders);
-          setLastOrder(orders[0] ?? null);
+          const pendingIncluded = orders.some((order: any) => String(order.id) === String(o.id));
+          if (pendingIncluded) pendingOrderRef.current = null;
+          const visibleOrders = pendingIncluded
+            ? orders
+            : [o, ...orders.filter((order: any) => String(order.id) !== String(o.id))];
+          setRecentOrders(visibleOrders);
+          setLastOrder(visibleOrders.find((order: any) => String(order.id) === String(o.id)) ?? visibleOrders[0] ?? o);
         }
         const sec = Math.ceil(((o as any).addItemsWindowMsRemaining ?? 0) / 1000);
         toast('success', `Added to order · ${sec}s left`);
