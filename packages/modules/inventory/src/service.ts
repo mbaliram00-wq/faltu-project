@@ -1041,59 +1041,81 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     }
 
     // Current OrderItem rows preserve the original product after substitution.
-    // Reconcile each persisted substitution's replacement-reserve and old-stock
-    // release legs. The two reserve keys reflect the only successful paths in
-    // reserveWithFallback: SOFT→HARD promote or AVAILABLE→HARD reserve.
+    // The Order substitution service updates all commercial lines for a source
+    // product and records one aggregate stock operation per source SKU. Group
+    // duplicate lines before validating that single durable journal identity.
+    // The two reserve keys reflect the successful paths in reserveWithFallback:
+    // SOFT→HARD promote or AVAILABLE→HARD reserve.
     for (const order of [...openOrders, ...orders]) {
+      const substitutions = new Map<string, Map<string, number>>();
       for (const item of order.items) {
         const fromProductId = item.substituteOfProductId;
         if (!fromProductId) continue;
+        const targets = substitutions.get(fromProductId) ?? new Map<string, number>();
+        targets.set(item.productId, (targets.get(item.productId) ?? 0) + item.quantity);
+        substitutions.set(fromProductId, targets);
+      }
 
+      for (const [fromProductId, targets] of substitutions) {
         const base = order.id + ':SUBSTITUTE:' + fromProductId;
         const promoteKey = base + ':promote';
         const reserveKey = base + ':reserve';
         const releaseKey = base + ':release';
-        const replacementLines = new Map([[item.productId, item.quantity]]);
-        const promoteOperation = operationByKey.get(promoteKey);
-        const reserveOperation = operationByKey.get(reserveKey);
-        const reserveCandidates = [
-          ...(promoteOperation ? [{ key: promoteKey, kind: 'promote' as const, operation: promoteOperation }] : []),
-          ...(reserveOperation ? [{ key: reserveKey, kind: 'reserve' as const, operation: reserveOperation }] : []),
-        ];
+        const totalQuantity = [...targets.values()].reduce((total, quantity) => total + quantity, 0);
 
-        if (reserveCandidates.length === 0) {
+        if (targets.size !== 1) {
           discrepancies.push({
-            kind: 'substitution_reserve_operation_missing',
-            detail: 'order ' + order.id + ': no replacement reserve/promote journal exists for ' +
-              fromProductId + ' → ' + item.productId,
+            kind: 'multiple_substitution_targets',
+            detail: 'order ' + order.id + ': source product ' + fromProductId +
+              ' is represented by multiple replacement SKUs (' + [...targets.keys()].join(', ') +
+              '); one source-keyed reserve journal cannot prove the split',
           });
         } else {
-          if (reserveCandidates.length > 1) {
+          const [toProductId, quantity] = [...targets.entries()][0]!;
+          const replacementLines = new Map([[toProductId, quantity]]);
+          const promoteOperation = operationByKey.get(promoteKey);
+          const reserveOperation = operationByKey.get(reserveKey);
+          const reserveCandidates = [
+            ...(promoteOperation ? [{ key: promoteKey, kind: 'promote' as const, operation: promoteOperation }] : []),
+            ...(reserveOperation ? [{ key: reserveKey, kind: 'reserve' as const, operation: reserveOperation }] : []),
+          ];
+
+          if (reserveCandidates.length === 0) {
             discrepancies.push({
-              kind: 'multiple_substitution_reserve_operations',
-              detail: 'order ' + order.id + ': both reserve and promote journals exist for original product ' + fromProductId,
+              kind: 'substitution_reserve_operation_missing',
+              detail: 'order ' + order.id + ': no replacement reserve/promote journal exists for ' +
+                fromProductId + ' → ' + toProductId,
             });
-          }
-          for (const candidate of reserveCandidates) {
-            const expectedRequestHash = sha256(JSON.stringify({
-              storeId,
-              lines: [...replacementLines.entries()],
-              ...(candidate.kind === 'promote' ? { holderKey: order.buyerId } : {}),
-            }));
-            inspectExpected(
-              candidate.key,
-              candidate.kind,
-              replacementLines,
-              null,
-              expectedRequestHash,
-            );
+          } else {
+            if (reserveCandidates.length > 1) {
+              discrepancies.push({
+                kind: 'multiple_substitution_reserve_operations',
+                detail: 'order ' + order.id + ': both reserve and promote journals exist for original product ' + fromProductId,
+              });
+            }
+            for (const candidate of reserveCandidates) {
+              const expectedRequestHash = sha256(JSON.stringify({
+                storeId,
+                lines: [...replacementLines.entries()],
+                ...(candidate.kind === 'promote' ? { holderKey: order.buyerId } : {}),
+              }));
+              inspectExpected(
+                candidate.key,
+                candidate.kind,
+                replacementLines,
+                null,
+                expectedRequestHash,
+              );
+            }
           }
         }
 
+        // The original stock release covers every commercial line updated by
+        // the source-product substitution, regardless of the replacement split.
         inspectExpected(
           releaseKey,
           'release',
-          new Map([[fromProductId, item.quantity]]),
+          new Map([[fromProductId, totalQuantity]]),
           null,
         );
       }
