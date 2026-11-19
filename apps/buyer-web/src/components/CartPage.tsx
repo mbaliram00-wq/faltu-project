@@ -44,7 +44,7 @@ export function CartPage() {
   if (!items.length) {
     return (
       <PageContainer narrow>
-        <section className="card cart-section" aria-label="Cart">
+        <section className="card cart-section" aria-label={t('cart.title')}>
           <EmptyState
             title={t('cart.waiting')}
             subtitle={t('cart.addSomething')}
@@ -96,10 +96,10 @@ export function CartPage() {
 
   return (
     <PageContainer narrow>
-      <section className="card cart-section" aria-label="Cart" id="cart-section">
+      <section className="card cart-section" aria-label={t('cart.title')} id="cart-section">
         <div className="row-header">
           <h2 className="u-m0" aria-live="polite">
-            Cart ({items.length})
+            {t('cart.title')} ({items.length})
             {store && <span className="muted"> · {store.name}</span>}
             {cartStock && !cartStock.ok && <span className="badge badge-warning">{t('cart.someShort')}</span>}
           </h2>
