@@ -53,6 +53,17 @@ When enabling is attempted, monolith environment validation requires:
 
 **Do not set these flags or add credentials until** Exotel confirms Lead Assist/GreenVN is enabled for the Faltu account, the provider DPA/processor terms and data handling are reviewed, the purpose/notice/retention and access policy are approved, and the call-cost owner/limits are accepted. This branch does not call Exotel in the absence of all gates.
 
+## Provider contract verification — 19 November 2026
+
+The Exotel GreenVN adapter was checked against Exotel's current public API reference:
+
+- [GreenVN overview](https://developer.exotel.com/docs/lead-assist-greenvn/overview): account-level Lead Assist enablement is required, and GreenVN uses a separate Account SID + ExoBridge token rather than the ordinary Exotel API credentials.
+- [Manage GreenVN allocations](https://developer.exotel.com/docs/lead-assist-greenvn/api-reference/manage-allocations): the allocation endpoint is `POST /v1/tenants/{tenant_id}/greenvn`; it requires a unique `connection_id`, E.164 `aparty_numbers` and `bparty_numbers`, and `usage`. In `oneway` mode only the A-party can initiate a call to the B-party. Exotel supports `deallocation_policy.duration` and a `DELETE` allocation endpoint; successful deletion returns state `vault`.
+
+The branch maps the rider to A-party and the customer to B-party, uses `oneway`, requests a provider TTL, and deletes the allocation on delivery end/reassignment. Its request/response field names and routes match the published GreenVN reference. This is a source-contract check only: no Exotel sandbox request, Faltu account enablement or real call was performed.
+
+**TTL warning:** Exotel documents provider durations from five minutes to 170 days. Because Faltu relies on TTL if explicit deletion fails, do not choose a long default or treat the provider maximum as an operational recommendation. Operations must approve the shortest duration that covers the delivery contact window and fallback/retry needs; verify allocation and deallocation behavior in the account-specific sandbox before activation. Provider pricing, call charges and any allocation fees must be confirmed in Faltu's own commercial agreement; do not infer them from the API schema.
+
 ## KYC and eligibility (#98/#99): decisions required before build-out
 
 Do not collect Aadhaar, PAN, bank, vehicle, photograph, face/liveness or other identity data by guess. Before adding persistence or document upload, Product/Operations and Legal must publish one signed policy with:
@@ -99,7 +110,14 @@ No device checks are claimed by this branch. Once a runner/workstation and Andro
 
 ## CI blocker
 
-The connected GitHub Actions runs repeatedly terminate before steps are assigned (runner ID 0 / empty step arrays), tracked in issue #54. Such runs do not establish source-level test failures and are not passes. Do not weaken required checks. The repository owner must resolve the hosted-runner/account policy, capacity or billing issue, then run the exact head.
+Exact PR #285 head inspected on 19 November 2026: `814771902d36e369d190509a2cd4af7c4a41f9e9`.
+
+- CI run [44448981595](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44448981595): Gate, Integration and Docker failed; Expo SDK job skipped.
+- Mobile CI run [44448981667](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44448981667): delivery typecheck/test and Android debug-build jobs failed along with the other mobile matrix jobs.
+- Security run [44448981703](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44448981703): secret-history scan, container scan/SBOM, dependency review and production dependency audit failed; CodeQL skipped.
+- Representative Gate job `135307962571`, Integration `135307962810`, delivery Android build `135307962846`, delivery typecheck/test `135307962731` and production dependency audit `135307963287` returned empty step arrays. No repository command execution is evidenced.
+
+This reproduces issue #54's runner-allocation blocker. It is not evidence of a source/test failure and is not a passing check. Do not weaken required checks. The repository owner must resolve the hosted-runner/account policy, capacity or billing issue, then run the exact current head.
 
 ## Release decision
 
