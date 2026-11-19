@@ -174,4 +174,11 @@ This is a narrow recovery improvement, not completion of issue #172. It does not
 
 The changed source and test files were reviewed through GitHub and the test assertions were authored. No local checkout, Node/pnpm environment, disposable PostgreSQL/Redis instance, test runner, typecheck, build or staging environment was available to this execution. The new tests are **not executed**. `docs/TEST_CATALOG.md` was updated for the two added direct `it` declarations (159 → 161) and the current date, following the generator's output format. The generator's `--check` mode itself was not executed; verify it with `pnpm check:docs` after checkout.
 
+The exact branch head triggered GitHub Actions on 2026-11-19:
+- Security run [44440704193](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44440704193): failed before project steps; the sampled secret-scan job returned an empty step list and log retrieval returned `BlobNotFound`.
+- CI run [44440704207](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44440704207): gate, integration, Docker and required-result jobs failed with zero recorded steps; log retrieval returned `BlobNotFound`.
+- Mobile CI run [44440704225](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44440704225): sampled buyer/manager mobile jobs likewise had empty step lists; jobs failed before verification commands executed.
+
+These runs are not passes and provide no code-level test/build evidence. They also do not demonstrate a source regression because no project step ran. Repository issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) remains the runner-allocation blocker.
+
 Before merge: have Order Lifecycle and Commerce Fulfilment review the change; run the focused order unit suite, then guarded PostgreSQL/Redis integration tests, `pnpm check:api-contract`, `pnpm check:docs`, and exact-head `pnpm verify`. CI runner allocation issue #54 remains a blocker; do not treat zero-step Actions failures as passes. No production inventory or payment data was accessed or mutated.
