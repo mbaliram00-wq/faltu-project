@@ -8,7 +8,7 @@ let activeUserId = 'rider-1';
 let server: Server;
 let baseUrl = '';
 const createSession = vi.fn(async (riderId: string, orderId: string) => {
-  if (riderId !== activeUserId || orderId !== 'order-1') throw new Error('unexpected assignment');
+  if (riderId !== activeUserId || orderId !== '11111111-1111-4111-8111-111111111111') throw new Error('unexpected assignment');
   return { maskedNumber: '+914048212136', expiresAt: '2026-11-19T12:10:00.000Z' };
 });
 
@@ -72,22 +72,29 @@ describe('masked customer contact route boundary', () => {
     }
   });
 
+  it('does not query the provider for a malformed order identifier', async () => {
+    activeRole = 'rider';
+    const response = await fetch(baseUrl + '/dispatch/orders/not-a-uuid/contact-session', { method: 'POST' });
+    expect(response.status).toBe(404);
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
   it('returns only the virtual number and expiry for the authenticated rider', async () => {
     activeRole = 'rider';
-    const response = await fetch(baseUrl + '/dispatch/orders/order-1/contact-session', { method: 'POST' });
+    const response = await fetch(baseUrl + '/dispatch/orders/11111111-1111-4111-8111-111111111111/contact-session', { method: 'POST' });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       maskedNumber: '+914048212136',
       expiresAt: '2026-11-19T12:10:00.000Z',
     });
     expect(response.headers.get('cache-control')).toContain('no-store');
-    expect(createSession).toHaveBeenCalledWith('rider-1', 'order-1');
+    expect(createSession).toHaveBeenCalledWith('rider-1', '11111111-1111-4111-8111-111111111111');
   });
 
   it('does not permit a buyer, partner or ops actor to start a customer call', async () => {
     for (const role of ['buyer', 'partner', 'manager', 'support', 'admin']) {
       activeRole = role;
-      const response = await fetch(baseUrl + '/dispatch/orders/order-1/contact-session', { method: 'POST' });
+      const response = await fetch(baseUrl + '/dispatch/orders/11111111-1111-4111-8111-111111111111/contact-session', { method: 'POST' });
       expect(response.status, role).toBe(403);
     }
     expect(createSession).not.toHaveBeenCalled();
@@ -95,7 +102,7 @@ describe('masked customer contact route boundary', () => {
 
   it('does not return raw phone numbers or accept phone numbers from the request body', async () => {
     activeRole = 'rider';
-    const response = await fetch(baseUrl + '/dispatch/orders/order-1/contact-session', {
+    const response = await fetch(baseUrl + '/dispatch/orders/11111111-1111-4111-8111-111111111111/contact-session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ riderPhone: '+919111111111', customerPhone: '+919222222222' }),
