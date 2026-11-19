@@ -959,7 +959,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       const order = await service.addItemsToPaidOrder(
         id,
-        (req.body as { items: { productId: string; quantity: number }[] }).items,
+        (req.body as { items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[] }).items,
         user.sub,
         idempotencyKey,
         deps,
