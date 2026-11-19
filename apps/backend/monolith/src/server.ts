@@ -2391,7 +2391,6 @@ const dispatchDeps = {
               order: {
                 select: {
                   status: true,
-                  buyer: { select: { phone: true } },
                 },
               },
             },
@@ -2459,7 +2458,9 @@ const dispatchDeps = {
               where: { orderId },
               select: {
                 riderId: true,
-                order: { select: { status: true } },
+                order: {
+                  select: { status: true, buyer: { select: { phone: true } } },
+                },
               },
             });
             if (
@@ -2477,8 +2478,8 @@ const dispatchDeps = {
             const riderPhone = rider && rider.deletedAt === null && rider.phone
               ? normalizeIndiaE164(rider.phone)
               : null;
-            const customerPhone = assignment.order.buyer.phone
-              ? normalizeIndiaE164(assignment.order.buyer.phone)
+            const customerPhone = current.order.buyer.phone
+              ? normalizeIndiaE164(current.order.buyer.phone)
               : null;
             if (!riderPhone || !customerPhone) {
               throw new AppError(503, 'UNAVAILABLE', 'Verified contact details are unavailable');
@@ -2521,7 +2522,7 @@ const dispatchDeps = {
               lockToken,
             );
           }
-        }
+        },
       }
     : {}),
   defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
