@@ -31,22 +31,34 @@ type TimelineView = {
 } | null;
 
 /** "just now" / "2 min ago" — a position without a freshness is a rumour. */
-function relTime(iso?: string | null): string {
-  if (!iso) return 'unknown';
-  const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-  if (ageSec < 60) return `${ageSec}s ago`;
+function relTime(iso: string | null | undefined, label: (key: string) => string): string {
+  if (!iso) return label('tracking.unknown');
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return label('tracking.unknown');
+  const ageSec = Math.max(0, Math.round((Date.now() - parsed) / 1000));
+  if (ageSec < 60) return label('tracking.secondsAgo').replace('{seconds}', String(ageSec));
   const min = Math.round(ageSec / 60);
-  if (min < 60) return `${min} min ago`;
-  return `${Math.round(min / 60)} h ago`;
+  if (min < 60) return label('tracking.minutesAgo').replace('{minutes}', String(min));
+  return label('tracking.hoursAgo').replace('{hours}', String(Math.round(min / 60)));
 }
 
 /** The live arrival window, when the server computed one from the rider's position. */
-function liveEtaLabel(timeline: TimelineView): string | null {
+function liveEtaLabel(timeline: TimelineView, label: (key: string) => string): string | null {
   const min = timeline?.liveEtaMin;
   const max = timeline?.liveEtaMax;
   if (min == null || max == null) return null;
-  return max > min ? `${min}–${max} min` : `${min} min`;
+  return label('tracking.minutesUnit').replace('{minutes}', max > min ? `${min}–${max}` : String(min));
 }
+
+const RETURN_REASON_KEYS: Record<(typeof RETURN_REASON_CODES)[number], string> = {
+  DAMAGED: 'returns.reason.damaged',
+  WRONG_ITEM: 'returns.reason.wrongItem',
+  EXPIRED: 'returns.reason.expired',
+  UNDERWEIGHT: 'returns.reason.underweight',
+  MISSING: 'returns.reason.missing',
+  QUALITY: 'returns.reason.quality',
+  OTHER: 'returns.reason.other',
+};
 
 /**
  * Where the arrival number came from. A number computed from the rider's
@@ -149,7 +161,7 @@ export function OrderTrackingPage() {
         {timeline?.etaMinutes != null && (
           <h1 style={{ fontSize: '1.5rem', margin: '0 0 .5rem' }}>
             {label('tracking.eta')}{' '}
-            {liveEtaLabel(timeline) ?? label('home.minutes').replace('{minutes}', String(timeline.etaMinutes))}
+            {liveEtaLabel(timeline, label) ?? label('home.minutes').replace('{minutes}', String(timeline.etaMinutes))}
             <span className="muted" style={{ fontSize: '.85rem', fontWeight: 400 }}>
               {' '}
               · {etaSourceLabel(timeline, label)}
@@ -173,7 +185,7 @@ export function OrderTrackingPage() {
             )}
             <p className="muted" data-testid="tracking-rider">
               {label('tracking.riderAt').replace('{lat}', timeline.riderFix.lat.toFixed(4)).replace('{lng}', timeline.riderFix.lng.toFixed(4))}
-              {timeline.etaDistanceKm != null ? ` · ${timeline.etaDistanceKm.toFixed(1)} km away` : ''} · {label('tracking.updated').replace('{time}', relTime(timeline.riderFix.updatedAt))}
+              {timeline.etaDistanceKm != null ? ` · ${timeline.etaDistanceKm.toFixed(1)} km away` : ''} · {label('tracking.updated').replace('{time}', relTime(timeline.riderFix.updatedAt, label))}
             </p>
           </section>
         )}
@@ -215,7 +227,7 @@ export function OrderTrackingPage() {
                 style={{ minHeight: '2.25rem' }}
               >
                 {RETURN_REASON_CODES.map((code) => (
-                  <option key={code} value={code}>{code.replace(/_/g, ' ').toLowerCase()}</option>
+                  <option key={code} value={code}>{label(RETURN_REASON_KEYS[code])}</option>
                 ))}
               </select>
               <button type="button" className="ghost" onClick={() => void handleReturn()} disabled={returnBusy} aria-busy={returnBusy}>
