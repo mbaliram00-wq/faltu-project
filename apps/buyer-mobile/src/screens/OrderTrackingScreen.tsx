@@ -380,7 +380,7 @@ export function OrderTrackingScreen() {
                 </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
                   {t('tracking.deliveryPartner')} · {t('tracking.updated').replace('{time}', relTime(riderPos!.updatedAt, t, locale))}
-                  {tl?.etaDistanceKm != null ? ` · ${Number(tl.etaDistanceKm).toFixed(1)} km away` : ''}
+                  {tl?.etaDistanceKm != null ? ` · ${t('tracking.distanceAway').replace('{distance}', Number(tl.etaDistanceKm).toFixed(1))}` : ''}
                 </Text>
               </View>
               <Text style={[type.label, { color: colors.accent }]}>{t('tracking.openMaps')}</Text>
