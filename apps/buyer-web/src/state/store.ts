@@ -9,6 +9,7 @@ type Listener = () => void;
 export type ServiceMode = 'grocery' | 'restaurants';
 export type CheckoutStep = 'address' | 'offer' | 'payment' | 'confirm';
 export type PaymentUiStatus = 'idle' | 'processing' | 'success' | 'failed';
+export type SearchOutletDeliveryState = 'available' | 'unavailable' | 'unknown' | 'checking';
 
 export interface CartTotals {
   subtotalPaisa: number;
@@ -50,6 +51,9 @@ export interface AppState {
   stores: import('@faltu/api-client').Store[];
   /** Store hits from the last cross-store search (q-scoped, cap 8). */
   searchStores: import('@faltu/api-client').Store[];
+  /** Per-outlet serviceability for the selected delivery pin (discovery hint only). */
+  searchDeliveryByStore?: Record<string, SearchOutletDeliveryState>;
+  searchDeliveryPinKey?: string;
   recentOrders: import('@faltu/api-client').Order[];
   notifications: import('@faltu/api-client').Notification[];
   notifUnread: number;
@@ -146,6 +150,8 @@ let state: Partial<AppState> = {
   sponsoredIds: [],
   stores: [],
   searchStores: [],
+  searchDeliveryByStore: {},
+  searchDeliveryPinKey: 'no-pin',
   recentOrders: [],
   notifications: [],
   notifUnread: 0,
