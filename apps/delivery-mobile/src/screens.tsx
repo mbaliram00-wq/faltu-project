@@ -405,28 +405,15 @@ export function HomeScreen({
               label={localizedLocationLabel(loc, i18n)}
               tone={isLocationUsable(loc) ? 'success' : 'warning'}
             />
+            {ops !== 'ONLINE' && ops !== 'OFFLINE' ? (
+              <StatusChip
+                label={localizedOperationalLabel(ops, i18n)}
+                tone={ops === 'FAILED' || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'error' : 'warning'}
+              />
+            ) : null}
           </View>
         </Row>
       </Card>
-
-      {/* Status first: the two truths a rider checks before anything else. */}
-      <Row>
-        <StatusChip
-          label={online ? i18n('common.online') : i18n('common.offline')}
-          tone={online ? 'success' : 'info'}
-        />
-        <StatusChip
-          label={localizedLocationLabel(loc, i18n)}
-          tone={isLocationUsable(loc) ? 'success' : 'warning'}
-        />
-        {/* Operational state beyond online/offline: blocked, reconnecting, etc. */}
-        {ops !== 'ONLINE' && ops !== 'OFFLINE' ? (
-          <StatusChip
-            label={localizedOperationalLabel(ops, i18n)}
-            tone={ops === 'FAILED' || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'error' : 'warning'}
-          />
-        ) : null}
-      </Row>
 
       {data.pendingSync > 0 ? (
         <Card tone="warning">
@@ -698,7 +685,6 @@ export function OffersScreen({ data }: { data: RiderData }) {
               </View>
               {hasMetrics ? (
                 <View style={{ gap: 8, padding: 10, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.035)' }}>
-                  <Body muted>{i18n('offers.toStore')} · {i18n('offers.toCustomer')}</Body>
                   <Row>
                     {f.etaStore !== undefined ? (
                       <StatTile label={i18n('offers.toStore')} value={i18n('common.minutes', { count: Math.round(f.etaStore) })} icon="shopping-bag" />
@@ -1033,21 +1019,6 @@ export function ActiveDeliveryScreen({
         <StatusChip label={phaseLabel(phase, i18n)} tone={phase === 'EXCEPTION' ? 'error' : 'info'} />
         <StatusChip label={localizedOrderStatusText(status, i18n)} tone="info" />
       </Row>
-      <Card>
-        <Row>
-          <View style={{ flex: 1, gap: 3 }}>
-            <Body muted>{i18n('deliver.title')}</Body>
-            <Big size="title">{toStore ? i18n('deliver.store') : i18n('deliver.customer')}</Big>
-            <Body muted>{i18n('common.orderLabel', { id: short(String(order.id)) })}</Body>
-          </View>
-          {typeof order.etaMinutes === 'number' ? (
-            <View style={{ alignItems: 'flex-end', gap: 2 }}>
-              <Big size="title" tone="accent">{i18n('common.minutes', { count: order.etaMinutes })}</Big>
-              <Body muted>{i18n('deliver.eta', { minutes: order.etaMinutes })}</Body>
-            </View>
-          ) : null}
-        </Row>
-      </Card>
       {status === 'ASSIGNED' ? (
         <Card>
           <LabeledInput
@@ -1417,7 +1388,7 @@ export function EarningsScreen({ data }: { data: RiderData }) {
         <SectionTitle>{i18n('home.netEarned')}</SectionTitle>
         <Row>
           <StatusChip
-            label={trust.kind === 'SETTLED' ? i18n('earnings.payout') : trust.kind === 'PENDING_SETTLEMENT' ? i18n('home.settlementPending') : i18n('profile.notAvailable')}
+            label={trust.kind === 'SETTLED' ? i18n('earnings.settled') : trust.kind === 'PENDING_SETTLEMENT' ? i18n('home.settlementPending') : i18n('profile.notAvailable')}
             tone={trust.kind === 'SETTLED' ? 'success' : trust.kind === 'PENDING_SETTLEMENT' ? 'warning' : 'muted'}
           />
           <Body muted>{i18n('home.thisWeek')}</Body>
