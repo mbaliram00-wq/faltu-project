@@ -385,6 +385,30 @@ export function HomeScreen({
         />
       }
     >
+      {/* Operational cockpit: show dispatch presence, live transport and GPS confidence together. */}
+      <Card glass>
+        <Row>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Body muted>{i18n('home.availability')}</Body>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+              <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: online ? t.colors.statusSuccess : t.colors.textMuted }} />
+              <Big size="title" tone={online ? 'accent' : 'default'}>{online ? i18n('common.online') : i18n('common.offline')}</Big>
+            </View>
+            <Body muted>{online ? i18n('home.waiting') : i18n('home.offlineTitle')}</Body>
+          </View>
+          <View style={{ alignItems: 'flex-end', gap: 5 }}>
+            <StatusChip
+              label={socketStatusLabel(data.socketStatus, i18n)}
+              tone={data.socketStatus === 'open' ? 'success' : data.socketStatus === 'connecting' ? 'warning' : 'muted'}
+            />
+            <StatusChip
+              label={localizedLocationLabel(loc, i18n)}
+              tone={isLocationUsable(loc) ? 'success' : 'warning'}
+            />
+          </View>
+        </Row>
+      </Card>
+
       {/* Status first: the two truths a rider checks before anything else. */}
       <Row>
         <StatusChip
@@ -673,7 +697,8 @@ export function OffersScreen({ data }: { data: RiderData }) {
                 </Body>
               </View>
               {hasMetrics ? (
-                <Row>
+                <View style={{ gap: 6 }}>
+                  <Row>
                   {f.etaStore !== undefined ? (
                     <StatTile label={i18n('offers.toStore')} value={i18n('common.minutes', { count: Math.round(f.etaStore) })} icon="shopping-bag" />
                   ) : null}
@@ -687,7 +712,8 @@ export function OffersScreen({ data }: { data: RiderData }) {
                   {f.surge !== undefined && f.surge > 1 ? (
                     <StatTile label={i18n('offers.surge')} value={`${f.surge.toFixed(1)}×`} tone="accent" icon="trending-up" />
                   ) : null}
-                </Row>
+                  </Row>
+                </View>
               ) : null}
               <Row>
                 <ActionButton
@@ -1006,6 +1032,21 @@ export function ActiveDeliveryScreen({
         <StatusChip label={phaseLabel(phase, i18n)} tone={phase === 'EXCEPTION' ? 'error' : 'info'} />
         <StatusChip label={localizedOrderStatusText(status, i18n)} tone="info" />
       </Row>
+      <Card>
+        <Row>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Body muted>{i18n('deliver.title')}</Body>
+            <Big size="title">{toStore ? i18n('deliver.store') : i18n('deliver.customer')}</Big>
+            <Body muted>{i18n('common.orderLabel', { id: short(String(order.id)) })}</Body>
+          </View>
+          {typeof order.etaMinutes === 'number' ? (
+            <View style={{ alignItems: 'flex-end', gap: 2 }}>
+              <Big size="title" tone="accent">{i18n('common.minutes', { count: order.etaMinutes })}</Big>
+              <Body muted>{i18n('deliver.eta', { minutes: order.etaMinutes })}</Body>
+            </View>
+          ) : null}
+        </Row>
+      </Card>
       {status === 'ASSIGNED' ? (
         <Card>
           <LabeledInput
@@ -1373,6 +1414,13 @@ export function EarningsScreen({ data }: { data: RiderData }) {
     >
       <Card>
         <SectionTitle>{i18n('home.netEarned')}</SectionTitle>
+        <Row>
+          <StatusChip
+            label={trust.kind === 'SETTLED' ? i18n('earnings.payout') : trust.kind === 'PENDING_SETTLEMENT' ? i18n('home.settlementPending') : i18n('profile.notAvailable')}
+            tone={trust.kind === 'SETTLED' ? 'success' : trust.kind === 'PENDING_SETTLEMENT' ? 'warning' : 'muted'}
+          />
+          <Body muted>{i18n('home.thisWeek')}</Body>
+        </Row>
         <Big size="hero" tone="accent">
           {settledNet}
         </Big>
