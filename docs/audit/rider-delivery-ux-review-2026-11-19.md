@@ -1,82 +1,84 @@
 # Rider delivery app UX review and implementation — 19 November 2026
 
-**Status:** Partial — the delivery-mobile cockpit and active-delivery hierarchy have been refined on a dedicated branch. No local build, typecheck, test, emulator or physical-device run was available through the GitHub-only session. This is not a release approval.
+**Status:** Partial — a focused rider-mobile UX refinement is committed on a draft PR. Existing backend and operational controls were re-audited; CI and physical-device validation remain blocked. This is not release approval.
 
 ## Scope
 
 - Mobile UI: `apps/delivery-mobile` (Expo / React Native).
 - Shared presentation/domain helpers: `apps/delivery-app`.
-- Product scope: rider journeys for restaurant delivery and grocery / quick commerce only.
-- Competitive reference: publicly observable Swiggy Delivery Partner app positioning and publicly described rider workflow patterns. No access to Swiggy private application internals was assumed; no proprietary assets, code or branding were copied.
+- Product scope: restaurant food delivery and grocery / quick commerce only.
+- Competitive reference: publicly observable Swiggy Delivery Partner product patterns. No private Swiggy internals, assets, code or branding are assumed or copied.
 
 ## Evidence classification
 
-### Verified in Faltu source / existing audit
-- Rider shell has Home, Offers, Earnings and Profile tabs, with Active Delivery, Inbox and Support as contextual screens.
-- Availability is server-confirmed and depends on usable location; a UI toggle alone does not make a rider online.
-- Dispatch offers have an expiry time and client-side countdown; acceptance is still decided by the server.
-- Active delivery uses the canonical status/presentation helpers and keeps the next action in the bottom footer.
-- External maps handoff is implemented; native in-app turn-by-turn navigation is not.
-- Delivery completion uses server-verified OTP/photo evidence flow. The photo proof UI is feature-gated; COD/high-value OTP requirements remain server-enforced.
-- COD collection uses an idempotency key and a server-backed ledger/reconciliation path.
-- Customer contact relay is not implemented; its action remains disabled. Do not reveal raw buyer phone numbers.
-- English and Hindi are supported; Bhojpuri remains disabled pending native-speaker review.
-- Rider KYC/eligibility, attendance and approved earning rate-card are not complete server-side operating capabilities. Do not present them as approved/live.
+### Verified in current Faltu source
+- Rider shell has Home, Offers, Earnings and Profile tabs; Active Delivery, Inbox and Support are contextual screens.
+- Availability is server-confirmed and gated on usable location.
+- Dispatch offers have an expiry/countdown, with server-side acceptance as the authority.
+- Active delivery uses shared status/phase helpers, one primary action in the bottom footer, and an existing destination card that selects pickup vs drop-off from the current phase. The destination card displays the server ETA only when the API supplies it.
+- Navigation is an external maps handoff, not native in-app turn-by-turn.
+- Delivery completion uses server-verified OTP/photo evidence. PHOTO proof is controlled by a server feature flag; COD/high-value OTP remains mandatory.
+- COD collection uses a required idempotency key and server-backed ledger/reconciliation.
+- Customer contact relay is absent; the control remains disabled and no raw buyer phone is exposed.
+- English and Hindi are supported. Bhojpuri remains disabled pending native-speaker review.
+- No rider KYC/eligibility persistence, approved attendance policy or approved rider rate card is present.
+- Weekly rider settlement now fails closed with `409 RIDER_RATE_CARD_NOT_CONFIGURED` when delivered rider work exists. The previous unapproved fixed ₹25 accrual is no longer the current calculation behavior (merged PR #212); the actual rate card remains unapproved.
 
 ### Public competitor patterns vs inference
-- Public Swiggy rider-facing materials describe partner earnings/payout support, live order support and emergency support. These are observable product promises, not evidence of internal dispatch architecture.
-- Common rider UX patterns inferred as useful to Faltu: immediate online/offline state, short-lived offer attention, concise pickup/drop-off context, one primary action, explicit delivery status, visible earnings settlement and accessible support.
-- Exact Swiggy screen layout, ranking/dispatch algorithms, internal maps stack, payout calculations and operational state machines are unknown and are not claimed here.
+- Public Swiggy rider-facing materials describe rider earnings/payout support, live-order help and emergency support. Those product claims do not reveal private dispatch, routing, pricing or backend architecture.
+- Useful Faltu adaptations are clear availability, short-lived offer attention, leg-specific destination context, one primary delivery action, explicit settlement state and accessible support.
+- Exact Swiggy screen layouts, ranking algorithms, maps stack, payout formula and internal states remain unknown.
 
 ## Implemented in this branch
 
-### Rider Home cockpit
-- Adds one compact operational summary that shows online/offline state, transport connection state and GPS confidence together.
-- Reuses existing status label and theme primitives; does not introduce new API calls, fields or dependencies.
-- Keeps existing server-confirmed availability action, location recovery and truthful settled-vs-pending earnings logic.
+### Home cockpit
+- A single compact cockpit brings online/offline presence, socket/polling status, GPS confidence and exceptional operational state together.
+- The duplicate status row beneath the cockpit was removed. Existing server-confirmed availability and location-recovery actions remain the action path.
+- No new API, polling loop, permission or dependency was added.
 
-### Offer cards
-- Preserves actual server-provided offer expiry, server-hydrated order value, and optional ETA-to-store / ETA-to-buyer / surge factors.
-- Does not invent estimated rider pay, distance or route data if not supplied by the API.
-- Existing accept/decline expiry guard remains the only action path.
+### Offers
+- ETA-to-store, ETA-to-customer and surge factors are grouped as a visual unit only when supplied by the server.
+- Expiry, server-hydrated customer order value and server acceptance remain unchanged. Missing metrics do not become fabricated distance, route or rider-pay estimates.
 
 ### Active delivery
-- Adds a compact destination/leg summary with server ETA when available, above the existing operational controls.
-- Keeps canonical order progress, handover code, external maps, OTP/photo proof, COD, failure reasons, safety and support flows intact.
-- Does not fabricate an in-app route preview or present an arrival tap as a navigation engine.
+- The final UI deliberately retains one destination card rather than adding a duplicate summary card.
+- The existing card already switches between store/customer from the delivery phase and shows server ETA when present; the primary action remains in the sticky footer.
+- External maps, handover code, proof, COD, failure reasons and safety/support paths are preserved.
 
-### Earnings
-- Makes settlement state explicit next to the net figure; keeps order customer value distinct from rider earnings and does not show pending/unavailable values as ₹0 earned.
+### Earnings and localization
+- The earnings overview explicitly labels a settled amount as “Settled” in English and Hindi; pending/unavailable values remain distinct.
+- EN/HI dictionary parity and interpolation checks remain in the shared rider-domain test suite; this branch adds an assertion for the new label.
 
-## Remaining work, ranked
+## Remaining engineering priorities, reconciled with current master
 
-| Priority | Gap | Why it matters | Required owner / evidence |
-|---|---|---|---|
-| P0 | Rider approval / dispatch eligibility and private KYC boundary | Prevents unverified identity/vehicle eligibility and unsafe document handling | Product/Operations/Legal policy, backend enforcement, security review; related issues #98/#99 |
-| P1 | Approved versioned rider rate card and payout reconciliation | Do not represent placeholder accrual as promised income | Finance + Payments/Operations sign-off; issue #101 |
-| P1 | Masked customer contact | Rider/buyer coordination without exposing raw phone numbers | Provider-backed relay, assigned-rider authorization, rate limits, expiry, audit and failure tests |
-| P1 | Pickup handover parity | Prevent wrong-order / wrong-bag pickup | Partner/store code issuance and rollout verification; keep flag OFF until end-to-end |
-| P1 | Full rider E2E across food and grocery | Validates state transitions across buyer, kitchen/picker, dispatch, rider and support | Disposable integration environment + Maestro, including expiry, reassignment, offline, process death, COD, failure and returns |
-| P2 | Android camera/proof and restart tests | Private evidence must be order-bound, retry-safe and recoverable | Physical Android verification + authorization tests |
-| P2 | GPS, offline and low-end device measurement | Reliability, battery, data and thermal constraints affect Bihar field operations | Moto/low-end Android field protocol, real mobile networks, Battery Historian and frame-time evidence |
-| P2 | TalkBack, font scaling and Hindi device review | Rider needs fast outdoor/gloved use | Physical device accessibility pass |
-| P3 | In-app navigation / voice turn-by-turn | Current app opens an external maps app only | Provider decision, route/offline behavior, cost analysis and field test; do not mock a map |
-| P3 | Attendance, incentive tiers, surge maps, AI/voice features | These require separate policy, data or operational contracts | Adopt only after unit economics, reliable source data and measured field benefit |
+| Priority | Current source state | Remaining work / exit evidence |
+|---|---|---|
+| P0 — rider eligibility and KYC | No durable application/reviewer/eligibility model or dispatch gate. Issue #98 remains open. | Legal/Operations-approved minimum data, reviewer authority, retention, existing-rider reconciliation and active-assignment rollout; then private workflow, authorization and server gate. Do not infer approval from rider role or OTP. |
+| P0 — private KYC evidence | Generic public-image boundary was hardened in merged PR #152; this is not a private KYC store. Issue #99 remains open. | Approved private object storage, applicant/reviewer ACLs, encryption/key lifecycle, retention/deletion, audit and privacy/security review before collecting any identity or vehicle evidence. |
+| P1 — rate card and settlement | Merged PR #212 removed the unapproved ₹25 amount and blocks a weekly batch before writes with `409 RIDER_RATE_CARD_NOT_CONFIGURED` when delivered rider assignments exist. | Finance/Operations versioned rate card, effective dates, immutable earning inputs, historical READY/PAYOUT_CREATED reconciliation and staging sign-off. Do not seed or invent an amount. |
+| P1 — masked customer contact | No provider relay endpoint exists; rider action is intentionally disabled. | Provider decision/credentials, currently-assigned-rider authorization, rate limits, expiring relay session, metadata-only audit, denial/failure tests and privacy review. |
+| P1 — food/grocery E2E and handover | J1/J2 and failure/return journeys J10/J11 are in the live-server integration suite; partner/store handover issuance and rider input exist. | Execute PostgreSQL/Redis integration, expiry/reassignment/COD/offline/process-death tests and food/grocery device flows. Keep `pickup_handover_verification` OFF until all surfaces and rollback procedure pass. |
+| P2 — photo proof | Private order-scoped upload/read and server proof checks exist; unit tests cover image validation, wrong-order evidence and COD OTP policy. J8 covers grocery evidence/default-off OTP fallback. | Physical Android capture, permission denial/revocation, upload timeout/retry, process death, readback/authorization and order-binding tests. Keep `photo_delivery_proof` OFF until verified. |
+| P2 — localization/accessibility | EN/HI dictionaries, localized rider error-copy, status labels, dictionary parity and interpolation tests exist. | Device review of TalkBack, text scaling, contrast and language announcements; Bhojpuri only after native-speaker review. |
+| P2 — GPS/offline/low-end Android | Foreground/background GPS metadata, stale/future sample checks, redacted diagnostics and reconnect logic are source-backed; a field protocol is documented. | Measure accuracy, battery, memory, thermal, startup/frame time and reconnect behavior on representative low-end Android devices and Bihar mobile networks. No physical measurements are claimed. |
+| P3 — shifts/attendance | `apps/delivery-app/src/shift-attendance.ts` has policy-neutral timestamp/window and single-session primitives with unit tests; no persistent roster/attendance API/UI exists. | Ops/legal policy for schedules, geo-check-in, grace/correction, privacy and dispute handling before persistence or pay integration. |
+| P3 — native navigation/voice | Current navigation opens an external maps app. | Routing/provider and cost decision, offline/route failure policy, distraction/safety review and field validation. Do not add a decorative/fake route map. |
+
+## Verification and CI evidence
+
+- GitHub source and repository write permissions were inspected before changes.
+- PR #282 contains this focused mobile/domain change plus the UX review and QA checklist. No backend/API/schema, native permission, dependency or rollout-flag change was made.
+- Exact PR head checked: `925cf6651fe915424e45cae1b686bed0e679890a`.
+- CI run `44437081540`, Mobile CI `44437081545` and Security `44437081669` all concluded failure. Representative Gate, Integration, Delivery Android build, Delivery typecheck/test and dependency audit jobs returned empty step arrays; no repository command execution is evidenced. This reproduces the runner-allocation blocker tracked in issue #54. It is neither a source-level test failure nor a pass.
+- Local `pnpm`, Vitest, TypeScript, PostgreSQL/Redis, Expo, Maestro, ADB and physical-device execution were not available through this GitHub-only session.
+- Do not merge or enable rollout flags until the runner/verification issue is resolved and the device/operations gates above have evidence.
 
 ## Design guardrails
 
-- One primary action per state; secondary actions must not visually compete with delivery progression.
-- Primary controls stay in the reachable lower screen area and are at least 48 dp.
-- No typing or distracting flows while the rider is moving; no new location polling or map vendor is added by this UX pass.
-- Maintain loading, empty, error, offline, permission-denied, stale-location and retry surfaces. Never display stale GPS as live or claim queued GPS history when it is not persisted.
-- Use server truth for online status, offers, order state, delivery proof, COD and settlement.
-- Keep English/Hindi parity; Bhojpuri needs a native-speaker review.
-- Respect reduced motion/transparency and low-end Android GPU/memory constraints; blur must remain limited to chrome.
-
-## Verification status
-
-- GitHub source and repo permissions were inspected.
-- Changed file: `apps/delivery-mobile/src/screens.tsx`.
-- No package/dependency changes, backend/API/schema changes or feature-flag changes were made.
-- No local checkout or runtime execution is available through the connected GitHub tools. The app's package provides `pnpm --filter @faltu/delivery-mobile build` and `pnpm --filter @faltu/delivery-mobile test`; execute them on the branch, then run the existing Maestro flows and physical Android accessibility/GPS/proof scenarios.
-- Do not merge or call production-ready until the tests and the open operational readiness gates above have evidence.
+- One primary action per delivery state; secondary actions must not compete with progression.
+- Primary controls stay in the reachable lower area and are at least 48 dp.
+- No typing or distracting interaction while moving.
+- Preserve loading, empty, error, offline, permission-denied, stale-location and retry states.
+- Server truth remains authoritative for presence, offers, order state, proof, COD and settlement.
+- Never present stale GPS as live or customer order value as rider pay.
+- Keep reduced-motion/transparency support and avoid expensive Android blur beyond chrome.
