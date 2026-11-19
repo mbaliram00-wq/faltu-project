@@ -194,7 +194,7 @@ export function OrdersScreen() {
         setStatusMsg(errorMessage(e), true);
       }
     },
-    [api, setStatusMsg],
+    [api, setStatusMsg, t],
   );
 
   const track = useCallback(
@@ -209,7 +209,7 @@ export function OrdersScreen() {
         setStatusMsg(errorMessage(e), true);
       }
     },
-    [api, setStatusMsg],
+    [api, setStatusMsg, t],
   );
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
