@@ -89,4 +89,4 @@ Regression assertions were added for both changes. They have **not** been execut
 - **Tests/builds/device checks:** not run. This session had GitHub connector access but no local checkout, package installation, test runner, emulator or physical device.
 - **Release:** not merged or deployed. Keep on branch until CI runs on an allocated runner, QA reviews the failure paths and the PR is approved.
 
-Rollback is limited to reverting the four changed implementation/test files and this documentation change. Because there is no API or schema change, no database rollback is required.
+Rollback is limited to reverting the files changed in this pull request. Because there is no API or schema change, no database rollback is required.
