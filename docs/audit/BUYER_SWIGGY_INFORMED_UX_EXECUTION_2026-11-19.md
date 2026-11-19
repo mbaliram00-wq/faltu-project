@@ -231,6 +231,13 @@ Then verify on a low-end Android device and browser:
 
 **Verification boundary:** tests are authored, not executed. No browser session, bundle build, Lighthouse/trace, network-throttling run, accessibility tree, keyboard-only check or screen-reader check was available through the GitHub connector. This implementation bounds the first response/initial DOM list; no measured improvement in render time, memory, conversion or scroll performance is claimed.
 
+### Buyer Web Home catalog rendering budget — 19 November 2026
+
+- The root Home route now requests at most 20 store-catalog products from the existing `searchCatalog` endpoint. The limit is applied only when the browser path is `/`; Store Detail retains its existing full-menu read because its menu search/filter currently operates over that loaded catalog.
+- Grocery Home renders at most 12 product cards and exposes a localized **Search all products** link when the fetched preview contains more than 12. The link enters the existing cross-store Search experience rather than pretending the first 12 are the complete catalog.
+- This bounds the cold Home response to 20 catalog rows and the Home product-card DOM to 12. It does not virtualize Store Detail, alter ranking, or claim a measured frame/memory improvement.
+- Added `HomePage.catalog-bound.test.ts` source-contract coverage and locale assertions for English, Hindi and Bhojpuri. These tests are authored, **not executed**.
+
 ## Release decision
 
 **Keep PR #283 in draft.** Source implementation and regression tests are committed, but build/test execution and device/browser verification are not confirmed. Do not merge until the CI execution/log problem is resolved and the required checks pass.
