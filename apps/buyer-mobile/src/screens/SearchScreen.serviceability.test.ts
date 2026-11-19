@@ -28,6 +28,12 @@ describe('buyer search outlet availability', () => {
     expect(search).toContain("default: return hasDeliveryPin ? t('search.deliveryUnknown') : t('search.deliverySetAddress')");
   });
 
+  it('provides a dedicated retry action when an exact-pin check is unknown', () => {
+    expect(search).toContain('hasUnknownDeliveryEligibility');
+    expect(search).toContain('onPress={retryOutletAvailability}');
+    expect(search).toContain('testID="search-retry-delivery-check"');
+  });
+
   it('preserves a separate server-side order gate for checkout and quotes', () => {
     const checkout = read('../utils/resolveCheckoutLocation.ts');
     expect(checkout).toContain('resolveCheckoutLocation');
