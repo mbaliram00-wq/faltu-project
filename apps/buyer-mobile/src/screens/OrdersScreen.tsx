@@ -164,12 +164,12 @@ export function OrdersScreen() {
       if (!stars) { setStatusMsg(t('orders.pickStars')); return; }
       try {
         await api.rateOrder(orderId, stars, ratingComment[orderId] || undefined);
-        setStatusMsg(`Rated ${stars}★ ${orderId.slice(0, 8)}…`);
+        setStatusMsg(t('orders.rateSuccess').replace('{stars}', String(stars)));
       } catch (e) {
         setStatusMsg(errorMessage(e), true);
       }
     },
-    [api, ratingStars, ratingComment, setStatusMsg],
+    [api, ratingStars, ratingComment, setStatusMsg, t],
   );
 
   const addTip = useCallback(
@@ -177,19 +177,19 @@ export function OrdersScreen() {
       try {
         await api.addTip(orderId, amountPaisa);
         setOrderTipAmounts((prev) => ({ ...prev, [orderId]: amountPaisa }));
-        setStatusMsg(`Tipped ${formatPaisa(amountPaisa)} on ${orderId.slice(0, 8)}…`);
+        setStatusMsg(t('orders.tipSuccess').replace('{amount}', formatPaisa(amountPaisa)));
       } catch (e) {
         setStatusMsg(errorMessage(e), true);
       }
     },
-    [api, setStatusMsg],
+    [api, setStatusMsg, t],
   );
 
   const reorder = useCallback(
     async (orderId?: string) => {
       try {
         const r = await api.reorder(orderId);
-        setStatusMsg(`Reordered ${r.sourceOrderId.slice(0, 8)}… · ${r.cart.items.length} line(s)`);
+        setStatusMsg(t('cart.reordered'));
       } catch (e) {
         setStatusMsg(errorMessage(e), true);
       }
@@ -203,7 +203,7 @@ export function OrdersScreen() {
         const tl = await api.track(orderId);
         const currentStatus = tl.events?.[tl.events.length - 1]?.toStatus ?? 'STORE_ACCEPTED';
         setTimeline({ orderId, events: tl.events, currentStatus });
-        toast('info', t('tracking.details'));
+        toast('info', t('orders.trackingLoaded'));
       } catch (e) {
         toast('error', t('orders.trackingLoadFailed'));
         setStatusMsg(errorMessage(e), true);
