@@ -40,6 +40,13 @@ const ORDER_SKELETON: SkeletonBlock[] = [
 
 const RETURN_CODES = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
 const CANCELLABLE = new Set(['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED']);
+const RETURN_REASON_KEYS: Record<(typeof RETURN_CODES)[number], string> = {
+  DAMAGED: 'returns.reasons.damaged',
+  WRONG_ITEM: 'returns.reasons.wrong',
+  EXPIRED: 'returns.reasons.expired',
+  QUALITY: 'returns.reasons.quality',
+  OTHER: 'returns.reasons.other',
+};
 
 export function OrderDetailScreen() {
   const { colors } = useTheme();
@@ -80,7 +87,7 @@ export function OrderDetailScreen() {
       const currentStatus = tl.events?.[tl.events.length - 1]?.toStatus ?? 'CREATED';
       setTimeline({ events: tl.events, currentStatus });
     } catch { /* timeline is optional detail */ }
-  }, [api, orderId]);
+  }, [api, orderId, t]);
 
   useEffect(() => {
     void load().finally(() => setLoading(false));
@@ -96,43 +103,43 @@ export function OrderDetailScreen() {
     try {
       await api.cancelOrder(orderId);
       await load();
-      toast('success', 'Order cancelled');
+      toast('success', t('orders.cancelled'));
     } catch (e) {
       toast('error', errorMessage(e));
     }
-  }, [api, orderId, load]);
+  }, [api, orderId, load, t]);
 
   const requestReturn = useCallback(() => {
-    Alert.alert('Return request', 'Pick a reason', [
+    Alert.alert(t('returns.requestTitle'), t('returns.reasonPrompt'), [
       ...RETURN_CODES.map((code) => ({
-        text: code,
+        text: t(RETURN_REASON_KEYS[code]),
         onPress: () => {
           void api.requestReturn(orderId, code).then(() => {
-            toast('success', 'Return requested');
+            toast('success', t('orders.returnRequested'));
             return load();
           }).catch((e) => toast('error', errorMessage(e)));
         },
       })),
-      { text: 'Cancel', style: 'cancel' },
+      { text: t('orders.keepIt'), style: 'cancel' },
     ]);
   }, [api, orderId, load]);
 
   const submitRating = useCallback(async () => {
-    if (!ratingStars) { toast('info', 'Pick stars first'); return; }
+    if (!ratingStars) { toast('info', t('orders.pickStars')); return; }
     try {
       await api.rateOrder(orderId, ratingStars, ratingComment || undefined);
       setRated(true);
-      toast('success', `Rated ${ratingStars}★`);
+      toast('success', t('orders.rateSuccess').replace('{stars}', String(ratingStars)));
     } catch (e) {
       toast('error', errorMessage(e));
     }
-  }, [api, orderId, ratingStars, ratingComment]);
+  }, [api, orderId, ratingStars, ratingComment, t]);
 
   const addTip = useCallback(async (amountPaisa: number) => {
     try {
       await api.addTip(orderId, amountPaisa);
       setTipGiven(true);
-      toast('success', `Tipped ${formatPaisa(amountPaisa)}`);
+      toast('success', t('orders.tipSuccess').replace('{amount}', formatPaisa(amountPaisa)));
     } catch (e) {
       toast('error', errorMessage(e));
     }
