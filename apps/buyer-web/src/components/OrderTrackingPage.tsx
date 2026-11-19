@@ -185,7 +185,7 @@ export function OrderTrackingPage() {
             )}
             <p className="muted" data-testid="tracking-rider">
               {label('tracking.riderAt').replace('{lat}', timeline.riderFix.lat.toFixed(4)).replace('{lng}', timeline.riderFix.lng.toFixed(4))}
-              {timeline.etaDistanceKm != null ? ` · ${timeline.etaDistanceKm.toFixed(1)} km away` : ''} · {label('tracking.updated').replace('{time}', relTime(timeline.riderFix.updatedAt, label))}
+              {timeline.etaDistanceKm != null ? ` · ${label('tracking.distanceAway').replace('{distance}', timeline.etaDistanceKm.toFixed(1))}` : ''} · {label('tracking.updated').replace('{time}', relTime(timeline.riderFix.updatedAt, label))}
             </p>
           </section>
         )}
