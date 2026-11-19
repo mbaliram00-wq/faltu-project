@@ -43,6 +43,8 @@ export interface SearchContextValue {
   stores: any[];
   /** Per-outlet delivery status for the currently selected pin. */
   deliveryByStore: Record<string, SearchOutletAvailability>;
+  /** Retry exact-pin checks that ended unknown without re-running catalog search. */
+  retryOutletAvailability: () => void;
   loading: boolean;
   refreshing: boolean;
   hasMore: boolean;
@@ -333,6 +335,13 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     }
   }, [query, category, filters, runSearch, resetPagination]);
 
+  // A failed exact-pin lookup can be retried independently from catalog search.
+  // The delivery effect rechecks only unknown outlets for the current pin.
+  const retryOutletAvailability = useCallback(() => {
+    if (!hasDeliveryPin) return;
+    setDeliveryRetry((current) => current + 1);
+  }, [hasDeliveryPin]);
+
   const setQuery = useCallback(
     (text: string) => {
       setQueryState(text);
@@ -440,6 +449,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         recentSearches,
         loadProducts,
         refresh,
+        retryOutletAvailability,
         clear,
         clearQuery,
         commitRecent,
