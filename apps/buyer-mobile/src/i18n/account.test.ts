@@ -42,6 +42,15 @@ describe('account i18n', () => {
     expect(t('hi', 'offers.apply')).toContain('चेकआउट');
     expect(t('bho', 'returns.reasons.damaged')).toContain('खराब');
     expect(t('hi', 'cart.title')).toBe('कार्ट ({count})');
+    expect(t('en', 'favorites.emptyTitle')).toBe('Nothing saved yet');
+    expect(t('hi', 'favorites.addAll')).toBe('सभी जोड़ें');
+    expect(t('bho', 'favorites.remove')).toBe('हटाईं');
+    expect(t('en', 'notifications.emptyTitle')).toBe('No notifications yet');
+    expect(t('hi', 'notificationSettings.permissionIntro')).toContain('ऑपरेटिंग सिस्टम');
+    expect(t('bho', 'notificationSettings.quietHours')).toBe('शांत समय');
+    expect(t('en', 'cart.maxPerItem')).toBe('Maximum 99 per item');
+    expect(t('hi', 'orders.cancelledRefund')).toContain('रिफंड');
+    expect(t('bho', 'returns.reasonPrompt')).toContain('कारण');
 
   });
 
