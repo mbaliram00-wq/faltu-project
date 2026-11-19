@@ -68,6 +68,7 @@ References:
 - `apps/buyer-mobile/src/screens/SearchScreen.voice.test.ts`
 - `apps/buyer-mobile/src/screens/CartScreen.stock.test.ts`
 - `apps/buyer-mobile/src/screens/CheckoutScreen.quote-recovery.test.ts`
+- `apps/buyer-mobile/src/screens/StoreDetailScreen.menu-ordering.test.ts`
 
 Tests check locale key parity, translated labels, service mode, Home hierarchy/row cap, voice fallback disclosure, recent-order failure/eventual consistency, cart stock truth and checkout quote recovery.
 
