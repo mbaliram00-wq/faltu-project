@@ -28,6 +28,7 @@ import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import type { Order } from '@faltu/api-client';
 import { statusLabel } from '../utils/statusLabel';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const ORDER_SKELETON: SkeletonBlock[] = [
   { kind: 'heading', widthRatio: 0.6, heightPx: 24 },
@@ -42,6 +43,7 @@ const CANCELLABLE = new Set(['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 
 
 export function OrderDetailScreen() {
   const { colors } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const orderId: string = route.params?.orderId ?? '';
@@ -155,7 +157,7 @@ export function OrderDetailScreen() {
   if (loading && !order) {
     return (
       <View style={styles.root}>
-        <ScreenHeader title="Order" onBack={() => navigation.goBack()} />
+        <ScreenHeader title={t('orderDetail.title')} onBack={() => navigation.goBack()} />
         <SkeletonView blocks={ORDER_SKELETON} />
       </View>
     );
@@ -180,7 +182,7 @@ export function OrderDetailScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       contentContainerStyle={styles.scrollContent}
     >
-      <ScreenHeader title={`Order #${String(order.id).slice(0, 8)}`} onBack={() => navigation.goBack()} />
+      <ScreenHeader title={`${t('orderDetail.title')} #${String(order.id).slice(0, 8)}`} onBack={() => navigation.goBack()} />
 
       {/* Status */}
       <View style={[styles.statusBadge, { backgroundColor: colors.statusInfoSurface }]}>
@@ -192,10 +194,10 @@ export function OrderDetailScreen() {
           style={[styles.actionBtn, { backgroundColor: colors.accent, marginTop: 8 }]}
           onPress={() => (navigation as any).navigate('home', { screen: 'homeMain' })}
           accessibilityRole="button"
-          accessibilityLabel="Forgot something, add items to this order"
+          accessibilityLabel={t('orderDetail.forgotten').replace('{seconds}', String(Math.ceil(order.addItemsWindowMsRemaining / 1000)))}
         >
           <Text style={styles.actionBtnText}>
-            Forgot something? {Math.ceil(order.addItemsWindowMsRemaining / 1000)}s left
+            {t('orderDetail.forgotten').replace('{seconds}', String(Math.ceil(order.addItemsWindowMsRemaining / 1000)))}
           </Text>
         </TouchableOpacity>
       ) : null}
@@ -210,7 +212,7 @@ export function OrderDetailScreen() {
       {/* Items */}
       {order.items && order.items.length > 0 ? (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">Items</Text>
+          <Text style={styles.sectionTitle} accessibilityRole="header">{t('orderDetail.items')}</Text>
           {order.items.map((it: any, idx: number) => (
             <View key={idx} style={styles.itemRow}>
               <Text style={[styles.muted, { flex: 1 }]} numberOfLines={1}>
@@ -223,18 +225,18 @@ export function OrderDetailScreen() {
       ) : null}
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle} accessibilityRole="header">Payment</Text>
+        <Text style={styles.sectionTitle} accessibilityRole="header">{t('orderDetail.payment')}</Text>
         <BillSummary
           subtotalPaisa={(order.items ?? []).reduce((s: number, it: any) => s + (it.unitPricePaisa ?? 0) * (it.quantity ?? 0), 0)}
           deliveryPaisa={typeof order.deliveryFeePaisa === 'number' ? order.deliveryFeePaisa : null}
         />
-        {payment ? <Text style={styles.muted}>Status: {statusLabel(String(payment.status))}</Text> : null}
+        {payment ? <Text style={styles.muted}>{t('orderDetail.paymentStatus').replace('{status}', statusLabel(String(payment.status)))}</Text> : null}
       </View>
 
       {/* Address */}
       {order.deliveryAddress || order.addressLine1 ? (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">Delivery Address</Text>
+          <Text style={styles.sectionTitle} accessibilityRole="header">{t('orderDetail.deliveryAddress')}</Text>
           <Text style={styles.muted}>{String(order.deliveryAddress || order.addressLine1)}</Text>
         </View>
       ) : null}
@@ -242,8 +244,8 @@ export function OrderDetailScreen() {
       {/* Rider tracking */}
       {isTransit ? (
         <View style={styles.section}>
-          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.accent }]} onPress={() => (navigation as any).navigate('orderTracking', { orderId })} accessibilityRole="button" accessibilityLabel="Open tracking">
-            <Text style={styles.actionBtnText}>Open tracking</Text>
+          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.accent }]} onPress={() => (navigation as any).navigate('orderTracking', { orderId })} accessibilityRole="button" accessibilityLabel={t('orderDetail.openTracking')}>
+            <Text style={styles.actionBtnText}>{t('orderDetail.openTracking')}</Text>
           </TouchableOpacity>
         </View>
       ) : null}
@@ -252,13 +254,13 @@ export function OrderDetailScreen() {
       <View style={styles.actions}>
         {CANCELLABLE.has(String(order.status)) ? (
           <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.danger }]} onPress={() => setCancelVisible(true)} accessibilityRole="button">
-            <Text style={[styles.actionBtnText, { color: colors.textOnError }]}>Cancel Order</Text>
+            <Text style={[styles.actionBtnText, { color: colors.textOnError }]}>{t('orderDetail.cancel')}</Text>
           </TouchableOpacity>
         ) : null}
 
         {isDelivered && (order.returnWindowMsRemaining ?? 0) > 0 ? (
           <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.statusWarning }]} onPress={() => (navigation as any).navigate('returns', { orderId })} accessibilityRole="button">
-            <Text style={[styles.actionBtnText, { color: colors.textOnWarning }]}>Return</Text>
+            <Text style={[styles.actionBtnText, { color: colors.textOnWarning }]}>{t('orderDetail.return')}</Text>
           </TouchableOpacity>
         ) : null}
       </View>
@@ -266,7 +268,7 @@ export function OrderDetailScreen() {
       {/* Rating */}
       {isDelivered && !rated ? (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">Rate this order</Text>
+          <Text style={styles.sectionTitle} accessibilityRole="header">{t('orderDetail.rate')}</Text>
           <View style={styles.stars}>
             {[1, 2, 3, 4, 5].map((s) => (
               <TouchableOpacity
@@ -282,7 +284,7 @@ export function OrderDetailScreen() {
             ))}
           </View>
           <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.accent, marginTop: 8 }]} onPress={() => void submitRating()} accessibilityRole="button">
-            <Text style={styles.actionBtnText}>Submit Rating</Text>
+            <Text style={styles.actionBtnText}>{t('orderDetail.submitRating')}</Text>
           </TouchableOpacity>
         </View>
       ) : null}
@@ -290,7 +292,7 @@ export function OrderDetailScreen() {
       {/* Tip */}
       {isDelivered && !tipGiven ? (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">Tip your rider</Text>
+          <Text style={styles.sectionTitle} accessibilityRole="header">{t('orderDetail.tipRider')}</Text>
           <View style={styles.tipRow}>
             {[1000, 2000, 5000].map((p) => (
               <TouchableOpacity
@@ -298,7 +300,7 @@ export function OrderDetailScreen() {
                 style={[styles.tipBtn, { borderColor: colors.border }]}
                 onPress={() => void addTip(p)}
                 accessibilityRole="button"
-                accessibilityLabel={`Tip ${formatPaisa(p)}`}
+                accessibilityLabel={t('orderDetail.tip').replace('{amount}', formatPaisa(p))}
               >
                 <Text style={[type.label, { color: colors.text }]}>{formatPaisa(p)}</Text>
               </TouchableOpacity>
@@ -309,12 +311,12 @@ export function OrderDetailScreen() {
 
       <DialogModal
         visible={cancelVisible}
-        title="Cancel order?"
-        body="This cannot be undone."
+        title={t('orders.cancelTitle')}
+        body={t('orders.cancelBody')}
         onClose={() => setCancelVisible(false)}
         actions={[
-          { label: 'Keep it', kind: 'secondary', onPress: () => setCancelVisible(false) },
-          { label: 'Cancel order', kind: 'destructive', onPress: () => void confirmCancel() },
+          { label: t('orders.keepIt'), kind: 'secondary', onPress: () => setCancelVisible(false) },
+          { label: t('orderDetail.cancel'), kind: 'destructive', onPress: () => void confirmCancel() },
         ]}
       />
     </ScrollView>
