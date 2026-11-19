@@ -219,13 +219,6 @@ export const WEB_LOCALE_DICTIONARIES: Record<WebLocale, Record<string, string>> 
     "status.RETURNED": "Returned",
     "status.RETURN_REQUESTED": "Return requested",
     "status.SETTLED": "Settled",
-    'tracking.checkHistory': 'Check your order history',
-    'tracking.orders': 'Orders',
-    'tracking.liveRiderMap': 'Live rider map',
-    'tracking.mapUnavailable': 'Map unavailable for this position.',
-    'tracking.help': 'Help with this order',
-    'tracking.noPayment': 'No payment record for this order',
-    'tracking.itemProblem': 'Item problem',
     'tracking.cancel': 'Cancel'
   },
   hi: {
@@ -442,13 +435,6 @@ export const WEB_LOCALE_DICTIONARIES: Record<WebLocale, Record<string, string>> 
     "status.RETURNED": "रिटर्न हो गया",
     "status.RETURN_REQUESTED": "रिटर्न का अनुरोध",
     "status.SETTLED": "भुगतान पूरा",
-    'tracking.checkHistory': 'ऑर्डर इतिहास देखें',
-    'tracking.orders': 'ऑर्डर',
-    'tracking.liveRiderMap': 'डिलीवरी पार्टनर का लाइव मैप',
-    'tracking.mapUnavailable': 'इस लोकेशन के लिए मैप उपलब्ध नहीं है।',
-    'tracking.help': 'इस ऑर्डर के लिए मदद',
-    'tracking.noPayment': 'इस ऑर्डर का भुगतान रिकॉर्ड नहीं है',
-    'tracking.itemProblem': 'सामान की समस्या',
     'tracking.cancel': 'रद्द करें'
   },
   bho: {
@@ -665,13 +651,6 @@ export const WEB_LOCALE_DICTIONARIES: Record<WebLocale, Record<string, string>> 
     "status.RETURNED": "रिटर्न हो गइल",
     "status.RETURN_REQUESTED": "रिटर्न के अनुरोध",
     "status.SETTLED": "भुगतान पूरा हो गइल",
-    'tracking.checkHistory': 'आपन ऑर्डर इतिहास देखीं',
-    'tracking.orders': 'ऑर्डर',
-    'tracking.liveRiderMap': 'डिलीवरी पार्टनर के लाइव मैप',
-    'tracking.mapUnavailable': 'एह लोकेशन के मैप उपलब्ध नइखे।',
-    'tracking.help': 'एह ऑर्डर खातिर मदद',
-    'tracking.noPayment': 'एह ऑर्डर के भुगतान रिकॉर्ड नइखे',
-    'tracking.itemProblem': 'सामान के दिक्कत',
     'tracking.cancel': 'रद्द करीं'
   }
 };
