@@ -15,7 +15,7 @@ describe('createApiClient', () => {
         status: 200,
         statusText: 'OK',
         text: async () => JSON.stringify({
-          maskedNumber: '+919999999999',
+          maskedNumber: '+914048212136',
           expiresAt: '2026-11-19T12:10:00.000Z',
         }),
       });
@@ -27,7 +27,7 @@ describe('createApiClient', () => {
 
     await expect(client.getRiderContactCapability()).resolves.toEqual({ enabled: true });
     await expect(client.createRiderContactSession('order/one')).resolves.toEqual({
-      maskedNumber: '+919999999999',
+      maskedNumber: '+914048212136',
       expiresAt: '2026-11-19T12:10:00.000Z',
     });
 
