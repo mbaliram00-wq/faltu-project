@@ -183,6 +183,18 @@ describe('production environment safety', () => {
     });
   });
 
+  it('requires explicit privacy approval even when Exotel credentials are complete', async () => {
+    await withProductionEnv({
+      RIDER_MASKED_CALL_ENABLED: '1',
+      EXOTEL_LEADASSIST_TENANT_ID: 'tenant-123',
+      EXOTEL_LEADASSIST_ACCOUNT_SID: 'account-123',
+      EXOTEL_LEADASSIST_TOKEN: 'ExotelLeadAssistToken_2026_12_345',
+      EXOTEL_LEADASSIST_DURATION_SEC: '600',
+    }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
   it('accepts an explicitly configured Lead Assist account and an approved TTL', async () => {
     await withProductionEnv({
       RIDER_MASKED_CALL_ENABLED: '1',
