@@ -41,6 +41,13 @@ import { StatusPill } from '../components/StatusPill';
 import { useLocale } from '../i18n/LocaleProvider';
 
 const RETURN_CODES = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
+const RETURN_REASON_KEYS: Record<(typeof RETURN_CODES)[number], string> = {
+  DAMAGED: 'returns.reasons.damaged',
+  WRONG_ITEM: 'returns.reasons.wrong',
+  EXPIRED: 'returns.reasons.expired',
+  QUALITY: 'returns.reasons.quality',
+  OTHER: 'returns.reasons.other',
+};
 const RATEABLE = new Set(['DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'SETTLEMENT_PENDING', 'SETTLED']);
 
 export function OrdersScreen() {
@@ -112,49 +119,49 @@ export function OrdersScreen() {
         toast(
           'success',
           refundStatus === 'REFUNDED'
-            ? 'Cancelled — refund initiated'
+            ? t('orders.cancelledRefund')
             : refundStatus
-              ? `Cancelled — refund ${refundStatus.toLowerCase()}`
-              : 'Cancelled',
+              ? t('orders.cancelledWithRefund').replace('{status}', refundStatus.toLowerCase())
+              : t('orders.cancelled'),
         );
         setStatusMsg('');
       } catch (e) {
-        toast('error', 'Cancel failed');
+        toast('error', t('orders.cancelFailed'));
         setStatusMsg(errorMessage(e), true);
       }
     },
-    [api, refresh, setStatusMsg],
+    [api, refresh, setStatusMsg, t],
   );
 
   const requestReturn = useCallback(
     (orderId: string) => {
-      Alert.alert('Return request', 'Pick a reason', [
+      Alert.alert(t('returns.requestTitle'), t('returns.reasonPrompt'), [
         ...RETURN_CODES.map((code) => ({
-          text: code,
+          text: t(RETURN_REASON_KEYS[code]),
           onPress: () => {
             void api
               .requestReturn(orderId, code)
               .then((ret) => {
-                toast('success', 'Return requested');
+                toast('success', t('orders.returnRequested'));
                 setStatusMsg(`Return #${ret.id?.slice(0, 8)} · ${ret.status}`);
                 return refresh();
               })
               .catch((e) => {
-                toast('error', 'Return failed');
+                toast('error', t('orders.returnFailed'));
                 setStatusMsg(errorMessage(e), true);
               });
           },
         })),
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('orders.keepIt'), style: 'cancel' },
       ]);
     },
-    [api, refresh, setStatusMsg],
+    [api, refresh, setStatusMsg, t],
   );
 
   const submitRating = useCallback(
     async (orderId: string) => {
       const stars = ratingStars[orderId];
-      if (!stars) { setStatusMsg('Pick stars first'); return; }
+      if (!stars) { setStatusMsg(t('orders.pickStars')); return; }
       try {
         await api.rateOrder(orderId, stars, ratingComment[orderId] || undefined);
         setStatusMsg(`Rated ${stars}★ ${orderId.slice(0, 8)}…`);
@@ -196,9 +203,9 @@ export function OrdersScreen() {
         const tl = await api.track(orderId);
         const currentStatus = tl.events?.[tl.events.length - 1]?.toStatus ?? 'STORE_ACCEPTED';
         setTimeline({ orderId, events: tl.events, currentStatus });
-        toast('info', 'Tracking loaded');
+        toast('info', t('tracking.details'));
       } catch (e) {
-        toast('error', 'Failed to load tracking');
+        toast('error', t('orders.trackingLoadFailed'));
         setStatusMsg(errorMessage(e), true);
       }
     },
