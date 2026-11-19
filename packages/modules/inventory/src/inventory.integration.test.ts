@@ -285,17 +285,25 @@ describe('StockOperation journal (real PG)', () => {
         storeId,
         status: 'PICKING',
         items: {
-          create: [{
-            productId: replacementProductId,
-            substituteOfProductId: originalProductId,
-            quantity: 2,
-            unitPricePaisa: 11000,
-          }],
+          create: [
+            {
+              productId: replacementProductId,
+              substituteOfProductId: originalProductId,
+              quantity: 2,
+              unitPricePaisa: 11000,
+            },
+            {
+              productId: replacementProductId,
+              substituteOfProductId: originalProductId,
+              quantity: 3,
+              unitPricePaisa: 11000,
+            },
+          ],
         },
       },
     });
-    expect(await svc.reserveLines(storeId, [{ productId: originalProductId, quantity: 2 }])).toBe(true);
-    expect(await svc.reserveLines(storeId, [{ productId: replacementProductId, quantity: 2 }], buyer.id, reserveKey)).toBe(true);
+    expect(await svc.reserveLines(storeId, [{ productId: originalProductId, quantity: 5 }])).toBe(true);
+    expect(await svc.reserveLines(storeId, [{ productId: replacementProductId, quantity: 5 }], buyer.id, reserveKey)).toBe(true);
 
     const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
     const incomplete = await svc.reconcileStore(storeId);
@@ -310,7 +318,7 @@ describe('StockOperation journal (real PG)', () => {
     ]));
     expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
 
-    expect(await svc.releaseLines(storeId, [{ productId: originalProductId, quantity: 2 }], undefined, releaseKey)).toBe(true);
+    expect(await svc.releaseLines(storeId, [{ productId: originalProductId, quantity: 5 }], undefined, releaseKey)).toBe(true);
     const recovered = await svc.reconcileStore(storeId);
     expect(recovered.stuckOperations).toEqual([]);
     expect(recovered.discrepancies).toEqual([]);
