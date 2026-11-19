@@ -16,10 +16,10 @@ describe('buyer return reasons', () => {
   });
 
   it('covers all seven API return reasons with translated copy', () => {
-    for (const reason of ['UNDERWEIGHT', 'MISSING']) {
-      expect(orders).toContain(reason + ':');
-      expect(detail).toContain(reason + ':');
-      expect(returns).toContain(reason + ':');
+    for (const reasonKey of ["'returns.reasons.underweight'", "'returns.reasons.missing'"]) {
+      expect(orders).toContain(reasonKey);
+      expect(detail).toContain(reasonKey);
+      expect(returns).toContain(reasonKey);
     }
     expect(returns).toContain('const REASONS = RETURN_REASON_CODES');
   });
