@@ -643,7 +643,7 @@ export async function updateOrderStatus(
     // Serialize lifecycle writes with pending post-checkout mutations. The
     // matching add-items transaction locks this same Order row before it
     // creates its durable intent, so neither operation can pass a stale check.
-    await tx.$queryRaw`SELECT \"id\" FROM \"Order\" WHERE \"id\" = ${id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${id} FOR UPDATE`;
     const current = await tx.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
     if (!current) return [null];
     if (opts.expectedStatus !== undefined && current.status !== opts.expectedStatus) {
