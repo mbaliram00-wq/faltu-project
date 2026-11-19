@@ -606,7 +606,7 @@ export function ProductDetailScreen() {
                           await adjustQty(rid, -1);
                           logEvent('pdp.qty_change', { productId: rid, qty: Math.max(0, (cartItems[rid] ?? 0) - 1) });
                         } catch {
-                          toast('error', 'Could not update quantity');
+                          toast('error', t('product.couldNotUpdate'));
                         }
                       })();
                     }}
@@ -616,7 +616,7 @@ export function ProductDetailScreen() {
                           await adjustQty(rid, 1);
                           logEvent('pdp.qty_change', { productId: rid, qty: (cartItems[rid] ?? 0) + 1 });
                         } catch {
-                          toast('error', 'Could not update quantity');
+                          toast('error', t('product.couldNotUpdate'));
                         }
                       })();
                     }}
