@@ -1,7 +1,7 @@
 # Buyer Mobile — Food Home discovery
 
 **Status:** Implemented slice — verification pending
-**Last updated:** 2026-11-12
+**Last updated:** 2026-11-19
 **Scope:** Buyer Home/LocationContext/RestaurantDetail, config serviceability,
 and the cart quote/checkout gate, plus RestaurantCard and CartScreen line merge.
 Home filters outlet IDs only when the backend response is `scope=store`; the
@@ -25,7 +25,7 @@ performs one store-specific check for the selected pin before enabling ADD.
    CTA under the tab bar.
 7. Cuisines rail (`home-cuisine-rail`, chips `home-cuisine-<name>`) — taps
    open Discover pre-queried. Rendered only when >1 distinct cuisine.
-8. "Order again from your history" — only when prior orders exist.
+8. Food "Order again" rail — up to five completed orders from known restaurant stores, each with its own explicit reorder action; opens full history from "See all". The rail is hidden when no eligible order exists.
 9. For you feed (`home-feed`) — HomeContext feed sections, deduped by item
    set, cuisine items only, filtered to eligible outlet IDs when
    `scope=store`, rendered as `RestaurantCard` (feed items are stores — never
@@ -37,6 +37,14 @@ performs one store-specific check for the selected pin before enabling ADD.
 
 Not serviceable (outside zone / past closing) → `EmptyStateView
 kind=serviceable`; no restaurants → `kind=search`; offline → `kind=offline`.
+
+## Food repeat-order eligibility
+
+- The selector identifies restaurants from a non-empty persisted `Store.cuisine` value; Grocery dark stores have no cuisine marker.
+- Only `DELIVERED`, `SETTLEMENT_PENDING` and `SETTLED` orders with at least one line are eligible. The server's existing history order is preserved and the Home shelf is capped at five cards.
+- Reorder targets the exact order selected. If the current cart is non-empty, the buyer must explicitly confirm replacement; CartProvider handles offline queue/account guards and keeps client cart state synchronized.
+- Reorder does not promise that the old items remain available. Current catalog, stock, price, outlet serviceability and quote expiry are revalidated by the existing cart quote/checkout flow.
+- Orders for stores no longer present in the current store directory remain available from Orders history, but are not guessed into the Food Home shelf.
 
 ## Data provenance
 
