@@ -764,11 +764,16 @@ export async function substituteOrderItem(
       pickerId: order.pickerId ?? null,
     });
   }
-  const item = order.items.find((i) => i.productId === fromProductId);
-  if (!item) throw notFound('Order item');
-  if (item.substituteOfProductId) {
+  // The picker submits a product ID, while an order may contain several
+  // commercial lines for that product (for example, different customizations).
+  // The repository substitution updates every matching source-product line, so
+  // stock reserve/release and the reported delta must cover the same aggregate.
+  const items = order.items.filter((item) => item.productId === fromProductId);
+  if (items.length === 0) throw notFound('Order item');
+  if (items.some((item) => item.substituteOfProductId)) {
     throw conflict('Item already substituted', { code: 'ALREADY_SUBSTITUTED' });
   }
+  const sourceQuantity = items.reduce((total, item) => total + item.quantity, 0);
   const orig = await repo.lookupProductForSubstitute(fromProductId, order.storeId);
   const sub = await repo.lookupProductForSubstitute(toProductId, order.storeId);
   if (!orig || !sub) throw notFound('Product');
@@ -789,7 +794,7 @@ export async function substituteOrderItem(
   if (deps.reserveLines) {
     const ok = await deps.reserveLines(
       order.storeId,
-      [{ productId: toProductId, quantity: item.quantity }],
+      [{ productId: toProductId, quantity: sourceQuantity }],
       order.buyerId,
       `${orderId}:SUBSTITUTE:${fromProductId}`,
     );
@@ -809,12 +814,14 @@ export async function substituteOrderItem(
     throw err;
   }
   try {
-    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: item.quantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
+    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
   } catch (err) {
     // item swapped; unreserved original stock is best-effort (reseed handles drift)
   }
-  const deltaPaisa =
-    (sub.pricePaisa - item.unitPricePaisa) * item.quantity;
+  const deltaPaisa = items.reduce(
+    (total, item) => total + (sub.pricePaisa - item.unitPricePaisa) * item.quantity,
+    0,
+  );
   try {
     await repo.recordOrderEvent(
       orderId,
@@ -832,7 +839,7 @@ export async function substituteOrderItem(
       await deps.onSubstituted(updated, {
         fromProductId,
         toProductId,
-        quantity: item.quantity,
+        quantity: sourceQuantity,
         deltaPaisa,
       });
     } catch {
