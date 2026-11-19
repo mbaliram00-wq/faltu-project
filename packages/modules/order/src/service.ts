@@ -1130,8 +1130,10 @@ export async function addItemsToPaidOrder(
           retryWithSameIdempotencyKey: true,
         });
       }
+      const rollbackOrder = await repo.findOrderById(orderId);
+      if (!rollbackOrder || rollbackOrder.buyerId !== actorId) throw notFound('Order');
       const released = await deps.releaseLines(
-        mutation.orderId ? (await repo.findOrderById(orderId))?.storeId ?? '' : '',
+        rollbackOrder.storeId,
         stockLines,
         undefined,
         `${mutation.stockOperationKey}:rollback`,
