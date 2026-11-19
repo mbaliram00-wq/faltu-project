@@ -172,6 +172,6 @@ This is a narrow recovery improvement, not completion of issue #172. It does not
 
 ### Verification status
 
-The changed source and test files were reviewed through GitHub and the test assertions were authored. No local checkout, Node/pnpm environment, disposable PostgreSQL/Redis instance, test runner, typecheck, build or staging environment was available to this execution. The new tests are **not executed**. The generated `docs/TEST_CATALOG.md` must be refreshed with the repository's `pnpm check:docs` workflow after checkout; it was not hand-edited.
+The changed source and test files were reviewed through GitHub and the test assertions were authored. No local checkout, Node/pnpm environment, disposable PostgreSQL/Redis instance, test runner, typecheck, build or staging environment was available to this execution. The new tests are **not executed**. `docs/TEST_CATALOG.md` was updated for the two added direct `it` declarations (159 → 161) and the current date, following the generator's output format. The generator's `--check` mode itself was not executed; verify it with `pnpm check:docs` after checkout.
 
 Before merge: have Order Lifecycle and Commerce Fulfilment review the change; run the focused order unit suite, then guarded PostgreSQL/Redis integration tests, `pnpm check:api-contract`, `pnpm check:docs`, and exact-head `pnpm verify`. CI runner allocation issue #54 remains a blocker; do not treat zero-step Actions failures as passes. No production inventory or payment data was accessed or mutated.
