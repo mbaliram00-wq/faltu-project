@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => {
     mode: 'grocery' as 'grocery' | 'food',
     // LocationContext drives the address → city reload (D3).
     citySlug: null as string | null,
+    placedOrder: { id: 'order-new', status: 'PAYMENT_CONFIRMED', totalPaisa: 1000 } as any,
   };
 });
 
@@ -41,6 +42,9 @@ const mocks = vi.hoisted(() => {
 vi.mock('react-native', () => ({ Alert: { alert: vi.fn() } }));
 vi.mock('../theme/ThemeProvider', () => ({
   useTheme: () => ({ colors: {}, isDark: false }),
+}));
+vi.mock('../domain/checkout', () => ({
+  runBuy: vi.fn(async () => mocks.placedOrder),
 }));
 vi.mock('../hooks/useBuyerApi', () => ({
   useBuyerApi: () => mocks.api,
@@ -82,6 +86,7 @@ beforeEach(() => {
   mocks.authLoading = false;
   mocks.mode = 'grocery';
   mocks.citySlug = null;
+  mocks.placedOrder = { id: 'order-new', status: 'PAYMENT_CONFIRMED', totalPaisa: 1000 };
   mocks.api.getHomeFeed.mockClear();
   mocks.api.me.mockClear();
   mocks.api.loadOrders.mockReset().mockResolvedValue([]);
@@ -138,6 +143,31 @@ describe('recent order recovery', () => {
     render(tree());
     await waitFor(() => expect(ctx.loading).toBe(false));
     expect(ctx.recentOrders).toEqual([]);
+  });
+});
+
+describe('order placement and eventually consistent history', () => {
+  it('keeps a newly placed order visible until the history endpoint includes it', async () => {
+    mocks.token = 'tok';
+    mocks.api.loadOrders.mockResolvedValue([]);
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+
+    await act(async () => { await ctx.buy('product-1'); });
+    expect(ctx.lastOrder.id).toBe('order-new');
+    expect(ctx.recentOrders[0].id).toBe('order-new');
+
+    // A successful but not-yet-indexed [] response must not erase the order.
+    await act(async () => { await ctx.load(); });
+    expect(ctx.lastOrder.id).toBe('order-new');
+    expect(ctx.recentOrders[0].id).toBe('order-new');
+
+    // Once history includes it, the server snapshot becomes authoritative.
+    mocks.api.loadOrders.mockResolvedValueOnce([
+      { id: 'order-new', status: 'STORE_ACCEPTED', totalPaisa: 1000 },
+    ]);
+    await act(async () => { await ctx.load(); });
+    expect(ctx.recentOrders[0].status).toBe('STORE_ACCEPTED');
   });
 });
 
