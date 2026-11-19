@@ -12,10 +12,12 @@ import { ProductTile } from '../components/ProductTile';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AppButton } from '../components/AppButton';
 import { toast } from '../components/ToastContainer';
+import { useLocale } from '../i18n/LocaleProvider';
 import { maxContentWidth, productGridColumns, productTileWidth } from '../theme/adaptive';
 
 export function FavoritesScreen() {
   const { colors } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const api = useBuyerApi();
   const { products } = useCatalog();
@@ -55,7 +57,7 @@ export function FavoritesScreen() {
   const addAll = async () => {
     try {
       const r = await api.favsToCart();
-      toast('success', `${r.added} added to cart`);
+      toast('success', t('favorites.addSuccess').replace('{count}', String(r.added)));
     } catch (e) {
       toast('error', errorMessage(e));
     }
@@ -64,9 +66,9 @@ export function FavoritesScreen() {
   return (
     <View style={styles.root}>
       <ScreenHeader
-        title="Favourites"
+        title={t('favorites.title')}
         onBack={() => navigation.goBack()}
-        right={items.length ? <AppButton title="Add all" onPress={() => void addAll()} /> : undefined}
+        right={items.length ? <AppButton title={t('favorites.addAll')} onPress={() => void addAll()} /> : undefined}
       />
       {error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : (
         <FlatList
@@ -88,7 +90,7 @@ export function FavoritesScreen() {
                 ]}
               />
             ) : (
-              <EmptyStateView kind="favorites" onCTA={() => (navigation as any).navigate('home')} />
+              <EmptyStateView kind="favorites" title={t('favorites.emptyTitle')} body={t('favorites.emptyBody')} ctaLabel={t('favorites.browse')} onCTA={() => (navigation as any).navigate('home')} />
             )
           }
           renderItem={({ item }: { item: any }) => {
@@ -104,20 +106,20 @@ export function FavoritesScreen() {
                     style={{ flex: 1, minHeight: 56, justifyContent: 'center' }}
                     onPress={() => (navigation as any).navigate('productDetail', { productId: id, storeId })}
                     accessibilityRole="button"
-                    accessibilityLabel={`Open ${item.name ?? 'saved item'} in its original store`}
+                    accessibilityLabel={t('favorites.openItemA11y').replace('{name}', String(item.name ?? t('favorites.savedItem')))}
                   >
                     <Text style={{ color: colors.text, fontWeight: '600' }} numberOfLines={2}>
-                      {item.name || 'Saved item'}
+                      {item.name || t('favorites.savedItem')}
                     </Text>
-                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>Open in original store</Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t('favorites.openOriginalStore')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => { void toggleFavorite(storeId, id).then(load); }}
                     accessibilityRole="button"
-                    accessibilityLabel={`Remove ${item.name ?? 'saved item'} from favourites`}
+                    accessibilityLabel={t('favorites.removeA11y').replace('{name}', String(item.name ?? t('favorites.savedItem')))}
                     style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
                   >
-                    <Text style={{ color: colors.accent, fontWeight: '600' }}>Remove</Text>
+                    <Text style={{ color: colors.accent, fontWeight: '600' }}>{t('favorites.remove')}</Text>
                   </TouchableOpacity>
                 </View>
               );
