@@ -45,6 +45,16 @@ The immediate goal is accurate fulfilment with low operator effort: trusted stoc
 
 No inventory/order data model, HTTP contract, role matrix or server state machine was changed.
 
+### DS-08 — store-switch data isolation and refresh fencing
+
+**File:** `apps/dark-store-mobile/App.tsx`, with regression coverage in `apps/dark-store-mobile/src/role-recovery-regression.test.ts`
+
+- Store switching clears prior outlet orders, inventory, dispatch/rider data, supply and statement data, selected-order detail and freshness markers before the new scoped session loads.
+- Each full store refresh has a monotonically increasing request identity. Responses from a superseded store/session load are ignored.
+- Session clearing invalidates in-flight refreshes and resets loading indicators so a late request cannot repopulate a signed-out screen.
+
+This closes a cross-outlet stale-data/action window without changing server authorization or store-scoping rules.
+
 ### DS-07 — web live-refresh coalescing
 
 **Files:** `apps/dark-store-web/src/main.ts`, `apps/dark-store-web/src/main.test.ts`
@@ -58,7 +68,7 @@ This reduces duplicate read fan-out while retaining existing WebSocket and recon
 
 ### Test assertions
 
-Regression assertions were added for both changes. They have **not** been executed in this session; the existence of a test is not a passing result.
+Regression assertions now cover the dispatch/rider failure states, web refresh coalescing and store-switch request fencing. They have **not** been executed in this session; the existence of a test is not a passing result.
 
 ## Prioritized remaining engineering work
 
@@ -84,7 +94,7 @@ Regression assertions were added for both changes. They have **not** been execut
 
 - **Branch:** `feat/dark-store-read-recovery`
 - **Base:** `master` at `176a4eb9ed4a7ae9dc2c6829425e8d4dfe89b2c7`
-- **Changes:** manager/partner mobile dispatch read recovery; web live-refresh coalescing; focused regression assertions; refreshed audit documentation.
+- **Changes:** manager/partner mobile dispatch read recovery; store-switch data isolation and stale-load fencing; web live-refresh coalescing; focused regression assertions; refreshed audit documentation.
 - **API/schema/migration changes:** none.
 - **Tests/builds/device checks:** not run. This session had GitHub connector access but no local checkout, package installation, test runner, emulator or physical device.
 - **Release:** not merged or deployed. Keep on branch until CI runs on an allocated runner, QA reviews the failure paths and the PR is approved.
