@@ -1,66 +1,78 @@
-# Buyer UI/UX Implementation — Evidence and Change Log
+# Buyer UI/UX Engineering Execution — Evidence and Change Log
 
-**Branch:** `feat/buyer-swiggy-informed-ux-20261119`  
 **Date:** 19 November 2026  
-**Status:** Partial native buyer implementation committed; tests authored; CI execution not verified.
+**Repository:** `mbaliram00-wq/faltu-project` (private)  
+**Branch:** `feat/buyer-swiggy-informed-ux-20261119`  
+**PR:** https://github.com/mbaliram00-wq/faltu-project/pull/283  
+**Release state:** Draft; not merged; build/test/device verification is not confirmed.
 
-## Repository and access
+## Baseline and constraints
 
-- Repository: `mbaliram00-wq/faltu-project` (private)
-- Default branch: `master`
-- GitHub connection permission: admin/push verified
-- Work isolated on `feat/buyer-swiggy-informed-ux-20261119`
-- Draft PR: https://github.com/mbaliram00-wq/faltu-project/pull/283
-- No buyer-specific open implementation PR was present when the branch was created.
+- Native buyer app: `apps/buyer-mobile`; Buyer Web: `apps/buyer-web`.
+- Current native app stack in its manifest: Expo ~58.0.25, React Native 0.88.1, React 19.3.1, TypeScript ~6.0.3, Vitest ~4.1.10.
+- The branch was checked against `master`; it is ahead by 164 commits and behind by 0 at the time of this record. It includes the earlier Swiggy-informed UX research/contract, implementation commits and this follow-on tranche.
+- All code changes were made through the connected GitHub repository tools. This session did not have an executable checkout/terminal, Android emulator, browser session or physical-device session. A connector file write and an authored regression test are not evidence of a passing build or test.
 
-## Baseline
+## Scope decisions
 
-- Native buyer app: `apps/buyer-mobile`
-- Buyer web app: `apps/buyer-web`
-- Native buyer stack from the current manifest: Expo ~58.0.25, React Native 0.88.1, React 19.3.1, TypeScript ~6.0.3, Vitest ~4.1.10.
-- Native navigation previously inventoried at 24 screens; web inventory 9 routes.
-- Native theme and locale providers are distinct runtime systems; the design-system document is a design reference, not a runtime contract.
+Faltu remains limited to Food Delivery and Grocery / Quick Commerce. Public Swiggy material was used as inspiration for observable discovery, search, menu/catalog, cart, checkout, tracking and reliability patterns; no proprietary Swiggy code, internal systems, design files or private operational data were accessed.
 
-## Public Swiggy research
+Verified research inputs previously recorded in `docs/research/BUYER_SWIGGY_INFORMED_UX_CONTRACT_2026-11-19.md` include Swiggy's public business overview and an Apple Developer interview dated 1 September 2026. Those sources inform the benchmark, not an assumption about Swiggy's internal implementation.
 
-Verified facts:
-- Swiggy public business overview describes Food discovery, menus, ordering, payment and tracking; Instamart describes grocery/household shopping and dark-store fulfilment.
-- Apple Developer interview dated 1 Sep 2026 reports Swiggy prioritized Home and Search during the Instamart native transition and identified slow page loads, hangs on large SKU lists, memory pressure and animation inconsistency as issues.
+## Implemented source changes
 
-Inference applied to Faltu:
-- Prioritize Home and Search; keep Food and Grocery as the only top-level services.
-- Share interaction primitives, not misleading content hierarchy or metadata.
-- Bound first-fold content and avoid unbounded work on low-end Android.
-- Preserve server-owned price, stock, ETA, serviceability and order state.
+### Discovery and service selection
 
-Unknown:
-- No Swiggy proprietary code, backend, design files, experimentation or internal operations were accessed.
-- Marketing screenshots and third-party galleries are illustrative, not proof of exact production behavior.
+- Food/Grocery service labels, location state, Home discovery and Search/voice recovery copy use the existing native locale provider.
+- Search accurately discloses that Bhojpuri speech currently falls back to Hindi (India) recognition on the device and asks the buyer to review the transcript. It does not claim a Bhojpuri ASR model.
+- Home restaurant directory initially renders eight entries and provides an accessible expand/collapse action. This bounds the initial directory rendering; it is not a full FlatList/virtualization refactor of the whole Home screen.
+- LocationBar now checks both latitude and longitude for nullability, so coordinate zero is not mistaken for a missing fix.
+- Category Grid, Order Success, Address Picker and Edit Profile now use the locale provider for key headings, validation, accessibility labels, recovery and next actions.
+- Shared Screen Header, Empty State and Filters Sheet controls use the selected locale. Filter sort, price presets, stock preference, brand heading, reset/apply actions and filtered-empty recovery have translated labels.
 
-References:
-- https://developer.apple.com/news/?id=o5spbekm
-- https://www.swiggy.com/corporate/our-business/
-- https://www.screenspo.com/apps/swiggy
+### Cart, checkout and post-order trust
 
-## Implementation committed
+- Cart stock checking is tied to the current store and product quantities and distinguishes idle, checking, verified and error. Failed or stale checks cannot fall back to catalog availability and present it as verified. Unknown stock is shown with a retry action; server quote/checkout remains authoritative.
+- Checkout quote expiry/failure and address verification remain explicit and retryable. The disabled CTA no longer labels itself “Refresh total” when the actual retry action is elsewhere.
+- HomeContext distinguishes an unavailable recent-order history read from a confirmed empty response and retains the last confirmed history on read failure.
+- Newly created or updated orders remain visible until the history endpoint includes them, reducing the chance that an eventually consistent empty response hides a just-created order.
+- Grocery Store Detail uses a latest-request-wins fence, preventing slower prior catalog queries or stale failures from replacing the active query/store result.
+- Orders and Order Detail now source return reason choices from the shared API `RETURN_REASON_CODES` enum. Both dialogs include the full supported set, including underweight and missing items.
+- Order, payment, return and delivery status labels use locale-aware formatting with a readable fallback for a newer server enum that has no translation yet.
 
-### Discovery and localization
-- Added matching English, Hindi and Bhojpuri translation keys for buyer service-mode labels, location context, Home discovery, Search/voice states, Cart stock recovery and Checkout recovery/payment states.
-- Wired the active locale into `ServiceContext`, `ServiceSwitcher`, `LocationBar`, Home and Search.
-- Search now explains that Bhojpuri voice input currently uses Hindi (India) recognition and asks the buyer to review the transcript. This does not claim Bhojpuri-specific ASR.
-- Localized Search empty/retry/voice errors and major discovery labels.
-- Localized Home service labels, delivery context, categories, repeat-purchase actions, food filters, restaurant/store headings and empty messages.
-- Home restaurant directory starts with eight visible entries and exposes an accessible expand/collapse action. It remains inside the existing screen scroll structure; this is not a claim of full native list virtualization.
-- Added a title override to `EmptyStateView` for localized no-results screens.
-- Fixed `LocationBar` to treat coordinate zero as a valid coordinate; it now checks nullability rather than numeric truthiness.
+### Notifications, account and settings
 
-### Buyer trust and transaction recovery
-- HomeContext now distinguishes a failed recent-order history read from a successful empty response; failed reads retain the last confirmed order list.
-- Newly placed or updated orders remain visible until the history endpoint includes them, avoiding an empty-but-successful eventual-consistency response hiding an order that was just created.
-- Cart stock verification is now keyed to the current store and item quantities and separates idle/checking/verified/error. A stale/failed stock request cannot fall back to a potentially stale catalog availability flag. Unknown stock is explained with a retry action; Checkout still performs its authoritative server quote/revalidation.
-- Checkout quote failures use friendly error copy, quote expiry is localized, address verification failure is retryable, and the disabled primary button no longer says “Refresh total” when the actual retry action is elsewhere.
+- Favourites, Notifications inbox, Notification Settings, quiet hours, theme/language selection and Settings support/account rows now consume the locale provider.
+- Notification OS permission is still distinguished from account-level channel preferences; channel status and quiet-hour choices have translated labels.
+- Settings language/appearance rows keep stable test IDs independent of the displayed locale and announce the correct choice context.
 
-### Tests authored/updated (not confirmed passing)
+### Tracking and returns
+
+- Tracking headline/status, timeline step labels, relative freshness, rider vehicle type, ETA basis, progress state and timestamp formatting use the selected locale.
+- Return reason labels across Orders, Order Detail, Returns and Buyer Web Tracking are mapped from the shared API codes rather than rendering raw enum values.
+
+### Buyer Web
+
+Buyer Web already had an independent EN/HI/Bho `LocaleProvider` wired through its major routes; a second provider was not introduced. This tranche localizes the remaining identified seams:
+- Home time-of-day greeting/subtitle and reorder accessibility copy.
+- Search retry action.
+- Cart availability, stock-update error and item-removal feedback.
+- Tracking relative freshness, ETA window, rider distance and supported return reasons.
+- Duplicate locale dictionary properties were removed rather than shadowed by new definitions.
+
+## Localization coverage audit
+
+A source-level inventory confirmed that all **24/24** native buyer screen components import/use the existing locale provider. This verifies provider wiring, not that every last literal, backend string or dynamic server message across every screen has been translated.
+
+The latest dictionary audit found:
+- Native buyer: **712 unique keys** in each of EN, HI and Bhojpuri; no duplicate properties and identical key sets.
+- Buyer Web: **216 unique keys** in each of EN, HI and Bhojpuri; no duplicate properties and identical key sets.
+
+Bhojpuri copy is machine-drafted and requires review by a native speaker. Hindi-recognizer fallback is not Bhojpuri-specific speech recognition. Server-owned merchant names, product/category values, addresses, identifiers and raw actionable API error details are not translated as arbitrary UI copy.
+
+## Tests authored or updated (not confirmed passing)
+
+Native buyer:
 - `apps/buyer-mobile/src/i18n/account.test.ts`
 - `apps/buyer-mobile/src/state/ServiceContext.test.tsx`
 - `apps/buyer-mobile/src/state/HomeContext.test.tsx`
@@ -69,48 +81,69 @@ References:
 - `apps/buyer-mobile/src/screens/CartScreen.stock.test.ts`
 - `apps/buyer-mobile/src/screens/CheckoutScreen.quote-recovery.test.ts`
 - `apps/buyer-mobile/src/screens/StoreDetailScreen.menu-ordering.test.ts`
+- `apps/buyer-mobile/src/screens/BuyerAuxiliaryScreens.locale.test.ts`
+- `apps/buyer-mobile/src/screens/BuyerRemainingScreens.locale.test.ts`
+- `apps/buyer-mobile/src/screens/BuyerReturnReasons.contract.test.ts`
+- `apps/buyer-mobile/src/utils/statusLabel.test.ts`
+- `apps/buyer-mobile/src/components/TrackingTimelineView.test.ts`
+- `apps/buyer-mobile/src/utils/liveOrderStrip.test.ts`
+- Updated Category Grid localization source contract and i18n key assertions.
 
-Tests check locale key parity, translated labels, service mode, Home hierarchy/row cap, voice fallback disclosure, recent-order failure/eventual consistency, cart stock truth and checkout quote recovery.
+Buyer Web:
+- `apps/buyer-web/src/components/ui/LocaleProvider.test.ts`
 
-## Existing fixes intentionally preserved
+These tests cover source contracts, locale dictionary parity, localized copy, request ordering, order history eventual consistency, stock uncertainty, quote retry, shared API return codes, status fallback and tracking copy. They were authored/updated but were not executed in a working local test runner during this session.
 
-Current source already contains earlier integrated fixes for:
-- A single checkout location resolver that prevents substituting the first saved address for a fresh GPS destination.
+## Preserved fixes
+
+Existing integrated behavior was reviewed and left intact:
+- A single checkout destination resolver; no substitution of an arbitrary saved pin for the selected GPS location.
 - Cross-store Favourites rows.
 - Store Detail placeholder image guard.
 - Server-first saved-address activation feedback.
-
-These were not reimplemented on this branch.
-
-## Scope still open
-
-- Hindi/Bhojpuri localization is not complete across all 24 native screens or 9 web routes. Current branch covers key discovery and transactional recovery labels; Cart's remaining copy, Order History, Order Detail, Tracking, Profile/Settings, Offers, Returns, Support and Privacy still need a systematic localization pass.
-- Buyer web visual parity and responsive browser QA were not changed in this pass.
-- Restaurant/store detail visual refinement, product imagery, long-menu performance and end-to-end Food/Grocery journey polish still need device validation.
-- Bhojpuri copy requires review by a native speaker. The speech recognizer is Hindi fallback, not Bhojpuri ASR.
-- The Home directory row cap is not a full virtualized-home refactor.
-- Fresh screenshots, TalkBack/font-scale checks and low-end Android performance profiling remain open.
+- Existing server-owned quote, price, stock and serviceability authority.
 
 ## Verification and CI evidence
 
-- The GitHub Actions workflows `Security`, `Mobile CI`, and `CI` were triggered for PR #283 at head `c3d9974bfb4325e700bbda160410c87ca2450695`.
-- Runs:
-  - https://github.com/mbaliram00-wq/faltu-project/actions/runs/44440201788 (Security)
-  - https://github.com/mbaliram00-wq/faltu-project/actions/runs/44440201989 (Mobile CI)
-  - https://github.com/mbaliram00-wq/faltu-project/actions/runs/44440202339 (CI)
-- GitHub reports the workflows as failed. However, the buyer typecheck/test, buyer Android build, Security and aggregate jobs expose `steps: null` and `logs_url: null`; attempts to fetch logs return `BlobNotFound`. No executed command output is available. Therefore these are **not passing checks and not a source-level failure diagnosis**.
-- The GitHub connector used here can read/write repository content and inspect workflow metadata but does not provide a working repository shell or Android/browser session. No local `pnpm`, Vitest, TypeScript, Maestro, emulator, physical-device or browser commands were executed in this session.
+The latest Actions runs inspected for the branch were:
+- [Security — run 44456200319](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44456200319)
+- [Mobile CI — run 44456200279](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44456200279)
+- [CI — run 44456200302](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44456200302)
 
-Required verification before PR can be considered complete:
+GitHub reports these runs as failed. The buyer typecheck/test and buyer Android build jobs expose `steps: null` and `logs_url: null`; a log fetch returns `BlobNotFound`. Their step-list API returns an empty list. Security and aggregate jobs have the same absence of step/log evidence. Consequently:
+- These runs are **not passing checks**.
+- They also do not reveal an executed command failure or a source-level diagnosis.
+- No TypeScript, Vitest, ESLint, Expo export, Gradle, Maestro or browser command was executed directly in this session.
+- Do not merge based on this evidence.
+
+Required verification when a working runner/checkout is available:
 ```bash
 pnpm --filter @faltu/buyer-mobile build
 pnpm --filter @faltu/buyer-mobile test
 pnpm --filter @faltu/buyer-mobile test:tsx
 pnpm --filter @faltu/buyer-web build
 pnpm --filter @faltu/buyer-web test
+pnpm exec eslint apps/buyer-mobile
 ```
-Then execute Food and Grocery order journeys, fresh GPS/saved address, stock/price/quote/payment failures, tracking delay/offline recovery, locale switching, TalkBack, text scaling and low-end Android screenshots.
+
+Then verify on a low-end Android device and browser:
+- Food and Grocery end-to-end order paths.
+- Fresh GPS vs saved destination; GPS denied/timeout; out-of-zone and unknown serviceability.
+- Stock changes, price changes, quote expiry, promo rejection, payment pending/failure and retry.
+- Search stale responses, voice permissions, Hindi fallback review, offline retry and locale switching.
+- Order-history propagation, tracking stale/late/unassigned states and notification deep links.
+- TalkBack, 200% text scale, 360dp viewport, keyboard/IME behavior, light/dark themes and long catalogs.
+- Fresh physical-device screenshots and performance/memory profiling.
+
+## Remaining release work
+
+- Execute the committed native and web tests/builds on a functioning runner; investigate the workflow infrastructure/log issue before relying on Actions status.
+- Native-speaker review of Bhojpuri text and a product decision for future Maithili/Urdu coverage; do not claim those languages without complete catalogs and QA.
+- A systematic sweep of all remaining minor literals and dynamic copy; 24/24 provider wiring is not a claim that 100% of screen copy is localized.
+- Buyer Web visual/responsive QA across all routes; the web changes in this tranche address identified copy seams, not a full visual redesign.
+- Low-end Android screenshots, TalkBack/font scaling, long-menu performance, device offline/permission testing and full Food/Grocery transaction matrix.
+- Full native Home/catalog virtualization and measured performance work remain separate from the current eight-row initial restaurant cap.
 
 ## Release decision
 
-**Partial implementation only. Keep PR #283 in draft.** Source changes and regression tests are committed, but no test/build result can currently be verified and the all-screen localization/device/browser scope is unfinished.
+**Keep PR #283 in draft.** Source implementation and regression tests are committed, but build/test execution and device/browser verification are not confirmed. Do not merge until the CI execution/log problem is resolved and the required checks pass.
