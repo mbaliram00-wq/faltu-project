@@ -51,7 +51,7 @@ describe('account i18n', () => {
     expect(t('en', 'cart.maxPerItem')).toBe('Maximum 99 per item');
     expect(t('hi', 'orders.cancelledRefund')).toContain('रिफंड');
     expect(t('bho', 'returns.reasonPrompt')).toContain('कारण');
-    expect(t('hi', 'status.PAYMENT_CONFIRMED')).toBe('भुगतान की पुष्टि');
+    expect(t('hi', 'status.PAYMENT_CONFIRMED')).toBe('भुगतान मिल गया');
     expect(t('bho', 'tracking.progressInProgress')).toBe('चल रहल बा');
     expect(t('hi', 'tracking.vehicleScooter')).toBe('स्कूटर');
     expect(t('en', 'liveOrderStrip.runningLate')).toBe('Running late');
