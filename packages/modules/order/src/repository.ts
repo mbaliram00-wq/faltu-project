@@ -1019,8 +1019,26 @@ export async function appendOrderItemsForMutation(
       unitPricePaisa: number;
       customizations?: { name: string; value: string; pricePaisa?: number }[];
     }[];
+    const groupedLines = new Map<string, (typeof pricedLines)[number] & { quantity: number }>();
     for (const line of pricedLines) {
-      const existing = current.items.find((item) => item.productId === line.productId);
+      const identity = JSON.stringify({
+        productId: line.productId,
+        unitPricePaisa: line.unitPricePaisa,
+        customizations: line.customizations ?? [],
+      });
+      const previous = groupedLines.get(identity);
+      groupedLines.set(identity, {
+        ...line,
+        quantity: (previous?.quantity ?? 0) + line.quantity,
+      });
+    }
+    for (const line of groupedLines.values()) {
+      const customizationIdentity = JSON.stringify(line.customizations ?? []);
+      const existing = current.items.find((item) =>
+        item.productId === line.productId &&
+        item.unitPricePaisa === line.unitPricePaisa &&
+        JSON.stringify(item.customizations ?? []) === customizationIdentity,
+      );
       if (existing) {
         await tx.orderItem.update({
           where: { id: existing.id },
