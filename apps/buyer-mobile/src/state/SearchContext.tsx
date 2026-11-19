@@ -161,6 +161,15 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
           }
         } finally {
           inFlightDeliveryRef.current.delete(requestKey);
+          // A request that completed after the buyer left this pin is not
+          // allowed to publish a result. Remove its orphaned "checking" cache
+          // entry so returning to that pin starts a fresh exact-pin check.
+          if (activeLocationKeyRef.current !== key && deliveryByKeyRef.current[requestKey] === 'checking') {
+            const next = { ...deliveryByKeyRef.current };
+            delete next[requestKey];
+            deliveryByKeyRef.current = next;
+            setDeliveryByKey(next);
+          }
         }
       }
     };
