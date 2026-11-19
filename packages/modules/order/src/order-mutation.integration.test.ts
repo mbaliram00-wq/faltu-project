@@ -24,7 +24,7 @@ function rootEnv(name: string): string | undefined {
 
 const testDbUrl = rootEnv('TEST_DATABASE_URL');
 
-type PrismaClient = typeof import('@faltu/db')['prisma'];
+type PrismaClient = (typeof import('@faltu/db'))['prisma'];
 let prisma: PrismaClient;
 
 async function load() {
