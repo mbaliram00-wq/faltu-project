@@ -220,6 +220,17 @@ Then verify on a low-end Android device and browser:
 - Added source-contract regression assertions in `HomeScreen.layout.test.tsx` and `RestaurantCard.test.ts`. English, Hindi and Bhojpuri labels were added to the existing locale dictionary; the existing key-parity test should cover consistency when executed.
 - These tests are authored, **not run**. No Home performance claim is made, no full-list virtualization was introduced, and expanded lists still need profiling on a low-memory Android device.
 
+### Buyer Web global-search paging — 19 November 2026
+
+- Buyer Web global search previously called the existing cross-store endpoint without `limit`/`offset` and rendered the returned product array in one grid pass. It now requests **20 products** initially and appends server-ranked pages only after an explicit buyer action.
+- The backend's existing `total` is preserved as the count after current filters. The page announces `Showing N of M`; no client-side total or ranking is invented.
+- The append path has an independent request generation. A replacement query/filter/mode invalidates a stale append, but a page request does not increment the primary search generation or accidentally invalidate pending serviceability checks for the active query.
+- Append results are deduplicated by product ID. A failed append leaves the existing result set in place and offers a localized retry; it does not turn the page into an empty-result state or automatically loop.
+- Added Buyer Web regression contracts in `search-query-state.test.ts` for bounded first page, exact total, append request fencing and append failure/retry. Added locale assertions in `LocaleProvider.test.ts`. English, Hindi and Bhojpuri dictionaries currently have 227 unique keys each, no duplicate keys, and equal key sets (static source audit only).
+- Updated `docs/apps/buyer-search.md` with the paging contract and limitations.
+
+**Verification boundary:** tests are authored, not executed. No browser session, bundle build, Lighthouse/trace, network-throttling run, accessibility tree, keyboard-only check or screen-reader check was available through the GitHub connector. This implementation bounds the first response/initial DOM list; no measured improvement in render time, memory, conversion or scroll performance is claimed.
+
 ## Release decision
 
 **Keep PR #283 in draft.** Source implementation and regression tests are committed, but build/test execution and device/browser verification are not confirmed. Do not merge until the CI execution/log problem is resolved and the required checks pass.
