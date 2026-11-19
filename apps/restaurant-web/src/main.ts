@@ -1804,7 +1804,7 @@ function renderComplaints(): string {
                 <strong>${escapeHtml(c.subject)}</strong>
                 <p class="muted support-case-meta">#${escapeHtml(short(id))} · ${escapeHtml(c.intent)} · Opened ${escapeHtml(String(c.createdAt ?? '').slice(0, 10))} · Updated ${escapeHtml(String(c.updatedAt ?? c.createdAt ?? '').slice(0, 10))}</p>
               </div>
-              <span class="badge ${c.status === 'OPEN' ? 'status-warning' : 'status-success'}">${escapeHtml(c.status)}</span>
+              <span class="badge ${c.status === 'OPEN' ? 'status-warning' : c.status === 'RESOLVED' ? 'status-success' : ''}">${escapeHtml(c.status)}</span>
             </div>
             <ul class="support-messages">${messages || '<li class="muted">No messages on this case yet.</li>'}${olderMessages}</ul>
             ${reply}
@@ -2727,7 +2727,9 @@ function render() {
         'Support reply sent',
         (message) => {
           supportCases = supportCases.map((item) =>
-            item.id === id ? { ...item, messages: [...(item.messages ?? []), message] } : item,
+            item.id === id
+              ? { ...item, updatedAt: message.createdAt, messages: [...(item.messages ?? []), message] }
+              : item,
           );
           supportReplyDrafts.delete(id);
         },
