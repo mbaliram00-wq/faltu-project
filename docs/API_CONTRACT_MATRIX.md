@@ -306,6 +306,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-my-offers` | GET | `/dispatch/my-offers` | `packages/modules/dispatch/src/routes.ts` | rider | `listMyDispatchOffers` | open offers; lazy expiry sweep |
 | `dispatch-availability-get` | GET | `/dispatch/availability` | `packages/modules/dispatch/src/routes.ts` | rider | `getRiderAvailability` | online/offline gate; heartbeat TTL |
 | `dispatch-availability-set` | POST | `/dispatch/availability` | `packages/modules/dispatch/src/routes.ts` | rider | `setRiderAvailability` | `{ online }`; offline excluded from offers |
+| `dispatch-contact-capability` | GET | `/dispatch/contact-capability` | `packages/modules/dispatch/src/routes.ts` | rider | `getRiderContactCapability` | server-configured provider capability only; private/no-store; default disabled |
+| `dispatch-contact-session` | POST | `/dispatch/orders/:orderId/contact-session` | `packages/modules/dispatch/src/routes.ts` + monolith `dispatchDeps` | current assigned rider | `createMaskedContactSession` | assignment/status checked in DB; one-way Exotel virtual number; response never includes party phone numbers; provider TTL; default disabled |
 | `dispatch-batch-status` | GET | `/dispatch/batch/status` | `packages/modules/dispatch/src/routes.ts` | admin | `batchCollectorStatus` | peak window collector state |
 | `dispatch-batch-flush` | POST | `/dispatch/batch/flush` | `packages/modules/dispatch/src/routes.ts` | admin | `flushBatchAssignments` | force-flush queued jobs via Hungarian |
 | `dispatch-batch-peak` | PATCH | `/dispatch/batch/peak` | `packages/modules/dispatch/src/routes.ts` | admin | `setBatchPeakOverride` | ops peak-mode override |
