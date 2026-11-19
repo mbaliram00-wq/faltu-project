@@ -122,7 +122,7 @@ export function OrderDetailScreen() {
       })),
       { text: t('orders.keepIt'), style: 'cancel' },
     ]);
-  }, [api, orderId, load]);
+  }, [api, orderId, load, t]);
 
   const submitRating = useCallback(async () => {
     if (!ratingStars) { toast('info', t('orders.pickStars')); return; }
@@ -143,7 +143,7 @@ export function OrderDetailScreen() {
     } catch (e) {
       toast('error', errorMessage(e));
     }
-  }, [api, orderId]);
+  }, [api, orderId, t]);
 
   const loadRider = useCallback(async () => {
     try {
