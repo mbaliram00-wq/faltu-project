@@ -903,12 +903,13 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     // operation identity. Include all states so a read-only report can
     // distinguish an unstarted PREPARED request from a later side-effect
     // boundary that must already have a StockOperation journal.
-    const addItemsMutations = await prisma.orderMutationIdempotency.findMany({
+    const addItemsMutationRows = await prisma.orderMutationIdempotency.findMany({
       where: { order: { is: { storeId } } },
       select: {
         id: true,
         orderId: true,
         buyerId: true,
+        key: true,
         state: true,
         stockOperationKey: true,
         pricedLines: true,
@@ -916,14 +917,15 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         updatedAt: true,
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 500,
+      take: 501,
     });
-    if (addItemsMutations.length === 500) {
+    if (addItemsMutationRows.length > 500) {
       discrepancies.push({
         kind: 'add_items_reconciliation_scan_capped',
         detail: 'store ' + storeId + ': latest 500 add-items mutations were inspected; older rows require a subsequent paged audit',
       });
     }
+    const addItemsMutations = addItemsMutationRows.slice(0, 500);
 
     const operationKeys = new Set<string>();
     for (const mutation of addItemsMutations) {
@@ -1098,8 +1100,8 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     // also require the deterministic rollback release journal.
     for (const mutation of addItemsMutations) {
       const baseKey = mutation.stockOperationKey;
-      const expectedPrefix = mutation.orderId + ':ADD_ITEMS:';
-      if (!baseKey.startsWith(expectedPrefix) || baseKey.length <= expectedPrefix.length) {
+      const expectedKey = mutation.orderId + ':ADD_ITEMS:' + mutation.key;
+      if (baseKey !== expectedKey) {
         discrepancies.push({
           kind: 'add_items_stock_operation_key_mismatch',
           detail: 'mutation ' + mutation.id + ': stockOperationKey is not scoped to its order/request key',
