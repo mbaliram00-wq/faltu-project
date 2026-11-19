@@ -137,7 +137,7 @@ import {
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
-import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries, createExotelLeadAssistAllocator, normalizeIndiaE164 } from '@faltu/modules/dispatch';
 import type { DispatchSignal } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
@@ -2305,7 +2305,115 @@ const darkStoreDemandByCell = (() => {
     return cache;
   };
 })();
+const maskedContactAllocator =
+  env.RIDER_MASKED_CALL_ENABLED === '1' && env.RIDER_MASKED_CALL_PRIVACY_APPROVED === '1'
+    ? createExotelLeadAssistAllocator({
+        tenantId: env.EXOTEL_LEADASSIST_TENANT_ID!,
+        accountSid: env.EXOTEL_LEADASSIST_ACCOUNT_SID!,
+        token: env.EXOTEL_LEADASSIST_TOKEN!,
+        durationSeconds: env.EXOTEL_LEADASSIST_DURATION_SEC!,
+      })
+    : undefined;
+
 const dispatchDeps = {
+  ...(maskedContactAllocator
+    ? {
+        /**
+         * Masked calling never accepts client-supplied phone numbers. Resolve
+         * both sides from the assigned active order, allocate one-way Exotel
+         * GreenVN and cache only the virtual number + expiry for this rider/order.
+         */
+        createMaskedContactSession: async (riderId: string, orderId: string) => {
+          const cacheKey = `dispatch:masked-contact:session:${orderId}:${riderId}`;
+          const lockKey = `${cacheKey}:lock`;
+          const durationSeconds = env.EXOTEL_LEADASSIST_DURATION_SEC!;
+          const readCached = async () => {
+            const raw = await redis.get(cacheKey);
+            if (!raw) return null;
+            try {
+              const parsed = JSON.parse(raw) as { maskedNumber?: unknown; expiresAt?: unknown };
+              if (
+                typeof parsed.maskedNumber === 'string' &&
+                /^\\+91[6-9]\\d{9}$/.test(parsed.maskedNumber) &&
+                typeof parsed.expiresAt === 'string' &&
+                Date.parse(parsed.expiresAt) > Date.now()
+              ) {
+                return { maskedNumber: parsed.maskedNumber, expiresAt: parsed.expiresAt };
+              }
+            } catch {
+              // Corrupt/expired cache entries are discarded; no PII is stored here.
+            }
+            await redis.del(cacheKey);
+            return null;
+          };
+
+          const cached = await readCached();
+          if (cached) return cached;
+
+          const lock = await redis.set(lockKey, '1', 'EX', 20, 'NX');
+          if (lock !== 'OK') {
+            throw new AppError(409, 'CONFLICT', 'Customer call session is being prepared; retry shortly');
+          }
+          try {
+            const secondRead = await readCached();
+            if (secondRead) return secondRead;
+
+            const assignment = await prisma.dispatchAssignment.findUnique({
+              where: { orderId },
+              select: {
+                riderId: true,
+                order: {
+                  select: {
+                    status: true,
+                    buyer: { select: { phone: true } },
+                  },
+                },
+              },
+            });
+            if (
+              !assignment ||
+              assignment.riderId !== riderId ||
+              !['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(assignment.order.status)
+            ) {
+              throw new AppError(404, 'NOT_FOUND', 'Active delivery assignment not found');
+            }
+
+            const rider = await prisma.user.findUnique({
+              where: { id: riderId },
+              select: { phone: true, deletedAt: true },
+            });
+            const riderPhone = rider?.deletedAt === null && rider.phone
+              ? normalizeIndiaE164(rider.phone)
+              : null;
+            const customerPhone = assignment.order.buyer.phone
+              ? normalizeIndiaE164(assignment.order.buyer.phone)
+              : null;
+            if (!riderPhone || !customerPhone) {
+              throw new AppError(503, 'UNAVAILABLE', 'Verified contact details are unavailable');
+            }
+
+            let allocation: Awaited<ReturnType<typeof maskedContactAllocator>>;
+            try {
+              allocation = await maskedContactAllocator({
+                connectionId: `faltu_${randomUUID().replace(/-/g, '')}`,
+                riderPhone,
+                customerPhone,
+              });
+            } catch {
+              // Provider errors are intentionally sanitized; never log either number.
+              throw new AppError(503, 'UNAVAILABLE', 'Masked customer calling is temporarily unavailable');
+            }
+
+            const expiresAt = new Date(Date.now() + durationSeconds * 1000).toISOString();
+            const session = { maskedNumber: allocation.maskedNumber, expiresAt };
+            await redis.set(cacheKey, JSON.stringify(session), 'EX', durationSeconds);
+            return session;
+          } finally {
+            await redis.del(lockKey);
+          }
+        },
+      }
+    : {}),
   defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   riderPool: DISPATCH_RIDER_POOL,
   // Partner/manager writes must be bound to the target order's persisted store,
