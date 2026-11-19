@@ -181,6 +181,6 @@ Remaining P1/P2 work includes per-order stock attribution (requires a durable ca
 
 ### Verification status
 
-Source, migrations, mobile/web callers and test assertions were inspected through GitHub. Tests are **not executed**: no local checkout, Node/pnpm runtime or disposable PostgreSQL/Redis environment was available. No typecheck, build, lint, API-contract check or docs generator ran. Current catalog rows report `order.test.ts` 164 tests, `inventory.integration.test.ts` 19 tests, and 5 add-items key-helper tests in each buyer client. Confirm generated freshness with `pnpm check:docs`.
+Source, migrations, mobile/web callers and test assertions were inspected through GitHub. Tests are **not executed**: no local checkout, Node/pnpm runtime or disposable PostgreSQL/Redis environment was available. No typecheck, build, lint, API-contract check or docs generator ran. Current catalog rows report `order.test.ts` 167 tests, `inventory.integration.test.ts` 19 tests, and 5 add-items key-helper tests in each buyer client. Confirm generated freshness with `pnpm check:docs`.
 
 The most recent recorded Actions runs before this execution were blocked before runner steps by issue [#54](https://github.com/mbaliram00-wq/faltu-project). Require a current-head green CI gate, guarded PostgreSQL integration, Mobile CI, security scans, `pnpm check:api-contract`, `pnpm check:docs`, and `pnpm verify` before merge. No production inventory or payment data was accessed or mutated.
