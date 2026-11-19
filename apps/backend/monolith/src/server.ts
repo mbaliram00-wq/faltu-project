@@ -2731,6 +2731,12 @@ const dispatchDeps = {
         );
         return;
       }
+      await revokeAllMaskedContactSessions(signal.orderId).catch(() => {
+        logger.warn(
+          { orderId: signal.orderId, previousRiderId: signal.previousRiderId, riderId: signal.riderId },
+          'Unable to revoke prior rider contact allocation after dispatch reassignment',
+        );
+      });
       incCounter('dispatch_reassignments_total', {});
       logger.info(
         { orderId: signal.orderId, previousRiderId: signal.previousRiderId, riderId: signal.riderId },
