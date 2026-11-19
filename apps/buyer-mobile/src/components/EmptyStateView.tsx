@@ -130,7 +130,7 @@ export function EmptyStateView({ kind, onCTA, ctaLabel, body, title }: EmptyStat
   const cta = ctaLabel ?? t(keys.cta);
 
   return (
-    <View style={styles.wrap} accessibilityRole="text">
+    <View style={styles.wrap} accessibilityRole="text" testID={`empty-state-${kind}`}>
       <View style={[styles.halo, { borderColor: colors.borderSubtle }]}>
         <View style={[styles.iconWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Feather name={c.icon} size={30} color={colors.accent} />
@@ -141,6 +141,7 @@ export function EmptyStateView({ kind, onCTA, ctaLabel, body, title }: EmptyStat
           tree keeps the full string. Empty-state titles are single-line headings;
           numberOfLines+tail makes the intended presentation explicit. */}
       <Text
+        testID={`empty-state-title-${kind}`}
         style={[type.section, styles.title, { color: colors.text }]}
         numberOfLines={1}
         ellipsizeMode="tail"
