@@ -14,7 +14,7 @@ export interface RestaurantCardStore {
   offers?: { text?: string }[];
 }
 
-export function RestaurantCard({ store }: { store: RestaurantCardStore }) {
+export function RestaurantCard({ store, deliveryState, deliveryLabel }: { store: RestaurantCardStore; deliveryState?: 'available' | 'unavailable' | 'unknown' | 'checking'; deliveryLabel?: string }) {
   const rating = storeRating(store);
   const cuisine = storeCuisine(store);
   const eta = store.etaMinutes ?? store.prepMinutes ?? store.slaMinutes;
@@ -41,6 +41,15 @@ export function RestaurantCard({ store }: { store: RestaurantCardStore }) {
         {cuisine && <div className="restaurant-card__cuisine">{cuisine}</div>}
       </div>
       {closed && <div className="restaurant-card__closed">Closed</div>}
+      {deliveryState && deliveryLabel && (
+        <span
+          className={'restaurant-card__delivery-state restaurant-card__delivery-state--' + deliveryState}
+          role="status"
+          aria-live="polite"
+        >
+          {deliveryLabel}
+        </span>
+      )}
     </Link>
   );
 }
