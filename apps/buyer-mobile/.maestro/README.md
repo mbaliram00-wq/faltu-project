@@ -70,6 +70,8 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 
 - Default buyer: seed account `11111111-1111-4111-8111-111111111111`; the runner clears only its cart per yaml, not order/address/session history. Do not treat this as full account isolation.
 - For a run-scoped buyer, create one with `node scripts/e2e-fixtures.mjs fresh-account <tag>`, then restart Metro with `EXPO_PUBLIC_E2E_BUYER_ID=<userId>` and run the suite with `E2E_BUYER_ID=<userId>`. The dev-login control uses this id only under `__DEV__`; without it, the seeded buyer remains the fallback.
+- For a deterministic address-book fixture, run `E2E_BUYER_ID=<userId> node scripts/e2e-fixtures.mjs seed-home-pin`. This clears only that local E2E buyer's pins and creates one `Home` pin in the seeded Gurgaon demo serviceability zone, with a long locality/landmark label for text-wrap checks. It is a local test fixture, not a Bihar serviceability test or a real address.
+- These mutating fixtures are protected by the local-target guard. Do not point them at production or a live customer environment.
 - The runner and mutating fixtures validate `API_URL` / `E2E_API_BASE`: local targets are allowed; remote test targets require `ALLOW_REMOTE_E2E_TARGETS=yes`; `NODE_ENV=production` is always rejected.
 - Never real payment credentials. `AUTH_DEV_LOGIN=1` (compose default), `EXPO_PUBLIC_DEV_LOGIN=1`.
 - Service mode + auth session persist across flows — each flow pins Grocery/Food and signs in itself. Never `tapOn: "Home"` (pin label collision) — use `id: tab-home`.
