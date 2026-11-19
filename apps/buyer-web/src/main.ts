@@ -5854,6 +5854,10 @@ function syncReactState(): void {
     sponsoredIds: [...sponsored.keys()],
     stores,
     searchStores,
+    searchTotal,
+    searchHasMore,
+    searchLoadingMore,
+    searchLoadMoreError,
     recentOrders,
     notifications,
     notifUnread: notifications.filter((n) => !n.read).length,
@@ -6116,6 +6120,7 @@ function getReactHandlers(): Partial<AppState> {
     placeOrder: async () => {
       await checkoutCartAndPay();
     },
+    loadMoreSearchProducts: () => loadMoreSearchProducts(),
     retrySearchOutletAvailability: () => {
       if (!productQuery.trim() && !productCategory) return;
       const storeIds = [
