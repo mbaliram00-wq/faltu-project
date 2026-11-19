@@ -17,6 +17,11 @@ describe('buyer web locale dictionaries', () => {
     expect(translateWebLocale('hi', 'nav.orders')).toBe('ऑर्डर');
     expect(translateWebLocale('bho', 'home.whatsOnMind')).toBe('आज रउरा का चाहीं?');
     expect(translateWebLocale('hi', 'checkout.paymentFailed')).toContain('कार्ट सुरक्षित है');
+    expect(translateWebLocale('hi', 'home.goodMorning')).toBe('सुप्रभात!');
+    expect(translateWebLocale('bho', 'home.lateNight')).toContain('रात में');
+    expect(translateWebLocale('hi', 'cart.stockUpdateError')).toContain('उपलब्धता');
+    expect(translateWebLocale('bho', 'tracking.minutesAgo')).toContain('{minutes}');
+    expect(translateWebLocale('hi', 'returns.reason.wrongItem')).toBe('गलत सामान');
   });
 
   it('falls back to English and then to the original key', () => {
@@ -45,6 +50,22 @@ describe('buyer web locale provider wiring', () => {
     expect(nav).toContain('value={locale}');
     expect(nav).toContain('value="hi"');
     expect(nav).toContain('value="bho"');
+  });
+
+  it('localizes Home, Search, Cart and Tracking recovery states', () => {
+    const home = read('../HomePage.tsx');
+    const search = read('../SearchPage.tsx');
+    const cart = read('../CartPage.tsx');
+    const tracking = read('../OrderTrackingPage.tsx');
+
+    expect(home).toContain("t('home.goodMorning')");
+    expect(home).toContain("t('home.lateNightRestaurants')");
+    expect(home).not.toContain("text: 'Good morning!'");
+    expect(search).toContain("t('search.retryAction')");
+    expect(cart).toContain("t('cart.stockUpdateError')");
+    expect(tracking).toContain("label('tracking.minutesAgo')");
+    expect(tracking).toContain("label(RETURN_REASON_KEYS[code])");
+    expect(tracking).toContain("label('tracking.distanceAway')");
   });
 
   it('uses one locale context on Home, Search, Cart, Orders and transactional routes', () => {
