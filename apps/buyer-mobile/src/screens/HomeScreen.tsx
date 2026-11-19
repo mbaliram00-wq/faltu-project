@@ -47,6 +47,7 @@ import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../uti
 import { formatPaisa } from '../components/PriceText';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy, promoChipTitle, showContextualChips } from '../utils/groceryHome';
+import { selectRecentDeliveredFoodOrders } from '../utils/foodHome';
 import { liveOrderStripLabel } from '../utils/liveOrderStrip';
 import { anchorCountdown, formatCountdown, remainingSeconds, type CountdownAnchor } from '../utils/etaCountdown';
 import { pricedSubtotalPaisa } from '../utils/cartPricing';
@@ -182,20 +183,9 @@ export function HomeScreen() {
   // not the current serviceability-filtered directory. Only completed orders
   // are offered; the order-specific reorder API and cart quote re-check stock
   // and current outlet availability before checkout.
-  const foodStoreIds = useMemo(
-    () => new Set(stores.filter((s: any) => Boolean(s.cuisine)).map((s: any) => String(s.id))),
-    [stores],
-  );
   const foodReorderOrders = useMemo(
-    () => recentOrders
-      .filter((order: any) =>
-        foodStoreIds.has(String(order.storeId ?? order.store?.id ?? '')) &&
-        String(order.status ?? '').toUpperCase() === 'DELIVERED' &&
-        Array.isArray(order.items) &&
-        order.items.length > 0,
-      )
-      .slice(0, 5),
-    [foodStoreIds, recentOrders],
+    () => selectRecentDeliveredFoodOrders(recentOrders, stores),
+    [recentOrders, stores],
   );
   const cuisines = useMemo(
     () => [...new Set(foodStores.map((s: any) => s.cuisine).filter(Boolean))] as string[],
@@ -709,7 +699,8 @@ export function HomeScreen() {
                   ]}
                 />
               </View>
-            ) : null}          </>
+            ) : null}
+          </>
         ) : (
           <>
             {categories.length > 0 ? (
