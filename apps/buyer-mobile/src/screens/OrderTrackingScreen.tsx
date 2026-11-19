@@ -27,6 +27,7 @@ import { statusLabel } from '../utils/statusLabel';
 import { riderCardMode, TERMINAL_ORDER_STATUSES as TERMINAL } from '../utils/orderTrackingRiderCard';
 import { etaRangeLabel } from '@faltu/buyer-app';
 import type { CodView, DeliveryProof, Order, OrderTimeline, RiderLocation } from '@faltu/api-client';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const POLL_MS = 20_000;
 
@@ -49,27 +50,28 @@ function headlineFor(
   etaMinutes: number | null,
   etaRange: string | null,
   overdue: boolean,
+  t: (key: string) => string,
 ): string {
-  if (status === 'DELIVERED') return 'Delivered';
-  if (status === 'CANCELLED' || status === 'REFUNDED') return 'Order cancelled';
-  if (phase === 'return') return 'Return in progress';
-  if (phase === 'delivery_issue') return 'Delivery issue — we’re on it';
+  if (status === 'DELIVERED') return t('tracking.delivered');
+  if (status === 'CANCELLED' || status === 'REFUNDED') return t('tracking.cancelled');
+  if (phase === 'return') return t('tracking.returnProgress');
+  if (phase === 'delivery_issue') return t('tracking.deliveryIssue');
   // Local countdown passed the server's own point estimate while the order is
   // still moving — say so instead of parroting a stale "5–6 min" window.
-  if (overdue && (phase === 'out_for_delivery' || phase === 'preparing')) return 'Running late';
+  if (overdue && (phase === 'out_for_delivery' || phase === 'preparing')) return t('tracking.runningLate');
   if (phase === 'out_for_delivery') {
     // Range wins over the point estimate (S1.1): "8–13 min", never a hard
     // single number the delivery might contradict.
-    if (etaRange) return `Arriving in ${etaRange}`;
-    return etaMinutes != null ? `Arriving in ~${etaMinutes} min` : 'Out for delivery';
+    if (etaRange) return t('tracking.arrivingRange').replace('{range}', etaRange);
+    return etaMinutes != null ? t('tracking.arrivingMinutes').replace('{minutes}', String(etaMinutes)) : t('tracking.outForDelivery');
   }
   if (phase === 'preparing') {
     // Backend folds PAYMENT_CONFIRMED into 'preparing', but the store hasn't
     // accepted yet — don't claim otherwise before STORE_ACCEPTED.
-    return status === 'PAYMENT_CONFIRMED' ? 'Waiting for store to accept' : 'Store is preparing your order';
+    return status === 'PAYMENT_CONFIRMED' ? t('tracking.waitingStore') : t('tracking.preparing');
   }
-  if (phase === 'awaiting_payment') return 'Awaiting payment';
-  if (phase === 'settled') return 'Order settled';
+  if (phase === 'awaiting_payment') return t('tracking.awaitingPayment');
+  if (phase === 'settled') return t('tracking.settled');
   return statusLabel(status);
 }
 
@@ -94,6 +96,7 @@ function relTime(iso?: string | null): string {
 
 export function OrderTrackingScreen() {
   const { colors } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const orderId = String(useRoute<any>().params?.orderId ?? '');
   const api = useBuyerApi();
@@ -200,7 +203,7 @@ export function OrderTrackingScreen() {
       ? tl?.etaMode === 'road'
         ? 'from your rider (road route)'
         : 'from your rider'
-      : 'estimate — rider position not available yet';
+      : t('tracking.etaEstimate');
   const active = Boolean(tl) && !TERMINAL.has(status);
   // Live countdown (Blinkit-style). Only phases where the estimate is a real
   // arrival promise — awaiting payment would tick against an unpaid order.
@@ -277,7 +280,7 @@ export function OrderTrackingScreen() {
       }
     >
       <ScreenHeader
-        title={orderId ? `Track · #${orderId.slice(0, 8)}` : 'Track'}
+        title={orderId ? `${t('orders.track')} · #${orderId.slice(0, 8)}` : t('orders.track')}
         onBack={() => navigation.goBack()}
       />
 
@@ -295,14 +298,14 @@ export function OrderTrackingScreen() {
       {error && tl ? (
         <View style={styles.refreshWarning} testID="tracking-stale-error" accessibilityRole="alert">
           <Feather name="alert-circle" size={16} color={colors.statusWarning} />
-          <Text style={styles.refreshWarningText}>Live updates are unavailable. Showing the last known order status.</Text>
+          <Text style={styles.refreshWarningText}>{t('tracking.liveUnavailable')}</Text>
           <TouchableOpacity
             style={styles.refreshWarningAction}
             onPress={() => void load()}
             accessibilityRole="button"
-            accessibilityLabel="Retry order status updates"
+            accessibilityLabel={t('tracking.retry')}
           >
-            <Text style={[type.label, { color: colors.accent }]}>Retry</Text>
+            <Text style={[type.label, { color: colors.accent }]}>{t('tracking.retry')}</Text>
           </TouchableOpacity>
         </View>
       ) : null}
@@ -314,10 +317,10 @@ export function OrderTrackingScreen() {
             <View style={styles.heroTop}>
               <StatusPill status={status} />
               <Text style={[type.caption, { color: colors.textSecondary }]}>
-                Updated {relTime(tl.updatedAt)}
+                {t('tracking.updated').replace('{time}', relTime(tl.updatedAt))}
               </Text>
             </View>
-            <Text style={styles.headline}>{headlineFor(status, phase, eta, etaRange, overdue)}</Text>
+            <Text style={styles.headline}>{headlineFor(status, phase, eta, etaRange, overdue, t)}</Text>
             {active && eta != null && !overdue ? (
               <View style={styles.etaRow}>
                 {cdSeconds != null ? (
@@ -327,7 +330,7 @@ export function OrderTrackingScreen() {
                 ) : (
                   <>
                     <Text style={styles.etaNum}>{eta}</Text>
-                    <Text style={styles.etaUnit}>min</Text>
+                    <Text style={styles.etaUnit}>{t('tracking.minutes')}</Text>
                   </>
                 )}
                 <Text style={[type.caption, { color: colors.textSecondary }]}>
@@ -352,7 +355,7 @@ export function OrderTrackingScreen() {
 
           {/* Progress stepper with real event timestamps */}
           <View style={styles.card}>
-            <Text style={styles.cardLabel}>Progress</Text>
+            <Text style={styles.cardLabel}>{t('tracking.progress')}</Text>
             <TrackingTimelineView timeline={timeline} times={stepTimes} />
           </View>
 
@@ -362,7 +365,7 @@ export function OrderTrackingScreen() {
               style={[styles.card, styles.row]}
               onPress={openMaps}
               accessibilityRole="button"
-              accessibilityLabel="Open rider location in Maps"
+              accessibilityLabel={t('tracking.openMaps')}
               testID="tracking-open-maps"
             >
               <View style={styles.avatar}>
@@ -373,11 +376,11 @@ export function OrderTrackingScreen() {
                   {vehicleLabel(riderPos!.vehicleType)}
                 </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
-                  Delivery partner · updated {relTime(riderPos!.updatedAt)}
+                  {t('tracking.deliveryPartner')} · {t('tracking.updated').replace('{time}', relTime(riderPos!.updatedAt))}
                   {tl?.etaDistanceKm != null ? ` · ${Number(tl.etaDistanceKm).toFixed(1)} km away` : ''}
                 </Text>
               </View>
-              <Text style={[type.label, { color: colors.accent }]}>Open in Maps</Text>
+              <Text style={[type.label, { color: colors.accent }]}>{t('tracking.openMaps')}</Text>
             </TouchableOpacity>
           ) : riderMode === 'locating' ? (
             <View style={[styles.card, styles.row]}>
@@ -385,7 +388,7 @@ export function OrderTrackingScreen() {
                 <Feather name="truck" size={18} color={colors.text} />
               </View>
               <Text style={[type.body, { color: colors.text, flex: 1 }]}>
-                Rider assigned — locating…
+                {t('tracking.riderLocating')}
               </Text>
             </View>
           ) : null}
@@ -393,7 +396,7 @@ export function OrderTrackingScreen() {
           {/* Where it's going */}
           {address ? (
             <View style={styles.card}>
-              <Text style={styles.cardLabel}>Delivering to</Text>
+              <Text style={styles.cardLabel}>{t('tracking.deliveringTo')}</Text>
               <View style={styles.row}>
                 <Feather name="map-pin" size={15} color={colors.textMuted} />
                 <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={3}>
@@ -408,7 +411,7 @@ export function OrderTrackingScreen() {
             style={styles.card}
             onPress={() => (navigation as any).navigate('orderDetail', { orderId })}
             accessibilityRole="button"
-            accessibilityLabel="Order details"
+            accessibilityLabel={t('tracking.details')}
             testID="tracking-order-details"
           >
             <View style={[styles.row, { justifyContent: 'space-between' }]}>
@@ -446,7 +449,7 @@ export function OrderTrackingScreen() {
             <View style={[styles.card, styles.row]}>
               <Feather name="check-circle" size={16} color={colors.statusSuccess} />
               <View style={{ flex: 1 }}>
-                <Text style={[type.body, { color: colors.text }]}>Delivered · proof on file</Text>
+                <Text style={[type.body, { color: colors.text }]}>{t('tracking.deliveredProof')}</Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
                   {statusLabel(proof.status)} · attempt {proof.attempts}
                 </Text>
