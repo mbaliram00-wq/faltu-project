@@ -8,8 +8,10 @@ import { RestaurantCard, type RestaurantCardStore } from './ui/RestaurantCard';
 import { FilterBar } from './ui/FilterBar';
 import { EmptyState } from './ui/EmptyState';
 import { correctTypo } from '../lib/search';
+import { useWebLocale } from './ui/LocaleProvider';
 
 export function SearchPage() {
+  const { t } = useWebLocale();
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
   const cat = params.get('cat') ?? '';
@@ -73,7 +75,7 @@ export function SearchPage() {
           )}
           {typo && (
             <p className="muted" style={{ marginTop: '.5rem' }}>
-              Showing results for <button type="button" className="ghost" onClick={() => run(typo)}>{typo}</button>
+              {t('search.showingFor')} <button type="button" className="ghost" onClick={() => run(typo)}>{typo}</button>
             </p>
           )}
           <div className="filter-chips filter-chips--mobile">
@@ -88,8 +90,8 @@ export function SearchPage() {
           )}
           {searchError && !searchLoading && (
             <EmptyState
-              title="Couldn't load search results"
-              subtitle="Check your connection and try again."
+              title={t('search.cantLoad')}
+              subtitle={t('search.checkConnection')}
               action={
                 <button type="button" className="filter-chip" onClick={() => void searchProducts?.(query)}>
                   Retry
@@ -98,8 +100,8 @@ export function SearchPage() {
             />
           )}
           {shownStores.length > 0 && (
-            <section aria-label={isRestaurants ? 'Restaurants' : 'Stores'} style={{ marginTop: '1rem' }}>
-              <h2 className="section-title">{isRestaurants ? 'Restaurants' : 'Stores'}</h2>
+            <section aria-label={isRestaurants ? t('search.restaurants') : t('search.stores')} style={{ marginTop: '1rem' }}>
+              <h2 className="section-title">{isRestaurants ? t('search.restaurants') : t('search.stores')}</h2>
               <div className="restaurant-grid__track">
                 {shownStores.map((store) => (
                   <RestaurantCard key={String(store.id)} store={store as RestaurantCardStore} />
@@ -110,7 +112,7 @@ export function SearchPage() {
           {products.length > 0 && (
             <>
               <h2 className="section-title" style={{ marginTop: '1rem' }}>
-                {isRestaurants ? 'Dishes' : 'Products'}
+                {isRestaurants ? t('search.dishes') : t('search.products')}
               </h2>
               <div className="product-grid">
                 {products.map((product) => (
@@ -125,20 +127,20 @@ export function SearchPage() {
           )}
           {empty && (
             <EmptyState
-              title={`Nothing matched “${query || cat}”`}
-              subtitle="Try another term or browse a category"
+              title={t('search.nothingMatched').replace('{query}', query || cat)}
+              subtitle={t('search.tryTerm')}
               action={
                 <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
                   {categories.slice(0, 4).map((c) => (
                     <button key={c.value} type="button" className="filter-chip" onClick={() => run(c.value)}>{c.value}</button>
                   ))}
-                  <Link to="/">Browse home</Link>
+                  <Link to="/">{t("search.browseHome")}</Link>
                 </div>
               }
             />
           )}
           {!query && !cat && !searchLoading && (
-            <p className="muted" style={{ marginTop: '1rem' }}>Type to search products and stores</p>
+            <p className="muted" style={{ marginTop: '1rem' }}>{t("search.typeToSearch")}</p>
           )}
         </div>
       </main>
