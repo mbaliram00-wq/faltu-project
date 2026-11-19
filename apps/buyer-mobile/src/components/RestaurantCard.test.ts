@@ -17,6 +17,11 @@ describe('RestaurantCard availability contract', () => {
     expect(source).toContain('availability unconfirmed');
   });
 
+  it('does not imply a store is new when rating metadata is absent', () => {
+    expect(source).not.toContain('>NEW</Text>');
+    expect(source).toContain('rating != null && rating > 0');
+  });
+
   it('only dims a restaurant when confirmed closed while keeping its menu reachable', () => {
     expect(source).toContain('{isClosed ? <View style={styles.closedDim}');
   });
