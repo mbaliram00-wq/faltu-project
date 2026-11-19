@@ -949,10 +949,19 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (user.role !== 'buyer' || existing.buyerId !== user.sub) {
         throw forbidden('Only the buyer may add items after checkout');
       }
+      const idempotencyKey =
+        req.header('Idempotency-Key') ??
+        req.header('X-Idempotency-Key');
+      if (!idempotencyKey || !IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
+        throw badRequest('Idempotency-Key is required and must be 8–128 chars of [A-Za-z0-9._:-]', {
+          code: 'INVALID_IDEMPOTENCY_KEY',
+        });
+      }
       const order = await service.addItemsToPaidOrder(
         id,
         (req.body as { items: { productId: string; quantity: number }[] }).items,
         user.sub,
+        idempotencyKey,
         deps,
       );
       res.status(200).json(order);
