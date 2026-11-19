@@ -55,12 +55,12 @@ The PR does not change backend/API/schema, feature flags, permissions or depende
 
 ## CI and test execution blocker
 
-Exact PR #282 head inspected: `064a9dffe03475e84eb4cc5a206ec6fb787bed21`.
+Exact PR #282 head inspected: `350a54f0a5d00e3e0ae2031a8d33fe2436b38018`.
 
-- CI run [44437925506](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44437925506): Integration, Docker, Gate and required result failed; Expo Android skipped.
-- Mobile CI run [44437925201](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44437925201): all returned app typecheck/test, Android build and Expo export jobs failed.
-- Security run [44437925513](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44437925513): dependency review, production dependency audit, container scan/SBOM and secret-history scan failed; CodeQL skipped.
-- Representative gate job `135271336691`, integration job `135271336377`, delivery Android build job `135271335137`, delivery typecheck/test job `135271335239` and production dependency audit job `135271336807` all returned empty step arrays. No project command execution is evidenced.
+- CI run [44438214491](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44438214491): Integration, Docker, Gate and required result failed; Expo Android skipped.
+- Mobile CI run [44438214566](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44438214566): all returned app typecheck/test, Android build and Expo export jobs failed.
+- Security run [44438214504](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44438214504): dependency review, production dependency audit, container scan/SBOM and secret-history scan failed; CodeQL skipped.
+- Representative gate job `135272294390`, integration job `135272294367`, delivery Android build job `135272295142`, delivery typecheck/test job `135272295153` and production dependency audit job `135272294506` all returned empty step arrays. No project command execution is evidenced.
 
 This is consistent with open issue #54 (Actions runner allocation). It is not a source-level test failure and is not a pass. Do not weaken CI, mark zero-step jobs successful or merge on the basis of workflow status alone. The repository owner must inspect repository/account Actions policy, hosted-runner availability/entitlement, billing/spending limits and scheduling.
 
