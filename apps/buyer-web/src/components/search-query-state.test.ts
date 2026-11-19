@@ -38,7 +38,7 @@ describe('buyer-web search request state', () => {
   it('requests bounded server pages and uses the exact backend total', () => {
     const main = readSource('../main.ts');
     expect(main).toContain('const SEARCH_PAGE_SIZE = 20;');
-    expect(main).toContain('limit: SEARCH_PAGE_SIZE,\\n        offset: 0');
+    expect(main).toMatch(/limit: SEARCH_PAGE_SIZE,\\s+offset: 0/);
     expect(main).toContain('searchOffset = products.length;');
     expect(main).toContain("searchHasMore = typeof result.total === 'number'");
     expect(main).toContain('searchOffset < result.total');
