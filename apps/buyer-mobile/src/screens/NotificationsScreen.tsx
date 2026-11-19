@@ -13,7 +13,7 @@ import { SkeletonView } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { maxContentWidth } from '../theme/adaptive';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
 import type { Notification } from '@faltu/api-client';
 import { useLocale } from '../i18n/LocaleProvider';
 
@@ -25,7 +25,7 @@ const ICON_MAP: Record<string, keyof typeof Feather.glyphMap> = {
 };
 
 // ponytail: server composes raw enums ("Order PAYMENT_CONFIRMED") — humanize display only, data/ids stay raw.
-const humanize = (s: string) => s.replace(/\b[A-Z][A-Z0-9_]{2,}\b/g, (m) => statusLabel(m));
+const humanize = (s: string, t: (key: string) => string) => s.replace(/\b[A-Z][A-Z0-9_]{2,}\b/g, (m) => localizedStatusLabel(m, t));
 
 export function NotificationsScreen() {
   const { colors, radius, space } = useTheme();
@@ -74,7 +74,7 @@ export function NotificationsScreen() {
         style={[styles.item, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}
         onPress={open}
         accessibilityRole="button"
-        accessibilityLabel={`${unread ? t('notifications.unread') + '. ' : ''}${humanize(item.title)}. ${item.body ? humanize(item.body) : ''}`}
+        accessibilityLabel={`${unread ? t('notifications.unread') + '. ' : ''}${humanize(item.title, t)}. ${item.body ? humanize(item.body, t) : ''}`}
       >
         <View style={[styles.iconWrap, { backgroundColor: colors.accentSoft }]}>
           <Feather name={icon} size={18} color={colors.textSecondary} />
