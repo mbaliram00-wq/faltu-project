@@ -23,6 +23,41 @@ export function confirmedAvailableForProduct(
     : null;
 }
 
+
+export interface InventoryStockSummary {
+  known: boolean;
+  lowCount: number;
+  outCount: number;
+  unknownCount: number;
+}
+
+/**
+ * Summarize only confirmed numeric quantities. A malformed row is surfaced as
+ * unknown rather than inflating low/out-of-stock operational attention counts.
+ */
+export function summarizeInventoryStock(
+  inventoryAvailable: boolean,
+  inventory: readonly InventoryLevel[],
+  lowStockThreshold: number,
+): InventoryStockSummary {
+  if (!inventoryAvailable) {
+    return { known: false, lowCount: 0, outCount: 0, unknownCount: 0 };
+  }
+  let lowCount = 0;
+  let outCount = 0;
+  let unknownCount = 0;
+  for (const row of inventory) {
+    if (typeof row.available !== 'number' || !Number.isFinite(row.available)) {
+      unknownCount += 1;
+    } else if (row.available <= 0) {
+      outCount += 1;
+    } else if (row.available <= lowStockThreshold) {
+      lowCount += 1;
+    }
+  }
+  return { known: true, lowCount, outCount, unknownCount };
+}
+
 /**
  * Only surface a picking shortage when the store inventory snapshot was
  * successfully loaded. Substituted lines do not create an original-SKU alert.
