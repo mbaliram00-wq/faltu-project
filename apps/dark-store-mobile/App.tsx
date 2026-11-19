@@ -196,6 +196,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [inventory, setInventory] = useState<InventoryLevel[]>([]);
   const [dispatchQueue, setDispatchQueue] = useState<DispatchQueueItem[]>([]);
   const [riderLoads, setRiderLoads] = useState<RiderLoad[]>([]);
+  const [dispatchReadError, setDispatchReadError] = useState('');
+  const [riderLoadReadError, setRiderLoadReadError] = useState('');
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [supplyAvailable, setSupplyAvailable] = useState<boolean | null>(null);
   const [statementsAvailable, setStatementsAvailable] = useState<boolean | null>(null);
@@ -438,6 +440,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         if (!sid) {
           setProducts([]);
           setInventory([]);
+          setDispatchQueue([]);
+          setRiderLoads([]);
+          setDispatchReadError('');
+          setRiderLoadReadError('');
           setDegraded(false);
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
@@ -445,16 +451,26 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         const [o, inv, q, loads, st] = await Promise.all([
           api.listOrders(),
           api.listStoreInventory(sid),
-          api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
-          api.listDispatchLoads().catch(() => [] as RiderLoad[]),
+          api.listDispatchQueue().then((value) => ({ value })).catch((error: unknown) => ({ error })),
+          api.listDispatchLoads().then((value) => ({ value })).catch((error: unknown) => ({ error })),
           api.getStore(sid).catch(() => null),
         ]);
         setOrders(o);
         const assignedIds = new Set(o.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
         setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
         setInventory(inv);
-        setDispatchQueue(q);
-        setRiderLoads(loads);
+        if ('value' in q) {
+          setDispatchQueue(q.value);
+          setDispatchReadError('');
+        } else {
+          setDispatchReadError(friendlyError(q.error));
+        }
+        if ('value' in loads) {
+          setRiderLoads(loads.value);
+          setRiderLoadReadError('');
+        } else {
+          setRiderLoadReadError(friendlyError(loads.error));
+        }
         setStore(st);
         setDegraded(false);
         setLastSyncAt(new Date());
@@ -1712,8 +1728,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const renderDispatch = () => (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
-      <SectionTitle>Rider loads ({riderLoads.length})</SectionTitle>
-      {riderLoads.length === 0 ? (
+      <SectionTitle>Rider loads {riderLoadReadError ? '(unavailable)' : `(${riderLoads.length})`}</SectionTitle>
+      {riderLoadReadError ? (
+        <Card style={{ marginBottom: space.xs }}>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Rider availability unavailable</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>The rider list could not be refreshed. {riderLoadReadError}</Text>
+          <Btn title="Retry" variant="soft" compact onPress={() => void load({ quiet: true })} />
+        </Card>
+      ) : riderLoads.length === 0 ? (
         <Empty icon="truck" title="No riders online" sub="Riders appear when they ping location" />
       ) : (
         riderLoads.map((r) => (
@@ -1729,13 +1751,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         ))
       )}
       <View style={styles.rowBetween}>
-        <SectionTitle>Dispatch queue ({dispatchQueue.length})</SectionTitle>
+        <SectionTitle>Dispatch queue {dispatchReadError ? '(unavailable)' : `(${dispatchQueue.length})`}</SectionTitle>
         <Btn
           title="Auto-assign"
           variant="soft"
           compact
           loading={busy === 'auto-assign'}
-          disabled={dispatchQueue.length === 0}
+          disabled={Boolean(dispatchReadError) || dispatchQueue.length === 0}
           onPress={() =>
             Alert.alert('Auto-assign?', 'Assigns packed orders in the queue to riders.', [
               { text: 'Cancel', style: 'cancel' },
@@ -1744,7 +1766,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           }
         />
       </View>
-      {dispatchQueue.length === 0 ? (
+      {dispatchReadError ? (
+        <Card style={{ marginBottom: space.xs }}>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Dispatch queue unavailable</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>The queue could not be refreshed. No dispatch action is available until it is current. {dispatchReadError}</Text>
+          <Btn title="Retry" variant="soft" compact onPress={() => void load({ quiet: true })} />
+        </Card>
+      ) : dispatchQueue.length === 0 ? (
         <Empty icon="truck" title="Empty queue" sub="Pack orders first, then dispatch" />
       ) : (
         dispatchQueue.map((q) => {
