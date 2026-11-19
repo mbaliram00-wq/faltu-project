@@ -1152,10 +1152,26 @@ export async function addItemsToPaidOrder(
       });
     }
 
+    const currentOrder = await repo.findOrderById(orderId);
+    if (!currentOrder || currentOrder.buyerId !== actorId) throw notFound('Order');
+    if (currentOrder.totalPaisa !== mutation.baseTotalPaisa) {
+      throw conflict('Order total changed while add-items was pending; manual recovery is required', {
+        code: 'ADD_ITEMS_BASE_TOTAL_CHANGED',
+        expectedTotalPaisa: mutation.baseTotalPaisa,
+        actualTotalPaisa: currentOrder.totalPaisa,
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+    if (currentOrder.status !== 'PAYMENT_CONFIRMED' && currentOrder.status !== 'STORE_ACCEPTED') {
+      throw conflict('Order left the add-items window while mutation was pending', {
+        code: 'ADD_ITEMS_INVALID_STATUS',
+        status: currentOrder.status,
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+
     if (mutation.state === 'PREPARED') {
       await renewLease();
-      const order = await repo.findOrderById(orderId);
-      if (!order || order.buyerId !== actorId) throw notFound('Order');
       if (!deps.reserveLines) {
         throw conflict('Inventory reservation provider is unavailable', {
           code: 'ADD_ITEMS_STOCK_PROVIDER_UNAVAILABLE',
@@ -1163,7 +1179,7 @@ export async function addItemsToPaidOrder(
         });
       }
       const reserved = await deps.reserveLines(
-        order.storeId,
+        currentOrder.storeId,
         stockLines,
         actorId,
         mutation.stockOperationKey,
