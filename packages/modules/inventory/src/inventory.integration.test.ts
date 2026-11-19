@@ -297,6 +297,67 @@ describe('StockOperation journal (real PG)', () => {
     expect(recovered.discrepancies).toEqual([]);
   });
 
+  it('validates SOFT-to-HARD promotion identity for a substituted replacement', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId: originalProductId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const replacementProductId = randomUUID();
+    const orderId = randomUUID();
+    const base = `${orderId}:SUBSTITUTE:${originalProductId}`;
+
+    await prisma.product.create({
+      data: {
+        id: replacementProductId,
+        storeId,
+        name: 'Replacement Curd',
+        pricePaisa: 9000,
+        category: 'Dairy',
+      },
+    });
+    await svc.restock(originalProductId, storeId, 3);
+    await svc.restock(replacementProductId, storeId, 3);
+    await prisma.order.create({
+      data: {
+        id: orderId,
+        buyerId: buyer.id,
+        storeId,
+        status: 'PICKING',
+        items: {
+          create: [{
+            productId: replacementProductId,
+            substituteOfProductId: originalProductId,
+            quantity: 1,
+            unitPricePaisa: 9000,
+          }],
+        },
+      },
+    });
+    expect(await svc.reserveLines(storeId, [{ productId: originalProductId, quantity: 1 }])).toBe(true);
+    expect(await svc.softReserveLines(
+      storeId,
+      [{ productId: replacementProductId, quantity: 1 }],
+      undefined,
+      buyer.id,
+      `cart-hold:${orderId}`,
+    )).toBe(true);
+    expect(await svc.promoteLines(
+      storeId,
+      [{ productId: replacementProductId, quantity: 1 }],
+      buyer.id,
+      `${base}:promote`,
+    )).toBe(true);
+    expect(await svc.releaseLines(
+      storeId,
+      [{ productId: originalProductId, quantity: 1 }],
+      undefined,
+      `${base}:release`,
+    )).toBe(true);
+
+    const report = await svc.reconcileStore(storeId);
+    expect(report.stuckOperations).toEqual([]);
+    expect(report.discrepancies).toEqual([]);
+  });
+
   it('validates terminal stock journal kind, state, hash and effect quantities without mutation', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();
