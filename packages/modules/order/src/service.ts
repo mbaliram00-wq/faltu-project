@@ -1005,6 +1005,9 @@ export async function addItemsToPaidOrder(
     });
   }
 
+  const requestOrder = await repo.findOrderById(orderId);
+  if (!requestOrder || requestOrder.buyerId !== actorId) throw notFound('Order');
+
   const payloadHash = addItemsMutationHash(orderId, actorId, lines);
   const existing = await repo.findAddItemsMutation(orderId, actorId, idempotencyKey);
   if (existing && existing.payloadHash !== payloadHash) {
@@ -1020,6 +1023,16 @@ export async function addItemsToPaidOrder(
   if (existing?.state === 'FAILED') {
     throw conflict('This add-items request was rejected and compensated; use a new key for a new attempt', {
       code: existing.lastErrorCode ?? 'ADD_ITEMS_PREVIOUSLY_FAILED',
+    });
+  }
+
+  const pendingBeforeLease = await repo.findPendingAddItemsMutation(orderId);
+  if (pendingBeforeLease && pendingBeforeLease.buyerId !== actorId) throw notFound('Order');
+  if (pendingBeforeLease && pendingBeforeLease.key !== idempotencyKey) {
+    throw conflict('A previous add-items request must be recovered with its original Idempotency-Key before starting another add', {
+      code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+      retryWithSameIdempotencyKey: true,
+      pendingMutationState: pendingBeforeLease.state,
     });
   }
 
@@ -1039,6 +1052,15 @@ export async function addItemsToPaidOrder(
 
   try {
     let mutation = await repo.findAddItemsMutation(orderId, actorId, idempotencyKey);
+    const pendingUnderLease = await repo.findPendingAddItemsMutation(orderId);
+    if (pendingUnderLease && pendingUnderLease.buyerId !== actorId) throw notFound('Order');
+    if (pendingUnderLease && pendingUnderLease.key !== idempotencyKey) {
+      throw conflict('A previous add-items request must be recovered with its original Idempotency-Key before starting another add', {
+        code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+        retryWithSameIdempotencyKey: true,
+        pendingMutationState: pendingUnderLease.state,
+      });
+    }
     if (mutation && mutation.payloadHash !== payloadHash) {
       throw conflict('Idempotency-Key reused with a different add-items payload', {
         code: 'IDEMPOTENCY_KEY_CONFLICT',
@@ -1056,10 +1078,8 @@ export async function addItemsToPaidOrder(
     }
 
     if (!mutation) {
-      const order = await repo.findOrderById(orderId);
-      if (!order) throw notFound('Order');
-      // Ownership is enforced in the service even when the route has checked it.
-      if (order.buyerId !== actorId) throw notFound('Order');
+      // Owner was verified before reading or exposing any pending mutation.
+      const order = requestOrder;
       if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
         throw conflict(`Can only add items when PAYMENT_CONFIRMED or STORE_ACCEPTED (got ${order.status})`, {
           code: 'ADD_ITEMS_INVALID_STATUS',
