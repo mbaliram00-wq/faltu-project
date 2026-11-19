@@ -148,6 +148,7 @@ let searchDeliveryByStore: Record<string, 'available' | 'unavailable' | 'unknown
 let searchDeliveryPinKey = 'no-pin';
 let searchDeliveryRequestId = 0;
 const SEARCH_PAGE_SIZE = 20;
+const HOME_CATALOG_PAGE_SIZE = 20;
 let searchOffset = 0;
 let searchTotal = 0;
 let searchHasMore = false;
@@ -1248,7 +1249,9 @@ async function loadProducts() {
   const listEl = document.querySelector('#products ul.list');
   if (listEl) listEl.innerHTML = skeletonRows(4, 'li');
   const reqId = ++productsRequestId;
+  const isHomeCatalog = typeof window !== 'undefined' && window.location.pathname === '/';
   const result = await client().searchCatalog(selectedStoreId, {
+    ...(isHomeCatalog ? { limit: HOME_CATALOG_PAGE_SIZE, offset: 0 } : {}),
     // Grocery search is product search — send q always. Restaurants mode with
     // searchMode='restaurants' treats q as a store name (handled above) and
     // must not filter products by it.
