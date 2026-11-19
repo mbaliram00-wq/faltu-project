@@ -75,5 +75,5 @@ export function formatPartnerSupportMessage(
   if (!topic || !trimmed) return '';
   const label = language === 'hi' ? topic.labelHi : topic.label;
   const heading = language === 'hi' ? 'विषय' : 'Topic';
-  return `${heading}: ${label}\\n\\n${trimmed}`;
+  return `${heading}: ${label}\n\n${trimmed}`;
 }
