@@ -382,7 +382,7 @@
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 3 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 4 tests |
-| `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 15 tests |
+| `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 16 tests |
 | `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.integration.test.ts` | payout-settlement | 3 tests |
