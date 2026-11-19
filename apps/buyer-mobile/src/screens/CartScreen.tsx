@@ -40,6 +40,7 @@ import { pdpDiscount } from '../utils/pdpState';
 import { useCityDelivery } from '../hooks/useCityDelivery';
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { useService } from '../state/ServiceContext';
+import { useLocale } from '../i18n/LocaleProvider';
 import { showCartClear } from '../utils/cartControls';
 import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../utils/deliveryFee';
 
@@ -51,7 +52,12 @@ export function CartScreen() {
   const [status, setStatus] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [priceChanges, setPriceChanges] = useState<PriceChange[]>([]);
-  const [stockAvailability, setStockAvailability] = useState<Record<string, number | null>>({});
+  const [stockResult, setStockResult] = useState<{
+    key: string;
+    state: 'idle' | 'checking' | 'verified' | 'error';
+    available: Record<string, number | null>;
+  }>({ key: '', state: 'idle', available: {} });
+  const [stockRetry, setStockRetry] = useState(0);
   const { cart, setQty, adjustQty, removeFromCart, clearCart, reorder, loadCart, checkoutState, loadError, hydrated, loading, addToCart, cartItems } = useCart();
   const { favorites: favIds, toggleFavorite } = useFavorites();
   const [reorderOpen, setReorderOpen] = useState(false);
@@ -64,6 +70,16 @@ export function CartScreen() {
   const navigation = useNavigation();
   const { stores, products } = useCatalog();
   const { mode } = useService();
+  const { t } = useLocale();
+  // Bind each stock result to the exact store and item quantities in this cart.
+  const stockKey = String(cart?.storeId ?? '') + '|' + (cart?.items ?? [])
+    .map((item: any) => String(item.productId) + ':' + Number(item.quantity ?? 0))
+    .sort()
+    .join(',');
+  const stockCheckState = (cart?.items?.length ?? 0) === 0
+    ? 'idle'
+    : stockResult.key === stockKey ? stockResult.state : 'checking';
+  const stockAvailability = stockResult.key === stockKey ? stockResult.available : {};
 
   // Home feed only carries grocery products, so restaurant cart lines have no
   // name/price match there. Fetch the cart's store menu once and merge it.
