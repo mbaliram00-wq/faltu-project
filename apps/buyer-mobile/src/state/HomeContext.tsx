@@ -383,7 +383,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         setStatus(errorMessage(e));
       } finally {
         addItemsInFlight.current.delete(inFlightKey);
-        setLoading(false);
+        setLoading(addItemsInFlight.current.size > 0);
       }
     },
     [api, recentOrders],
