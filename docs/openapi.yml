@@ -1703,7 +1703,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ErrorBody'
         '429':
           $ref: '#/components/responses/RateLimited'
     get:
