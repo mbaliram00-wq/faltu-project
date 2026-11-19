@@ -499,7 +499,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/orders/:id/tip` | Buyer owner | Stage 40: post-delivery tip add-on (Redis; no PSP) |
 | `PATCH` | `/orders/:id/tip` | Buyer owner | Stage 55: edit post-delivery tip (must already exist) |
 | `DELETE` | `/orders/:id/tip` | Buyer owner | Stage 56: remove post-delivery tip |
-| `POST` | `/orders/:id/items` | Buyer owner | Requires `Idempotency-Key`; add items within 5 min of payment confirmation; durable resumable stock/payment/order saga; retries reuse the same key, a new intentional add uses a new key; lines accept `customizations[]` (priced add-ons fold into unit price) |
+| `POST` | `/orders/:id/items` | Buyer owner | Requires `Idempotency-Key`; add items within 5 min of payment confirmation; durable resumable stock/payment/order saga; retries reuse the same key, a new intentional add uses a new key; lines accept `customizations[]`; active add-on prices are resolved server-side and client-supplied `pricePaisa` is ignored |
 | `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code?, evidence? }` (evidence requires code or reason, max 4 × 500 chars) |
 | `POST` | `/orders/:id/return/complete` | Ops roles | Complete return → `RETURNED` + restock + auto-refund meta |
 | `POST` | `/orders/:id/delivery-proof/otp` | rider/ops | Request delivery OTP challenge; code sent to buyer, only its hash stored |
