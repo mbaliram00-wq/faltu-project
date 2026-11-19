@@ -75,6 +75,13 @@ export function ProductDetailScreen() {
   const [related, setRelated] = useState<StoreProduct[]>([]);
   const [imageFailed, setImageFailed] = useState(false);
   const [store, setStore] = useState<Store | null>(null);
+  const openedRef = useRef<string | null>(null);
+  const productRequestId = useRef(0);
+
+  // Cross-store adds must go through the conflict dialog — direct addToCart
+  // silently wipes the other store's cart server-side. storeId comes from the
+  // product itself (source of truth), never the route alone.
+  const storeId: string = product?.storeId ?? routeStoreId ?? '';
   const outletProbeKey = storeId + ':' + (hasDeliveryPin ? String(lat) + ':' + String(lng) : 'no-pin');
   const [outletProbe, setOutletProbe] = useState<{ key: string; state: SearchOutletAvailability }>({ key: '', state: 'unknown' });
   const outletDeliveryState = outletProbe.key === outletProbeKey
@@ -88,13 +95,6 @@ export function ProductDetailScreen() {
         ? t('search.deliveryChecking')
         : hasDeliveryPin ? t('search.deliveryUnknown') : t('search.deliverySetAddress');
   const outletCanAdd = outletDeliveryState === 'available';
-  const openedRef = useRef<string | null>(null);
-  const productRequestId = useRef(0);
-
-  // Cross-store adds must go through the conflict dialog — direct addToCart
-  // silently wipes the other store's cart server-side. storeId comes from the
-  // product itself (source of truth), never the route alone.
-  const storeId: string = product?.storeId ?? routeStoreId ?? '';
   const currentStore = store?.id === storeId ? store : null;
   const isFoodProduct = Boolean(currentStore?.cuisine?.trim());
   const { handleAddToCart, dialog } = useCartConflict(storeId);
