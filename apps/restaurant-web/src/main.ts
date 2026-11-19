@@ -534,9 +534,13 @@ async function refresh() {
   if (INTAKE_ROLES.has(String(me?.role ?? '')) && sid) {
     const requestedSupportScope = `${String(me?.sub ?? '')}|${String(me?.role ?? '')}|${sid}`;
     if (supportCasesScopeKey !== requestedSupportScope) {
-      // Never display a previous user's or outlet's support cases.
+      // Never display a previous user's or outlet's support cases or filters.
       supportCases = [];
       supportCasesScopeKey = requestedSupportScope;
+      supportCaseFilter = 'all';
+      supportCaseSearch = '';
+      supportNewTopic = 'orders';
+      supportReplyDrafts.clear();
     }
     try {
       supportCases = await api.getStoreSupportCases(sid);
