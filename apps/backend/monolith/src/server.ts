@@ -2506,6 +2506,25 @@ const dispatchDeps = {
             await redis.set(cacheKey, JSON.stringify(session), 'EX', durationSeconds);
             await redis.sadd(indexKey, riderId);
             await redis.expire(indexKey, durationSeconds);
+
+            // Close the provider-allocation race: if reassignment/cancellation
+            // occurred while Exotel was allocating, revoke before returning.
+            const latest = await prisma.dispatchAssignment.findUnique({
+              where: { orderId },
+              select: {
+                riderId: true,
+                order: { select: { status: true } },
+              },
+            });
+            if (
+              !latest ||
+              latest.riderId !== riderId ||
+              !['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'FAILED_DELIVERY', 'RE_ATTEMPT'].includes(latest.order.status)
+            ) {
+              await revokeMaskedContactSession(orderId, riderId);
+              throw new AppError(404, 'NOT_FOUND', 'Active delivery assignment not found');
+            }
+
             // Metadata-only audit: never log either party's phone or the dialed number.
             logger.info(
               { riderId, orderId, providerAllocationId: allocation.allocationId, expiresAt },
