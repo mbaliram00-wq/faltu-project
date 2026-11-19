@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { WEB_LOCALES, WEB_LOCALE_DICTIONARIES, WEB_LOCALE_STORAGE_KEY, translateWebLocale } from './LocaleProvider';
+
+describe('buyer web locale dictionaries', () => {
+  it('keeps English, Hindi and Bhojpuri on the same unique key set', () => {
+    const enKeys = Object.keys(WEB_LOCALE_DICTIONARIES.en).sort();
+    for (const locale of WEB_LOCALES) {
+      const keys = Object.keys(WEB_LOCALE_DICTIONARIES[locale]);
+      expect(new Set(keys).size, `${locale} duplicate keys`).toBe(keys.length);
+      expect(keys.sort(), locale).toEqual(enKeys);
+    }
+  });
+
+  it('translates the buyer's core navigation and checkout language choices', () => {
+    expect(translateWebLocale('en', 'nav.orders')).toBe('Orders');
+    expect(translateWebLocale('hi', 'nav.orders')).toBe('ऑर्डर');
+    expect(translateWebLocale('bho', 'home.whatsOnMind')).toBe('आज रउरा का चाहीं?');
+    expect(translateWebLocale('hi', 'checkout.paymentFailed')).toContain('कार्ट सुरक्षित है');
+  });
+
+  it('falls back to English and then to the original key', () => {
+    expect(translateWebLocale('bho', 'nav.signIn')).toBe('साइन इन');
+    expect(translateWebLocale('hi', 'key.not.present')).toBe('key.not.present');
+  });
+
+  it('persists locale under an app-specific storage key', () => {
+    expect(WEB_LOCALE_STORAGE_KEY).toBe('faltu:web:locale');
+  });
+});
+
+describe('buyer web locale provider wiring', () => {
+  const read = (path: string) =>
+    readFileSync(new URL(path, import.meta.url), 'utf8');
+
+  it('mounts locale context around the buyer routes', () => {
+    const app = read('../../App.tsx');
+    expect(app).toContain('<LocaleProvider>');
+    expect(app).toContain('</LocaleProvider>');
+  });
+
+  it('exposes the language selector in the shared navigation', () => {
+    const nav = read('../NavBar.tsx');
+    expect(nav).toContain('useWebLocale');
+    expect(nav).toContain('value={locale}');
+    expect(nav).toContain('value="hi"');
+    expect(nav).toContain('value="bho"');
+  });
+
+  it('uses one locale context on Home, Search, Cart, Orders and transactional routes', () => {
+    const screens = [
+      '../HomePage.tsx',
+      '../SearchPage.tsx',
+      '../CartPage.tsx',
+      '../OrderHistoryPage.tsx',
+      '../CheckoutPage.tsx',
+      '../StoreDetailPage.tsx',
+      '../OrderTrackingPage.tsx',
+    ];
+    for (const screen of screens) {
+      expect(read(screen), screen).toContain('useWebLocale');
+    }
+  });
+});
