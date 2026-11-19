@@ -1400,6 +1400,63 @@ describe('substituteOrderItem', () => {
     );
   });
 
+  it('reserves and releases the aggregate quantity across duplicate source-product lines', async () => {
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce({
+        ...pickingOrder(),
+        items: [
+          { productId: fromProductId, quantity: 2, unitPricePaisa: 1000, customizations: [{ name: 'Size', value: 'Small' }] },
+          { productId: fromProductId, quantity: 3, unitPricePaisa: 1100, customizations: [{ name: 'Size', value: 'Large' }] },
+        ],
+      } as never)
+      .mockResolvedValueOnce({
+        ...pickingOrder(),
+        items: [
+          { productId: toProductId, quantity: 2, unitPricePaisa: 1200, substituteOfProductId: fromProductId },
+          { productId: toProductId, quantity: 3, unitPricePaisa: 1200, substituteOfProductId: fromProductId },
+        ],
+      } as never);
+    vi.mocked(prisma.product.findFirst)
+      .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
+      .mockResolvedValueOnce({ pricePaisa: 1200, category: 'Dairy' } as never);
+    vi.mocked(prisma.orderItem.updateMany).mockResolvedValue({ count: 2 } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    const onSubstituted = vi.fn().mockResolvedValue(undefined);
+
+    const result = await substituteOrderItem(
+      orderId,
+      fromProductId,
+      toProductId,
+      { storeId, sub: 'picker-1' },
+      { reserveLines, releaseLines, onSubstituted },
+    );
+
+    expect(result.items).toHaveLength(2);
+    expect(result.substitutionDeltaPaisa).toBe(700);
+    expect(reserveLines).toHaveBeenCalledOnce();
+    expect(reserveLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId: toProductId, quantity: 5 }],
+      buyerId,
+      `${orderId}:SUBSTITUTE:${fromProductId}`,
+    );
+    expect(releaseLines).toHaveBeenCalledOnce();
+    expect(releaseLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId: fromProductId, quantity: 5 }],
+      undefined,
+      `${orderId}:SUBSTITUTE:${fromProductId}:release`,
+    );
+    expect(onSubstituted).toHaveBeenCalledWith(
+      expect.objectContaining({ items: expect.arrayContaining([
+        expect.objectContaining({ productId: toProductId, quantity: 2 }),
+        expect.objectContaining({ productId: toProductId, quantity: 3 }),
+      ]) }),
+      expect.objectContaining({ quantity: 5, deltaPaisa: 700 }),
+    );
+  });
+
   it('rejects a same-store picker who did not claim this order', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValueOnce({
       ...pickingOrder(),
