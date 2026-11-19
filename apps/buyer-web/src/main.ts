@@ -47,6 +47,11 @@ import {
 import { prefersReducedMotion, escapeHtml, short, paisa, bindEvent } from '@faltu/utils/ui';
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { correctTypo, fuzzyMatch } from './lib/search';
+import {
+  clearAddItemsRequestKey,
+  getOrCreateAddItemsRequestKey,
+  isTerminalAddItemsError,
+} from './lib/add-items-idempotency.js';
 import { productBadges } from './lib/product-badges';
 import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
@@ -88,6 +93,7 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 
 let root: HTMLElement | null = null;
+const addItemsInFlight = new Set<string>();
 
 /** Mount point setter — called by React VanillaHost before init(). */
 export function setRootElement(el: HTMLElement | null): void {
@@ -4422,20 +4428,48 @@ bindEvent(document.querySelector('#clearIntent'), 'click', () => {
         setStatus('No PAYMENT_CONFIRMED order in list');
         return;
       }
-      void client()
-        .addOrderItems(String(open.id), [{ productId, quantity: 1 }])
-        .then((o) => {
+      const orderId = String(open.id);
+      const inFlightKey = `${orderId}:${productId}:1`;
+      if (addItemsInFlight.has(inFlightKey)) return;
+      addItemsInFlight.add(inFlightKey);
+      void (async () => {
+        try {
+          // Save the request identity before POST. A timeout after a server
+          // commit must reuse the key instead of reserving/charging/appending
+          // the same intentional add a second time.
+          const idempotencyKey = getOrCreateAddItemsRequestKey(
+            localStorage,
+            orderId,
+            productId,
+            1,
+          );
+          const o = await client().addOrderItems(
+            orderId,
+            [{ productId, quantity: 1 }],
+            { idempotencyKey },
+          );
+          // The server has durably completed the request. A failed cleanup is
+          // harmless: the next tap will replay this completed key safely.
+          try { clearAddItemsRequestKey(localStorage, orderId, productId, 1); } catch { /* replay remains safe */ }
           lastOrder = o;
           const sec = Math.ceil((o.addItemsWindowMsRemaining ?? 0) / 1000);
-          const pay =
-            o.paymentAmountPaisa != null ? ` · pay ${o.paymentAmountPaisa}p` : '';
+          const pay = o.paymentAmountPaisa != null ? ` · pay ${o.paymentAmountPaisa}p` : '';
           setStatus(
             `Added +${o.addedPaisa ?? '?'}p → total ${o.totalPaisa}p${pay} · window ${sec}s left`,
           );
-          return loadOrders();
-        })
-        .then(() => render())
-        .catch((e) => setStatus(friendlyError(e)));
+          await loadOrders().catch(() => undefined);
+          render();
+        } catch (e) {
+          if (isTerminalAddItemsError(e)) {
+            try { clearAddItemsRequestKey(localStorage, orderId, productId, 1); } catch { /* no retry key to clear */ }
+          }
+          // Network/timeouts and ADD_ITEMS_RECOVERY_REQUIRED retain the same
+          // key so an explicit next tap resumes the server-side saga.
+          setStatus(friendlyError(e));
+        } finally {
+          addItemsInFlight.delete(inFlightKey);
+        }
+      })();
     });
   });
   document.querySelectorAll('[data-cart]').forEach((btn) => {
