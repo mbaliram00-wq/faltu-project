@@ -343,12 +343,12 @@ export function CartScreen() {
   // One disabled state, one stated reason — the CTA never silently refuses.
   const ctaDisabled = placing || needMorePaisa > 0 || blockers.length > 0;
   const ctaLabel = placing
-    ? 'Placing…'
+    ? t('checkout.placing')
     : blockers.length > 0
-      ? 'Unavailable items in cart'
+      ? t('cart.unavailableItems')
       : needMorePaisa > 0
-        ? `Add ${formatPaisa(needMorePaisa)} more`
-        : 'Proceed to checkout';
+        ? t('cart.addMore').replace('{amount}', formatPaisa(needMorePaisa))
+        : t('cart.proceed');
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -358,21 +358,21 @@ export function CartScreen() {
       contentContainerStyle={{ paddingBottom: bottomPad }}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.title} accessibilityRole="header">Cart ({cartLines.length})</Text>
+      <Text style={styles.title} accessibilityRole="header">{t('cart.title').replace('{count}', String(cartLines.length))}</Text>
       {cartStore ? (
         <Text
           style={styles.storeLine}
           testID="cart-store-context"
-          accessibilityLabel={`Ordering from ${cartStore.name}, ${cartStore.cuisine ?? 'Grocery'}`}
+          accessibilityLabel={t('cart.orderingFrom').replace('{store}', cartStore.name).replace('{cuisine}', cartStore.cuisine ?? t('service.grocery'))}
         >
           {cartStore.name} · {cartStore.cuisine ?? 'Grocery'}
         </Text>
       ) : null}
 
       {(checkoutState.phase === 'FAILED' || checkoutState.phase === 'UNKNOWN') ? (
-        <Text style={styles.status}>Payment didn’t go through. Your cart is safe.</Text>
+        <Text style={styles.status}>{t('cart.paymentFailed')}</Text>
       ) : checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING' || checkoutState.phase === 'CONFIRMING' ? (
-        <Text style={styles.status}>Placing order…</Text>
+        <Text style={styles.status}>{t('cart.placingOrder')}</Text>
       ) : null}
       {stockCheckState === 'checking' ? (
         <Text style={styles.status} testID="cart-stock-checking" accessibilityLiveRegion="polite">
@@ -394,7 +394,7 @@ export function CartScreen() {
         </View>
       ) : null}
       {needMorePaisa > 0 ? (
-        <Text style={styles.status}>Add {formatPaisa(needMorePaisa)} more to meet the minimum order.</Text>
+        <Text style={styles.status}>{t('cart.minimum').replace('{amount}', formatPaisa(needMorePaisa))}</Text>
       ) : null}
       {status ? (
         <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
@@ -406,7 +406,7 @@ export function CartScreen() {
           <TouchableOpacity
             onPress={() => setPriceChanges([])}
             accessibilityRole="button"
-            accessibilityLabel="Dismiss price update"
+            accessibilityLabel={t('cart.dismissPrice')}
             hitSlop={10}
           >
             <Feather name="x" size={14} color={colors.statusWarning} />
@@ -417,12 +417,12 @@ export function CartScreen() {
         <View style={styles.priceAlert} testID="cart-load-error" accessibilityLiveRegion="polite">
           <Feather name="refresh-cw" size={14} color={colors.statusWarning} />
           <Text style={[type.caption, { color: colors.statusWarning, flex: 1 }]}>
-            Couldn’t refresh your cart — showing what we have.
+            {t('cart.loadError')}
           </Text>
           <TouchableOpacity
             onPress={() => void loadCart()}
             accessibilityRole="button"
-            accessibilityLabel="Retry loading cart"
+            accessibilityLabel={t('cart.retryLoad')}
             hitSlop={10}
           >
             <Feather name="rotate-cw" size={14} color={colors.statusWarning} />
@@ -450,12 +450,12 @@ export function CartScreen() {
         ) : (
           <EmptyStateView
             kind="cart"
-            ctaLabel={mode === 'grocery' ? 'Browse Grocery' : 'Browse Food'}
+            ctaLabel={mode === 'grocery' ? t('cart.browseGrocery') : t('cart.browseFood')}
             onCTA={() => (navigation as any).navigate('home')}
           />
         )
       ) : (
-        <View accessibilityRole="list" accessibilityLabel={`Cart items, ${cartLines.length} items`}>
+        <View accessibilityRole="list" accessibilityLabel={t('cart.listLabel').replace('{count}', String(cartLines.length))}>
           {cartLines.map((item: any) => (
             <CartItemRow
               key={String(item.productId)}
@@ -471,7 +471,7 @@ export function CartScreen() {
 
       {cartLines.length > 0 && recs.length > 0 ? (
         <View testID="cart-recs" style={{ marginTop: 8 }}>
-          <SectionHeader title="Complete your basket" subtitle="Often bought together" />
+          <SectionHeader title={t('cart.completeBasket')} subtitle={t('cart.oftenBought')} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
             {recs.map((item: any) => {
               const id = String(item.id);
@@ -502,10 +502,10 @@ export function CartScreen() {
         savingsPaisa={savingsPaisa}
         deliveryPaisa={deliveryPaisa}
         discountPaisa={promo.discountPaisa}
-        discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
+        discountLabel={promoCode.trim() ? t('cart.promoLabel').replace('{code}', promoCode.trim()) : undefined}
         deliveryHint={
           deliveryPaisa != null && freeDeliveryGap > 0
-            ? `Add ${formatPaisa(freeDeliveryGap)} more for free delivery`
+            ? t('cart.freeDelivery').replace('{amount}', formatPaisa(freeDeliveryGap))
             : null
         }
         freeDeliveryProgress={freeDeliveryProgress}
@@ -513,12 +513,12 @@ export function CartScreen() {
 
       <TextInput
         style={styles.input}
-        placeholder="Promo code"
+        placeholder={t('cart.promoCode')}
         value={promoCode}
         onChangeText={setPromoCode}
         autoCapitalize="characters"
         placeholderTextColor={colors.textMuted}
-        accessibilityLabel="Promo code"
+        accessibilityLabel={t('cart.promoCode')}
         testID="cart-promo"
       />
       {promoCode.trim() ? (
@@ -538,12 +538,12 @@ export function CartScreen() {
           accessibilityLiveRegion="polite"
         >
           {promo.checking
-            ? 'Checking code…'
+            ? t('cart.promoChecking')
             : promo.error
               ? promo.error
               : promo.missingPaisa > 0
-                ? `Add ${formatPaisa(promo.missingPaisa)} more for this promo`
-                : `Promo ${promo.preview?.code ?? promoCode.trim().toUpperCase()} applies at checkout`}
+                ? t('cart.promoMissing').replace('{amount}', formatPaisa(promo.missingPaisa))
+                : t('cart.promoApplies').replace('{code}', promo.preview?.code ?? promoCode.trim().toUpperCase())}
         </Text>
       ) : null}
         </>
@@ -553,44 +553,44 @@ export function CartScreen() {
         <TouchableOpacity
           style={styles.textBtn}
           accessibilityRole="button"
-          accessibilityLabel="Order again"
+          accessibilityLabel={t('cart.orderAgain')}
           onPress={() => {
             if (cartLines.length) setReorderOpen(true);
             else void handleReorder();
           }}
         >
-          <Text style={[type.label, { color: colors.textMuted }]}>Order again</Text>
+          <Text style={[type.label, { color: colors.textMuted }]}>{t('cart.orderAgain')}</Text>
         </TouchableOpacity>
         {showCartClear(cartLines.length) ? (
           <TouchableOpacity
             style={styles.textBtn}
             testID="cart-clear"
             accessibilityRole="button"
-            accessibilityLabel="Clear cart"
+            accessibilityLabel={t('cart.clear')}
             onPress={() => setClearOpen(true)}
           >
-            <Text style={[type.label, { color: colors.danger }]}>Clear</Text>
+            <Text style={[type.label, { color: colors.danger }]}>{t('cart.clear')}</Text>
           </TouchableOpacity>
         ) : null}
       </View>
       <DialogModal
         visible={reorderOpen}
-        title="Replace cart?"
-        body="This replaces your current cart with the previous order."
+        title={t('cart.replaceTitle')}
+        body={t('cart.replaceBody')}
         onClose={() => setReorderOpen(false)}
         actions={[
-          { label: 'Cancel', kind: 'secondary', onPress: () => undefined },
-          { label: 'Replace', kind: 'destructive', onPress: () => { void handleReorder(); } },
+          { label: t('orders.keepIt'), kind: 'secondary', onPress: () => undefined },
+          { label: t('cart.replace'), kind: 'destructive', onPress: () => { void handleReorder(); } },
         ]}
       />
       <DialogModal
         visible={clearOpen}
-        title="Clear cart?"
-        body="This removes all items from your cart."
+        title={t('cart.clearTitle')}
+        body={t('cart.clearBody')}
         onClose={() => setClearOpen(false)}
         actions={[
-          { label: 'Keep items', kind: 'secondary', onPress: () => undefined },
-          { label: 'Clear cart', kind: 'destructive', onPress: () => { void handleClearCart(); } },
+          { label: t('cart.keepItems'), kind: 'secondary', onPress: () => undefined },
+          { label: t('cart.clear'), kind: 'destructive', onPress: () => { void handleClearCart(); } },
         ]}
       />
     </ScrollView>
@@ -609,7 +609,7 @@ export function CartScreen() {
         ]}
       >
         <View style={{ flex: 1 }}>
-          <Text style={[type.caption, { color: colors.textMuted }]}>To pay</Text>
+          <Text style={[type.caption, { color: colors.textMuted }]}>{t('cart.toPay')}</Text>
           <Text style={[type.section, { color: colors.price }]} testID="cart-to-pay">
             {formatPaisa(toPayPaisa)}
           </Text>
@@ -627,7 +627,7 @@ export function CartScreen() {
           accessibilityRole="button"
           accessibilityState={{ disabled: ctaDisabled, busy: placing }}
           accessibilityLabel={
-            ctaDisabled ? `${ctaLabel}, ${formatPaisa(toPayPaisa)}` : `Proceed to checkout, ${formatPaisa(toPayPaisa)}`
+            ctaDisabled ? `${ctaLabel}, ${formatPaisa(toPayPaisa)}` : `${t('cart.proceed')}, ${formatPaisa(toPayPaisa)}`
           }
           onPress={goCheckout}
         >
