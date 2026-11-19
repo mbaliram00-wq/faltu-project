@@ -109,8 +109,9 @@ const EN: Dict = {
   'safety.sos': 'SOS',
   'safety.shareTrip': 'Share trip',
   'safety.heading': 'SAFETY',
-  'safety.contactCustomer': 'Contact customer (unavailable)',
-  'safety.contactCustomerHint': 'Customer contact is not available in this build (no backend relay). Use the delivery code or Share trip.',
+  'safety.contactCustomer': 'Call customer',
+  'safety.contactCustomerUnavailable': 'Customer calling unavailable',
+  'safety.contactCustomerHint': 'Opens the phone dialer with a short-lived masked number. Neither party’s real number is shown.',
 
   'earnings.heading': 'EARNINGS',
   'inbox.heading': 'Notifications',
@@ -504,8 +505,9 @@ const HI: Dict = {
   'safety.sos': 'SOS',
   'safety.shareTrip': 'ट्रिप शेयर करें',
   'safety.heading': 'सुरक्षा',
-  'safety.contactCustomer': 'ग्राहक से संपर्क (उपलब्ध नहीं)',
-  'safety.contactCustomerHint': 'इस बिल्ड में ग्राहक संपर्क उपलब्ध नहीं (कोई बैकएंड रिले नहीं). डिलीवरी कोड या ट्रिप शेयर का उपयोग करें।',
+  'safety.contactCustomer': 'ग्राहक को कॉल करें',
+  'safety.contactCustomerUnavailable': 'ग्राहक कॉल सुविधा उपलब्ध नहीं',
+  'safety.contactCustomerHint': 'फ़ोन डायलर में अस्थायी मास्क किया हुआ नंबर खुलेगा। किसी का असली नंबर साझा नहीं होगा।',
 
   'earnings.heading': 'कमाई',
   'inbox.heading': 'सूचनाएँ',
