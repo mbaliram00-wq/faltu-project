@@ -10,7 +10,7 @@ import { EmptyStateView } from '../components/EmptyStateView';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
 import { RETURN_REASON_CODES } from '@faltu/api-client';
 import { useLocale } from '../i18n/LocaleProvider';
 
@@ -127,7 +127,7 @@ export function ReturnsScreen() {
           >
             <Text style={[type.bodyStrong, { color: colors.text }]}>{t('returns.alreadyRequested')}</Text>
             <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
-              {statusLabel(String(existingPending.status))} · {t(REASON_KEYS[existingPending.reasonCode as keyof typeof REASON_KEYS] ?? 'returns.reasons.other')} · see status below
+              {localizedStatusLabel(String(existingPending.status), t)} · {t(REASON_KEYS[existingPending.reasonCode as keyof typeof REASON_KEYS] ?? 'returns.reasons.other')} · see status below
             </Text>
           </View>
         ) : (
@@ -201,7 +201,7 @@ export function ReturnsScreen() {
             <View style={styles.card}>
               <View style={{ flex: 1 }}>
                 <Text style={[type.bodyStrong, { color: colors.text }]}>
-                  {statusLabel(String(item.status ?? ''))} · {t(REASON_KEYS[item.reasonCode as (typeof REASONS)[number]] ?? 'returns.reasons.other')}
+                  {localizedStatusLabel(String(item.status ?? ''), t)} · {t(REASON_KEYS[item.reasonCode as (typeof REASONS)[number]] ?? 'returns.reasons.other')}
                 </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
                   {String(item.orderId).slice(0, 8)} · {item.resolutionType ?? '—'}
