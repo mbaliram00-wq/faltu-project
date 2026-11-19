@@ -66,7 +66,6 @@ export function isTerminalAddItemsError(error: unknown): boolean {
   return code !== null && new Set([
     'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
     'ADD_ITEMS_PREVIOUSLY_FAILED',
-    'ADD_ITEMS_INVALID_STATUS',
     'ADD_ITEMS_WINDOW_EXPIRED',
     'FEATURE_DISABLED',
     'FEATURE_FLAG_UNAVAILABLE',
