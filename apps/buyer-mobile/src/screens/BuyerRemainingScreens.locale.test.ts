@@ -12,6 +12,8 @@ const filters = read('../components/FiltersSheet.tsx');
 const screenHeader = read('../components/ScreenHeader.tsx');
 const tracking = read('./OrderTrackingScreen.tsx');
 const orders = read('./OrdersScreen.tsx');
+const addressPicker = read('./AddressPickerScreen.tsx');
+const emptyState = read('../components/EmptyStateView.tsx');
 
 describe('remaining buyer screen localization', () => {
   it('localizes Category Grid search, empty filters, counts and actions', () => {
@@ -52,6 +54,18 @@ describe('remaining buyer screen localization', () => {
     expect(filters).toContain("t('filters.priceLowHigh')");
     expect(filters).toContain("t('filters.apply')");
     expect(screenHeader).toContain("t('detail.back')");
+  });
+
+  it('announces GPS permission failure and exposes a stable address-picker selector', () => {
+    expect(addressPicker).toContain('testID="address-use-gps"');
+    expect(addressPicker).toContain("if (!fix) {");
+    expect(addressPicker).toContain("toast('error', t('addr.locationUnavailable'))");
+  });
+
+  it('exposes locale-independent identifiers for empty address-book recovery', () => {
+    expect(emptyState).toContain('testID={`empty-state-${kind}`}');
+    expect(emptyState).toContain('testID={`empty-state-title-${kind}`}');
+    expect(emptyState).toContain('testID="empty-state-cta"');
   });
 
   it('localizes rider distance, return references and event timestamps', () => {
