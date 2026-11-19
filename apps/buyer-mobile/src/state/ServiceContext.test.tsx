@@ -22,6 +22,10 @@ vi.mock('../theme/ThemeProvider', () => ({
   useIsDark: () => false,
 }));
 
+vi.mock('../i18n/LocaleProvider', () => ({
+  useLocale: () => ({ t: (key: string) => key }),
+}));
+
 describe('ServiceContext', () => {
   beforeEach(() => {
     Object.keys(store).forEach((k) => delete store[k]);
