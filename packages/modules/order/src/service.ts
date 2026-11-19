@@ -1078,8 +1078,10 @@ export async function addItemsToPaidOrder(
     }
 
     if (!mutation) {
-      // Owner was verified before reading or exposing any pending mutation.
-      const order = requestOrder;
+      // Re-read under the per-order lease. The pre-lease snapshot can be stale
+      // if another add-items request or order transition completed meanwhile.
+      const order = await repo.findOrderById(orderId);
+      if (!order || order.buyerId !== actorId) throw notFound('Order');
       if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
         throw conflict(`Can only add items when PAYMENT_CONFIRMED or STORE_ACCEPTED (got ${order.status})`, {
           code: 'ADD_ITEMS_INVALID_STATUS',
@@ -1183,7 +1185,20 @@ export async function addItemsToPaidOrder(
 
     const currentOrder = await repo.findOrderById(orderId);
     if (!currentOrder || currentOrder.buyerId !== actorId) throw notFound('Order');
+    const failBeforeStockEffect = async (code: string) => {
+      if (mutation.state !== 'PREPARED') return;
+      const failed = await repo.failPreparedAddItemsMutation(mutation.id, code);
+      if (!failed) {
+        // Another worker may have advanced the saga after this worker's read.
+        // Never overwrite that worker's durable progress.
+        throw conflict('Add-items mutation advanced during validation; retry with the same key', {
+          code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+          retryWithSameIdempotencyKey: true,
+        });
+      }
+    };
     if (currentOrder.totalPaisa !== mutation.baseTotalPaisa) {
+      await failBeforeStockEffect('ADD_ITEMS_BASE_TOTAL_CHANGED');
       throw conflict('Order total changed while add-items was pending; manual recovery is required', {
         code: 'ADD_ITEMS_BASE_TOTAL_CHANGED',
         expectedTotalPaisa: mutation.baseTotalPaisa,
@@ -1192,6 +1207,7 @@ export async function addItemsToPaidOrder(
       });
     }
     if (currentOrder.status !== 'PAYMENT_CONFIRMED' && currentOrder.status !== 'STORE_ACCEPTED') {
+      await failBeforeStockEffect('ADD_ITEMS_INVALID_STATUS');
       throw conflict('Order left the add-items window while mutation was pending', {
         code: 'ADD_ITEMS_INVALID_STATUS',
         status: currentOrder.status,
