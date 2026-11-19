@@ -214,7 +214,7 @@ export function CheckoutScreen() {
       setQuoteError('Your price quote expired. Refresh the total before paying.');
     }, remaining);
     return () => clearTimeout(timer);
-  }, [checkoutQuote?.quoteId]);
+  }, [checkoutQuote?.quoteId, t]);
 
   const pinsRequestId = useRef(0);
   const loadPins = useCallback(async () => {
