@@ -23,6 +23,18 @@ describe('restaurant partner mobile design system', () => {
     expect(app).toContain('<SectionTitle>Staff</SectionTitle>');
   });
 
+  it('keeps guided support topics, searchable history and safe load recovery', () => {
+    expect(app).toContain('PARTNER_SUPPORT_TOPICS');
+    expect(app).toContain('formatPartnerSupportSubject');
+    expect(app).toContain('formatPartnerSupportMessage');
+    expect(app).toContain('visibleStoreCases');
+    expect(app).toContain('supportCaseFilter');
+    expect(app).toContain('storeCasesScopeRef');
+    expect(app).toContain('storeCasesLoadError');
+    expect(app).toContain("t(lang, 'support.privacy')");
+    expect(app).toContain('maxLength={1800}');
+  });
+
   it('uses larger rounded information surfaces and readable KPI type', () => {
     expect(ui).toContain('borderRadius: radius.lg');
     expect(ui).toContain('minHeight: 76');
