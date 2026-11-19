@@ -27,7 +27,7 @@ import { BillSummary } from '../components/BillSummary';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { RETURN_REASON_CODES, type Order } from '@faltu/api-client';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
 import { useLocale } from '../i18n/LocaleProvider';
 
 const ORDER_SKELETON: SkeletonBlock[] = [
@@ -195,7 +195,7 @@ export function OrderDetailScreen() {
 
       {/* Status */}
       <View style={[styles.statusBadge, { backgroundColor: colors.statusInfoSurface }]}>
-        <Text style={[type.label, { color: colors.statusInfo }]}>{statusLabel(String(order.status))}</Text>
+        <Text style={[type.label, { color: colors.statusInfo }]}>{localizedStatusLabel(String(order.status), t)}</Text>
       </View>
       {typeof order.addItemsWindowMsRemaining === 'number' && order.addItemsWindowMsRemaining > 0 ? (
         <TouchableOpacity
@@ -214,7 +214,7 @@ export function OrderDetailScreen() {
       {/* Timeline */}
       {timeline ? (
         <View style={styles.timelineWrap}>
-          <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min')} />
+          <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min', t)} />
         </View>
       ) : null}
 
@@ -239,7 +239,7 @@ export function OrderDetailScreen() {
           subtotalPaisa={(order.items ?? []).reduce((s: number, it: any) => s + (it.unitPricePaisa ?? 0) * (it.quantity ?? 0), 0)}
           deliveryPaisa={typeof order.deliveryFeePaisa === 'number' ? order.deliveryFeePaisa : null}
         />
-        {payment ? <Text style={styles.muted}>{t('orderDetail.paymentStatus').replace('{status}', statusLabel(String(payment.status)))}</Text> : null}
+        {payment ? <Text style={styles.muted}>{t('orderDetail.paymentStatus').replace('{status}', localizedStatusLabel(String(payment.status), t))}</Text> : null}
       </View>
 
       {/* Address */}
