@@ -309,7 +309,7 @@ export function ProductDetailScreen() {
       logEvent('pdp.qty_change', { productId: String(product.id), qty: next });
     } catch {
       logEvent('pdp.add_fail', { productId: String(product.id), reason: 'qty' });
-      toast('error', 'Could not update quantity');
+      toast('error', t('product.couldNotUpdate'));
     }
   };
 
