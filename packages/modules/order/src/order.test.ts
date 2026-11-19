@@ -20,7 +20,43 @@ vi.mock('@faltu/db', () => {
   const picklist = { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() };
   const deliveryProof = { findUnique: vi.fn() };
   const returnRequest = { findUnique: vi.fn() };
-  const tx = { order, orderEvent, orderItem, deliveryProof, returnRequest };
+  const mutationRows = new Map<string, Record<string, unknown>>();
+  const mutationKeys = new Map<string, string>();
+  let nextMutationId = 0;
+  const orderMutationIdempotency = {
+    findUnique: vi.fn(async (args: { where: { id?: string; orderId_buyerId_key?: { orderId: string; buyerId: string; key: string } } }) => {
+      if (args.where.id) {
+        return [...mutationRows.values()].find((row) => row.id === args.where.id) ?? null;
+      }
+      const composite = args.where.orderId_buyerId_key;
+      return composite ? mutationRows.get(`${composite.orderId}:${composite.buyerId}:${composite.key}`) ?? null : null;
+    }),
+    findFirst: vi.fn().mockResolvedValue(null),
+    create: vi.fn(async (args: { data: Record<string, unknown> }) => {
+      const row = { id: `order-mutation-${++nextMutationId}`, ...args.data };
+      const composite = `${row.orderId}:${row.buyerId}:${row.key}`;
+      mutationRows.set(composite, row);
+      return row;
+    }),
+    update: vi.fn(async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+      const entry = [...mutationRows.entries()].find(([, row]) => row.id === args.where.id);
+      if (!entry) throw new Error('mutation row missing');
+      const row = { ...entry[1], ...args.data };
+      mutationRows.set(entry[0], row);
+      return row;
+    }),
+    updateMany: vi.fn(async (args: { where: { id: string; state?: string }; data: Record<string, unknown> }) => {
+      const entry = [...mutationRows.entries()].find(([, row]) => row.id === args.where.id);
+      if (!entry || (args.where.state && entry[1].state !== args.where.state)) return { count: 0 };
+      mutationRows.set(entry[0], { ...entry[1], ...args.data });
+      return { count: 1 };
+    }),
+  };
+  const orderMutationLease = {
+    upsert: vi.fn().mockResolvedValue({}),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  };
+  const tx = { order, orderEvent, orderItem, deliveryProof, returnRequest, orderMutationIdempotency, orderMutationLease };
   return {
     prisma: {
       product,
@@ -32,6 +68,8 @@ vi.mock('@faltu/db', () => {
       addon,
       deliveryProof,
       returnRequest,
+      orderMutationIdempotency,
+      orderMutationLease,
       $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     },
   };
