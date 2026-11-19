@@ -21,7 +21,7 @@ export interface ProductCardProduct {
   storeId?: string;
 }
 
-export function ProductCard({ product, storeId }: { product: ProductCardProduct; storeId?: string }) {
+export function ProductCard({ product, storeId, orderable = true, orderabilityLabel }: { product: ProductCardProduct; storeId?: string; orderable?: boolean; orderabilityLabel?: string }) {
   const fmtPaisa = useStore((s) => s.fmtPaisa!);
   const open = useStore((s) => s.openProductDetail);
   const sponsoredIds = useStore((s) => (s as { sponsoredIds?: string[] }).sponsoredIds ?? []);
@@ -71,7 +71,10 @@ export function ProductCard({ product, storeId }: { product: ProductCardProduct;
         {oos ? (
           <span className="muted">Out of stock</span>
         ) : (
-          <AddToCartButton productId={product.id} storeId={storeId} />
+          <AddToCartButton productId={product.id} storeId={storeId} canAdd={orderable} orderabilityLabel={orderabilityLabel} />
+        )}
+        {!orderable && orderabilityLabel && !oos && (
+          <span className="muted" role="status" aria-live="polite">{orderabilityLabel}</span>
         )}
       </div>
     </article>
