@@ -53,12 +53,11 @@ export async function clearAddItemsRequestKey(
 export function addItemsErrorCode(error: unknown): string | null {
   if (!error || typeof error !== 'object') return null;
   const value = error as { code?: unknown; details?: unknown };
-  if (typeof value.code === 'string') return value.code;
   if (value.details && typeof value.details === 'object') {
     const nested = (value.details as { code?: unknown }).code;
     if (typeof nested === 'string') return nested;
   }
-  return null;
+  return typeof value.code === 'string' ? value.code : null;
 }
 
 /** These outcomes are durable terminal rejections; a deliberate retry needs a new key. */
