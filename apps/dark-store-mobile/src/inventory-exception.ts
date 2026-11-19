@@ -59,10 +59,6 @@ export function summarizeInventoryStock(
 }
 
 /**
- * Only surface a picking shortage when the store inventory snapshot was
- * successfully loaded. Substituted lines do not create an original-SKU alert.
- */
-/**
  * Reserved stock is also required when deriving an absolute physical-count
  * write. Do not silently assume zero reservations for a malformed row.
  */
@@ -79,6 +75,10 @@ export function confirmedReservedForProduct(
     : null;
 }
 
+/**
+ * Only surface a picking shortage when the store inventory snapshot was
+ * successfully loaded. Substituted lines do not create an original-SKU alert.
+ */
 export function hasConfirmedInventoryShortage(
   inventoryAvailable: boolean,
   items: readonly ShortageCheckItem[],
