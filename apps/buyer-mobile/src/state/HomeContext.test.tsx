@@ -19,6 +19,17 @@ const mocks = vi.hoisted(() => {
     getHomeFeed: vi.fn(async () => null),
     addFavorite: vi.fn(),
     removeFavorite: vi.fn(),
+    addOrderItems: vi.fn(async (
+      _orderId: string,
+      _items: { productId: string; quantity: number }[],
+      _opts: { idempotencyKey: string },
+    ) => ({
+      id: 'order-1',
+      totalPaisa: 12000,
+      addedPaisa: 6000,
+      paymentAmountPaisa: 12000,
+      addItemsWindowMsRemaining: 180000,
+    })),
     raw: {
       listStoreRecommendations: vi.fn(
         async (_storeId: string, _opts?: unknown): Promise<any[]> => [],
@@ -28,6 +39,7 @@ const mocks = vi.hoisted(() => {
   };
   return {
     api,
+    storage: new Map<string, string>(),
     token: '' as string,
     authLoading: false,
     mode: 'grocery' as 'grocery' | 'food',
@@ -38,6 +50,13 @@ const mocks = vi.hoisted(() => {
 
 // HomeContext imports { Alert } from react-native; RN's flow-typed entry can't
 // be parsed by vite, and nothing RN renders in these tests (Probe returns null).
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: vi.fn(async (key: string) => mocks.storage.get(key) ?? null),
+    setItem: vi.fn(async (key: string, value: string) => { mocks.storage.set(key, value); }),
+    removeItem: vi.fn(async (key: string) => { mocks.storage.delete(key); }),
+  },
+}));
 vi.mock('react-native', () => ({ Alert: { alert: vi.fn() } }));
 vi.mock('../theme/ThemeProvider', () => ({
   useTheme: () => ({ colors: {}, isDark: false }),
@@ -82,6 +101,15 @@ beforeEach(() => {
   mocks.authLoading = false;
   mocks.mode = 'grocery';
   mocks.citySlug = null;
+  mocks.storage.clear();
+  mocks.api.addOrderItems.mockReset();
+  mocks.api.addOrderItems.mockResolvedValue({
+    id: 'order-1',
+    totalPaisa: 12000,
+    addedPaisa: 6000,
+    paymentAmountPaisa: 12000,
+    addItemsWindowMsRemaining: 180000,
+  } as never);
   mocks.api.getHomeFeed.mockClear();
   mocks.api.me.mockClear();
   mocks.api.listCities.mockClear();
@@ -302,5 +330,41 @@ describe('HomeContext type exports', () => {
     expect(c.serviceMode).toBe('grocery');
     expect(typeof c.load).toBe('function');
     expect(typeof c.handleAddToCart).toBe('function');
+  });
+});
+
+describe('post-checkout add-items retries', () => {
+  it('reuses a key after a network timeout and rotates it after success', async () => {
+    mocks.token = 'tok';
+    mocks.api.loadOrders.mockResolvedValue([
+      { id: 'order-1', status: 'PAYMENT_CONFIRMED' },
+    ] as never);
+    mocks.api.addOrderItems
+      .mockRejectedValueOnce(new Error('network timeout'))
+      .mockResolvedValue({
+        id: 'order-1',
+        totalPaisa: 12000,
+        addedPaisa: 6000,
+        paymentAmountPaisa: 12000,
+        addItemsWindowMsRemaining: 180000,
+      } as never);
+
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+
+    await act(async () => { await ctx.addOrderItems('product-1'); });
+    expect(mocks.api.addOrderItems).toHaveBeenCalledTimes(1);
+    const firstKey = mocks.api.addOrderItems.mock.calls[0]?.[2]?.idempotencyKey;
+    expect(firstKey).toMatch(/^[A-Za-z0-9._:-]{8,128}$/);
+    expect(mocks.storage.size).toBe(1);
+
+    await act(async () => { await ctx.addOrderItems('product-1'); });
+    expect(mocks.api.addOrderItems).toHaveBeenCalledTimes(2);
+    expect(mocks.api.addOrderItems.mock.calls[1]?.[2]?.idempotencyKey).toBe(firstKey);
+    expect(mocks.storage.size).toBe(0);
+
+    await act(async () => { await ctx.addOrderItems('product-1'); });
+    expect(mocks.api.addOrderItems).toHaveBeenCalledTimes(3);
+    expect(mocks.api.addOrderItems.mock.calls[2]?.[2]?.idempotencyKey).not.toBe(firstKey);
   });
 });
