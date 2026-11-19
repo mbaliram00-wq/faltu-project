@@ -35,16 +35,18 @@ import { formatPaisa } from '../components/PriceText';
 import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { useHome } from '../state/HomeContext';
-import type { Order } from '@faltu/api-client';
+import { RETURN_REASON_CODES, type Order } from '@faltu/api-client';
 import { statusLabel } from '../utils/statusLabel';
 import { StatusPill } from '../components/StatusPill';
 import { useLocale } from '../i18n/LocaleProvider';
 
-const RETURN_CODES = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
+const RETURN_CODES = RETURN_REASON_CODES;
 const RETURN_REASON_KEYS: Record<(typeof RETURN_CODES)[number], string> = {
   DAMAGED: 'returns.reasons.damaged',
   WRONG_ITEM: 'returns.reasons.wrong',
   EXPIRED: 'returns.reasons.expired',
+  UNDERWEIGHT: 'returns.reasons.underweight',
+  MISSING: 'returns.reasons.missing',
   QUALITY: 'returns.reasons.quality',
   OTHER: 'returns.reasons.other',
 };
