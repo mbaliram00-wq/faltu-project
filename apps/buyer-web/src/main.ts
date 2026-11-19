@@ -147,6 +147,12 @@ let searchStores: Store[] = [];
 let searchDeliveryByStore: Record<string, 'available' | 'unavailable' | 'unknown' | 'checking'> = {};
 let searchDeliveryPinKey = 'no-pin';
 let searchDeliveryRequestId = 0;
+const SEARCH_PAGE_SIZE = 20;
+let searchOffset = 0;
+let searchTotal = 0;
+let searchHasMore = false;
+let searchLoadingMore = false;
+let searchLoadMoreError: string | null = null;
 let selectedStoreId = '';
 let productQuery = '';
 /** Service mode: grocery (10-min q-commerce) vs restaurants (food delivery). */
@@ -1127,6 +1133,11 @@ async function loadProducts() {
       searchDeliveryRequestId += 1;
       searchDeliveryPinKey = selectedSearchPin()?.key ?? 'no-pin';
       searchDeliveryByStore = {};
+      searchOffset = 0;
+      searchTotal = 0;
+      searchHasMore = false;
+      searchLoadingMore = false;
+      searchLoadMoreError = null;
       productsLoading = false;
       listLoading = false;
       setSharedState({
@@ -1137,9 +1148,18 @@ async function loadProducts() {
         searchDeliveryPinKey,
         searchLoading: false,
         searchError: null,
+        searchTotal,
+        searchHasMore,
+        searchLoadingMore,
+        searchLoadMoreError,
       });
       return;
     }
+    searchOffset = 0;
+    searchTotal = 0;
+    searchHasMore = false;
+    searchLoadingMore = false;
+    searchLoadMoreError = null;
     productsLoading = true;
     listLoading = true;
     setSharedState({
@@ -1150,6 +1170,10 @@ async function loadProducts() {
       searchDeliveryPinKey: selectedSearchPin()?.key ?? 'no-pin',
       searchLoading: true,
       searchError: null,
+      searchTotal,
+      searchHasMore,
+      searchLoadingMore,
+      searchLoadMoreError,
     });
     const intent = parseSearchIntent(productQuery);
     const q = (intent.text || productQuery).trim();
@@ -1162,9 +1186,18 @@ async function loadProducts() {
         ...(productInStockOnly ? { inStock: true } : {}),
         ...(productSort && productSort !== 'name' ? { sort: productSort } : {}),
         ...(budget != null ? { maxPricePaisa: budget } : {}),
+        limit: SEARCH_PAGE_SIZE,
+        offset: 0,
       });
       if (reqId !== productsRequestId) return; // stale — newer request in flight
       products = result.products ?? [];
+      searchOffset = products.length;
+      searchTotal = typeof result.total === 'number' ? result.total : searchOffset;
+      searchHasMore = typeof result.total === 'number'
+        ? searchOffset < result.total
+        : products.length === SEARCH_PAGE_SIZE;
+      searchLoadingMore = false;
+      searchLoadMoreError = null;
       categories = result.categories ?? [];
       searchStores = result.stores ?? [];
       searchBackend = result.backend ?? '';
@@ -1180,7 +1213,13 @@ async function loadProducts() {
       if (reqId === productsRequestId) {
         productsLoading = false;
         listLoading = false;
-        setSharedState({ searchLoading: false });
+        setSharedState({
+          searchLoading: false,
+          searchTotal,
+          searchHasMore,
+          searchLoadingMore: false,
+          searchLoadMoreError,
+        });
         render();
       }
     }
@@ -1248,6 +1287,90 @@ productsLoading = false;
   // list-region-only and idempotent for callers that render afterwards.
   patchProductList();
   // Don't call render() here — callers decide full render vs targeted patch
+}
+
+/**
+ * Fetch the next server-ranked global-search page. A new request id makes a
+ * newer query/filter/mode request win over this append; the in-flight guard
+ * prevents duplicate clicks while a page is being appended.
+ */
+async function loadMoreSearchProducts(): Promise<void> {
+  if (
+    typeof window === 'undefined' ||
+    window.location.pathname !== '/search' ||
+    productsLoading ||
+    searchLoadingMore ||
+    !searchHasMore ||
+    (!productQuery.trim() && !productCategory)
+  ) return;
+
+  const reqId = ++productsRequestId;
+  const offset = searchOffset;
+  const intent = parseSearchIntent(productQuery);
+  const q = (intent.text || productQuery).trim();
+  const budget = intent.budgetPaisa ?? null;
+  searchLoadingMore = true;
+  searchLoadMoreError = null;
+  setSharedState({ searchLoadingMore: true, searchLoadMoreError: null });
+
+  try {
+    const result = await client().searchGlobal({
+      ...(q ? { q } : {}),
+      mode: serviceMode === 'restaurants' ? 'food' : 'grocery',
+      ...(productCategory ? { category: productCategory } : {}),
+      ...(productInStockOnly ? { inStock: true } : {}),
+      ...(productSort && productSort !== 'name' ? { sort: productSort } : {}),
+      ...(budget != null ? { maxPricePaisa: budget } : {}),
+      limit: SEARCH_PAGE_SIZE,
+      offset,
+    });
+    if (reqId !== productsRequestId) return;
+
+    const page = result.products ?? [];
+    const knownIds = new Set(products.map((product) => String(product.id)));
+    products = [
+      ...products,
+      ...page.filter((product) => !knownIds.has(String(product.id))),
+    ];
+    searchOffset += page.length;
+    if (typeof result.total === 'number') searchTotal = result.total;
+    searchHasMore = page.length > 0 && (
+      typeof result.total === 'number'
+        ? searchOffset < result.total
+        : page.length === SEARCH_PAGE_SIZE
+    );
+    categories = result.categories ?? categories;
+
+    // Appending invalidates older outlet probes via productsRequestId. Restart
+    // only missing/in-flight outlet checks; completed and unknown outcomes stay
+    // intact instead of generating one serviceability request per page.
+    const unresolvedStoreIds = [...new Set([
+      ...searchStores.map((store) => String(store.id)),
+      ...products.map((product) => String(product.storeId ?? '')),
+    ].filter(Boolean))].filter((storeId) => {
+      const state = searchDeliveryByStore[storeId];
+      return state == null || state === 'checking';
+    });
+    if (unresolvedStoreIds.length) {
+      refreshSearchOutletAvailability(unresolvedStoreIds, reqId);
+    }
+  } catch (e) {
+    if (reqId === productsRequestId) {
+      searchLoadMoreError = friendlyError(e);
+    }
+  } finally {
+    if (reqId === productsRequestId) {
+      searchLoadingMore = false;
+      setSharedState({
+        products,
+        categories,
+        searchTotal,
+        searchHasMore,
+        searchLoadingMore: false,
+        searchLoadMoreError,
+      });
+    }
+  }
 }
 
 async function placeAndPay(productId: string) {
