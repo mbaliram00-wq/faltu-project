@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InventoryLevel } from '@faltu/api-client';
-import { confirmedAvailableForProduct, confirmedReservedForProduct, hasConfirmedInventoryShortage } from './inventory-exception';
+import { confirmedAvailableForProduct, confirmedReservedForProduct, hasConfirmedInventoryShortage, summarizeInventoryStock } from './inventory-exception';
 
 const inventory: InventoryLevel[] = [
   { storeId: 'store-1', productId: 'milk', available: 0, reserved: 0 },
@@ -44,6 +44,30 @@ describe('confirmed inventory quantities', () => {
     expect(confirmedReservedForProduct(true, 'bad-reserved', invalid)).toBeNull();
   });
 });
+
+  it('does not count malformed quantities as low or out of stock in dashboard summaries', () => {
+    const rows = [
+      { storeId: 'store-1', productId: 'out', available: 0, reserved: 0 },
+      { storeId: 'store-1', productId: 'low', available: 2, reserved: 0 },
+      { storeId: 'store-1', productId: 'healthy', available: 20, reserved: 0 },
+      { storeId: 'store-1', productId: 'null', available: null, reserved: 0 },
+      { storeId: 'store-1', productId: 'string', available: '0', reserved: 0 },
+      { storeId: 'store-1', productId: 'nan', available: Number.NaN, reserved: 0 },
+    ] as unknown as InventoryLevel[];
+
+    expect(summarizeInventoryStock(true, rows, 5)).toEqual({
+      known: true,
+      lowCount: 1,
+      outCount: 1,
+      unknownCount: 3,
+    });
+    expect(summarizeInventoryStock(false, rows, 5)).toEqual({
+      known: false,
+      lowCount: 0,
+      outCount: 0,
+      unknownCount: 0,
+    });
+  });
 
 describe('confirmed inventory exceptions', () => {
   it('does not turn an unavailable inventory read into a shortage', () => {
