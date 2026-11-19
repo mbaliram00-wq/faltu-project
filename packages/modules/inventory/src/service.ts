@@ -899,7 +899,40 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       returnItemIdsByOrder.set(request.orderId, request.orderItemIds);
     }
 
+    // Request-scoped add-items mutations own their durable intent and stock
+    // operation identity. Include all states so a read-only report can
+    // distinguish an unstarted PREPARED request from a later side-effect
+    // boundary that must already have a StockOperation journal.
+    const addItemsMutations = await prisma.orderMutationIdempotency.findMany({
+      where: { order: { is: { storeId } } },
+      select: {
+        id: true,
+        orderId: true,
+        buyerId: true,
+        state: true,
+        stockOperationKey: true,
+        pricedLines: true,
+        addTotalPaisa: true,
+        updatedAt: true,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 500,
+    });
+    if (addItemsMutations.length === 500) {
+      discrepancies.push({
+        kind: 'add_items_reconciliation_scan_capped',
+        detail: 'store ' + storeId + ': latest 500 add-items mutations were inspected; older rows require a subsequent paged audit',
+      });
+    }
+
     const operationKeys = new Set<string>();
+    for (const mutation of addItemsMutations) {
+      operationKeys.add(mutation.stockOperationKey + ':promote');
+      operationKeys.add(mutation.stockOperationKey + ':reserve');
+      if (mutation.state === 'COMPENSATING' || mutation.state === 'FAILED') {
+        operationKeys.add(mutation.stockOperationKey + ':rollback');
+      }
+    }
     for (const order of orders) {
       if (order.status === 'CANCELLED') operationKeys.add(order.id + ':CANCELLED');
       else if (order.status === 'DELIVERED') operationKeys.add(order.id + ':DELIVERED');
@@ -1057,6 +1090,126 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         kind: 'return_stock_effect_ambiguous',
         detail: 'order ' + order.id + ': no source OrderEvent or ReturnRequest identifies whether RTO release or customer-return restock was expected; candidate journals=' + (candidates.join(', ') || 'none'),
       });
+    }
+
+    // Validate add-items saga journals against immutable server-priced lines.
+    // PREPARED may legitimately have no stock operation yet; later states
+    // require one successful reserve/promote journal. COMPENSATING and FAILED
+    // also require the deterministic rollback release journal.
+    for (const mutation of addItemsMutations) {
+      const baseKey = mutation.stockOperationKey;
+      const expectedPrefix = mutation.orderId + ':ADD_ITEMS:';
+      if (!baseKey.startsWith(expectedPrefix) || baseKey.length <= expectedPrefix.length) {
+        discrepancies.push({
+          kind: 'add_items_stock_operation_key_mismatch',
+          detail: 'mutation ' + mutation.id + ': stockOperationKey is not scoped to its order/request key',
+        });
+        continue;
+      }
+
+      if (!Array.isArray(mutation.pricedLines) || mutation.pricedLines.length === 0) {
+        discrepancies.push({
+          kind: 'add_items_priced_lines_invalid',
+          detail: 'mutation ' + mutation.id + ': persisted pricedLines is not a non-empty array',
+        });
+        continue;
+      }
+      const mergedLines = new Map<string, number>();
+      let pricedTotalPaisa = 0;
+      let linesValid = true;
+      for (const rawLine of mutation.pricedLines) {
+        if (!rawLine || typeof rawLine !== 'object') {
+          linesValid = false;
+          break;
+        }
+        const line = rawLine as { productId?: unknown; quantity?: unknown; unitPricePaisa?: unknown };
+        if (
+          typeof line.productId !== 'string' ||
+          line.productId.length === 0 ||
+          !Number.isSafeInteger(line.quantity) ||
+          (line.quantity as number) <= 0 ||
+          !Number.isSafeInteger(line.unitPricePaisa) ||
+          (line.unitPricePaisa as number) < 0
+        ) {
+          linesValid = false;
+          break;
+        }
+        mergedLines.set(
+          line.productId,
+          (mergedLines.get(line.productId) ?? 0) + (line.quantity as number),
+        );
+        pricedTotalPaisa += (line.quantity as number) * (line.unitPricePaisa as number);
+      }
+      if (!linesValid || mergedLines.size === 0 || !Number.isSafeInteger(pricedTotalPaisa)) {
+        discrepancies.push({
+          kind: 'add_items_priced_lines_invalid',
+          detail: 'mutation ' + mutation.id + ': one or more persisted priced lines are malformed or exceed safe integer bounds',
+        });
+        continue;
+      }
+      if (pricedTotalPaisa !== mutation.addTotalPaisa) {
+        discrepancies.push({
+          kind: 'add_items_priced_total_mismatch',
+          detail: 'mutation ' + mutation.id + ': priced line total=' + pricedTotalPaisa +
+            ', recorded addTotalPaisa=' + mutation.addTotalPaisa,
+        });
+      }
+
+      const promoteKey = baseKey + ':promote';
+      const reserveKey = baseKey + ':reserve';
+      const rollbackKey = baseKey + ':rollback';
+      const promoteOperation = operationByKey.get(promoteKey);
+      const reserveOperation = operationByKey.get(reserveKey);
+      const reserveCandidates = [
+        ...(promoteOperation ? [{ key: promoteKey, kind: 'promote' as const }] : []),
+        ...(reserveOperation ? [{ key: reserveKey, kind: 'reserve' as const }] : []),
+      ];
+      const reserveRequired = mutation.state !== 'PREPARED';
+      if (reserveCandidates.length === 0 && reserveRequired) {
+        stuckOperations.push({
+          operationKey: baseKey,
+          kind: 'add_items_reserve_or_promote',
+          createdAt: mutation.updatedAt.toISOString(),
+        });
+        discrepancies.push({
+          kind: 'add_items_stock_operation_missing',
+          detail: 'mutation ' + mutation.id + ' in state ' + mutation.state +
+            ': neither replacement SOFT-hold promotion nor AVAILABLE reservation is journalled',
+        });
+      }
+      if (reserveCandidates.length > 1) {
+        discrepancies.push({
+          kind: 'multiple_add_items_reservation_operations',
+          detail: 'mutation ' + mutation.id + ': both promote and reserve journals exist for one request',
+        });
+      }
+      for (const candidate of reserveCandidates) {
+        const expectedRequestHash = sha256(JSON.stringify({
+          storeId,
+          lines: [...mergedLines.entries()],
+          ...(candidate.kind === 'promote' ? { holderKey: mutation.buyerId } : {}),
+        }));
+        inspectExpected(
+          candidate.key,
+          candidate.kind,
+          mergedLines,
+          mutation.updatedAt,
+          expectedRequestHash,
+        );
+      }
+
+      const rollbackOperation = operationByKey.get(rollbackKey);
+      const rollbackRequired = mutation.state === 'COMPENSATING' || mutation.state === 'FAILED';
+      if (rollbackRequired) {
+        inspectExpected(rollbackKey, 'release', mergedLines, mutation.updatedAt);
+      } else if (rollbackOperation) {
+        discrepancies.push({
+          kind: 'unexpected_add_items_compensation_operation',
+          detail: 'mutation ' + mutation.id + ' in state ' + mutation.state +
+            ' has a rollback journal even though compensation is not recorded as required',
+        });
+        inspectExpected(rollbackKey, 'release', mergedLines, mutation.updatedAt);
+      }
     }
 
     // Current OrderItem rows preserve the original product after substitution.
