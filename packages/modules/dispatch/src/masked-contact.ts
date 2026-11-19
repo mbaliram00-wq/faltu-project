@@ -111,7 +111,7 @@ export function createExotelLeadAssistAllocator(options: ExotelLeadAssistOptions
       data?.state !== 'active' ||
       data.usage !== 'oneway' ||
       typeof data.greenvn !== 'string' ||
-      !/^\+91[6-9]\d{9}$/.test(data.greenvn) ||
+      !/^\+91\d{8,10}$/.test(data.greenvn) ||
       typeof data.greenvn_id !== 'string' ||
       data.greenvn_id.length === 0
     ) {
