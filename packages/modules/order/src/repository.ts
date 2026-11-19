@@ -878,6 +878,20 @@ export async function findAddItemsMutation(
   }) as Promise<AddItemsMutationRecord | null>;
 }
 
+/**
+ * Find the oldest unfinished add-items saga for an order. A new request key
+ * must not start while a prior key is recoverable: after a crashed worker's
+ * lease expires, only that original key may resume the mutation.
+ */
+export async function findPendingAddItemsMutation(
+  orderId: string,
+): Promise<AddItemsMutationRecord | null> {
+  return prisma.orderMutationIdempotency.findFirst({
+    where: { orderId, state: { notIn: ['COMPLETED', 'FAILED'] } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  }) as Promise<AddItemsMutationRecord | null>;
+}
+
 /** Acquire one per-order lease; expired leases are reclaimable after a crash. */
 export async function acquireOrderMutationLease(
   orderId: string,
