@@ -807,7 +807,7 @@ export async function substituteOrderItem(
   } catch (err) {
     // roll the reserved substitute stock back before surfacing
     try {
-      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: item.quantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:rollback`);
+      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:rollback`);
     } catch {
       // double failure — original item untouched, reserved qty leaks to re-seed
     }
