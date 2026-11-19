@@ -172,6 +172,7 @@ const EN = {
   'support.privacy': 'Never share passwords, OTPs, UPI PINs, bank details or access tokens.',
   'support.noMessages': 'No messages on this case yet.',
   'support.retry': 'Support cases could not be refreshed. Pull down to retry; showing the last confirmed cases.',
+  'support.loadFailed': 'Support case history is unavailable. Retry before assuming there are no cases.',
   'support.updated': 'Updated {date}',
 
   'menu.veg': 'Veg',
@@ -395,6 +396,7 @@ const HI: Record<MessageKey, string> = {
   'support.privacy': 'पासवर्ड, OTP, UPI PIN, बैंक विवरण या एक्सेस टोकन साझा न करें।',
   'support.noMessages': 'इस केस में अभी कोई संदेश नहीं है।',
   'support.retry': 'सहायता केस रिफ्रेश नहीं हो पाए। फिर कोशिश करने के लिए नीचे खींचें; पिछली पुष्टि की गई जानकारी दिखाई जा रही है।',
+  'support.loadFailed': 'सहायता केस की जानकारी उपलब्ध नहीं है। केस न होने का निष्कर्ष निकालने से पहले फिर कोशिश करें।',
   'support.updated': 'अपडेट {date}',
 
   'menu.veg': 'वेज',
