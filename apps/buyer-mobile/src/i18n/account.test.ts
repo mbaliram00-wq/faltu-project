@@ -68,6 +68,11 @@ describe('account i18n', () => {
     expect(t('bho', 'settings.languageSuffix')).toBe('भाषा');
     expect(t('hi', 'filters.priceHighLow')).toContain('अधिक');
     expect(t('en', 'filters.underAmount')).toContain('{amount}');
+    expect(t('en', 'search.deliveryAvailable')).toContain('available');
+    expect(t('hi', 'search.deliveryUnavailable')).toContain('उपलब्ध');
+    expect(t('bho', 'search.deliveryChecking')).toContain('जाँचल');
+    expect(t('hi', 'search.deliveryUnknown')).toContain('पुष्टि');
+    expect(t('bho', 'search.deliverySetAddress')).toContain('पता');
 
   });
 
