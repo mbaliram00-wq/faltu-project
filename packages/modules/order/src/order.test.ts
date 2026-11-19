@@ -838,13 +838,22 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     const toProductId = crypto.randomUUID();
     vi.mocked(prisma.order.findUnique).mockResolvedValue({
       ...orderRow('PICKING'),
-      items: [{
-        id: 'substituted-line',
-        productId: toProductId,
-        substituteOfProductId: fromProductId,
-        quantity: 2,
-        unitPricePaisa: 120,
-      }],
+      items: [
+        {
+          id: 'substituted-line-small',
+          productId: toProductId,
+          substituteOfProductId: fromProductId,
+          quantity: 2,
+          unitPricePaisa: 120,
+        },
+        {
+          id: 'substituted-line-large',
+          productId: toProductId,
+          substituteOfProductId: fromProductId,
+          quantity: 3,
+          unitPricePaisa: 120,
+        },
+      ],
     } as never);
     vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
     const reserveLines = vi.fn().mockResolvedValue(true);
@@ -853,15 +862,17 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     const order = await reconcileCommittedStockEffects(orderId, { reserveLines, releaseLines });
 
     expect(order?.status).toBe('PICKING');
+    expect(reserveLines).toHaveBeenCalledOnce();
     expect(reserveLines).toHaveBeenCalledWith(
       storeId,
-      [{ productId: toProductId, quantity: 2 }],
+      [{ productId: toProductId, quantity: 5 }],
       buyerId,
       `${orderId}:SUBSTITUTE:${fromProductId}`,
     );
+    expect(releaseLines).toHaveBeenCalledOnce();
     expect(releaseLines).toHaveBeenCalledWith(
       storeId,
-      [{ productId: fromProductId, quantity: 2 }],
+      [{ productId: fromProductId, quantity: 5 }],
       undefined,
       `${orderId}:SUBSTITUTE:${fromProductId}:release`,
     );
