@@ -34,3 +34,26 @@ describe('dark-store mobile dispatch read recovery', () => {
     expect(source).not.toContain('api.listDispatchLoads().catch(() => [] as RiderLoad[])');
   });
 });
+
+
+describe('dark-store mobile store-scope refresh recovery', () => {
+  it('invalidates old loads and clears store-scoped data before a store switch', () => {
+    expect(source).toContain('const loadRequestId = useRef(0)');
+    expect(source).toContain('const requestId = ++loadRequestId.current');
+    expect(source).toContain('if (!isCurrent()) return;');
+    expect(source).toContain('if (isCurrent()) setLoading(false);');
+
+    const clearSession = source.slice(source.indexOf('const clearSession'), source.indexOf('// Mock dev mode'));
+    expect(clearSession).toContain('loadRequestId.current += 1;');
+    expect(clearSession).toContain('setLoading(false);');
+    expect(clearSession).toContain("setStoreId('')");
+
+    const switchToStore = source.slice(source.indexOf('const switchToStore'), source.indexOf('/* ── Data loading'));
+    expect(switchToStore).toContain('loadRequestId.current += 1;');
+    expect(switchToStore).toContain('setLoading(true);');
+    expect(switchToStore).toContain('setOrders([]);');
+    expect(switchToStore).toContain('setDispatchQueue([]);');
+    expect(switchToStore).toContain('setRiderLoads([]);');
+    expect(switchToStore).toContain('setInventory([]);');
+  });
+});
