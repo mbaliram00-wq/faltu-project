@@ -53,11 +53,11 @@ describe('selectRecentDeliveredFoodOrders', () => {
       items: [{ productId: String(index + 1) }],
     }));
 
-    expect(selectRecentDeliveredFoodOrders(orders, stores, 3).map((order) => order.id)).toEqual([
+    expect(selectRecentDeliveredFoodOrders(orders, stores, null, 3).map((order) => order.id)).toEqual([
       '1', '2', '3',
     ]);
-    expect(selectRecentDeliveredFoodOrders(orders, stores, 0)).toEqual([]);
-    expect(selectRecentDeliveredFoodOrders(orders, stores, 99)).toHaveLength(8);
+    expect(selectRecentDeliveredFoodOrders(orders, stores, null, 0)).toEqual([]);
+    expect(selectRecentDeliveredFoodOrders(orders, stores, null, 99)).toHaveLength(8);
   });
 
   it('returns no recommendations when order history or restaurant metadata is missing', () => {
