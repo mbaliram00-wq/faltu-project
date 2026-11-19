@@ -2442,6 +2442,18 @@ export async function transitionOrder(
     return null;
   }
 
+  // Do not let fulfilment advance while a cross-domain add-items saga is
+  // between stock reservation, payment synchronization and order-line commit.
+  // The original request key must finish or compensate before order state moves.
+  const pendingAddItems = await repo.findPendingAddItemsMutation(id);
+  if (pendingAddItems) {
+    throw conflict('Order has an unfinished add-items mutation; recover it with the original Idempotency-Key before changing status', {
+      code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+      mutationState: pendingAddItems.state,
+      retryWithSameIdempotencyKey: true,
+    });
+  }
+
   // ETERNAL_SPLIT: a menu store has no pick floor — no picklist row, and prep
   // never claims a picker (which would also lock the kitchen out of PACKED).
   const menuStore = (await deps.isMenuStore?.(current.storeId)) ?? false;
