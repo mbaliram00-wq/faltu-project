@@ -1,6 +1,6 @@
 import { apiBaseUrl } from '../config/apiBaseUrl';
 
-export type NetworkState = 'online' | 'slow' | 'offline';
+export type NetworkState = 'online' | 'slow' | 'api_unreachable';
 
 const SLOW_RESPONSE_MS = 3_000;
 const PROBE_TIMEOUT_MS = 5_000;
@@ -27,10 +27,10 @@ export async function probeApiHealth(
       signal: controller.signal,
     });
 
-    if (!response.ok) return 'offline';
+    if (!response.ok) return 'api_unreachable';
     return Date.now() - startedAt > SLOW_RESPONSE_MS ? 'slow' : 'online';
   } catch {
-    return 'offline';
+    return 'api_unreachable';
   } finally {
     clearTimeout(timeoutId);
   }
