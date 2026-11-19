@@ -50,6 +50,12 @@ import {
   type MetricsResult,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
+import {
+  PARTNER_SUPPORT_TOPICS,
+  formatPartnerSupportMessage,
+  formatPartnerSupportSubject,
+  getPartnerSupportTopic,
+} from '@faltu/utils/partner-support';
 import { EXPO_PUBLIC_API_URL, EXPO_PUBLIC_WS_URL } from './src/env';
 import { statusLabel } from '@faltu/utils/ops';
 import { paisa } from '@faltu/utils/ui';
@@ -448,6 +454,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [storeStaff, setStoreStaff] = useState<Staff[]>([]);
   const [storeLeaves, setStoreLeaves] = useState<LeaveSchedule[]>([]);
   const [storeCases, setStoreCases] = useState<SupportCase[]>([]);
+  const [storeCasesLoadError, setStoreCasesLoadError] = useState('');
+  const storeCasesScopeRef = useRef('');
+  const [supportCaseFilter, setSupportCaseFilter] = useState<'all' | 'OPEN' | 'RESOLVED' | 'CLOSED'>('all');
+  const [supportCaseSearch, setSupportCaseSearch] = useState('');
   const [categoryConfigs, setCategoryConfigs] = useState<CategoryConfig[]>([]);
   /** Small keyed form store for the owner screens (staff/leaves/cases/timings). */
   const [ownerForm, setOwnerForm] = useState<Record<string, string>>({});
@@ -1302,6 +1312,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const draft = orderSupportDraft(o);
     setOwnerForm((f) => ({
       ...f,
+      'case-topic': 'orders',
       'case-subject': draft.subject,
       'case-body': draft.message,
     }));
@@ -1666,12 +1677,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const openSupportCase = () =>
     run('case-open', async () => {
-      const subject = (ownerForm['case-subject'] ?? '').trim();
-      const bodyMsg = (ownerForm['case-body'] ?? '').trim();
+      const topicId = ownerForm['case-topic'] ?? 'orders';
+      const topic = getPartnerSupportTopic(topicId);
+      const subject = formatPartnerSupportSubject(topicId, ownerForm['case-subject'] ?? '', lang);
+      const bodyMsg = formatPartnerSupportMessage(topicId, ownerForm['case-body'] ?? '', lang);
+      if (!topic) return 'Choose a support topic';
       if (!subject || !bodyMsg) return 'Subject + message required';
       if (!storeId) return 'No store';
       await api.createStoreSupportCase(storeId, { subject, message: bodyMsg });
-      setOwnerForm((f) => ({ ...f, 'case-subject': '', 'case-body': '' }));
+      setOwnerForm((f) => ({ ...f, 'case-topic': 'orders', 'case-subject': '', 'case-body': '' }));
+      setSupportCaseFilter('all');
+      setSupportCaseSearch('');
       await load({ quiet: true });
       return 'Case opened';
     });
