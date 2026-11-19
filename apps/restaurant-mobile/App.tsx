@@ -4705,7 +4705,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         #{short(c.id)} · {c.intent} · {t(lang, 'support.updated', { date: String(c.updatedAt ?? c.createdAt).slice(0, 10) })}
                       </Text>
                     </View>
-                    <Pill label={c.status} tone={c.status === 'OPEN' ? 'warning' : 'success'} />
+                    <Pill label={c.status} tone={c.status === 'OPEN' ? 'warning' : c.status === 'RESOLVED' ? 'success' : 'neutral'} />
                     {c.status === 'OPEN' ? (
                       <Btn title="Resolve" compact variant="soft" loading={busy === `case-close:${c.id}`} onPress={() => void closeSupportCase(c)} accessibilityLabel="Resolve support case" />
                     ) : null}
