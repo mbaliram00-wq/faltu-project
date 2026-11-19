@@ -34,6 +34,15 @@ describe('account i18n', () => {
     expect(t('en', 'checkout.waitingTotal')).toBe('Total not ready');
     expect(t('hi', 'checkout.checkingAddress')).toContain('डिलीवरी');
     expect(t('bho', 'checkout.quoteExpired')).toContain('भुगतान');
+    expect(t('en', 'orders.emptyTitle')).toBe('No orders yet');
+    expect(t('hi', 'orders.track')).toBe('ट्रैक करें');
+    expect(t('bho', 'tracking.liveUnavailable')).toContain('लाइव अपडेट');
+    expect(t('hi', 'product.notDeliverable')).toContain('डिलीवरी');
+    expect(t('bho', 'detail.searchMenu')).toContain('मेन्यू');
+    expect(t('hi', 'offers.apply')).toContain('चेकआउट');
+    expect(t('bho', 'returns.reasons.damaged')).toContain('खराब');
+    expect(t('hi', 'cart.title')).toBe('कार्ट ({count})');
+
   });
 
   it('falls back to English, never the key', () => {
