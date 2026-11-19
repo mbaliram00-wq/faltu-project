@@ -660,6 +660,7 @@ function inspectTerminalStockOperation(
   expectedLines: Map<string, number>,
   operation: { storeId: string; kind: string; status: string; requestHash: string; response: unknown },
   discrepancies: ReconciliationDiscrepancy[],
+  expectedRequestHash?: string,
 ): void {
   if (operation.storeId !== storeId) {
     discrepancies.push({
@@ -692,7 +693,10 @@ function inspectTerminalStockOperation(
   const hashFromSnapshot = sha256(
     JSON.stringify({ storeId, lines: [...snapshot.entries()] }),
   );
-  if (operation.requestHash !== hashFromSnapshot) {
+  // Promotion operations bind the buyer's SOFT-hold holderKey into their
+  // request hash. Callers pass that source-backed hash when validating one;
+  // all other operations derive the hash from the persisted effect snapshot.
+  if (operation.requestHash !== (expectedRequestHash ?? hashFromSnapshot)) {
     discrepancies.push({
       kind: 'stock_operation_hash_mismatch',
       detail: operationKey + ': requestHash does not match its persisted effect snapshot',
@@ -708,13 +712,18 @@ function inspectTerminalStockOperation(
 
 /**
  * Read-only reconciliation:
- * - detects negative stock buckets;
+ * - detects negative stock buckets and expired/missing-TTL SOFT holds;
+ * - compares open grocery-order demand with aggregate HARD stock and reports
+ *   only provable aggregate shortfalls (not unexplained excess reservations);
  * - detects missing terminal order stock journals;
- * - validates journal kind/status, requestHash against the persisted effect
- *   snapshot, and effect quantities against the current order/return lines.
+ * - validates substitution reserve/promote and original-release journals;
+ * - validates journal kind/status, requestHash and persisted effect quantities.
  *
- * Legacy StockOperation rows written before effect snapshots were introduced
- * are reported as unverifiable; they are never guessed or repaired here.
+ * SOFT holds have no durable cart-line relation, and HARD holds may also be
+ * created by the standalone reserve API. Therefore the report does not infer
+ * exact cart demand or classify unexplained HARD excess as a defect. Legacy
+ * journal rows without effect snapshots remain unverifiable; nothing is
+ * automatically repaired.
  */
 export async function reconcileStore(storeId: string): Promise<ReconciliationReport> {
   const discrepancies: ReconciliationDiscrepancy[] = [];
@@ -723,15 +732,26 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
   const store = await prisma.store.findUnique({ where: { id: storeId }, select: { cuisine: true } });
   const menuStore = Boolean(store?.cuisine);
 
-  // Inventory slot consistency. This remains a negative-balance detector only;
-  // it does not infer open-order demand from mixed fulfilment states.
+  const reconciliationNow = new Date();
+  // StockSlot is shared across carts and orders. Inspect the buckets without
+  // treating SOFT as order demand: SOFT rows do not carry a durable cart-line
+  // relation, while HARD rows may also be created by the standalone reserve API.
   const slots = await prisma.stockSlot.findMany({ where: { storeId } });
   const byProduct = new Map<string, { available: number; soft: number; hard: number; consumed: number }>();
   for (const slot of slots) {
     const acc = byProduct.get(slot.productId) ?? { available: 0, soft: 0, hard: 0, consumed: 0 };
     if (slot.status === 'AVAILABLE') acc.available += slot.quantity;
-    else if (slot.status === 'SOFT') acc.soft += slot.quantity;
-    else if (slot.status === 'HARD') acc.hard += slot.quantity;
+    else if (slot.status === 'SOFT') {
+      acc.soft += slot.quantity;
+      if (!slot.reservedUntil || slot.reservedUntil <= reconciliationNow) {
+        discrepancies.push({
+          kind: slot.reservedUntil ? 'soft_reservation_expired' : 'soft_reservation_expiry_missing',
+          detail: 'product ' + slot.productId + ': holder=' + (slot.holderKey || 'unknown') +
+            ', quantity=' + slot.quantity +
+            (slot.reservedUntil ? ', reservedUntil=' + slot.reservedUntil.toISOString() : ', reservedUntil is null'),
+        });
+      }
+    } else if (slot.status === 'HARD') acc.hard += slot.quantity;
     else if (slot.status === 'CONSUMED') acc.consumed += slot.quantity;
     byProduct.set(slot.productId, acc);
   }
@@ -742,14 +762,50 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     if (acc.consumed < 0) discrepancies.push({ kind: 'negative_consumed', detail: 'product ' + productId + ': consumed=' + acc.consumed });
   }
 
-  // Order-hook completeness (grocery stores only).
+  // Order-hook completeness and open-order reservation coverage (grocery stores only).
   if (!menuStore) {
+    const openOrders = await prisma.order.findMany({
+      where: {
+        storeId,
+        status: { in: [
+          'CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED',
+          'PICKING', 'PACKING', 'PACKED', 'ASSIGNED', 'PICKED_UP',
+          'IN_TRANSIT', 'FAILED_DELIVERY', 'RE_ATTEMPT',
+        ] },
+      },
+      select: {
+        id: true,
+        status: true,
+        buyerId: true,
+        items: { select: { id: true, productId: true, quantity: true, substituteOfProductId: true } },
+      },
+    });
+    const openDemandByProduct = new Map<string, number>();
+    for (const order of openOrders) {
+      for (const item of order.items) {
+        openDemandByProduct.set(
+          item.productId,
+          (openDemandByProduct.get(item.productId) ?? 0) + item.quantity,
+        );
+      }
+    }
+    for (const [productId, expectedHard] of openDemandByProduct) {
+      const actualHard = byProduct.get(productId)?.hard ?? 0;
+      if (actualHard < expectedHard) {
+        discrepancies.push({
+          kind: 'hard_reservation_aggregate_shortfall',
+          detail: 'product ' + productId + ': openOrderDemand=' + expectedHard +
+            ', aggregateHardReserved=' + actualHard + ', shortfall=' + (expectedHard - actualHard),
+        });
+      }
+    }
+
     const orders = await prisma.order.findMany({
       where: { storeId, status: { in: ['CANCELLED', 'DELIVERED', 'RETURNED'] } },
       select: {
         id: true,
         status: true,
-        items: { select: { id: true, productId: true, quantity: true } },
+        items: { select: { id: true, productId: true, quantity: true, substituteOfProductId: true } },
       },
     });
     const orderIds = orders.map((order) => order.id);
@@ -791,6 +847,17 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       else if (order.status === 'RETURNED') {
         operationKeys.add(order.id + ':RETURNED');
         operationKeys.add(order.id + ':RETURNED:restock');
+      }
+    }
+    // Substitution reserve can be either SOFT→HARD promote or AVAILABLE→HARD
+    // reserve. The buyer holderKey is part of the promote request hash.
+    for (const order of [...openOrders, ...orders]) {
+      for (const item of order.items) {
+        if (!item.substituteOfProductId) continue;
+        const base = order.id + ':SUBSTITUTE:' + item.substituteOfProductId;
+        operationKeys.add(base + ':promote');
+        operationKeys.add(base + ':reserve');
+        operationKeys.add(base + ':release');
       }
     }
 
@@ -841,6 +908,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       expectedKind: string,
       expectedLines: Map<string, number>,
       sourceEventAt: Date | null,
+      expectedRequestHash?: string,
     ): void => {
       const operation = operationByKey.get(operationKey);
       if (!operation) {
@@ -858,6 +926,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         expectedLines,
         operation,
         discrepancies,
+        expectedRequestHash,
       );
     };
 
@@ -930,11 +999,70 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         detail: 'order ' + order.id + ': no source OrderEvent or ReturnRequest identifies whether RTO release or customer-return restock was expected; candidate journals=' + (candidates.join(', ') || 'none'),
       });
     }
+
+    // Current OrderItem rows preserve the original product after substitution.
+    // Reconcile each persisted substitution's replacement-reserve and old-stock
+    // release legs. The two reserve keys reflect the only successful paths in
+    // reserveWithFallback: SOFT→HARD promote or AVAILABLE→HARD reserve.
+    for (const order of [...openOrders, ...orders]) {
+      for (const item of order.items) {
+        const fromProductId = item.substituteOfProductId;
+        if (!fromProductId) continue;
+
+        const base = order.id + ':SUBSTITUTE:' + fromProductId;
+        const promoteKey = base + ':promote';
+        const reserveKey = base + ':reserve';
+        const releaseKey = base + ':release';
+        const replacementLines = new Map([[item.productId, item.quantity]]);
+        const promoteOperation = operationByKey.get(promoteKey);
+        const reserveOperation = operationByKey.get(reserveKey);
+        const reserveCandidates = [
+          ...(promoteOperation ? [{ key: promoteKey, kind: 'promote' as const, operation: promoteOperation }] : []),
+          ...(reserveOperation ? [{ key: reserveKey, kind: 'reserve' as const, operation: reserveOperation }] : []),
+        ];
+
+        if (reserveCandidates.length === 0) {
+          discrepancies.push({
+            kind: 'substitution_reserve_operation_missing',
+            detail: 'order ' + order.id + ': no replacement reserve/promote journal exists for ' +
+              fromProductId + ' → ' + item.productId,
+          });
+        } else {
+          if (reserveCandidates.length > 1) {
+            discrepancies.push({
+              kind: 'multiple_substitution_reserve_operations',
+              detail: 'order ' + order.id + ': both reserve and promote journals exist for original product ' + fromProductId,
+            });
+          }
+          for (const candidate of reserveCandidates) {
+            const expectedRequestHash = sha256(JSON.stringify({
+              storeId,
+              lines: [...replacementLines.entries()],
+              ...(candidate.kind === 'promote' ? { holderKey: order.buyerId } : {}),
+            }));
+            inspectExpected(
+              candidate.key,
+              candidate.kind,
+              replacementLines,
+              null,
+              expectedRequestHash,
+            );
+          }
+        }
+
+        inspectExpected(
+          releaseKey,
+          'release',
+          new Map([[fromProductId, item.quantity]]),
+          null,
+        );
+      }
+    }
   }
 
   return {
     storeId,
-    checkedAt: new Date().toISOString(),
+    checkedAt: reconciliationNow.toISOString(),
     discrepancies,
     stuckOperations,
   };
