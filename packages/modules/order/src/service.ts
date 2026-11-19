@@ -2036,13 +2036,33 @@ export async function reconcileCommittedStockEffects(
   // Replay the original operation identities: StockOperation makes completed
   // legs no-ops and rejects a conflicting payload instead of moving stock twice.
   if (deps.reserveLines && deps.releaseLines) {
+    const substitutions = new Map<string, { toProductId: string; quantity: number }>();
     for (const item of order.items) {
       const fromProductId = item.substituteOfProductId;
       if (!fromProductId) continue;
+      const existing = substitutions.get(fromProductId);
+      if (existing && existing.toProductId !== item.productId) {
+        throw conflict('Persisted substitution has more than one replacement target', {
+          code: 'STOCK_SUBSTITUTION_TARGET_CONFLICT',
+          orderId,
+          storeId: order.storeId,
+          fromProductId,
+          toProductIds: [existing.toProductId, item.productId],
+        });
+      }
+      substitutions.set(fromProductId, {
+        toProductId: item.productId,
+        quantity: (existing?.quantity ?? 0) + item.quantity,
+      });
+    }
 
+    // Order's substitution mutation updates all commercial lines for the source
+    // product. The original stock operation is one aggregate effect per source
+    // product, so recovery must replay one matching aggregate request too.
+    for (const [fromProductId, substitution] of substitutions) {
       const replacementReserved = await deps.reserveLines(
         order.storeId,
-        [{ productId: item.productId, quantity: item.quantity }],
+        [{ productId: substitution.toProductId, quantity: substitution.quantity }],
         order.buyerId,
         `${orderId}:SUBSTITUTE:${fromProductId}`,
       );
@@ -2052,13 +2072,14 @@ export async function reconcileCommittedStockEffects(
           orderId,
           storeId: order.storeId,
           fromProductId,
-          toProductId: item.productId,
+          toProductId: substitution.toProductId,
+          quantity: substitution.quantity,
         });
       }
 
       const originalReleased = await deps.releaseLines(
         order.storeId,
-        [{ productId: fromProductId, quantity: item.quantity }],
+        [{ productId: fromProductId, quantity: substitution.quantity }],
         undefined,
         `${orderId}:SUBSTITUTE:${fromProductId}:release`,
       );
@@ -2068,7 +2089,8 @@ export async function reconcileCommittedStockEffects(
           orderId,
           storeId: order.storeId,
           fromProductId,
-          toProductId: item.productId,
+          toProductId: substitution.toProductId,
+          quantity: substitution.quantity,
         });
       }
     }
