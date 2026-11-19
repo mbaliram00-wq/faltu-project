@@ -231,6 +231,9 @@ const app = express();
 if (env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 
+// Assigned below once the provider adapter and Redis session cleanup helpers are initialized.
+let revokeAllMaskedContactSessions: (orderId: string) => Promise<void> = async () => undefined;
+
 /**
  * Shared idempotency KV (house convention: optional `Idempotency-Key` header,
  * Redis 24h). Order-create, payment checkout and inventory stock mutations all
@@ -2306,8 +2309,6 @@ const darkStoreDemandByCell = (() => {
     return cache;
   };
 })();
-let revokeAllMaskedContactSessions: (orderId: string) => Promise<void> = async () => undefined;
-
 const maskedContactProviderOptions =
   env.RIDER_MASKED_CALL_ENABLED === '1' && env.RIDER_MASKED_CALL_PRIVACY_APPROVED === '1'
     ? {
