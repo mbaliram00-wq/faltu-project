@@ -981,6 +981,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               setStoreCasesLoadError('');
               setSupportCaseFilter('all');
               setSupportCaseSearch('');
+              setOwnerForm((form) => Object.fromEntries(
+                Object.entries(form).filter(([key]) => !key.startsWith('case-')),
+              ));
             }
             try {
               const result = await api.getStoreStaff(sid);
