@@ -1319,6 +1319,112 @@ describe('addItemsToPaidOrder', () => {
     expect(prisma.orderMutationLease.upsert).not.toHaveBeenCalled();
   });
 
+  it('refreshes the order after lease acquisition before creating a new mutation', async () => {
+    const staleOrderId = crypto.randomUUID();
+    const paidAt = new Date();
+    const staleOrder = {
+      id: staleOrderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'stale-line', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    const currentOrder = {
+      ...staleOrder,
+      totalPaisa: 9000,
+      items: [{ id: 'current-line', productId, quantity: 2, unitPricePaisa: 4500 }],
+    };
+    // The first read predates another successful order mutation; every read
+    // after the lease sees the current committed total.
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(staleOrder as never)
+      .mockResolvedValue(currentOrder as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({
+      ...currentOrder,
+      totalPaisa: 13_500,
+    } as never);
+
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn().mockImplementation(
+      async (_id: string, amountPaisa: number) => ({ amountPaisa }),
+    );
+    const result = await addItemsToPaidOrder(
+      staleOrderId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      'add-items-rebased-0001',
+      { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 60_000),
+    );
+
+    const created = vi.mocked(prisma.orderMutationIdempotency.create).mock.lastCall?.[0] as {
+      data: { baseTotalPaisa: number };
+    };
+    expect(created.data.baseTotalPaisa).toBe(9000);
+    expect(onOrderTotalIncreased).toHaveBeenCalledWith(staleOrderId, 13_500);
+    expect(result.addedPaisa).toBe(4500);
+    expect(result.totalPaisa).toBe(13_500);
+  });
+
+  it('marks a still-PREPARED mutation failed when the order advances before stock reservation', async () => {
+    const racingOrderId = crypto.randomUUID();
+    const paidAt = new Date();
+    const eligibleOrder = {
+      id: racingOrderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'line-1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    const advancedOrder = { ...eligibleOrder, status: 'PICKING' };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(eligibleOrder as never) // pre-lease ownership read
+      .mockResolvedValueOnce(eligibleOrder as never) // fresh post-lease prepare read
+      .mockResolvedValueOnce(advancedOrder as never); // transition won the insert race
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn().mockResolvedValue({ amountPaisa: 9000 });
+    await expect(
+      addItemsToPaidOrder(
+        racingOrderId,
+        [{ productId, quantity: 1 }],
+        buyerId,
+        'add-items-order-advanced-0001',
+        { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+        new Date(paidAt.getTime() + 60_000),
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ADD_ITEMS_INVALID_STATUS' },
+    });
+
+    const mutation = await prisma.orderMutationIdempotency.findUnique({
+      where: {
+        orderId_buyerId_key: {
+          orderId: racingOrderId,
+          buyerId,
+          key: 'add-items-order-advanced-0001',
+        },
+      },
+    });
+    expect(mutation).toMatchObject({
+      state: 'FAILED',
+      lastErrorCode: 'ADD_ITEMS_INVALID_STATUS',
+    });
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(onOrderTotalIncreased).not.toHaveBeenCalled();
+  });
+
   it('adds item when PAYMENT_CONFIRMED within window', async () => {
     const paidAt = new Date();
     vi.mocked(prisma.order.findUnique).mockResolvedValue({
