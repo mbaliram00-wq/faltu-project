@@ -1149,7 +1149,9 @@ export function ActiveDeliveryScreen({
                 }
               });
             }}
-            accessibilityHint={i18n('safety.contactCustomerHint')}
+            accessibilityHint={data.maskedContactEnabled
+              ? i18n('safety.contactCustomerHint')
+              : i18n('safety.contactCustomerUnavailableHint')}
           />
         </Row>
       </Card>
