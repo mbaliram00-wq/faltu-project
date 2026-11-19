@@ -2010,10 +2010,11 @@ function lineItems(order: Order) {
 }
 
 /**
- * Replays inventory effects for status transitions already committed to
- * OrderEvent. Each effect uses the same deterministic StockOperation key as
- * the original transition, so committed operations are no-ops while missing
- * operations are safely applied. The order journal remains authoritative.
+ * Replays inventory effects derived from durable order facts: terminal
+ * OrderEvents and persisted substituted OrderItems. Each effect reuses the
+ * original deterministic StockOperation key, so committed operations are
+ * no-ops while missing operations are safely applied. The order journal and
+ * current OrderItem rows remain authoritative; no stock quantity is inferred.
  */
 export async function reconcileCommittedStockEffects(
   orderId: string,
