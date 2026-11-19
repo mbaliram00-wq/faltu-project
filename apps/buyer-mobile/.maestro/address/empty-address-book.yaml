@@ -1,0 +1,45 @@
+appId: app.faltu.buyer
+name: Address picker — empty address book has a manual add path
+tags:
+  - accessibility
+  - address
+---
+# Run only with a fresh, run-scoped buyer created by scripts/e2e-fixtures.mjs.
+# The new account has no saved pins and uses the same local-only auth fixture.
+- launchApp:
+    clearState: true
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-profile"
+    timeout: 20000
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 15000
+- tapOn:
+    id: "auth-dev-login"
+- extendedWaitUntil:
+    visible:
+      id: "profile-stat-addresses"
+    timeout: 20000
+- tapOn:
+    id: "profile-stat-addresses"
+- extendedWaitUntil:
+    visible:
+      id: "empty-state-title-address"
+    timeout: 15000
+- assertVisible:
+    id: "empty-state-address"
+- assertVisible:
+    id: "empty-state-title-address"
+- tapOn:
+    id: "empty-state-cta"
+- assertVisible: "Address line 1"
+- takeScreenshot: "address-empty-manual-add"
