@@ -1,40 +1,52 @@
-# Buyer-mobile UX execution backlog — 2026-11-15
+# Buyer-mobile UX execution backlog — 2026-11-19 update
 
 ## Scope
 
-Only the Faltu buyer mobile app for grocery / quick commerce and restaurant delivery. This is the current execution backlog for buyer-mobile UX. It is not a proposal catalogue and does not expand Faltu into dine-in, table booking or unrelated services.
+Only Faltu buyer mobile for restaurant delivery and grocery / quick commerce. No dine-in, table booking or unrelated services.
 
-Status is evidence-based: code on a draft PR is not shipped; an E2E definition is not a passing device test.
+Status is evidence-based: code on a draft PR is not shipped; an authored test is not a passing test; a defined Maestro flow is not proof of a passing device run.
 
-## Ranked work
+## Ranked remaining work
 
 | Priority | Area | Status | Evidence / current source | Acceptance criteria | Verification |
 |---|---|---|---|---|---|
-| P1 | Bhojpuri voice recognition honesty | **Implemented on draft PR #243; checks pending** | `apps/buyer-mobile/src/voice/locale.ts`, `apps/buyer-mobile/src/voice/useVoiceSession.ts`, `apps/buyer-mobile/src/screens/SearchScreen.tsx`; issue #241 | Disclose Hindi (India) recognizer fallback; every Bhojpuri transcript requires buyer review even at high ASR confidence; Hindi and English remain unchanged | `pnpm --filter @faltu/buyer-mobile test`, typecheck, then device ASR phrase suite |
-| P1 | Address selection at 1.8× text | **Blocked on device validation** | `apps/buyer-mobile/.maestro/address/run-large-font.sh`; issue #238 | Seeded address selection, long locality/landmark, GPS denied/no address and successful selection; no clipping or overlap; checkout CTA reachable; restore font scale | Run on compact Android emulator, inspect captured screenshots, repeat on physical Android |
-| P1 | Core purchase funnel | **Partially covered; runtime proof pending** | `apps/buyer-mobile/src/screens/HomeScreen.tsx`, `SearchScreen.tsx`, `ProductDetailScreen.tsx`, `CartScreen.tsx`, `CheckoutScreen.tsx`; existing Maestro suites | Home → search/product → cart → checkout → address → payment failure/retry; verify quantity, stock/price changes, cart replacement consent, keyboard, sticky CTA, retries and no duplicate submit | `pnpm --filter @faltu/buyer-mobile test`, `pnpm --filter @faltu/buyer-mobile test:tsx`, then serial Maestro on emulator and physical device |
-| P1 | Global-search outlet eligibility | **Open issue; not changed in this slice** | Issue #199; search/store results path must preserve delivery eligibility rather than imply any listed outlet can serve the chosen pin | Only show eligible deliverable outlets as "delivering here"; unavailable/unknown stores must have honest labels and cannot imply delivery | Unit/contract tests plus GPS/serviceability E2E in multiple Bihar service zones |
-| P2 | Device connectivity vs Faltu API health | **Deferred pending native dependency decision** | `apps/buyer-mobile/src/infrastructure/networkProbe.ts`, `apps/buyer-mobile/src/components/NetworkBanner.tsx`; buyer-mobile package currently has no NetInfo or Expo Network dependency | Distinguish device offline from API/DNS/TLS/service failure; keep probe bounded and avoid duplicate polling | Add approved native connectivity dependency with lockfile update, test offline / API-down / slow / foreground-resume |
-| P2 | Home screen decomposition | **Deferred; avoid cosmetic refactor** | `apps/buyer-mobile/src/screens/HomeScreen.tsx` already consumes HomeContext and dedicated shelf/components | Extract only cohesive sections with independent tests and demonstrable reduction in coupling | Before/after module tests, screen layout contract tests, profiler evidence |
-| P2 | UX roadmap hygiene | **This backlog is now canonical for buyer-mobile execution** | `docs/research/UX_ACTION_PLAN.md` remains a broad multi-app proposal catalogue | Do not implement proposal rows from the broad document without checking current code and explicit product status | Update this backlog with each verified change; source code remains truth |
+| P1 | Global-search outlet eligibility | **Implemented in source on draft PR #283; runtime proof pending** | `apps/buyer-mobile/src/state/SearchContext.tsx`, `screens/SearchScreen.tsx`, `utils/searchOutletAvailability.ts`; issue #199 | Each outlet is checked for the exact selected pin; city-scope/missing/error responses remain unknown; stale-pin responses cannot replace current state; product quick-add stays disabled until exact-store availability is confirmed; unknown results have a targeted retry which does not re-run catalog search; quote/checkout remain the authoritative gate | Unit/source tests authored. Still run buyer-mobile tests/typecheck, search GPS/serviceability tests and Food/Grocery E2E in multiple Bihar service zones. Keep issue #199 open until verified. |
+| P1 | Core purchase funnel | **Partially covered; execution blocked by GitHub Actions runner allocation and no device session** | `HomeScreen.tsx`, `SearchScreen.tsx`, `ProductDetailScreen.tsx`, `CartScreen.tsx`, `CheckoutScreen.tsx`; existing Maestro suites | Home → search/product → cart → checkout → address → payment failure/retry; verify quantity, stock/price changes, cart replacement consent, keyboard, sticky CTA, retries and no duplicate submit | Run `pnpm --filter @faltu/buyer-mobile test`, `test:tsx`, `build`; then serial Maestro on emulator and physical Android. Not run in this connector-only session. |
+| P1 | Address selection at 1.8× text | **Blocked on device validation** | `apps/buyer-mobile/.maestro/address/run-large-font.sh`; issue #238 | Long Bihar locality/landmark, GPS denied/no saved address, successful selection; no clipping/overlap; checkout CTA reachable; restore device font scale | Run on compact Android emulator, inspect screenshots, repeat on a physical Android device. Flow exists; not executed here. |
+| P1 | Bhojpuri voice recognition honesty | **Implemented on draft PR history; native-speaker and device review pending** | `apps/buyer-mobile/src/voice/locale.ts`, `useVoiceSession.ts`, `SearchScreen.tsx`; issue #241 | Disclose Hindi (India) recognizer fallback; every Bhojpuri transcript requires buyer review even at high ASR confidence; do not claim Bhojpuri-specific ASR | Native-speaker review and on-device phrase accuracy suite required. |
+| P2 | API reachability and retry | **Improved in source on draft PR #283; true device connectivity distinction deferred** | `infrastructure/networkProbe.ts`, `components/NetworkBanner.tsx`, `App.tsx`, `ProductDetailScreen.tsx` | UI says API unreachable rather than asserting device offline; slow API and unreachable API remain distinct; buyer can retry the bounded health check; status and retry copy localized | Probe/banner tests authored. True device-offline vs DNS/TLS/backend separation requires a selected Expo Network or NetInfo dependency, lockfile change, Expo SDK compatibility checks and permission/network fault tests. No such dependency is currently installed. |
+| P2 | Long-catalog/Home performance | **Benchmark before refactoring** | Search uses `FlatList`; Grocery Store Detail uses `SectionList`; Home remains a `ScrollView` with nested lists/grids and a capped initial restaurant directory | Measure realistic catalog/store sizes, memory, frame drops, first useful content and image work on low-end Android. Only then virtualize the Home shelves or tune batch/window/cache settings. Do not replace list structures without profiler evidence. | Capture baseline and after screenshots/profiles; test large catalog, rapid service-mode switch and low-memory device. Not measured in this session. |
+| P2 | Buyer Web responsive visual QA | **Pending browser validation** | `apps/buyer-web` and PR #283 web changes | Food/Grocery routes fit mobile and desktop widths; keyboard/focus, errors, loading, checkout and tracking states remain clear | Run web build/tests plus browser QA at narrow/mobile and desktop viewports. No browser session available in this connector-only session. |
+| P2 | Home decomposition | **Deferred; avoid cosmetic refactor** | `apps/buyer-mobile/src/screens/HomeScreen.tsx` already consumes HomeContext and dedicated shelf/components | Extract only cohesive sections with independent tests and demonstrable reduction in coupling | Before/after module tests and profiler evidence. |
+| P2 | Localization completion | **Provider wiring/key parity in PR; human review pending** | `apps/buyer-mobile/src/i18n/account.ts`, Buyer Web locale provider; execution note in `BUYER_SWIGGY_INFORMED_UX_EXECUTION_2026-11-19.md` | No untranslated high-frequency action/error/permission state; Bhojpuri wording reviewed by a native speaker; do not claim Maithili/Urdu until complete catalogs/layout QA exist | Dictionary parity is source-level only; review copy on real devices and run all locale journeys. |
 
-## Commands
+## Exact verification commands
 
 From the repository root:
 
 ```bash
+pnpm --filter @faltu/buyer-mobile build
 pnpm --filter @faltu/buyer-mobile test
 pnpm --filter @faltu/buyer-mobile test:tsx
-pnpm --filter @faltu/buyer-mobile build
+pnpm --filter @faltu/buyer-web build
+pnpm --filter @faltu/buyer-web test
+pnpm exec eslint apps/buyer-mobile
 apps/buyer-mobile/.maestro/run-all.sh
 ```
 
-The Maestro command requires a booted Android emulator plus the local monolith and Metro setup documented in `apps/buyer-mobile/.maestro/README.md`. It has not been run as part of this source-only GitHub session.
+The Maestro suite requires a booted Android emulator, local monolith and Metro setup documented in `apps/buyer-mobile/.maestro/README.md`. None of these local commands or device suites were executed in this GitHub connector session.
+
+## CI blocker
+
+The current PR #283 head `97c18109f0e090d39fdc25dbd3b2bf8e25901ea5` triggered CI run [44481978319](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44481978319), Security [44481978331](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44481978331), and Mobile CI [44481978323](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44481978323). The workflows report failure, but representative Gate, Integration, Buyer Mobile typecheck/test, Buyer Android build and Security jobs returned empty step arrays; log downloads returned `BlobNotFound`. No repository command execution is evidenced. This is consistent with the repository-wide runner-allocation issue #54; it is not a source-level failure diagnosis and not a pass.
+
+Do not weaken required checks or merge PR #283 until the owner-side Actions policy/hosted-runner/billing/scheduler issue is resolved and the current-head checks actually execute.
 
 ## Merge gates
 
-- Do not merge PR #243 until current-head buyer-mobile tests and typecheck execute and pass.
-- Do not close #238 until emulator screenshots at 1.8× and physical Android validation are attached and reviewed.
-- Do not claim Bhojpuri ASR support from locale mapping alone; native-speaker phrase accuracy needs measurement on supported Android devices.
-- Do not introduce network dependencies without updating the workspace lockfile and validating Expo SDK compatibility.
-- Keep the buyer experience limited to food delivery and grocery / quick commerce.
+- Keep PR #283 in draft until current-head native/web build, tests, lint and integration checks execute and pass.
+- Keep issue #199 open until global-search eligibility is verified in device/web flows, including GPS denied, API failure, stale location and multiple outlet radii.
+- Do not close #238 until 1.8× emulator screenshots and physical Android validation are attached and reviewed.
+- Do not claim Bhojpuri ASR support from locale mapping; the current recognizer falls back to Hindi (India).
+- Do not add connectivity dependencies without an explicit SDK compatibility decision, lockfile update and fault-injection tests.
+- Keep the buyer experience limited to restaurant delivery and grocery / quick commerce.
