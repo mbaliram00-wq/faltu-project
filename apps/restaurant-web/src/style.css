@@ -767,3 +767,69 @@ html.partner-console :where(button, a, input, select, textarea, summary) {
     transition: none;
   }
 }
+
+
+/* Guided partner Help Centre: issue routing, case filtering and readable history. */
+.support-case-toolbar {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+.support-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.support-filter {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.support-case-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.support-case-title strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.support-topic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.5rem;
+}
+.support-topic {
+  display: grid;
+  gap: 0.35rem;
+  min-height: 5.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+.support-topic strong {
+  font-size: 0.88rem;
+}
+.support-topic span {
+  color: var(--color-text-secondary);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+.support-topic.is-on {
+  border-color: var(--color-accent);
+  background: var(--color-accent-pale);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+.support-topic-guidance {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.6rem;
+  background: var(--color-bg-raised);
+  color: var(--color-text-secondary);
+  font-size: 0.82rem;
+}
+.support-case-title .support-case-meta {
+  overflow-wrap: anywhere;
+}
