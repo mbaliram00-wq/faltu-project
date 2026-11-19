@@ -24,6 +24,7 @@ import { DialogModal } from '../components/DialogModal';
 import { toast } from '../components/ToastContainer';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { maxContentWidth } from '../theme/adaptive';
+import { useLocale } from '../i18n/LocaleProvider';
 
 type Prefs = { push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null }; // eslint-disable-line @typescript-eslint/consistent-type-definitions
 type Channel = 'push' | 'sms' | 'email';
@@ -57,14 +58,15 @@ const CHANNELS: { key: Channel; label: string; description: string }[] = [
 ];
 
 /** Quiet-hour presets: no picker dependency, and every option is reversible. */
-const QUIET_PRESETS: { label: string; start: string | null; end: string | null }[] = [
-  { label: 'Off', start: null, end: null },
-  { label: '10 PM – 7 AM', start: '22:00', end: '07:00' },
-  { label: '1 PM – 4 PM', start: '13:00', end: '16:00' },
+const QUIET_PRESETS: { key: string; start: string | null; end: string | null }[] = [
+  { key: 'quietOff', start: null, end: null },
+  { key: 'quietNight', start: '22:00', end: '07:00' },
+  { key: 'quietAfternoon', start: '13:00', end: '16:00' },
 ];
 
 export function NotificationSettingsScreen() {
   const { colors } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const { permissionStatus, requestPermission } = useNotifications();
   const [prefs, setPrefs] = useState<Prefs | null>(null);
@@ -98,16 +100,16 @@ export function NotificationSettingsScreen() {
       try {
         const saved = await getApiClient().updateNotificationPreferences({ channels: { [channel]: next } });
         setPrefs(saved);
-        toast('success', next ? `${channel.toUpperCase()} on` : `${channel.toUpperCase()} off`);
+        toast('success', t('notificationSettings.channelSaved').replace('{channel}', t(`notificationSettings.${channel}`)).replace('{state}', t(next ? 'notificationSettings.on' : 'notificationSettings.off')));
       } catch (e) {
         setPrefs(previous); // revert — never show a state the server rejected
         setError(errorMessage(e));
-        toast('error', 'Could not save — reverted');
+        toast('error', t('notificationSettings.saveFailed'));
       } finally {
         setBusyChannel(null);
       }
     },
-    [prefs, busyChannel],
+    [prefs, busyChannel, t],
   );
 
   const applyQuiet = useCallback(
@@ -119,20 +121,20 @@ export function NotificationSettingsScreen() {
         const saved = await getApiClient().updateNotificationPreferences({ quietStart: start, quietEnd: end });
         setPrefs(saved);
         setQuietOpen(false);
-        toast('success', start ? 'Quiet hours saved' : 'Quiet hours off');
+        toast('success', start ? t('notificationSettings.quietSaved') : t('notificationSettings.quietDisabled'));
       } catch (e) {
         setPrefs(previous);
         setError(errorMessage(e));
-        toast('error', 'Could not save quiet hours');
+        toast('error', t('notificationSettings.quietSaveFailed'));
       } finally {
         setSavingQuiet(false);
       }
     },
-    [prefs],
+    [prefs, t],
   );
 
   const deviceGranted = (deviceStatus ?? permissionStatus) === Notifications.PermissionStatus.GRANTED;
-  const quietLabel = prefs?.quietStart && prefs?.quietEnd ? `${prefs.quietStart} – ${prefs.quietEnd}` : 'Off';
+  const quietLabel = prefs?.quietStart && prefs?.quietEnd ? `${prefs.quietStart} – ${prefs.quietEnd}` : t('notificationSettings.quietOff');
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(false);
 
@@ -141,26 +143,25 @@ export function NotificationSettingsScreen() {
       style={styles.root}
       contentContainerStyle={[styles.content, { paddingBottom: bottomPad + 24 }]}
     >
-      <ScreenHeader title="Notifications" onBack={() => navigation.goBack()} />
+       <ScreenHeader title={t('notifications.title')} onBack={() => navigation.goBack()} />
 
       {/* Device permission first: it gates everything else. */}
-      <Text style={styles.section} accessibilityRole="header">Device permission</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('notificationSettings.devicePermission')}</Text>
       <Text style={styles.hint}>
-        The operating system controls whether Faltu can show notifications at all. Channel choices
-        below only apply when this is allowed.
+        {t('notificationSettings.permissionIntro')}
       </Text>
       <SettingsGroup>
         <SettingsRow
           icon="bell"
-          title="Allow notifications"
+          title={t('notificationSettings.allow')}
           description={
             deviceGranted
-              ? 'This device can show notifications.'
+              ? t('notificationSettings.deviceGranted')
               : deviceStatus === Notifications.PermissionStatus.DENIED
-                ? 'Blocked for this device — Android will not show alerts.'
-                : 'Not decided yet.'
+                ? t('notificationSettings.deviceBlocked')
+                : t('notificationSettings.deviceUndecided')
           }
-          value={deviceGranted ? 'Allowed' : deviceStatus === Notifications.PermissionStatus.DENIED ? 'Blocked' : 'Ask'}
+          value={deviceGranted ? t('notificationSettings.allowed') : deviceStatus === Notifications.PermissionStatus.DENIED ? t('notificationSettings.blocked') : t('notificationSettings.ask')}
           interaction="action"
           testID="notif-device-permission"
           onPress={() => {
@@ -171,11 +172,11 @@ export function NotificationSettingsScreen() {
             }
             void requestPermission().then((status) => setDeviceStatus(status));
           }}
-          hint="Opens Android notification settings, or asks for permission"
+          hint={t('notificationSettings.permissionHint')}
         />
       </SettingsGroup>
 
-      <Text style={styles.section} accessibilityRole="header">Channels</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('notificationSettings.channels')}</Text>
       {loading ? (
         <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.6, heightPx: 16 }, { kind: 'text', widthRatio: 0.6, heightPx: 16 }]} />
       ) : error && !prefs ? (
@@ -186,35 +187,35 @@ export function NotificationSettingsScreen() {
             <SettingsRow
               key={c.key}
               icon={c.key === 'push' ? 'bell' : c.key === 'sms' ? 'message-square' : 'mail'}
-              title={c.label}
-              description={c.description}
-              value={prefs[c.key] ? 'On' : 'Off'}
+              title={t(`notificationSettings.${c.key}`)}
+              description={t(`notificationSettings.${c.key}Description`)}
+              value={prefs[c.key] ? t('notificationSettings.on') : t('notificationSettings.off')}
               interaction="switch"
               checked={prefs[c.key]}
               disabled={busyChannel === c.key}
               onPress={() => void toggle(c.key)}
-              hint={`Turns ${c.label} notifications ${prefs[c.key] ? 'off' : 'on'}`}
+              hint={t('notificationSettings.channelHint').replace('{channel}', t(`notificationSettings.${c.key}`)).replace('{state}', t(prefs[c.key] ? 'notificationSettings.off' : 'notificationSettings.on'))}
               testID={`notif-${c.key}`}
             />
           ))}
         </SettingsGroup>
       ) : (
-        <Text style={styles.hint}>Sign in to manage notification channels.</Text>
+        <Text style={styles.hint}>{t('notificationSettings.signIn')}</Text>
       )}
 
       {error && prefs ? <Text style={[type.caption, { color: colors.statusError }]}>{error}</Text> : null}
 
-      <Text style={styles.section} accessibilityRole="header">Quiet hours</Text>
-      <Text style={styles.hint}>No notifications are sent between these times.</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('notificationSettings.quietHours')}</Text>
+      <Text style={styles.hint}>{t('notificationSettings.quietDescription')}</Text>
       <SettingsGroup>
         <SettingsRow
           icon="moon"
-          title="Quiet hours"
+          title={t('notificationSettings.quietTitle')}
           value={quietLabel}
           interaction="selection"
           disabled={!prefs || savingQuiet}
           onPress={() => setQuietOpen(true)}
-          hint="Choose when Faltu stays quiet"
+          hint={t('notificationSettings.quietDescription')}
           testID="notif-quiet-hours"
         />
       </SettingsGroup>
@@ -222,7 +223,7 @@ export function NotificationSettingsScreen() {
       {prefs ? (
         <View style={styles.actions}>
           <AppButton
-            title="Re-check device permission"
+            title={t('notificationSettings.recheck')}
             variant="ghost"
             onPress={() => void readDevicePermissionStatus().then(setDeviceStatus)}
           />
@@ -232,10 +233,10 @@ export function NotificationSettingsScreen() {
       <DialogModal
         visible={quietOpen}
         title="Quiet hours"
-        body="Pick a window. Faltu holds non-urgent notifications until it ends."
+        body={t('notificationSettings.quietBody')}
         onClose={() => setQuietOpen(false)}
         actions={QUIET_PRESETS.map((p) => ({
-          label: p.label,
+          label: t(`notificationSettings.${p.key}`),
           kind: (prefs?.quietStart === p.start ? 'primary' : 'secondary') as 'primary' | 'secondary',
           onPress: () => void applyQuiet(p.start, p.end),
         }))}
