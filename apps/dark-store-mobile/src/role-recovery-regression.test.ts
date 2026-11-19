@@ -21,3 +21,16 @@ describe('dark-store mobile role and async recovery', () => {
     expect(source).toContain('Loading picker progress');
   });
 });
+
+
+describe('dark-store mobile dispatch read recovery', () => {
+  it('does not turn failed dispatch and rider reads into confirmed empty states', () => {
+    expect(source).toContain('setDispatchReadError(friendlyError(q.error))');
+    expect(source).toContain('setRiderLoadReadError(friendlyError(loads.error))');
+    expect(source).toContain('Dispatch queue unavailable');
+    expect(source).toContain('Rider availability unavailable');
+    expect(source).toContain('disabled={Boolean(dispatchReadError) || dispatchQueue.length === 0}');
+    expect(source).not.toContain('api.listDispatchQueue().catch(() => [] as DispatchQueueItem[])');
+    expect(source).not.toContain('api.listDispatchLoads().catch(() => [] as RiderLoad[])');
+  });
+});
