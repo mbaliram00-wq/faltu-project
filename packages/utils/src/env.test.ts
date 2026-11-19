@@ -74,6 +74,7 @@ describe('production environment safety', () => {
     PAYMENT_WEBHOOK_SECRET: 'PaymentProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
     AUTH_DEV_LOGIN: '0',
     RIDER_MASKED_CALL_ENABLED: '0',
+    RIDER_MASKED_CALL_PRIVACY_APPROVED: '0',
     API_URL: 'https://api.faltu.app',
     CORS_ORIGINS: 'https://faltu.app,https://admin.faltu.app',
   };
@@ -185,6 +186,7 @@ describe('production environment safety', () => {
   it('accepts an explicitly configured Lead Assist account and an approved TTL', async () => {
     await withProductionEnv({
       RIDER_MASKED_CALL_ENABLED: '1',
+      RIDER_MASKED_CALL_PRIVACY_APPROVED: '1',
       EXOTEL_LEADASSIST_TENANT_ID: 'tenant-123',
       EXOTEL_LEADASSIST_ACCOUNT_SID: 'account-123',
       EXOTEL_LEADASSIST_TOKEN: 'ExotelLeadAssistToken_2026_12_345',
@@ -197,6 +199,7 @@ describe('production environment safety', () => {
   it('rejects weak or placeholder Lead Assist tokens and missing TTL', async () => {
     await withProductionEnv({
       RIDER_MASKED_CALL_ENABLED: '1',
+      RIDER_MASKED_CALL_PRIVACY_APPROVED: '1',
       EXOTEL_LEADASSIST_TENANT_ID: 'tenant-123',
       EXOTEL_LEADASSIST_ACCOUNT_SID: 'account-123',
       EXOTEL_LEADASSIST_TOKEN: 'placeholder',
@@ -206,6 +209,7 @@ describe('production environment safety', () => {
     });
     await withProductionEnv({
       RIDER_MASKED_CALL_ENABLED: '1',
+      RIDER_MASKED_CALL_PRIVACY_APPROVED: '1',
       EXOTEL_LEADASSIST_TENANT_ID: 'tenant-123',
       EXOTEL_LEADASSIST_ACCOUNT_SID: 'account-123',
       EXOTEL_LEADASSIST_TOKEN: 'ExotelLeadAssistToken_2026_12_345',
