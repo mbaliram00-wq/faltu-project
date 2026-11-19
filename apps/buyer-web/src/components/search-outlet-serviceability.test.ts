@@ -51,7 +51,6 @@ describe('buyer-web exact-outlet search eligibility', () => {
     expect(end).toBeGreaterThan(start);
     const retry = main.slice(start, end);
     expect(retry).toContain('refreshSearchOutletAvailability(storeIds, productsRequestId)');
-    expect(retry).not.toContain('loadProducts()');
-    expect(retry).not.toContain('searchProducts');
+    expect(retry).not.toMatch(/(?:loadProducts|searchProducts)\s*\(/);
   });
 });
