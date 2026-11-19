@@ -110,12 +110,12 @@ No device checks are claimed by this branch. Once a runner/workstation and Andro
 
 ## CI blocker
 
-Exact PR #285 head inspected on 19 November 2026: `814771902d36e369d190509a2cd4af7c4a41f9e9`.
+Exact PR #285 head inspected on 19 November 2026: `dc5081475bdf8d4c5b2a324bc38b61f3d05acde2`.
 
-- CI run [44448981595](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44448981595): Gate, Integration and Docker failed; Expo SDK job skipped.
-- Mobile CI run [44448981667](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44448981667): delivery typecheck/test and Android debug-build jobs failed along with the other mobile matrix jobs.
-- Security run [44448981703](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44448981703): secret-history scan, container scan/SBOM, dependency review and production dependency audit failed; CodeQL skipped.
-- Representative Gate job `135307962571`, Integration `135307962810`, delivery Android build `135307962846`, delivery typecheck/test `135307962731` and production dependency audit `135307963287` returned empty step arrays. No repository command execution is evidenced.
+- CI run [44454211843](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44454211843): Gate, Integration and Docker failed; Expo SDK job skipped.
+- Mobile CI run [44454211849](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44454211849): rider-mobile typecheck/test and Android build jobs failed with the broader mobile matrix.
+- Security run [44454211895](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44454211895): dependency review, production dependency audit, container scan/SBOM and secret-history scan failed; CodeQL skipped.
+- Representative Gate `135325181601`, Integration `135325181808`, delivery Android build `135325179832`, delivery typecheck/test `135325179781` and production dependency audit `135325179778` returned empty step arrays. No repository command execution is evidenced.
 
 This reproduces issue #54's runner-allocation blocker. It is not evidence of a source/test failure and is not a passing check. Do not weaken required checks. The repository owner must resolve the hosted-runner/account policy, capacity or billing issue, then run the exact current head.
 
