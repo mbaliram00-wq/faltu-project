@@ -315,15 +315,22 @@ function applySelectedDeliveryAddress(address: any): boolean {
   pinLat = String(Number(address.lat));
   pinLng = String(Number(address.lng));
   pinLabel = String(address.label ?? '');
+  if (typeof window !== 'undefined' && window.location.pathname === '/search' && (productQuery.trim() || productCategory)) {
+    void loadProducts();
+  }
   return true;
 }
 
 function clearSelectedDeliveryAddress(): void {
+  const hadPin = Boolean(pinLat.trim() && pinLng.trim());
   checkoutAddress = null;
   selectedCheckoutAddressId = '';
   pinLat = '';
   pinLng = '';
   pinLabel = '';
+  if (hadPin && typeof window !== 'undefined' && window.location.pathname === '/search' && (productQuery.trim() || productCategory)) {
+    void loadProducts();
+  }
 }
 
 /**
