@@ -1048,6 +1048,52 @@ async function loadHomeFeed() {
 
 // ponytail: request counter for stale response guard
 let productsRequestId = 0;
+
+function selectedSearchPin(): { lat: number; lng: number; key: string } | null {
+  const latText = pinLat.trim();
+  const lngText = pinLng.trim();
+  if (!latText || !lngText) return null;
+  const lat = Number(latText);
+  const lng = Number(lngText);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) return null;
+  return { lat, lng, key: String(lat) + ':' + String(lng) };
+}
+
+/** Store-scoped search eligibility is a discovery hint; quote/checkout recheck it. */
+function refreshSearchOutletAvailability(storeIds: string[], searchReqId: number): void {
+  const uniqueIds = [...new Set(storeIds.map((id) => String(id ?? '').trim()).filter(Boolean))];
+  const pin = selectedSearchPin();
+  const pinKey = pin?.key ?? 'no-pin';
+  const requestId = ++searchDeliveryRequestId;
+  searchDeliveryPinKey = pinKey;
+  searchDeliveryByStore = Object.fromEntries(uniqueIds.map((id) => [id, pin ? 'checking' : 'unknown']));
+  setSharedState({ searchDeliveryByStore, searchDeliveryPinKey });
+  if (!pin || uniqueIds.length === 0) return;
+
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < uniqueIds.length) {
+      const storeId = uniqueIds[cursor++];
+      try {
+        const result = await client().checkServiceability({ lat: pin.lat, lng: pin.lng, storeId });
+        if (requestId !== searchDeliveryRequestId || searchReqId !== productsRequestId) return;
+        const hit = result.scope === 'store'
+          ? result.hits?.find((candidate) => candidate.storeId === storeId)
+          : undefined;
+        const state = typeof hit?.serviceable === 'boolean'
+          ? (hit.serviceable ? 'available' : 'unavailable')
+          : 'unknown';
+        searchDeliveryByStore = { ...searchDeliveryByStore, [storeId]: state };
+        setSharedState({ searchDeliveryByStore, searchDeliveryPinKey });
+      } catch {
+        if (requestId !== searchDeliveryRequestId || searchReqId !== productsRequestId) return;
+        searchDeliveryByStore = { ...searchDeliveryByStore, [storeId]: 'unknown' };
+        setSharedState({ searchDeliveryByStore, searchDeliveryPinKey });
+      }
+    }
+  };
+  void Promise.all(Array.from({ length: Math.min(4, uniqueIds.length) }, () => worker()));
+}
 // ponytail: stale response guard — concurrent requests can race; counter ensures fresh results win.
 let cartRequestId = 0;
 let ordersRequestId = 0;
