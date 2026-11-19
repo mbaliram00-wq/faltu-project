@@ -11,6 +11,8 @@ import { imgSrc } from '../lib/media';
 import { categoryIcon } from '../main';
 import { useWebLocale } from './ui/LocaleProvider';
 
+const HOME_PRODUCT_PREVIEW_COUNT = 12;
+
 interface FeedSection {
   id: string;
   title: string;
@@ -22,6 +24,7 @@ export function HomePage() {
   const bootLoading = useStore((s) => s.bootLoading ?? false);
   const mode = useStore((s) => s.serviceMode ?? 'grocery');
   const products = useStore((s) => s.products ?? []);
+  const homeProducts = products.slice(0, HOME_PRODUCT_PREVIEW_COUNT);
   const stores = useStore((s) => s.stores ?? []);
   const categories = useStore((s) => s.categories ?? []);
   const homeFeed = useStore((s) => s.homeFeed as { sections?: FeedSection[] } | null);
@@ -187,10 +190,17 @@ export function HomePage() {
               />
             ) : (
               <div className="product-grid">
-                {products.map((p) => (
+                {homeProducts.map((p) => (
                   <ProductCard key={p.id} product={p as ProductCardProduct} storeId={selectedStoreId} />
                 ))}
               </div>
+              {products.length > HOME_PRODUCT_PREVIEW_COUNT && (
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1rem' }}>
+                  <Link to="/search" className="filter-chip" aria-label={t('home.searchAllProducts')}>
+                    {t('home.searchAllProducts')}
+                  </Link>
+                </div>
+              )}
             )}
           </section>
         )}
