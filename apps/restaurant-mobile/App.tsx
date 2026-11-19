@@ -1025,6 +1025,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setStoreCases([]);
             setStoreCasesLoadError('');
             storeCasesScopeRef.current = '';
+            setSupportCaseFilter('all');
+            setSupportCaseSearch('');
+            setOwnerForm((form) => Object.fromEntries(
+              Object.entries(form).filter(([key]) => !key.startsWith('case-')),
+            ));
             setCategoryConfigs([]);
           }
         } else {
@@ -1040,6 +1045,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setStoreCases([]);
           setStoreCasesLoadError('');
           storeCasesScopeRef.current = '';
+          setSupportCaseFilter('all');
+          setSupportCaseSearch('');
+          setOwnerForm((form) => Object.fromEntries(
+            Object.entries(form).filter(([key]) => !key.startsWith('case-')),
+          ));
           setCategoryConfigs([]);
         }
 
