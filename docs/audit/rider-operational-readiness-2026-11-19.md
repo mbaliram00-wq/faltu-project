@@ -18,7 +18,7 @@ No private Swiggy internals are inferred. Public competitor patterns inform UX o
 
 | Phase | Current source status | Remaining acceptance evidence |
 |---|---|---|
-| P1 — Food/grocery rider E2E | J1 food, J2 grocery, and rider failure/return journeys J10/J11 exist in `apps/backend/monolith/src/journeys.integration.test.ts`. J10/J11 were merged in PR #182. Offer lifecycle, pickup, delivery proof and COD services have unit/integration coverage. | Run guarded PostgreSQL/Redis integration and full exact-head CI; extend/execute expiry, reassignment, offline/process-death, COD and cross-role authorization on both food and grocery. Maestro offer path needs a valid PACKED fixture. |
+| P1 — Food/grocery rider E2E | J1 food and J2 grocery end-to-end journeys, J4 proof gate, J5 keyed COD replay, J8 default-off photo-proof fallback, and rider failure/return journeys J10/J11 exist in `apps/backend/monolith/src/journeys.integration.test.ts`. J10/J11 were merged in PR #182. These are authored integration journeys, not proof of a current-head pass. | Run guarded PostgreSQL/Redis integration and full exact-head CI; extend/execute expiry, reassignment, offline/process-death, COD and cross-role authorization on both food and grocery. Maestro offer path needs a valid PACKED fixture. |
 | P2 — Photo proof | OTP path and private order-scoped photo upload/read path exist. Proof validation tests cover canonical image bytes, wrong-order evidence and OTP requirements for COD. J8 covers grocery photo-evidence storage and default-off proof policy with OTP fallback. | Physical Android capture, camera permission denial/revocation, upload timeout/retry, process death, evidence readback and order-bound authorization. Keep `photo_delivery_proof` OFF until all tests and rollback process pass. |
 | P3 — Masked customer contact | Not implemented. Rider UI intentionally leaves contact unavailable; order payload does not expose buyer phone. | Select a voice-relay provider and obtain credentials; design expiring sessions, assigned-rider authorization, rate limits, metadata-only audit, call failure UX and privacy review. Do not add raw phone fallback. |
 | P4 — Localization | EN/HI rider dictionaries, localized error/recovery copy, shared status labels, dictionary key parity and interpolation tests exist. PR #282 adds EN/HI “Settled” earnings copy. | Device TalkBack/language/contrast/text-scaling review. Bhojpuri remains disabled until native-speaker glossary and safety/cash wording review. |
@@ -55,12 +55,12 @@ The PR does not change backend/API/schema, feature flags, permissions or depende
 
 ## CI and test execution blocker
 
-Exact PR #282 head inspected: `925cf6651fe915424e45cae1b686bed0e679890a`.
+Exact PR #282 head inspected: `064a9dffe03475e84eb4cc5a206ec6fb787bed21`.
 
-- CI run [44437081540](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44437081540): Integration, Docker, Gate and required result failed; Expo Android skipped.
-- Mobile CI run [44437081545](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44437081545): all returned app typecheck/test, Android build and Expo export jobs failed.
-- Security run [44437081669](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44437081669): dependency review, production dependency audit, container scan/SBOM and secret-history scan failed; CodeQL skipped.
-- Representative gate, integration, delivery Android build, delivery typecheck/test and security job step retrievals returned empty arrays. No project command execution is evidenced.
+- CI run [44437925506](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44437925506): Integration, Docker, Gate and required result failed; Expo Android skipped.
+- Mobile CI run [44437925201](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44437925201): all returned app typecheck/test, Android build and Expo export jobs failed.
+- Security run [44437925513](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44437925513): dependency review, production dependency audit, container scan/SBOM and secret-history scan failed; CodeQL skipped.
+- Representative gate job `135271336691`, integration job `135271336377`, delivery Android build job `135271335137`, delivery typecheck/test job `135271335239` and production dependency audit job `135271336807` all returned empty step arrays. No project command execution is evidenced.
 
 This is consistent with open issue #54 (Actions runner allocation). It is not a source-level test failure and is not a pass. Do not weaken CI, mark zero-step jobs successful or merge on the basis of workflow status alone. The repository owner must inspect repository/account Actions policy, hosted-runner availability/entitlement, billing/spending limits and scheduling.
 
