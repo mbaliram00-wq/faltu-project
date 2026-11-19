@@ -43,8 +43,8 @@ Use the same command against the approved operational environment only through t
 The response contains:
 
 - `storeId`, `checkedAt`;
-- `discrepancies[]`: negative aggregate quantities plus any terminal-journal metadata mismatch that can be proven from the persisted operation snapshot;
-- `stuckOperations[]`: expected operation keys absent for selected terminal grocery orders, with the source OrderEvent time or `null` for legacy orders without that event.
+- `discrepancies[]`: negative aggregate quantities, expired/missing-expiry SOFT holds, aggregate open-order HARD shortfalls, missing substitution reserve operations, and journal metadata/effect mismatches;
+- `stuckOperations[]`: expected operation keys absent for selected terminal grocery orders or substitution release legs. Terminal entries use the source OrderEvent time or `null`; substitution entries use `null` because the source model has no authoritative inventory-attempt timestamp.
 
 New keyed stock movements store `response.lines` (merged product/quantity effects) in the same transaction as the stock mutation and StockOperation row. The read-only check validates the expected store, operation kind, committed state, request hash against the snapshot, and snapshot quantities against the current order / selected customer-return lines. Rows with a different `storeId` are reported as `stock_operation_store_mismatch`. Older rows with only `{ ok: true }` are reported as `stock_operation_effect_snapshot_missing`; they need manual review and are not automatically accepted as valid.
 
@@ -59,7 +59,7 @@ The current terminal-hook scan covers grocery/dark-store orders in these statuse
 
 For `RETURNED`, the current implementation accepts either the release key or the restock key.
 
-**Coverage limits:** this endpoint still does not compare HARD/SOFT totals to open order demand, does not scan add-item or per-substitution operation keys, does not prove a physical count, and does not repair or replay stock. It also skips menu stores. For a stuck key, `createdAt` is the latest matching terminal `OrderEvent.createdAt` (the order-status transition time), or `null` if that legacy order has no matching event. It is not an inventory-hook attempt timestamp. A `stock_operation_effect_snapshot_missing` discrepancy means the historical journal cannot prove its own effect quantities; do not backfill or mutate stock from inference.
+**Coverage limits:** the check compares aggregate HARD quantity to current open-order demand and reports only aggregate shortfalls. It cannot prove per-order allocation because HARD is a shared bucket and the standalone reserve endpoint can create unattributed HARD holds. It does not compare SOFT totals to cart demand because no durable cart-line relation exists; it only reports expired SOFT rows or missing expiry. It validates substitution replacement promote/reserve and old-product release journals, but it cannot prove every historical action where the operation key was not supplied or the order row was not updated. Post-checkout add-items is not individually reconcilable until its request-scoped mutation contract is implemented (#229). The endpoint does not prove a physical count and does not repair or replay stock. It skips menu stores. A terminal `createdAt` is the source OrderEvent transition time, not an inventory-hook attempt timestamp. A substitution release has no recorded source-attempt time and is reported with `null`. A `stock_operation_effect_snapshot_missing` discrepancy means the historical journal cannot prove its own effect quantities; do not backfill or mutate stock from inference.
 
 ## 4. Investigation sequence
 
@@ -161,15 +161,14 @@ Capture:
 
 ## 7. Required engineering follow-up
 
-Before relying on reconciliation as a stock/order ledger, extend it with tested coverage for:
+Remaining work before treating this as a complete stock/order ledger:
 
-1. order demand versus SOFT/HARD reservation totals, with explicit handling for partial pick/substitution;
-2. add-item and multiple substitution operations using stable per-operation identities;
-3. journal row kind/status/hash and expected quantity validation;
-4. clear distinction between report time and source-operation time;
-5. actionable discrepancy age, owner and resolution audit;
-6. fault injection for state-commit success followed by inventory-effect failure;
-7. a narrowly scoped repair workflow with operator authorization and durable idempotency, or an explicit policy that all repairs remain manual and audited.
+1. Add request-scoped durable identities to post-checkout add-item mutations (#229), then reconcile every add-items operation and its compensation path.
+2. Persist durable attribution for HARD reservations if per-order allocation must be proved; the current shared HARD bucket cannot prove which order owns an excess hold.
+3. Add durable cart-line attribution only if the product needs SOFT-to-cart-demand reconciliation; current SOFT expiry checks are read-only and do not infer cart contents.
+4. Add actionable discrepancy age, owner and resolution audit.
+5. Extend PostgreSQL concurrency/fault-injection proof to add-items and substitution crash boundaries.
+6. Decide whether repairs remain manual or need a narrowly scoped, authorized, idempotent operator workflow with independent review.
 
 Keep the existing reconciliation endpoint read-only. Any repair endpoint or schema change requires Order, Fulfilment, Security, Migration Review and independent QA approval.
 
