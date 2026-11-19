@@ -1814,7 +1814,7 @@ function renderComplaints(): string {
       </div>
       ${loadBanner}
       <div class="support-case-toolbar">
-        <label class="sr-only" for="support-case-search">Search support cases</label>
+        <label for="support-case-search">Search support cases</label>
         <input id="support-case-search" type="search" value="${escapeHtml(supportCaseSearch)}" placeholder="Search subject, case ID or message…" maxlength="100">
         <div class="support-filter-row" role="group" aria-label="Filter support cases">
           ${([
