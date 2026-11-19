@@ -389,6 +389,12 @@ async function refresh() {
     supportCases = [];
     supportCasesLoadError = '';
     supportCasesScopeKey = '';
+    supportCaseFilter = 'all';
+    supportCaseSearch = '';
+    supportNewTopic = 'orders';
+    supportNewSubject = '';
+    supportNewMessage = '';
+    supportReplyDrafts.clear();
     store = null;
     render();
     return;
