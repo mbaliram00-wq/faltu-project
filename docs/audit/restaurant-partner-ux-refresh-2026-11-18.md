@@ -90,6 +90,39 @@ The settlements endpoint is self-scoped to the authenticated partner; mobile req
 - No new web staff CRUD surface; mobile staff roster remains the existing source-backed path.
 - No claim that web settlement details reconcile every deduction or tax item.
 
+## Second deep-pass update — 19 November 2026
+
+### Public product signal
+
+The Google Play listing for the Swiggy Partner App was checked on 19 November 2026; its listing reports an update on 18 November 2026. Publicly documented capabilities include order handling, menu/photo/price/add-on management, customer issues, ratings, sales/item insights, finance and promotions. Recent partner reviews mention support responsiveness and menu/outlet operations, but those are individual reports, not evidence of overall defect rates.
+
+- [Swiggy Partner App — Google Play](https://play.google.com/store/apps/details?id=in.swiggy.partnerapp)
+- [Swiggy Market Intelligence dashboard article — 29 July 2024](https://blog.swiggy.com/2024/07/29/introducing-swiggys-market-intelligence-dashboard/)
+
+### Guided Faltu Help Centre on web and mobile
+
+The highest-value next gap was issue intake and case follow-up rather than another analytics card.
+
+- Added one shared topic catalogue in `packages/utils/src/partner-support.ts` for Orders & delivery, Menu & item visibility, Payouts & settlements, Outlet & account access, and App or technical issue.
+- Shared helpers build a category-prefixed subject (capped at 120 characters) and a category-labelled message with readable line breaks. The existing API exposes subject/message but no typed partner-topic routing field; therefore topic labels are included in the case content for support context. This UI does **not** claim automatic routing to a backend queue.
+- Web Help Centre now has category cards, guidance, case counts, All/Open/Resolved/Closed filters, search across subject/ID/intent/messages, the latest five messages, and separate failed-read/retry state.
+- Mobile Help Centre now has the same five categories, English/Hindi topic labels and guidance, search and status filters, latest four messages, privacy reminders and a separate failed-read state. Existing order-escalation prefill selects the Orders & delivery topic.
+- Both surfaces keep the existing case create/reply/resolve API calls. There are no new endpoints, schema changes, response-time promises or invented support statuses.
+- Support snapshots remain scoped to authenticated subject, role and outlet. A failed refresh retains only a snapshot from that same scope; account/outlet changes clear it.
+
+### Privacy and usability
+
+Guidance tells partners not to include passwords, OTPs, UPI PINs, bank details or access tokens. Payout cases ask for a settlement week/reference; menu cases ask for item/category names; technical cases ask for device/screen/reproduction steps. Inputs have explicit length limits. These are prompts, not automated redaction; a future backend privacy control must be separately designed and tested.
+
+### Additional regression coverage
+
+- `apps/restaurant-mobile/src/partner-support.test.ts`: supported category set, unknown category handling, secret-sharing warnings, subject length and message formatting.
+- `apps/restaurant-mobile/src/i18n.test.ts`: EN/HI Help Centre and privacy/error labels.
+- `apps/restaurant-mobile/src/partner-design-system.test.ts`: support topic, case search, scope recovery and privacy surface expectations.
+- `apps/restaurant-web/src/partner-design-system.test.ts`: shared topics, search/filter hooks, five-message history and category styling.
+
+The helper test exposed and fixed a double-escaped newline bug before this update. No test execution result is claimed until the repository workflow reports it.
+
 ## Remaining product/engineering gaps
 
 1. **Settlement reconciliation:** web still presents weekly gross/deductions/net only. Before expanding it, define a backend-backed itemised reconciliation contract and reconcile every number with the payout ledger.
@@ -103,7 +136,7 @@ The settlements endpoint is self-scoped to the authenticated partner; mobile req
 Changes were authored via GitHub repository APIs because a local checkout/shell was unavailable in this session.
 
 - Source/package scripts and current components were inspected before editing.
-- Regression tests were added/extended for navigation anchors and visibility, Faltu tokens, partner-only finance states, support inbox scope/retry behavior, Faltu English/Hindi shortcut copy, and mobile touch targets.
+- Regression tests were added/extended for navigation anchors and visibility, Faltu tokens, partner-only finance states, scope-safe support/help-centre behavior, shared topic formatting and privacy prompts, English/Hindi copy, and mobile touch targets.
 - **Not run locally:** Vitest, TypeScript, Vite, Expo, browser screenshots, Android emulator/device, TalkBack or full monorepo pnpm verify.
 - A workflow snapshot inspected during this review on 18 November reported CI #2397 failed (gate, integration and docker jobs); Security #162 failed (production dependency audit, dependency review, secret-history scan and container vulnerability/SBOM jobs); Mobile CI #701 failed, including restaurant-mobile typecheck/tests and Android build, plus multiple other mobile workspaces. The live PR check summary is the source of truth for the latest head.
 - The GitHub job-step endpoint returned no step records. The workflow-log endpoint returned Azure BlobNotFound, so exact failure causes and annotations could not be inspected. Do not assume the failures are caused by these UI changes or that they are harmless baseline failures; root cause remains unverified.
