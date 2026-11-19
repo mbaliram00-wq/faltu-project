@@ -284,13 +284,18 @@ export function ProductDetailScreen() {
   }, [cart]);
 
   const cartQty = currentId ? cartItems[currentId] ?? 0 : 0;
+  const serviceableForOutlet = outletDeliveryState === 'available'
+    ? true
+    : outletDeliveryState === 'unavailable'
+      ? false
+      : serviceable;
 
   const cta = pdpCtaState({
     hasProduct: Boolean(product),
     refreshing: fetching,
     fetchFailed,
     online: network !== 'offline',
-    serviceable,
+    serviceable: serviceableForOutlet,
     pricePaisa: product?.pricePaisa ?? null,
     available: product?.available ?? null,
     cartQty,
@@ -505,12 +510,12 @@ export function ProductDetailScreen() {
             >
               {outletDeliveryLabel}
             </Text>
-            {serviceable === false ? (
+            {outletDeliveryState === 'unavailable' ? (
               <>
                 <Feather name="truck" size={12} color={colors.statusWarning} />
                 <Text style={[type.caption, { color: colors.statusWarning }]}>{t('product.notDeliverable')}</Text>
               </>
-            ) : delivery?.etaMinutes != null ? (
+            ) : outletDeliveryState === 'available' && delivery?.etaMinutes != null ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.accentPale, paddingHorizontal: 8, minHeight: 28, borderRadius: 14 }}>
                 <Feather name="clock" size={12} color={colors.accent} />
                 <Text style={[type.caption, { color: colors.accent, fontWeight: '700' }]}>{delivery.etaMinutes} {t('tracking.minutes')}</Text>
@@ -709,7 +714,7 @@ export function ProductDetailScreen() {
               accessibilityLiveRegion="polite"
               testID="product-cta-hint"
             >
-              {cta.hint || outletDeliveryLabel}
+              {outletDeliveryState !== 'available' ? outletDeliveryLabel : cta.hint}
             </Text>
           ) : null}
         </View>
