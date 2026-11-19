@@ -979,6 +979,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               storeCasesScopeRef.current = supportScopeKey;
               setStoreCases([]);
               setStoreCasesLoadError('');
+              setSupportCaseFilter('all');
+              setSupportCaseSearch('');
             }
             try {
               const result = await api.getStoreStaff(sid);
