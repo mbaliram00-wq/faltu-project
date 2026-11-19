@@ -23,7 +23,7 @@ import { maxContentWidth } from '../theme/adaptive';
 import { riderMapsUrl } from '../utils/maps';
 import RiderMap from '../components/RiderMap';
 import { anchorCountdown, formatCountdown, remainingSeconds, type CountdownAnchor } from '../utils/etaCountdown';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
 import { riderCardMode, TERMINAL_ORDER_STATUSES as TERMINAL } from '../utils/orderTrackingRiderCard';
 import { etaRangeLabel } from '@faltu/buyer-app';
 import type { CodView, DeliveryProof, Order, OrderTimeline, RiderLocation } from '@faltu/api-client';
@@ -31,17 +31,18 @@ import { useLocale } from '../i18n/LocaleProvider';
 
 const POLL_MS = 20_000;
 
-const VEHICLES: Record<string, string> = {
-  bike: 'Bike',
-  scooter: 'Scooter',
-  cycle: 'Bicycle',
-  ev: 'Electric vehicle',
-  'ev-bike': 'EV bike',
-  'ev-scooter': 'EV scooter',
-  auto: 'Auto',
-  walk: 'On foot',
+const VEHICLE_KEYS: Record<string, string> = {
+  bike: 'tracking.vehicleBike',
+  scooter: 'tracking.vehicleScooter',
+  cycle: 'tracking.vehicleBicycle',
+  ev: 'tracking.vehicleEV',
+  'ev-bike': 'tracking.vehicleEVBike',
+  'ev-scooter': 'tracking.vehicleEVScooter',
+  auto: 'tracking.vehicleAuto',
+  walk: 'tracking.vehicleWalk',
 };
-const vehicleLabel = (v?: string | null): string => (v ? VEHICLES[v] ?? v : 'Delivery partner');
+const vehicleLabel = (v: string | null | undefined, t: (key: string) => string): string =>
+  v ? (VEHICLE_KEYS[v] ? t(VEHICLE_KEYS[v]) : v) : t('tracking.deliveryPartner');
 
 /** One-line headline for the hero card — the sentence a world-class tracker leads with. */
 function headlineFor(
@@ -72,7 +73,7 @@ function headlineFor(
   }
   if (phase === 'awaiting_payment') return t('tracking.awaitingPayment');
   if (phase === 'settled') return t('tracking.settled');
-  return statusLabel(status);
+  return localizedStatusLabel(status, t);
 }
 
 function heroSurface(phase: string, colors: ReturnType<typeof useTheme>['colors']): string {
@@ -83,20 +84,22 @@ function heroSurface(phase: string, colors: ReturnType<typeof useTheme>['colors'
   return colors.statusInfoSurface;
 }
 
-function relTime(iso?: string | null): string {
-  if (!iso) return '';
-  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 60) return 'just now';
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+function relTime(iso: string | null | undefined, t: (key: string) => string, locale: string): string {
+  if (!iso) return t('tracking.unknown');
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return t('tracking.unknown');
+  const ageSec = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000));
+  if (ageSec < 60) return t('tracking.justNow');
+  const minutes = Math.round(ageSec / 60);
+  if (minutes < 60) return t('tracking.minutesAgo').replace('{minutes}', String(minutes));
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return t('tracking.hoursAgo').replace('{hours}', String(hours));
+  return date.toLocaleDateString(locale === 'en' ? 'en-IN' : 'hi-IN', { month: 'short', day: 'numeric' });
 }
 
 export function OrderTrackingScreen() {
   const { colors } = useTheme();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const navigation = useNavigation();
   const orderId = String(useRoute<any>().params?.orderId ?? '');
   const api = useBuyerApi();
@@ -226,8 +229,8 @@ export function OrderTrackingScreen() {
   const overdue = countdownLive && cdSeconds === 0;
   const stepTimes = useMemo(() => stepTimesFromEvents(tl?.events), [tl]);
   const timeline = useMemo(
-    () => trackingTimeline(status, etaRange ?? (eta != null ? `~${eta} min` : 'not available yet')),
-    [status, eta],
+    () => trackingTimeline(status, etaRange ?? (eta != null ? `~${eta} min` : t('tracking.unknown')) , t),
+    [status, eta, t],
   );
   const itemCount = order?.items?.length ?? 0;
   const storeName = String(order?.store?.name ?? 'Store');
@@ -317,7 +320,7 @@ export function OrderTrackingScreen() {
             <View style={styles.heroTop}>
               <StatusPill status={status} />
               <Text style={[type.caption, { color: colors.textSecondary }]}>
-                {t('tracking.updated').replace('{time}', relTime(tl.updatedAt))}
+                {t('tracking.updated').replace('{time}', relTime(tl.updatedAt, t, locale))}
               </Text>
             </View>
             <Text style={styles.headline}>{headlineFor(status, phase, eta, etaRange, overdue, t)}</Text>
@@ -373,10 +376,10 @@ export function OrderTrackingScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[type.bodyStrong, { color: colors.text }]}>
-                  {vehicleLabel(riderPos!.vehicleType)}
+                  {vehicleLabel(riderPos!.vehicleType, t)}
                 </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
-                  {t('tracking.deliveryPartner')} · {t('tracking.updated').replace('{time}', relTime(riderPos!.updatedAt))}
+                  {t('tracking.deliveryPartner')} · {t('tracking.updated').replace('{time}', relTime(riderPos!.updatedAt, t, locale))}
                   {tl?.etaDistanceKm != null ? ` · ${Number(tl.etaDistanceKm).toFixed(1)} km away` : ''}
                 </Text>
               </View>
@@ -451,7 +454,7 @@ export function OrderTrackingScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[type.body, { color: colors.text }]}>{t('tracking.deliveredProof')}</Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
-                  {statusLabel(proof.status)} · attempt {proof.attempts}
+                  {localizedStatusLabel(proof.status, t)} · attempt {proof.attempts}
                 </Text>
               </View>
               {proof.photoUrl ? (
