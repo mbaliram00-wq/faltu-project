@@ -42,6 +42,7 @@ kind=serviceable`; no restaurants → `kind=search`; offline → `kind=offline`.
 
 - The selector identifies restaurants from a non-empty persisted `Store.cuisine` value; Grocery dark stores have no cuisine marker.
 - Only `DELIVERED`, `SETTLEMENT_PENDING` and `SETTLED` orders with at least one line are eligible. The server's existing history order is preserved and the Home shelf is capped at five cards.
+- When outlet-level serviceability is known (`scope=store`), orders from outlets not in the current address's serviceable ID set are omitted. A city-only/unknown coverage response does not falsely mark an outlet unavailable; quote/checkout remains the final gate.
 - Reorder targets the exact order selected. If the current cart is non-empty, the buyer must explicitly confirm replacement; CartProvider handles offline queue/account guards and keeps client cart state synchronized.
 - Reorder does not promise that the old items remain available. Current catalog, stock, price, outlet serviceability and quote expiry are revalidated by the existing cart quote/checkout flow.
 - Orders for stores no longer present in the current store directory remain available from Orders history, but are not guessed into the Food Home shelf.
