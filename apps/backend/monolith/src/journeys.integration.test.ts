@@ -975,4 +975,26 @@ describe('E2E journeys (optional, live server)', () => {
     await failRetryAndReturn(order.id, deliveryToken, buyer);
   });
 
+  it('J12 — masked rider calling stays disabled without explicit provider and privacy approval', async (ctx) => {
+    if (!live || !rider) {
+      ctx.skip();
+      return;
+    }
+    const capability = await call('GET', '/dispatch/contact-capability', { token: rider });
+    expect(capability.status, JSON.stringify(capability.body)).toBe(200);
+    if (capability.body?.enabled === true) {
+      // A configured provider is an account/approval-specific sandbox, not a
+      // shared integration fixture. Never allocate real provider numbers here.
+      ctx.skip();
+      return;
+    }
+    expect(capability.body).toEqual({ enabled: false });
+
+    const denied = await call('POST', '/dispatch/orders/11111111-1111-4111-8111-111111111111/contact-session', {
+      token: rider,
+    });
+    expect(denied.status, JSON.stringify(denied.body)).toBe(503);
+    expect(JSON.stringify(denied.body)).not.toMatch(/\\+91\\d{8,}/);
+  });
+
 });
