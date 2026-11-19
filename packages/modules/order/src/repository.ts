@@ -2,6 +2,7 @@ import { prisma } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
+import { canTransition } from './state-machine.js';
 import { requiredProofType } from './proof-policy.js';
 
 /** true = open, false = closed, null = unknown store. */
@@ -639,8 +640,26 @@ export async function updateOrderStatus(
   opts: { note?: string; claimPicker?: boolean; prepMinutes?: number; handoverCode?: string; requirePickupHandover?: boolean; expectedStatus?: string } = {},
 ): Promise<Order | null> {
   const [row] = await prisma.$transaction(async (tx) => {
+    // Serialize lifecycle writes with pending post-checkout mutations. The
+    // matching add-items transaction locks this same Order row before it
+    // creates its durable intent, so neither operation can pass a stale check.
+    await tx.$queryRaw`SELECT \"id\" FROM \"Order\" WHERE \"id\" = ${id} FOR UPDATE`;
     const current = await tx.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
     if (!current) return [null];
+    if (opts.expectedStatus !== undefined && current.status !== opts.expectedStatus) {
+      throw conflict('Stale order status', {
+        code: 'STALE_ORDER_VERSION',
+        expectedStatus: opts.expectedStatus,
+        actualStatus: current.status,
+      });
+    }
+    if (!canTransition(current.status, status)) {
+      throw conflict('Invalid order transition', {
+        code: 'INVALID_ORDER_TRANSITION',
+        fromStatus: current.status,
+        toStatus: status,
+      });
+    }
     // P0 security: the server — not the app — decides whether a delivery may
     // close. Every DELIVERED path (PATCH /status, ops tooling, proof submit)
     // goes through this transaction, so a proof-less completion is rejected
@@ -951,14 +970,69 @@ export async function createAddItemsMutation(input: {
   windowMsRemaining: number;
   expiresAt: Date;
 }): Promise<AddItemsMutationRecord> {
-  const row = await prisma.orderMutationIdempotency.create({
-    data: {
-      ...input,
-      pricedLines: input.pricedLines as never,
-      state: 'PREPARED',
-    },
+  return prisma.$transaction(async (tx) => {
+    // Lock the same durable order row as updateOrderStatus. Whichever
+    // transaction wins establishes the only safe order: either the mutation
+    // intent commits first and blocks the transition, or the transition commits
+    // first and this insert sees the new (non-payable) state.
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${input.orderId} FOR UPDATE`;
+
+    const order = await tx.order.findUnique({
+      where: { id: input.orderId },
+      select: { buyerId: true, status: true, totalPaisa: true },
+    });
+    if (!order || order.buyerId !== input.buyerId) throw notFound('Order');
+    if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
+      throw conflict('Order is no longer eligible for add-items', {
+        code: 'ADD_ITEMS_INVALID_STATUS',
+        status: order.status,
+      });
+    }
+    if (order.totalPaisa !== input.baseTotalPaisa) {
+      throw conflict('Order total changed before add-items intent was committed', {
+        code: 'ADD_ITEMS_BASE_TOTAL_CHANGED',
+        expectedTotalPaisa: input.baseTotalPaisa,
+        actualTotalPaisa: order.totalPaisa,
+      });
+    }
+
+    const existing = await tx.orderMutationIdempotency.findUnique({
+      where: {
+        orderId_buyerId_key: {
+          orderId: input.orderId,
+          buyerId: input.buyerId,
+          key: input.key,
+        },
+      },
+    });
+    if (existing) {
+      if (existing.payloadHash !== input.payloadHash) {
+        throw conflict('Idempotency-Key reused with a different add-items payload', {
+          code: 'IDEMPOTENCY_KEY_CONFLICT',
+        });
+      }
+      return existing as AddItemsMutationRecord;
+    }
+
+    const pending = await tx.orderMutationIdempotency.findFirst({
+      where: { orderId: input.orderId, state: { notIn: ['COMPLETED', 'FAILED'] } },
+    });
+    if (pending) {
+      throw conflict('Another add-items mutation must be recovered before creating a new intent', {
+        code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+
+    const row = await tx.orderMutationIdempotency.create({
+      data: {
+        ...input,
+        pricedLines: input.pricedLines as never,
+        state: 'PREPARED',
+      },
+    });
+    return row as AddItemsMutationRecord;
   });
-  return row as AddItemsMutationRecord;
 }
 
 export async function updateAddItemsMutationState(
