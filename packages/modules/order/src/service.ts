@@ -2022,6 +2022,50 @@ export async function reconcileCommittedStockEffects(
   const order = await repo.findOrderById(orderId);
   if (!order || order.items.length === 0) return order;
 
+  // A substitution is committed to OrderItem only after the replacement stock
+  // reservation succeeds. The old-product release is a second inventory
+  // transaction, so a process failure can leave both products HARD-reserved.
+  // Replay the original operation identities: StockOperation makes completed
+  // legs no-ops and rejects a conflicting payload instead of moving stock twice.
+  if (deps.reserveLines && deps.releaseLines) {
+    for (const item of order.items) {
+      const fromProductId = item.substituteOfProductId;
+      if (!fromProductId) continue;
+
+      const replacementReserved = await deps.reserveLines(
+        order.storeId,
+        [{ productId: item.productId, quantity: item.quantity }],
+        order.buyerId,
+        `${orderId}:SUBSTITUTE:${fromProductId}`,
+      );
+      if (!replacementReserved) {
+        throw conflict('Committed substitution is missing its replacement stock reservation', {
+          code: 'STOCK_SUBSTITUTION_RESERVE_RECOVERY_FAILED',
+          orderId,
+          storeId: order.storeId,
+          fromProductId,
+          toProductId: item.productId,
+        });
+      }
+
+      const originalReleased = await deps.releaseLines(
+        order.storeId,
+        [{ productId: fromProductId, quantity: item.quantity }],
+        undefined,
+        `${orderId}:SUBSTITUTE:${fromProductId}:release`,
+      );
+      if (!originalReleased) {
+        throw conflict('Committed substitution still has the original product reserved', {
+          code: 'STOCK_SUBSTITUTION_RELEASE_RECOVERY_FAILED',
+          orderId,
+          storeId: order.storeId,
+          fromProductId,
+          toProductId: item.productId,
+        });
+      }
+    }
+  }
+
   const events = await repo.findStockAffectingOrderEvents(orderId);
   for (const event of events) {
     if (event.toStatus === 'CANCELLED' && deps.releaseLines) {
