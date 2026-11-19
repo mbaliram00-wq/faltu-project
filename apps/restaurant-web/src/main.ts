@@ -540,6 +540,8 @@ async function refresh() {
       supportCaseFilter = 'all';
       supportCaseSearch = '';
       supportNewTopic = 'orders';
+      supportNewSubject = '';
+      supportNewMessage = '';
       supportReplyDrafts.clear();
     }
     try {
