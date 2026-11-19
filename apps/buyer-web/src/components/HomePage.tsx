@@ -41,12 +41,12 @@ export function HomePage() {
   const last = orders[0];
   const greeting = useMemo(() => {
     const h = new Date().getHours();
-    if (h >= 5 && h < 10) return { emoji: '🌅', text: 'Good morning!', sub: 'Breakfast favourites to start your day' };
-    if (h < 14) return { emoji: '🍽️', text: 'Lunchtime specials', sub: 'Quick bites & combo meals' };
-    if (h < 17) return { emoji: '☕', text: 'Evening snacks & chai', sub: 'Tea-time picks & light bites' };
-    if (h < 21) return { emoji: '🌙', text: 'Dinner time', sub: 'Delicious meals delivered hot' };
-    return { emoji: '🍔', text: 'Late night cravings?', sub: mode === 'grocery' ? 'Open stores near you' : 'Open restaurants near you' };
-  }, [mode]);
+    if (h >= 5 && h < 10) return { emoji: '🌅', text: t('home.goodMorning'), sub: t('home.breakfastSubtitle') };
+    if (h < 14) return { emoji: '🍽️', text: t('home.lunchSpecials'), sub: t('home.lunchSubtitle') };
+    if (h < 17) return { emoji: '☕', text: t('home.eveningSnacks'), sub: t('home.eveningSubtitle') };
+    if (h < 21) return { emoji: '🌙', text: t('home.dinnerTime'), sub: t('home.dinnerSubtitle') };
+    return { emoji: '🍔', text: t('home.lateNight'), sub: mode === 'grocery' ? t('home.lateNightStores') : t('home.lateNightRestaurants') };
+  }, [mode, t]);
   const showHomeFilters = mode === 'restaurants' ? stores.length >= 8 : products.length >= 8;
   const feedSections = useMemo(() => {
     const seen = new Set<string>();
@@ -81,7 +81,7 @@ export function HomePage() {
           </div>
         )}
         {last && (
-          <section className="card reorder-hero" aria-label="Reorder">
+          <section className="card reorder-hero" aria-label={t('home.reorderAria')}>
             <div className="row-header">
               <div>
                 <div className="muted">{t("home.yourUsual")}</div>
@@ -181,7 +181,7 @@ export function HomePage() {
                       else void devLogin?.();
                     }}
                   >
-                    {offline || token ? 'Retry' : 'Sign in'}
+                    {offline || token ? t('home.retry') : t('nav.signIn')}
                   </button>
                 }
               />
