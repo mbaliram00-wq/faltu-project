@@ -351,7 +351,7 @@ export function HomeScreen() {
             : undefined,
         countdown: cdSeconds != null && cdSeconds > 0 ? formatCountdown(cdSeconds) : null,
         overdue: liveOverdue,
-      })
+      }, t)
     : '';
   const addProps = (item: any, source: string) => ({
     product: item,
