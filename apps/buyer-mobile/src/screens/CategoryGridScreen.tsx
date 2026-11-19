@@ -256,7 +256,7 @@ export function CategoryGridScreen() {
           testID="category-search-entry"
           style={[styles.iconAction, { backgroundColor: colors.surface, borderColor: colors.border }]}
           accessibilityRole="button"
-          accessibilityLabel="Search grocery products and brands"
+          accessibilityLabel={t('category.searchProducts')}
         >
           <Feather name="search" size={18} color={colors.accent} />
         </TouchableOpacity>
