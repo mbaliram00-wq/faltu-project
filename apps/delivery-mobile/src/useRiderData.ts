@@ -107,6 +107,8 @@ export interface RiderData {
   cod: CodView | null;
   /** Photo evidence controls are shown only when the server rollout flag is enabled. */
   photoProofEnabled: boolean;
+  /** True only when the backend has an approved, configured masked-call provider. */
+  maskedContactEnabled: boolean;
   history: DispatchHistoryItem[];
   selectedOrderId: string | null;
   activeOrder: Order | null;
@@ -142,6 +144,8 @@ export interface RiderData {
   /** Ask the server to text the buyer a code. `ok` separates "sent" from
    *  "failed" — devOtp is only present on a local stack. */
   requestOtp(orderId: string): Promise<{ ok: boolean; devOtp?: string }>;
+  /** Returns only the expiring provider virtual number, never a party's real phone. */
+  startMaskedContact(orderId: string): Promise<string | null>;
   submitProof(orderId: string, otp: string): Promise<boolean>;
   /** Upload a server-stored evidence photo; returns the server-issued id or null. */
   uploadProofPhoto(orderId: string, base64: string, contentType?: string): Promise<{ id: string; url: string } | null>;
@@ -204,6 +208,7 @@ export function useRiderData(): RiderData {
   const [token, setToken] = useState<string>(tokenRef.current);
   const [authed, setAuthed] = useState(false);
   const [photoProofEnabled, setPhotoProofEnabled] = useState(false);
+  const [maskedContactEnabled, setMaskedContactEnabled] = useState(false);
   const [booting, setBooting] = useState(false);
   const [riderId, setRiderId] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -450,10 +455,13 @@ export function useRiderData(): RiderData {
       try {
         const probe = createClient(() => next);
         const me = await probe.me();
+        // Feature capability is server-derived and fails closed on any error.
+        const contactCapability = await probe.getRiderContactCapability().catch(() => ({ enabled: false }));
         tokenRef.current = next;
         setToken(next);
         void saveToken(next);
         setRiderId(me.sub);
+        setMaskedContactEnabled(contactCapability.enabled === true);
         setAuthed(true);
         await reload();
       } catch (e) {
@@ -498,6 +506,7 @@ export function useRiderData(): RiderData {
     setLastFix(null);
     setAuthed(false);
     setRiderId('');
+    setMaskedContactEnabled(false);
     setProfileName(null);
     setProfilePhone(null);
     setProfileEmail(null);
@@ -752,6 +761,31 @@ export function useRiderData(): RiderData {
       return transition(orderId, 'FAILED_DELIVERY', { reason: reasonCode });
     },
     [transition],
+  );
+
+  const startMaskedContact = useCallback(
+    async (orderId: string): Promise<string | null> => {
+      if (!maskedContactEnabled) return null;
+      setPendingAction('contact:session');
+      try {
+        const session = await client.createRiderContactSession(orderId);
+        if (
+          !/^\\+91[6-9]\\d{9}$/.test(session.maskedNumber) ||
+          !Number.isFinite(Date.parse(session.expiresAt)) ||
+          Date.parse(session.expiresAt) <= Date.now()
+        ) {
+          throw new Error('Masked-call session response is invalid');
+        }
+        setStatus({ copy: null });
+        return session.maskedNumber;
+      } catch (e) {
+        fail(e);
+        return null;
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [client, fail, maskedContactEnabled],
   );
 
   const requestOtp = useCallback(
@@ -1415,6 +1449,7 @@ export function useRiderData(): RiderData {
     payout,
     cod,
     photoProofEnabled,
+    maskedContactEnabled,
     history,
     selectedOrderId,
     activeOrder,
@@ -1444,6 +1479,7 @@ export function useRiderData(): RiderData {
     transition,
     reportIssue,
     requestOtp,
+    startMaskedContact,
     submitProof,
     uploadProofPhoto,
     submitPhotoProof,
