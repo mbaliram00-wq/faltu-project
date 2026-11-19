@@ -193,8 +193,8 @@ function SummaryRail() {
   return (
     <aside className="checkout-rail" aria-label={label('checkout.total')}>
       <div className="checkout-summary-row"><span>{label('checkout.items')}</span><span>{fmtPaisa(t.subtotalPaisa)}</span></div>
-      <div className="checkout-summary-row"><span>Delivery</span><span>{fmtPaisa(t.feePaisa)}</span></div>
-      <div className="checkout-summary-total"><span>To pay</span><span>{fmtPaisa(t.totalPaisa)}</span></div>
+      <div className="checkout-summary-row"><span>{label('checkout.delivery')}</span><span>{fmtPaisa(t.feePaisa)}</span></div>
+      <div className="checkout-summary-total"><span>{label('checkout.toPay')}</span><span>{fmtPaisa(t.totalPaisa)}</span></div>
     </aside>
   );
 }
