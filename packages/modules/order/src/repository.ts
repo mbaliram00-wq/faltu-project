@@ -695,6 +695,27 @@ export async function updateOrderStatus(
         throw conflict('Invalid pickup handover code', { code: 'PICKUP_HANDOVER_INVALID' });
       }
     }
+    // Add-items has stock and payment effects outside this transaction.
+    // Do not let the order advance while its durable mutation is incomplete;
+    // the buyer must retry the same key so the saga can finish or compensate.
+    const mutationDelegate = (tx as unknown as {
+      orderMutationIdempotency?: {
+        findFirst?: (args: unknown) => Promise<{ id: string; state: string } | null>;
+      };
+    }).orderMutationIdempotency;
+    const pendingAddItems = await mutationDelegate?.findFirst?.({
+      where: {
+        orderId: id,
+        state: { notIn: ['COMPLETED', 'FAILED'] },
+      },
+      select: { id: true, state: true },
+    });
+    if (pendingAddItems) {
+      throw conflict('An add-items request must be recovered before the order can transition', {
+        code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+        mutationState: pendingAddItems.state,
+      });
+    }
     const expected = current.version ?? 0;
     const now = new Date();
     const stampDelivered = status === 'DELIVERED' && current.status !== 'DELIVERED';
@@ -961,10 +982,21 @@ export async function appendOrderItemsForMutation(
     if (!current) return null;
     if (mutation.orderId !== orderId) throw conflict('Order mutation scope mismatch', { code: 'ORDER_MUTATION_SCOPE_MISMATCH' });
     if (mutation.state === 'COMPLETED') return current;
-    if (mutation.state !== 'PAYMENT_UPDATED') {
-      throw conflict('Order mutation has not reached payment synchronization', {
-        code: 'ADD_ITEMS_RECOVERY_INCOMPLETE',
-        state: mutation.state,
+    // Claim the append inside the same transaction as the line/total writes.
+    // A lease expiry may let a second worker enter, but only one transaction
+    // can move PAYMENT_UPDATED → COMMITTING and append the lines.
+    const claim = await tx.orderMutationIdempotency.updateMany({
+      where: { id: mutationId, state: 'PAYMENT_UPDATED' },
+      data: { state: 'COMMITTING' },
+    });
+    if (claim.count === 0) {
+      const latest = await tx.orderMutationIdempotency.findUnique({ where: { id: mutationId } });
+      if (latest?.state === 'COMPLETED') {
+        return tx.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
+      }
+      throw conflict('Another worker is finalizing this add-items request', {
+        code: 'ADD_ITEMS_IN_PROGRESS',
+        retryWithSameIdempotencyKey: true,
       });
     }
     if (current.totalPaisa !== mutation.baseTotalPaisa) {
