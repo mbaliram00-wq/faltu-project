@@ -3,6 +3,7 @@
  * E2E fixtures for the Buyer app (Maestro flows).
  *
  *   node scripts/e2e-fixtures.mjs clear-cart            # seed buyer cart reset
+ *   node scripts/e2e-fixtures.mjs seed-home-pin         # replace pins with deterministic local address fixture
  *   node scripts/e2e-fixtures.mjs fresh-account <tag>   # register isolated buyer, print JSON
  *   node scripts/e2e-fixtures.mjs orders-count [sinceISO] # print order count (stdout = integer)
  *   node scripts/e2e-fixtures.mjs newest-status         # print newest order status (stdout = string)
@@ -50,6 +51,27 @@ async function mintToken(userId) {
   return r.json.token;
 }
 
+async function seedHomePin(token) {
+  // Local-only fixture for the seeded Gurgaon demo store/zone. A long label
+  // lets the address picker be exercised at 1.8x without inventing a Bihar
+  // serviceable backend zone or writing to a live customer account.
+  const cleared = await req('DELETE', '/cart/pins', { token });
+  if (cleared.status >= 400) {
+    throw new Error(`delivery pin clear failed ${cleared.status}: ${JSON.stringify(cleared.json)}`);
+  }
+  const label = 'Home — House 12, Sector 29 Extension, Near Community Park and Primary School, Block C, Gurgaon, Haryana, 122001';
+  const created = await req('POST', '/cart/pins', {
+    token,
+    body: { lat: 28.4595, lng: 77.0266, citySlug: 'gurgaon', label },
+  });
+  if (created.status < 200 || created.status >= 300) {
+    throw new Error(`delivery pin seed failed ${created.status}: ${JSON.stringify(created.json)}`);
+  }
+  const saved = created.json?.items?.find((item) => item.label === label);
+  if (!saved?.id) throw new Error('delivery pin seed response did not confirm the Home fixture');
+  return { id: saved.id, label: saved.label, citySlug: saved.citySlug };
+}
+
 async function clearCart(token) {
   const r = await req('DELETE', '/cart/', { token });
   if (r.status >= 400 && r.status !== 404) {
@@ -83,7 +105,11 @@ async function main() {
     console.error(`E2E fixtures: backend not reachable at ${API}`);
     process.exit(2);
   }
-  if (cmd === 'clear-cart') {
+  if (cmd === 'seed-home-pin') {
+    const token = await mintToken(BUYER_ID);
+    const pin = await seedHomePin(token);
+    console.log(JSON.stringify({ ok: true, cmd, userId: BUYER_ID, pin }));
+  } else if (cmd === 'clear-cart') {
     const token = await mintToken(BUYER_ID);
     const status = await clearCart(token);
     console.log(JSON.stringify({ ok: true, cmd, status, userId: BUYER_ID }));
@@ -111,7 +137,7 @@ async function main() {
     }
     console.log(orders[0].status);
   } else {
-    console.error('usage: e2e-fixtures.mjs <clear-cart|fresh-account [tag]|orders-count [sinceISO]|newest-status>');
+    console.error('usage: e2e-fixtures.mjs <clear-cart|seed-home-pin|fresh-account [tag]|orders-count [sinceISO]|newest-status>');
     process.exit(64);
   }
 }
