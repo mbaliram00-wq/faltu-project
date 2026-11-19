@@ -268,6 +268,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const clearSession = useCallback(() => {
     loadRequestId.current += 1;
+    setLoading(false);
+    setRefreshing(false);
     void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     setToken('');
     setTokenDraft('');
@@ -458,8 +460,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setToken(r.token);
       setTokenDraft(r.token);
       await SecureStore.setItemAsync(TOKEN_KEY, r.token);
-      setSelected(null);
-      setPickupHandoverCodes({});
       say(`Switched to ${r.storeName}`, 'success');
     },
     [api, say],
