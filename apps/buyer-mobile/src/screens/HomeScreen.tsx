@@ -881,8 +881,8 @@ export function HomeScreen() {
             {visibleFoodStores.length === 0 ? (
               <Text style={[type.body, { color: colors.textMuted, textAlign: 'center', paddingVertical: space.lg }]} testID="home-filter-empty">
                 {foodStores.length === 0 && serviceableStoreIds !== null
-                  ? "{t('home.noRestaurantsAddress')}"
-                  : "{t('home.noRestaurantsFilters')}"}
+                  ? t('home.noRestaurantsAddress')
+                  : t('home.noRestaurantsFilters')}
               </Text>
             ) : (
               <FlatList
