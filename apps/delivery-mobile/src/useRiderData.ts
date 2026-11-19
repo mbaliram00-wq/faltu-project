@@ -770,7 +770,7 @@ export function useRiderData(): RiderData {
       try {
         const session = await client.createRiderContactSession(orderId);
         if (
-          !/^\\+91[6-9]\\d{9}$/.test(session.maskedNumber) ||
+          !/^\\+91\\d{8,10}$/.test(session.maskedNumber) ||
           !Number.isFinite(Date.parse(session.expiresAt)) ||
           Date.parse(session.expiresAt) <= Date.now()
         ) {
