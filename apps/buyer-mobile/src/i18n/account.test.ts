@@ -56,6 +56,9 @@ describe('account i18n', () => {
     expect(t('hi', 'tracking.vehicleScooter')).toBe('स्कूटर');
     expect(t('en', 'liveOrderStrip.runningLate')).toBe('Running late');
     expect(t('bho', 'liveOrderStrip.waitingStore')).toContain('स्टोर');
+    expect(t('hi', 'edit.phone')).toBe('फ़ोन');
+    expect(t('bho', 'orders.returnReference')).toContain('{status}');
+    expect(t('hi', 'tracking.distanceAway')).toContain('{distance}');
     expect(t('hi', 'category.title')).toBe('श्रेणी के अनुसार खरीदें');
     expect(t('bho', 'orderSuccess.title')).toBe('ऑर्डर दे दिहल गइल');
     expect(t('hi', 'addr.locationUnavailable')).toContain('GPS');
