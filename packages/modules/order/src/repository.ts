@@ -830,6 +830,197 @@ export async function listUnacceptedOrderIds(olderThan: Date, take: number): Pro
   return rows.map((r) => r.id);
 }
 
+export interface AddItemsMutationRecord {
+  id: string;
+  orderId: string;
+  buyerId: string;
+  key: string;
+  payloadHash: string;
+  state: string;
+  stockOperationKey: string;
+  pricedLines: unknown;
+  baseTotalPaisa: number;
+  addTotalPaisa: number;
+  windowMsRemaining: number;
+  expiresAt: Date;
+  paymentAmountPaisa: number | null;
+  lastErrorCode: string | null;
+}
+
+export async function findAddItemsMutation(
+  orderId: string,
+  buyerId: string,
+  key: string,
+): Promise<AddItemsMutationRecord | null> {
+  return prisma.orderMutationIdempotency.findUnique({
+    where: { orderId_buyerId_key: { orderId, buyerId, key } },
+  }) as Promise<AddItemsMutationRecord | null>;
+}
+
+/** Acquire one per-order lease; expired leases are reclaimable after a crash. */
+export async function acquireOrderMutationLease(
+  orderId: string,
+  leaseToken: string,
+  now: Date,
+  leaseMs: number,
+): Promise<boolean> {
+  await prisma.orderMutationLease.upsert({
+    where: { orderId },
+    create: { orderId, leaseToken: null, leaseUntil: null },
+    update: {},
+  });
+  const claimed = await prisma.orderMutationLease.updateMany({
+    where: {
+      orderId,
+      OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }],
+    },
+    data: { leaseToken, leaseUntil: new Date(now.getTime() + leaseMs) },
+  });
+  return claimed.count === 1;
+}
+
+export async function renewOrderMutationLease(
+  orderId: string,
+  leaseToken: string,
+  now: Date,
+  leaseMs: number,
+): Promise<boolean> {
+  const renewed = await prisma.orderMutationLease.updateMany({
+    where: { orderId, leaseToken },
+    data: { leaseUntil: new Date(now.getTime() + leaseMs) },
+  });
+  return renewed.count === 1;
+}
+
+export async function releaseOrderMutationLease(orderId: string, leaseToken: string): Promise<void> {
+  await prisma.orderMutationLease.updateMany({
+    where: { orderId, leaseToken },
+    data: { leaseToken: null, leaseUntil: null },
+  });
+}
+
+export async function createAddItemsMutation(input: {
+  orderId: string;
+  buyerId: string;
+  key: string;
+  payloadHash: string;
+  stockOperationKey: string;
+  pricedLines: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[];
+  baseTotalPaisa: number;
+  addTotalPaisa: number;
+  windowMsRemaining: number;
+  expiresAt: Date;
+}): Promise<AddItemsMutationRecord> {
+  const row = await prisma.orderMutationIdempotency.create({
+    data: {
+      ...input,
+      pricedLines: input.pricedLines as never,
+      state: 'PREPARED',
+    },
+  });
+  return row as AddItemsMutationRecord;
+}
+
+export async function updateAddItemsMutationState(
+  mutationId: string,
+  state: string,
+  options: { paymentAmountPaisa?: number | null; lastErrorCode?: string | null } = {},
+): Promise<AddItemsMutationRecord> {
+  const row = await prisma.orderMutationIdempotency.update({
+    where: { id: mutationId },
+    data: {
+      state,
+      ...(options.paymentAmountPaisa !== undefined ? { paymentAmountPaisa: options.paymentAmountPaisa } : {}),
+      ...(options.lastErrorCode !== undefined ? { lastErrorCode: options.lastErrorCode } : {}),
+    },
+  });
+  return row as AddItemsMutationRecord;
+}
+
+/**
+ * Commit the order lines/total and COMPLETED idempotency state in one
+ * PostgreSQL transaction. A retry can therefore never append the same request
+ * twice, even when the HTTP response is lost after COMMIT.
+ */
+export async function appendOrderItemsForMutation(
+  orderId: string,
+  mutationId: string,
+): Promise<Order | null> {
+  const row = await prisma.$transaction(async (tx) => {
+    const mutation = await tx.orderMutationIdempotency.findUnique({ where: { id: mutationId } });
+    if (!mutation) throw notFound('Order mutation');
+    const current = await tx.order.findUnique({
+      where: { id: orderId },
+      include: ORDER_INCLUDE,
+    });
+    if (!current) return null;
+    if (mutation.orderId !== orderId) throw conflict('Order mutation scope mismatch', { code: 'ORDER_MUTATION_SCOPE_MISMATCH' });
+    if (mutation.state === 'COMPLETED') return current;
+    if (mutation.state !== 'PAYMENT_UPDATED') {
+      throw conflict('Order mutation has not reached payment synchronization', {
+        code: 'ADD_ITEMS_RECOVERY_INCOMPLETE',
+        state: mutation.state,
+      });
+    }
+    if (current.totalPaisa !== mutation.baseTotalPaisa) {
+      throw conflict('Order total changed while add-items was pending', {
+        code: 'ADD_ITEMS_BASE_TOTAL_CHANGED',
+        expectedTotalPaisa: mutation.baseTotalPaisa,
+        actualTotalPaisa: current.totalPaisa,
+      });
+    }
+    if (current.status !== 'PAYMENT_CONFIRMED' && current.status !== 'STORE_ACCEPTED') {
+      throw conflict('Order left the add-items window while mutation was pending', {
+        code: 'ADD_ITEMS_INVALID_STATUS',
+        status: current.status,
+      });
+    }
+
+    const pricedLines = mutation.pricedLines as {
+      productId: string;
+      quantity: number;
+      unitPricePaisa: number;
+      customizations?: { name: string; value: string; pricePaisa?: number }[];
+    }[];
+    for (const line of pricedLines) {
+      const existing = current.items.find((item) => item.productId === line.productId);
+      if (existing) {
+        await tx.orderItem.update({
+          where: { id: existing.id },
+          data: { quantity: existing.quantity + line.quantity },
+        });
+      } else {
+        await tx.orderItem.create({
+          data: {
+            orderId,
+            productId: line.productId,
+            quantity: line.quantity,
+            unitPricePaisa: line.unitPricePaisa,
+            customizations: line.customizations ?? undefined,
+          },
+        });
+      }
+    }
+
+    const updated = await tx.order.update({
+      where: { id: orderId },
+      data: { totalPaisa: current.totalPaisa + mutation.addTotalPaisa },
+      include: ORDER_INCLUDE,
+    });
+    await tx.orderMutationIdempotency.update({
+      where: { id: mutationId },
+      data: { state: 'COMPLETED', lastErrorCode: null },
+    });
+    return updated;
+  });
+  return row ? toOrder(row) : null;
+}
+
 /**
  * Append or merge line items and bump totalPaisa.
  * pricedLines must already include unitPricePaisa.
