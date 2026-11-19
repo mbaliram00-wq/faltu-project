@@ -1,12 +1,14 @@
 import { useService } from './ServiceProvider';
 import { useStore } from '../../state/store';
+import { useWebLocale } from './LocaleProvider';
 
 export function ServiceModeToggle() {
   const { mode } = useService();
+  const { t } = useWebLocale();
   const setMode = useStore((s) => s.setServiceMode);
 
   return (
-    <div className="service-switcher" data-mode={mode} role="tablist" aria-label="Service mode">
+    <div className="service-switcher" data-mode={mode} role="tablist" aria-label={t('service.label')}>
       <button
         type="button"
         className={`service-switcher-btn ${mode === 'grocery' ? 'service-switcher-btn--active' : ''}`}
