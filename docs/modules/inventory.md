@@ -1,6 +1,6 @@
 # Inventory Module
 
-**Last Updated:** 2026-11-16
+**Last Updated:** 2026-11-19
 **Status: Partial** — PostgreSQL-backed inventory operations, route-level authorization/idempotency, and read-only reconciliation are present. Exact-head runtime verification remains pending.
 **Package:** `@faltu/modules/inventory` · **Path:** `packages/modules/inventory`
 **Mount:** `/inventory` on `@faltu/monolith`
@@ -60,7 +60,7 @@ All routes are mounted below `/inventory`. Every route requires authentication. 
 | GET | `/inventory/:storeId/:productId` | One product's aggregate level |
 | GET | `/inventory/:storeId/summary` | Store summary; optional bounded `lowThreshold` |
 | GET | `/inventory/:storeId/adjustments` | Stock count adjustment audit rows |
-| GET | `/inventory/:storeId/reconcile` | Read-only discrepancy and selected order-hook journal check |
+| GET | `/inventory/:storeId/reconcile` | Read-only stock bucket, open-order aggregate shortfall, expired SOFT hold, terminal hook and substitution journal check |
 | POST | `/inventory/:storeId/:productId/restock` | Add physically received units |
 | POST | `/inventory/:storeId/count` | Record physical count for lines |
 | POST | `/inventory/:storeId/reserve` | Move AVAILABLE to HARD |
@@ -85,26 +85,27 @@ Order remains the owner of order state and history. In the current service:
 | `RETURNED` after `FAILED_DELIVERY` / `RE_ATTEMPT` | Release HARD to AVAILABLE | `{orderId}:RETURNED` |
 | `RETURNED` after `RETURN_REQUESTED` | Restock returned lines to AVAILABLE | `{orderId}:RETURNED:restock` |
 
-The order status and its `OrderEvent` are persisted through the Order repository's versioned transaction. The inventory hook is invoked afterwards through an injected function. These are not one cross-domain database transaction. If the order commit succeeds and the later stock operation fails, inspect the order, slot balances and exact journal key before taking action. A same-status PATCH replay intentionally does not rerun the hook.
+The order status and its `OrderEvent` are persisted through the Order repository's versioned transaction. The inventory hook is invoked afterwards through an injected function. These are not one cross-domain database transaction. If the order commit succeeds and the later stock operation fails, inspect the order, slot balances and exact journal key before taking action. A same-status PATCH retry now replays selected idempotent stock effects, including persisted substitution legs; it still does not create a new order event.
 
-Other inventory movements, including add-item and substitution flows, have their own operation identities. The current reconciliation endpoint does not enumerate all such operations.
+Substitutions use a promote-or-reserve operation for the replacement and a separate release operation for the original product. Reconciliation validates those current-line effects using the original journal keys. Post-checkout add-items still uses a non-request-scoped operation identity and is not individually reconciled; issue #229 remains open and the feature must stay disabled until that contract is repaired.
 
 ## Reconciliation: exact scope and limitations
 
 `GET /inventory/:storeId/reconcile` calls `reconcileStore`. It is read-only and returns:
 
 - `storeId` and `checkedAt`;
-- `discrepancies` for negative aggregate quantities in the AVAILABLE, SOFT, HARD or CONSUMED slot buckets;
-- `stuckOperations` for missing expected journal rows on selected terminal grocery orders. Each `createdAt` is the latest matching `OrderEvent.createdAt` for the terminal status; it is `null` for legacy orders without that event. This is the status-transition time, not proof of when the inventory hook failed.
+- `discrepancies` for negative aggregate quantities, expired SOFT holds or SOFT holds with no expiry, aggregate HARD reservation shortfalls against active grocery-order demand, and missing/mismatched journal effects;
+- `stuckOperations` for missing expected journal rows on terminal grocery hooks or substitution release legs. A terminal `createdAt` is the latest matching `OrderEvent.createdAt`; a substitution release has `null` because no authoritative operation-attempt timestamp exists. These values are not proof of when an inventory hook failed.
 
-The terminal order-hook scan applies only when the store is treated as a grocery/dark-store store (no cuisine). It scans orders in `CANCELLED`, `DELIVERED` and `RETURNED` states. The expected `RETURNED` path is derived from the latest matching `OrderEvent.fromStatus`; a persisted `ReturnRequest.orderItemIds` identifies legacy customer-return cases when the source event is absent. An eventless legacy row without a ReturnRequest remains ambiguous and is reported instead of assigning an invented stock effect.
+The order reconciliation applies only when the store is treated as a grocery/dark-store store (no cuisine). It scans active order demand in `CREATED`, `PENDING_PAYMENT`, `PAYMENT_CONFIRMED`, `STORE_ACCEPTED`, `PICKING`, `PACKING`, `PACKED`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `FAILED_DELIVERY` and `RE_ATTEMPT`. It compares the sum of those current order lines by product with the shared HARD bucket and reports an aggregate shortfall only. `RETURN_REQUESTED` is excluded because delivery stock was already consumed. The terminal order-hook scan still covers `CANCELLED`, `DELIVERED` and `RETURNED`. The expected `RETURNED` path is derived from the latest matching `OrderEvent.fromStatus`; a persisted `ReturnRequest.orderItemIds` identifies legacy customer-return cases when the source event is absent. An eventless legacy row without a ReturnRequest remains ambiguous and is reported instead of assigning an invented stock effect.
 
 New keyed stock mutations persist their exact merged `{ productId, quantity }` effect lines in `StockOperation.response.lines` in the same transaction as the slot mutation and journal row. Reconciliation now checks terminal journal `kind`, `status`, the effect snapshot's request hash, and the snapshot quantity map against the current order lines or selected return lines. A missing or malformed snapshot is reported as `stock_operation_effect_snapshot_missing`; old rows written before this snapshot was introduced are not silently treated as verified. Other discrepancy kinds include `stock_operation_store_mismatch`, `stock_operation_kind_mismatch`, `stock_operation_status_mismatch`, `stock_operation_hash_mismatch`, `stock_operation_quantity_mismatch`, `unexpected_stock_operation` and `return_stock_effect_ambiguous`.
 
 **This is not a complete inventory ledger reconciliation.** The current implementation still does not:
 
-- compare HARD/SOFT reservation totals with open order-item demand;
-- audit every add-item or individual substitution operation;
+- compare SOFT holds with cart-line demand: `StockSlot` has no durable cart-line relation;
+- prove that every open order owns its specific share of the shared HARD bucket; standalone reserve calls and other unattributed HARD holds can mask an individual order shortfall, so only aggregate shortfalls are reported;
+- reconcile each post-checkout add-items mutation because its operation identity is not request-scoped and the order rows do not preserve per-mutation input; issue #229 remains open;
 - prove a physical stock count;
 - repair stock balances or replay a missing operation.
 
