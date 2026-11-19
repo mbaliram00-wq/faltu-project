@@ -4,7 +4,7 @@
  *
  * **Status:** Implemented (P0)
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { LogBox, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -42,7 +42,8 @@ LogBox.ignoreAllLogs(true);
 const _appStartTime = Date.now();
 
 function AppShell() {
-  const networkState = useNetworkStatus();
+  const [networkRetryToken, setNetworkRetryToken] = useState(0);
+  const networkState = useNetworkStatus(networkRetryToken);
   const { cartCount } = useCart();
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
@@ -62,7 +63,7 @@ function AppShell() {
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.bg }}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <NetworkBanner state={networkState} />
+      <NetworkBanner state={networkState} onRetry={() => setNetworkRetryToken((current) => current + 1)} />
       {/* ponytail: HomeContext used to wrap only the Home stack, but OrdersScreen
           and SearchScreen call useHome() from their own stacks — that threw
           "useHome must be used inside HomeProvider" and crashed both tabs on
