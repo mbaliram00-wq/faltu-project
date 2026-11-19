@@ -322,6 +322,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = null;
     setRefreshing(true);
+    setDeliveryRetry((current) => current + 1);
     resetPagination();
     if (query.trim()) {
       void runSearch(query, category, filters, false).finally(() => setRefreshing(false));
@@ -413,7 +414,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     void runSearch(query, category, filters, false);
     // ponytail: re-run catalog when Food/Grocery flips; recents stay
     // (query/category/filters intentionally omitted from deps)
-  }, [mode, prepareReplacementSearch]);
+  }, [mode, locationKey, prepareReplacementSearch]);
 
   return (
     <SearchCtx.Provider
@@ -427,6 +428,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         products,
         categories,
         stores,
+        deliveryByStore,
         loading,
         refreshing,
         hasMore,
