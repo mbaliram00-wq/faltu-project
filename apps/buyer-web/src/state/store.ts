@@ -54,6 +54,8 @@ export interface AppState {
   /** Per-outlet serviceability for the selected delivery pin (discovery hint only). */
   searchDeliveryByStore?: Record<string, SearchOutletDeliveryState>;
   searchDeliveryPinKey?: string;
+  /** Recheck current search outlets for the selected pin without fetching the catalogue again. */
+  retrySearchOutletAvailability?: () => void;
   recentOrders: import('@faltu/api-client').Order[];
   notifications: import('@faltu/api-client').Notification[];
   notifUnread: number;
