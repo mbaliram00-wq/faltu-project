@@ -412,6 +412,9 @@ export function useRiderData(): RiderData {
       try {
         const me = await client.me();
         if (cancelled) return;
+        const contactCapability = await client.getRiderContactCapability().catch(() => ({ enabled: false }));
+        if (cancelled) return;
+        setMaskedContactEnabled(contactCapability.enabled === true);
         setRiderId(me.sub);
         setProfileName(me.name ?? null);
         setProfilePhone(me.phone ?? null);
