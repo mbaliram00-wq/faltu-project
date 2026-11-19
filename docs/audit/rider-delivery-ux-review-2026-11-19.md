@@ -68,8 +68,8 @@
 
 - GitHub source and repository write permissions were inspected before changes.
 - PR #282 contains this focused mobile/domain change plus the UX review and QA checklist. No backend/API/schema, native permission, dependency or rollout-flag change was made.
-- Exact PR head checked: `925cf6651fe915424e45cae1b686bed0e679890a`.
-- CI run `44437081540`, Mobile CI `44437081545` and Security `44437081669` all concluded failure. Representative Gate, Integration, Delivery Android build, Delivery typecheck/test and dependency audit jobs returned empty step arrays; no repository command execution is evidenced. This reproduces the runner-allocation blocker tracked in issue #54. It is neither a source-level test failure nor a pass.
+- Exact PR head checked: `064a9dffe03475e84eb4cc5a206ec6fb787bed21`.
+- CI run `44437925506`, Mobile CI `44437925201` and Security `44437925513` all concluded failure. Representative Gate, Integration, Delivery Android build, Delivery typecheck/test and production dependency audit jobs returned empty step arrays; no repository command execution is evidenced. This reproduces the runner-allocation blocker tracked in issue #54. It is neither a source-level test failure nor a pass.
 - Local `pnpm`, Vitest, TypeScript, PostgreSQL/Redis, Expo, Maestro, ADB and physical-device execution were not available through this GitHub-only session.
 - Do not merge or enable rollout flags until the runner/verification issue is resolved and the device/operations gates above have evidence.
 
