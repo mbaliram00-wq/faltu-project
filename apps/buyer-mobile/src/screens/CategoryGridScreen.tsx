@@ -33,6 +33,7 @@ import { toast } from '../components/ToastContainer';
 import { logEvent } from '../observability/logger';
 import { maxContentWidth, productGridColumns, productTileWidth } from '../theme/adaptive';
 import type { StoreProduct } from '@faltu/api-client';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const GRID_SKELETON: SkeletonBlock[] = [
   { kind: 'image', widthRatio: 0.5, heightPx: 80 },
@@ -48,6 +49,7 @@ interface CategoryItem {
 
 export function CategoryGridScreen() {
   const { colors, space, radius, isDark } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
@@ -126,9 +128,9 @@ export function CategoryGridScreen() {
     try {
       await adjustQty(productId, delta);
     } catch {
-      toast('error', 'Failed to update');
+      toast('error', t('cart.qtyUpdateFailed'));
     }
-  }, [adjustQty]);
+  }, [adjustQty, t]);
 
   const handleToggleFavorite = useCallback(async (productId: string) => {
     if (!storeId) return;
@@ -169,8 +171,8 @@ export function CategoryGridScreen() {
     return (
       <View style={styles.root}>
         <View style={styles.header}>
-          {backBtn(() => navigation.goBack(), 'Go back', 'category-back')}
-          <Text style={styles.title} accessibilityRole="header">Shop by category</Text>
+          {backBtn(() => navigation.goBack(), t('detail.back'), 'category-back')}
+          <Text style={styles.title} accessibilityRole="header">{t('category.title')}</Text>
         </View>
 
         <TouchableOpacity
@@ -182,12 +184,12 @@ export function CategoryGridScreen() {
           ]}
           activeOpacity={0.85}
           accessibilityRole="button"
-          accessibilityLabel="Search grocery products and brands"
-          accessibilityHint="Opens grocery search"
+          accessibilityLabel={t('category.searchProducts')}
+          accessibilityHint={t('category.searchHint')}
         >
           <Feather name="search" size={18} color={colors.accent} accessible={false} />
           <Text style={[type.body, styles.searchEntryText, { color: colors.textMuted }]}>
-            Search products & brands
+            {t('category.searchProducts')}
           </Text>
           <Feather name="chevron-right" size={18} color={colors.textMuted} accessible={false} />
         </TouchableOpacity>
@@ -231,7 +233,7 @@ export function CategoryGridScreen() {
                   {item.value}
                 </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
-                  {item.count} {item.count === 1 ? 'item' : 'items'}
+                  {item.count} {t(item.count === 1 ? 'category.item' : 'category.items')}
                 </Text>
               </TouchableOpacity>
             )}
@@ -245,7 +247,7 @@ export function CategoryGridScreen() {
   return (
     <View style={styles.root}>
       <View style={styles.header}>
-        {backBtn(() => setSelectedCategory(null), 'Back to categories', 'category-list-back')}
+        {backBtn(() => setSelectedCategory(null), t('category.back'), 'category-list-back')}
         <Text style={[styles.title, styles.categoryTitle]} accessibilityRole="header" numberOfLines={1}>
           {selectedCategory}
         </Text>
@@ -261,7 +263,7 @@ export function CategoryGridScreen() {
         <TouchableOpacity
           onPress={() => setFiltersOpen(true)}
           accessibilityRole="button"
-          accessibilityLabel={`Sort and filter${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
+          accessibilityLabel={`${t('search.sortAndFilter')}${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
           style={[
             styles.iconAction,
             {
@@ -288,18 +290,18 @@ export function CategoryGridScreen() {
         <View style={styles.filteredEmpty} testID="category-filter-empty">
           <Feather name="filter" size={28} color={colors.textMuted} accessible={false} />
           <Text style={[type.bodyStrong, { color: colors.text, textAlign: 'center' }]}>
-            No products match these filters
+            {t('category.emptyFilterTitle')}
           </Text>
           <Text style={[type.caption, { color: colors.textMuted, textAlign: 'center' }]}>
-            Clear the filters to see all products in this category.
+            {t('category.emptyFilterBody')}
           </Text>
           <TouchableOpacity
             onPress={() => setFilters(DEFAULT_FILTERS)}
             style={[styles.clearFiltersButton, { backgroundColor: colors.accent, borderRadius: radius.md }]}
             accessibilityRole="button"
-            accessibilityLabel="Clear filters"
+            accessibilityLabel={t('category.clearFilters')}
           >
-            <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>Clear filters</Text>
+            <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>{t('category.clearFilters')}</Text>
           </TouchableOpacity>
         </View>
       ) : (
