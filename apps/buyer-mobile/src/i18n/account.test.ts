@@ -23,6 +23,11 @@ describe('account i18n', () => {
     expect(t('en', 'settings.logoutBody')).toBe(
       'You will need to sign in again to order. Your cart and saved addresses stay on this device.',
     );
+    expect(t('en', 'service.searchFood')).toBe('Search dishes and cuisines…');
+    expect(t('hi', 'home.searchWhatNeed')).toBe('आज आपको क्या चाहिए?');
+    expect(t('bho', 'home.searchWhatNeed')).toBe('आज रउरा का चाहीं?');
+    expect(t('hi', 'search.voiceErrorMic')).not.toBe(t('en', 'search.voiceErrorMic'));
+    expect(t('bho', 'search.reviewTranscript')).toContain('{text}');
   });
 
   it('falls back to English, never the key', () => {
