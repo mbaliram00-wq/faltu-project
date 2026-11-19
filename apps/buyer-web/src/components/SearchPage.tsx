@@ -26,6 +26,11 @@ export function SearchPage() {
   const searchProducts = useStore((s) => s.searchProducts);
   const searchLoading = useStore((s) => s.searchLoading ?? false);
   const searchError = useStore((s) => s.searchError ?? null);
+  const searchTotal = useStore((s) => s.searchTotal ?? 0);
+  const searchHasMore = useStore((s) => s.searchHasMore ?? false);
+  const searchLoadingMore = useStore((s) => s.searchLoadingMore ?? false);
+  const searchLoadMoreError = useStore((s) => s.searchLoadMoreError ?? null);
+  const loadMoreSearchProducts = useStore((s) => s.loadMoreSearchProducts);
   const categories = useStore((s) => s.categories ?? []);
   const storeCat = useStore((s) => s.productCategory ?? '');
   const storeSort = useStore((s) => s.productSort ?? 'name');
@@ -174,6 +179,32 @@ export function SearchPage() {
                   );
                 })}
               </div>
+              {searchTotal > 0 && (
+                <p className="muted" role="status" aria-live="polite" style={{ marginTop: '.75rem' }}>
+                  {t('search.showingCount')
+                    .replace('{shown}', String(products.length))
+                    .replace('{total}', String(searchTotal))}
+                </p>
+              )}
+              {searchHasMore && (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '.5rem', marginTop: '1rem' }}>
+                  {searchLoadMoreError && <p className="muted" role="alert">{t('search.loadMoreFailed')}</p>}
+                  <button
+                    type="button"
+                    className="filter-chip"
+                    onClick={() => void loadMoreSearchProducts?.()}
+                    disabled={searchLoadingMore || !loadMoreSearchProducts}
+                    aria-busy={searchLoadingMore}
+                    style={{ minHeight: '2.75rem', minWidth: '10rem' }}
+                  >
+                    {searchLoadingMore
+                      ? t('search.loadingMore')
+                      : searchLoadMoreError
+                        ? t('search.retryLoadMore')
+                        : t('search.loadMore')}
+                  </button>
+                </div>
+              )}
             </>
           )}
           {empty && (
