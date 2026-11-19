@@ -20,7 +20,7 @@ const VARIANT: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutra
 };
 
 export function OrderHistoryPage() {
-  const { t } = useWebLocale();
+  const { locale, t } = useWebLocale();
   const orders = useStore((s) => s.recentOrders ?? []);
   const bootLoading = useStore((s) => s.bootLoading ?? false);
   const fmtPaisa = useStore((s) => s.fmtPaisa!);
@@ -28,6 +28,12 @@ export function OrderHistoryPage() {
   const cancelOrder = useStore((s) => s.cancelOrder);
   const mode = useStore((s) => s.serviceMode ?? 'grocery');
   const repeatLabel = mode === 'grocery' ? t('orders.buyAgain') : t('orders.orderAgain');
+  const localizedStatus = (value: string) => {
+    const key = `status.${value}`;
+    const translated = t(key);
+    return translated === key ? statusLabel(value) : translated;
+  };
+  const dateLocale = locale === 'en' ? 'en-IN' : 'hi-IN';
 
   if (bootLoading) {
     return <PageContainer narrow><Skeleton /><Skeleton /><Skeleton /></PageContainer>;
@@ -55,12 +61,12 @@ export function OrderHistoryPage() {
                 <div>
                   <div style={{ fontWeight: 600 }}>{(order as { storeName?: string }).storeName ?? `Order ${String(order.id).slice(0, 8)}`}</div>
                   <div className="muted" style={{ fontSize: '.8rem' }}>
-                    {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}
+                    {order.createdAt ? new Date(order.createdAt).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}
                   </div>
                   <div className="muted" style={{ fontSize: '.8rem' }}>{t('orders.items').replace('{count}', String(order.items?.length ?? 0))}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <Badge variant={VARIANT[status] ?? 'neutral'}>{statusLabel(status)}</Badge>
+                  <Badge variant={VARIANT[status] ?? 'neutral'}>{localizedStatus(status)}</Badge>
                   <div style={{ fontWeight: 600, marginTop: '.25rem' }}>{fmtPaisa(order.totalPaisa ?? 0)}</div>
                 </div>
               </div>
@@ -73,7 +79,7 @@ export function OrderHistoryPage() {
                     className="ghost danger"
                     onClick={() => void cancelOrder?.(String(order.id)).catch(() => undefined)}
                   >
-                    Cancel
+                    {t('orders.cancel')}
                   </button>
                 )}
                 <button type="button" className="ghost" onClick={() => void reorder?.(String(order.id))}>{repeatLabel}</button>
