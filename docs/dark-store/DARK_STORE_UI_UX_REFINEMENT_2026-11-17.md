@@ -401,3 +401,27 @@ Pagination and regression-contract source were read back from GitHub. Tests/type
 - Tests are authored, not executed. The latest Actions runs continue to fail before runner allocation with empty job step arrays and no job logs; this is not evidence of a source test failure or a pass.
 - No local Prisma migration check, Vitest, TypeScript, Expo/Gradle build, browser render, Android emulator, physical Moto G85, TalkBack or network-fault verification is claimed.
 - Keep PR #278 draft and stacked on PR #277 until Actions exposes executable steps and the complete web/mobile/device release gate passes.
+
+
+## Dashboard stock summary integrity and latest branch reconciliation — 2026-11-19
+
+A current-head review confirmed that stable cursor pagination and the store-authorized daily operations aggregate are already present on this branch:
+
+- The native queue starts with `listStoreOrderPage({ limit: 200 })` and continues using the server-issued cursor.
+- The backend keyset query orders by `createdAt DESC, id DESC`, uses the matching `[storeId, createdAt, id]` index, fetches one extra row for `hasMore`, and verifies that the cursor anchor belongs to the caller's authorized store scope.
+- Dashboard daily KPIs use `GET /stores/:storeId/report` and its server-side `todayOps` aggregate, rather than summing the currently loaded order cards. The monolith groups by order status within each store's local-day boundary; refunded settled payments are excluded from revenue/AOV.
+
+The remaining stock summary defect found in the same pass was fixed:
+
+- Replaced the dashboard's `row.available ?? 0` classification with `summarizeInventoryStock`, which only counts finite numeric stock quantities.
+- Malformed/null/string/non-finite quantities are counted as unknown and excluded from out-of-stock/low-stock counts.
+- Added a visible dashboard attention item and inventory tab badge for unknown stock values so the operator can investigate instead of seeing false shortages.
+- Updated the mobile safety contract that still asserted the removed offset-pagination path; it now asserts the cursor queue and server report contract.
+- Added dashboard stock-summary regression coverage. Current catalogue counts: `inventory-exception.test.ts` 11 tests; `app-safety-contracts.test.ts` 13 tests. These counts are authored source counts, not passing execution results.
+
+### CI retry status
+
+- Latest inspected head before this documentation update: `eb98fac5bf9a63e0b39213d843a1f197cab3b556`.
+- CI run `44430747826` and Mobile CI run `44430747828` both returned failed jobs with `steps: null` and no job log URLs.
+- A failed-jobs-only retry was requested for both runs. The retry request was accepted; the retry must still be checked for actual runner assignment, steps and logs.
+- This session cannot inspect or change repository Actions settings, account billing/spending limits, or hosted-runner entitlements. No runner root cause is claimed.
