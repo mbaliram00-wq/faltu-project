@@ -146,9 +146,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
                 </Text>
               ) : null}
             </View>
-          ) : (
-            <Text style={[styles.eta, { color: colors.textMuted }]}>NEW</Text>
-          )}
+          ) : null}
 
           {store.minOrderPaisa != null && store.minOrderPaisa > 0 ? (
             <Text style={[styles.price, { color: colors.textMuted }]}>
