@@ -94,7 +94,7 @@ Substitutions use a promote-or-reserve operation for the replacement and a separ
 `GET /inventory/:storeId/reconcile` calls `reconcileStore`. It is read-only and returns:
 
 - `storeId` and `checkedAt`;
-- `discrepancies` for negative aggregate quantities, expired SOFT holds or SOFT holds with no expiry, aggregate HARD reservation shortfalls against active grocery-order demand, and missing/mismatched journal effects;
+- `discrepancies` for negative aggregate quantities, expired SOFT holds or SOFT holds with no expiry, aggregate HARD reservation shortfalls against active grocery-order demand, finalized short-pick lines without a persisted covering substitution, and missing/mismatched journal effects;
 - `stuckOperations` for missing expected journal rows on terminal grocery hooks or substitution release legs. A terminal `createdAt` is the latest matching `OrderEvent.createdAt`; a substitution release has `null` because no authoritative operation-attempt timestamp exists. These values are not proof of when an inventory hook failed.
 
 The order reconciliation applies only when the store is treated as a grocery/dark-store store (no cuisine). It scans active order demand in `CREATED`, `PENDING_PAYMENT`, `PAYMENT_CONFIRMED`, `STORE_ACCEPTED`, `PICKING`, `PACKING`, `PACKED`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `FAILED_DELIVERY` and `RE_ATTEMPT`. It compares the sum of those current order lines by product with the shared HARD bucket and reports an aggregate shortfall only. `RETURN_REQUESTED` is excluded because delivery stock was already consumed. The terminal order-hook scan still covers `CANCELLED`, `DELIVERED` and `RETURNED`. The expected `RETURNED` path is derived from the latest matching `OrderEvent.fromStatus`; a persisted `ReturnRequest.orderItemIds` identifies legacy customer-return cases when the source event is absent. An eventless legacy row without a ReturnRequest remains ambiguous and is reported instead of assigning an invented stock effect.
@@ -104,6 +104,7 @@ New keyed stock mutations persist their exact merged `{ productId, quantity }` e
 **This is not a complete inventory ledger reconciliation.** The current implementation still does not:
 
 - compare SOFT holds with cart-line demand: `StockSlot` has no durable cart-line relation;
+- reconcile the stock/payment consequence of a short pick. The report flags finalized short picks that remain absent from the order item quantity or a recorded substitution; it does not alter the order, release HARD stock, or calculate a refund;
 - prove that every open order owns its specific share of the shared HARD bucket; standalone reserve calls and other unattributed HARD holds can mask an individual order shortfall, so only aggregate shortfalls are reported;
 - reconcile each post-checkout add-items mutation because its operation identity is not request-scoped and the order rows do not preserve per-mutation input; issue #229 remains open;
 - prove a physical stock count;
