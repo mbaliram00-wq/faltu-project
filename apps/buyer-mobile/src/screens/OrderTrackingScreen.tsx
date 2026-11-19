@@ -201,8 +201,8 @@ export function OrderTrackingScreen() {
   const etaSource =
     etaBasis === 'rider-position'
       ? tl?.etaMode === 'road'
-        ? 'from your rider (road route)'
-        : 'from your rider'
+        ? t('tracking.etaRoad')
+        : t('tracking.etaRider')
       : t('tracking.etaEstimate');
   const active = Boolean(tl) && !TERMINAL.has(status);
   // Live countdown (Blinkit-style). Only phases where the estimate is a real
