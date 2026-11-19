@@ -113,6 +113,7 @@ export function HomeScreen() {
   // Status is a transient action report ("Category Dairy"); leaving it across a
   // Food/Grocery switch shows a message about a shelf the new mode doesn't render.
   const scrollRef = useRef<{ scrollTo: (opts: { y: number; animated?: boolean }) => void } | null>(null);
+  const [restaurantsExpanded, setRestaurantsExpanded] = useState(false);
   useEffect(() => {
     setStatus('');
     setRestaurantsExpanded(false);
@@ -136,7 +137,6 @@ export function HomeScreen() {
   // Reorder replaces the cart — the same confirm CartScreen asks for.
   const [reorderOpen, setReorderOpen] = useState(false);
   const [compactSwitch, setCompactSwitch] = useState(false);
-  const [restaurantsExpanded, setRestaurantsExpanded] = useState(false);
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
   const { serviceable, serviceModes, serviceableStoreIds, loading: locLoading, delivery, serviceError, label: locationLabel, citySlug, lat: locationLat } = useLocation();
@@ -150,7 +150,7 @@ export function HomeScreen() {
   // (label/citySlug/coords) exists at all — mirror LocationBar's display rule.
   const locationUnset = locationLabel == null && citySlug == null && locationLat == null;
   const catalogEmptyBody = locationUnset
-    ? 'Set a delivery location to check delivery availability.'
+    ? t('home.setLocationBody')
     : undefined;
   // Value shelf only when it narrows the catalog (see utils/groceryHome).
   const under300 = serviceMode === 'grocery' ? valueShelf(products) : [];
@@ -735,12 +735,12 @@ export function HomeScreen() {
                 <SectionHeader
                   title={t('home.popularInStore')}
                   subtitle={t('home.mostBoughtHere')}
-                  actionLabel="See all"
+                  actionLabel={t('home.seeAll')}
                   onAction={() => openSearch(undefined, 'home_see_all')}
                 />
                 <View
                   accessibilityRole="list"
-                  accessibilityLabel="Popular in your store"
+                  accessibilityLabel={t('home.popularInStore')}
                   style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
                 >
                   {popular.map((item: any) => (
@@ -776,7 +776,7 @@ export function HomeScreen() {
                 />
                 <View
                   accessibilityRole="list"
-                  accessibilityLabel={category || 'In your store'}
+                  accessibilityLabel={category || t('home.inYourStore')}
                   style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
                 >
                   {products.slice(0, 10).map((item: any) => (
@@ -788,9 +788,9 @@ export function HomeScreen() {
                     style={[styles.seeAllRow, { borderColor: colors.border }]}
                     onPress={() => openSearch(undefined, 'home_see_all')}
                     accessibilityRole="button"
-                    accessibilityLabel={`See all ${products.length} products`}
+                    accessibilityLabel={t('home.showAllRestaurants').replace('{count}', String(products.length))}
                   >
-                    <Text style={[type.label, { color: colors.accent }]}>See all {products.length} products</Text>
+                    <Text style={[type.label, { color: colors.accent }]}>{t('home.seeAll')} {products.length}</Text>
                   </TouchableOpacity>
                 ) : null}
               </>
@@ -803,10 +803,10 @@ export function HomeScreen() {
             {groceryStores.length >= 1 ? (
               <>
                 <SectionHeader
-                  title={t('home.inYourStore')}
-                  subtitle={`${groceryStores.length} listed`}
+                  title={t('home.groceryStores')}
+                  subtitle={t('home.listed').replace('{count}', String(groceryStores.length))}
                 />
-                <View accessibilityRole="list" accessibilityLabel="Grocery stores on Faltu" style={{ gap: space.sm }}>
+                <View accessibilityRole="list" accessibilityLabel={t('home.groceryStores')} style={{ gap: space.sm }}>
                   {groceryStores.map((item: any) => (
                     <RestaurantCard
                       key={`gs-${item.id}`}
@@ -835,9 +835,9 @@ export function HomeScreen() {
               subtitle={
                 visibleFoodStores.length === foodStores.length
                   ? serviceableStoreIds === null
-                    ? `${foodStores.length} listed`
-                    : `${foodStores.length} available for this address`
-                  : `${visibleFoodStores.length} of ${foodStores.length} match filters`
+                    ? t('home.listed').replace('{count}', String(foodStores.length))
+                    : t('home.availableHere').replace('{count}', String(foodStores.length))
+                  : t('home.matchFilters').replace('{visible}', String(visibleFoodStores.length)).replace('{total}', String(foodStores.length))
               }
               actionLabel={t('home.sortBy').replace('{sort}', FOOD_SORT_LABELS[foodFilters.sort])}
               onAction={() => {
@@ -929,7 +929,7 @@ export function HomeScreen() {
 
         {serviceMode === 'food' && feed && feed.sections?.some((s: any) => s.items?.length) ? (
           <View testID="home-feed">
-            <SectionHeader title="For you" subtitle="Picked from your activity" />
+            <SectionHeader title={t('home.forYou')} subtitle={t('home.pickedFromActivity')} />
             {(() => {
               const seen = new Set<string>();
               const shown = new Set<string>();
