@@ -28,6 +28,9 @@ describe('account i18n', () => {
     expect(t('bho', 'home.searchWhatNeed')).toBe('आज रउरा का चाहीं?');
     expect(t('hi', 'search.voiceErrorMic')).not.toBe(t('en', 'search.voiceErrorMic'));
     expect(t('bho', 'search.reviewTranscript')).toContain('{text}');
+    expect(t('en', 'cart.stockUnknown')).toContain('checkout');
+    expect(t('hi', 'cart.stockUnknown')).toContain('चेकआउट');
+    expect(t('bho', 'cart.stockUnknown')).toContain('चेकआउट');
   });
 
   it('falls back to English, never the key', () => {
