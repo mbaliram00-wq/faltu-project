@@ -101,6 +101,11 @@
       "types": "./dist/login-otp.d.ts",
       "import": "./dist/login-otp.js",
       "default": "./dist/login-otp.js"
+    },
+    "./partner-support": {
+      "types": "./dist/partner-support.d.ts",
+      "import": "./dist/partner-support.js",
+      "default": "./dist/partner-support.js"
     }
   },
   "files": [
