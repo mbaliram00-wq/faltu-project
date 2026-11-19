@@ -70,4 +70,16 @@ describe('buyer home information hierarchy', () => {
     expect(contextual).toBeGreaterThan(switcher);
     expect(recent).toBeGreaterThan(switcher);
   });
+
+  
+  it('offers a bounded Food reorder shelf for completed orders from known restaurant stores', () => {
+    expect(source).toContain("selectRecentDeliveredFoodOrders(recentOrders, stores)");
+    expect(source).toContain('{foodReorderOrders.length > 0 ? (');
+    expect(source).toContain('testID="home-food-reorder"');
+    expect(source).toContain('data={foodReorderOrders}');
+    expect(source).toContain('onPress={() => requestFoodReorder(orderId)}');
+    expect(source).toContain('if (cartCount > 0)');
+    expect(source).toContain('void handleReorder(orderId)');
+    expect(source).toContain("title={t('cart.replaceTitle')}");
+  });
 });
