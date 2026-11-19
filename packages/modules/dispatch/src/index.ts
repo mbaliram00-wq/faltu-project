@@ -102,6 +102,7 @@ export {
 
 export {
   createExotelLeadAssistAllocator,
+  deallocateExotelLeadAssistAllocation,
   normalizeIndiaE164,
 } from './masked-contact.js';
 export type {
