@@ -11849,6 +11849,8 @@ paths:
           description: No active delivery assignment for this rider and order
         '409':
           description: Another request is currently preparing the same session
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /dispatch/my-history:
