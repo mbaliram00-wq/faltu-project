@@ -28,6 +28,23 @@ describe('selectRecentDeliveredFoodOrders', () => {
     ]);
   });
 
+  it('excludes outlets known to be outside the selected delivery area', () => {
+    const orders = [
+      { id: 'covered', storeId: 'restaurant-a', status: 'DELIVERED', items: [{ productId: '1' }] },
+      { id: 'outside', storeId: 'restaurant-b', status: 'DELIVERED', items: [{ productId: '2' }] },
+    ];
+
+    expect(selectRecentDeliveredFoodOrders(orders, stores, ['restaurant-a']).map((order) => order.id)).toEqual([
+      'covered',
+    ]);
+    // A null coverage list means the backend only supplied city-level scope;
+    // it is not evidence that one restaurant is out of range.
+    expect(selectRecentDeliveredFoodOrders(orders, stores, null).map((order) => order.id)).toEqual([
+      'covered',
+      'outside',
+    ]);
+  });
+
   it('preserves server order and respects a bounded limit', () => {
     const orders = Array.from({ length: 8 }, (_, index) => ({
       id: String(index + 1),
