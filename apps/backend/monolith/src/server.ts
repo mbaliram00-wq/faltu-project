@@ -2350,7 +2350,18 @@ const dispatchDeps = {
           const cached = await readCached();
           if (cached) return cached;
 
-          const lock = await redis.set(lockKey, '1', 'EX', 20, 'NX');
+          // Limit provider allocation attempts per authenticated rider to
+          // contain cost abuse (cached session reads do not consume this quota).
+          const minuteBucket = Math.floor(Date.now() / 60_000);
+          const rateKey = `dispatch:masked-contact:rate:${riderId}:${minuteBucket}`;
+          const allocationAttempts = await redis.incr(rateKey);
+          if (allocationAttempts === 1) await redis.expire(rateKey, 120);
+          if (allocationAttempts > 3) {
+            throw new AppError(429, 'RATE_LIMITED', 'Too many customer-call requests; retry shortly');
+          }
+
+          const lockToken = randomUUID();
+          const lock = await redis.set(lockKey, lockToken, 'EX', 20, 'NX');
           if (lock !== 'OK') {
             throw new AppError(409, 'CONFLICT', 'Customer call session is being prepared; retry shortly');
           }
@@ -2407,9 +2418,21 @@ const dispatchDeps = {
             const expiresAt = new Date(Date.now() + durationSeconds * 1000).toISOString();
             const session = { maskedNumber: allocation.maskedNumber, expiresAt };
             await redis.set(cacheKey, JSON.stringify(session), 'EX', durationSeconds);
+            // Metadata-only audit: never log either party's phone or the dialed number.
+            logger.info(
+              { riderId, orderId, providerAllocationId: allocation.allocationId, expiresAt },
+              'Masked rider contact session allocated',
+            );
             return session;
           } finally {
-            await redis.del(lockKey);
+            // Compare-and-delete prevents an expired lock owner from deleting
+            // a newer request's lock.
+            await redis.eval(
+              "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+              1,
+              lockKey,
+              lockToken,
+            );
           }
         },
       }
