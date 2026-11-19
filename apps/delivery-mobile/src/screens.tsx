@@ -1130,11 +1130,25 @@ export function ActiveDeliveryScreen({
             accessibilityHint={i18n('safety.shareTripHint')}
           />
           <ActionButton
-            label={i18n('safety.contactCustomer')}
+            label={data.maskedContactEnabled
+              ? i18n('safety.contactCustomer')
+              : i18n('safety.contactCustomerUnavailable')}
             icon="message-circle"
             tone="neutral"
-            disabled
-            onPress={() => {}}
+            loading={data.pendingAction === 'contact:session'}
+            disabled={!data.maskedContactEnabled || data.pendingAction === 'contact:session'}
+            onPress={() => {
+              void data.startMaskedContact(String(order.id)).then(async (maskedNumber) => {
+                if (!maskedNumber) return;
+                // Hand off only the Exotel virtual number to the system dialer.
+                // The buyer/rider real numbers never leave the backend.
+                try {
+                  await Linking.openURL(`tel:${maskedNumber}`);
+                } catch {
+                  // Keep the rider on the active-order screen if no dialer exists.
+                }
+              });
+            }}
             accessibilityHint={i18n('safety.contactCustomerHint')}
           />
         </Row>
