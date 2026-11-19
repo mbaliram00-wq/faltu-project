@@ -1224,7 +1224,7 @@ describe('addItemsToPaidOrder', () => {
       items: [{ id: 'oi1', productId, quantity: 2, unitPricePaisa: 4500 }],
     } as never);
     const reserveLines = vi.fn().mockResolvedValue(true);
-    const onOrderTotalIncreased = vi.fn().mockResolvedValue({ amountPaisa: 9000 });
+    const onOrderTotalIncreased = vi.fn().mockImplementation(async (_id: string, amountPaisa: number) => ({ amountPaisa }));
     const order = await addItemsToPaidOrder(
       orderId,
       [{ productId, quantity: 1 }],
@@ -1239,6 +1239,63 @@ describe('addItemsToPaidOrder', () => {
     expect(order.addItemsWindowMsRemaining).toBeLessThanOrEqual(ADD_ITEMS_WINDOW_MS);
     expect(reserveLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], buyerId, expect.stringContaining(':ADD_ITEMS'));
     expect(onOrderTotalIncreased).toHaveBeenCalledWith(orderId, 9000);
+
+    const updatedOrder = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 9000,
+      createdAt: paidAt,
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 2, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(updatedOrder as never);
+    const replay = await addItemsToPaidOrder(
+      orderId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      'add-items-success-0001',
+      { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 70_000),
+    );
+    expect(replay.totalPaisa).toBe(9000);
+    expect(reserveLines).toHaveBeenCalledOnce();
+    expect(onOrderTotalIncreased).toHaveBeenCalledOnce();
+    expect(prisma.orderItem.update).toHaveBeenCalledOnce();
+
+    await expect(
+      addItemsToPaidOrder(
+        orderId,
+        [{ productId, quantity: 2 }],
+        buyerId,
+        'add-items-success-0001',
+        { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+        new Date(paidAt.getTime() + 80_000),
+      ),
+    ).rejects.toMatchObject({ details: { code: 'IDEMPOTENCY_KEY_CONFLICT' } });
+    expect(reserveLines).toHaveBeenCalledOnce();
+
+    // A different key represents a deliberate second add, even with identical lines.
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(updatedOrder as never);
+    vi.mocked(prisma.order.update).mockResolvedValueOnce({
+      ...updatedOrder,
+      totalPaisa: 13500,
+      items: [{ id: 'oi1', productId, quantity: 3, unitPricePaisa: 4500 }],
+    } as never);
+    const deliberateSecondAdd = await addItemsToPaidOrder(
+      orderId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      'add-items-second-0001',
+      { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 90_000),
+    );
+    expect(deliberateSecondAdd.totalPaisa).toBe(13500);
+    expect(reserveLines).toHaveBeenCalledTimes(2);
+    expect(reserveLines.mock.calls[1]?.[3]).toBe(`${orderId}:ADD_ITEMS:add-items-second-0001`);
+    expect(onOrderTotalIncreased).toHaveBeenCalledTimes(2);
+    expect(onOrderTotalIncreased).toHaveBeenLastCalledWith(orderId, 13500);
   });
 
   it('W6 IDOR: another buyer cannot add items to a paid order (service fails closed)', async () => {
