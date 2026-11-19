@@ -22,6 +22,9 @@ describe('buyer web locale dictionaries', () => {
     expect(translateWebLocale('hi', 'cart.stockUpdateError')).toContain('उपलब्धता');
     expect(translateWebLocale('bho', 'tracking.minutesAgo')).toContain('{minutes}');
     expect(translateWebLocale('hi', 'returns.reason.wrongItem')).toBe('गलत सामान');
+    expect(translateWebLocale('hi', 'cart.availableCount')).toContain('{count}');
+    expect(translateWebLocale('bho', 'cart.removedItem')).toContain('{item}');
+    expect(translateWebLocale('hi', 'tracking.distanceAway')).toContain('{distance}');
   });
 
   it('falls back to English and then to the original key', () => {
@@ -63,6 +66,8 @@ describe('buyer web locale provider wiring', () => {
     expect(home).not.toContain("text: 'Good morning!'");
     expect(search).toContain("t('search.retryAction')");
     expect(cart).toContain("t('cart.stockUpdateError')");
+    expect(cart).toContain("t('cart.availableCount')");
+    expect(cart).toContain("t('cart.removedItem')");
     expect(tracking).toContain("label('tracking.minutesAgo')");
     expect(tracking).toContain("label(RETURN_REASON_KEYS[code])");
     expect(tracking).toContain("label('tracking.distanceAway')");
