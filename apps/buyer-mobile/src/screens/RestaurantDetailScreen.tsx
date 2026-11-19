@@ -181,9 +181,9 @@ export function RestaurantDetailScreen() {
   const handleSetQty = useCallback(async (productId: string, next: number) => {
     try {
       await setQty(productId, Math.max(0, next));
-      if (next === 0) toast('info', 'Removed from cart');
+      if (next === 0) toast('info', t('cart.removed'));
     } catch {
-      toast('error', 'Failed to update quantity');
+      toast('error', t('cart.qtyUpdateFailed'));
     }
   }, [setQty]);
   const handleAdjustQty = useCallback(async (productId: string, delta: number) => {
@@ -508,7 +508,7 @@ export function RestaurantDetailScreen() {
             accessibilityLabel={t('detail.retryMenu')}
             style={styles.menuNoticeAction}
           >
-            <Text style={[type.label, { color: colors.statusWarning }]}>Retry</Text>
+            <Text style={[type.label, { color: colors.statusWarning }]}>{t('detail.retryMenu')}</Text>
           </TouchableOpacity>
         </View>
       ) : null}
