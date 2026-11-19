@@ -60,7 +60,7 @@ The Exotel GreenVN adapter was checked against Exotel's current public API refer
 - [GreenVN overview](https://developer.exotel.com/docs/lead-assist-greenvn/overview): account-level Lead Assist enablement is required, and GreenVN uses a separate Account SID + ExoBridge token rather than the ordinary Exotel API credentials.
 - [Manage GreenVN allocations](https://developer.exotel.com/docs/lead-assist-greenvn/api-reference/manage-allocations): the allocation endpoint is `POST /v1/tenants/{tenant_id}/greenvn`; it requires a unique `connection_id`, E.164 `aparty_numbers` and `bparty_numbers`, and `usage`. In `oneway` mode only the A-party can initiate a call to the B-party. Exotel supports `deallocation_policy.duration` and a `DELETE` allocation endpoint; successful deletion returns state `vault`.
 
-The branch maps the rider to A-party and the customer to B-party, uses `oneway`, requests a provider TTL, and deletes the allocation on delivery end/reassignment. Its request/response field names and routes match the published GreenVN reference. This is a source-contract check only: no Exotel sandbox request, Faltu account enablement or real call was performed.
+The branch maps the rider to A-party and the customer to B-party, uses `oneway`, requests a provider TTL, and deletes the allocation on delivery end/reassignment. Exotel's reference contains both `greenvn` (allocation example) and `green_vn` (response-field table and DELETE/GET examples) spellings for the returned virtual number. The adapter now accepts both spellings and validates the number before returning it. This is a source-contract check only: no Exotel sandbox request, Faltu account enablement or real call was performed.
 
 **TTL warning:** Exotel documents provider durations from five minutes to 170 days. Because Faltu relies on TTL if explicit deletion fails, do not choose a long default or treat the provider maximum as an operational recommendation. Operations must approve the shortest duration that covers the delivery contact window and fallback/retry needs; verify allocation and deallocation behavior in the account-specific sandbox before activation. Provider pricing, call charges and any allocation fees must be confirmed in Faltu's own commercial agreement; do not infer them from the API schema.
 
@@ -110,12 +110,12 @@ No device checks are claimed by this branch. Once a runner/workstation and Andro
 
 ## CI blocker
 
-Exact PR #285 head inspected on 19 November 2026: `dc5081475bdf8d4c5b2a324bc38b61f3d05acde2`.
+Exact PR #285 head inspected on 19 November 2026: `2170c1186b37d2924229bde7d58b08bb2b320540`.
 
-- CI run [44454211843](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44454211843): Gate, Integration and Docker failed; Expo SDK job skipped.
-- Mobile CI run [44454211849](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44454211849): rider-mobile typecheck/test and Android build jobs failed with the broader mobile matrix.
-- Security run [44454211895](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44454211895): dependency review, production dependency audit, container scan/SBOM and secret-history scan failed; CodeQL skipped.
-- Representative Gate `135325181601`, Integration `135325181808`, delivery Android build `135325179832`, delivery typecheck/test `135325179781` and production dependency audit `135325179778` returned empty step arrays. No repository command execution is evidenced.
+- CI run [44456306894](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44456306894): Gate, Integration, Docker and required result failed; Expo SDK job skipped.
+- Mobile CI run [44456306941](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44456306941): all returned mobile typecheck/test, Android debug build and Expo export jobs failed.
+- Security run [44456306875](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44456306875): dependency review, production dependency audit, container scan/SBOM and secret-history scan failed; CodeQL skipped.
+- Representative Gate `135332045733`, Integration `135332045935`, delivery Android build `135332046196`, delivery typecheck/test `135332046045` and production dependency audit `135332046030` returned empty step arrays. No repository command execution is evidenced.
 
 This reproduces issue #54's runner-allocation blocker. It is not evidence of a source/test failure and is not a passing check. Do not weaken required checks. The repository owner must resolve the hosted-runner/account policy, capacity or billing issue, then run the exact current head.
 
