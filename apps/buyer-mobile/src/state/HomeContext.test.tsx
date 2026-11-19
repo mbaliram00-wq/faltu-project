@@ -84,6 +84,7 @@ beforeEach(() => {
   mocks.citySlug = null;
   mocks.api.getHomeFeed.mockClear();
   mocks.api.me.mockClear();
+  mocks.api.loadOrders.mockReset().mockResolvedValue([]);
   mocks.api.listCities.mockClear();
   mocks.api.raw.listStoreRecommendations.mockClear();
   mocks.api.raw.listPromos.mockClear();
@@ -112,6 +113,31 @@ describe('home feed auth gate', () => {
     mocks.token = 'tok';
     render(tree());
     await waitFor(() => expect(mocks.api.getHomeFeed).toHaveBeenCalled());
+  });
+});
+
+describe('recent order recovery', () => {
+  it('keeps the last confirmed orders when a later history read fails', async () => {
+    mocks.token = 'tok';
+    const saved = [{ id: 'order-123', status: 'DELIVERED' }] as any;
+    mocks.api.loadOrders.mockResolvedValueOnce(saved);
+    render(tree());
+    await waitFor(() => expect(ctx.recentOrders).toEqual(saved));
+    expect(ctx.lastOrder).toEqual(saved[0]);
+
+    mocks.api.loadOrders.mockRejectedValueOnce(new Error('network unavailable'));
+    await act(async () => { await ctx.load(); });
+
+    expect(ctx.recentOrders).toEqual(saved);
+    expect(ctx.lastOrder).toEqual(saved[0]);
+  });
+
+  it('accepts a confirmed empty history as an empty list', async () => {
+    mocks.token = 'tok';
+    mocks.api.loadOrders.mockResolvedValueOnce([]);
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(ctx.recentOrders).toEqual([]);
   });
 });
 
