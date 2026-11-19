@@ -7,6 +7,7 @@ import { Skeleton } from './ui/Skeleton';
 import { PageContainer } from './ui/PageContainer';
 import { statusLabel } from '../lib/labels';
 import { canCancelOrder } from '../lib/orderHelp';
+import { useWebLocale } from './ui/LocaleProvider';
 
 const VARIANT: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
   DELIVERED: 'success',
@@ -19,13 +20,14 @@ const VARIANT: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutra
 };
 
 export function OrderHistoryPage() {
+  const { t } = useWebLocale();
   const orders = useStore((s) => s.recentOrders ?? []);
   const bootLoading = useStore((s) => s.bootLoading ?? false);
   const fmtPaisa = useStore((s) => s.fmtPaisa!);
   const reorder = useStore((s) => s.reorderOrder);
   const cancelOrder = useStore((s) => s.cancelOrder);
   const mode = useStore((s) => s.serviceMode ?? 'grocery');
-  const repeatLabel = mode === 'grocery' ? 'Buy again' : 'Order again';
+  const repeatLabel = mode === 'grocery' ? t('orders.buyAgain') : t('orders.orderAgain');
 
   if (bootLoading) {
     return <PageContainer narrow><Skeleton /><Skeleton /><Skeleton /></PageContainer>;
@@ -34,14 +36,14 @@ export function OrderHistoryPage() {
   if (!orders.length) {
     return (
       <PageContainer narrow>
-        <EmptyState title="Your next order starts here" subtitle="Nothing delivered yet" action={<Link to="/">Browse</Link>} />
+        <EmptyState title={t('orders.emptyTitle')} subtitle={t('orders.emptySubtitle')} action={<Link to="/">{t('orders.browse')}</Link>} />
       </PageContainer>
     );
   }
 
   return (
     <PageContainer narrow>
-      <h1 style={{ fontSize: '1.25rem', margin: '0 0 1rem' }}>Your orders</h1>
+      <h1 style={{ fontSize: '1.25rem', margin: '0 0 1rem' }}>{t('orders.title')}</h1>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '.75rem' }}>
         {orders.map((order) => {
           const status = String(order.status ?? '');
@@ -55,7 +57,7 @@ export function OrderHistoryPage() {
                   <div className="muted" style={{ fontSize: '.8rem' }}>
                     {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}
                   </div>
-                  <div className="muted" style={{ fontSize: '.8rem' }}>{order.items?.length ?? 0} items</div>
+                  <div className="muted" style={{ fontSize: '.8rem' }}>{t('orders.items').replace('{count}', String(order.items?.length ?? 0))}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <Badge variant={VARIANT[status] ?? 'neutral'}>{statusLabel(status)}</Badge>
@@ -63,8 +65,8 @@ export function OrderHistoryPage() {
                 </div>
               </div>
               <div className="row" style={{ marginTop: '.5rem', gap: '.5rem' }}>
-                {trackable && <Link to={`/orders/${order.id}`} className="primary" style={{ padding: '.35rem .75rem', textDecoration: 'none' }}>Track</Link>}
-                {!trackable && <Link to={`/orders/${order.id}`}>Help</Link>}
+                {trackable && <Link to={`/orders/${order.id}`} className="primary" style={{ padding: '.35rem .75rem', textDecoration: 'none' }}>{t('orders.track')}</Link>}
+                {!trackable && <Link to={`/orders/${order.id}`}>{t('orders.help')}</Link>}
                 {cancellable && (
                   <button
                     type="button"
