@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { validate } from '@faltu/utils/validate';
 import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
@@ -1526,6 +1527,9 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         throw new AppError(503, 'UNAVAILABLE', 'Masked customer calling is not enabled');
       }
       const orderId = req.params['orderId'] as string;
+      if (!z.string().uuid().safeParse(orderId).success) {
+        throw notFound('Active delivery assignment');
+      }
       const session = await deps.createMaskedContactSession(user.sub, orderId);
       res.setHeader('Cache-Control', 'private, no-store');
       res.json(session);
