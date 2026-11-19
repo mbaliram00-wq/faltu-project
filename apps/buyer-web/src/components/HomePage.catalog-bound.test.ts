@@ -14,6 +14,21 @@ describe('buyer-web Home catalog rendering budget', () => {
     expect(main).toContain('client().searchCatalog(selectedStoreId, {');
   });
 
+  it('limits the repeat-order hero to completed orders for the active service mode', () => {
+    const home = read('./HomePage.tsx');
+    const selector = read('../utils/homeRepeatOrder.ts');
+    expect(home).toContain('selectHomeRepeatOrder(orders, stores, mode)');
+    expect(selector).toContain("'DELIVERED', 'SETTLEMENT_PENDING', 'SETTLED'");
+    expect(selector).toContain('store.cuisine === null');
+    expect(selector).toContain('isRestaurant');
+  });
+
+  it('does not label a missing or unverified rating as NEW', () => {
+    const home = read('./HomePage.tsx');
+    expect(home).not.toContain("t('home.new')");
+    expect(home).toContain('meta.length > 0');
+  });
+
   it('renders a 12-card preview and links the remainder to Search', () => {
     const home = read('./HomePage.tsx');
     expect(home).toContain('const HOME_PRODUCT_PREVIEW_COUNT = 12;');

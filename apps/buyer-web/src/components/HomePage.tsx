@@ -10,6 +10,7 @@ import { FilterBar } from './ui/FilterBar';
 import { imgSrc } from '../lib/media';
 import { categoryIcon } from '../main';
 import { useWebLocale } from './ui/LocaleProvider';
+import { selectHomeRepeatOrder } from '../utils/homeRepeatOrder';
 
 const HOME_PRODUCT_PREVIEW_COUNT = 12;
 
@@ -41,7 +42,7 @@ export function HomePage() {
   const hasCatalog = mode === 'restaurants' ? stores.length > 0 : products.length > 0;
   const offline = /connection|internet|lost/i.test(statusMsg);
 
-  const last = orders[0];
+  const repeatOrder = useMemo(() => selectHomeRepeatOrder(orders, stores, mode), [orders, stores, mode]);
   const greeting = useMemo(() => {
     const h = new Date().getHours();
     if (h >= 5 && h < 10) return { emoji: '🌅', text: t('home.goodMorning'), sub: t('home.breakfastSubtitle') };
@@ -83,15 +84,15 @@ export function HomePage() {
             <div><div className="time-banner-text">{greeting.text}</div><div className="time-banner-sub">{greeting.sub}</div></div>
           </div>
         )}
-        {last && (
+        {repeatOrder && (
           <section className="card reorder-hero" aria-label={t('home.reorderAria')}>
             <div className="row-header">
               <div>
                 <div className="muted">{t("home.yourUsual")}</div>
-                <strong>{fmtPaisa(last.totalPaisa ?? 0)}</strong>
-                <span className="muted"> · {t("home.items").replace("{count}", String(last.items?.length ?? 0))}</span>
+                <strong>{fmtPaisa(repeatOrder.totalPaisa ?? 0)}</strong>
+                <span className="muted"> · {t("home.items").replace("{count}", String(repeatOrder.items?.length ?? 0))}</span>
               </div>
-              <button type="button" className="primary" onClick={() => void reorder?.(String(last.id))}>
+              <button type="button" className="primary" onClick={() => void reorder?.(String(repeatOrder.id))}>
                 {repeatLabel}
               </button>
             </div>
@@ -129,13 +130,23 @@ export function HomePage() {
           <section key={section.id} className="discovery-rail" aria-label={section.title}>
             <h2 className="discovery-rail-title">{section.title}</h2>
             <div className="discovery-rail-track" role="list">
-              {section.items.map((s) => (
-                <Link key={s.id} to={`/store/${s.id}`} className="rail-card" role="listitem">
-                  {imgSrc(s.imageUrl) ? <img src={imgSrc(s.imageUrl)!} alt="" width={48} height={48} loading="lazy" /> : null}
-                  <span className="rail-card-name">{s.name}</span>
-                  <span className="rail-card-meta">{s.rating != null && s.rating > 0 ? `${s.rating.toFixed(1)} ★` : t('home.new')}{s.etaMinutes ? ` · ${t("home.minutes").replace("{minutes}", String(s.etaMinutes))}` : ''}</span>
-                </Link>
-              ))}
+              {section.items.map((s) => {
+                const meta = [
+                  typeof s.rating === 'number' && Number.isFinite(s.rating) && s.rating > 0
+                    ? `${s.rating.toFixed(1)} ★`
+                    : null,
+                  typeof s.etaMinutes === 'number' && Number.isFinite(s.etaMinutes) && s.etaMinutes > 0
+                    ? t("home.minutes").replace("{minutes}", String(s.etaMinutes))
+                    : null,
+                ].filter((value): value is string => value !== null);
+                return (
+                  <Link key={s.id} to={`/store/${s.id}`} className="rail-card" role="listitem">
+                    {imgSrc(s.imageUrl) ? <img src={imgSrc(s.imageUrl)!} alt="" width={48} height={48} loading="lazy" /> : null}
+                    <span className="rail-card-name">{s.name}</span>
+                    {meta.length > 0 && <span className="rail-card-meta">{meta.join(' · ')}</span>}
+                  </Link>
+                );
+              })}
             </div>
           </section>
         ))}
