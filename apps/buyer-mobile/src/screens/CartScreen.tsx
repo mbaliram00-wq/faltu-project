@@ -263,11 +263,13 @@ export function CartScreen() {
           unitPricePaisa: unitPrice,
           imageUrl: line.imageUrl ?? p?.imageUrl,
           weight: line.weight ?? p?.packSize ?? p?.weight ?? null,
-          available: line.available ?? stockAvailability[String(line.productId)] ?? p?.available,
+          // Catalog stock can be stale. Only a fresh cart stock response
+          // may mark this line available; unknown remains unknown.
+          available: stockCheckState === 'verified' ? stockAvailability[String(line.productId)] ?? null : null,
           savingsPaisa: line.savingsPaisa ?? discount?.savePaisa ?? 0,
         };
       }),
-    [cart, products, menuProducts, stockAvailability],
+    [cart, products, menuProducts, stockAvailability, stockCheckState],
   );
   const subtotalPaisa = cartLines.reduce((s: number, i: any) => s + (i.unitPricePaisa ?? 0) * (i.quantity ?? 0), 0);
   const savingsPaisa = cartLines.reduce((s: number, i: any) => s + (i.savingsPaisa ?? 0) * (i.quantity ?? 0), 0);
@@ -371,6 +373,25 @@ export function CartScreen() {
         <Text style={styles.status}>Payment didn’t go through. Your cart is safe.</Text>
       ) : checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING' || checkoutState.phase === 'CONFIRMING' ? (
         <Text style={styles.status}>Placing order…</Text>
+      ) : null}
+      {stockCheckState === 'checking' ? (
+        <Text style={styles.status} testID="cart-stock-checking" accessibilityLiveRegion="polite">
+          {t('cart.stockChecking')}
+        </Text>
+      ) : null}
+      {stockCheckState === 'error' || (stockCheckState === 'verified' && cartLines.some((line: any) => line.available == null)) ? (
+        <View style={styles.priceAlert} testID="cart-stock-unknown" accessibilityLiveRegion="polite">
+          <Feather name="alert-circle" size={14} color={colors.statusWarning} />
+          <Text style={[type.caption, { color: colors.statusWarning, flex: 1 }]}>{t('cart.stockUnknown')}</Text>
+          <TouchableOpacity
+            onPress={() => setStockRetry((current) => current + 1)}
+            accessibilityRole="button"
+            accessibilityLabel={t('cart.stockRetry')}
+            hitSlop={10}
+          >
+            <Feather name="rotate-cw" size={14} color={colors.statusWarning} />
+          </TouchableOpacity>
+        </View>
       ) : null}
       {needMorePaisa > 0 ? (
         <Text style={styles.status}>Add {formatPaisa(needMorePaisa)} more to meet the minimum order.</Text>
