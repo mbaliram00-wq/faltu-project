@@ -46,7 +46,12 @@ const TIP_PRESETS = ['0', '10', '20', '30'];
 const PAY_METHOD_KEY = 'faltu_last_pay_method';
 // One-tap presets over free text (Amazon Fresh / DoorDash pattern); tapping a
 // chip writes the note, tapping again clears it — no extra state to sync.
-const INSTRUCTION_CHIPS = ['Leave at the door', 'Call on arrival', 'Hand to guard', 'Ring the bell'];
+const INSTRUCTION_CHIPS = [
+  'checkout.instructionDoor',
+  'checkout.callOnArrival',
+  'checkout.handToGuard',
+  'checkout.ringBell',
+] as const;
 
 export function CheckoutScreen() {
   const { colors, radius } = useTheme();
@@ -483,31 +488,32 @@ export function CheckoutScreen() {
         <View style={styles.row}>
           <TextInput
             style={[styles.input, { flex: 1 }]}
-            placeholder="Promo code"
+            placeholder={t('checkout.promoCode')}
             value={promoCode}
             onChangeText={setPromoCode}
             autoCapitalize="characters"
             placeholderTextColor={colors.textMuted}
-            accessibilityLabel="Promo code"
+            accessibilityLabel={t('checkout.promoCode')}
             testID="checkout-coupon"
           />
           <TouchableOpacity
             onPress={() => (navigation as any).navigate('offers')}
             style={[styles.linkBtn, { borderColor: colors.border, borderRadius: radius.sm }]}
             accessibilityRole="button"
-            accessibilityLabel="See offers"
+            accessibilityLabel={t('checkout.seeOffers')}
           >
-            <Text style={[type.label, { color: colors.accent }]}>Offers</Text>
+            <Text style={[type.label, { color: colors.accent }]}>{t('checkout.seeOffers')}</Text>
           </TouchableOpacity>
         </View>
         <Text style={styles.section}>{t('checkout.instructions')}</Text>
         <View style={styles.chipRow} testID="checkout-instructions">
-          {INSTRUCTION_CHIPS.map((c) => {
-            const on = deliveryNote === c;
+          {INSTRUCTION_CHIPS.map((key) => {
+            const instruction = t(key);
+            const on = deliveryNote === instruction;
             return (
               <TouchableOpacity
-                key={c}
-                onPress={() => setDeliveryNote(on ? '' : c)}
+                key={key}
+                onPress={() => setDeliveryNote(on ? '' : instruction)}
                 style={[
                   styles.chip,
                   {
@@ -518,47 +524,47 @@ export function CheckoutScreen() {
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={`${c}${on ? ', selected' : ''}`}
+                accessibilityLabel={`${instruction}${on ? ', selected' : ''}`}
               >
-                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>{c}</Text>
+                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>{instruction}</Text>
               </TouchableOpacity>
             );
           })}
         </View>
         <TextInput
           style={styles.input}
-          placeholder="Delivery note (optional)"
+          placeholder={t('checkout.deliveryNotePlaceholder')}
           value={deliveryNote}
           onChangeText={setDeliveryNote}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Delivery note"
+          accessibilityLabel={t('checkout.deliveryNotePlaceholder')}
         />
-        <Text style={styles.section}>{t('checkout.kitchen')}</Text>
+        <Text style={styles.section}>{t('checkout.kitchenInstructions')}</Text>
         <TextInput
           style={styles.input}
-          placeholder="Kitchen note — less spicy, no onions…"
+          placeholder={t('checkout.kitchenNotePlaceholder')}
           value={cookingNote}
           onChangeText={setCookingNote}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Kitchen cooking instructions"
+          accessibilityLabel={t('checkout.kitchenInstructions')}
         />
         <TouchableOpacity
           onPress={() => setNoCutlery(!noCutlery)}
           style={[styles.chip, { alignSelf: 'flex-start', borderColor: noCutlery ? colors.accent : colors.border, backgroundColor: noCutlery ? colors.accentPale : colors.surface, marginTop: 6 }]}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: noCutlery }}
-          accessibilityLabel="Don't send cutlery"
+          accessibilityLabel={t('checkout.noCutlery')}
         >
-          <Text style={[type.label, { color: noCutlery ? colors.accentDeep : colors.text }]}>Don't send cutlery ♻</Text>
+          <Text style={[type.label, { color: noCutlery ? colors.accentDeep : colors.text }]}>{t('checkout.noCutlery')} ♻</Text>
         </TouchableOpacity>
         <Text style={styles.section}>{t('checkout.tipRider')}</Text>
         <View style={styles.chipRow} testID="checkout-tip">
-          {TIP_PRESETS.map((t) => {
-            const on = tipRupees === t || (t === '0' && tipRupees === '');
+          {TIP_PRESETS.map((amount) => {
+            const on = tipRupees === amount || (amount === '0' && tipRupees === '');
             return (
               <TouchableOpacity
-                key={t}
-                onPress={() => setTipRupees(t === '0' ? '' : t)}
+                key={amount}
+                onPress={() => setTipRupees(amount === '0' ? '' : amount)}
                 style={[
                   styles.chip,
                   {
@@ -569,21 +575,21 @@ export function CheckoutScreen() {
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={`Tip ₹${t}${on ? ', selected' : ''}`}
+                accessibilityLabel={`${t('checkout.tipPreset').replace('{amount}', amount)}${on ? ', selected' : ''}`}
               >
-                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>₹{t}</Text>
+                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>₹{amount}</Text>
               </TouchableOpacity>
             );
           })}
         </View>
         <TextInput
           style={styles.input}
-          placeholder="Custom tip ₹"
+          placeholder={t('checkout.customTip')}
           keyboardType="numeric"
           value={tipRupees}
           onChangeText={setTipRupees}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Custom tip amount in rupees"
+          accessibilityLabel={t('checkout.customTipLabel')}
         />
 
         <Text style={styles.section}>{t('checkout.payWith')}</Text>
