@@ -3,6 +3,7 @@ import { Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
+import { useLocale } from '../i18n/LocaleProvider';
 
 export function ScreenHeader({
   title,
@@ -14,13 +15,14 @@ export function ScreenHeader({
   right?: React.ReactNode;
 }) {
   const { colors } = useTheme();
+  const { t } = useLocale();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 }}>
       <TouchableOpacity
         onPress={onBack}
         style={{ width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginLeft: -12 }}
         accessibilityRole="button"
-        accessibilityLabel="Go back"
+        accessibilityLabel={t('detail.back')}
       >
         <Feather name="arrow-left" size={20} color={colors.text} />
       </TouchableOpacity>
