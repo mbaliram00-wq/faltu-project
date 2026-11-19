@@ -728,6 +728,7 @@ export interface FaltuApiClient {
   addOrderItems: (
     orderId: string,
     items: { productId: string; quantity: number }[],
+    opts: { idempotencyKey: string },
   ) => Promise<Order & {
     addItemsWindowMsRemaining?: number;
     addItemsExpiresAt?: string;
