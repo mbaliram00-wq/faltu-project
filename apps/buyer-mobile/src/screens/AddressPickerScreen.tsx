@@ -95,7 +95,7 @@ export function AddressPickerScreen() {
       // buyer location silently attached typed address text to stale coords.
       const fix = await requestLocation({ apply: false, allowLastKnown: false });
       if (!fix) {
-        toast('error', 'Location unavailable — allow GPS or choose a saved address');
+        toast('error', t('addr.locationUnavailable'));
         return;
       }
       setDraftPin({ lat: fix.lat, lng: fix.lng });
@@ -108,7 +108,7 @@ export function AddressPickerScreen() {
   }, [requestLocation, t]);
 
   const addAddress = useCallback(async () => {
-    if (!line1.trim()) { toast('info', 'Enter an address'); return; }
+    if (!line1.trim()) { toast('info', t('addr.enterAddress')); return; }
     if (!draftPin) { toast('info', t('addr.pinRequired')); return; }
     if (pincode.trim() && !/^\d{6}$/.test(pincode.trim())) {
       toast('info', t('addr.invalidPincode'));
@@ -141,9 +141,9 @@ export function AddressPickerScreen() {
       try {
         const activated = await api.useDeliveryPin(saved.id);
         await setLocation(activated.pin.lat, activated.pin.lng, activated.pin.label ?? undefined);
-        toast('success', 'Address added and selected');
+        toast('success', t('addr.addedSelected'));
       } catch (e) {
-        toast('error', `Address saved, but selection failed: ${errorMessage(e)}. Select it from the list to retry.`);
+        toast('error', t('addr.selectionFailed').replace('{error}', errorMessage(e)));
       }
     } catch (e) {
       toast('error', errorMessage(e));
@@ -156,14 +156,14 @@ export function AddressPickerScreen() {
     try {
       await api.removeDeliveryPin(id);
       await load();
-      toast('info', 'Address removed');
+      toast('info', t('addr.removed'));
     } catch (e) {
       toast('error', errorMessage(e));
     }
   }, [api, load]);
 
   const confirmRemove = useCallback((id: string, name: string) => {
-    Alert.alert(t('addr.removeTitle'), `${name} will no longer be available for delivery.`, [
+    Alert.alert(t('addr.removeTitle'), t('addr.removeBody').replace('{name}', name), [
       { text: t('addr.remove'), style: 'destructive', onPress: () => void removeAddress(id) },
       { text: t('addr.cancel'), style: 'cancel' },
     ]);
@@ -215,7 +215,7 @@ export function AddressPickerScreen() {
           value={line1}
           onChangeText={setLine1}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Address line 1"
+          accessibilityLabel={t('addr.addressLine1A11y')}
         />
         <TextInput
           style={styles.input}
@@ -223,7 +223,7 @@ export function AddressPickerScreen() {
           value={label}
           onChangeText={setLabel}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Label (home, work)"
+          accessibilityLabel={t('addr.labelA11y')}
         />
         <TextInput
           style={styles.input}
@@ -318,7 +318,7 @@ export function AddressPickerScreen() {
           onPress={() => void addAddress()}
           disabled={adding || !line1.trim() || !draftPin}
           accessibilityRole="button"
-          accessibilityLabel="Add address"
+          accessibilityLabel={t('addr.addAddress')}
           accessibilityState={{ disabled: adding || !line1.trim() || !draftPin, busy: adding }}
         >
           {adding ? (
@@ -348,7 +348,7 @@ export function AddressPickerScreen() {
           const lines = pinLines(a, t('addr.saved'));
           const choose = async () => {
             if (a.lat == null || a.lng == null) {
-              toast('info', 'This pin has no GPS — add a new address');
+              toast('info', t('addr.noGps'));
               return;
             }
             if (selectingAddressId !== null) return;
@@ -374,7 +374,7 @@ export function AddressPickerScreen() {
               onPress={() => void choose()}
               disabled={selectingAddressId !== null}
               accessibilityRole="button"
-              accessibilityLabel={`Deliver to ${lines.title}`}
+              accessibilityLabel={t('addr.deliverToA11y').replace('{name}', lines.title)}
               accessibilityState={{ selected, busy: selectingAddressId === a.id, disabled: selectingAddressId !== null }}
             >
               <Text style={[styles.addrLabel, styles.addrLabelText]}>{lines.title}</Text>
@@ -390,7 +390,7 @@ export function AddressPickerScreen() {
               disabled={selectingAddressId !== null}
               style={styles.iconBtn}
               accessibilityRole="button"
-              accessibilityLabel={`Remove ${lines.title}`}
+              accessibilityLabel={t('addr.removeA11y').replace('{name}', lines.title)}
             >
               <Feather name="trash-2" size={16} color={colors.danger} />
             </TouchableOpacity>
