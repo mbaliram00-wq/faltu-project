@@ -44,6 +44,16 @@ describe('buyer home information hierarchy', () => {
     expect(source).toContain('testID="home-restaurants-expand"');
   });
 
+  it('bounds the initial grocery store directory and uses compact expandable rows', () => {
+    expect(source).toContain('(groceryStoresExpanded ? groceryStores : groceryStores.slice(0, 8))');
+    expect(source).toContain('layout="row"');
+    expect(source).toContain('testID="home-grocery-stores-expand"');
+    expect(source).toContain('accessibilityState={{ expanded: groceryStoresExpanded }}');
+    expect(source).toContain('setGroceryStoresExpanded(false)');
+    expect(source).toContain("t('home.showAllGroceryStores')");
+    expect(source).toContain("t('home.showFewerGroceryStores')");
+  });
+
   it('keeps the active service context ahead of service-specific suggestions', () => {
     const switcher = source.indexOf('<ServiceSwitcher available=');
     const promo = source.indexOf('{promoChips.length > 0');
