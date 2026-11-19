@@ -781,6 +781,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       },
     });
     const openDemandByProduct = new Map<string, number>();
+    const openOrderById = new Map(openOrders.map((order) => [order.id, order]));
     for (const order of openOrders) {
       for (const item of order.items) {
         openDemandByProduct.set(
@@ -789,6 +790,44 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         );
       }
     }
+
+    // A short pick is recorded on PicklistItem, while the commercial OrderItem
+    // and its HARD reservation remain unchanged. Once the order leaves the
+    // picking/packing floor, flag a short line unless a persisted substitution
+    // on the order covers the unpicked quantity. Never release stock or alter
+    // payment/order quantities from this read-only report.
+    const picklists = openOrders.length
+      ? await prisma.picklist.findMany({
+          where: { orderId: { in: openOrders.map((order) => order.id) } },
+          select: {
+            orderId: true,
+            items: { select: { productId: true, quantity: true, pickedQty: true, reason: true } },
+          },
+        })
+      : [];
+    for (const picklist of picklists) {
+      const order = openOrderById.get(picklist.orderId);
+      if (!order) continue;
+      const floorStillOpen = order.status === 'PICKING' || order.status === 'PACKING';
+      for (const picked of picklist.items) {
+        const shortQty = picked.quantity - picked.pickedQty;
+        if (shortQty <= 0 || floorStillOpen) continue;
+        const substitutedQty = order.items
+          .filter((item) => item.substituteOfProductId === picked.productId)
+          .reduce((total, item) => total + item.quantity, 0);
+        if (substitutedQty >= shortQty) continue;
+
+        discrepancies.push({
+          kind: 'picklist_short_pick_unresolved',
+          detail: 'order ' + order.id + ', product ' + picked.productId +
+            ': requested=' + picked.quantity + ', picked=' + picked.pickedQty +
+            ', unpicked=' + shortQty + ', substitutionQty=' + substitutedQty +
+            ', reason=' + (picked.reason ?? 'not recorded') +
+            '; order line and HARD stock remain at the original quantity',
+        });
+      }
+    }
+
     for (const [productId, expectedHard] of openDemandByProduct) {
       const actualHard = byProduct.get(productId)?.hard ?? 0;
       if (actualHard < expectedHard) {
