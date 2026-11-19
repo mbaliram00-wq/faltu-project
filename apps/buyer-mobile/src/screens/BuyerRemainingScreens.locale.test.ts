@@ -10,6 +10,8 @@ const editProfile = read('./EditProfileScreen.tsx');
 const settings = read('./SettingsScreen.tsx');
 const filters = read('../components/FiltersSheet.tsx');
 const screenHeader = read('../components/ScreenHeader.tsx');
+const tracking = read('./OrderTrackingScreen.tsx');
+const orders = read('./OrdersScreen.tsx');
 
 describe('remaining buyer screen localization', () => {
   it('localizes Category Grid search, empty filters, counts and actions', () => {
@@ -50,5 +52,11 @@ describe('remaining buyer screen localization', () => {
     expect(filters).toContain("t('filters.priceLowHigh')");
     expect(filters).toContain("t('filters.apply')");
     expect(screenHeader).toContain("t('detail.back')");
+  });
+
+  it('localizes rider distance, return references and event timestamps', () => {
+    expect(tracking).toContain("t('tracking.distanceAway')");
+    expect(orders).toContain("t('orders.returnReference')");
+    expect(orders).toContain("locale === 'en' ? 'en-IN' : 'hi-IN'");
   });
 });
