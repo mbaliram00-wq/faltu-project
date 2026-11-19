@@ -1061,6 +1061,8 @@ async function loadHomeFeed() {
 
 // ponytail: request counter for stale response guard
 let productsRequestId = 0;
+// Separate append generation: paging must not invalidate pending outlet checks for the current query.
+let searchMoreRequestId = 0;
 
 function selectedSearchPin(): { lat: number; lng: number; key: string } | null {
   const latText = pinLat.trim();
@@ -1125,6 +1127,7 @@ async function loadProducts() {
     // the loading/error state until it settles. This prevents stale products
     // and stale finally blocks from winning a fast query change.
     const reqId = ++productsRequestId;
+    searchMoreRequestId += 1;
     products = [];
     categories = [];
     searchStores = [];
@@ -1304,7 +1307,8 @@ async function loadMoreSearchProducts(): Promise<void> {
     (!productQuery.trim() && !productCategory)
   ) return;
 
-  const reqId = ++productsRequestId;
+  const searchReqId = productsRequestId;
+  const reqId = ++searchMoreRequestId;
   const offset = searchOffset;
   const intent = parseSearchIntent(productQuery);
   const q = (intent.text || productQuery).trim();
@@ -1324,7 +1328,7 @@ async function loadMoreSearchProducts(): Promise<void> {
       limit: SEARCH_PAGE_SIZE,
       offset,
     });
-    if (reqId !== productsRequestId) return;
+    if (searchReqId !== productsRequestId || reqId !== searchMoreRequestId) return;
 
     const page = result.products ?? [];
     const knownIds = new Set(products.map((product) => String(product.id)));
@@ -1352,14 +1356,14 @@ async function loadMoreSearchProducts(): Promise<void> {
       return state == null || state === 'checking';
     });
     if (unresolvedStoreIds.length) {
-      refreshSearchOutletAvailability(unresolvedStoreIds, reqId);
+      refreshSearchOutletAvailability(unresolvedStoreIds, searchReqId);
     }
   } catch (e) {
-    if (reqId === productsRequestId) {
+    if (searchReqId === productsRequestId && reqId === searchMoreRequestId) {
       searchLoadMoreError = friendlyError(e);
     }
   } finally {
-    if (reqId === productsRequestId) {
+    if (searchReqId === productsRequestId && reqId === searchMoreRequestId) {
       searchLoadingMore = false;
       setSharedState({
         products,
