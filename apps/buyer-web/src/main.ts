@@ -964,9 +964,9 @@ function selectedCity(): CityConfig | undefined {
   return cities.find((c) => c.slug === selectedCitySlug) ?? cities[0];
 }
 
-/** Paid order still in add-items window (client uses status only; API enforces 5 min). */
+/** Paid order still eligible for add-items (API enforces ownership and the 5-minute window). */
 function openPaidOrder(): Order | undefined {
-  return recentOrders.find((o) => String(o.status) === 'PAYMENT_CONFIRMED');
+  return recentOrders.find((o) => ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED'].includes(String(o.status)));
 }
 
 async function loadCities() {
@@ -4425,7 +4425,7 @@ bindEvent(document.querySelector('#clearIntent'), 'click', () => {
       const productId = (btn as HTMLElement).dataset['add-order']!;
       const open = openPaidOrder();
       if (!open) {
-        setStatus('No PAYMENT_CONFIRMED order in list');
+        setStatus('No order is currently eligible for add-items');
         return;
       }
       const orderId = String(open.id);
