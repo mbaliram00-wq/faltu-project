@@ -595,6 +595,10 @@ export const WEB_LOCALE_DICTIONARIES: Record<WebLocale, Record<string, string>> 
   }
 };
 
+export function translateWebLocale(locale: WebLocale, key: string): string {
+  return WEB_LOCALE_DICTIONARIES[locale][key] ?? WEB_LOCALE_DICTIONARIES.en[key] ?? key;
+}
+
 interface LocaleContextValue {
   locale: WebLocale;
   setLocale: (locale: WebLocale) => void;
@@ -628,9 +632,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const t = useCallback((key: string) => {
-    return WEB_LOCALE_DICTIONARIES[locale][key] ?? WEB_LOCALE_DICTIONARIES.en[key] ?? key;
-  }, [locale]);
+  const t = useCallback((key: string) => translateWebLocale(locale, key), [locale]);
 
   return <LocaleContext.Provider value={{ locale, setLocale, t }}>{children}</LocaleContext.Provider>;
 }
