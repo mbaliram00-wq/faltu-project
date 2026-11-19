@@ -26,7 +26,7 @@ import { formatPaisa } from '../components/PriceText';
 import { BillSummary } from '../components/BillSummary';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
-import type { Order } from '@faltu/api-client';
+import { RETURN_REASON_CODES, type Order } from '@faltu/api-client';
 import { statusLabel } from '../utils/statusLabel';
 import { useLocale } from '../i18n/LocaleProvider';
 
@@ -38,12 +38,14 @@ const ORDER_SKELETON: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.7, heightPx: 16 },
 ];
 
-const RETURN_CODES = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
+const RETURN_CODES = RETURN_REASON_CODES;
 const CANCELLABLE = new Set(['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED']);
 const RETURN_REASON_KEYS: Record<(typeof RETURN_CODES)[number], string> = {
   DAMAGED: 'returns.reasons.damaged',
   WRONG_ITEM: 'returns.reasons.wrong',
   EXPIRED: 'returns.reasons.expired',
+  UNDERWEIGHT: 'returns.reasons.underweight',
+  MISSING: 'returns.reasons.missing',
   QUALITY: 'returns.reasons.quality',
   OTHER: 'returns.reasons.other',
 };
