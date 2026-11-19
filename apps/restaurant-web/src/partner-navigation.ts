@@ -10,7 +10,7 @@ export const PARTNER_NAVIGATION = [
   { label: 'Menu', target: 'menu-section' },
   { label: 'Business insights', target: 'owner-hub' },
   { label: 'Ratings & feedback', target: 'feedback-section' },
-  { label: 'Complaints', target: 'support-section' },
+  { label: 'Help centre', target: 'support-section' },
   { label: 'Finance', target: 'finance-section' },
   { label: 'Campaigns', target: 'grow-section' },
   { label: 'Outlets', target: 'outlets-section' },
