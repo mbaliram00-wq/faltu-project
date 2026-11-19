@@ -1073,7 +1073,10 @@ function refreshSearchOutletAvailability(storeIds: string[], searchReqId: number
   const pinKey = pin?.key ?? 'no-pin';
   const requestId = ++searchDeliveryRequestId;
   searchDeliveryPinKey = pinKey;
-  searchDeliveryByStore = Object.fromEntries(uniqueIds.map((id) => [id, pin ? 'checking' : 'unknown']));
+  searchDeliveryByStore = {
+    ...searchDeliveryByStore,
+    ...Object.fromEntries(uniqueIds.map((id) => [id, pin ? 'checking' : 'unknown'])),
+  };
   setSharedState({ searchDeliveryByStore, searchDeliveryPinKey });
   if (!pin || uniqueIds.length === 0) return;
 
@@ -5989,6 +5992,16 @@ function getReactHandlers(): Partial<AppState> {
     },
     placeOrder: async () => {
       await checkoutCartAndPay();
+    },
+    retrySearchOutletAvailability: () => {
+      if (!productQuery.trim() && !productCategory) return;
+      const storeIds = [
+        ...searchStores.map((store) => String(store.id)),
+        ...products.map((product) => String(product.storeId ?? '')),
+      ];
+      // Re-run only the exact-pin outlet probes. Do not call loadProducts or
+      // searchProducts: retrying serviceability must not refetch the catalogue.
+      refreshSearchOutletAvailability(storeIds, productsRequestId);
     },
     searchProducts: async (q: string) => {
       // Keep the raw query here: loadProducts parses budgets/meal intent and
