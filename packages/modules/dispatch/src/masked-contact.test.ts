@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createExotelLeadAssistAllocator,
+  deallocateExotelLeadAssistAllocation,
   normalizeIndiaE164,
 } from './masked-contact.js';
 
@@ -98,6 +99,33 @@ describe('Exotel Lead Assist allocator', () => {
   it('requires a provider-approved TTL within the documented bounds', () => {
     expect(() => createExotelLeadAssistAllocator({ ...base, durationSeconds: 299 })).toThrow();
     expect(() => createExotelLeadAssistAllocator({ ...base, durationSeconds: 14_688_001 })).toThrow();
+  });
+
+  it('explicitly deallocates the provider virtual number when an active assignment ends', async () => {
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(JSON.stringify({
+        success: true,
+        status: 200,
+        data: { state: 'vault', greenvn_id: 'provider-allocation-1' },
+      }), { status: 200 }),
+    );
+    await deallocateExotelLeadAssistAllocation(
+      { ...base, fetchImpl: fetchImpl as typeof fetch },
+      'provider-allocation-1',
+    );
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe('https://leadassist.exotel.in/v1/tenants/tenant-123/greenvn/provider-allocation-1');
+    expect(init?.method).toBe('DELETE');
+    expect((init?.headers as Record<string, string>).Authorization).toMatch(/^Basic /);
+  });
+
+  it('rejects malformed allocation identifiers before the provider request', async () => {
+    const fetchImpl = vi.fn();
+    await expect(deallocateExotelLeadAssistAllocation(
+      { ...base, fetchImpl: fetchImpl as typeof fetch },
+      '../another-tenant/allocation',
+    )).rejects.toThrow('Invalid masked-call allocation identifier');
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('rejects short connection ids and same-party calls', async () => {
