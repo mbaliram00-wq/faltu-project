@@ -49,6 +49,12 @@ value/fallback lives in the reading code — schema has no default for them:
 | `INTEGRATION_PORT` | No* | `3199` | Port for the monolith instance the integration suite starts (bound to the test database). A developer's server on `:3000` is never reused — that would point the suite at the working database |
 | `SMS_WEBHOOK_URL` | No* | unset = console | Generic SMS gateway webhook (POST JSON `{to,title,body,data}`) — raw-read, schema-validated as optional |
 | `EMAIL_WEBHOOK_URL` | No* | unset = console | Generic email provider webhook — raw-read, schema-validated as optional |
+| `RIDER_MASKED_CALL_ENABLED` | No | `0` | Enables rider-initiated masked calls only when `RIDER_MASKED_CALL_PRIVACY_APPROVED=1` and all Exotel Lead Assist settings are valid; otherwise monolith boot fails closed |
+| `RIDER_MASKED_CALL_PRIVACY_APPROVED` | No | `0` | Explicit Privacy/Legal approval gate; never set to `1` until provider DPA, notice, purpose, retention and access review are signed off |
+| `EXOTEL_LEADASSIST_TENANT_ID` | No* | unset | Exotel Lead Assist tenant identifier; required when masked calling is enabled |
+| `EXOTEL_LEADASSIST_ACCOUNT_SID` | No* | unset | Exotel account SID; required when masked calling is enabled |
+| `EXOTEL_LEADASSIST_TOKEN` | No* | unset | Provider-issued ExoBridge/Lead Assist token; secret, server-only, required when enabled |
+| `EXOTEL_LEADASSIST_DURATION_SEC` | No* | unset | Operations-approved Exotel allocation lifetime (300–14,688,000 seconds); no default; provider expires the virtual number automatically |
 | `TYPESENSE_URL` | No* | (unset) | Optional product search; omit → Postgres only — raw-read, schema-validated as optional |
 | `TYPESENSE_API_KEY` | No* | `xyz` (code) | Typesense API key when URL set — raw-read, schema-validated as optional |
 | `RATE_LIMIT_MAX` | No | `200` | Max requests per 60s global window |
