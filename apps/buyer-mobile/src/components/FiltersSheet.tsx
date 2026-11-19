@@ -7,6 +7,7 @@ import React, { useMemo, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 
 import { type SortKey, type Filters, DEFAULT_FILTERS } from '../utils/applyFilters';
@@ -76,7 +77,7 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
         <View style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl }]}>
           <View style={styles.header}>
             <Text style={[type.section, { color: colors.text }]}>Sort & filter</Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close filters">
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('category.closeFilters')}>
               <Feather name="x" size={18} color={colors.textMuted} />
             </TouchableOpacity>
           </View>
@@ -130,15 +131,15 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
               onPress={() => setDraft(DEFAULT_FILTERS)}
               style={[styles.resetBtn, { borderColor: colors.border, borderRadius: radius.sm }]}
               accessibilityRole="button"
-              accessibilityLabel="Reset filters"
+              accessibilityLabel={t('category.resetFilters')}
             >
-              <Text style={[type.label, { color: colors.textSecondary }]}>Reset</Text>
+              <Text style={[type.label, { color: colors.textSecondary }]}>{t('category.resetFilters')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => { onApply(draft); onClose(); }}
               style={[styles.applyBtn, { backgroundColor: colors.accent, borderRadius: radius.sm }]}
               accessibilityRole="button"
-              accessibilityLabel="Apply filters"
+              accessibilityLabel={t('category.applyFilters')}
             >
               <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>Apply</Text>
             </TouchableOpacity>
