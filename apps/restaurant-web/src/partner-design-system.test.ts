@@ -45,6 +45,18 @@ describe('restaurant partner console design system', () => {
     expect(main).toContain('requestedSupportScope');
   });
 
+  it('routes support requests through shared topics and provides searchable case history', () => {
+    expect(main).toContain('PARTNER_SUPPORT_TOPICS');
+    expect(main).toContain('formatPartnerSupportSubject');
+    expect(main).toContain('formatPartnerSupportMessage');
+    expect(main).toContain('data-support-topic');
+    expect(main).toContain('data-support-filter');
+    expect(main).toContain('support-case-search');
+    expect(main).toContain('slice(-5)');
+    expect(css).toContain('.support-topic-grid');
+    expect(css).toContain('.support-filter-row');
+  });
+
   it('renders partner-only finance and distinguishes a failed statement read', () => {
     expect(main).toContain("if (String(me?.role ?? '') !== 'partner') return '';");
     expect(main).toContain('settlementsLoadError');
