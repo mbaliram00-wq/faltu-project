@@ -160,8 +160,18 @@ Keep PostgreSQL and the optional Typesense path as the measured baseline. First-
 - Enabling real-money payouts, changing PSP live configuration, or making production infrastructure changes.
 - Declaring production readiness without executed evidence.
 
-## Verification and rollout record
+## Execution update — 2026-11-19
 
-This document was authored from GitHub source and documentation inspection. No local checkout or package installation was available in this session. No tests, typechecks, builds, Docker runs, database migrations, staging calls or physical-device acceptance were executed. The branch contains a planning/review artifact only; it does not implement the P0 code changes or certify backend runtime behavior.
+### Implemented on this branch
 
-Before merge: get domain-owner review, approve any schema/state-machine/composition changes, run guarded disposable PostgreSQL/Redis integration tests, run `pnpm check:api-contract` if contracts change, and complete the exact-head `pnpm verify`/CI gates. Retain rollback-safe additive migrations and an operator recovery procedure.
+- `packages/modules/order/src/service.ts`: `reconcileCommittedStockEffects` now replays the replacement-reserve and original-product-release legs for substitutions represented by persisted `OrderItem.substituteOfProductId`. It reuses the exact operation keys from the original substitution path, so a journalled success replays as a no-op. A failed reserve/release returns a specific conflict instead of being hidden.
+- `packages/modules/order/src/order.test.ts`: added regression coverage for both-leg replay and failed original-stock release.
+- `docs/API.md`, `docs/API_CONTRACT_MATRIX.md`, and `docs/modules/order.md`: corrected same-status replay wording; it adds no new `OrderEvent`, but it does attempt idempotent stock recovery.
+
+This is a narrow recovery improvement, not completion of issue #172. It does not add open-order SOFT/HARD reservation reconciliation, add-items recovery, a durable cross-domain outbox, or physical stock adjustment. It does not fix the separate post-checkout add-items idempotency issue #229. No schema, public endpoint, payment, or state-machine change was made.
+
+### Verification status
+
+The changed source and test files were reviewed through GitHub and the test assertions were authored. No local checkout, Node/pnpm environment, disposable PostgreSQL/Redis instance, test runner, typecheck, build or staging environment was available to this execution. The new tests are **not executed**. The generated `docs/TEST_CATALOG.md` must be refreshed with the repository's `pnpm check:docs` workflow after checkout; it was not hand-edited.
+
+Before merge: have Order Lifecycle and Commerce Fulfilment review the change; run the focused order unit suite, then guarded PostgreSQL/Redis integration tests, `pnpm check:api-contract`, `pnpm check:docs`, and exact-head `pnpm verify`. CI runner allocation issue #54 remains a blocker; do not treat zero-step Actions failures as passes. No production inventory or payment data was accessed or mutated.
