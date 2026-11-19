@@ -100,6 +100,7 @@ const envSchema = z.object({
   EMAIL_WEBHOOK_URL: z.string().optional(), // generic email provider webhook; unset = console
   /** Masked rider-to-customer calling; disabled until Legal/Privacy + Exotel account approval. */
   RIDER_MASKED_CALL_ENABLED: z.enum(['1', '0']).default('0'),
+  RIDER_MASKED_CALL_PRIVACY_APPROVED: z.enum(['1', '0']).default('0'),
   EXOTEL_LEADASSIST_TENANT_ID: z.string().optional(),
   EXOTEL_LEADASSIST_ACCOUNT_SID: z.string().optional(),
   EXOTEL_LEADASSIST_TOKEN: z.string().optional(),
@@ -117,6 +118,9 @@ const envSchema = z.object({
   }
 
   if (env.RIDER_MASKED_CALL_ENABLED === '1') {
+    if (env.RIDER_MASKED_CALL_PRIVACY_APPROVED !== '1') {
+      addIssue('RIDER_MASKED_CALL_PRIVACY_APPROVED', 'Explicit Privacy/Legal approval is required before enabling masked rider calling');
+    }
     if (!env.EXOTEL_LEADASSIST_TENANT_ID?.trim()) {
       addIssue('EXOTEL_LEADASSIST_TENANT_ID', 'Exotel LeadAssist tenant is required when masked rider calling is enabled');
     }
