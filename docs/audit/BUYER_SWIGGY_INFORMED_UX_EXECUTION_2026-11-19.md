@@ -212,6 +212,14 @@ Then verify on a low-end Android device and browser:
 - Low-end Android screenshots, TalkBack/font scaling, long-menu performance, device offline/permission testing and full Food/Grocery transaction matrix.
 - Full native Home/catalog virtualization and measured performance work remain separate from the current eight-row initial restaurant cap.
 
+### Grocery Home directory density and store metadata — 19 November 2026
+
+- The initial Grocery Home directory now renders at most eight store entries in the existing compact media-left `RestaurantCard` layout. An accessible, localized expand/collapse action exposes the rest of the already-fetched `/stores` directory without adding an endpoint or changing catalog eligibility.
+- The total listed count remains based on the full response. Store cards still enter Store Detail, where store-scoped serviceability is checked for the selected pin. The directory is still global and is not described as nearby or deliverable.
+- Removed the shared card's generic `NEW` fallback when rating metadata is missing or zero. Missing rating data does not establish that a store is new; verified ratings remain visible.
+- Added source-contract regression assertions in `HomeScreen.layout.test.tsx` and `RestaurantCard.test.ts`. English, Hindi and Bhojpuri labels were added to the existing locale dictionary; the existing key-parity test should cover consistency when executed.
+- These tests are authored, **not run**. No Home performance claim is made, no full-list virtualization was introduced, and expanded lists still need profiling on a low-memory Android device.
+
 ## Release decision
 
 **Keep PR #283 in draft.** Source implementation and regression tests are committed, but build/test execution and device/browser verification are not confirmed. Do not merge until the CI execution/log problem is resolved and the required checks pass.
