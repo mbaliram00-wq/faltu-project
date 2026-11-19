@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { DICTS, LOCALES, t } from './account';
 import { formatGeocode } from '../utils/addressDisplay';
 
@@ -73,6 +74,23 @@ describe('account i18n', () => {
   it('falls back to English, never the key', () => {
     expect(t('bho', 'settings.appearance')).not.toBe('settings.appearance');
     expect(t('hi', 'missing.key')).toBe('missing.key');
+  });
+
+  it('keeps each source dictionary free of duplicate keys', () => {
+    const source = readFileSync(new URL('./account.ts', import.meta.url), 'utf8');
+    const lines = source.split('\\n');
+    const keysFor = (name: 'EN' | 'HI' | 'BHO', end: string) => {
+      const start = lines.findIndex((line) => line.startsWith(`const ${name}:`));
+      const finish = lines.findIndex((line, index) => index > start && line.startsWith(end));
+      return lines.slice(start + 1, finish).map((line) => line.match(/^\\s*['"]([^'"]+)['"]\\s*:/)?.[1]).filter(Boolean) as string[];
+    };
+    for (const [name, keys] of [
+      ['EN', keysFor('EN', 'const HI:')],
+      ['HI', keysFor('HI', 'const BHO:')],
+      ['BHO', keysFor('BHO', 'export const DICTS')],
+    ] as const) {
+      expect(new Set(keys).size, name).toBe(keys.length);
+    }
   });
 
   it('keeps every locale on the same key set', () => {
