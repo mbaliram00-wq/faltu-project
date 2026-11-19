@@ -428,6 +428,16 @@ describe('StockOperation journal (real PG)', () => {
       undefined,
       `${secondBase}:release`,
     )).toBe(true);
+    expect(await svc.consumeLines(
+      storeId,
+      [
+        { productId: replacementProductId, quantity: 1 },
+        { productId: secondReplacementProductId, quantity: 2 },
+      ],
+      undefined,
+      `${orderId}:DELIVERED`,
+    )).toBe(true);
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'SETTLED' } });
 
     const report = await svc.reconcileStore(storeId);
     expect(report.stuckOperations).toEqual([]);
