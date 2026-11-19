@@ -138,6 +138,7 @@ export function HomeScreen() {
     .map((p) => ({ code: p.code, title: promoChipTitle(p) }))
   // Reorder replaces the cart — the same confirm CartScreen asks for.
   const [reorderOpen, setReorderOpen] = useState(false);
+  const [reorderTargetOrderId, setReorderTargetOrderId] = useState<string | null>(null);
   const [compactSwitch, setCompactSwitch] = useState(false);
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
@@ -176,6 +177,25 @@ export function HomeScreen() {
   const groceryStores = useMemo(
     () => (serviceMode === 'grocery' ? stores.filter((s: any) => !s.cuisine) : []),
     [stores, serviceMode],
+  );
+  // Food repeat ordering is scoped by the store's persisted cuisine marker,
+  // not the current serviceability-filtered directory. Only completed orders
+  // are offered; the order-specific reorder API and cart quote re-check stock
+  // and current outlet availability before checkout.
+  const foodStoreIds = useMemo(
+    () => new Set(stores.filter((s: any) => Boolean(s.cuisine)).map((s: any) => String(s.id))),
+    [stores],
+  );
+  const foodReorderOrders = useMemo(
+    () => recentOrders
+      .filter((order: any) =>
+        foodStoreIds.has(String(order.storeId ?? order.store?.id ?? '')) &&
+        String(order.status ?? '').toUpperCase() === 'DELIVERED' &&
+        Array.isArray(order.items) &&
+        order.items.length > 0,
+      )
+      .slice(0, 5),
+    [foodStoreIds, recentOrders],
   );
   const cuisines = useMemo(
     () => [...new Set(foodStores.map((s: any) => s.cuisine).filter(Boolean))] as string[],
@@ -383,6 +403,22 @@ export function HomeScreen() {
       });
     },
   });
+
+  const requestFoodReorder = (orderId: string) => {
+    logEvent('cart.reorder', { source: 'home_food_history', orderId, cartCount });
+    if (cartCount > 0) {
+      setReorderTargetOrderId(orderId);
+      setReorderOpen(true);
+      return;
+    }
+    void handleReorder(orderId);
+  };
+  const confirmFoodReorder = () => {
+    const orderId = reorderTargetOrderId;
+    setReorderOpen(false);
+    setReorderTargetOrderId(null);
+    if (orderId) void handleReorder(orderId);
+  };
 
   // Hero is ~470dp of marketing; over the offline/empty/guest state it pushes
   // the state CTA under the floating TabBar (occluded tap → Cart tab), so it
@@ -598,58 +634,82 @@ export function HomeScreen() {
                 </View>
               </View>
             ) : null}
-            {recentOrders.length > 0 ? (
-              <>
-                <View style={[styles.searchRow, { marginTop: space.sm }]}>
-                  <TouchableOpacity
-                    style={styles.searchRowMain}
-                    onPress={() => (navigation as any).navigate('orders')}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('home.orderAgain')}
-                  >
-                    <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[type.body, { color: colors.text }]}>{t('home.orderAgainHistory')}</Text>
-                      <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1}>
-                        {(() => {
-                          const last = recentOrders[0];
-                          const n = last?.items?.length ?? 0;
-                          const who = last?.store?.name ? `${last.store.name} · ` : '';
-                          return `${who}${n} ${n === 1 ? 'item' : 'items'} · ${formatPaisa(last?.totalPaisa ?? 0)}`;
-                        })()}
-                      </Text>
-                    </View>
-                    <Feather name="chevron-right" size={16} color={colors.textMuted} style={{ marginLeft: 4 }} />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    testID="home-reorder"
-                    onPress={() => {
-                      logEvent('cart.reorder', { source: 'home_order_again', cartCount });
-                      // Reorder overwrites the cart — same guard CartScreen uses.
-                      if (cartCount > 0) setReorderOpen(true);
-                      else void handleReorder();
-                    }}
-                    style={[styles.reorderBtn, { backgroundColor: colors.accent }]}
-                    accessibilityRole="button"
-                    accessibilityLabel="Reorder last order"
-                    hitSlop={8}
-                  >
-                    <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>Reorder</Text>
-                  </TouchableOpacity>
-                </View>
+            {foodReorderOrders.length > 0 ? (
+              <View testID="home-food-reorder">
+                <SectionHeader
+                  title={t('home.orderAgain')}
+                  subtitle={t('home.fromOrders').replace('{count}', String(foodReorderOrders.length))}
+                  actionLabel={t('home.seeAll')}
+                  onAction={() => (navigation as any).navigate('orders')}
+                />
+                <FlatList
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  data={foodReorderOrders}
+                  keyExtractor={(order: any) => `food-reorder-${order.id}`}
+                  initialNumToRender={3}
+                  windowSize={3}
+                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
+                  renderItem={({ item: order }: { item: any }) => {
+                    const orderId = String(order.id);
+                    const storeName = String(
+                      order.store?.name ??
+                      stores.find((store: any) => String(store.id) === String(order.storeId))?.name ??
+                      t('home.orderAgainHistory'),
+                    );
+                    const firstItemName = String(order.items?.[0]?.name ?? t('orders.items'));
+                    return (
+                      <View style={styles.foodReorderCard} testID={`home-food-reorder-card-${orderId}`}>
+                        <View style={styles.foodReorderCopy}>
+                          <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>
+                            {storeName}
+                          </Text>
+                          <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+                            {firstItemName}{order.items.length > 1 ? ` +${order.items.length - 1}` : ''}
+                          </Text>
+                          <Text style={[type.label, { color: colors.text }]}>
+                            {formatPaisa(order.totalPaisa ?? 0)}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          testID={`home-reorder-${orderId}`}
+                          style={[styles.foodReorderAction, { backgroundColor: colors.accent }]}
+                          onPress={() => requestFoodReorder(orderId)}
+                          disabled={loading}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${t('home.orderAgain')} ${storeName}`}
+                        >
+                          <Feather name="rotate-cw" size={14} color={colors.textOnAccentPrimary} />
+                          <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>
+                            {t('home.orderAgain')}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  }}
+                />
                 <DialogModal
                   visible={reorderOpen}
-                  title="Replace cart?"
-                  body="This replaces your current cart with the previous order."
-                  onClose={() => setReorderOpen(false)}
+                  title={t('cart.replaceTitle')}
+                  body={t('cart.replaceBody')}
+                  onClose={() => {
+                    setReorderOpen(false);
+                    setReorderTargetOrderId(null);
+                  }}
                   actions={[
-                    { label: 'Cancel', kind: 'secondary', onPress: () => undefined },
-                    { label: 'Replace', kind: 'destructive', onPress: () => { void handleReorder(); } },
+                    {
+                      label: t('orders.keepIt'),
+                      kind: 'secondary',
+                      onPress: () => {
+                        setReorderOpen(false);
+                        setReorderTargetOrderId(null);
+                      },
+                    },
+                    { label: t('cart.replace'), kind: 'destructive', onPress: confirmFoodReorder },
                   ]}
                 />
-              </>
-            ) : null}
-          </>
+              </View>
+            ) : null}          </>
         ) : (
           <>
             {categories.length > 0 ? (
@@ -1197,6 +1257,28 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       justifyContent: 'center',
     },
     seeAllRow: { marginTop: 12, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
-    reorderBtn: { minHeight: 32, paddingHorizontal: 14, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+    foodReorderCard: {
+      width: 252,
+      minHeight: 142,
+      padding: 12,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    foodReorderCopy: { gap: 5 },
+    foodReorderAction: {
+      minHeight: MIN_TAP_TARGET,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      alignSelf: 'flex-start',
+    },
+    reorderBtn: { minHeight: MIN_TAP_TARGET, paddingHorizontal: 14, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   });
 }
