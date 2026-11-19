@@ -238,6 +238,14 @@ Then verify on a low-end Android device and browser:
 - This bounds the cold Home response to 20 catalog rows and the Home product-card DOM to 12. It does not virtualize Store Detail, alter ranking, or claim a measured frame/memory improvement.
 - Added `HomePage.catalog-bound.test.ts` source-contract coverage and locale assertions for English, Hindi and Bhojpuri. These tests are authored, **not executed**.
 
+### Food Home repeat ordering — 19 November 2026
+
+- Food Home now presents a horizontally browsable shelf of up to five completed restaurant orders, instead of exposing only the latest order as the Home repeat-order entry point.
+- Eligibility is conservative: the order's store must still be identifiable as a restaurant from its non-empty `Store.cuisine` marker; the order must be `DELIVERED`, `SETTLEMENT_PENDING` or `SETTLED`; and it must contain at least one order line. The server-returned history order is preserved.
+- Each card reorders its exact source order. A non-empty current cart triggers an explicit localized replacement confirmation. The existing CartProvider path preserves buyer/account isolation, rejects reorder while offline cart mutations remain queued, and synchronizes the resulting cart into client state.
+- The existing quote/checkout remains authoritative for current item prices, stock and outlet serviceability. The Home shelf does not claim old items are still available. Orders from stores no longer in the current directory remain accessible in Orders history.
+- Added pure selector unit coverage in `apps/buyer-mobile/src/utils/foodHome.test.ts` and a Home rendering contract in `HomeScreen.layout.test.tsx`. These tests are authored, **not run**; the repository Actions runner issue #54 remains unresolved.
+
 ## Release decision
 
 **Keep PR #283 in draft.** Source implementation and regression tests are committed, but build/test execution and device/browser verification are not confirmed. Do not merge until the CI execution/log problem is resolved and the required checks pass.
