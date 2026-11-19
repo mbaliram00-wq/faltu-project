@@ -178,9 +178,9 @@ export function StoreDetailScreen() {
   const handleSetQty = useCallback(async (productId: string, next: number) => {
     try {
       await setQty(productId, Math.max(0, next));
-      if (next === 0) toast('info', 'Removed from cart');
+      if (next === 0) toast('info', t('cart.removed'));
     } catch {
-      toast('error', 'Failed to update quantity');
+      toast('error', t('cart.qtyUpdateFailed'));
     }
   }, [setQty]);
   const handleAdjustQty = useCallback(async (productId: string, delta: number) => {
