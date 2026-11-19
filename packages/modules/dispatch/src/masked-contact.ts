@@ -125,3 +125,46 @@ export function createExotelLeadAssistAllocator(options: ExotelLeadAssistOptions
     };
   };
 }
+
+
+/**
+ * Revoke a provider allocation as soon as the active rider/order relationship
+ * ends. Exotel also has its own TTL as a fallback if this request fails.
+ */
+export async function deallocateExotelLeadAssistAllocation(
+  options: ExotelLeadAssistOptions,
+  allocationId: string,
+): Promise<void> {
+  const tenantId = options.tenantId.trim();
+  const accountSid = options.accountSid.trim();
+  const token = options.token.trim();
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  if (!tenantId || !accountSid || !token) {
+    throw new Error('Exotel Lead Assist credentials are incomplete');
+  }
+  if (!/^[A-Za-z0-9._:-]{1,160}$/.test(allocationId)) {
+    throw new Error('Invalid masked-call allocation identifier');
+  }
+
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `https://leadassist.exotel.in/v1/tenants/${encodeURIComponent(tenantId)}/greenvn/${encodeURIComponent(allocationId)}`,
+      {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${accountSid}:${token}`).toString('base64')}`,
+          'Cache-Control': 'no-cache',
+        },
+        signal: AbortSignal.timeout(8_000),
+      },
+    );
+  } catch {
+    throw new Error('Masked-call deallocation is temporarily unavailable');
+  }
+
+  const payload = (await response.json().catch(() => null)) as ExotelAllocationResponse | null;
+  if (!response.ok || payload?.success !== true || payload.status !== 200 || payload.data?.state !== 'vault') {
+    throw new Error('Masked-call allocation could not be revoked');
+  }
+}
