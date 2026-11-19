@@ -9,7 +9,7 @@ let server: Server;
 let baseUrl = '';
 const createSession = vi.fn(async (riderId: string, orderId: string) => {
   if (riderId !== activeUserId || orderId !== 'order-1') throw new Error('unexpected assignment');
-  return { maskedNumber: '+919999999999', expiresAt: '2026-11-19T12:10:00.000Z' };
+  return { maskedNumber: '+914048212136', expiresAt: '2026-11-19T12:10:00.000Z' };
 });
 
 beforeEach(async () => {
@@ -77,7 +77,7 @@ describe('masked customer contact route boundary', () => {
     const response = await fetch(baseUrl + '/dispatch/orders/order-1/contact-session', { method: 'POST' });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      maskedNumber: '+919999999999',
+      maskedNumber: '+914048212136',
       expiresAt: '2026-11-19T12:10:00.000Z',
     });
     expect(response.headers.get('cache-control')).toContain('no-store');
