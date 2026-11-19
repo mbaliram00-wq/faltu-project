@@ -978,6 +978,21 @@ export async function updateAddItemsMutationState(
 }
 
 /**
+ * Reject an intent only while it is still PREPARED, before any stock effect.
+ * The conditional update prevents a stale worker from overwriting progress.
+ */
+export async function failPreparedAddItemsMutation(
+  mutationId: string,
+  lastErrorCode: string,
+): Promise<boolean> {
+  const updated = await prisma.orderMutationIdempotency.updateMany({
+    where: { id: mutationId, state: 'PREPARED' },
+    data: { state: 'FAILED', lastErrorCode },
+  });
+  return updated.count === 1;
+}
+
+/**
  * Commit the order lines/total and COMPLETED idempotency state in one
  * PostgreSQL transaction. A retry can therefore never append the same request
  * twice, even when the HTTP response is lost after COMMIT.
