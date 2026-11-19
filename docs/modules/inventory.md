@@ -106,7 +106,8 @@ New keyed stock mutations persist their exact merged `{ productId, quantity }` e
 - compare SOFT holds with cart-line demand: `StockSlot` has no durable cart-line relation;
 - reconcile the stock/payment consequence of a short pick. The report flags finalized short picks that remain absent from the order item quantity or a recorded substitution; it does not alter the order, release HARD stock, or calculate a refund;
 - prove that every open order owns its specific share of the shared HARD bucket; standalone reserve calls and other unattributed HARD holds can mask an individual order shortfall, so only aggregate shortfalls are reported;
-- reconcile each post-checkout add-items mutation because its operation identity is not request-scoped and the order rows do not preserve per-mutation input; issue #229 remains open;
+- reconcile payment-ledger and final order-line outcomes for completed add-items requests independently; the stock report validates their durable request/stock journals but does not prove money movement or physical fulfillment;
+- scan more than the latest 500 add-items mutation rows in a single report; a cap discrepancy explicitly signals older rows need a paged audit;
 - prove a physical stock count;
 - repair stock balances or replay a missing operation.
 
