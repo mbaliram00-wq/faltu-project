@@ -185,14 +185,14 @@ export function RestaurantDetailScreen() {
     } catch {
       toast('error', t('cart.qtyUpdateFailed'));
     }
-  }, [setQty]);
+  }, [setQty, t]);
   const handleAdjustQty = useCallback(async (productId: string, delta: number) => {
     try {
       await adjustQty(productId, delta);
     } catch {
-      toast('error', 'Failed to update quantity');
+      toast('error', t('cart.qtyUpdateFailed'));
     }
-  }, [adjustQty]);
+  }, [adjustQty, t]);
 
   const handleToggleFavorite = useCallback(async (productId: string) => {
     if (!storeId) return;
