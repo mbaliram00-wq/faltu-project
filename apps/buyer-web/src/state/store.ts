@@ -68,6 +68,11 @@ export interface AppState {
   searchLoading: boolean;
   /** Last search request failure; kept separate from a successful zero-result query. */
   searchError?: string | null;
+  /** Exact backend total after current global-search filters. */
+  searchTotal?: number;
+  searchHasMore?: boolean;
+  searchLoadingMore?: boolean;
+  searchLoadMoreError?: string | null;
   statusMsg: string;
   token: string | null;
   checkoutStep: CheckoutStep | null;
@@ -113,6 +118,7 @@ export interface AppState {
   setPromoCode?: (code: string) => void;
   placeOrder?: () => Promise<void>;
   searchProducts?: (q: string) => Promise<void>;
+  loadMoreSearchProducts?: () => Promise<void>;
   selectStore?: (id: string) => Promise<void>;
   reorderOrder?: (orderId?: string) => Promise<void>;
   cancelOrder?: (orderId: string) => Promise<void>;
@@ -175,6 +181,10 @@ let state: Partial<AppState> = {
   cartTotals: fallbackCartTotals,
   searchLoading: false,
   searchError: null,
+  searchTotal: 0,
+  searchHasMore: false,
+  searchLoadingMore: false,
+  searchLoadMoreError: null,
   addressBook: [],
   addressBookError: null,
   addressBookLoading: false,
