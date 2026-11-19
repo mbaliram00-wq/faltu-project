@@ -144,6 +144,9 @@ let selectedCitySlug = 'gurgaon';
 let searchBackend = '';
 /** Store hits from the last cross-store search (q-scoped, cap 8). */
 let searchStores: Store[] = [];
+let searchDeliveryByStore: Record<string, 'available' | 'unavailable' | 'unknown' | 'checking'> = {};
+let searchDeliveryPinKey = 'no-pin';
+let searchDeliveryRequestId = 0;
 let selectedStoreId = '';
 let productQuery = '';
 /** Service mode: grocery (10-min q-commerce) vs restaurants (food delivery). */
