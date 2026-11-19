@@ -164,63 +164,63 @@ export function CartScreen() {
     async (productId: string, next: number) => {
       // P2-04: client-side stock cap — max 99 per item
       if (next > 99) {
-        toast('info', 'Maximum 99 per item');
+        toast('info', t('cart.maxPerItem'));
         return;
       }
       try {
         await setQty(productId, Math.min(Math.max(next, 0), 99));
-        setStatus(next === 0 ? 'Removed from cart' : `Qty → ${next}`);
+        setStatus(next === 0 ? t('cart.removed') : t('cart.qtyUpdated'));
       } catch (e) {
         setStatus(errorMessage(e));
       }
     },
-    [setQty],
+    [setQty, t],
   );
   const handleAdjustQty = useCallback(
     async (productId: string, delta: number) => {
       try {
         await adjustQty(productId, delta);
-        setStatus(delta === 0 ? 'Updated' : delta > 0 ? 'Qty increased' : 'Qty decreased');
+        setStatus(delta === 0 ? t('cart.qtyUpdated') : delta > 0 ? t('cart.qtyIncreased') : t('cart.qtyDecreased'));
       } catch (e) {
         setStatus(errorMessage(e));
       }
     },
-    [adjustQty],
+    [adjustQty, t],
   );
 
   const handleRemove = useCallback(
     async (productId: string) => {
       try {
         await removeFromCart(productId);
-        setStatus('Removed from cart');
+        setStatus(t('cart.removed'));
       } catch (e) {
         setStatus(errorMessage(e));
       }
     },
-    [removeFromCart],
+    [removeFromCart, t],
   );
 
   const handleClearCart = useCallback(async () => {
     try {
       await clearCart();
-      toast('info', 'Cart cleared');
+      toast('info', t('cart.clearSuccess'));
     } catch (e) {
-      toast('error', 'Failed to clear cart');
+      toast('error', t('cart.clearFailed'));
       setStatus(errorMessage(e));
     }
-  }, [clearCart]);
+  }, [clearCart, t]);
 
   const handleReorder = useCallback(
     async (orderId?: string) => {
       try {
         await reorder(orderId);
-        toast('success', 'Reordered!');
+        toast('success', t('cart.reordered'));
       } catch (e) {
-        toast('error', 'Reorder failed');
+        toast('error', t('cart.reorderFailed'));
         setStatus(errorMessage(e));
       }
     },
-    [reorder],
+    [reorder, t],
   );
 
   // Guard against double navigation on rapid taps (second tap must be a no-op).
