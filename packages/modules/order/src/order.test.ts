@@ -833,6 +833,66 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     );
   });
 
+  it('replays both journalled inventory legs for a committed substitution', async () => {
+    const fromProductId = crypto.randomUUID();
+    const toProductId = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      ...orderRow('PICKING'),
+      items: [{
+        id: 'substituted-line',
+        productId: toProductId,
+        substituteOfProductId: fromProductId,
+        quantity: 2,
+        unitPricePaisa: 120,
+      }],
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+
+    const order = await reconcileCommittedStockEffects(orderId, { reserveLines, releaseLines });
+
+    expect(order?.status).toBe('PICKING');
+    expect(reserveLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId: toProductId, quantity: 2 }],
+      buyerId,
+      `${orderId}:SUBSTITUTE:${fromProductId}`,
+    );
+    expect(releaseLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId: fromProductId, quantity: 2 }],
+      undefined,
+      `${orderId}:SUBSTITUTE:${fromProductId}:release`,
+    );
+  });
+
+  it('surfaces a failed original-stock release during substitution recovery', async () => {
+    const fromProductId = crypto.randomUUID();
+    const toProductId = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      ...orderRow('PICKING'),
+      items: [{
+        id: 'substituted-line',
+        productId: toProductId,
+        substituteOfProductId: fromProductId,
+        quantity: 2,
+        unitPricePaisa: 120,
+      }],
+    } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn().mockResolvedValue(false);
+
+    await expect(
+      reconcileCommittedStockEffects(orderId, { reserveLines, releaseLines }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'STOCK_SUBSTITUTION_RELEASE_RECOVERY_FAILED' },
+    });
+    expect(reserveLines).toHaveBeenCalledOnce();
+    expect(releaseLines).toHaveBeenCalledOnce();
+  });
+
   it('replays only the persisted returned lines after a partial customer return', async () => {
     const secondProductId = crypto.randomUUID();
     const returnedRow = {
