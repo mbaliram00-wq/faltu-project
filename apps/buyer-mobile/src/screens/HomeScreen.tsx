@@ -120,6 +120,8 @@ export function HomeScreen() {
     setStatus('');
     setRestaurantsExpanded(false);
     setGroceryStoresExpanded(false);
+    setReorderOpen(false);
+    setReorderTargetOrderId(null);
     // A Food/Grocery switch replaces the entire feed below. Preserving the old
     // offset opens the new mode mid-shelf with the location bar and search
     // hidden — top is where the new mode actually begins.
@@ -639,6 +641,8 @@ export function HomeScreen() {
                   keyExtractor={(order: any) => `food-reorder-${order.id}`}
                   initialNumToRender={3}
                   windowSize={3}
+                  accessibilityRole="list"
+                  accessibilityLabel={t('home.orderAgain')}
                   contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
                   renderItem={({ item: order }: { item: any }) => {
                     const orderId = String(order.id);
