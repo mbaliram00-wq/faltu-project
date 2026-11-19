@@ -2384,7 +2384,7 @@ const dispatchDeps = {
             if (
               !assignment ||
               assignment.riderId !== riderId ||
-              !['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(assignment.order.status)
+              !['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'FAILED_DELIVERY', 'RE_ATTEMPT'].includes(assignment.order.status)
             ) {
               throw new AppError(404, 'NOT_FOUND', 'Active delivery assignment not found');
             }
