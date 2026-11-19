@@ -317,7 +317,7 @@ export function SearchScreen() {
             testID="voice-locale-disclosure"
             style={[type.caption, { color: colors.textMuted, marginTop: 6 }]}
           >
-            {voiceLocale.disclosure}
+            {t('search.bhojpuriFallbackDisclosure')}
           </Text>
         ) : null}
 
@@ -432,7 +432,7 @@ export function SearchScreen() {
                     accessibilityRole="button"
                     style={styles.voiceBtn}
                   >
-                    <Text style={styles.voiceBtnText}>Try again</Text>
+                    <Text style={styles.voiceBtnText}>{t('search.tryAgain')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={voice.reset}
@@ -440,7 +440,7 @@ export function SearchScreen() {
                     accessibilityRole="button"
                     style={styles.voiceBtnGhost}
                   >
-                    <Text style={styles.voiceBtnGhostText}>Dismiss</Text>
+                    <Text style={styles.voiceBtnGhostText}>{t('search.dismiss')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -574,10 +574,10 @@ export function SearchScreen() {
           onPress={() => void refresh()}
           style={{ alignSelf: 'center', marginTop: 8, minHeight: 40, justifyContent: 'center' }}
           accessibilityRole="button"
-          accessibilityLabel="Retry search"
+          accessibilityLabel={t('search.retry')}
           testID="search-retry"
         >
-          <Text style={[type.label, { color: colors.accent }]}>Retry</Text>
+          <Text style={[type.label, { color: colors.accent }]}>{t('search.retry')}</Text>
         </TouchableOpacity>
       ) : null}
       {corrected ? (
