@@ -697,21 +697,22 @@ export function OffersScreen({ data }: { data: RiderData }) {
                 </Body>
               </View>
               {hasMetrics ? (
-                <View style={{ gap: 6 }}>
+                <View style={{ gap: 8, padding: 10, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.035)' }}>
+                  <Body muted>{i18n('offers.toStore')} · {i18n('offers.toCustomer')}</Body>
                   <Row>
-                  {f.etaStore !== undefined ? (
-                    <StatTile label={i18n('offers.toStore')} value={i18n('common.minutes', { count: Math.round(f.etaStore) })} icon="shopping-bag" />
-                  ) : null}
-                  {f.etaBuyer !== undefined ? (
-                    <StatTile
-                      label={i18n('offers.toCustomer')}
-                      value={i18n('common.minutes', { count: Math.round(f.etaBuyer) })}
-                      icon="map-pin"
-                    />
-                  ) : null}
-                  {f.surge !== undefined && f.surge > 1 ? (
-                    <StatTile label={i18n('offers.surge')} value={`${f.surge.toFixed(1)}×`} tone="accent" icon="trending-up" />
-                  ) : null}
+                    {f.etaStore !== undefined ? (
+                      <StatTile label={i18n('offers.toStore')} value={i18n('common.minutes', { count: Math.round(f.etaStore) })} icon="shopping-bag" />
+                    ) : null}
+                    {f.etaBuyer !== undefined ? (
+                      <StatTile
+                        label={i18n('offers.toCustomer')}
+                        value={i18n('common.minutes', { count: Math.round(f.etaBuyer) })}
+                        icon="map-pin"
+                      />
+                    ) : null}
+                    {f.surge !== undefined && f.surge > 1 ? (
+                      <StatTile label={i18n('offers.surge')} value={`${f.surge.toFixed(1)}×`} tone="accent" icon="trending-up" />
+                    ) : null}
                   </Row>
                 </View>
               ) : null}
