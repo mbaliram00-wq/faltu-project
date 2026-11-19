@@ -39,7 +39,7 @@ import { useBottomChrome } from '../hooks/useBottomChrome';
 import { useFavorites } from '../state/FavoritesContext';
 import { useInbox } from '../state/InboxProvider';
 import { maxContentWidth } from '../theme/adaptive';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
 // ponytail: package.json version is the release source — no expo-constants dep for one string.
 import pkg from '../../package.json';
 // Store links come from the real Android package / web domain declared in app.config.ts.
@@ -184,7 +184,7 @@ export function ProfileScreen() {
   const displayName = name || t('profile.addName');
   const active = orders.find((o) => !DONE.has(String(o.status)));
   const activeName = active?.items?.find((i) => i.name)?.name ?? null;
-  const activeStatus = active ? statusLabel(String(active.status)) : '';
+  const activeStatus = active ? localizedStatusLabel(String(active.status), t) : '';
   const addressValue = !addressesLoaded
     ? addressLoading ? t('profile.loading') : t('profile.unavailable')
     : addresses.length > 1
@@ -362,7 +362,7 @@ export function ProfileScreen() {
         <SettingsRow
           icon="clipboard"
           title={t('profile.orders')}
-          value={orders[0] ? statusLabel(String(orders[0].status)) : undefined}
+          value={orders[0] ? localizedStatusLabel(String(orders[0].status), t) : undefined}
           interaction="navigation"
           onPress={() => go('orders')}
           hint="Opens your orders"
