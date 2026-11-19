@@ -206,8 +206,23 @@ describe('StockOperation journal (real PG)', () => {
         id: orderId,
         buyerId: buyer.id,
         storeId,
-        status: 'PICKING',
+        status: 'PACKED',
         items: { create: [{ productId, quantity: 4, unitPricePaisa: 10000 }] },
+      },
+    });
+    await prisma.picklist.create({
+      data: {
+        orderId,
+        storeId,
+        items: {
+          create: [{
+            productId,
+            quantity: 4,
+            pickedQty: 2,
+            picked: false,
+            reason: 'NOT_STOCKED',
+          }],
+        },
       },
     });
     expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }])).toBe(true);
@@ -233,6 +248,10 @@ describe('StockOperation journal (real PG)', () => {
       expect.objectContaining({
         kind: 'soft_reservation_expired',
         detail: expect.stringContaining('quantity=1'),
+      }),
+      expect.objectContaining({
+        kind: 'picklist_short_pick_unresolved',
+        detail: expect.stringContaining('unpicked=2'),
       }),
     ]));
     expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
