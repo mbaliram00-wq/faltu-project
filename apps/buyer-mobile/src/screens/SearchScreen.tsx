@@ -54,18 +54,7 @@ import { resolveVoiceLocale } from '../voice/locale';
 import { buyAgainProducts } from '../utils/groceryHome';
 import { searchTrendingFor } from '../utils/searchSuggestions';
 
-const VOICE_ERROR_COPY: Record<VoiceErrorCode, string> = {
-  'no-speech': "Didn't catch that. Try again.",
-  'speech-timeout': 'Too quiet. Try again.',
-  'not-allowed': 'Microphone access is needed for voice search. Enable it in Settings.',
-  'language-not-supported': 'Voice input is not supported for this language yet.',
-  network: 'Voice recognition needs a connection. Retry, or type instead.',
-  'service-not-allowed': 'Voice service is unavailable on this device. Type instead.',
-  busy: 'Voice is busy — try again.',
-  nomatch: "Didn't catch that. Try again.",
-  unknown: 'Voice input failed. Try again.',
-  aborted: '',
-};
+
 
 const SEARCH_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.8, heightPx: 16 },
@@ -140,7 +129,19 @@ export function SearchScreen() {
   }, [refresh, refreshFavorites]);
 
   const ai = useAI();
-  const { locale } = useLocale();
+  const { locale, t } = useLocale();
+  const voiceErrorCopy: Record<VoiceErrorCode, string> = {
+    'no-speech': t('search.voiceErrorNoSpeech'),
+    'speech-timeout': t('search.voiceErrorQuiet'),
+    'not-allowed': t('search.voiceErrorMic'),
+    'language-not-supported': t('search.voiceErrorLanguage'),
+    network: t('search.voiceErrorNetwork'),
+    'service-not-allowed': t('search.voiceErrorService'),
+    busy: t('search.voiceErrorBusy'),
+    nomatch: t('search.voiceErrorNoSpeech'),
+    unknown: t('search.voiceErrorUnknown'),
+    aborted: '',
+  };
   const voiceLocale = resolveVoiceLocale(locale);
   const voice = useVoiceSession({
     lang: voiceLocale.recognizerLocale,
@@ -262,7 +263,7 @@ export function SearchScreen() {
 
   const header = (
     <>
-      <Text style={styles.title}>Discover</Text>
+      <Text style={styles.title}>{t('search.title')}</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <TextInput
           style={[styles.input, { minHeight: 44, flex: 1 }]}
@@ -283,7 +284,7 @@ export function SearchScreen() {
           }}
         />
         {query ? (
-          <TouchableOpacity onPress={() => clearQuery()} testID="search-clear" accessibilityLabel="Clear search" style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}>
+          <TouchableOpacity onPress={() => clearQuery()} testID="search-clear" accessibilityLabel={t('search.clear')} style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}>
             <Feather name="x" size={20} color={colors.textMuted} />
           </TouchableOpacity>
         ) : null}
@@ -291,7 +292,7 @@ export function SearchScreen() {
           onPress={voice.start}
           testID="voice-mic"
           accessibilityRole="button"
-          accessibilityLabel="Search by voice"
+          accessibilityLabel={t('search.searchByVoice')}
           style={[styles.filterBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
         >
           <Feather name="mic" size={18} color={colors.accent} />
@@ -300,7 +301,7 @@ export function SearchScreen() {
           onPress={() => setFiltersOpen(true)}
           testID="search-filter"
           accessibilityRole="button"
-          accessibilityLabel={`Sort and filter${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
+          accessibilityLabel={`${t('search.sortAndFilter')}${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
           style={[styles.filterBtn, { borderColor: activeFilterCount ? colors.accent : colors.border, backgroundColor: activeFilterCount ? colors.accentPale : colors.surface }]}
         >
           <Feather name="sliders" size={18} color={activeFilterCount ? colors.accentDeep : colors.textSecondary} />
@@ -330,7 +331,7 @@ export function SearchScreen() {
             {voice.state.status === 'requesting_permission' || voice.state.status === 'starting' ? (
               <View style={styles.voiceRow} testID="voice-status">
                 <ActivityIndicator size="small" color={colors.accent} />
-                <Text style={styles.voiceText}>Getting ready…</Text>
+                <Text style={styles.voiceText}>{t('search.ready')}</Text>
               </View>
             ) : null}
 
@@ -342,18 +343,18 @@ export function SearchScreen() {
                     style={[styles.voiceText, voice.state.partial ? undefined : styles.voiceMuted]}
                     numberOfLines={2}
                   >
-                    {voice.state.partial || 'Listening…'}
+                    {voice.state.partial || t('search.listening')}
                   </Text>
                 </View>
                 <TouchableOpacity
                   onPress={voice.cancel}
                   testID="voice-stop"
                   accessibilityRole="button"
-                  accessibilityLabel="Stop voice search"
+                  accessibilityLabel={t('search.stopVoice')}
                   style={styles.voiceBtn}
                 >
                   <Feather name="square" size={12} color={colors.textOnAccentPrimary} />
-                  <Text style={styles.voiceBtnText}>Stop</Text>
+                  <Text style={styles.voiceBtnText}>{t('search.stop')}</Text>
                 </TouchableOpacity>
               </View>
             ) : null}
@@ -361,7 +362,7 @@ export function SearchScreen() {
             {voice.state.status === 'finalizing' ? (
               <View style={styles.voiceRow} testID="voice-status">
                 <ActivityIndicator size="small" color={colors.accent} />
-                <Text style={styles.voiceText}>Searching…</Text>
+                <Text style={styles.voiceText}>{t('search.searching')}</Text>
               </View>
             ) : null}
 
@@ -369,8 +370,8 @@ export function SearchScreen() {
               <View testID="voice-low-confidence">
                 <Text style={styles.voiceText} numberOfLines={3}>
                   {voice.state.requiresReview
-                    ? `Bhojpuri speech is interpreted with Hindi (India) recognition. Review this transcript: “${voice.state.finalText}”.`
-                    : `Heard “${voice.state.finalText}” — not sure I got it.`}
+                    ? t('search.reviewTranscript').replace('{text}', voice.state.finalText)
+                    : t('search.uncertainTranscript').replace('{text}', voice.state.finalText)}
                 </Text>
                 <View style={styles.voiceRow}>
                   <TouchableOpacity
@@ -379,7 +380,7 @@ export function SearchScreen() {
                     accessibilityRole="button"
                     style={styles.voiceBtn}
                   >
-                    <Text style={styles.voiceBtnText}>{voice.state.requiresReview ? 'Use this text' : 'Search anyway'}</Text>
+                    <Text style={styles.voiceBtnText}>{voice.state.requiresReview ? t('search.useText') : t('search.searchAnyway')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={voice.retry}
@@ -387,7 +388,7 @@ export function SearchScreen() {
                     accessibilityRole="button"
                     style={styles.voiceBtnGhost}
                   >
-                    <Text style={styles.voiceBtnGhostText}>Try again</Text>
+                    <Text style={styles.voiceBtnGhostText}>{t('search.tryAgain')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => {
@@ -399,7 +400,7 @@ export function SearchScreen() {
                     accessibilityRole="button"
                     style={styles.voiceBtnGhost}
                   >
-                    <Text style={styles.voiceBtnGhostText}>Edit</Text>
+                    <Text style={styles.voiceBtnGhostText}>{t('search.edit')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -407,14 +408,14 @@ export function SearchScreen() {
 
             {voice.state.status === 'denied' ? (
               <View testID="voice-denied">
-                <Text style={styles.voiceText}>{VOICE_ERROR_COPY['not-allowed']}</Text>
+                <Text style={styles.voiceText}>{voiceErrorCopy['not-allowed']}</Text>
                 <TouchableOpacity
                   onPress={voice.reset}
                   testID="voice-dismiss"
                   accessibilityRole="button"
                   style={styles.voiceBtnGhost}
                 >
-                  <Text style={styles.voiceBtnGhostText}>Dismiss</Text>
+                  <Text style={styles.voiceBtnGhostText}>{t('search.dismiss')}</Text>
                 </TouchableOpacity>
               </View>
             ) : null}
@@ -422,7 +423,7 @@ export function SearchScreen() {
             {voice.state.status === 'error' ? (
               <View testID="voice-error">
                 <Text style={styles.voiceText}>
-                  {VOICE_ERROR_COPY[voice.state.errorKind ?? 'unknown']}
+                  {voiceErrorCopy[voice.state.errorKind ?? 'unknown']}
                 </Text>
                 <View style={styles.voiceRow}>
                   <TouchableOpacity
@@ -488,7 +489,7 @@ export function SearchScreen() {
         if (terms.length === 0) return null;
         return (
           <View style={[styles.row, { flexWrap: 'wrap', marginTop: 8, gap: space.xs }]}>
-            {query.trim().length < 1 ? <Text style={[type.caption, styles.status, { color: colors.textMuted }]}>Recent:</Text> : null}
+            {query.trim().length < 1 ? <Text style={[type.caption, styles.status, { color: colors.textMuted }]}>{t('search.recent')}</Text> : null}
             {terms.map((term) => (
               <TouchableOpacity
                 key={term}
@@ -510,10 +511,10 @@ export function SearchScreen() {
                 onPress={() => clearRecents()}
                 testID="search-clear-recents"
                 accessibilityRole="button"
-                accessibilityLabel="Clear recent searches"
+                accessibilityLabel={t('search.clearRecent')}
                 style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 }}
               >
-                <Text style={[type.caption, { color: colors.textMuted, textDecorationLine: 'underline' }]}>Clear</Text>
+                <Text style={[type.caption, { color: colors.textMuted, textDecorationLine: 'underline' }]}>{t('search.clear')}</Text>
               </TouchableOpacity>
             ) : null}
           </View>
@@ -522,7 +523,7 @@ export function SearchScreen() {
 
       {buyAgain.length > 0 ? (
         <View style={{ marginTop: 12 }}>
-          <Text style={styles.section} accessibilityRole="header">Buy again</Text>
+          <Text style={styles.section} accessibilityRole="header">{t('search.buyAgain')}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {buyAgain.map((p: any) => (
             <View key={`buy-${String(p.id)}`} testID="search-buy-again-item">
@@ -585,7 +586,7 @@ export function SearchScreen() {
           style={[type.caption, styles.status, { color: colors.textMuted }]}
           accessibilityLiveRegion="polite"
         >
-          Showing results for “{corrected}”
+          {t('search.showingResultsFor').replace('{query}', corrected)}
         </Text>
       ) : null}
 
@@ -627,7 +628,7 @@ export function SearchScreen() {
 
       {shownStores.length > 0 ? (
         <View style={{ marginTop: 8 }}>
-          <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Restaurants' : 'Stores'}</Text>
+          <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? t('search.restaurants') : t('search.stores')}</Text>
           {shownStores.map((s: any) => (
             <View key={String(s.id)} testID="search-result-restaurant">
               <RestaurantCard
@@ -638,7 +639,7 @@ export function SearchScreen() {
             </View>
           ))}
           {products.length > 0 ? (
-            <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Dishes' : 'Products'}</Text>
+            <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? t('search.dishes') : t('search.products')}</Text>
           ) : null}
         </View>
       ) : null}
@@ -664,7 +665,7 @@ export function SearchScreen() {
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ paddingVertical: 8 }} color={colors.accent} /> : null}
         ListEmptyComponent={
           showError ? (
-            <EmptyStateView kind="offline" onCTA={() => { void refresh(); }} />
+            <EmptyStateView kind="offline" ctaLabel={t('search.retry')} onCTA={() => { void refresh(); }} />
           ) : loading ? null : noResults ? (
             <View>
               {aiSummary ? (
@@ -672,13 +673,13 @@ export function SearchScreen() {
                   {aiSummary}
                 </Text>
               ) : null}
-              <EmptyStateView kind="search" onCTA={() => { setCategory(''); clearQuery(); }} />
+              <EmptyStateView kind="search" title={t('search.emptyTitle')} body={t('search.emptyBody')} ctaLabel={t('search.emptyCTA')} onCTA={() => { setCategory(''); clearQuery(); }} />
             </View>
           ) : shownStores.length > 0 || buyAgain.length > 0 ? null : (
             <View style={styles.empty}>
               <Feather name="search" size={32} color={colors.textMuted} />
               <Text style={[type.caption, { color: colors.textMuted, marginBottom: 8 }]}>
-                {loading ? 'Searching…' : config.searchPlaceholder}
+                {loading ? t('search.searching') : config.searchPlaceholder}
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
                 {searchTrendingFor(mode).map((term) => (
@@ -698,7 +699,7 @@ export function SearchScreen() {
           )
         }
         accessibilityRole="list"
-        accessibilityLabel={query.trim() ? `Search results, ${products.length} items` : 'Discover'}
+        accessibilityLabel={query.trim() ? t('search.resultList').replace('{count}', String(products.length)) : t('search.title')}
         renderItem={({ item }: { item: any }) => (
           <View testID="search-result-product" style={{ width: tileW, marginBottom: 8 }}>
             <ProductTile
