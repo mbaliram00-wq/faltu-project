@@ -107,6 +107,9 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain('Current stock is unavailable — refresh before adjusting');
     expect(source).toContain('No confirmed out-of-stock products');
     expect(source).not.toContain('?.available ?? 0');
+    expect(source).toContain('summarizeInventoryStock(inventoryReadAvailability === \'available\', inventory, LOW_STOCK_QTY)');
+    expect(source).toContain("stock.known && stock.unknownCount > 0");
+    expect(source).toContain("label: 'stock values unavailable'");
   });
 
   it('loads older orders through stable cursor pages and rejects stale page results', async () => {
