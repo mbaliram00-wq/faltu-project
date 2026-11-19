@@ -38,18 +38,20 @@ import { useHome } from '../state/HomeContext';
 import type { Order } from '@faltu/api-client';
 import { statusLabel } from '../utils/statusLabel';
 import { StatusPill } from '../components/StatusPill';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const RETURN_CODES = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
 const RATEABLE = new Set(['DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'SETTLEMENT_PENDING', 'SETTLED']);
 
 export function OrdersScreen() {
   const { colors, space } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const { height: screenHeight } = useWindowDimensions();
   const api = useBuyerApi();
   const { orders, refreshing, hasMore, loadingMore, error, load, refresh, loadMore } = useOrders();
   const { serviceMode } = useHome();
-  const againLabel = serviceMode === 'grocery' ? 'Buy again' : 'Order again';
+  const againLabel = serviceMode === 'grocery' ? t('home.buyAgain') : t('home.orderAgain');
 
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
   const [orderPayments, setOrderPayments] = useState<Record<string, any>>({});
@@ -217,13 +219,13 @@ export function OrdersScreen() {
         contentContainerStyle={{ paddingBottom: bottomPad }}
         onEndReached={() => void loadMore()}
         onEndReachedThreshold={0.5}
-        ListFooterComponent={loadingMore ? <Text style={styles.loadingMore}>Loading more…</Text> : null}
+        ListFooterComponent={loadingMore ? <Text style={styles.loadingMore}>{t('orders.loadingMore')}</Text> : null}
         accessibilityRole="list"
-        accessibilityLabel={`Orders list, ${orders.length} orders`}
+        accessibilityLabel={t('orders.listLabel').replace('{count}', String(orders.length))}
         ListHeaderComponent={
           <View>
             <View style={styles.titleRow}>
-              <Text style={styles.title} testID="orders-count">Orders</Text>
+              <Text style={styles.title} testID="orders-count">{t('orders.title')}</Text>
               <View style={styles.countChip}>
                 <Text style={styles.countChipText}>{orders.length}</Text>
               </View>
@@ -238,14 +240,14 @@ export function OrdersScreen() {
             ) : null}
             {timeline ? (
               <View style={[styles.card, { borderColor: colors.border, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: space.sm, flexDirection: 'column' }]}>
-                <Text style={styles.section} accessibilityRole="header">Timeline {String(timeline.orderId).slice(0, 8)}…</Text>
+                <Text style={styles.section} accessibilityRole="header">{t('orders.timeline').replace('{id}', String(timeline.orderId).slice(0, 8))}</Text>
                 <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min')} />
                 {timeline.events.length > 0 ? (
                   <Text style={[styles.mono, { marginTop: 8 }]}>
-                    Last: {statusLabel(String(timeline.events[timeline.events.length - 1].toStatus))} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString()}
+                    {t('orders.last').replace('{status}', statusLabel(String(timeline.events[timeline.events.length - 1].toStatus)))} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString()}
                   </Text>
                 ) : null}
-                <AppButton title="Close" variant="ghost" onPress={() => setTimeline(null)} />
+                <AppButton title={t('orders.close')} variant="ghost" onPress={() => setTimeline(null)} />
               </View>
             ) : null}
           </View>
@@ -254,7 +256,7 @@ export function OrdersScreen() {
           error ? (
             <EmptyStateView kind="offline" onCTA={() => void refresh()} />
           ) : (
-            <EmptyStateView kind="orders" onCTA={() => (navigation as any).navigate('home')} />
+            <EmptyStateView kind="orders" title={t('orders.emptyTitle')} body={t('orders.emptyBody')} onCTA={() => (navigation as any).navigate('home')} />
           )
         }
         renderItem={({ item: order }: { item: Order }) => {
@@ -303,12 +305,12 @@ export function OrdersScreen() {
                 <View style={styles.expanded}>
                   {order.items && order.items.length > 0 ? (
                     <View style={styles.block}>
-                      <Text style={styles.blockLabel}>Items</Text>
+                      <Text style={styles.blockLabel}>{t('orders.items')}</Text>
                       {order.items.map((it: any, idx: number) => (
                         <View key={idx} style={styles.itemRow}>
                           <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
                             {String(it.name ?? 'item')} × {it.quantity}
-                            {it.substituteOfProductId ? ' · substituted' : ''}
+                            {it.substituteOfProductId ? ` · ${t('orders.substituted')}` : ''}
                           </Text>
                           {it.unitPricePaisa != null ? (
                             <Text style={[type.body, { color: colors.textSecondary }]}>
@@ -353,32 +355,32 @@ export function OrdersScreen() {
                   {status === 'DELIVERED' && typeof order.returnWindowMsRemaining === 'number' ? (
                     <View style={styles.infoRow}>
                       <Feather name="clock" size={14} color={colors.textMuted} />
-                      <Text style={styles.infoText}>Return window {fmtWindow(order.returnWindowMsRemaining)}</Text>
+                      <Text style={styles.infoText}>{t('orders.returnWindow').replace('{time}', fmtWindow(order.returnWindowMsRemaining))}</Text>
                     </View>
                   ) : null}
 
                   <View style={styles.actions}>
                     {n > 0 ? <AppButton title={againLabel} variant="ghost" onPress={() => void reorder(id)} /> : null}
-                    <AppButton title="Details" variant="ghost" onPress={() => (navigation as any).navigate('orderDetail', { orderId: id })} />
-                    <AppButton title="Track" variant="ghost" onPress={() => (navigation as any).navigate('orderTracking', { orderId: id })} />
+                    <AppButton title={t('orders.details')} variant="ghost" onPress={() => (navigation as any).navigate('orderDetail', { orderId: id })} />
+                    <AppButton title={t('orders.track')} variant="ghost" onPress={() => (navigation as any).navigate('orderTracking', { orderId: id })} />
                     {['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(status) ? (
-                      <AppButton title="Cancel" variant="danger" testID="order-cancel" onPress={() => setCancelTarget(id)} />
+                      <AppButton title={t('orders.cancel')} variant="danger" testID="order-cancel" onPress={() => setCancelTarget(id)} />
                     ) : null}
                     {status === 'DELIVERED' && (order.returnWindowMsRemaining ?? 0) > 0 ? (
-                      <AppButton title="Return" variant="ghost" onPress={() => (navigation as any).navigate('returns', { orderId: id })} />
+                      <AppButton title={t('orders.return')} variant="ghost" onPress={() => (navigation as any).navigate('returns', { orderId: id })} />
                     ) : null}
                   </View>
 
                   {RATEABLE.has(status) ? (
                     <View style={styles.block}>
-                      <Text style={styles.blockLabel}>Rate this order</Text>
+                      <Text style={styles.blockLabel}>{t('orders.rate')}</Text>
                       <View style={styles.starsRow}>
                         {[1, 2, 3, 4, 5].map((s) => (
                           <TouchableOpacity
                             key={s}
                             activeOpacity={0.7}
                             onPress={() => setRatingStars((prev) => ({ ...prev, [id]: s }))}
-                            accessibilityLabel={`${s} star${s > 1 ? 's' : ''}`}
+                            accessibilityLabel={t('orders.star').replace('{count}', String(s))}
                             accessibilityRole="button"
                             accessibilityState={{ selected: (ratingStars[id] ?? 0) >= s }}
                             style={styles.starBtn}
@@ -391,19 +393,19 @@ export function OrdersScreen() {
                       </View>
                       <TextInput
                         style={styles.input}
-                        placeholder="Comment (optional)"
+                        placeholder={t('orders.commentPlaceholder')}
                         value={ratingComment[id] || ''}
                         onChangeText={(t: string) => setRatingComment((prev) => ({ ...prev, [id]: t }))}
                         placeholderTextColor={colors.textMuted}
-                        accessibilityLabel="Rating comment"
+                        accessibilityLabel={t('orders.ratingComment')}
                       />
-                      <AppButton title="Submit rating" onPress={() => void submitRating(id)} />
+                      <AppButton title={t('orders.submitRating')} onPress={() => void submitRating(id)} />
                     </View>
                   ) : null}
 
                   {status === 'DELIVERED' && !orderTipAmounts[id] ? (
                     <View style={styles.block}>
-                      <Text style={styles.blockLabel}>Tip your rider</Text>
+                      <Text style={styles.blockLabel}>{t('orders.tipRider')}</Text>
                       <View style={styles.actions}>
                         {[1000, 2000, 5000].map((p) => (
                           <AppButton key={p} title={formatPaisa(p)} variant="ghost" onPress={() => void addTip(id, p)} />
@@ -412,7 +414,7 @@ export function OrdersScreen() {
                     </View>
                   ) : null}
                   {orderTipAmounts[id] ? (
-                    <Text style={styles.infoText}>Tipped: {formatPaisa(orderTipAmounts[id])}</Text>
+                    <Text style={styles.infoText}>{t('orders.tipped').replace('{amount}', formatPaisa(orderTipAmounts[id]))}</Text>
                   ) : null}
                 </View>
               ) : null}
@@ -423,12 +425,12 @@ export function OrdersScreen() {
 
       <DialogModal
         visible={cancelTarget !== null}
-        title="Cancel order?"
-        body="This cannot be undone."
+        title={t('orders.cancelTitle')}
+        body={t('orders.cancelBody')}
         onClose={() => setCancelTarget(null)}
         actions={[
-          { label: 'Keep it', kind: 'secondary', onPress: () => setCancelTarget(null) },
-          { label: 'Cancel order', kind: 'destructive', onPress: () => { if (cancelTarget) void confirmCancel(cancelTarget); } },
+          { label: t('orders.keepIt'), kind: 'secondary', onPress: () => setCancelTarget(null) },
+          { label: t('orders.cancel'), kind: 'destructive', onPress: () => { if (cancelTarget) void confirmCancel(cancelTarget); } },
         ]}
       />
     </>
