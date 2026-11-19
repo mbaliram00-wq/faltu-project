@@ -34,7 +34,8 @@ No private Swiggy internals are assumed. The competitive reference is limited to
 - Neither phone number is accepted from the client. The server loads the rider and buyer numbers from the database and requires valid, distinct Indian mobile numbers.
 - The adapter requests a one-way Exotel Lead Assist allocation: the rider initiates; the customer does not get a reverse dial capability through this allocation.
 - The client receives only the provider's virtual number and expiry. Neither real number is returned to the app, logged or stored in Redis.
-- Redis caches only the virtual number/expiry, uses a 20-second compare-and-delete lock, and limits new allocations to three per rider per minute. Re-reading an existing valid session does not consume another provider allocation.
+- Redis caches only the provider allocation ID, virtual number and expiry, uses a 20-second compare-and-delete lock, and limits new allocations to three per rider per minute. Re-reading an existing valid session does not consume another provider allocation.
+- The backend revokes provider allocations on delivery completion/return and before a fresh rider-assignment notification; it rechecks assignment again after allocation to close an in-flight reassignment race. If the provider revocation request fails, it records metadata-only warning and relies on the provider TTL as a fallback.
 - Exotel is instructed to auto-expire the virtual number at the configured duration. No indefinite relay is created.
 - Provider errors are sanitized. If the provider or configuration is unavailable, the route fails closed (503); there is no raw-phone or WhatsApp fallback.
 - The dialer is opened with the virtual number. The rider still chooses whether to place the call in the operating system.
