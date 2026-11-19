@@ -15,7 +15,7 @@ describe('buyer voice-search locale disclosure', () => {
 
   it('renders an accessible disclosure when the recognizer is a locale fallback', () => {
     expect(source).toContain('testID="voice-locale-disclosure"');
-    expect(source).toContain('{voiceLocale.disclosure}');
+    expect(source).toContain("t('search.bhojpuriFallbackDisclosure')");
     expect(source).toContain("t('search.voiceErrorMic')");
   });
 
