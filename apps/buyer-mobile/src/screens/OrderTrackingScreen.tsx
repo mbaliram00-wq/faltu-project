@@ -234,23 +234,23 @@ export function OrderTrackingScreen() {
   const address = String(order?.deliveryAddress ?? order?.addressLine1 ?? '');
 
   const confirmCancel = useCallback(() => {
-    Alert.alert('Cancel order?', 'This cannot be undone.', [
-      { text: 'Keep it', style: 'cancel' },
+    Alert.alert(t('tracking.cancelTitle'), t('tracking.cancelBody'), [
+      { text: t('tracking.cancelKeep'), style: 'cancel' },
       {
-        text: 'Cancel order',
+        text: t('tracking.cancelAction'),
         style: 'destructive',
         onPress: () => {
           void api
             .cancelOrder(orderId)
             .then(() => {
-              toast('success', 'Order cancelled');
+              toast('success', t('tracking.cancelled'));
               void load();
             })
             .catch((e) => toast('error', errorMessage(e)));
         },
       },
     ]);
-  }, [api, orderId, load]);
+  }, [api, orderId, load, t]);
 
   // The timeline's fix is the live one (it refreshes with every poll); the
   // one-shot dispatch read is the fallback.
