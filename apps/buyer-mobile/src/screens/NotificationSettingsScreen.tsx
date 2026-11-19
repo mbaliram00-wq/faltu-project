@@ -232,7 +232,7 @@ export function NotificationSettingsScreen() {
 
       <DialogModal
         visible={quietOpen}
-        title="Quiet hours"
+        title={t('notificationSettings.quietTitle')}
         body={t('notificationSettings.quietBody')}
         onClose={() => setQuietOpen(false)}
         actions={QUIET_PRESETS.map((p) => ({
