@@ -294,7 +294,7 @@ export function ProductDetailScreen() {
     hasProduct: Boolean(product),
     refreshing: fetching,
     fetchFailed,
-    online: network !== 'offline',
+    online: network !== 'api_unreachable',
     serviceable: serviceableForOutlet,
     pricePaisa: product?.pricePaisa ?? null,
     available: product?.available ?? null,
@@ -424,7 +424,7 @@ export function ProductDetailScreen() {
       <View style={styles.root}>
         {header}
         <EmptyStateView
-          kind={network === 'offline' ? 'offline' : 'browse'}
+          kind={network === 'api_unreachable' ? 'offline' : 'browse'}
           onCTA={() => void refresh()}
           ctaLabel={t('product.retry')}
         />
