@@ -183,10 +183,14 @@ export function AddressPickerScreen() {
 
       <TouchableOpacity
         style={[styles.gpsBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
+        testID="address-use-gps"
         onPress={() => {
           void (async () => {
             const fix = await requestLocation();
-            if (!fix) return;
+            if (!fix) {
+              toast('error', t('addr.locationUnavailable'));
+              return;
+            }
             // Current location remains usable locally if account sync is offline;
             // a signed-in buyer also updates the server-side primary pin.
             if (token) {
