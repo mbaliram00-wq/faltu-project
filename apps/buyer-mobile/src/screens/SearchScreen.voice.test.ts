@@ -16,10 +16,11 @@ describe('buyer voice-search locale disclosure', () => {
   it('renders an accessible disclosure when the recognizer is a locale fallback', () => {
     expect(source).toContain('testID="voice-locale-disclosure"');
     expect(source).toContain('{voiceLocale.disclosure}');
+    expect(source).toContain("t('search.voiceErrorMic')");
   });
 
   it('asks the buyer to review and explicitly use the Bhojpuri transcript', () => {
-    expect(source).toContain('Review this transcript:');
-    expect(source).toContain("voice.state.requiresReview ? 'Use this text' : 'Search anyway'");
+    expect(source).toContain("t('search.reviewTranscript')");
+    expect(source).toContain("voice.state.requiresReview ? t('search.useText') : t('search.searchAnyway')");
   });
 });
