@@ -7,8 +7,10 @@ import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { PageContainer } from './ui/PageContainer';
 import { toast } from '../lib/toast';
+import { useWebLocale } from './ui/LocaleProvider';
 
 export function CartPage() {
+  const { t } = useWebLocale();
   const cart = useStore((s) => s.cart);
   const cartStock = useStore((s) => s.cartStock);
   const products = useStore((s) => s.products ?? []);
@@ -31,8 +33,8 @@ export function CartPage() {
   if (bootLoading) {
     return (
       <PageContainer narrow>
-        <section className="card cart-section" aria-label="Cart">
-          <h2>Cart</h2>
+        <section className="card cart-section" aria-label={t('cart.title')}>
+          <h2>{t('cart.title')}</h2>
           <div className="skeleton-row" /><div className="skeleton-row" /><div className="skeleton-row" />
         </section>
       </PageContainer>
@@ -44,9 +46,9 @@ export function CartPage() {
       <PageContainer narrow>
         <section className="card cart-section" aria-label="Cart">
           <EmptyState
-            title="Your cart is waiting"
-            subtitle="Add something tasty — or restock the pantry"
-            action={<Link to="/" className="primary" style={{ display: 'inline-block', padding: '.5rem 1rem' }}>Start shopping</Link>}
+            title={t('cart.waiting')}
+            subtitle={t('cart.addSomething')}
+            action={<Link to="/" className="primary" style={{ display: 'inline-block', padding: '.5rem 1rem' }}>{t('cart.startShopping')}</Link>}
           />
         </section>
       </PageContainer>
@@ -99,17 +101,17 @@ export function CartPage() {
           <h2 className="u-m0" aria-live="polite">
             Cart ({items.length})
             {store && <span className="muted"> · {store.name}</span>}
-            {cartStock && !cartStock.ok && <span className="badge badge-warning">Some items are short</span>}
+            {cartStock && !cartStock.ok && <span className="badge badge-warning">{t('cart.someShort')}</span>}
           </h2>
         </div>
 
         {totals && (
           <div className="cart-fee-summary">
-            <div className="row u-row-between u-m0"><span className="muted">Items</span><span>{fmtPaisa(totals.subtotalPaisa)}</span></div>
-            {totals.savingsPaisa > 0 && <div className="row u-row-between u-m0"><span className="muted">You save</span><span style={{ color: 'var(--color-status-success)', fontWeight: 600 }}>{fmtPaisa(totals.savingsPaisa)}</span></div>}
-            <div className="row u-row-between u-m0"><span className="muted">Delivery</span><span>{!totals.feeKnown ? <span className="muted">At checkout</span> : totals.feePaisa === 0 && totals.freeAbove > 0 ? <span style={{ color: 'var(--color-status-success)' }}>Free</span> : fmtPaisa(totals.feePaisa)}</span></div>
+            <div className="row u-row-between u-m0"><span className="muted">{t('cart.items')}</span><span>{fmtPaisa(totals.subtotalPaisa)}</span></div>
+            {totals.savingsPaisa > 0 && <div className="row u-row-between u-m0"><span className="muted">{t('cart.youSave')}</span><span style={{ color: 'var(--color-status-success)', fontWeight: 600 }}>{fmtPaisa(totals.savingsPaisa)}</span></div>}
+            <div className="row u-row-between u-m0"><span className="muted">{t('cart.delivery')}</span><span>{!totals.feeKnown ? <span className="muted">{t('cart.atCheckout')}</span> : totals.feePaisa === 0 && totals.freeAbove > 0 ? <span style={{ color: 'var(--color-status-success)' }}>{t('cart.free')}</span> : fmtPaisa(totals.feePaisa)}</span></div>
             <div className="row u-row-between u-m0" style={{ borderTop: '1px solid var(--color-border)', paddingTop: '.35rem', fontWeight: 600 }}>
-              <span>To pay</span><span>{fmtPaisa(totals.totalPaisa)}</span>
+              <span>{t('cart.toPay')}</span><span>{fmtPaisa(totals.totalPaisa)}</span>
             </div>
           </div>
         )}
@@ -117,13 +119,13 @@ export function CartPage() {
         {totals && totals.freeAbove > 0 && (
           <div className={`free-delivery-progress ${totals.remaining <= 0 ? 'free-delivery-progress--unlocked' : ''}`}>
             {totals.remaining > 0
-              ? <>Add {fmtPaisa(totals.remaining)} more for <strong>free delivery</strong></>
-              : <strong>Free delivery unlocked</strong>}
+              ? <>{t('cart.addMore').replace('{amount}', fmtPaisa(totals.remaining))} <strong>{t('cart.freeDelivery')}</strong></>
+              : <strong>{t('cart.freeUnlocked')}</strong>}
             <div className="progress-track"><div className="progress-fill" style={{ width: `${totals.progress * 100}%` }} /></div>
           </div>
         )}
 
-        <ul className="list" aria-label="Cart items">
+        <ul className="list" aria-label={t('cart.items')}>
           {items.map((item) => {
             const product = products.find((p) => p.id === item.productId);
             const stock = cartStock?.lines?.find((l) => l.productId === item.productId);
@@ -137,7 +139,7 @@ export function CartPage() {
                   {stock && (
                     stock.ok
                       ? <span className="muted"> · {stock.available} avail</span>
-                      : <Badge variant="warning">{oos ? 'Out of stock' : `need ${stock.quantity}, have ${stock.available}`}</Badge>
+                      : <Badge variant="warning">{oos ? t('cart.outOfStock') : t('cart.needHave').replace('{need}', String(stock.quantity)).replace('{have}', String(stock.available))}</Badge>
                   )}
                 </div>
                 <div className="row u-row u-m0">
@@ -155,10 +157,10 @@ export function CartPage() {
                     const qty = item.quantity;
                     void removeItem?.(item.productId);
                     toast(`Removed ${displayName}`, 'info', {
-                      label: 'Undo',
+                      label: t('cart.undo'),
                       fn: () => { void updateQty?.(item.productId, qty); },
                     });
-                  }}>Remove</Button>
+                  }}>{t('cart.remove')}</Button>
                 </div>
               </li>
             );
@@ -166,12 +168,12 @@ export function CartPage() {
         </ul>
 
         <div className="row u-row-between u-m0" style={{ marginTop: '.5rem' }}>
-          <Button variant="ghost" disabled={stockTrimBusy} onClick={() => void clearCartFn?.()}>Clear</Button>
+          <Button variant="ghost" disabled={stockTrimBusy} onClick={() => void clearCartFn?.()}>{t('cart.clear')}</Button>
           {hasStockIssue && <Button variant="ghost" disabled={stockTrimBusy} onClick={() => void runStockTrim()}>
-            {stockTrimBusy ? 'Updating stock…' : 'Trim stock'}
+            {stockTrimBusy ? t('cart.updatingStock') : t('cart.trimStock')}
           </Button>}
           <Button variant="primary" disabled={stockTrimBusy} onClick={() => void handleProceedToCheckout()}>
-            {stockTrimBusy ? 'Updating stock…' : hasStockIssue ? 'Trim & checkout' : `Pay ${totals ? fmtPaisa(totals.totalPaisa) : ''} →`}
+            {stockTrimBusy ? t('cart.updatingStock') : hasStockIssue ? t('cart.trimCheckout') : `${t('cart.toPay')} ${totals ? fmtPaisa(totals.totalPaisa) : ''} →`}
           </Button>
         </div>
       </section>
