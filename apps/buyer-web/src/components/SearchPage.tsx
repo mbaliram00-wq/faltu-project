@@ -94,7 +94,7 @@ export function SearchPage() {
               subtitle={t('search.checkConnection')}
               action={
                 <button type="button" className="filter-chip" onClick={() => void searchProducts?.(query)}>
-                  Retry
+                  {t('search.retryAction')}
                 </button>
               }
             />
