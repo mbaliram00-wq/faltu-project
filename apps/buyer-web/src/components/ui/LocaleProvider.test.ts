@@ -25,6 +25,10 @@ describe('buyer web locale dictionaries', () => {
     expect(translateWebLocale('hi', 'cart.availableCount')).toContain('{count}');
     expect(translateWebLocale('bho', 'cart.removedItem')).toContain('{item}');
     expect(translateWebLocale('hi', 'tracking.distanceAway')).toContain('{distance}');
+    expect(translateWebLocale('en', 'search.showingCount')).toContain('{shown}');
+    expect(translateWebLocale('hi', 'search.loadMore')).toBe('और दिखाएँ');
+    expect(translateWebLocale('bho', 'search.retryLoadMore')).toContain('फेर से लोड');
+    expect(translateWebLocale('bho', 'search.loadMoreFailed')).toContain('फेर से कोशिश');
   });
 
   it('falls back to English and then to the original key', () => {
@@ -65,6 +69,8 @@ describe('buyer web locale provider wiring', () => {
     expect(home).toContain("t('home.lateNightRestaurants')");
     expect(home).not.toContain("text: 'Good morning!'");
     expect(search).toContain("t('search.retryAction')");
+    expect(search).toContain("t('search.showingCount')");
+    expect(search).toContain("t('search.loadMoreFailed')");
     expect(cart).toContain("t('cart.stockUpdateError')");
     expect(cart).toContain("t('cart.availableCount')");
     expect(cart).toContain("t('cart.removedItem')");
