@@ -25,6 +25,9 @@ describe('buyer web locale dictionaries', () => {
     expect(translateWebLocale('hi', 'cart.availableCount')).toContain('{count}');
     expect(translateWebLocale('bho', 'cart.removedItem')).toContain('{item}');
     expect(translateWebLocale('hi', 'tracking.distanceAway')).toContain('{distance}');
+    expect(translateWebLocale('en', 'home.searchAllProducts')).toBe('Search all products');
+    expect(translateWebLocale('hi', 'home.searchAllProducts')).toBe('सभी सामान खोजें');
+    expect(translateWebLocale('bho', 'home.searchAllProducts')).toBe('सब सामान खोजीं');
     expect(translateWebLocale('en', 'search.showingCount')).toContain('{shown}');
     expect(translateWebLocale('hi', 'search.loadMore')).toBe('और दिखाएँ');
     expect(translateWebLocale('bho', 'search.retryLoadMore')).toContain('फेर से लोड');
