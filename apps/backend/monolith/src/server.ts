@@ -2334,7 +2334,7 @@ const dispatchDeps = {
               const parsed = JSON.parse(raw) as { maskedNumber?: unknown; expiresAt?: unknown };
               if (
                 typeof parsed.maskedNumber === 'string' &&
-                /^\\+91[6-9]\\d{9}$/.test(parsed.maskedNumber) &&
+                /^\\+91\\d{8,10}$/.test(parsed.maskedNumber) &&
                 typeof parsed.expiresAt === 'string' &&
                 Date.parse(parsed.expiresAt) > Date.now()
               ) {
