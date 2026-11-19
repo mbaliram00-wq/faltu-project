@@ -42,6 +42,13 @@ import { buildOrdersScopeKey, snapshotForScope } from './order-sync.js';
 import { ticketPrintHtml } from './ticket-print.js';
 import { resolvePartnerNavigationItems } from './partner-navigation.js';
 import {
+  PARTNER_SUPPORT_TOPICS,
+  formatPartnerSupportMessage,
+  formatPartnerSupportSubject,
+  getPartnerSupportTopic,
+  type PartnerSupportTopicId,
+} from '@faltu/utils/partner-support';
+import {
   endPartnerSession,
   refreshPartnerSession,
   registerPartner,
@@ -147,6 +154,9 @@ let supportCasesScopeKey = '';
 let supportReplyDrafts = new Map<string, string>();
 let supportNewSubject = '';
 let supportNewMessage = '';
+let supportNewTopic: PartnerSupportTopicId = 'orders';
+let supportCaseFilter: 'all' | 'open' | 'resolved' | 'closed' = 'all';
+let supportCaseSearch = '';
 let feedbackLoadError = '';
 let feedbackActionError = '';
 let feedbackQuery = '';
@@ -1732,18 +1742,32 @@ function renderComplaints(): string {
   if (!me || !INTAKE_ROLES.has(role) || !me.storeId) return '';
 
   const openCount = supportCases.filter((c) => c.status === 'OPEN').length;
+  const resolvedCount = supportCases.filter((c) => c.status === 'RESOLVED').length;
+  const closedCount = supportCases.filter((c) => c.status === 'CLOSED').length;
+  const topic = getPartnerSupportTopic(supportNewTopic) ?? PARTNER_SUPPORT_TOPICS[0];
+  const query = supportCaseSearch.trim().toLowerCase();
+  const matchingCases = [...supportCases]
+    .filter((c) => supportCaseFilter === 'all' || c.status.toLowerCase() === supportCaseFilter)
+    .filter((c) => {
+      if (!query) return true;
+      const messagesText = (c.messages ?? []).map((message) => message.body).join(' ');
+      return [c.subject, c.id, c.intent, messagesText].some((value) => String(value ?? '').toLowerCase().includes(query));
+    })
+    .sort((a, b) => Date.parse(String(b.updatedAt ?? b.createdAt)) - Date.parse(String(a.updatedAt ?? a.createdAt)));
   const loadBanner = supportCasesLoadError
     ? `<div class="partner-sync-warning" role="alert">
         <strong>Support cases could not be refreshed.</strong>
-        <p>${escapeHtml(supportCasesLoadError)}${supportCases.length ? ' Showing the last confirmed cases.' : ''}</p>
+        <p>${escapeHtml(supportCasesLoadError)}${supportCases.length ? ' Showing the last confirmed cases for this outlet.' : ''}</p>
         <button type="button" class="ghost" id="support-retry"${loading ? ' disabled' : ''}>Retry support sync</button>
       </div>`
     : '';
-  const rows = supportCases.length
-    ? supportCases.slice(0, 12).map((c) => {
+  const rows = matchingCases.length
+    ? matchingCases.slice(0, 12).map((c) => {
         const id = String(c.id);
         const safeId = escapeHtml(id);
-        const messages = (c.messages ?? []).slice(-3).map((message) => `
+        const allMessages = c.messages ?? [];
+        const visibleMessages = allMessages.slice(-5);
+        const messages = visibleMessages.map((message) => `
           <li class="support-message">
             <span class="support-message-meta">${escapeHtml(message.authorRole)} · ${escapeHtml(String(message.createdAt ?? '').slice(0, 16).replace('T', ' '))}</span>
             <p>${escapeHtml(message.body)}</p>
@@ -1751,46 +1775,74 @@ function renderComplaints(): string {
         const reply = c.status === 'OPEN'
           ? `<div class="support-reply">
               <label for="support-reply-${safeId}">Reply to this case</label>
-              <textarea id="support-reply-${safeId}" data-support-reply="${safeId}" rows="2" maxlength="1000" placeholder="Write a clear update…"${loading ? ' disabled' : ''}>${escapeHtml(supportReplyDrafts.get(id) ?? '')}</textarea>
+              <textarea id="support-reply-${safeId}" data-support-reply="${safeId}" rows="2" maxlength="1000" placeholder="Write a clear update…" ${loading ? 'disabled' : ''}>${escapeHtml(supportReplyDrafts.get(id) ?? '')}</textarea>
               <div class="row">
                 <button type="button" data-support-send="${safeId}"${loading ? ' disabled' : ''}>Send reply</button>
                 <button type="button" class="ghost" data-support-resolve="${safeId}"${loading ? ' disabled' : ''}>Resolve case</button>
               </div>
             </div>`
-          : `<p class="muted support-case-closed">This case is ${escapeHtml(c.status.toLowerCase())}.</p>`;
+          : `<p class="muted support-case-closed">This case is ${escapeHtml(c.status.toLowerCase())}.${c.resolvedAt ? ` Resolved ${escapeHtml(String(c.resolvedAt).slice(0, 10))}.` : ''}</p>`;
+        const olderMessages = allMessages.length > visibleMessages.length
+          ? `<li class="support-message-meta">Showing the latest ${visibleMessages.length} of ${allMessages.length} messages.</li>`
+          : '';
         return `
           <article class="support-case">
             <div class="row support-case-heading">
-              <div>
+              <div class="support-case-title">
                 <strong>${escapeHtml(c.subject)}</strong>
-                <p class="muted support-case-meta">#${escapeHtml(short(id))} · ${escapeHtml(c.intent)} · Opened ${escapeHtml(c.createdAt.slice(0, 10))}</p>
+                <p class="muted support-case-meta">#${escapeHtml(short(id))} · ${escapeHtml(c.intent)} · Opened ${escapeHtml(String(c.createdAt ?? '').slice(0, 10))} · Updated ${escapeHtml(String(c.updatedAt ?? c.createdAt ?? '').slice(0, 10))}</p>
               </div>
               <span class="badge ${c.status === 'OPEN' ? 'status-warning' : 'status-success'}">${escapeHtml(c.status)}</span>
             </div>
-            <ul class="support-messages">${messages || '<li class="muted">No messages on this case yet.</li>'}</ul>
+            <ul class="support-messages">${messages || '<li class="muted">No messages on this case yet.</li>'}${olderMessages}</ul>
             ${reply}
           </article>`;
       }).join('')
-    : supportCasesLoadError
+    : supportCasesLoadError && supportCases.length === 0
       ? ''
-      : '<p class="muted">No support cases yet. Open a case below when you need help.</p>';
+      : supportCases.length
+        ? '<p class="muted">No support cases match this search or status filter.</p>'
+        : '<p class="muted">No support cases yet. Choose a topic below to open your first case.</p>';
 
   return `
     <section class="card" id="support-section">
       <div class="row support-inbox-heading">
         <div>
-          <h2 style="margin:0 0 .2rem;font-size:1rem">Complaints &amp; support</h2>
-          <p class="muted" style="margin:0;font-size:.85rem">Store support cases · ${openCount} open</p>
+          <h2 style="margin:0 0 .2rem;font-size:1rem">Help centre &amp; support</h2>
+          <p class="muted" style="margin:0;font-size:.85rem">Store support cases · ${openCount} open · ${resolvedCount} resolved · ${closedCount} closed</p>
         </div>
       </div>
       ${loadBanner}
+      <div class="support-case-toolbar">
+        <label class="sr-only" for="support-case-search">Search support cases</label>
+        <input id="support-case-search" type="search" value="${escapeHtml(supportCaseSearch)}" placeholder="Search subject, case ID or message…" maxlength="100">
+        <div class="support-filter-row" role="group" aria-label="Filter support cases">
+          ${([
+            ['all', 'All', supportCases.length],
+            ['open', 'Open', openCount],
+            ['resolved', 'Resolved', resolvedCount],
+            ['closed', 'Closed', closedCount],
+          ] as const).map(([filter, label, count]) =>
+            `<button type="button" class="lane-chip support-filter${supportCaseFilter === filter ? ' is-on' : ''}" data-support-filter="${filter}" aria-pressed="${supportCaseFilter === filter}">${label} · ${count}</button>`,
+          ).join('')}
+        </div>
+      </div>
       <div class="support-case-list">${rows}</div>
       <div class="support-new-case">
-        <h3>Contact Faltu support</h3>
-        <label for="support-new-subject">Subject</label>
-        <input id="support-new-subject" value="${escapeHtml(supportNewSubject)}" maxlength="120" placeholder="e.g. Payout statement query"${loading ? ' disabled' : ''}>
-        <label for="support-new-message">Describe the issue</label>
-        <textarea id="support-new-message" rows="3" maxlength="2000" placeholder="Include the order or payout reference when relevant. Do not include passwords or OTPs."${loading ? ' disabled' : ''}>${escapeHtml(supportNewMessage)}</textarea>
+        <h3>Open a support case</h3>
+        <p class="muted">Choose the closest topic so your request reaches the right queue. A case is created only after you submit it.</p>
+        <div class="support-topic-grid" role="group" aria-label="Support topic">
+          ${PARTNER_SUPPORT_TOPICS.map((item) => `
+            <button type="button" class="support-topic${supportNewTopic === item.id ? ' is-on' : ''}" data-support-topic="${item.id}" aria-pressed="${supportNewTopic === item.id}">
+              <strong>${escapeHtml(item.label)}</strong>
+              <span>${escapeHtml(item.guidance)}</span>
+            </button>`).join('')}
+        </div>
+        <p class="support-topic-guidance">${escapeHtml(topic.guidance)}</p>
+        <label for="support-new-subject">Brief subject</label>
+        <input id="support-new-subject" value="${escapeHtml(supportNewSubject)}" maxlength="100" placeholder="e.g. Order cancelled unexpectedly"${loading ? ' disabled' : ''}>
+        <label for="support-new-message">Describe what happened</label>
+        <textarea id="support-new-message" rows="3" maxlength="1800" placeholder="Add the relevant reference and the steps you already tried. Do not include passwords, OTPs, UPI PINs or bank details."${loading ? ' disabled' : ''}>${escapeHtml(supportNewMessage)}</textarea>
         <button type="button" id="support-create"${loading ? ' disabled' : ''}>Open support case</button>
       </div>
     </section>`;
@@ -2616,7 +2668,26 @@ function render() {
     void refresh().catch((error) => setStatus(friendlyError(error)));
   });
 
-  // Support inbox: drafts survive re-render and all writes remain store-scoped.
+  // Support centre: filters and topic selection are local UI state; case writes stay store-scoped.
+  bindEvent(document.querySelector('#support-case-search'), 'input', () => {
+    supportCaseSearch = (document.querySelector('#support-case-search') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#support-case-search'), 'change', () => render());
+  document.querySelectorAll('[data-support-filter]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      supportCaseFilter = (btn as HTMLElement).dataset['supportFilter'] as typeof supportCaseFilter;
+      render();
+    });
+  });
+  document.querySelectorAll('[data-support-topic]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const topicId = (btn as HTMLElement).dataset['supportTopic'] ?? '';
+      if (getPartnerSupportTopic(topicId)) {
+        supportNewTopic = topicId as PartnerSupportTopicId;
+        render();
+      }
+    });
+  });
   bindEvent(document.querySelector('#support-retry'), 'click', () => {
     void refresh().catch((error) => setStatus(friendlyError(error)));
   });
@@ -2671,9 +2742,11 @@ function render() {
   });
   bindEvent(document.querySelector('#support-create'), 'click', () => {
     const sid = String(me?.storeId ?? '');
-    const subject = supportNewSubject.trim();
-    const message = supportNewMessage.trim();
+    const topic = getPartnerSupportTopic(supportNewTopic);
+    const subject = formatPartnerSupportSubject(supportNewTopic, supportNewSubject);
+    const message = formatPartnerSupportMessage(supportNewTopic, supportNewMessage);
     if (!sid) return setStatus('Select an authorised outlet before opening a case');
+    if (!topic) return setStatus('Choose a support topic');
     if (!subject || !message) return setStatus('Enter a subject and describe the issue');
     runSupportAction(
       () => client().createStoreSupportCase(sid, { subject, message }),
@@ -2682,6 +2755,9 @@ function render() {
         supportCases = [created, ...supportCases.filter((item) => item.id !== created.id)].slice(0, 12);
         supportNewSubject = '';
         supportNewMessage = '';
+        supportNewTopic = 'orders';
+        supportCaseFilter = 'all';
+        supportCaseSearch = '';
       },
     );
   });
