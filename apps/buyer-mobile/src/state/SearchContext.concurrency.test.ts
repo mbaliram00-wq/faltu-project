@@ -149,7 +149,7 @@ describe('exact outlet serviceability', () => {
     expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores an old pin response after the buyer changes delivery location', async () => {
+  it('ignores an old pin response and rechecks if the buyer returns to that pin', async () => {
     mocks.lat = 23.7;
     mocks.lng = 86.3;
     const oldPin = deferred<any>();
@@ -161,6 +161,7 @@ describe('exact outlet serviceability', () => {
     });
     mocks.checkServiceability
       .mockReturnValueOnce(oldPin.promise)
+      .mockResolvedValueOnce({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: true }] })
       .mockResolvedValueOnce({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: true }] });
     const view = mount();
 
@@ -180,6 +181,16 @@ describe('exact outlet serviceability', () => {
     await act(async () => {
       oldPin.resolve({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: false }] });
     });
+    expect(ctx.deliveryByStore['store-a']).toBe('available');
+
+    // The stale request is discarded rather than leaving a permanent
+    // "checking" result in the old pin's cache.
+    mocks.lat = 23.7;
+    mocks.lng = 86.3;
+    view.rerender(React.createElement(SearchProvider, null, React.createElement(Probe)));
+    await tick(0);
+    await tick(0);
+    expect(mocks.checkServiceability).toHaveBeenCalledTimes(3);
     expect(ctx.deliveryByStore['store-a']).toBe('available');
   });
 });
