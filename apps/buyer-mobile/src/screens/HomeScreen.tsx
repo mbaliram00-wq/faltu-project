@@ -24,6 +24,7 @@ import { useService } from '../state/ServiceContext';
 import { useLocation } from '../state/LocationContext';
 import { useCatalog } from '../state/CatalogContext';
 import { useFavorites } from '../state/FavoritesContext';
+import { useLocale } from '../i18n/LocaleProvider';
 import { loadRecentSearches } from '../state/recentSearches';
 import { ServiceSwitcher } from '../components/ServiceSwitcher';
 import { LocationBar } from '../components/LocationBar';
@@ -97,6 +98,7 @@ const TRENDING: Record<'grocery' | 'food', string[]> = {
 
 export function HomeScreen() {
   const navigation = useNavigation();
+  const { t } = useLocale();
   const {
     serviceMode, setServiceMode, loading, refreshing,
     category, setCategory, storeId, feed, recentOrders,
@@ -113,6 +115,7 @@ export function HomeScreen() {
   const scrollRef = useRef<{ scrollTo: (opts: { y: number; animated?: boolean }) => void } | null>(null);
   useEffect(() => {
     setStatus('');
+    setRestaurantsExpanded(false);
     // A Food/Grocery switch replaces the entire feed below. Preserving the old
     // offset opens the new mode mid-shelf with the location bar and search
     // hidden — top is where the new mode actually begins.
@@ -133,6 +136,7 @@ export function HomeScreen() {
   // Reorder replaces the cart — the same confirm CartScreen asks for.
   const [reorderOpen, setReorderOpen] = useState(false);
   const [compactSwitch, setCompactSwitch] = useState(false);
+  const [restaurantsExpanded, setRestaurantsExpanded] = useState(false);
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
   const { serviceable, serviceModes, serviceableStoreIds, loading: locLoading, delivery, serviceError, label: locationLabel, citySlug, lat: locationLat } = useLocation();
@@ -189,7 +193,7 @@ export function HomeScreen() {
 
   // `source` is the conversion signal `screen.view` can't carry — it knows
   // Search opened, not that the hero CTA or a recent-query chip opened it.
-  const searchLabel = serviceMode === 'grocery' ? 'What do you need today?' : config.searchPlaceholder;
+  const searchLabel = serviceMode === 'grocery' ? t('home.searchWhatNeed') : config.searchPlaceholder;
   const popularCols = productGridColumns();
   const popularTileW = Math.floor((maxContentWidth() - 32 - 8 * (popularCols - 1)) / popularCols);
 
@@ -281,7 +285,7 @@ export function HomeScreen() {
     homeFeePaisa == null ? null : homeFeePaisa === 0 ? 'Free delivery' : `${formatPaisa(homeFeePaisa)} delivery`;
   const contextLine =
     delivery && !notServiceable && !serviceError
-      ? [`Delivering in ${delivery.cityName}`, feeCaption].filter(Boolean).join(' · ')
+      ? [t('home.deliveringIn').replace('{city}', delivery.cityName), feeCaption].filter(Boolean).join(' · ')
       : '';
 
   const etaLabel = delivery?.openNow === false || delivery?.etaMinutes == null ? undefined : `${delivery.etaMinutes} min`;
@@ -432,7 +436,7 @@ export function HomeScreen() {
             onPress={() => (navigation as any).navigate('notifications')}
             testID="home-inbox"
             accessibilityRole="button"
-            accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+            accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : t('home.notifications')}
             style={styles.inboxBtn}
           >
             <Feather name="bell" size={20} color={colors.text} accessible={false} />
@@ -468,7 +472,7 @@ export function HomeScreen() {
             style={styles.rowVoiceBtn}
             onPress={openVoiceSearch}
             testID="home-voice"
-            accessibilityLabel="Voice search"
+            accessibilityLabel={t('home.voiceSearch')}
             accessibilityRole="button"
           >
             <Feather name="mic" size={20} color={config.tint} accessible={false} />
@@ -572,7 +576,7 @@ export function HomeScreen() {
             {/* Cuisines → Search (store names/categories match the query). */}
             {cuisines.length > 1 ? (
               <View testID="home-cuisine-rail">
-                <SectionHeader title="Cuisines" />
+                <SectionHeader title={t('home.cuisines')} />
                 <View style={[styles.chipRow, { gap: space.xs }]}>
                   {cuisines.map((c) => (
                     <TouchableOpacity
@@ -599,11 +603,11 @@ export function HomeScreen() {
                     style={styles.searchRowMain}
                     onPress={() => (navigation as any).navigate('orders')}
                     accessibilityRole="button"
-                    accessibilityLabel="Order again"
+                    accessibilityLabel={t('home.orderAgain')}
                   >
                     <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
                     <View style={{ flex: 1 }}>
-                      <Text style={[type.body, { color: colors.text }]}>Order again from your history</Text>
+                      <Text style={[type.body, { color: colors.text }]}>{t('home.orderAgainHistory')}</Text>
                       <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1}>
                         {(() => {
                           const last = recentOrders[0];
@@ -649,8 +653,8 @@ export function HomeScreen() {
             {categories.length > 0 ? (
               <>
                 <SectionHeader
-                  title="Shop by category"
-                  actionLabel="See all"
+                  title={t('home.shopByCategory')}
+                  actionLabel={t('home.seeAll')}
                   onAction={() => (navigation as any).navigate('categories', { storeId })}
                 />
                 <CategoryRail
@@ -681,8 +685,8 @@ export function HomeScreen() {
               <>
                 <SectionHeader
                   title={config.homeSections.primary}
-                  subtitle={`${buyAgain.length} from your orders`}
-                  actionLabel="Add all"
+                  subtitle={t('home.fromOrders').replace('{count}', String(buyAgain.length))}
+                  actionLabel={t('home.addAll')}
                   onAction={() => {
                     logEvent('cart.add_all', { count: buyAgain.length, source: 'usuals' });
                     for (const item of buyAgain) {
@@ -709,10 +713,10 @@ export function HomeScreen() {
                   (navigation as any).navigate('orders');
                 }}
                 accessibilityRole="button"
-                accessibilityLabel="Buy again"
+                accessibilityLabel={t('home.buyAgain')}
               >
                 <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
-                <Text style={[type.body, styles.searchPlaceholder, { color: colors.text }]}>Buy again from your history</Text>
+                <Text style={[type.body, styles.searchPlaceholder, { color: colors.text }]}>{t('home.buyAgainHistory')}</Text>
                 <Feather name="chevron-right" size={16} color={colors.textMuted} />
               </TouchableOpacity>
             ) : null}
@@ -729,8 +733,8 @@ export function HomeScreen() {
             {popular.length >= 2 ? (
               <View testID="home-popular-rail">
                 <SectionHeader
-                  title="Popular in your store"
-                  subtitle="Most bought here"
+                  title={t('home.popularInStore')}
+                  subtitle={t('home.mostBoughtHere')}
                   actionLabel="See all"
                   onAction={() => openSearch(undefined, 'home_see_all')}
                 />
@@ -749,8 +753,8 @@ export function HomeScreen() {
             {under300.length >= 3 ? (
               <>
                 <SectionHeader
-                  title="Under ₹300"
-                  subtitle="Everyday value picks"
+                  title={t('home.under300')}
+                  subtitle={t('home.everydayValue')}
                   actionLabel="See all"
                   onAction={() => openSearch('under 300', 'home_see_all')}
                 />
@@ -765,7 +769,7 @@ export function HomeScreen() {
             {products.length > 0 ? (
               <>
                 <SectionHeader
-                  title={category || 'In your store'}
+                  title={category || t('home.inYourStore')}
                   subtitle={`${products.length} items`}
                   actionLabel="See all"
                   onAction={() => openSearch(undefined, 'home_see_all')}
@@ -799,7 +803,7 @@ export function HomeScreen() {
             {groceryStores.length >= 1 ? (
               <>
                 <SectionHeader
-                  title="Grocery stores on Faltu"
+                  title={t('home.inYourStore')}
                   subtitle={`${groceryStores.length} listed`}
                 />
                 <View accessibilityRole="list" accessibilityLabel="Grocery stores on Faltu" style={{ gap: space.sm }}>
@@ -827,7 +831,7 @@ export function HomeScreen() {
         {!notServiceable && serviceMode === 'food' && foodStores.length > 0 ? (
           <>
             <SectionHeader
-              title={serviceableStoreIds === null ? "Restaurants on Faltu" : "Restaurants delivering here"}
+              title={serviceableStoreIds === null ? t('home.restaurantsOnFaltu') : t('home.restaurantsDelivering')}
               subtitle={
                 visibleFoodStores.length === foodStores.length
                   ? serviceableStoreIds === null
@@ -835,7 +839,7 @@ export function HomeScreen() {
                     : `${foodStores.length} available for this address`
                   : `${visibleFoodStores.length} of ${foodStores.length} match filters`
               }
-              actionLabel={`Sort: ${FOOD_SORT_LABELS[foodFilters.sort]}`}
+              actionLabel={t('home.sortBy').replace('{sort}', FOOD_SORT_LABELS[foodFilters.sort])}
               onAction={() => {
                 const order: FoodSortKey[] = ['relevance', 'rating', 'eta'];
                 const next = order[(order.indexOf(foodFilters.sort) + 1) % order.length];
@@ -846,9 +850,9 @@ export function HomeScreen() {
             <View style={[styles.chipRow, { gap: space.xs, marginBottom: space.sm }]}>
               {(
                 [
-                  ['rating4', 'Rating 4.0+', 'minRating4'],
-                  ['fast', 'Fast delivery', 'fastDelivery'],
-                  ['free', 'Free delivery', 'freeDelivery'],
+                  ['rating4', t('home.rating4Plus'), 'minRating4'],
+                  ['fast', t('home.fastDelivery'), 'fastDelivery'],
+                  ['free', t('home.freeDelivery'), 'freeDelivery'],
                 ] as const
               ).map(([key, label, field]) => (
                 <TouchableOpacity
@@ -877,12 +881,15 @@ export function HomeScreen() {
             {visibleFoodStores.length === 0 ? (
               <Text style={[type.body, { color: colors.textMuted, textAlign: 'center', paddingVertical: space.lg }]} testID="home-filter-empty">
                 {foodStores.length === 0 && serviceableStoreIds !== null
-                  ? "No restaurants can deliver to this address right now. Try another delivery address."
-                  : "No restaurants match these filters yet."}
+                  ? "{t('home.noRestaurantsAddress')}"
+                  : "{t('home.noRestaurantsFilters')}"}
               </Text>
             ) : (
               <FlatList
-                data={visibleFoodStores}
+                data={restaurantsExpanded ? visibleFoodStores : visibleFoodStores.slice(0, 8)}
+                initialNumToRender={8}
+                maxToRenderPerBatch={8}
+                windowSize={3}
                 scrollEnabled={false}
                 keyExtractor={(s: any) => String(s.id)}
                 ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
@@ -896,6 +903,24 @@ export function HomeScreen() {
                 )}
               />
             )}
+            {visibleFoodStores.length > 8 ? (
+              <TouchableOpacity
+                style={[styles.seeAllRow, { borderColor: colors.border, marginTop: space.sm }]}
+                onPress={() => setRestaurantsExpanded((expanded) => !expanded)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: restaurantsExpanded }}
+                accessibilityLabel={restaurantsExpanded
+                  ? t('home.showFewerRestaurants')
+                  : t('home.showAllRestaurants').replace('{count}', String(visibleFoodStores.length))}
+                testID="home-restaurants-expand"
+              >
+                <Text style={[type.label, { color: colors.accent }]}>
+                  {restaurantsExpanded
+                    ? t('home.showFewerRestaurants')
+                    : t('home.showAllRestaurants').replace('{count}', String(visibleFoodStores.length))}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </>
         ) : null}
 
