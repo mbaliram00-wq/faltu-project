@@ -246,6 +246,14 @@ Then verify on a low-end Android device and browser:
 - The existing quote/checkout remains authoritative for current item prices, stock and outlet serviceability. The Home shelf does not claim old items are still available. Orders from stores no longer in the current directory remain accessible in Orders history.
 - Added pure selector unit coverage in `apps/buyer-mobile/src/utils/foodHome.test.ts` and a Home rendering contract in `HomeScreen.layout.test.tsx`. These tests are authored, **not run**; the repository Actions runner issue #54 remains unresolved.
 
+### Buyer feature architecture decisions — 19 November 2026
+
+- Added `docs/architecture/BUYER_MULTI_RESTAURANT_CHECKOUT_AND_GROCERY_LISTS.md` with implementation boundaries and acceptance criteria for both requested features.
+- Repository evidence: cart contract stores one `storeId`; add-item rejects a different store; checkout quote and checkout operate on that cart; Order requires one storeId; payment checkout is tied to one orderId and amount; favorites use a 90-day Redis key with process-memory fallback. Therefore favorites are not durable named lists, and relaxing the cart guard would be unsafe.
+- Named grocery lists are specified for PostgreSQL persistence, buyer-scoped authorization, optimistic concurrency, soft catalog references, per-store grouping and explicit selected-store add-to-cart. This document is a design, **not an implementation**.
+- Multi-restaurant checkout is specified as a parent CheckoutGroup with independently fulfilled child Orders and one aggregate payment/allocation ledger. COD is excluded from v1. Finance, Ops, Security and Legal release gates are mandatory. This document does not enable multi-store checkout.
+- No schema, API, mobile UI, payment or dispatch behavior was changed for these two features in this tranche. They require separate implementation and verification rather than a UI-only shortcut.
+
 ## Release decision
 
 **Keep PR #283 in draft.** Source implementation and regression tests are committed, but build/test execution and device/browser verification are not confirmed. Do not merge until the CI execution/log problem is resolved and the required checks pass.
