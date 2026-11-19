@@ -2,6 +2,43 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiClient } from './index.js';
 
 describe('createApiClient', () => {
+  it('uses assigned-order masked-contact routes and never accepts phone numbers from the client', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => JSON.stringify({ enabled: true }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => JSON.stringify({
+          maskedNumber: '+919999999999',
+          expiresAt: '2026-11-19T12:10:00.000Z',
+        }),
+      });
+    const client = createApiClient({
+      baseUrl: 'https://api.example.test',
+      getToken: () => 'rider-token',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(client.getRiderContactCapability()).resolves.toEqual({ enabled: true });
+    await expect(client.createRiderContactSession('order/one')).resolves.toEqual({
+      maskedNumber: '+919999999999',
+      expiresAt: '2026-11-19T12:10:00.000Z',
+    });
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://api.example.test/dispatch/contact-capability');
+    expect(fetchImpl.mock.calls[1]?.[0]).toBe('https://api.example.test/dispatch/orders/order%2Fone/contact-session');
+    const request = fetchImpl.mock.calls[1]?.[1] as RequestInit;
+    expect(request.method).toBe('POST');
+    expect(request.body).toBeUndefined();
+    expect((request.headers as Record<string, string>).Authorization).toBe('Bearer rider-token');
+  });
+
   it('GET /health without auth header', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,
