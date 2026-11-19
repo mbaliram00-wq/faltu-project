@@ -69,7 +69,7 @@ export function EditProfileScreen() {
     const nextName = name.trim().replace(/\s+/g, ' ');
     const nextEmail = email.trim();
     if (!isValidEmail(nextEmail)) {
-      setStatus('Enter a valid email or leave it blank to clear.');
+      setStatus(t('edit.invalidEmail'));
       return;
     }
     setSaving(true);
@@ -77,7 +77,7 @@ export function EditProfileScreen() {
     try {
       await api.updateMe({ name: nextName, email: nextEmail });
       setSaved({ name: nextName, email: nextEmail });
-      toast('success', 'Profile updated');
+      toast('success', t('edit.profileUpdated'));
       allowLeave.current = true;
       navigation.goBack();
     } catch (e) {
@@ -85,7 +85,7 @@ export function EditProfileScreen() {
     } finally {
       setSaving(false);
     }
-  }, [api, name, navigation, saving]);
+  }, [api, name, navigation, saving, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -114,7 +114,7 @@ export function EditProfileScreen() {
         maxLength={60}
         autoCapitalize="words"
         editable={!saving}
-        accessibilityLabel="Name"
+        accessibilityLabel={t('edit.nameA11y')}
         testID="edit-name-input"
       />
 
@@ -130,26 +130,26 @@ export function EditProfileScreen() {
         keyboardType="email-address"
         autoCapitalize="none"
         editable={!saving}
-        accessibilityLabel="Email"
+        accessibilityLabel={t('edit.emailA11y')}
         testID="edit-email-input"
       />
       <Text style={[type.caption, { color: colors.textMuted }]}>{t('edit.emailNote')}</Text>
       {email && !isValidEmail(email) ? (
         <Text style={[type.caption, { color: colors.statusError, marginTop: 4 }]} accessibilityRole="alert">
-          Enter a valid email or leave it blank to clear.
+          {t('edit.invalidEmail')}
         </Text>
       ) : null}
 
       <Text style={styles.label} accessibilityRole="text">
         {t('edit.phone')}
       </Text>
-      <View style={[styles.input, styles.readonly]} accessibilityLabel={`Phone ${phone || 'not set'}`}>
-        <Text style={[type.body, { color: colors.textMuted }]}>{phone || 'Not set'}</Text>
+      <View style={[styles.input, styles.readonly]} accessibilityLabel={`${t('edit.phone')}: ${phone || t('edit.notSet')}`}>
+        <Text style={[type.body, { color: colors.textMuted }]}>{phone || t('edit.notSet')}</Text>
       </View>
       <Text style={[type.caption, { color: colors.textMuted }]}>{t('edit.phoneNote')}</Text>
 
       <View style={styles.actions}>
-        <AppButton title={loading ? 'Loading…' : t('edit.save')} onPress={() => void save()} disabled={loading || saving || !dirty || (email.trim() !== '' && !isValidEmail(email))} testID="edit-save" />
+        <AppButton title={loading ? t('edit.loading') : t('edit.save')} onPress={() => void save()} disabled={loading || saving || !dirty || (email.trim() !== '' && !isValidEmail(email))} testID="edit-save" />
       </View>
     </ScrollView>
   );
