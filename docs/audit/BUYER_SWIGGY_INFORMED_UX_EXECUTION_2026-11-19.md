@@ -10,7 +10,7 @@
 
 - Native buyer app: `apps/buyer-mobile`; Buyer Web: `apps/buyer-web`.
 - Current native app stack in its manifest: Expo ~58.0.25, React Native 0.88.1, React 19.3.1, TypeScript ~6.0.3, Vitest ~4.1.10.
-- The branch was checked against `master`; it is ahead by 174 commits and behind by 0 at the time of this record (64 changed files; 4,124 additions and 820 deletions versus the merge base). It includes the earlier Swiggy-informed UX research/contract, implementation commits and this follow-on tranche.
+- The latest source comparison before this documentation update was 218 commits ahead of `master`, 0 behind, with 85 changed files. The branch includes the earlier Swiggy-informed UX research/contract, the initial implementation and this follow-on tranche.
 - All code changes were made through the connected GitHub repository tools. This session did not have an executable checkout/terminal, Android emulator, browser session or physical-device session. A connector file write and an authored regression test are not evidence of a passing build or test.
 
 ## Scope decisions
@@ -102,6 +102,74 @@ Existing integrated behavior was reviewed and left intact:
 - Store Detail placeholder image guard.
 - Server-first saved-address activation feedback.
 - Existing server-owned quote, price, stock and serviceability authority.
+
+
+## Remaining-priority execution update — 19 November 2026
+
+### Global buyer-search outlet eligibility retry
+
+The exact-pin eligibility implementation was already present in PR #283. This follow-on closes the missing user recovery action:
+
+- Added `retryOutletAvailability()` to SearchContext. It increments only the exact-pin eligibility retry epoch and does not call `searchGlobal` again.
+- SearchScreen derives whether any currently displayed store/product has an unknown exact-pin eligibility result and shows an accessible, localized `Retry delivery check` action.
+- The action is hidden without a delivery pin and while eligibility is checking. Unknown remains distinct from confirmed unavailable. Product quick-add remains disabled until its exact outlet is confirmed available.
+- English, Hindi and Bhojpuri retry copy was added to the existing dictionaries.
+- Added SearchContext concurrency coverage proving retry rechecks the outlet without another catalogue search, plus SearchScreen source-contract coverage for the visible retry.
+
+Changed paths:
+- `apps/buyer-mobile/src/state/SearchContext.tsx`
+- `apps/buyer-mobile/src/screens/SearchScreen.tsx`
+- `apps/buyer-mobile/src/i18n/account.ts`
+- `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts`
+- `apps/buyer-mobile/src/screens/SearchScreen.serviceability.test.ts`
+
+This implements the UI recovery seam in issue #199, but issue #199 must remain open until typecheck/tests and device/browser serviceability scenarios actually pass.
+
+### API reachability and manual retry
+
+The previous `offline` state conflated a failed Faltu `/health` request with device connectivity. The probe cannot tell whether the device is offline, DNS/TLS failed, or the API is unavailable. The result type is now `api_unreachable`, while `slow` and `online` remain separate.
+
+- NetworkBanner copy now identifies Faltu API reachability and does not claim that device internet is definitely offline.
+- Slow and unreachable banners have a localized manual Retry action.
+- AppShell increments a retry token so the bounded health probe runs again immediately.
+- Product Detail's network-dependent recovery state was updated to the new enum.
+- Added NetworkBanner tests for the unreachable message, Retry action and slow-state distinction; updated networkProbe tests for the new result value.
+- Added English, Hindi and Bhojpuri messages for slow API, unreachable API and Retry.
+
+Changed paths:
+- `apps/buyer-mobile/src/infrastructure/networkProbe.ts`
+- `apps/buyer-mobile/src/infrastructure/networkProbe.test.ts`
+- `apps/buyer-mobile/src/components/NetworkBanner.tsx`
+- `apps/buyer-mobile/src/components/NetworkBanner.test.tsx`
+- `apps/buyer-mobile/App.tsx`
+- `apps/buyer-mobile/src/screens/ProductDetailScreen.tsx`
+- `apps/buyer-mobile/src/i18n/account.ts`
+
+**Not implemented:** true device-offline detection. The buyer-mobile package and workspace lockfile do not currently contain Expo Network or NetInfo. Selecting and validating a native dependency is still a product/engineering decision; this change deliberately avoids pretending the API health probe can diagnose device connectivity.
+
+### Why long-list virtualization was not changed
+
+Search already uses FlatList and Grocery Store Detail uses SectionList. Home still uses a ScrollView with nested shelves and a bounded initial restaurant list. A wide rewrite without baseline frame/memory measurements would be speculative and could regress layout, sticky cart behavior or nested scrolling. Next step is low-end Android profiling with realistic catalog sizes, then narrowly tune the measured hot path.
+
+### Tests added or updated in this follow-on
+
+- `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts`: targeted outlet retry with no extra catalogue search.
+- `apps/buyer-mobile/src/screens/SearchScreen.serviceability.test.ts`: visible retry affordance contract.
+- `apps/buyer-mobile/src/infrastructure/networkProbe.test.ts`: explicit API-unreachable state.
+- `apps/buyer-mobile/src/components/NetworkBanner.test.tsx`: retry interaction and separate slow/unreachable copy.
+
+Tests are authored, not confirmed passing. No local pnpm/Vitest/TypeScript/ESLint/Gradle/Maestro/browser command was run in this connector session.
+
+### Current verification boundary
+
+The source head `97c18109f0e090d39fdc25dbd3b2bf8e25901ea5` triggered:
+- CI [44481978319](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44481978319)
+- Security [44481978331](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44481978331)
+- Mobile CI [44481978323](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44481978323)
+
+These workflows report failure. Representative Gate, Integration, Buyer Mobile typecheck/test, Buyer Android build and Production dependency audit jobs return empty step arrays; fetching logs returns GitHub `BlobNotFound`. No repository command execution is evidenced. This matches the established repository-wide runner-allocation issue #54, not a proven source-level command failure and not a passing check.
+
+Physical Moto device, Android emulator, TalkBack, large-font screenshots, low-end memory/frame profiling and Buyer Web browser QA were not accessible in this GitHub connector session. They remain release gates.
 
 ## Verification and CI evidence
 
