@@ -2,6 +2,7 @@ import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { ThemeProvider } from './components/ui/ThemeProvider';
 import { ServiceProvider } from './components/ui/ServiceProvider';
+import { LocaleProvider } from './components/ui/LocaleProvider';
 import { Bootstrap } from './components/Bootstrap';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ModalHost } from './components/ModalHost';
@@ -25,6 +26,7 @@ const Loading = () => <div style={{ padding: '2rem', textAlign: 'center' }}>Load
 export function App() {
   return (
     <ThemeProvider>
+      <LocaleProvider>
       <ServiceProvider>
         <BrowserRouter>
           <Bootstrap>
@@ -52,6 +54,7 @@ export function App() {
           </Bootstrap>
         </BrowserRouter>
       </ServiceProvider>
+      </LocaleProvider>
     </ThemeProvider>
   );
 }
