@@ -60,7 +60,7 @@ vi.mock('@faltu/db', () => {
     upsert: vi.fn().mockResolvedValue({}),
     updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   };
-  const tx = { order, orderEvent, orderItem, deliveryProof, returnRequest, orderMutationIdempotency, orderMutationLease };
+  const tx = { order, orderEvent, orderItem, deliveryProof, returnRequest, orderMutationIdempotency, orderMutationLease, $queryRaw: vi.fn().mockResolvedValue([]) };
   return {
     prisma: {
       product,
