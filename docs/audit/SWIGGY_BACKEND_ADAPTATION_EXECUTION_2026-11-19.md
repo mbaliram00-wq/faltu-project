@@ -164,15 +164,17 @@ Keep PostgreSQL and the optional Typesense path as the measured baseline. First-
 
 ### Implemented on this branch
 
-- `packages/modules/order/src/service.ts`: `reconcileCommittedStockEffects` now replays the replacement-reserve and original-product-release legs for substitutions represented by persisted `OrderItem.substituteOfProductId`. It reuses the exact operation keys from the original substitution path, so a journalled success replays as a no-op. A failed reserve/release returns a specific conflict instead of being hidden.
-- `packages/modules/order/src/order.test.ts`: added regression coverage for both-leg replay and failed original-stock release.
-- `docs/API.md`, `docs/API_CONTRACT_MATRIX.md`, and `docs/modules/order.md`: corrected same-status replay wording; it adds no new `OrderEvent`, but it does attempt idempotent stock recovery.
+- `packages/modules/order/src/service.ts`: `reconcileCommittedStockEffects` replays the replacement-reserve and original-product-release legs for substitutions recorded in `OrderItem.substituteOfProductId`, reusing the original idempotency keys and surfacing failed recovery.
+- `packages/modules/order/src/order.test.ts`: added unit regression coverage for substitution replay and failed original-stock release.
+- `packages/modules/inventory/src/service.ts`: expanded the read-only store reconciliation to (a) compare active grocery-order item demand with aggregate HARD stock and flag aggregate shortfalls, (b) flag expired SOFT holds and missing SOFT expiry, and (c) inspect persisted substitution replacement promote/reserve and original-release journals, including kind/status/hash/effect snapshots.
+- `packages/modules/inventory/src/inventory.integration.test.ts`: added two disposable-PostgreSQL integration cases for open-order reservation shortfall + expired SOFT hold and for missing substitution release followed by journalled recovery.
+- Updated `docs/API.md`, `docs/API_CONTRACT_MATRIX.md`, `docs/modules/order.md`, `docs/modules/inventory.md`, and the inventory operator runbook to describe the actual recovery and read-only reconciliation contract.
 
-This is a narrow recovery improvement, not completion of issue #172. It does not add open-order SOFT/HARD reservation reconciliation, add-items recovery, a durable cross-domain outbox, or physical stock adjustment. It does not fix the separate post-checkout add-items idempotency issue #229. No schema, public endpoint, payment, or state-machine change was made.
+This advances issue #172 but does not complete it. The HARD check is aggregate only: the shared HARD bucket and standalone reserve API mean unexplained excess can be legitimate and can mask a per-order shortage. SOFT demand cannot be compared with cart contents because no durable cart-line relation exists. Post-checkout add-items is still not individually reconcilable and issue #229 is still open. No automatic stock repair, physical-count inference, new public endpoint, schema migration, payment change, or order state-machine change was made.
 
 ### Verification status
 
-The changed source and test files were reviewed through GitHub and the test assertions were authored. No local checkout, Node/pnpm environment, disposable PostgreSQL/Redis instance, test runner, typecheck, build or staging environment was available to this execution. The new tests are **not executed**. `docs/TEST_CATALOG.md` was updated for the two added direct `it` declarations (159 → 161) and the current date, following the generator's output format. The generator's `--check` mode itself was not executed; verify it with `pnpm check:docs` after checkout.
+The source and tests were reviewed through GitHub; the added tests are **not executed**. No local checkout, Node/pnpm runtime or disposable PostgreSQL/Redis environment was available, so no test, typecheck, build, lint, API-contract check or docs generator was run. `docs/TEST_CATALOG.md` was updated for two added order unit tests (159 → 161) and two added inventory integration tests (13 → 15); verify the generated catalog with `pnpm check:docs` after checkout.
 
 The latest PR head `a08ec050f55e30930cb518f7d453f2f93c3b7ca3` triggered GitHub Actions on 2026-11-19:
 - CI run [44440950744](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44440950744): gate, integration, Docker and required-result jobs failed with zero recorded steps.
