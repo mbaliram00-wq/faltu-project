@@ -36,7 +36,7 @@ import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { useHome } from '../state/HomeContext';
 import { RETURN_REASON_CODES, type Order } from '@faltu/api-client';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
 import { StatusPill } from '../components/StatusPill';
 import { useLocale } from '../i18n/LocaleProvider';
 
@@ -250,10 +250,10 @@ export function OrdersScreen() {
             {timeline ? (
               <View style={[styles.card, { borderColor: colors.border, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: space.sm, flexDirection: 'column' }]}>
                 <Text style={styles.section} accessibilityRole="header">{t('orders.timeline').replace('{id}', String(timeline.orderId).slice(0, 8))}</Text>
-                <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min')} />
+                <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min', t)} />
                 {timeline.events.length > 0 ? (
                   <Text style={[styles.mono, { marginTop: 8 }]}>
-                    {t('orders.last').replace('{status}', statusLabel(String(timeline.events[timeline.events.length - 1].toStatus)))} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString()}
+                    {t('orders.last').replace('{status}', localizedStatusLabel(String(timeline.events[timeline.events.length - 1].toStatus), t))} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString()}
                   </Text>
                 ) : null}
                 <AppButton title={t('orders.close')} variant="ghost" onPress={() => setTimeline(null)} />
@@ -285,7 +285,7 @@ export function OrdersScreen() {
                 testID="order-card"
                 accessibilityRole="button"
                 accessibilityState={{ expanded: isExpanded }}
-                accessibilityLabel={`Order ${id.slice(0, 8)}, ${n} items, ${statusLabel(status)}, ${formatPaisa(order.totalPaisa ?? 0)}`}
+                accessibilityLabel={`Order ${id.slice(0, 8)}, ${n} items, ${localizedStatusLabel(status, t)}, ${formatPaisa(order.totalPaisa ?? 0)}`}
               >
                 <View style={styles.headRow}>
                   <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]} numberOfLines={1}>
@@ -343,7 +343,7 @@ export function OrdersScreen() {
                     <View style={styles.infoRow}>
                       <Feather name="credit-card" size={14} color={colors.textMuted} />
                       <Text style={styles.infoText}>
-                        {statusLabel(orderPayments[id].status)} · {formatPaisa(orderPayments[id].amountPaisa ?? 0)}
+                        {localizedStatusLabel(orderPayments[id].status, t)} · {formatPaisa(orderPayments[id].amountPaisa ?? 0)}
                       </Text>
                     </View>
                   ) : null}
@@ -351,7 +351,7 @@ export function OrdersScreen() {
                     <View style={styles.infoRow}>
                       <Feather name="rotate-ccw" size={14} color={colors.statusWarning} />
                       <Text style={[styles.infoText, { color: colors.statusWarning }]}>
-                        Return {statusLabel(String(orderReturns[id].status ?? ''))}
+                        Return {localizedStatusLabel(String(orderReturns[id].status ?? ''), t)}
                       </Text>
                     </View>
                   ) : null}
