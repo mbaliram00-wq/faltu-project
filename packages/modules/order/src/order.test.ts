@@ -21,7 +21,6 @@ vi.mock('@faltu/db', () => {
   const deliveryProof = { findUnique: vi.fn() };
   const returnRequest = { findUnique: vi.fn() };
   const mutationRows = new Map<string, Record<string, unknown>>();
-  const mutationKeys = new Map<string, string>();
   let nextMutationId = 0;
   const orderMutationIdempotency = {
     findUnique: vi.fn(async (args: { where: { id?: string; orderId_buyerId_key?: { orderId: string; buyerId: string; key: string } } }) => {
@@ -814,7 +813,12 @@ describe('createOrder (service)', () => {
         { reserveLines, releaseLines },
       ),
     ).rejects.toThrow('db down');
-    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+    expect(releaseLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId, quantity: 1 }],
+      undefined,
+      `${orderId}:ADD_ITEMS:add-items-captured-0001:rollback`,
+    );
   });
 });
 
@@ -1213,6 +1217,7 @@ describe('addItemsToPaidOrder', () => {
       orderId,
       [{ productId, quantity: 1 }],
       buyerId,
+      'add-items-success-0001',
       { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
       new Date(paidAt.getTime() + 60_000),
     );
@@ -1245,6 +1250,7 @@ describe('addItemsToPaidOrder', () => {
         orderId,
         [{ productId, quantity: 1 }],
         buyerId, // NOT the order's buyer
+        'add-items-idor-000001',
         { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
         new Date(paidAt.getTime() + 60_000),
       ),
@@ -1271,7 +1277,7 @@ describe('addItemsToPaidOrder', () => {
     vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
     vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
     const reserveLines = vi.fn().mockResolvedValue(true);
-    const releaseLines = vi.fn().mockResolvedValue(undefined);
+    const releaseLines = vi.fn().mockResolvedValue(true);
     // The money cannot absorb the delta (captured real-PSP payment).
     const onOrderTotalIncreased = vi.fn().mockRejectedValue(
       Object.assign(new Error('Cannot raise a captured amount'), {
@@ -1284,6 +1290,7 @@ describe('addItemsToPaidOrder', () => {
         orderId,
         [{ productId, quantity: 1 }],
         buyerId,
+        'add-items-captured-0001',
         { reserveLines, releaseLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
         new Date(paidAt.getTime() + 60_000),
       ),
@@ -1310,7 +1317,7 @@ describe('addItemsToPaidOrder', () => {
     } as never);
     vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
     await expect(
-      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId, {
+      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId, 'add-items-expired-0001', {
         isFeatureEnabled: async () => true,
       }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -1318,7 +1325,7 @@ describe('addItemsToPaidOrder', () => {
 
   it('rejects when add_items_after_checkout flag off', async () => {
     await expect(
-      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId, {
+      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId, 'add-items-disabled-0001', {
         isFeatureEnabled: async (k) => k !== 'add_items_after_checkout',
       }),
     ).rejects.toMatchObject({
@@ -1349,6 +1356,7 @@ describe('addItemsToPaidOrder', () => {
         orderId,
         [{ productId, quantity: 1 }],
         strangerId,
+        'add-items-stranger-0001',
         { reserveLines, releaseLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
         new Date(paidAt.getTime() + 60_000),
       ),
