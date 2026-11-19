@@ -34,9 +34,12 @@ import { useService } from '../state/ServiceContext';
 import { useFavorites } from '../state/FavoritesContext';
 import { useCatalog } from '../state/CatalogContext';
 import { useHome } from '../state/HomeContext';
+import { useLocation } from '../state/LocationContext';
+import { searchOutletAvailabilityFor, type SearchOutletAvailability } from '../utils/searchOutletAvailability';
 
 import { ProductTile } from '../components/ProductTile';
 import { RestaurantCard } from '../components/RestaurantCard';
+import { LocationBar } from '../components/LocationBar';
 import { FiltersSheet } from '../components/FiltersSheet';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
@@ -84,6 +87,7 @@ export function SearchScreen() {
     loadingMore,
     recentSearches,
     stores,
+    deliveryByStore,
     status,
     corrected,
     loadMore,
@@ -98,6 +102,8 @@ export function SearchScreen() {
   const { handleAddToCart, dialog } = useCartConflict('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const { config, mode } = useService();
+  const { lat, lng } = useLocation();
+  const hasDeliveryPin = lat != null && lng != null;
   const { products: catalogProducts } = useCatalog();
   const { recentOrders } = useHome();
   const tileW = productTileWidth();
@@ -130,6 +136,14 @@ export function SearchScreen() {
 
   const ai = useAI();
   const { locale, t } = useLocale();
+  const deliveryLabelFor = (state: SearchOutletAvailability) => {
+    switch (state) {
+      case 'available': return t('search.deliveryAvailable');
+      case 'unavailable': return t('search.deliveryUnavailable');
+      case 'checking': return t('search.deliveryChecking');
+      default: return hasDeliveryPin ? t('search.deliveryUnknown') : t('search.deliverySetAddress');
+    }
+  };
   const voiceErrorCopy: Record<VoiceErrorCode, string> = {
     'no-speech': t('search.voiceErrorNoSpeech'),
     'speech-timeout': t('search.voiceErrorQuiet'),
@@ -263,6 +277,7 @@ export function SearchScreen() {
 
   const header = (
     <>
+      <LocationBar />
       <Text style={styles.title}>{t('search.title')}</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <TextInput
@@ -629,15 +644,20 @@ export function SearchScreen() {
       {shownStores.length > 0 ? (
         <View style={{ marginTop: 8 }}>
           <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? t('search.restaurants') : t('search.stores')}</Text>
-          {shownStores.map((s: any) => (
-            <View key={String(s.id)} testID="search-result-restaurant">
-              <RestaurantCard
-                store={s}
-                imageUrl={s.imageUrl}
-                onPress={() => (navigation as any).navigate('restaurant', { storeId: String(s.id) })}
-              />
-            </View>
-          ))}
+          {shownStores.map((s: any) => {
+            const availability = searchOutletAvailabilityFor(deliveryByStore, String(s.id), hasDeliveryPin);
+            return (
+              <View key={String(s.id)} testID="search-result-restaurant">
+                <RestaurantCard
+                  store={s}
+                  imageUrl={s.imageUrl}
+                  deliveryState={availability}
+                  deliveryLabel={deliveryLabelFor(availability)}
+                  onPress={() => (navigation as any).navigate('restaurant', { storeId: String(s.id) })}
+                />
+              </View>
+            );
+          })}
           {products.length > 0 ? (
             <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? t('search.dishes') : t('search.products')}</Text>
           ) : null}
@@ -707,6 +727,8 @@ export function SearchScreen() {
               product={item}
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}
+              orderable={searchOutletAvailabilityFor(deliveryByStore, String(item.storeId ?? ''), hasDeliveryPin) === 'available'}
+              orderabilityLabel={deliveryLabelFor(searchOutletAvailabilityFor(deliveryByStore, String(item.storeId ?? ''), hasDeliveryPin))}
               onAdd={() => {
                 logEvent('cart.quick_add', { productId: String(item.id), source: 'search', mode });
                 void handleAddToCart(String(item.id), undefined, String(item.storeId ?? ''));
