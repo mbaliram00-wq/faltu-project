@@ -18,6 +18,8 @@ interface EmptyStateViewProps {
   /** Override the body copy when the caller knows more context than the kind
    * (e.g. no delivery location is set at all, so "this address" is wrong). */
   body?: string;
+  /** Optional localized title override. */
+  title?: string;
 }
 
 const CONFIG: Record<
@@ -102,7 +104,7 @@ const CONFIG: Record<
   },
 };
 
-export function EmptyStateView({ kind, onCTA, ctaLabel, body }: EmptyStateViewProps) {
+export function EmptyStateView({ kind, onCTA, ctaLabel, body, title }: EmptyStateViewProps) {
   const { colors, radius, space } = useTheme();
   const c = CONFIG[kind];
   const cta = ctaLabel ?? c.cta;
@@ -123,7 +125,7 @@ export function EmptyStateView({ kind, onCTA, ctaLabel, body }: EmptyStateViewPr
         numberOfLines={1}
         ellipsizeMode="tail"
       >
-        {c.title}
+        {title ?? c.title}
       </Text>
       <Text style={[type.body, styles.body, { color: colors.textMuted }]}>{body ?? c.body}</Text>
       {onCTA ? (
