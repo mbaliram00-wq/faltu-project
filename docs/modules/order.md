@@ -105,7 +105,7 @@ Full bodies and examples: [API.md § orders](../API.md). Seed UUIDs: [ONBOARDING
 4. **Transitions** only if `canTransition(from, to)` in `state-machine.ts`.
 5. **Illegal transition / missing / wrong owner** → service `null` → HTTP **404** `NOT_FOUND` (not 409).
 6. **Audit:** every successful status change inserts `OrderEvent` `{ fromStatus, toStatus, actorId }` in the same transaction as the status update.
-7. **Same-status recovery:** a retry returns the committed order without appending another `OrderEvent`, while `reconcileCommittedStockEffects` replays the original idempotent terminal stock operation keys and, for persisted substituted lines, the replacement-reserve and original-release keys. A recovery failure is surfaced; this does not replace full open-order inventory reconciliation or add-items mutation recovery.
+7. **Same-status recovery:** a retry returns the committed order without appending another `OrderEvent`, while `reconcileCommittedStockEffects` replays the original idempotent terminal stock operation keys and, for persisted substituted lines, the replacement-reserve and original-release keys. A recovery failure is surfaced; this does not replace full open-order inventory reconciliation or repair payment/order mutation corruption.
 
 Primary edges for a happy path:
 
