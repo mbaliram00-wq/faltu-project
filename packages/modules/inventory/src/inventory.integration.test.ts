@@ -255,7 +255,7 @@ describe('StockOperation journal (real PG)', () => {
       }),
     ]));
     expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
-    expect((await prisma.order.findUnique({ where: { id: orderId }, select: { status: true } }))?.status).toBe('PICKING');
+    expect((await prisma.order.findUnique({ where: { id: orderId }, select: { status: true } }))?.status).toBe('PACKED');
   });
 
   it('detects an incomplete substitution release and clears it after the original journalled effect', async () => {
