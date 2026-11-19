@@ -4,11 +4,13 @@ import { readFile } from 'node:fs/promises';
 const appSource = readFile(new URL('../App.tsx', import.meta.url), 'utf8');
 
 describe('dark-store mobile data and mutation safety contracts', () => {
-  it('uses a bounded recent-order window and suppresses incomplete day totals', async () => {
+  it('uses cursor-paged store orders and a server-side daily report', async () => {
     const source = await appSource;
-    expect(source).toContain("api.listOrders({ limit: 200, sort: 'created_desc' })");
-    expect(source).toContain('setOrdersCapped(o.length >= 200)');
-    expect(source).toContain('Daily totals are hidden because the latest 200-order window may be truncated');
+    expect(source).toContain("settleRead(() => activeApi.listStoreOrderPage({ limit: 200 }))");
+    expect(source).toContain('api.listStoreOrderPage({ limit: 200, cursor })');
+    expect(source).toContain('setOrdersCapped(nextPage.hasMore)');
+    expect(source).toContain("settleRead(() => activeApi.getStoreReport(sid, 7))");
+    expect(source).toContain('reportReadAvailability !== \'available\' || !todayOpsSummary');
   });
 
   it('uses server idempotency for restock and absolute stock-count writes', async () => {
