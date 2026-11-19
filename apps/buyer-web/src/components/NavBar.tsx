@@ -98,7 +98,7 @@ export function NavBar() {
           <span className="muted" style={{ fontSize: '.65rem' }}>{t('nav.deliveringTo')}</span>
           <Link
             to="/addresses"
-            aria-label={deliveryLabel ? deliveryLabel ? `Change delivery address, ${deliveryLabel}` : t('nav.chooseAddress')}
+            aria-label={deliveryLabel ? `Change delivery address, ${deliveryLabel}` : t('nav.chooseAddress')}
             style={{ fontSize: '.8rem' }}
           >
             {deliveryLabel || t('nav.chooseAddress')}
