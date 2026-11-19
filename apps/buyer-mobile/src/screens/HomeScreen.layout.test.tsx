@@ -32,7 +32,7 @@ describe('buyer home information hierarchy', () => {
     expect(source).toContain("t('home.listed')");
     expect(source).not.toContain('title="Nearby"');
     expect(source).not.toContain('stores delivering');
-    expect(source).toContain("title={t('home.inYourStore')}");
+    expect(source).toContain("title={t('home.groceryStores')}");
     expect(source).not.toContain('Stores delivering to you');
     expect(source).toContain('layout="row"\n                    store={item}');
     expect(source).not.toContain('openNow: delivery?.openNow');
