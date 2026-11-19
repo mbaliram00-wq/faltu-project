@@ -30,7 +30,12 @@ vi.mock('@faltu/db', () => {
       const composite = args.where.orderId_buyerId_key;
       return composite ? mutationRows.get(`${composite.orderId}:${composite.buyerId}:${composite.key}`) ?? null : null;
     }),
-    findFirst: vi.fn().mockResolvedValue(null),
+    findFirst: vi.fn(async (args: { where?: { orderId?: string; state?: { notIn?: string[] } } }) => {
+      return [...mutationRows.values()].find((row) =>
+        (!args.where?.orderId || row.orderId === args.where.orderId) &&
+        (!args.where?.state?.notIn || !args.where.state.notIn.includes(String(row.state))),
+      ) ?? null;
+    }),
     create: vi.fn(async (args: { data: Record<string, unknown> }) => {
       const row = { id: `order-mutation-${++nextMutationId}`, ...args.data };
       const composite = `${row.orderId}:${row.buyerId}:${row.key}`;
@@ -1194,6 +1199,53 @@ describe('addItemsToPaidOrder', () => {
       details: { code: 'FEATURE_FLAG_UNAVAILABLE', flag: 'add_items_after_checkout' },
     });
     expect(prisma.order.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('requires an unfinished add-items mutation to resume with its original key before a new add starts', async () => {
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    await prisma.orderMutationIdempotency.create({
+      data: {
+        orderId,
+        buyerId,
+        key: 'add-items-original-0001',
+        payloadHash: 'original-payload',
+        state: 'STOCK_RESERVED',
+        stockOperationKey: `${orderId}:ADD_ITEMS:add-items-original-0001`,
+        pricedLines: [{ productId, quantity: 1, unitPricePaisa: 4500 }],
+        baseTotalPaisa: 4500,
+        addTotalPaisa: 4500,
+        windowMsRemaining: 120000,
+        expiresAt: new Date(Date.now() + 120000),
+      },
+    });
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn().mockResolvedValue({ amountPaisa: 9000 });
+
+    await expect(
+      addItemsToPaidOrder(
+        orderId,
+        [{ productId, quantity: 1 }],
+        buyerId,
+        'add-items-different-0001',
+        { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ADD_ITEMS_RECOVERY_REQUIRED', pendingMutationState: 'STOCK_RESERVED' },
+    });
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(onOrderTotalIncreased).not.toHaveBeenCalled();
+    expect(prisma.orderMutationLease.upsert).not.toHaveBeenCalled();
   });
 
   it('adds item when PAYMENT_CONFIRMED within window', async () => {
