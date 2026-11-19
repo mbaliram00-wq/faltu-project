@@ -29,7 +29,9 @@ interface ExotelAllocationResponse {
   status?: number;
   data?: {
     state?: string;
+    /** Exotel docs/examples currently spell this both `greenvn` and `green_vn`. */
     greenvn?: string;
+    green_vn?: string;
     greenvn_id?: string;
     connection_id?: string;
     usage?: string;
@@ -104,14 +106,18 @@ export function createExotelLeadAssistAllocator(options: ExotelLeadAssistOptions
 
     const payload = (await response.json().catch(() => null)) as ExotelAllocationResponse | null;
     const data = payload?.data;
+    // Exotel's own allocation examples use `greenvn`, while its response
+    // field table and DELETE/GET examples also use `green_vn`. Accept both
+    // documented spellings, but validate the value before exposing it.
+    const maskedNumber = data?.greenvn ?? data?.green_vn;
     if (
       !response.ok ||
       payload?.success !== true ||
       payload.status !== 200 ||
       data?.state !== 'active' ||
       data.usage !== 'oneway' ||
-      typeof data.greenvn !== 'string' ||
-      !/^\+91\d{8,10}$/.test(data.greenvn) ||
+      typeof maskedNumber !== 'string' ||
+      !/^\+91\d{8,10}$/.test(maskedNumber) ||
       typeof data.greenvn_id !== 'string' ||
       data.greenvn_id.length === 0
     ) {
@@ -121,7 +127,7 @@ export function createExotelLeadAssistAllocator(options: ExotelLeadAssistOptions
 
     return {
       allocationId: data.greenvn_id,
-      maskedNumber: data.greenvn,
+      maskedNumber,
     };
   };
 }
