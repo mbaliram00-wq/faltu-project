@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import express, { type Express } from 'express';
+import express, { type Express, type ErrorRequestHandler } from 'express';
+import { AppError } from '@faltu/utils/error';
 import type { Server } from 'node:http';
 
 vi.mock('@faltu/db', () => {
@@ -104,6 +105,16 @@ describe('catalog route authorization', () => {
       next();
     });
     app.use('/catalog', createCatalogRoutes() as never);
+    // Match the monolith composition root: AppError is serialized as the
+    // stable JSON API envelope rather than Express's default HTML error page.
+    const appErrorHandler: ErrorRequestHandler = (error, _req, res, next) => {
+      if (error instanceof AppError) {
+        res.status(error.statusCode).json(error.toJson());
+        return;
+      }
+      next(error);
+    };
+    app.use(appErrorHandler);
     server = app.listen(0);
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });
