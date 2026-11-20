@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { rankCandidates, memPairStatsKv, dietaryRerank, vegFit, llmRankReorder } from './acceptance.js';
 import { createOrderSchema, updateStatusSchema, requestReturnSchema } from './validators.js';
@@ -1639,6 +1640,79 @@ describe('addItemsToPaidOrder', () => {
     expect(result.paymentAmountPaisa).toBeNull();
     expect(reserveLines).toHaveBeenCalledOnce();
     expect(releaseLines).not.toHaveBeenCalled();
+  });
+
+  it('resumes COMPENSATING with the original payment failure reason', async () => {
+    const recoveryOrderId = crypto.randomUUID();
+    const key = 'add-items-recover-payment-missing-0001';
+    const lines = [{ productId, quantity: 1 }];
+    const payloadHash = createHash('sha256')
+      .update(JSON.stringify({
+        operation: 'ADD_ITEMS',
+        orderId: recoveryOrderId,
+        buyerId,
+        lines: [{ productId, quantity: 1, customizations: [] }],
+      }))
+      .digest('hex');
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: recoveryOrderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      paymentMethod: 'PREPAID',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    await prisma.orderMutationIdempotency.create({
+      data: {
+        orderId: recoveryOrderId,
+        buyerId,
+        key,
+        payloadHash,
+        state: 'COMPENSATING',
+        lastErrorCode: 'ADD_ITEMS_PAYMENT_MISSING',
+        stockOperationKey: `${recoveryOrderId}:ADD_ITEMS:${key}`,
+        pricedLines: [{ productId, quantity: 1, unitPricePaisa: 4500 }],
+        baseTotalPaisa: 4500,
+        addTotalPaisa: 4500,
+        windowMsRemaining: 120000,
+        expiresAt: new Date(Date.now() + 120000),
+      },
+    });
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    const reserveLines = vi.fn();
+
+    await expect(
+      addItemsToPaidOrder(
+        recoveryOrderId,
+        lines,
+        buyerId,
+        key,
+        { releaseLines, reserveLines, isFeatureEnabled: async () => true },
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ADD_ITEMS_PAYMENT_MISSING' },
+    });
+
+    expect(releaseLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId, quantity: 1 }],
+      undefined,
+      `${recoveryOrderId}:ADD_ITEMS:${key}:rollback`,
+    );
+    expect(reserveLines).not.toHaveBeenCalled();
+    await expect(
+      prisma.orderMutationIdempotency.findUnique({
+        where: { orderId_buyerId_key: { orderId: recoveryOrderId, buyerId, key } },
+      }),
+    ).resolves.toMatchObject({
+      state: 'FAILED',
+      lastErrorCode: 'ADD_ITEMS_PAYMENT_MISSING',
+    });
   });
 
   it('compensates PREPAID stock when payment synchronization is not configured', async () => {
