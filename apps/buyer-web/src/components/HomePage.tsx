@@ -200,12 +200,13 @@ export function HomePage() {
                 }
               />
             ) : (
-              <div className="product-grid">
-                {homeProducts.map((p) => (
-                  <ProductCard key={p.id} product={p as ProductCardProduct} storeId={selectedStoreId} />
-                ))}
-              </div>
-              {products.length > HOME_PRODUCT_PREVIEW_COUNT && (
+              <>
+                <div className="product-grid">
+                  {homeProducts.map((p) => (
+                    <ProductCard key={p.id} product={p as ProductCardProduct} storeId={selectedStoreId} />
+                  ))}
+                </div>
+                {products.length > HOME_PRODUCT_PREVIEW_COUNT && (
                 <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1rem' }}>
                   <Link to="/search" className="filter-chip" aria-label={t('home.searchAllProducts')}>
                     {t('home.searchAllProducts')}
