@@ -1,13 +1,40 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { createOpsSection } from './sections/ops-section.js';
+
+// Session and socket helpers are stubbed so the module boots logged-out and the
+// OTP login flow below can be driven entirely through the UI.
+vi.mock('@faltu/utils/login-otp', () => ({
+  LoginOtpError: class extends Error {},
+  clearLegacyAuthStorage: () => {},
+  readCsrfHeader: () => ({}),
+  restoreBrowserSession: async () => null,
+  sendLoginOtp: async () => ({ resendAfter: 30 }),
+  verifyLoginOtp: async () => ({ role: 'admin', token: 'ws-handshake-token' }),
+}));
+vi.mock('@faltu/utils/ws', () => ({ connectOpsSocket: () => ({ close: () => {} }) }));
 import type { OpsMetrics } from '@faltu/api-client';
 import { captureActiveControl, captureFocusLocator, captureFormControls, focusDialog, handleDialogKeydown, restoreActiveControl, restoreFocusLocator, restoreFormControls, setDialogBackgroundInert } from './lib/dom-interaction.js';
 import { createLatestRequestGuard } from './lib/latest-request.js';
 
 beforeAll(() => {
   document.body.innerHTML = '<div id="app"></div>';
-  globalThis.fetch = vi.fn(async () => new Response('{}', { status: 200 })) as never;
+  // Shape-aware endpoint stubs so a signed-in refresh() can complete.
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(typeof input === 'string' ? input : String(input)).pathname;
+    if (path === '/me') return new Response(JSON.stringify({ sub: 'admin-1', role: 'admin' }), { status: 200 });
+    if (path === '/ops/alerts') {
+      return new Response(JSON.stringify({ slaBreaches: [], moneyExceptions: [] }), { status: 200 });
+    }
+    if (path === '/ops/metrics') {
+      return new Response(
+        JSON.stringify({ velocity: { perMinute: 0 }, fleet: null, activeByStatus: {}, topSurgeZones: [], errors: null }),
+        { status: 200 },
+      );
+    }
+    if (path === '/readyz' || path === '/health') return new Response('{}', { status: 200 });
+    return new Response('[]', { status: 200 });
+  }) as never;
 });
 
 describe('admin-web boot', () => {
@@ -175,5 +202,30 @@ describe('latest request guard', () => {
 
     guard.invalidate();
     expect(isLatestCurrent()).toBe(false);
+  });
+});
+
+
+describe('admin signed-in workspace', () => {
+  it('hides the login form once an admin session is established', async () => {
+    vi.resetModules();
+    document.body.innerHTML = '<div id="app"></div>';
+    await import('./main');
+    await new Promise((r) => setTimeout(r, 50));
+    const phone = document.querySelector<HTMLInputElement>('#auth-phone');
+    if (!phone) throw new Error('login form not rendered');
+    phone.value = '9999999999';
+    (document.querySelector('#auth-send') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 20));
+    (document.querySelector('#auth-verify') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 120));
+    const html = document.querySelector('#app')?.innerHTML ?? '';
+    expect(html).toContain('panel-overview'); // workspace rendered
+    expect(html).toContain('Sign out');
+    // Regression: the logged-out login form must not leak into the workspace.
+    expect(html).not.toContain('We text a code to a provisioned admin number');
+    expect(html).not.toContain('id="auth-phone"');
+    expect(html).not.toContain('id="auth-send"');
+    expect(html).not.toContain('Administrator sign in');
   });
 });

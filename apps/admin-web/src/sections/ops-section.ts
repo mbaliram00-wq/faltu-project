@@ -49,6 +49,9 @@ export function createOpsSection(deps: OpsSectionDeps) {
       let nextMetrics: OpsMetrics | null;
       try {
         nextMetrics = await deps.fetchMetrics();
+        // A malformed-but-200 payload must degrade to null, not crash render()
+        // mid-template (that froze the whole console on its previous frame).
+        if (nextMetrics && (!nextMetrics.velocity || !nextMetrics.activeByStatus || !nextMetrics.topSurgeZones)) nextMetrics = null;
       } catch {
         nextMetrics = null;
       }
@@ -58,7 +61,7 @@ export function createOpsSection(deps: OpsSectionDeps) {
       try {
         const alerts = await deps.fetchAlerts();
         if (requestGeneration !== metricsRequestGeneration) return;
-        breaches = alerts.slaBreaches;
+        breaches = alerts.slaBreaches ?? [];
         moneyExceptions = alerts.moneyExceptions ?? [];
       } catch {
         if (requestGeneration !== metricsRequestGeneration) return;
