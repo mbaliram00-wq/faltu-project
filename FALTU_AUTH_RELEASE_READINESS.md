@@ -1,7 +1,8 @@
 # Faltu Authentication — Release Readiness Report
 
-**Date:** 2026-10-28
-**Status:** Conditionally ready for buyer/partner traffic. Privileged operations blocked.
+**Baseline report:** 2026-10-28  
+**Last reconciled:** 2026-11-17  
+**Status:** Conditional; see the current addendum below. Privileged operations remain blocked.
 
 ## 1. Verified findings
 
@@ -57,7 +58,10 @@
 - Production env: `OTP_HMAC_SECRET` (≥32 chars), `SMS_WEBHOOK_URL`, `AUTH_DEV_LOGIN=0`, `NODE_ENV=production`, explicit `CORS_ORIGINS`, `REDIS_URL`.
 - Mobile apps require native rebuild for `expo-secure-store`.
 
-## 4. Test results
+## 4. Historical test results — 2026-10-28 baseline
+
+The results below belong to the original 2026-10-28 report snapshot. They are not evidence that later authentication changes, current `master`, or the follow-up outlet-switch branch have passed. Use exact-head CI logs for any release decision.
+
 
 | Command | Result |
 |---|---|
@@ -116,17 +120,34 @@ Not run: `pnpm verify` (full suite), real browser tests (no Playwright), device 
 
 **Overall:** Faltu authentication is not fully production-ready. It is conditionally ready for buyer and partner traffic. Privileged operations remain blocked pending MFA and provisioning controls.
 
-## 9. Source reconciliation addendum — 2026-11-17
+## 9. Current source reconciliation — 2026-11-17
 
-The mechanism summary above has been corrected against `docs/AUTHENTICATION.md` and `packages/utils/src/auth.ts`: end-user access credentials are opaque Redis-backed sessions, not HS256 JWTs.
+### Phase 1 status
 
-Phase 1 hardening is being delivered on branch `fix/auth-phase1-hardening-2026-11-17`:
-- CSRF bypass requires a server-recorded, successfully resolved bearer authentication source. Arbitrary Authorization-header presence no longer exempts cookie requests.
-- The HTTP account guard now compares the current database role with the role stored in the session. A mismatch returns 401 and revokes the session family.
-- Regression tests cover the CSRF header cases and changed-role decisions.
-- New refresh credentials bind the issuance role; a mismatch or a pre-upgrade role-less refresh record returns 401 and revokes the family where possible. Users holding pre-upgrade refresh credentials must complete OTP sign-in once after rollout.
-- Source comments and authentication docs use opaque-session terminology.
+The authentication hardening described in PR [#276](https://github.com/mbaliram00-wq/faltu-project/pull/276) was **merged** on 2026-11-17 in commit `7d963d9c251c0b4160e6e64d59fdd3cebd278464`. It is part of the inspected current-master baseline `176a4eb9ed4a7ae9dc2c6829425e8d4dfe89b2c7`.
 
-These changes are on a review branch, not yet merged. The tests have been authored but **not run**. GitHub Actions attempts inspected for the current repository state have failed before job execution (runner id zero and no steps); no passing result is claimed. Browser and Android verification are also outstanding.
+Merged behavior:
+- Cookie CSRF exemption requires a successfully resolved bearer session recorded by middleware; arbitrary Authorization header presence is not sufficient.
+- The request account guard compares the Redis session role with the current PostgreSQL `User.role`; mismatch returns 401 and revokes the session family.
+- Newly issued refresh credentials bind the role at issuance. Role-less legacy refresh rows are consumed and rejected; affected users must authenticate by OTP once after rollout.
+- Current auth guides describe opaque Redis sessions rather than JWTs.
 
-This addendum does not establish that a production SMS provider is configured or that any production environment has been tested. Keep the production SMS delivery test, rider/staff provisioning, privileged MFA and exact-head CI as release gates.
+### Follow-up defect found after the merge
+
+A new source review found a P1 outlet-switch defect in `packages/modules/catalog/src/routes.ts`: `POST /me/switch-store` passed `user.jti` (the shared login-family ID) to `updateSession`, which expects `user.sessionId` (the current token-specific Redis session key). These values diverge after refresh rotation, so switching outlets could silently update the wrong/non-existent key.
+
+The follow-up branch `fix/auth-switch-store-session-scope-2026-11-17` now updates `user.sessionId` rather than the shared `jti`, and fails closed when the active session identifier or Redis adapter is unavailable. It also removes the handler's unsupported `req.cookies` lookup and empty `Set-Cookie` write. Bearer callers receive the same token; cookie callers retain their existing HttpOnly cookie and receive no token field. Mobile/web callers reload the selected outlet context. Regression tests cover distinct `sessionId`/`jti` values and the absence of a `Set-Cookie` response; a full browser cookie integration test remains outstanding.
+
+**Follow-up branch is not merged and has not been executed by a test runner.** Do not treat the added test as passing.
+
+### Current verification and release gates
+
+- The GitHub connector returned no combined status checks or workflow runs attached to the inspected current-master commit. This is not proof of a pass or failure.
+- Shell execution, Vitest, build, Postgres/Redis integration, browser automation and Android device tests were not run during this reconciliation.
+- The test result table in §4 is historical and does not cover the post-2026-10-28 authentication changes.
+- Keep production OTP rollout blocked until a real SMS provider is configured and end-to-end delivery, provider failure and spend controls are verified.
+- Keep rider dispatch dependent on a persisted approval/eligibility lifecycle; OTP or `User.role='rider'` does not establish KYC or work eligibility.
+- Keep privileged refunds, payouts, role changes and dispatch overrides restricted until a backend-enforced MFA/step-up mechanism and audit trail exist.
+- Complete exact-head backend/unit/integration tests, browser CSRF/refresh tests and Android session lifecycle tests before releasing the follow-up branch.
+
+For the current source findings and precise verification commands, see [FALTU_AUTH_AUDIT.md](FALTU_AUTH_AUDIT.md).

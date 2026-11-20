@@ -13,13 +13,13 @@ World-class here means an operator finishes the real job faster, with fewer mist
 
 One install for grocery / dark-store ops. Session role picks the queue. Tabs do not rebuild mid-task.
 
-| JWT role today | Surface | Home |
+| Session role today | Surface | Home |
 |---|---|---|
 | `picker` | Faltu Picker | Claims assigned grocery work, records picked quantities, handles substitutions and progresses only its own claimed task |
 | `packer` | Faltu Picker | Reads claimed work and seals a picker-claimed order; no picklist writes or task claiming |
 | `partner`, `manager`, anyone else | Dark Store Console Ops | Store acceptance, inventory, permitted cancellation and dispatch; floor progress is read-only |
 
-Owner, inventory manager, and store staff are jobs in the target model. They are not JWT roles. Do not paint a tab for a role the token cannot enforce. See `research/BACKEND_REQUIREMENTS.md`.
+Owner, inventory manager, and store staff are jobs in the target model. They are not session roles. Do not paint a tab for a role the session role cannot enforce. See `research/BACKEND_REQUIREMENTS.md`.
 
 Header, every screen: store **name**, person role, Open/Closed from `openNow`. If the name has not loaded, say unknown. Do not lead with an 8-character store id once `store.name` exists.
 
@@ -101,7 +101,7 @@ Shipped 2026-10-08, with new API (all documented in `docs/openapi.yml` + `docs/A
 5. `Product.barcode` / `Product.location`: scan input (typed GTIN) → `GET /stores/:storeId/scan`; shelf shows only when set.
 6. Picklist: created at `STORE_ACCEPTED`; only Faltu Picker can update per-line `pickedQty` through `PATCH /orders/:id/picklist/item`; partner/manager views are read-only.
 7. Picker lock: `Order.pickerId` set on first pick; only that picker can progress or substitute the task; a competing picker gets 409. A packer may seal only after a picker claim.
-8. Store switch: `GET /me/stores` + `POST /me/switch-store` → new token (mobile Profile, web header).
+8. Store switch: `GET /me/stores` + `POST /me/switch-store` → update the current Redis access-session's outlet scope (mobile Profile, web header); no token rotation.
 
 Shipped 2026-10-08, batch 2 (real endpoints, E2E-verified):
 

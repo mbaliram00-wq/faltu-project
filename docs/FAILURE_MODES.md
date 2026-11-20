@@ -3,7 +3,7 @@
 **Last Updated:** 2026-07-24
 **Status: Partial**
 
-> Taxonomy for production thinking. Stage 1 mitigations that **exist in code**: global rate limit, JWT auth on domain
+> Taxonomy for production thinking. Stage 1 mitigations that **exist in code**: global rate limit, opaque Redis-backed session auth on domain
 > routes, payment `gatewayTxId` idempotency, order state machine + OrderEvent, health checks (DB/Redis), structured
 > logging with `requestId`. Multi-service circuit breakers, saga compensations, and PSP webhooks are largely **Planned**.
 
@@ -79,37 +79,38 @@ graph TB
 - Enforce `request.auth != null` on every collection path
 - Quarterly audit of all Firestore Security Rules
 
-### FM-16: JWT Algorithm Confusion (alg: none Attack)
+### FM-16: Opaque Bearer Session Theft / Replay (Current Stage 1)
 
-**What happens:** Attacker crafts a JWT with `"alg": "none"` that the verification library accepts as valid. Complete account takeover on any endpoint using the forged token.
-
-**Detection:**
-
-- Successful API calls with no corresponding login event
-- JWT with `alg: none` in audit logs
-
-**Root cause:** JWT verification does not explicitly whitelist permitted algorithms.
-
-**Mitigation:**
-
-- Always pass `algorithms: ['RS256', 'ES256']` to every `jwt.verify()` call
-- Reject any algorithm outside the whitelist
-
-### FM-17: Refresh Token Family Lockout Due to Network Race
-
-**What happens:** Legitimate client and attacker both hold the same refresh token. Client refreshes first (network response lost). Attacker uses the still-valid old token. Server revokes the entire token family. Legitimate user is locked out permanently.
+**What happens:** An attacker obtains a valid raw access credential from a compromised device, clipboard, debug screen, proxy, crash report or log and replays it while its Redis session remains active. Opaque tokens are not proof-of-possession credentials.
 
 **Detection:**
+- Investigate unexpected session creation, refresh failures and account activity reported by the user.
+- Search logs only for redacted credential fields and request IDs; never log or paste the raw token.
+- Review account/device context where it is actually captured. Do not assume a complete device inventory exists.
 
-- User reports "signed out everywhere" unexpectedly
-- Support tickets for "can't log in" spike after network events
-
-**Root cause:** Strict refresh token rotation without grace period for the previous token. Network partitions look identical to theft.
+**Root cause:** Bearer credentials can be replayed by anyone who obtains the raw value. Stage 1 does not bind the access credential to a device key.
 
 **Mitigation:**
+- Require HTTPS for all production API traffic.
+- Use platform secure storage on supported native clients; use HttpOnly, Secure, SameSite cookies plus CSRF protection for browser sessions.
+- Do not use pasted credentials on shared devices or in production workflows.
+- Keep access credentials opaque and Redis-backed; enforce expiry and session-family revocation; rotate single-use refresh credentials.
+- Revoke the affected session family when compromise is suspected. Privileged step-up/MFA and DPoP remain unimplemented release gaps, not current controls.
 
-- Accept previous refresh token within 30s grace window
-- Revoke family only if old token used AFTER grace window expires
+### FM-17: Refresh Rotation and Lost-Response Recovery
+
+**What happens:** A refresh credential is single-use. If the server consumes it and creates a successor but the response is lost, the client no longer has a valid refresh credential. A retry with the old value is rejected and the client may need to complete phone OTP sign-in again.
+
+**Detection:**
+- Monitor refresh failures and OTP re-authentication reports after network interruption.
+- Distinguish an expired/consumed credential from a Redis or database outage; do not log the credential itself.
+
+**Root cause:** Strict atomic single-use rotation prevents replay but does not currently provide a durable retry response for a lost successful response.
+
+**Mitigation:**
+- Keep single-use consumption fail-closed; do **not** add a broad grace window that makes a stolen previous credential replayable.
+- Design retry-safe rotation only with a server-generated idempotency key and a bounded, securely stored successor response bound to the same client/session context.
+- Until that exists, handle refresh failure as a recoverable sign-in state and require OTP re-authentication rather than silently creating a new session.
 
 ## Critical Failures (Revenue / Data Loss Risk)
 

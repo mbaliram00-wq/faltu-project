@@ -9,14 +9,14 @@
 
 | Method | Path | Auth | Behavior |
 | --- | --- | --- | --- |
-| `GET` | `/config/cities` | JWT | List built-in cities (merged with Redis if set) |
-| `GET` | `/config/cities/:slug` | JWT | One city (`gurgaon`, `bangalore`) |
-| `GET` | `/config/serviceability` | JWT | `?lat=&lng=` (+ optional `citySlug`, `storeId`) |
-| `GET` | `/config/promos` | JWT | List enabled promo codes (Stage 15) |
-| `GET` | `/config/promos/:code` | JWT | One promo |
+| `GET` | `/config/cities` | opaque session | List built-in cities (merged with Redis if set) |
+| `GET` | `/config/cities/:slug` | opaque session | One city (`gurgaon`, `bangalore`) |
+| `GET` | `/config/serviceability` | opaque session | `?lat=&lng=` (+ optional `citySlug`, `storeId`) |
+| `GET` | `/config/promos` | opaque session | List enabled promo codes (Stage 15) |
+| `GET` | `/config/promos/:code` | opaque session | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update Redis overlay (Stage 16) |
-| `GET` | `/config/flags` | JWT | List built-in flags merged with PostgreSQL rows and the Redis overlay |
-| `GET` | `/config/flags/:key` | JWT | One effective flag; PostgreSQL rows are cached for 60s when configured, Redis overlay wins |
+| `GET` | `/config/flags` | opaque session | List built-in flags merged with PostgreSQL rows and the Redis overlay |
+| `GET` | `/config/flags/:key` | opaque session | One effective flag; PostgreSQL rows are cached for 60s when configured, Redis overlay wins |
 | `PATCH` | `/config/flags/:key` | admin | Validated flag patch; writes PostgreSQL + Redis when configured and publishes cache invalidation |
 
 ## City fields (lite)

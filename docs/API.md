@@ -571,7 +571,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/stores/:storeId/approve` | admin | Stamps `Store.approvedAt` — a self-registered restaurant (via `/auth/partner/register`) can then open intake. Idempotent. |
 | `GET` | `/stores/:storeId/scan?barcode=` | session | Exact GTIN → product, 404 unknown. |
 | `GET` | `/me/stores` | authenticated partner session | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt` — null = pending admin approval). |
-| `POST` | `/me/switch-store` | authenticated partner session | Body `{ storeId }` → new token scoped to that store. |
+| `POST` | `/me/switch-store` | authenticated partner session | Body `{ storeId }` → updates the active Redis access-session scope in place. Bearer clients receive the same token; cookie clients keep their existing HttpOnly cookie unchanged. No new credential is minted. |
 | `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock · `includeUnlisted=true` also returns 86'd rows (`listed=false`) — partner/manager (own store) or admin only |
 | `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |
 | `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |

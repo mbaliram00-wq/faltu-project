@@ -64,7 +64,7 @@ function AdminConsole() {
   const { width } = useWindowDimensions();
   const { state, actions } = useAdmin();
   const [tab, setTab] = useState<Surface | 'home'>('home');
-  const [jwt, setJwt] = useState('');
+  const [sessionToken, setSessionToken] = useState('');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [otpPhase, setOtpPhase] = useState<'phone' | 'otp'>('phone');
@@ -227,8 +227,8 @@ function AdminConsole() {
           {showPaste ? <TextInput
             style={s.input}
             multiline
-            value={jwt}
-            onChangeText={setJwt}
+            value={sessionToken}
+            onChangeText={setSessionToken}
             placeholder="pnpm mint-token admin"
             autoCapitalize="none"
             autoCorrect={false}
@@ -236,12 +236,12 @@ function AdminConsole() {
             accessibilityLabel={t('connectHint')}
           /> : null}
           <TouchableOpacity
-            style={[s.primaryBtn, { opacity: jwt.trim() ? 1 : 0.5 }]}
+            style={[s.primaryBtn, { opacity: sessionToken.trim() ? 1 : 0.5 }]}
             activeOpacity={0.8}
-            disabled={!jwt.trim()}
-            onPress={() => actions.connect(jwt)}
+            disabled={!sessionToken.trim()}
+            onPress={() => actions.connect(sessionToken)}
             accessibilityRole="button"
-            accessibilityState={{ disabled: !jwt.trim() }}
+            accessibilityState={{ disabled: !sessionToken.trim() }}
             accessibilityLabel={t('connectAction')}
           >
             <Text style={s.primaryBtnText}>{t('connectAction')}</Text>

@@ -10,26 +10,26 @@
 
 | Method | Path | Auth | Behavior |
 | --- | --- | --- | --- |
-| `GET` | `/cart` | JWT | Current cart |
-| `GET` | `/cart/stock-check` | JWT | Stage 25 AVAILABLE vs line qty |
-| `POST` | `/cart/trim-stock` | JWT | Stage 26 reduce qtys / drop zero-stock lines |
-| `GET` | `/cart/pin` | JWT | Stage 27/49 saved pin + optional `label` |
-| `PUT` | `/cart/pin` | JWT | Stage 27/49 save lat/lng/citySlug/label |
-| `DELETE` | `/cart/pin` | JWT | Stage 27 clear pin |
-| `PUT` | `/cart` | JWT | Replace `{ storeId, items[] }` — items support `customizations[]` |
-| `POST` | `/cart/items` | JWT | Add/merge line (Stage 44 stock cap); optional `customizations[]` |
-| `PATCH` | `/cart/items` | JWT | Stage 50 bulk set quantities |
-| `PATCH` | `/cart/items/:productId` | JWT | Stage 22/41 set qty (0 removes; stock cap) |
-| `DELETE` | `/cart/items/:productId` | JWT | Remove line |
-| `DELETE` | `/cart` | JWT | Clear |
-| `POST` | `/cart/quote` | JWT | Read-only, buyer-bound server quote; 120s expiry; no order or HARD stock reservation |
-| `POST` | `/cart/checkout` | JWT | Requires a valid `quoteId` from `/cart/quote`; revalidates cart/options/stock/prices before order creation; quote cannot be omitted |
-| `POST` | `/cart/reorder` | JWT | Fill cart from past order (optional `orderId`; else last DELIVERED) |
-| `GET` | `/favorites` | JWT | Stage 19/36/47 list; `name`; optional `?storeId=` |
-| `POST` | `/favorites` | JWT | Stage 19 save `{ storeId, productId }` |
-| `DELETE` | `/favorites` | JWT | Stage 30 clear all (`cleared`) |
-| `POST` | `/favorites/to-cart` | JWT | Stage 23/42/45/48 → cart (+ `quantity?`) |
-| `DELETE` | `/favorites/:productId` | JWT | Stage 19 unsave |
+| `GET` | `/cart` | opaque session | Current cart |
+| `GET` | `/cart/stock-check` | opaque session | Stage 25 AVAILABLE vs line qty |
+| `POST` | `/cart/trim-stock` | opaque session | Stage 26 reduce qtys / drop zero-stock lines |
+| `GET` | `/cart/pin` | opaque session | Stage 27/49 saved pin + optional `label` |
+| `PUT` | `/cart/pin` | opaque session | Stage 27/49 save lat/lng/citySlug/label |
+| `DELETE` | `/cart/pin` | opaque session | Stage 27 clear pin |
+| `PUT` | `/cart` | opaque session | Replace `{ storeId, items[] }` — items support `customizations[]` |
+| `POST` | `/cart/items` | opaque session | Add/merge line (Stage 44 stock cap); optional `customizations[]` |
+| `PATCH` | `/cart/items` | opaque session | Stage 50 bulk set quantities |
+| `PATCH` | `/cart/items/:productId` | opaque session | Stage 22/41 set qty (0 removes; stock cap) |
+| `DELETE` | `/cart/items/:productId` | opaque session | Remove line |
+| `DELETE` | `/cart` | opaque session | Clear |
+| `POST` | `/cart/quote` | opaque session | Read-only, buyer-bound server quote; 120s expiry; no order or HARD stock reservation |
+| `POST` | `/cart/checkout` | opaque session | Requires a valid `quoteId` from `/cart/quote`; revalidates cart/options/stock/prices before order creation; quote cannot be omitted |
+| `POST` | `/cart/reorder` | opaque session | Fill cart from past order (optional `orderId`; else last DELIVERED) |
+| `GET` | `/favorites` | opaque session | Stage 19/36/47 list; `name`; optional `?storeId=` |
+| `POST` | `/favorites` | opaque session | Stage 19 save `{ storeId, productId }` |
+| `DELETE` | `/favorites` | opaque session | Stage 30 clear all (`cleared`) |
+| `POST` | `/favorites/to-cart` | opaque session | Stage 23/42/45/48 → cart (+ `quantity?`) |
+| `DELETE` | `/favorites/:productId` | opaque session | Stage 19 unsave |
 
 Adding an item from a different store returns **409 `CART_STORE_MISMATCH`** and preserves the existing cart. The buyer must explicitly clear/replace the cart first; UI conflict dialogs perform the clear only after confirmation. Reorder remains a separate explicit cart replacement operation. Checkout uses composition-root `createOrder` (reserve + price).
 Checkout quote flow:

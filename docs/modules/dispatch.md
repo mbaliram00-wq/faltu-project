@@ -22,7 +22,7 @@ Writes `DispatchAssignment` and advances order **PACKED → ASSIGNED** via injec
 | `POST` | `/dispatch/location` | rider | GPS ping `{ lat, lng, at?, vehicleType?, speed?, heading?, accuracy?, batteryLevel? }` → Redis/memory. Validated per LOCATION_INGESTION.md: bounds + 30s freshness + 422 `SPEED_ANOMALY` (>250 km/h reported) / `HEX_JUMP_ANOMALY` (>250 km/h derived teleport); bad points never stored; 1 ping/5s per rider → 429 `RATE_LIMITED` + `Retry-After: 5` |
 | `GET` | `/dispatch/location/:riderId` | rider (self) / ops / buyer (assigned rider) | One location |
 | `GET` | `/dispatch/locations` | ops / rider | Pool (or self) locations |
-| `GET` | `/dispatch/assignments/:orderId` | JWT ops | Assignment row |
+| `GET` | `/dispatch/assignments/:orderId` | opaque session ops | Assignment row |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Rule-based surge multiplier + demand/supply breakdown (DYNAMIC_PRICING.md fallback formula; feeds Delivery Matching `surgeMultiplier` factor) |
 | `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }` — upsert assignment + status |
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | FIFO PACKED; score = load×10 + km to store (when GPS known) |
@@ -80,7 +80,7 @@ of silently changing who gets the order.
 | Role | Scope |
 | --- | --- |
 | `admin`, `support` | every store (ops view) |
-| `partner`, `manager` | their own store (`JWT.storeId`; a missing claim yields an empty list) |
+| `partner`, `manager` | their own store (`session storeId`; a missing claim yields an empty list) |
 | `rider` | **only their own assignments** (`dispatch.riderId = caller`) |
 
 A rider is not staff of any store: before the W6 fix, the queue exposed every store's order ids,

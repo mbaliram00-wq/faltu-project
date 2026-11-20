@@ -4,7 +4,7 @@ import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/
 import { short } from '@faltu/utils/ui';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { prisma, Prisma } from '@faltu/db';
-import { updateSession, type SessionKv } from '@faltu/utils/auth';
+import { updateSession, type AtomicSessionKv } from '@faltu/utils/auth';
 import * as service from './service.js';
 import { listRecommendations } from './recommendations.js';
 import { getHomeFeed } from './feed.js';
@@ -627,15 +627,22 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         select: { id: true, name: true },
       });
       if (!store) throw forbidden('Not your store');
-      const kv = (req as unknown as { app: { locals: { sessionKv?: SessionKv } } }).app.locals.sessionKv;
-      if (user.jti && kv) await updateSession(kv, user.jti, { storeId: store.id });
-      const presented =
-        (req.headers['authorization']?.startsWith('Bearer ') ? req.headers['authorization'].slice(7) : undefined) ??
-        (req as unknown as { cookies?: Record<string, string> }).cookies?.['faltu_session'];
-      const token = presented ?? '';
-      const secure = process.env['NODE_ENV'] === 'production' ? '; Secure' : '';
-      res.append('Set-Cookie', `faltu_session=${token}; HttpOnly; Max-Age=86400; Path=/; SameSite=Strict${secure}`);
-      res.json({ token, storeId: store.id, storeName: store.name });
+      const kv = (req as unknown as { app: { locals: { sessionKv?: AtomicSessionKv } } }).app.locals.sessionKv;
+      // `jti` is the shared login-family revocation id. After refresh rotation it
+      // intentionally differs from this token's Redis session key (`sessionId`).
+      // Update the active credential's record; otherwise outlet switching silently
+      // targets a non-existent key after the first refresh.
+      if (!user.sessionId || !kv) throw forbidden('Active session scope is unavailable');
+      const updated = await updateSession(kv, user.sessionId, { storeId: store.id });
+      if (!updated) throw forbidden('Active session has expired; authenticate again');
+      // Bearer clients already hold the raw opaque token; return it unchanged.
+      // Cookie-authenticated clients keep their existing HttpOnly cookie. The raw
+      // token is intentionally not recoverable from Redis, so never emit an empty
+      // legacy cookie or attempt to mint a replacement during an in-place scope update.
+      const token = req.headers['authorization']?.startsWith('Bearer ')
+        ? req.headers['authorization'].slice(7)
+        : undefined;
+      res.json({ ...(token ? { token } : {}), storeId: store.id, storeName: store.name });
     }),
   );
 
@@ -1080,7 +1087,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         outlets = pick(all);
       } else {
         // Managers see only the outlet with a currently active, DB-backed
-        // Staff assignment. Never infer financial access from a JWT storeId.
+        // Staff assignment. Never infer financial access from a session storeId.
         if (!user.storeId || !(await canManageCatalogStore(user, user.storeId))) {
           throw forbidden('Not allowed to view this store business report');
         }

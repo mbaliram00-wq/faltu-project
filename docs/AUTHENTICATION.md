@@ -83,7 +83,7 @@ Swiggy's owner app: registered phone → OTP → "enter restaurant details" → 
 | 2 | `POST /auth/otp/verify` `{ phone, code, role: "partner" }` | Creates `User(role=partner)` + the first `Store` — closed (`isOpen=false`, `intakeMode=CLOSED`) and **unapproved** (`approvedAt = null`). Response: `{ token, refreshToken, userId, role, storeId, outlets[] }`. |
 | 3 | `POST /stores/:storeId/approve` (admin) | Stamps `Store.approvedAt`. Until then the partner gets 403 on `PATCH /stores/:storeId/open` and `.../intake` — a restaurant cannot approve itself. |
 | 4 | `GET /me/stores` | The partner's outlets (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt`). |
-| 5 | `POST /me/switch-store` `{ storeId }` | Re-mints the opaque session scoped to that outlet — same session family, so logout revokes it too. |
+| 5 | `POST /me/switch-store` `{ storeId }` | Updates the current access-session record's active outlet scope in Redis. Bearer callers receive the same opaque token; cookie callers keep their existing HttpOnly cookie unchanged (no empty or replacement cookie is set). No access or refresh credential is minted, and the shared session family remains unchanged for logout/revocation. |
 
 ## 4. Local demo-session minting
 
