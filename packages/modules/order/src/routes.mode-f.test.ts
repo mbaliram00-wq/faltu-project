@@ -73,7 +73,7 @@ const row = {
   createdAt: new Date(),
   updatedAt: new Date(),
   version: 1,
-  pickerId: null,
+  pickerId: null as string | null,
   items: [{ id: 'item-1', productId: 'product-1', quantity: 1, unitPricePaisa: 100 }],
   store: { name: 'Test Kitchen', lat: null, lng: null },
 };
