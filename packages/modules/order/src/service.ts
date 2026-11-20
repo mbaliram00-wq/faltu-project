@@ -987,18 +987,6 @@ export async function addItemsToPaidOrder(
   deps: OrderServiceDeps = {},
   now: Date = new Date(),
 ): Promise<AddItemsResult> {
-  if (!deps.isFeatureEnabled) {
-    throw conflict('Feature gate unavailable: add_items_after_checkout', {
-      code: 'FEATURE_FLAG_UNAVAILABLE',
-      flag: 'add_items_after_checkout',
-    });
-  }
-  if (!(await deps.isFeatureEnabled('add_items_after_checkout'))) {
-    throw conflict('Feature disabled: add_items_after_checkout', {
-      code: 'FEATURE_DISABLED',
-      flag: 'add_items_after_checkout',
-    });
-  }
   if (!ADD_ITEMS_IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
     throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]', {
       code: 'INVALID_IDEMPOTENCY_KEY',
@@ -1037,6 +1025,10 @@ export async function addItemsToPaidOrder(
       pendingMutationState: pendingBeforeLease.state,
     });
   }
+
+  // A new key may start only while the flag is enabled. Existing in-flight
+  // mutations are deliberately allowed through to their idempotent recovery.
+  if (!existing) await assertNewMutationAllowed();
 
   const leaseToken = randomUUID();
   const acquired = await repo.acquireOrderMutationLease(
@@ -1082,6 +1074,10 @@ export async function addItemsToPaidOrder(
     }
 
     if (!mutation) {
+      // Recheck at the durable admission boundary: a feature can be disabled
+      // while this request waits for its order lease or catalog pricing.
+      await assertNewMutationAllowed();
+
       // Re-read under the per-order lease. The pre-lease snapshot can be stale
       // if another add-items request or order transition completed meanwhile.
       const order = await repo.findOrderById(orderId);
