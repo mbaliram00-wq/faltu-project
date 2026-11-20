@@ -1269,7 +1269,7 @@ const HI: Record<string, string> = {
   "returns.reasons.other": "अन्य",
   "returns.itemsLabel": "रिटर्न करने वाला सामान",
   "returns.requestTitle": "रिटर्न का अनुरोध",
-  "returns.reasonPrompt": "रिटर्न का कारण चुनें।"
+  "returns.reasonPrompt": "रिटर्न का कारण चुनें।",
   "home.sortBy": "क्रम: {sort}",
   "home.under300": "₹300 से कम",
   "home.voiceSearch": "आवाज़ से खोजें",
@@ -1989,7 +1989,7 @@ const BHO: Record<string, string> = {
   "returns.reasons.other": "दोसर",
   "returns.itemsLabel": "रिटर्न करे वाला सामान",
   "returns.requestTitle": "रिटर्न के अनुरोध",
-  "returns.reasonPrompt": "रिटर्न के कारण चुनीं।"
+  "returns.reasonPrompt": "रिटर्न के कारण चुनीं।",
   "home.sortBy": "क्रम: {sort}",
   "home.under300": "₹300 से कम",
   "home.voiceSearch": "बोल के खोजीं",
