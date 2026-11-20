@@ -47,7 +47,7 @@
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/order-events-cursor.test.ts` | monolith | 7 tests |
-| `apps/backend/monolith/src/order-reactions.test.ts` | monolith | 27 tests |
+| `apps/backend/monolith/src/order-reactions.test.ts` | monolith | 29 tests |
 | `apps/backend/monolith/src/placeholder-image.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/policy.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/rate-limit-keys.test.ts` | monolith | 3 tests |
@@ -247,7 +247,7 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 27 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 28 tests |
 | `packages/db/prisma/seed-guard.test.ts` | db | 8 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
@@ -351,7 +351,7 @@
 | `packages/modules/webhooks/src/webhooks.test.ts` | webhooks | 17 tests |
 | `packages/utils/src/auth.test.ts` | utils | 10 tests |
 | `packages/utils/src/dpop.test.ts` | utils | 11 tests |
-| `packages/utils/src/env.test.ts` | utils | 16 tests |
+| `packages/utils/src/env.test.ts` | utils | 21 tests |
 | `packages/utils/src/error.test.ts` | utils | 4 tests |
 | `packages/utils/src/geo.test.ts` | utils | 2 tests |
 | `packages/utils/src/kds.test.ts` | utils | 23 tests |
@@ -375,7 +375,7 @@
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 9 tests |
 | `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 14 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
-| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 11 tests |
+| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 14 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/order-cas-race.integration.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 5 tests |
