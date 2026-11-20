@@ -137,7 +137,7 @@ import {
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
-import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries, createExotelLeadAssistAllocator, deallocateExotelLeadAssistAllocation, normalizeIndiaE164 } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries, createExotelLeadAssistAllocator, deallocateExotelLeadAssistAllocation, normalizeIndiaE164, isValidMaskedIndiaNumber } from '@faltu/modules/dispatch';
 import type { DispatchSignal } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
@@ -2425,7 +2425,7 @@ const dispatchDeps = {
                 typeof parsed.allocationId === 'string' &&
                 /^[A-Za-z0-9._:-]{1,160}$/.test(parsed.allocationId) &&
                 typeof parsed.maskedNumber === 'string' &&
-                /^\\+91\\d{8,10}$/.test(parsed.maskedNumber) &&
+                isValidMaskedIndiaNumber(parsed.maskedNumber) &&
                 typeof parsed.expiresAt === 'string' &&
                 Date.parse(parsed.expiresAt) > Date.now()
               ) {
