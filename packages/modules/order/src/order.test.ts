@@ -1907,6 +1907,64 @@ describe('addItemsToPaidOrder', () => {
     });
   });
 
+  it('persists insufficient stock as a terminal add-items result for the idempotency key', async () => {
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      paymentMethod: 'COD',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const reserveLines = vi.fn().mockResolvedValue(false);
+
+    await expect(
+      addItemsToPaidOrder(
+        orderId,
+        [{ productId, quantity: 1 }],
+        buyerId,
+        'add-items-insufficient-0001',
+        { reserveLines, isFeatureEnabled: async () => true },
+        new Date(paidAt.getTime() + 60_000),
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: {
+        code: 'INSUFFICIENT_STOCK',
+        terminal: true,
+        retryWithSameIdempotencyKey: false,
+      },
+    });
+
+    expect(reserveLines).toHaveBeenCalledOnce();
+    await expect(
+      prisma.orderMutationIdempotency.findUnique({
+        where: { orderId_buyerId_key: { orderId, buyerId, key: 'add-items-insufficient-0001' } },
+      }),
+    ).resolves.toMatchObject({ state: 'FAILED', lastErrorCode: 'INSUFFICIENT_STOCK' });
+
+    await expect(
+      addItemsToPaidOrder(
+        orderId,
+        [{ productId, quantity: 1 }],
+        buyerId,
+        'add-items-insufficient-0001',
+        { reserveLines, isFeatureEnabled: async () => true },
+        new Date(paidAt.getTime() + 90_000),
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'INSUFFICIENT_STOCK', terminal: true },
+    });
+    expect(reserveLines).toHaveBeenCalledOnce();
+  });
+
   it('compensates PREPAID stock when payment synchronization is not configured', async () => {
     const paidAt = new Date();
     vi.mocked(prisma.order.findUnique).mockResolvedValue({
