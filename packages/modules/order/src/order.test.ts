@@ -1264,13 +1264,29 @@ describe('addItemsToPaidOrder', () => {
   });
 
   it('fails closed when the add-items feature gate is not wired', async () => {
+    const gateOrderId = crypto.randomUUID();
+    const gateBuyerId = crypto.randomUUID();
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: gateOrderId,
+      buyerId: gateBuyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [],
+    } as never);
+
     await expect(
-      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId),
+      addItemsToPaidOrder(gateOrderId, [{ productId, quantity: 1 }], gateBuyerId, 'gate-unwired-0001'),
     ).rejects.toMatchObject({
       statusCode: 409,
       details: { code: 'FEATURE_FLAG_UNAVAILABLE', flag: 'add_items_after_checkout' },
     });
-    expect(prisma.order.findUnique).not.toHaveBeenCalled();
+    expect(prisma.orderMutationIdempotency.create).not.toHaveBeenCalled();
+    expect(prisma.product.findFirst).not.toHaveBeenCalled();
+    expect(prisma.orderItem.create).not.toHaveBeenCalled();
   });
 
   it('requires an unfinished add-items mutation to resume with its original key before a new add starts', async () => {
@@ -1758,7 +1774,8 @@ describe('addItemsToPaidOrder', () => {
         lines,
         buyerId,
         key,
-        { releaseLines, reserveLines, isFeatureEnabled: async () => true },
+        // A kill switch must stop new intents, not strand an admitted compensation.
+        { releaseLines, reserveLines, isFeatureEnabled: async () => false },
       ),
     ).rejects.toMatchObject({
       statusCode: 409,
@@ -1902,16 +1919,34 @@ describe('addItemsToPaidOrder', () => {
     ).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
-  it('rejects when add_items_after_checkout flag off', async () => {
+  it('rejects a new add-items intent when add_items_after_checkout is disabled', async () => {
+    const gateOrderId = crypto.randomUUID();
+    const gateBuyerId = crypto.randomUUID();
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: gateOrderId,
+      buyerId: gateBuyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [],
+    } as never);
+    const reserveLines = vi.fn();
+
     await expect(
-      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId, 'add-items-disabled-0001', {
+      addItemsToPaidOrder(gateOrderId, [{ productId, quantity: 1 }], gateBuyerId, 'add-items-disabled-0001', {
+        reserveLines,
         isFeatureEnabled: async (k) => k !== 'add_items_after_checkout',
       }),
     ).rejects.toMatchObject({
       statusCode: 409,
       details: { code: 'FEATURE_DISABLED', flag: 'add_items_after_checkout' },
     });
-    expect(prisma.order.findUnique).not.toHaveBeenCalled();
+    expect(prisma.orderMutationIdempotency.create).not.toHaveBeenCalled();
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(prisma.orderItem.create).not.toHaveBeenCalled();
   });
 
   it('rejects a non-owner buyer before reserving stock (W6 IDOR)', async () => {
