@@ -37,3 +37,20 @@ describe('dark-store floor workflow ownership', () => {
     expect(source).toContain('Packing in progress');
   });
 });
+
+
+describe('dark-store live refresh scheduling', () => {
+  it('coalesces socket refresh bursts and queues one follow-up behind active reads', async () => {
+    const candidates = [join(process.cwd(), 'src/main.ts'), join(process.cwd(), 'apps/dark-store-web/src/main.ts')];
+    let source: string | null = null;
+    for (const path of candidates) {
+      try { source = await readFile(path, 'utf8'); break; } catch { /* next candidate */ }
+    }
+    expect(source, 'main.ts not found from cwd').toBeTruthy();
+    expect(source).toContain('function scheduleLiveRefresh(): void');
+    expect(source).toContain('if (!token || liveRefreshTimer || liveRefreshQueued) return;');
+    expect(source).toContain('if (refreshInFlightCount > 0)');
+    expect(source).toContain('liveRefreshQueued = true;');
+    expect(source).toContain('scheduleLiveRefresh();');
+  });
+});

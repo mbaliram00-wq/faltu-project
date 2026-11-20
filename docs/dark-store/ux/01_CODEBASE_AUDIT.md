@@ -1,6 +1,6 @@
 # 01 — Codebase audit (refreshed)
 
-**Status:** Current-code review, partial — 2026-11-10
+**Status:** Current-code review, partial — 2026-11-19
 **Scope:** Grocery / dark-store manager console and picker/packer floor workflow. Restaurant kitchen workflows are out of scope.
 **Evidence rule:** FACT means verified in the current repository. INFERENCE is a design interpretation. UNKNOWN means the code or public evidence does not establish the answer.
 
@@ -38,17 +38,24 @@ The dedicated Picker/Packer app is the floor execution surface. The dark-store m
 | DS-04 | P2 | Native help text described the manager as performing pick and pack. | Updated help to explain Picker app and packer handoff. |
 | DS-05 | P2 | Web order acceptance visibility was tied to manager rather than partner role. | Aligned acceptance action with the current backend role matrix (partner/admin). |
 
-## Remaining review items
+## Remaining review items — refreshed 2026-11-19
+
+The 2026-11-10 table below is superseded by this current-source check:
 
 | Severity | Item | Evidence / next step |
 |---|---|---|
-| P1 | Web refresh clears optional datasets to empty arrays after individual endpoint failures, which can look like a valid empty state. | `apps/dark-store-web/src/main.ts` catches optional requests and writes `[]` / `null`; add per-section freshness/error state and section retry. |
-| P1 | Native picklist read has no request identity; a slow earlier order response may update the currently selected order. | `apps/dark-store-mobile/App.tsx` selected-order effect chains `getOrderPicklist().then(setPicklist)`; add request cancellation/identity and inline loading/error/retry. |
-| P1 | Native product/catalog search effects have no request identity; stale results can win after a newer query. | Add sequence guards and test out-of-order completion. |
-| P1 | Web event handler triggers a full quiet refresh for every socket event. | Batch/coalesce events or refresh only affected data; confirm socket event contracts first. |
-| P2 | Web stock search and global refresh failure state should distinguish not-loaded, empty, stale and endpoint-error states consistently. | Add section-specific states and tests without making failed reads look healthy. |
-| P2 | Picker operational strings are English-only; local-language rollout needs translation and native-speaker QA. | Do not ship machine-translated safety/quantity instructions without review. |
-| P2 | Accessibility/device coverage remains unverified in this connector session. | Run Android low-end-device, TalkBack, camera denied, offline and narrow-screen scenarios. |
+| P1 | Mobile dispatch/rider reads previously became empty arrays on endpoint failure, which could be misread as “no riders” or “empty queue”. | Addressed on branch `feat/dark-store-read-recovery`: preserve last-confirmed values, show per-section unavailable/error + retry, and disable auto-assign when the queue read failed. Regression assertions added; not run yet. |
+| P1 | Web socket bursts caused repeated full refreshes and could overlap a large request fan-out. | Addressed on branch `feat/dark-store-read-recovery`: 160 ms coalescing window and at most one queued follow-up after an active refresh. Regression assertions added; not run yet. |
+| P1 | Store switching could leave the previous outlet's rows visible while the new scoped token loaded; older async loads could also win the race. | Addressed on branch `feat/dark-store-read-recovery`: clear store-scoped operational data, invalidate previous load generations and ignore stale responses. Regression assertions added; not run yet. |
+| P1 | Documentation claims InventoryBatch/FEFO, but the current Prisma schema has no `InventoryBatch` model; `StockSlot` stores aggregate store/product quantities and statuses. | Treat expiry/lot traceability and FEFO as not implemented until a canonical schema, receiving flow, reservation allocation and picker reads are designed and verified. This needs Commerce Fulfilment + Data Migration review and explicit schema approval. |
+| P1 | Picker pack verification/label QR has no endpoint in the current picker app contract. | Design a server-authoritative pack/QC checkpoint and append-only audit record before showing a new UI control. Do not use local-only checkboxes to claim an order passed QC. |
+| P2 | No store layout/aisle topology or batch-picking/tote contract is established by the current picker app. | Keep single-order picking. Add route optimization or multi-order batching only after authoritative locations, task locks, tote identity and contention behavior exist. |
+| P2 | Local-language, accessibility and low-end device coverage is not verified by this GitHub-only review. | Run native-speaker QA for English/Hindi/Bhojpuri where enabled, TalkBack, large text, camera denied, offline/reconnect, narrow web and low-memory Android. |
+| P2 | Operational performance needs a trustworthy baseline before introducing charts or incentives. | Measure server-derived pick duration, short-pick rate, substitution rate, inventory variance and packed-to-rider-assigned time; do not derive them from client clocks or UI state. |
+
+The native picklist request identity, retry/error state and product/catalog search request fencing are already present in current `apps/dark-store-mobile/App.tsx`; they are not open findings. The web refresh currently retains prior section values and records endpoint failures in `refreshIssues`; the earlier statement that it wrote all failed optional reads as empty arrays was inaccurate for current source.
+
+Implementation and evidence details are in [dark-store-priorities-2026-11-19.md](../../audit/dark-store-priorities-2026-11-19.md).
 
 ## Explicit unknowns and non-goals
 
@@ -60,4 +67,4 @@ The dedicated Picker/Packer app is the floor execution surface. The dark-store m
 
 ## Verification status
 
-The role contract and UI source were reviewed via GitHub. This execution environment did not provide a local checkout, package installation, Android emulator, or CI runner, so unit tests, typecheck, builds, and device flows have **not** been executed here. CI must be treated as pending until a runner actually executes the jobs; a runner-allocation failure is not a source-code test result.
+The role contract, app code, schema and tests were reviewed via GitHub. This execution environment did not provide a local checkout, package installation, Android emulator, or test runner, so unit tests, typecheck, builds, and device flows have **not** been executed here. The reliability changes described above exist only on branch `feat/dark-store-read-recovery` until reviewed and merged. CI must be treated as pending until a runner actually executes the jobs; a runner-allocation failure is not a source-code test result.
