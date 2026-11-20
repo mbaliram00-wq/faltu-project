@@ -1949,6 +1949,42 @@ describe('addItemsToPaidOrder', () => {
     expect(prisma.orderItem.create).not.toHaveBeenCalled();
   });
 
+  it('rechecks the feature flag immediately before persisting a new mutation', async () => {
+    const gateOrderId = crypto.randomUUID();
+    const gateBuyerId = crypto.randomUUID();
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: gateOrderId,
+      buyerId: gateBuyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const reserveLines = vi.fn();
+    let gateReads = 0;
+
+    await expect(
+      addItemsToPaidOrder(gateOrderId, [{ productId, quantity: 1 }], gateBuyerId, 'add-items-flag-race-0001', {
+        reserveLines,
+        isFeatureEnabled: async () => ++gateReads === 1,
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'FEATURE_DISABLED', flag: 'add_items_after_checkout' },
+    });
+
+    expect(gateReads).toBe(2);
+    expect(prisma.product.findFirst).toHaveBeenCalledOnce();
+    expect(prisma.orderMutationIdempotency.create).not.toHaveBeenCalled();
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(prisma.orderItem.create).not.toHaveBeenCalled();
+  });
+
   it('rejects a non-owner buyer before reserving stock (W6 IDOR)', async () => {
     const paidAt = new Date();
     vi.mocked(prisma.order.findUnique).mockResolvedValue({
