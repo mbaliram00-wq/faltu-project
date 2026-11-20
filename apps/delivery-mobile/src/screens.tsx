@@ -392,14 +392,14 @@ export function HomeScreen({
             <Body muted>{i18n('home.availability')}</Body>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
               <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: online ? t.colors.statusSuccess : t.colors.textMuted }} />
-              <Big size="title" tone={online ? 'accent' : 'default'}>{online ? i18n('common.online') : i18n('common.offline')}</Big>
+              <Big size="title" tone={online ? 'accent' : 'text'}>{online ? i18n('common.online') : i18n('common.offline')}</Big>
             </View>
             <Body muted>{online ? i18n('home.waiting') : i18n('home.offlineTitle')}</Body>
           </View>
           <View style={{ alignItems: 'flex-end', gap: 5 }}>
             <StatusChip
               label={socketStatusLabel(data.socketStatus, i18n)}
-              tone={data.socketStatus === 'open' ? 'success' : data.socketStatus === 'connecting' ? 'warning' : 'muted'}
+              tone={data.socketStatus === 'open' ? 'success' : data.socketStatus === 'connecting' ? 'warning' : 'info'}
             />
             <StatusChip
               label={localizedLocationLabel(loc, i18n)}
@@ -1389,7 +1389,7 @@ export function EarningsScreen({ data }: { data: RiderData }) {
         <Row>
           <StatusChip
             label={trust.kind === 'SETTLED' ? i18n('earnings.settled') : trust.kind === 'PENDING_SETTLEMENT' ? i18n('home.settlementPending') : i18n('profile.notAvailable')}
-            tone={trust.kind === 'SETTLED' ? 'success' : trust.kind === 'PENDING_SETTLEMENT' ? 'warning' : 'muted'}
+            tone={trust.kind === 'SETTLED' ? 'success' : trust.kind === 'PENDING_SETTLEMENT' ? 'warning' : 'info'}
           />
           <Body muted>{i18n('home.thisWeek')}</Body>
         </Row>
