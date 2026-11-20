@@ -136,6 +136,14 @@ vi.mock('@faltu/db', () => {
       return { count: 0 };
     }),
   };
+  // The Prisma mock stores saga rows and a lease in closure state. Spy resets do
+  // not clear captured data, so reset it between tests to prevent one test's
+  // unfinished mutation/lease from poisoning unrelated lifecycle scenarios.
+  const resetOrderMutationTestState = () => {
+    mutationRows.clear();
+    activeOrderMutationLease = null;
+    nextMutationId = 0;
+  };
   const tx = {
     order,
     orderEvent,
@@ -161,6 +169,7 @@ vi.mock('@faltu/db', () => {
       returnRequest,
       orderMutationIdempotency,
       orderMutationLease,
+      __resetOrderMutationTestState: resetOrderMutationTestState,
       $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     },
   };
@@ -209,6 +218,13 @@ import {
 import { clearMemoryRatings, readStoreRating } from './rating.js';
 import { clearMemoryNotes, readDeliveryNote } from './note.js';
 import { resolveIdempotentOrder, computePickWrite } from './routes.js';
+
+const resetOrderMutationTestState = (prisma as unknown as {
+  __resetOrderMutationTestState: () => void;
+}).__resetOrderMutationTestState;
+beforeEach(() => {
+  resetOrderMutationTestState();
+});
 describe('createOrderSchema', () => {
   it('accepts valid input', () => {
     const input = {
@@ -905,7 +921,12 @@ describe('createOrder (service)', () => {
         { reserveLines, releaseLines },
       ),
     ).rejects.toThrow('db down');
-    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+    expect(releaseLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId, quantity: 1 }],
+      undefined,
+      `${orderId}:ADD_ITEMS:add-items-captured-0001:rollback`,
+    );
   });
 });
 
