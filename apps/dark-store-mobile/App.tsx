@@ -1803,7 +1803,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Empty icon="package" title="No orders" sub="Pull to refresh" />
             )
           }
-          ListFooterComponent={ordersCapped ? (
+          ListFooterComponent={ordersCapped ? () => (
             <View style={{ paddingVertical: space.md, gap: space.xs }}>
               {ordersNextCursor ? (
                 <Btn
