@@ -993,6 +993,24 @@ export async function addItemsToPaidOrder(
     });
   }
 
+  // Feature gating controls admission of new durable mutations, not recovery.
+  // An already-created same-key saga must still complete or compensate after
+  // an operator disables the feature; otherwise a kill switch can strand stock.
+  const assertNewMutationAllowed = async () => {
+    if (!deps.isFeatureEnabled) {
+      throw conflict('Feature gate unavailable: add_items_after_checkout', {
+        code: 'FEATURE_FLAG_UNAVAILABLE',
+        flag: 'add_items_after_checkout',
+      });
+    }
+    if (!(await deps.isFeatureEnabled('add_items_after_checkout'))) {
+      throw conflict('Feature disabled: add_items_after_checkout', {
+        code: 'FEATURE_DISABLED',
+        flag: 'add_items_after_checkout',
+      });
+    }
+  };
+
   const requestOrder = await repo.findOrderById(orderId);
   if (!requestOrder || requestOrder.buyerId !== actorId) throw notFound('Order');
 
