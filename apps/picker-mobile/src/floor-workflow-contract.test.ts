@@ -54,10 +54,10 @@ describe('picker floor workflow contracts', () => {
     expect(screen).toContain("t('progressIncomplete')");
     expect(hook).toContain('progressFromPicklist(order.items ?? [], picklist.items ?? [])');
     expect(lineRow).toContain('{t(\'picked\')} {known ? picked : \'—\'}');
-    expect(screen).toContain('if (!line || !progressReady) return false;');
+    expect(screen).toContain('if (!line || !progressReady || !lineKeyForWrite || !progress?.[lineKeyForWrite]) return false;');
     expect(screen).toContain('progressStats.remainingLines === 0');
     expect(screen).toContain('transition.action === \'pack\' && !progressReady');
-    expect(orderCard).toContain('transition?.action === \'pack\' && progress === undefined');
+    expect(orderCard).toContain("const progressUnavailable = transition?.action === 'pack' && !progressComplete;");
     expect(orderCard).toContain('progress !== undefined');
     expect(orderCard).toContain('progressStats.remainingLines === 0');
   });
