@@ -46,8 +46,8 @@ describe('syncAmountToOrderTotal', () => {
     expect(prisma.payment.update).toHaveBeenCalledWith({ where: { id: 'pay-1' }, data: { amountPaisa: 9000 } });
   });
 
-  it('freezes FAILED and REFUNDED payments', async () => {
-    for (const status of ['FAILED', 'REFUNDED']) {
+  it('freezes every non-CONFIRMED payment state', async () => {
+    for (const status of ['PENDING', 'FAILED', 'REFUNDED']) {
       vi.clearAllMocks();
       prisma.payment.findUnique.mockResolvedValue(row({ status }));
       const out = await syncAmountToOrderTotal('ord-1', 9000);
