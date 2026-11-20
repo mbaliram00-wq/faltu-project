@@ -2003,9 +2003,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               autoCorrect={false}
               value={tokenDraft}
               onChangeText={setTokenDraft}
-              placeholder="eyJ…"
+              placeholder="Paste opaque session token"
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel="Partner session token token"
+              accessibilityLabel="Partner session token"
             />
             <View style={{ marginTop: space.sm, gap: space.xs }}>
               <Btn title="Sign in" onPress={() => void signIn(tokenDraft)} accessibilityHint="Validates the token and loads the console" />
