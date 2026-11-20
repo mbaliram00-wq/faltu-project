@@ -47,6 +47,11 @@ import {
 import { prefersReducedMotion, escapeHtml, short, paisa, bindEvent } from '@faltu/utils/ui';
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { correctTypo, fuzzyMatch } from './lib/search';
+import {
+  clearAddItemsRequestKey,
+  getOrCreateAddItemsRequestKey,
+  isTerminalAddItemsError,
+} from './lib/add-items-idempotency.js';
 import { productBadges } from './lib/product-badges';
 import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
@@ -88,6 +93,7 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 
 let root: HTMLElement | null = null;
+const addItemsInFlight = new Set<string>();
 
 /** Mount point setter — called by React VanillaHost before init(). */
 export function setRootElement(el: HTMLElement | null): void {
@@ -975,9 +981,9 @@ function selectedCity(): CityConfig | undefined {
   return cities.find((c) => c.slug === selectedCitySlug) ?? cities[0];
 }
 
-/** Paid order still in add-items window (client uses status only; API enforces 5 min). */
+/** Paid order still eligible for add-items (API enforces ownership and the 5-minute window). */
 function openPaidOrder(): Order | undefined {
-  return recentOrders.find((o) => String(o.status) === 'PAYMENT_CONFIRMED');
+  return recentOrders.find((o) => ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED'].includes(String(o.status)));
 }
 
 async function loadCities() {
@@ -4619,23 +4625,45 @@ bindEvent(document.querySelector('#clearIntent'), 'click', () => {
       const productId = (btn as HTMLElement).dataset['add-order']!;
       const open = openPaidOrder();
       if (!open) {
-        setStatus('No PAYMENT_CONFIRMED order in list');
+        setStatus('No order is currently eligible for add-items');
         return;
       }
-      void client()
-        .addOrderItems(String(open.id), [{ productId, quantity: 1 }])
-        .then((o) => {
+      const orderId = String(open.id);
+      const inFlightKey = `${orderId}:${productId}:1`;
+      if (addItemsInFlight.has(inFlightKey)) return;
+      addItemsInFlight.add(inFlightKey);
+      void (async () => {
+        try {
+          // Persist before POST so an ambiguous timeout safely reuses the same
+          // server mutation instead of reserving/charging/appending twice.
+          const idempotencyKey = getOrCreateAddItemsRequestKey(localStorage, orderId, productId, 1);
+          const o = await client().addOrderItems(
+            orderId,
+            [{ productId, quantity: 1 }],
+            { idempotencyKey },
+          );
+          // The server has durably completed this request. A failed local
+          // cleanup is harmless: the same key replays the completed result.
+          try { clearAddItemsRequestKey(localStorage, orderId, productId, 1); } catch { /* replay remains safe */ }
           lastOrder = o;
           const sec = Math.ceil((o.addItemsWindowMsRemaining ?? 0) / 1000);
-          const pay =
-            o.paymentAmountPaisa != null ? ` · pay ${o.paymentAmountPaisa}p` : '';
+          const pay = o.paymentAmountPaisa != null ? ` · pay ${o.paymentAmountPaisa}p` : '';
           setStatus(
             `Added +${o.addedPaisa ?? '?'}p → total ${o.totalPaisa}p${pay} · window ${sec}s left`,
           );
-          return loadOrders();
-        })
-        .then(() => render())
-        .catch((e) => setStatus(friendlyError(e)));
+          await loadOrders().catch(() => undefined);
+          render();
+        } catch (e) {
+          if (isTerminalAddItemsError(e)) {
+            try { clearAddItemsRequestKey(localStorage, orderId, productId, 1); } catch { /* no retry key to clear */ }
+          }
+          // Keep the same key on timeouts, network errors and recoverable saga
+          // states, so a deliberate retry resumes the original request.
+          setStatus(friendlyError(e));
+        } finally {
+          addItemsInFlight.delete(inFlightKey);
+        }
+      })();
     });
   });
   document.querySelectorAll('[data-cart]').forEach((btn) => {
