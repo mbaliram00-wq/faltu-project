@@ -74,6 +74,30 @@ describe('syncAmountToOrderTotal', () => {
     expect(prisma.payment.update).not.toHaveBeenCalled();
   });
 
+  it('refuses a real-PSP amount raise when a CONFIRMED row has no transaction id', async () => {
+    prisma.payment.findUnique.mockResolvedValue(row({
+      amountPaisa: 4500,
+      provider: 'razorpay',
+      gatewayTxId: null,
+    }));
+    const razorpay = {
+      createRefund: vi.fn(),
+      createOrder: vi.fn(),
+      fetchOrder: vi.fn(),
+      fetchPayment: vi.fn(),
+      verifyWebhookSignature: vi.fn(),
+      parseWebhookEvent: vi.fn(),
+      fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
+      keyId: 'rzp_test',
+    };
+
+    await expect(syncAmountToOrderTotal('ord-1', 9000, { razorpay })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' },
+    });
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+
   it('allows the raise without a real PSP (mock PSP — the internal row is the truth)', async () => {
     prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 4500 }));
     prisma.payment.update.mockResolvedValue(row({ amountPaisa: 9000 }));
