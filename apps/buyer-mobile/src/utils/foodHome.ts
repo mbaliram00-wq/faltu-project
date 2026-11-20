@@ -8,17 +8,17 @@
  * first). Current stock and serviceability are deliberately not inferred here:
  * reorder fills the cart, then the server quote/checkout revalidates them.
  */
-type FoodStoreRecord = {
+interface FoodStoreRecord {
   id?: unknown;
   cuisine?: unknown;
-};
+}
 
-type FoodOrderRecord = {
+interface FoodOrderRecord {
   storeId?: unknown;
   store?: { id?: unknown } | null;
   status?: unknown;
   items?: unknown;
-};
+}
 
 const COMPLETED_ORDER_STATES = new Set(['DELIVERED', 'SETTLEMENT_PENDING', 'SETTLED']);
 
