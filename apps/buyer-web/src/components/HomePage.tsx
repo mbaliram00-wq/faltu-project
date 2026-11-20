@@ -212,7 +212,8 @@ export function HomePage() {
                     {t('home.searchAllProducts')}
                   </Link>
                 </div>
-              )}
+                )}
+              </>
             )}
           </section>
         )}
