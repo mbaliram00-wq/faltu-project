@@ -12,7 +12,7 @@ describe('buyer web locale dictionaries', () => {
     }
   });
 
-  it('translates the buyer's core navigation and checkout language choices', () => {
+  it("translates the buyer's core navigation and checkout language choices", () => {
     expect(translateWebLocale('en', 'nav.orders')).toBe('Orders');
     expect(translateWebLocale('hi', 'nav.orders')).toBe('ऑर्डर');
     expect(translateWebLocale('bho', 'home.whatsOnMind')).toBe('आज रउरा का चाहीं?');
