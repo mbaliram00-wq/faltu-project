@@ -940,7 +940,7 @@ export async function renewOrderMutationLease(
   leaseMs: number,
 ): Promise<boolean> {
   const renewed = await prisma.orderMutationLease.updateMany({
-    where: { orderId, leaseToken },
+    where: { orderId, leaseToken, leaseUntil: { gt: now } },
     data: { leaseUntil: new Date(now.getTime() + leaseMs) },
   });
   return renewed.count === 1;
@@ -955,6 +955,7 @@ export async function releaseOrderMutationLease(orderId: string, leaseToken: str
 
 export async function createAddItemsMutation(input: {
   orderId: string;
+  leaseToken: string;
   buyerId: string;
   key: string;
   payloadHash: string;
@@ -971,6 +972,7 @@ export async function createAddItemsMutation(input: {
   expiresAt: Date;
 }): Promise<AddItemsMutationRecord> {
   return prisma.$transaction(async (tx) => {
+    const { leaseToken, ...mutationInput } = input;
     // Lock the same durable order row as updateOrderStatus. Whichever
     // transaction wins establishes the only safe order: either the mutation
     // intent commits first and blocks the transition, or the transition commits
@@ -993,6 +995,24 @@ export async function createAddItemsMutation(input: {
         code: 'ADD_ITEMS_BASE_TOTAL_CHANGED',
         expectedTotalPaisa: input.baseTotalPaisa,
         actualTotalPaisa: order.totalPaisa,
+      });
+    }
+
+    // The lease row is the fencing authority. Lock and validate it in the
+    // same transaction as intent creation so an expired worker cannot persist
+    // a new intent after another worker has reclaimed the order.
+    const leaseRows = await tx.$queryRaw<Array<{
+      leaseToken: string | null;
+      leaseUntil: Date | null;
+    }>>`SELECT "leaseToken", "leaseUntil"
+        FROM "OrderMutationLease"
+        WHERE "orderId" = ${input.orderId}
+        FOR UPDATE`;
+    const lease = leaseRows[0];
+    if (!lease || lease.leaseToken !== leaseToken || !lease.leaseUntil || lease.leaseUntil <= new Date()) {
+      throw conflict('Add-items worker lost its order mutation lease; retry with the same key', {
+        code: 'ADD_ITEMS_LEASE_LOST',
+        retryWithSameIdempotencyKey: true,
       });
     }
 
@@ -1026,7 +1046,7 @@ export async function createAddItemsMutation(input: {
 
     const row = await tx.orderMutationIdempotency.create({
       data: {
-        ...input,
+        ...mutationInput,
         pricedLines: input.pricedLines as never,
         state: 'PREPARED',
       },
@@ -1035,20 +1055,72 @@ export async function createAddItemsMutation(input: {
   });
 }
 
+type AddItemsMutationExpectedState = 'PREPARED' | 'STOCK_RESERVED' | 'COMPENSATING';
+type AddItemsMutationNextState = 'STOCK_RESERVED' | 'PAYMENT_UPDATED' | 'COMPENSATING' | 'FAILED';
+
 export async function updateAddItemsMutationState(
   mutationId: string,
-  state: string,
-  options: { paymentAmountPaisa?: number | null; lastErrorCode?: string | null } = {},
+  state: AddItemsMutationNextState,
+  options: { paymentAmountPaisa?: number | null; lastErrorCode?: string | null },
+  guard: { orderId: string; leaseToken: string; expectedState: AddItemsMutationExpectedState },
 ): Promise<AddItemsMutationRecord> {
-  const row = await prisma.orderMutationIdempotency.update({
-    where: { id: mutationId },
-    data: {
-      state,
-      ...(options.paymentAmountPaisa !== undefined ? { paymentAmountPaisa: options.paymentAmountPaisa } : {}),
-      ...(options.lastErrorCode !== undefined ? { lastErrorCode: options.lastErrorCode } : {}),
-    },
+  const allowed: Record<AddItemsMutationExpectedState, readonly AddItemsMutationNextState[]> = {
+    PREPARED: ['STOCK_RESERVED'],
+    STOCK_RESERVED: ['PAYMENT_UPDATED', 'COMPENSATING'],
+    COMPENSATING: ['FAILED'],
+  };
+  if (!allowed[guard.expectedState].includes(state)) {
+    throw conflict('Invalid add-items mutation state transition', {
+      code: 'ADD_ITEMS_INVALID_TRANSITION',
+      fromState: guard.expectedState,
+      toState: state,
+    });
+  }
+
+  return prisma.$transaction(async (tx) => {
+    // Row-lock the lease while validating it and changing the mutation row.
+    // A replacement worker cannot claim the expired lease between these steps.
+    const leaseRows = await tx.$queryRaw<Array<{
+      leaseToken: string | null;
+      leaseUntil: Date | null;
+    }>>`SELECT "leaseToken", "leaseUntil"
+        FROM "OrderMutationLease"
+        WHERE "orderId" = ${guard.orderId}
+        FOR UPDATE`;
+    const lease = leaseRows[0];
+    if (!lease || lease.leaseToken !== guard.leaseToken || !lease.leaseUntil || lease.leaseUntil <= new Date()) {
+      throw conflict('Add-items worker lost its order mutation lease; retry with the same key', {
+        code: 'ADD_ITEMS_LEASE_LOST',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+
+    const updated = await tx.orderMutationIdempotency.updateMany({
+      where: { id: mutationId, orderId: guard.orderId, state: guard.expectedState },
+      data: {
+        state,
+        ...(options.paymentAmountPaisa !== undefined ? { paymentAmountPaisa: options.paymentAmountPaisa } : {}),
+        ...(options.lastErrorCode !== undefined ? { lastErrorCode: options.lastErrorCode } : {}),
+      },
+    });
+    if (updated.count !== 1) {
+      const current = await tx.orderMutationIdempotency.findUnique({
+        where: { id: mutationId },
+        select: { state: true },
+      });
+      if (!current) throw notFound('Order mutation');
+      throw conflict('Add-items mutation advanced in another worker; retry with the same key', {
+        code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+        expectedState: guard.expectedState,
+        actualState: current.state,
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+
+    const row = await tx.orderMutationIdempotency.findUnique({ where: { id: mutationId } });
+    if (!row) throw notFound('Order mutation');
+    return row as AddItemsMutationRecord;
   });
-  return row as AddItemsMutationRecord;
 }
 
 /**
@@ -1058,12 +1130,29 @@ export async function updateAddItemsMutationState(
 export async function failPreparedAddItemsMutation(
   mutationId: string,
   lastErrorCode: string,
+  guard: { orderId: string; leaseToken: string },
 ): Promise<boolean> {
-  const updated = await prisma.orderMutationIdempotency.updateMany({
-    where: { id: mutationId, state: 'PREPARED' },
-    data: { state: 'FAILED', lastErrorCode },
+  return prisma.$transaction(async (tx) => {
+    const leaseRows = await tx.$queryRaw<Array<{
+      leaseToken: string | null;
+      leaseUntil: Date | null;
+    }>>`SELECT "leaseToken", "leaseUntil"
+        FROM "OrderMutationLease"
+        WHERE "orderId" = ${guard.orderId}
+        FOR UPDATE`;
+    const lease = leaseRows[0];
+    if (!lease || lease.leaseToken !== guard.leaseToken || !lease.leaseUntil || lease.leaseUntil <= new Date()) {
+      throw conflict('Add-items worker lost its order mutation lease; retry with the same key', {
+        code: 'ADD_ITEMS_LEASE_LOST',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+    const updated = await tx.orderMutationIdempotency.updateMany({
+      where: { id: mutationId, orderId: guard.orderId, state: 'PREPARED' },
+      data: { state: 'FAILED', lastErrorCode },
+    });
+    return updated.count === 1;
   });
-  return updated.count === 1;
 }
 
 /**
@@ -1074,6 +1163,7 @@ export async function failPreparedAddItemsMutation(
 export async function appendOrderItemsForMutation(
   orderId: string,
   mutationId: string,
+  leaseToken: string,
 ): Promise<Order | null> {
   const row = await prisma.$transaction(async (tx) => {
     const mutation = await tx.orderMutationIdempotency.findUnique({ where: { id: mutationId } });
@@ -1088,6 +1178,20 @@ export async function appendOrderItemsForMutation(
     });
     if (!current) return null;
     if (mutation.orderId !== orderId) throw conflict('Order mutation scope mismatch', { code: 'ORDER_MUTATION_SCOPE_MISMATCH' });
+    const leaseRows = await tx.$queryRaw<Array<{
+      leaseToken: string | null;
+      leaseUntil: Date | null;
+    }>>`SELECT "leaseToken", "leaseUntil"
+        FROM "OrderMutationLease"
+        WHERE "orderId" = ${orderId}
+        FOR UPDATE`;
+    const lease = leaseRows[0];
+    if (!lease || lease.leaseToken !== leaseToken || !lease.leaseUntil || lease.leaseUntil <= new Date()) {
+      throw conflict('Add-items worker lost its order mutation lease; retry with the same key', {
+        code: 'ADD_ITEMS_LEASE_LOST',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
     if (mutation.state === 'COMPLETED') return current;
     // Claim the append inside the same transaction as the line/total writes.
     // A lease expiry may let a second worker enter, but only one transaction
