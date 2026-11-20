@@ -1178,8 +1178,8 @@ export async function addItemsToPaidOrder(
       await repo.updateAddItemsMutationState(mutation.id, 'FAILED', {
         lastErrorCode: mutation.lastErrorCode ?? 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
       });
-      throw conflict('The captured payment cannot be increased; reserved stock was safely released', {
-        code: mutation.lastErrorCode ?? 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
+      throw conflict('Payment validation failed for this add-items request; reserved stock was safely released', {
+        code: mutation.lastErrorCode ?? 'ADD_ITEMS_PAYMENT_REJECTED',
       });
     }
 
