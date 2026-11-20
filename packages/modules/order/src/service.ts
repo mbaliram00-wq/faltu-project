@@ -1078,12 +1078,12 @@ export async function addItemsToPaidOrder(
         code: 'IDEMPOTENCY_KEY_CONFLICT',
       });
     }
-    if (mutation?.state === 'COMPLETED') {
+    if (mutation && mutation.state === 'COMPLETED') {
       const completedOrder = await repo.findOrderById(orderId);
       if (!completedOrder || completedOrder.buyerId !== actorId) throw notFound('Order');
       return addItemsMutationResult(completedOrder, mutation);
     }
-    if (mutation?.state === 'FAILED') {
+    if (mutation && mutation.state === 'FAILED') {
       throw conflict('This add-items request was rejected and compensated; use a new key for a new attempt', {
         code: mutation.lastErrorCode ?? 'ADD_ITEMS_PREVIOUSLY_FAILED',
         terminal: true,
