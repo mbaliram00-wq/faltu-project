@@ -249,7 +249,7 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 27 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 28 tests |
 | `packages/db/prisma/seed-guard.test.ts` | db | 8 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
@@ -313,7 +313,7 @@
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
-| `packages/modules/order/src/order.test.ts` | order | 167 tests |
+| `packages/modules/order/src/order.test.ts` | order | 173 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
@@ -322,7 +322,7 @@
 | `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 12 tests |
 | `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 27 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
-| `packages/modules/payment/src/amount-sync.test.ts` | payment | 6 tests |
+| `packages/modules/payment/src/amount-sync.test.ts` | payment | 7 tests |
 | `packages/modules/payment/src/checkout.test.ts` | payment | 45 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/payment.test.ts` | payment | 13 tests |
@@ -384,8 +384,8 @@
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 3 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 4 tests |
-| `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 19 tests |
-| `packages/modules/order/src/order-mutation.integration.test.ts` | order | 5 tests |
+| `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 20 tests |
+| `packages/modules/order/src/order-mutation.integration.test.ts` | order | 6 tests |
 | `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.integration.test.ts` | payout-settlement | 3 tests |
