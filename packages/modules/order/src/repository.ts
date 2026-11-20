@@ -1078,6 +1078,10 @@ export async function appendOrderItemsForMutation(
   const row = await prisma.$transaction(async (tx) => {
     const mutation = await tx.orderMutationIdempotency.findUnique({ where: { id: mutationId } });
     if (!mutation) throw notFound('Order mutation');
+    // Serialize this aggregate write with lifecycle changes and COD collection.
+    // COD collection uses Order.version CAS; the lock plus version increment below
+    // forces a collector holding a stale due/version snapshot to retry.
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
     const current = await tx.order.findUnique({
       where: { id: orderId },
       include: ORDER_INCLUDE,
@@ -1160,9 +1164,33 @@ export async function appendOrderItemsForMutation(
       }
     }
 
+    const isCodOrder = current.paymentMethod === 'COD';
+    const nextCodDuePaisa = current.codDuePaisa + mutation.addTotalPaisa;
+    const codCollectionNeedsReconciliation = [
+      'FAILED',
+      'PENDING',
+      'RECONCILIATION_REQUIRED',
+    ].includes(current.codStatus);
+    const nextCodStatus = !isCodOrder || codCollectionNeedsReconciliation
+      ? undefined
+      : current.codCollectedPaisa >= nextCodDuePaisa
+        ? 'PAID'
+        : current.codCollectedPaisa > 0
+          ? 'PARTIAL'
+          : 'UNPAID';
+
     const updated = await tx.order.update({
       where: { id: orderId },
-      data: { totalPaisa: current.totalPaisa + mutation.addTotalPaisa },
+      data: {
+        totalPaisa: current.totalPaisa + mutation.addTotalPaisa,
+        version: { increment: 1 },
+        ...(isCodOrder
+          ? {
+              codDuePaisa: nextCodDuePaisa,
+              ...(nextCodStatus ? { codStatus: nextCodStatus } : {}),
+            }
+          : {}),
+      },
       include: ORDER_INCLUDE,
     });
     await tx.orderMutationIdempotency.update({

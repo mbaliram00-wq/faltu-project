@@ -1611,6 +1611,10 @@ describe('addItemsToPaidOrder', () => {
       status: 'PAYMENT_CONFIRMED',
       paymentMethod: 'COD',
       totalPaisa: 4500,
+      codDuePaisa: 4500,
+      codCollectedPaisa: 0,
+      codStatus: 'UNPAID',
+      version: 3,
       createdAt: paidAt,
       updatedAt: paidAt,
       items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
@@ -1622,6 +1626,7 @@ describe('addItemsToPaidOrder', () => {
     vi.mocked(prisma.order.update).mockResolvedValue({
       ...codOrder,
       totalPaisa: 9000,
+      codDuePaisa: 9000,
       items: [{ id: 'oi1', productId, quantity: 2, unitPricePaisa: 4500 }],
     } as never);
 
@@ -1637,9 +1642,71 @@ describe('addItemsToPaidOrder', () => {
     );
 
     expect(result.totalPaisa).toBe(9000);
+    expect(result.codDuePaisa).toBe(9000);
+    expect(result.codStatus).toBe('UNPAID');
     expect(result.paymentAmountPaisa).toBeNull();
+    expect(prisma.order.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        totalPaisa: 9000,
+        codDuePaisa: 9000,
+        codStatus: 'UNPAID',
+        version: { increment: 1 },
+      }),
+    }));
     expect(reserveLines).toHaveBeenCalledOnce();
     expect(releaseLines).not.toHaveBeenCalled();
+  });
+
+  it('reopens a fully collected COD balance when add-items increases the amount due', async () => {
+    const paidAt = new Date();
+    const codOrder = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'STORE_ACCEPTED',
+      paymentMethod: 'COD',
+      totalPaisa: 4500,
+      codDuePaisa: 4500,
+      codCollectedPaisa: 4500,
+      codStatus: 'PAID',
+      version: 8,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(codOrder as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({
+      ...codOrder,
+      totalPaisa: 9000,
+      codDuePaisa: 9000,
+      codStatus: 'PARTIAL',
+      items: [{ id: 'oi1', productId, quantity: 2, unitPricePaisa: 4500 }],
+    } as never);
+
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const result = await addItemsToPaidOrder(
+      orderId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      'add-items-cod-reopen-paid-0001',
+      { reserveLines, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 60_000),
+    );
+
+    expect(result.totalPaisa).toBe(9000);
+    expect(result.codDuePaisa).toBe(9000);
+    expect(result.codCollectedPaisa).toBe(4500);
+    expect(result.codStatus).toBe('PARTIAL');
+    expect(prisma.order.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        totalPaisa: 9000,
+        codDuePaisa: 9000,
+        codStatus: 'PARTIAL',
+        version: { increment: 1 },
+      }),
+    }));
   });
 
   it('resumes COMPENSATING with the original payment failure reason', async () => {
