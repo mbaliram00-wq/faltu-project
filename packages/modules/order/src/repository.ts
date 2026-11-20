@@ -649,6 +649,7 @@ export async function updateOrderStatus(
     if (opts.expectedStatus !== undefined && current.status !== opts.expectedStatus) {
       throw conflict('Stale order status', {
         code: 'STALE_ORDER_VERSION',
+        orderId: id,
         expectedStatus: opts.expectedStatus,
         actualStatus: current.status,
       });
