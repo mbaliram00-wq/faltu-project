@@ -81,6 +81,10 @@ function Probe() {
 }
 const tree = () => <HomeProvider><Probe /></HomeProvider>;
 
+// Valid JWT-shaped fixtures exercise the same stable subject parser as CartProvider.
+const BUYER_A_TOKEN = 'e30.eyJzdWIiOiJidXllci1hIn0=.sig';
+const BUYER_B_TOKEN = 'e30.eyJzdWIiOiJidXllci1iIn0=.sig';
+
 beforeEach(() => {
   mocks.token = '';
   mocks.authLoading = false;
@@ -122,6 +126,59 @@ describe('home feed auth gate', () => {
 });
 
 describe('recent order recovery', () => {
+  it('clears buyer A history and pending orders before buyer B history is shown', async () => {
+    mocks.token = BUYER_A_TOKEN;
+    mocks.api.loadOrders.mockResolvedValue([]);
+    const view = render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+
+    await act(async () => { await ctx.buy('product-1'); });
+    expect(ctx.recentOrders[0].id).toBe('order-new');
+
+    const buyerBOrders = [{ id: 'buyer-b-order', status: 'DELIVERED' }] as any;
+    mocks.api.loadOrders.mockResolvedValueOnce(buyerBOrders);
+    mocks.token = BUYER_B_TOKEN;
+    view.rerender(tree());
+
+    await waitFor(() => expect(ctx.recentOrders).toEqual(buyerBOrders));
+    expect(ctx.lastOrder).toEqual(buyerBOrders[0]);
+    expect(ctx.recentOrders.some((order: any) => order.id === 'order-new')).toBe(false);
+  });
+
+  it('does not retain buyer A history when buyer B history read fails', async () => {
+    mocks.token = BUYER_A_TOKEN;
+    const buyerAOrders = [{ id: 'buyer-a-order', status: 'DELIVERED' }] as any;
+    mocks.api.loadOrders.mockResolvedValueOnce(buyerAOrders);
+    const view = render(tree());
+    await waitFor(() => expect(ctx.recentOrders).toEqual(buyerAOrders));
+
+    mocks.api.loadOrders.mockRejectedValueOnce(new Error('network unavailable'));
+    mocks.token = BUYER_B_TOKEN;
+    view.rerender(tree());
+
+    await waitFor(() => expect(mocks.api.loadOrders).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(ctx.recentOrders).toEqual([]);
+    expect(ctx.lastOrder).toBeNull();
+  });
+
+  it('ignores a delayed buyer A history response after buyer B signs in', async () => {
+    let resolveBuyerA!: (orders: any[]) => void;
+    mocks.token = BUYER_A_TOKEN;
+    mocks.api.loadOrders.mockReturnValueOnce(new Promise((resolve) => { resolveBuyerA = resolve; }));
+    const view = render(tree());
+    await waitFor(() => expect(mocks.api.loadOrders).toHaveBeenCalledTimes(1));
+
+    const buyerBOrders = [{ id: 'buyer-b-order', status: 'DELIVERED' }] as any;
+    mocks.api.loadOrders.mockResolvedValueOnce(buyerBOrders);
+    mocks.token = BUYER_B_TOKEN;
+    view.rerender(tree());
+    await waitFor(() => expect(ctx.recentOrders).toEqual(buyerBOrders));
+
+    await act(async () => { resolveBuyerA([{ id: 'buyer-a-late-order', status: 'DELIVERED' }]); });
+    expect(ctx.recentOrders).toEqual(buyerBOrders);
+    expect(ctx.lastOrder).toEqual(buyerBOrders[0]);
+  });
   it('keeps the last confirmed orders when a later history read fails', async () => {
     mocks.token = 'tok';
     const saved = [{ id: 'order-123', status: 'DELIVERED' }] as any;
