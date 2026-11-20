@@ -131,6 +131,8 @@ describe('recent order recovery', () => {
     mocks.api.loadOrders.mockResolvedValue([]);
     const view = render(tree());
     await waitFor(() => expect(ctx.loading).toBe(false));
+    act(() => ctx.setStoreId('store-1'));
+    await waitFor(() => expect(ctx.storeId).toBe('store-1'));
 
     await act(async () => { await ctx.buy('product-1'); });
     expect(ctx.recentOrders[0].id).toBe('order-new');
@@ -209,6 +211,8 @@ describe('order placement and eventually consistent history', () => {
     mocks.api.loadOrders.mockResolvedValue([]);
     render(tree());
     await waitFor(() => expect(ctx.loading).toBe(false));
+    act(() => ctx.setStoreId('store-1'));
+    await waitFor(() => expect(ctx.storeId).toBe('store-1'));
 
     await act(async () => { await ctx.buy('product-1'); });
     expect(ctx.lastOrder.id).toBe('order-new');
