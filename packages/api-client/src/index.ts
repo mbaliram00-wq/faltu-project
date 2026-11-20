@@ -3389,8 +3389,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         input,
       ),
     switchStore: (storeId) => request<{ token?: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
-    getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>('GET', `/orders/${orderId}/picklist`),
-    setPickItemPickedQty: (orderId, productId, pickedQty, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => request<unknown>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty, ...(reason == null ? {} : { reason }) }),
+    getOrderPicklist: (orderId) => request<OrderPicklistResponse>('GET', `/orders/${orderId}/picklist`),
+    setPickItemPickedQty: (orderId, productId, pickedQty, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => request<OrderPicklistResponse>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty, ...(reason == null ? {} : { reason }) }),
     searchCatalog: (storeId, opts) => {
       const params = new URLSearchParams({ storeId });
       if (opts?.q) params.set('q', opts.q);
