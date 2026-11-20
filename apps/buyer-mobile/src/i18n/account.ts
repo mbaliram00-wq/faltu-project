@@ -541,7 +541,7 @@ const EN: Record<string, string> = {
   "returns.reasons.other": "Other",
   "returns.itemsLabel": "Items to return",
   "returns.requestTitle": "Return request",
-  "returns.reasonPrompt": "Pick a reason for the return."
+  "returns.reasonPrompt": "Pick a reason for the return.",
   "home.sortBy": "Sort: {sort}",
   "home.under300": "Under ₹300",
   "home.voiceSearch": "Voice search",
