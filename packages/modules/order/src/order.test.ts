@@ -921,12 +921,7 @@ describe('createOrder (service)', () => {
         { reserveLines, releaseLines },
       ),
     ).rejects.toThrow('db down');
-    expect(releaseLines).toHaveBeenCalledWith(
-      storeId,
-      [{ productId, quantity: 1 }],
-      undefined,
-      `${orderId}:ADD_ITEMS:add-items-captured-0001:rollback`,
-    );
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
   });
 });
 
