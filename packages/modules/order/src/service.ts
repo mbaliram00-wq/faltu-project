@@ -1266,7 +1266,16 @@ export async function addItemsToPaidOrder(
         activeMutation.stockOperationKey,
       );
       if (!reserved) {
-        throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK' });
+        // Inventory returns false only after its atomic reservation transaction
+        // and idempotency-journal replay both confirm that no reservation exists.
+        // Persist this deterministic rejection so a later retry cannot turn a
+        // previously rejected key into a new purchase after stock is replenished.
+        await failBeforeStockEffect('INSUFFICIENT_STOCK');
+        throw conflict('Insufficient stock', {
+          code: 'INSUFFICIENT_STOCK',
+          terminal: true,
+          retryWithSameIdempotencyKey: false,
+        });
       }
       activeMutation = await repo.updateAddItemsMutationState(
         activeMutation.id,
