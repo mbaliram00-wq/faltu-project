@@ -368,7 +368,7 @@ describe('progressSummary', () => {
   });
 
   it('reports 100 percent only when every line is handled', () => {
-    const full = Object.fromEntries(keys.map((k): [string, { pickedQty: number }] => [k, { pickedQty: 1 }]));
+    const full = Object.fromEntries(lines.map((line, index): [string, { pickedQty: number }] => [keys[index]!, { pickedQty: line.quantity }]));
     expect(progressSummary(lines, keys, full).percent).toBe(100);
   });
 
