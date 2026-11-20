@@ -25,14 +25,14 @@ vi.mock('@expo/vector-icons', () => ({
 import { NetworkBanner } from './NetworkBanner';
 
 describe('NetworkBanner', () => {
-  it('labels an unreachable API accurately and offers an immediate retry', () => {
+  it('labels an unreachable API accurately and offers an immediate retry', async () => {
     const onRetry = vi.fn();
     const { getByText, getByTestId } = render(
       <NetworkBanner state="api_unreachable" onRetry={onRetry} />,
     );
 
     expect(getByText('network.unreachable')).toBeTruthy();
-    fireEvent.press(getByTestId('network-retry'));
+    await fireEvent.press(getByTestId('network-retry'));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
