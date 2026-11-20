@@ -139,6 +139,12 @@ describe('recent order recovery', () => {
 
     const buyerBOrders = [{ id: 'buyer-b-order', status: 'DELIVERED' }] as any;
     mocks.api.loadOrders.mockResolvedValueOnce(buyerBOrders);
+    // Explicit sign-out must clear the prior buyer before the next login.
+    mocks.token = '';
+    view.rerender(tree());
+    expect(ctx.recentOrders).toEqual([]);
+    expect(ctx.lastOrder).toBeNull();
+
     mocks.token = BUYER_B_TOKEN;
     view.rerender(tree());
 
@@ -155,6 +161,12 @@ describe('recent order recovery', () => {
     await waitFor(() => expect(ctx.recentOrders).toEqual(buyerAOrders));
 
     mocks.api.loadOrders.mockRejectedValueOnce(new Error('network unavailable'));
+    // Explicit sign-out must clear the prior buyer before the next login.
+    mocks.token = '';
+    view.rerender(tree());
+    expect(ctx.recentOrders).toEqual([]);
+    expect(ctx.lastOrder).toBeNull();
+
     mocks.token = BUYER_B_TOKEN;
     view.rerender(tree());
 
@@ -173,6 +185,12 @@ describe('recent order recovery', () => {
 
     const buyerBOrders = [{ id: 'buyer-b-order', status: 'DELIVERED' }] as any;
     mocks.api.loadOrders.mockResolvedValueOnce(buyerBOrders);
+    // Explicit sign-out must clear the prior buyer before the next login.
+    mocks.token = '';
+    view.rerender(tree());
+    expect(ctx.recentOrders).toEqual([]);
+    expect(ctx.lastOrder).toBeNull();
+
     mocks.token = BUYER_B_TOKEN;
     view.rerender(tree());
     await waitFor(() => expect(ctx.recentOrders).toEqual(buyerBOrders));

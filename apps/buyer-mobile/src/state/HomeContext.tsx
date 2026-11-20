@@ -106,9 +106,12 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const activeBuyerScopeRef = useRef<string | null>(buyerScope);
   activeBuyerScopeRef.current = buyerScope;
   const orderHistoryRequestRef = useRef(0);
-  const isCurrentBuyerScope = (scope: string | null, requestId?: number) =>
-    activeBuyerScopeRef.current === scope &&
-    (requestId === undefined || orderHistoryRequestRef.current === requestId);
+  const isCurrentBuyerScope = useCallback(
+    (scope: string | null, requestId?: number) =>
+      activeBuyerScopeRef.current === scope &&
+      (requestId === undefined || orderHistoryRequestRef.current === requestId),
+    [],
+  );
 
   // Hide old-account state immediately during render, then physically clear it
   // and invalidate pending reads as soon as the auth subject changes.
@@ -208,7 +211,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     }
-  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable, buyerScope]);
+  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable, buyerScope, isCurrentBuyerScope]);
 
   // Auth hydrates from SecureStore asynchronously — wait for it so cold start
   // fires exactly one load (mount-load + token-load used to double-fetch every
@@ -407,7 +410,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         if (isCurrentBuyerScope(requestScope)) setLoading(false);
       }
     },
-    [api, storeId, buyerScope],
+    [api, storeId, buyerScope, isCurrentBuyerScope],
   );
 
   const addOrderItems = useCallback(
@@ -449,7 +452,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         if (isCurrentBuyerScope(requestScope)) setLoading(false);
       }
     },
-    [api, visibleRecentOrders, buyerScope],
+    [api, visibleRecentOrders, buyerScope, isCurrentBuyerScope],
   );
 
   return (
