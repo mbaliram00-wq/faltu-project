@@ -85,9 +85,10 @@ async function seedCodOrder() {
   return { buyerId, storeId, productId, orderId };
 }
 
-function mutationInput(input: { buyerId: string; orderId: string; baseTotalPaisa?: number }) {
+function mutationInput(input: { buyerId: string; orderId: string; leaseToken: string; baseTotalPaisa?: number }) {
   return {
     buyerId: input.buyerId,
+    leaseToken: input.leaseToken,
     orderId: input.orderId,
     key: 'race-test-key-0001',
     payloadHash: 'f'.repeat(64),
@@ -139,8 +140,16 @@ describe('order mutation / lifecycle row-lock contract (real PG)', () => {
     const fixture = await seedCodOrder();
 
     try {
+      const leaseToken = randomUUID();
+      expect(await repository.acquireOrderMutationLease(
+        fixture.orderId,
+        leaseToken,
+        new Date(),
+        60_000,
+      )).toBe(true);
       const mutation = await repository.createAddItemsMutation({
         orderId: fixture.orderId,
+        leaseToken,
         buyerId: fixture.buyerId,
         key: 'cod-add-items-pg-0001',
         payloadHash: 'a'.repeat(64),
@@ -151,9 +160,20 @@ describe('order mutation / lifecycle row-lock contract (real PG)', () => {
         windowMsRemaining: 60_000,
         expiresAt: new Date(Date.now() + 60_000),
       });
-      await repository.updateAddItemsMutationState(mutation.id, 'PAYMENT_UPDATED');
+      await repository.updateAddItemsMutationState(
+        mutation.id,
+        'STOCK_RESERVED',
+        {},
+        { orderId: fixture.orderId, leaseToken, expectedState: 'PREPARED' },
+      );
+      await repository.updateAddItemsMutationState(
+        mutation.id,
+        'PAYMENT_UPDATED',
+        {},
+        { orderId: fixture.orderId, leaseToken, expectedState: 'STOCK_RESERVED' },
+      );
 
-      const updated = await repository.appendOrderItemsForMutation(fixture.orderId, mutation.id);
+      const updated = await repository.appendOrderItemsForMutation(fixture.orderId, mutation.id, leaseToken);
       const persisted = await prisma.order.findUnique({
         where: { id: fixture.orderId },
         include: { items: true },
@@ -187,8 +207,15 @@ describe('order mutation / lifecycle row-lock contract (real PG)', () => {
     const fixture = await seedPaidOrder();
 
     try {
+      const leaseToken = randomUUID();
+      expect(await repository.acquireOrderMutationLease(
+        fixture.orderId,
+        leaseToken,
+        new Date(),
+        60_000,
+      )).toBe(true);
       const outcomes = await Promise.allSettled([
-        repository.createAddItemsMutation(mutationInput(fixture)),
+        repository.createAddItemsMutation(mutationInput({ ...fixture, leaseToken })),
         service.transitionOrder(fixture.orderId, 'CANCELLED', fixture.buyerId, {
           releaseLines: async () => true,
         }),
@@ -225,13 +252,20 @@ describe('order mutation / lifecycle row-lock contract (real PG)', () => {
     const fixture = await seedPaidOrder();
 
     try {
+      const leaseToken = randomUUID();
+      expect(await repository.acquireOrderMutationLease(
+        fixture.orderId,
+        leaseToken,
+        new Date(),
+        60_000,
+      )).toBe(true);
       await prisma.order.update({
         where: { id: fixture.orderId },
         data: { totalPaisa: 12_000 },
       });
 
       await expect(
-        repository.createAddItemsMutation(mutationInput(fixture)),
+        repository.createAddItemsMutation(mutationInput({ ...fixture, leaseToken })),
       ).rejects.toMatchObject({
         details: { code: 'ADD_ITEMS_BASE_TOTAL_CHANGED' },
       });
@@ -239,6 +273,130 @@ describe('order mutation / lifecycle row-lock contract (real PG)', () => {
       expect(
         await prisma.orderMutationIdempotency.count({ where: { orderId: fixture.orderId } }),
       ).toBe(0);
+    } finally {
+      await cleanupFixture(fixture);
+    }
+  });
+  it('replays concurrent same-key intent creation and rejects key conflicts under PostgreSQL', async () => {
+    const { repository } = await load();
+    const fixture = await seedPaidOrder();
+    const leaseToken = randomUUID();
+
+    try {
+      expect(await repository.acquireOrderMutationLease(
+        fixture.orderId,
+        leaseToken,
+        new Date(),
+        60_000,
+      )).toBe(true);
+
+      const input = mutationInput({ ...fixture, leaseToken });
+      const [first, replay] = await Promise.all([
+        repository.createAddItemsMutation(input),
+        repository.createAddItemsMutation(input),
+      ]);
+      expect(replay.id).toBe(first.id);
+
+      await expect(
+        repository.createAddItemsMutation({ ...input, payloadHash: 'a'.repeat(64) }),
+      ).rejects.toMatchObject({ details: { code: 'IDEMPOTENCY_KEY_CONFLICT' } });
+
+      await expect(
+        repository.createAddItemsMutation({
+          ...input,
+          key: 'different-add-items-key-0001',
+          stockOperationKey: `${fixture.orderId}:ADD_ITEMS:different-add-items-key-0001`,
+        }),
+      ).rejects.toMatchObject({ details: { code: 'ADD_ITEMS_RECOVERY_REQUIRED' } });
+
+      expect(await prisma.orderMutationIdempotency.count({
+        where: { orderId: fixture.orderId },
+      })).toBe(1);
+    } finally {
+      await cleanupFixture(fixture);
+    }
+  });
+
+  it('fences an expired worker after lease reclamation and rejects stale state writes', async () => {
+    const { repository } = await load();
+    const fixture = await seedPaidOrder();
+    const staleToken = randomUUID();
+    const currentToken = randomUUID();
+
+    try {
+      expect(await repository.acquireOrderMutationLease(
+        fixture.orderId,
+        staleToken,
+        new Date(),
+        60_000,
+      )).toBe(true);
+
+      const mutation = await repository.createAddItemsMutation(
+        mutationInput({ ...fixture, leaseToken: staleToken }),
+      );
+
+      // Simulate process death without waiting for a wall-clock timeout.
+      await prisma.orderMutationLease.update({
+        where: { orderId: fixture.orderId },
+        data: { leaseUntil: new Date(Date.now() - 1_000) },
+      });
+      const reclaimedAt = new Date();
+      expect(await repository.acquireOrderMutationLease(
+        fixture.orderId,
+        currentToken,
+        reclaimedAt,
+        60_000,
+      )).toBe(true);
+
+      expect(await repository.renewOrderMutationLease(
+        fixture.orderId,
+        staleToken,
+        reclaimedAt,
+        60_000,
+      )).toBe(false);
+
+      await expect(
+        repository.updateAddItemsMutationState(
+          mutation.id,
+          'STOCK_RESERVED',
+          {},
+          { orderId: fixture.orderId, leaseToken: staleToken, expectedState: 'PREPARED' },
+        ),
+      ).rejects.toMatchObject({ details: { code: 'ADD_ITEMS_LEASE_LOST' } });
+
+      await expect(
+        repository.failPreparedAddItemsMutation(
+          mutation.id,
+          'STALE_WORKER_FAILURE',
+          { orderId: fixture.orderId, leaseToken: staleToken },
+        ),
+      ).rejects.toMatchObject({ details: { code: 'ADD_ITEMS_LEASE_LOST' } });
+
+      await repository.releaseOrderMutationLease(fixture.orderId, staleToken);
+      expect(await prisma.orderMutationLease.findUnique({
+        where: { orderId: fixture.orderId },
+      })).toMatchObject({ leaseToken: currentToken });
+
+      const advanced = await repository.updateAddItemsMutationState(
+        mutation.id,
+        'STOCK_RESERVED',
+        {},
+        { orderId: fixture.orderId, leaseToken: currentToken, expectedState: 'PREPARED' },
+      );
+      expect(advanced.state).toBe('STOCK_RESERVED');
+
+      await expect(
+        repository.updateAddItemsMutationState(
+          mutation.id,
+          'STOCK_RESERVED',
+          {},
+          { orderId: fixture.orderId, leaseToken: currentToken, expectedState: 'PREPARED' },
+        ),
+      ).rejects.toMatchObject({ details: { code: 'ADD_ITEMS_RECOVERY_REQUIRED' } });
+
+      expect(await prisma.orderMutationIdempotency.findUnique({
+        where: { id: mutation.id },
+      })).toMatchObject({ state: 'STOCK_RESERVED' });
     } finally {
       await cleanupFixture(fixture);
     }
