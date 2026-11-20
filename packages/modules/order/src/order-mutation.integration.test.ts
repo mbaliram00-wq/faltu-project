@@ -55,6 +55,36 @@ async function seedPaidOrder() {
   return { buyerId, storeId, orderId };
 }
 
+async function seedCodOrder() {
+  const buyerId = randomUUID();
+  const storeId = randomUUID();
+  const productId = randomUUID();
+  const orderId = randomUUID();
+  await prisma.user.create({ data: { id: buyerId, role: 'buyer' } });
+  await prisma.store.create({ data: { id: storeId, name: `order-mutation-cod-test-${storeId}` } });
+  await prisma.product.create({
+    data: { id: productId, storeId, name: 'Milk', pricePaisa: 5_000, category: 'Dairy' },
+  });
+  await prisma.order.create({
+    data: {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 10_000,
+      paymentMethod: 'COD',
+      codDuePaisa: 10_000,
+      codCollectedPaisa: 4_000,
+      codStatus: 'PARTIAL',
+      version: 7,
+      items: {
+        create: [{ productId, quantity: 2, unitPricePaisa: 5_000 }],
+      },
+    },
+  });
+  return { buyerId, storeId, productId, orderId };
+}
+
 function mutationInput(input: { buyerId: string; orderId: string; baseTotalPaisa?: number }) {
   return {
     buyerId: input.buyerId,
@@ -80,7 +110,9 @@ async function cleanupFixture(ids: { buyerId: string; storeId: string; orderId: 
   await prisma.orderMutationIdempotency.deleteMany({ where: { orderId: ids.orderId } });
   await prisma.orderMutationLease.deleteMany({ where: { orderId: ids.orderId } });
   await prisma.orderEvent.deleteMany({ where: { orderId: ids.orderId } });
+  await prisma.orderItem.deleteMany({ where: { orderId: ids.orderId } });
   await prisma.order.deleteMany({ where: { id: ids.orderId } });
+  await prisma.product.deleteMany({ where: { storeId: ids.storeId } });
   await prisma.store.deleteMany({ where: { id: ids.storeId } });
   await prisma.user.deleteMany({ where: { id: ids.buyerId } });
 }
@@ -102,6 +134,54 @@ afterAll(async () => {
 });
 
 describe('order mutation / lifecycle row-lock contract (real PG)', () => {
+  it('raises COD due with the order total and preserves previously collected cash', async () => {
+    const { repository } = await load();
+    const fixture = await seedCodOrder();
+
+    try {
+      const mutation = await repository.createAddItemsMutation({
+        orderId: fixture.orderId,
+        buyerId: fixture.buyerId,
+        key: 'cod-add-items-pg-0001',
+        payloadHash: 'a'.repeat(64),
+        stockOperationKey: `${fixture.orderId}:ADD_ITEMS:cod-add-items-pg-0001`,
+        pricedLines: [{ productId: fixture.productId, quantity: 1, unitPricePaisa: 5_000 }],
+        baseTotalPaisa: 10_000,
+        addTotalPaisa: 5_000,
+        windowMsRemaining: 60_000,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      await repository.updateAddItemsMutationState(mutation.id, 'PAYMENT_UPDATED');
+
+      const updated = await repository.appendOrderItemsForMutation(fixture.orderId, mutation.id);
+      const persisted = await prisma.order.findUnique({
+        where: { id: fixture.orderId },
+        include: { items: true },
+      });
+      const completedMutation = await prisma.orderMutationIdempotency.findUnique({
+        where: { id: mutation.id },
+      });
+
+      expect(updated).toMatchObject({
+        totalPaisa: 15_000,
+        codDuePaisa: 15_000,
+        codCollectedPaisa: 4_000,
+        codStatus: 'PARTIAL',
+      });
+      expect(persisted).toMatchObject({
+        totalPaisa: 15_000,
+        codDuePaisa: 15_000,
+        codCollectedPaisa: 4_000,
+        codStatus: 'PARTIAL',
+        version: 8,
+        items: [{ productId: fixture.productId, quantity: 3, unitPricePaisa: 5_000 }],
+      });
+      expect(completedMutation?.state).toBe('COMPLETED');
+    } finally {
+      await cleanupFixture(fixture);
+    }
+  });
+
   it('serializes add-items intent creation against cancellation', async () => {
     const { repository, service } = await load();
     const fixture = await seedPaidOrder();
