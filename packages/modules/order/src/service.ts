@@ -1148,6 +1148,17 @@ export async function addItemsToPaidOrder(
       });
     }
 
+    // From this point onward a mutation must exist: it was either replayed or
+    // created while holding the per-order lease. Keep a non-null local record
+    // so TypeScript and the saga callbacks share the same invariant.
+    if (!mutation) {
+      throw conflict('Add-items mutation was not created; retry with the same key', {
+        code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+    let activeMutation: repo.AddItemsMutationRecord = mutation;
+
     const renewLease = async () => {
       const renewed = await repo.renewOrderMutationLease(
         orderId,
@@ -1163,7 +1174,7 @@ export async function addItemsToPaidOrder(
       }
     };
 
-    const priced = mutation.pricedLines as {
+    const priced = activeMutation.pricedLines as {
       productId: string;
       quantity: number;
       unitPricePaisa: number;
@@ -1171,7 +1182,7 @@ export async function addItemsToPaidOrder(
     }[];
     const stockLines = priced.map((item) => ({ productId: item.productId, quantity: item.quantity }));
 
-    if (mutation.state === 'COMPENSATING') {
+    if (activeMutation.state === 'COMPENSATING') {
       await renewLease();
       if (!deps.releaseLines) {
         throw conflict('Stock compensation provider is unavailable; mutation remains recoverable', {
@@ -1185,7 +1196,7 @@ export async function addItemsToPaidOrder(
         rollbackOrder.storeId,
         stockLines,
         undefined,
-        `${mutation.stockOperationKey}:rollback`,
+        `${activeMutation.stockOperationKey}:rollback`,
       );
       if (!released) {
         throw conflict('Reserved stock compensation has not completed; retry with the same key', {
@@ -1194,13 +1205,13 @@ export async function addItemsToPaidOrder(
         });
       }
       await repo.updateAddItemsMutationState(
-        mutation.id,
+        activeMutation.id,
         'FAILED',
-        { lastErrorCode: mutation.lastErrorCode ?? 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' },
+        { lastErrorCode: activeMutation.lastErrorCode ?? 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' },
         { orderId, leaseToken, expectedState: 'COMPENSATING' },
       );
       throw conflict('Payment validation failed for this add-items request; reserved stock was safely released', {
-        code: mutation.lastErrorCode ?? 'ADD_ITEMS_PAYMENT_REJECTED',
+        code: activeMutation.lastErrorCode ?? 'ADD_ITEMS_PAYMENT_REJECTED',
         terminal: true,
         retryWithSameIdempotencyKey: false,
       });
@@ -1209,8 +1220,8 @@ export async function addItemsToPaidOrder(
     const currentOrder = await repo.findOrderById(orderId);
     if (!currentOrder || currentOrder.buyerId !== actorId) throw notFound('Order');
     const failBeforeStockEffect = async (code: string) => {
-      if (mutation.state !== 'PREPARED') return;
-      const failed = await repo.failPreparedAddItemsMutation(mutation.id, code, { orderId, leaseToken });
+      if (activeMutation.state !== 'PREPARED') return;
+      const failed = await repo.failPreparedAddItemsMutation(activeMutation.id, code, { orderId, leaseToken });
       if (!failed) {
         // Another worker may have advanced the saga after this worker's read.
         // Never overwrite that worker's durable progress.
@@ -1220,11 +1231,11 @@ export async function addItemsToPaidOrder(
         });
       }
     };
-    if (currentOrder.totalPaisa !== mutation.baseTotalPaisa) {
+    if (currentOrder.totalPaisa !== activeMutation.baseTotalPaisa) {
       await failBeforeStockEffect('ADD_ITEMS_BASE_TOTAL_CHANGED');
       throw conflict('Order total changed while add-items was pending; manual recovery is required', {
         code: 'ADD_ITEMS_BASE_TOTAL_CHANGED',
-        expectedTotalPaisa: mutation.baseTotalPaisa,
+        expectedTotalPaisa: activeMutation.baseTotalPaisa,
         actualTotalPaisa: currentOrder.totalPaisa,
         terminal: true,
         retryWithSameIdempotencyKey: false,
@@ -1240,7 +1251,7 @@ export async function addItemsToPaidOrder(
       });
     }
 
-    if (mutation.state === 'PREPARED') {
+    if (activeMutation.state === 'PREPARED') {
       await renewLease();
       if (!deps.reserveLines) {
         throw conflict('Inventory reservation provider is unavailable', {
@@ -1252,20 +1263,20 @@ export async function addItemsToPaidOrder(
         currentOrder.storeId,
         stockLines,
         actorId,
-        mutation.stockOperationKey,
+        activeMutation.stockOperationKey,
       );
       if (!reserved) {
         throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK' });
       }
-      mutation = await repo.updateAddItemsMutationState(
-        mutation.id,
+      activeMutation = await repo.updateAddItemsMutationState(
+        activeMutation.id,
         'STOCK_RESERVED',
         {},
         { orderId, leaseToken, expectedState: 'PREPARED' },
       );
     }
 
-    if (mutation.state === 'STOCK_RESERVED') {
+    if (activeMutation.state === 'STOCK_RESERVED') {
       await renewLease();
       let paymentAmountPaisa: number | null = null;
 
@@ -1274,8 +1285,8 @@ export async function addItemsToPaidOrder(
       // ledger now matches the new absolute order total before lines are added.
       if (currentOrder.paymentMethod !== 'COD') {
         const compensatePaymentRejection = async (code: string, message: string): Promise<never> => {
-          mutation = await repo.updateAddItemsMutationState(
-            mutation.id,
+          activeMutation = await repo.updateAddItemsMutationState(
+            activeMutation.id,
             'COMPENSATING',
             { lastErrorCode: code },
             { orderId, leaseToken, expectedState: 'STOCK_RESERVED' },
@@ -1291,7 +1302,7 @@ export async function addItemsToPaidOrder(
             currentOrder.storeId,
             stockLines,
             undefined,
-            `${mutation.stockOperationKey}:rollback`,
+            `${activeMutation.stockOperationKey}:rollback`,
           );
           if (!released) {
             throw conflict('Reserved stock compensation has not completed; retry with the same key', {
@@ -1300,7 +1311,7 @@ export async function addItemsToPaidOrder(
             });
           }
           await repo.updateAddItemsMutationState(
-            mutation.id,
+            activeMutation.id,
             'FAILED',
             { lastErrorCode: code },
             { orderId, leaseToken, expectedState: 'COMPENSATING' },
@@ -1319,7 +1330,7 @@ export async function addItemsToPaidOrder(
           );
         }
 
-        const expectedPaymentAmount = mutation.baseTotalPaisa + mutation.addTotalPaisa;
+        const expectedPaymentAmount = activeMutation.baseTotalPaisa + activeMutation.addTotalPaisa;
         let payment: { amountPaisa: number; status: string } | null;
         try {
           payment = await deps.onOrderTotalIncreased(orderId, expectedPaymentAmount);
@@ -1364,17 +1375,17 @@ export async function addItemsToPaidOrder(
         paymentAmountPaisa = payment.amountPaisa;
       }
 
-      mutation = await repo.updateAddItemsMutationState(
-        mutation.id,
+      activeMutation = await repo.updateAddItemsMutationState(
+        activeMutation.id,
         'PAYMENT_UPDATED',
         { paymentAmountPaisa },
         { orderId, leaseToken, expectedState: 'STOCK_RESERVED' },
       );
     }
 
-    if (mutation.state === 'PAYMENT_UPDATED') {
+    if (activeMutation.state === 'PAYMENT_UPDATED') {
       await renewLease();
-      const updated = await repo.appendOrderItemsForMutation(orderId, mutation.id, leaseToken);
+      const updated = await repo.appendOrderItemsForMutation(orderId, activeMutation.id, leaseToken);
       if (!updated) throw notFound('Order');
       const completed = await repo.findAddItemsMutation(orderId, actorId, idempotencyKey);
       if (!completed || completed.state !== 'COMPLETED') {
@@ -1386,15 +1397,15 @@ export async function addItemsToPaidOrder(
       return addItemsMutationResult(updated, completed);
     }
 
-    if (mutation.state === 'COMPLETED') {
+    if (activeMutation.state === 'COMPLETED') {
       const completedOrder = await repo.findOrderById(orderId);
       if (!completedOrder || completedOrder.buyerId !== actorId) throw notFound('Order');
-      return addItemsMutationResult(completedOrder, mutation);
+      return addItemsMutationResult(completedOrder, activeMutation);
     }
 
     throw conflict('Add-items mutation requires operator recovery', {
       code: 'ADD_ITEMS_RECOVERY_REQUIRED',
-      state: mutation.state,
+      state: activeMutation.state,
       retryWithSameIdempotencyKey: true,
     });
   } finally {
