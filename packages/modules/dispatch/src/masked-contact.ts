@@ -38,6 +38,11 @@ interface ExotelAllocationResponse {
   } | null;
 }
 
+/** Validate an Exotel GreenVN number before exposing or caching it. */
+export function isValidMaskedIndiaNumber(value: unknown): value is string {
+  return typeof value === 'string' && /^\+91\d{8,10}$/.test(value);
+}
+
 /** Normalize the two formats used by Faltu's Indian phone sign-in to E.164. */
 export function normalizeIndiaE164(phone: string): string | null {
   const digits = phone.replace(/\D/g, '');
@@ -117,7 +122,7 @@ export function createExotelLeadAssistAllocator(options: ExotelLeadAssistOptions
       data?.state !== 'active' ||
       data.usage !== 'oneway' ||
       typeof maskedNumber !== 'string' ||
-      !/^\+91\d{8,10}$/.test(maskedNumber) ||
+      !isValidMaskedIndiaNumber(maskedNumber) ||
       typeof data.greenvn_id !== 'string' ||
       data.greenvn_id.length === 0
     ) {
