@@ -1709,7 +1709,7 @@ function renderFinance(): string {
       </div>`
     : '';
   const body = settlements.length
-    ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view.</p>
+    ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view. This is not confirmation that no payout is due.</p>
       <table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
       ${settlements.map((w) => `<tr>
         <td>${escapeHtml(w.week)}</td>
