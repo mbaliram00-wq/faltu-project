@@ -57,11 +57,79 @@ vi.mock('@faltu/db', () => {
       return { count: 1 };
     }),
   };
+  let activeOrderMutationLease: {
+    orderId: string;
+    leaseToken: string | null;
+    leaseUntil: Date | null;
+  } | null = null;
   const orderMutationLease = {
-    upsert: vi.fn().mockResolvedValue({}),
-    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    upsert: vi.fn(async (args: { where: { orderId: string } }) => {
+      if (activeOrderMutationLease?.orderId !== args.where.orderId) {
+        activeOrderMutationLease = {
+          orderId: args.where.orderId,
+          leaseToken: null,
+          leaseUntil: null,
+        };
+      }
+      return activeOrderMutationLease;
+    }),
+    updateMany: vi.fn(async (args: {
+      where: {
+        orderId: string;
+        leaseToken?: string;
+        OR?: ({ leaseUntil: null } | { leaseUntil: { lte: Date } })[];
+        leaseUntil?: { gt: Date };
+      };
+      data: { leaseToken?: string | null; leaseUntil?: Date | null };
+    }) => {
+      const lease = activeOrderMutationLease;
+      if (!lease || lease.orderId !== args.where.orderId) return { count: 0 };
+
+      // Acquire: a null or expired lease may be claimed once.
+      if (args.where.OR && args.data.leaseToken) {
+        const cutoff = args.where.OR.find(
+          (entry): entry is { leaseUntil: { lte: Date } } => 'leaseUntil' in entry && entry.leaseUntil !== null,
+        )?.leaseUntil.lte;
+        const available = lease.leaseUntil === null || (cutoff !== undefined && lease.leaseUntil <= cutoff);
+        if (!available) return { count: 0 };
+        lease.leaseToken = args.data.leaseToken;
+        lease.leaseUntil = args.data.leaseUntil ?? null;
+        return { count: 1 };
+      }
+
+      // Renew: only the current, still-live owner can extend the lease.
+      if (args.where.leaseToken && args.data.leaseUntil && args.where.leaseUntil?.gt) {
+        if (
+          lease.leaseToken !== args.where.leaseToken ||
+          !lease.leaseUntil ||
+          lease.leaseUntil <= args.where.leaseUntil.gt
+        ) return { count: 0 };
+        lease.leaseUntil = args.data.leaseUntil;
+        return { count: 1 };
+      }
+
+      // Release: a stale worker cannot clear a replacement owner's lease.
+      if (args.where.leaseToken && args.data.leaseToken === null) {
+        if (lease.leaseToken !== args.where.leaseToken) return { count: 0 };
+        lease.leaseToken = null;
+        lease.leaseUntil = null;
+        return { count: 1 };
+      }
+      return { count: 0 };
+    }),
   };
-  const tx = { order, orderEvent, orderItem, deliveryProof, returnRequest, orderMutationIdempotency, orderMutationLease, $queryRaw: vi.fn().mockResolvedValue([]) };
+  const tx = {
+    order,
+    orderEvent,
+    orderItem,
+    deliveryProof,
+    returnRequest,
+    orderMutationIdempotency,
+    orderMutationLease,
+    $queryRaw: vi.fn(async () => activeOrderMutationLease
+      ? [{ leaseToken: activeOrderMutationLease.leaseToken, leaseUntil: activeOrderMutationLease.leaseUntil }]
+      : []),
+  };
   return {
     prisma: {
       product,
