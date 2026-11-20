@@ -1508,7 +1508,8 @@ describe('addItemsToPaidOrder', () => {
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(eligibleOrder as never) // pre-lease ownership read
       .mockResolvedValueOnce(eligibleOrder as never) // fresh post-lease prepare read
-      .mockResolvedValueOnce(advancedOrder as never); // transition won the insert race
+      .mockResolvedValueOnce(eligibleOrder as never) // locked repository check before PREPARED insert
+      .mockResolvedValueOnce(advancedOrder as never); // order advanced after intent commit
     vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
     vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
 
