@@ -465,9 +465,6 @@ export function ProductDetailScreen() {
           <Text style={[type.title, { color: colors.text }]} accessibilityLabel={a11yTitle} accessibilityRole="header">
             {split.title}
           </Text>
-          {isFoodProduct && currentStore?.name ? (
-            <Text style={[type.caption, { color: colors.textSecondary }]}>From {currentStore.name}</Text>
-          ) : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' }}>
             <VegMark veg={vegMark(product)} />
             {isFoodProduct && currentStore?.name ? (
