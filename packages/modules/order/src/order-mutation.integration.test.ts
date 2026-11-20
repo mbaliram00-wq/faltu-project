@@ -356,6 +356,16 @@ describe('order mutation / lifecycle row-lock contract (real PG)', () => {
       )).toBe(false);
 
       await expect(
+        repository.createAddItemsMutation(
+          mutationInput({ ...fixture, leaseToken: staleToken }),
+        ),
+      ).rejects.toMatchObject({ details: { code: 'ADD_ITEMS_LEASE_LOST' } });
+
+      await expect(
+        repository.appendOrderItemsForMutation(fixture.orderId, mutation.id, staleToken),
+      ).rejects.toMatchObject({ details: { code: 'ADD_ITEMS_LEASE_LOST' } });
+
+      await expect(
         repository.updateAddItemsMutationState(
           mutation.id,
           'STOCK_RESERVED',
