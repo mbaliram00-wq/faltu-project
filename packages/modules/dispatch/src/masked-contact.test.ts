@@ -3,7 +3,19 @@ import {
   createExotelLeadAssistAllocator,
   deallocateExotelLeadAssistAllocation,
   normalizeIndiaE164,
+  isValidMaskedIndiaNumber,
 } from './masked-contact.js';
+
+describe('isValidMaskedIndiaNumber', () => {
+  it('accepts a +91 virtual number and rejects escaped or malformed text', () => {
+    expect(isValidMaskedIndiaNumber('+914048212136')).toBe(true);
+    expect(isValidMaskedIndiaNumber('+919876543210')).toBe(true);
+    expect(isValidMaskedIndiaNumber('\\\\+914048212136')).toBe(false);
+    expect(isValidMaskedIndiaNumber('914048212136')).toBe(false);
+    expect(isValidMaskedIndiaNumber(null)).toBe(false);
+    expect(isValidMaskedIndiaNumber(123)).toBe(false);
+  });
+});
 
 describe('normalizeIndiaE164', () => {
   it('normalizes Indian mobile numbers stored in either supported format', () => {
