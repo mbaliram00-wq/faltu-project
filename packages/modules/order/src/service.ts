@@ -1332,8 +1332,9 @@ export async function addItemsToPaidOrder(
           });
         };
 
-        if (!deps.onOrderTotalIncreased) {
-          await compensatePaymentRejection(
+        const syncOrderTotal = deps.onOrderTotalIncreased;
+        if (!syncOrderTotal) {
+          return await compensatePaymentRejection(
             'ADD_ITEMS_PAYMENT_SYNC_UNAVAILABLE',
             'Prepaid payment synchronization is unavailable; reserved stock was safely released',
           );
@@ -1342,7 +1343,7 @@ export async function addItemsToPaidOrder(
         const expectedPaymentAmount = activeMutation.baseTotalPaisa + activeMutation.addTotalPaisa;
         let payment: { amountPaisa: number; status: string } | null;
         try {
-          payment = await deps.onOrderTotalIncreased(orderId, expectedPaymentAmount);
+          payment = await syncOrderTotal(orderId, expectedPaymentAmount);
         } catch (error) {
           const errCode =
             (error as { details?: { code?: string }; code?: string } | null)?.details?.code ??
@@ -1364,7 +1365,7 @@ export async function addItemsToPaidOrder(
         }
 
         if (!payment) {
-          await compensatePaymentRejection(
+          return await compensatePaymentRejection(
             'ADD_ITEMS_PAYMENT_MISSING',
             'Prepaid payment record is missing; reserved stock was safely released',
           );
