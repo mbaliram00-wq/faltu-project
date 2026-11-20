@@ -274,7 +274,7 @@
 | `packages/modules/dispatch/src/geo-index.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/h3-index.test.ts` | dispatch | 10 tests |
 | `packages/modules/dispatch/src/location-throttle.test.ts` | dispatch | 4 tests |
-| `packages/modules/dispatch/src/masked-contact.test.ts` | dispatch | 10 tests |
+| `packages/modules/dispatch/src/masked-contact.test.ts` | dispatch | 11 tests |
 | `packages/modules/dispatch/src/matching.test.ts` | dispatch | 19 tests |
 | `packages/modules/dispatch/src/offers.test.ts` | dispatch | 26 tests |
 | `packages/modules/dispatch/src/offline-sweep.test.ts` | dispatch | 5 tests |
