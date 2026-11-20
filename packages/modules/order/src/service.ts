@@ -197,7 +197,7 @@ export interface OrderServiceDeps {
   onOrderTotalIncreased?: (
     orderId: string,
     totalPaisa: number,
-  ) => Promise<{ amountPaisa: number } | null>;
+  ) => Promise<{ amountPaisa: number; status: string } | null>;
   /** Stage 5 lite — add-items feature gate (missing provider must fail closed). */
   isFeatureEnabled?: (key: string) => Promise<boolean>;
   /**
@@ -1238,57 +1238,90 @@ export async function addItemsToPaidOrder(
     if (mutation.state === 'STOCK_RESERVED') {
       await renewLease();
       let paymentAmountPaisa: number | null = null;
-      if (deps.onOrderTotalIncreased) {
-        try {
-          const payment = await deps.onOrderTotalIncreased(
-            orderId,
-            mutation.baseTotalPaisa + mutation.addTotalPaisa,
+
+      // COD orders are confirmed at creation and intentionally have no PSP
+      // Payment row. PREPAID orders must prove that the confirmed payment
+      // ledger now matches the new absolute order total before lines are added.
+      if (currentOrder.paymentMethod !== 'COD') {
+        const compensatePaymentRejection = async (code: string, message: string): Promise<never> => {
+          mutation = await repo.updateAddItemsMutationState(mutation.id, 'COMPENSATING', {
+            lastErrorCode: code,
+          });
+          await renewLease();
+          if (!deps.releaseLines) {
+            throw conflict('Stock compensation provider is unavailable; mutation remains recoverable', {
+              code: 'ADD_ITEMS_COMPENSATION_UNAVAILABLE',
+              retryWithSameIdempotencyKey: true,
+            });
+          }
+          const released = await deps.releaseLines(
+            currentOrder.storeId,
+            stockLines,
+            undefined,
+            `${mutation.stockOperationKey}:rollback`,
           );
-          paymentAmountPaisa = payment?.amountPaisa ?? null;
+          if (!released) {
+            throw conflict('Reserved stock compensation has not completed; retry with the same key', {
+              code: 'ADD_ITEMS_COMPENSATION_FAILED',
+              retryWithSameIdempotencyKey: true,
+            });
+          }
+          await repo.updateAddItemsMutationState(mutation.id, 'FAILED', { lastErrorCode: code });
+          throw conflict(message, { code });
+        };
+
+        if (!deps.onOrderTotalIncreased) {
+          await compensatePaymentRejection(
+            'ADD_ITEMS_PAYMENT_SYNC_UNAVAILABLE',
+            'Prepaid payment synchronization is unavailable; reserved stock was safely released',
+          );
+        }
+
+        const expectedPaymentAmount = mutation.baseTotalPaisa + mutation.addTotalPaisa;
+        let payment: { amountPaisa: number; status: string } | null;
+        try {
+          payment = await deps.onOrderTotalIncreased(orderId, expectedPaymentAmount);
         } catch (error) {
           const errCode =
             (error as { details?: { code?: string }; code?: string } | null)?.details?.code ??
             (error as { code?: string } | null)?.code ??
             null;
-          // This specific payment rejection is raised before the ledger write
-          // when a real PSP capture cannot be increased. Other errors are
-          // ambiguous (the database may have committed before the response was
-          // lost), so keep stock reserved and retry the same absolute target.
+          // A provider-confirmed business rejection is terminal and can be
+          // compensated. Other errors may have committed before a lost response;
+          // preserve the reservation and retry the same absolute target.
           if (errCode === 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE') {
-            mutation = await repo.updateAddItemsMutationState(mutation.id, 'COMPENSATING', {
-              lastErrorCode: errCode,
-            });
-            await renewLease();
-            if (!deps.releaseLines) {
-              throw conflict('Stock compensation provider is unavailable; mutation remains recoverable', {
-                code: 'ADD_ITEMS_COMPENSATION_UNAVAILABLE',
-                retryWithSameIdempotencyKey: true,
-              });
-            }
-            const order = await repo.findOrderById(orderId);
-            const released = order ? await deps.releaseLines(
-              order.storeId,
-              stockLines,
-              undefined,
-              `${mutation.stockOperationKey}:rollback`,
-            ) : false;
-            if (!released) {
-              throw conflict('Reserved stock compensation has not completed; retry with the same key', {
-                code: 'ADD_ITEMS_COMPENSATION_FAILED',
-                retryWithSameIdempotencyKey: true,
-              });
-            }
-            await repo.updateAddItemsMutationState(mutation.id, 'FAILED', { lastErrorCode: errCode });
-            throw conflict('The captured payment cannot be increased; reserved stock was safely released', {
-              code: errCode,
-            });
+            await compensatePaymentRejection(
+              errCode,
+              'The captured payment cannot be increased; reserved stock was safely released',
+            );
           }
           throw conflict('Payment sync outcome is uncertain; retry this request with the same Idempotency-Key', {
             code: 'ADD_ITEMS_RECOVERY_REQUIRED',
             retryWithSameIdempotencyKey: true,
           });
         }
+
+        if (!payment) {
+          await compensatePaymentRejection(
+            'ADD_ITEMS_PAYMENT_MISSING',
+            'Prepaid payment record is missing; reserved stock was safely released',
+          );
+        }
+        if (payment.status !== 'CONFIRMED') {
+          await compensatePaymentRejection(
+            'ADD_ITEMS_PAYMENT_NOT_CONFIRMED',
+            'Prepaid payment is not confirmed; reserved stock was safely released',
+          );
+        }
+        if (payment.amountPaisa !== expectedPaymentAmount) {
+          await compensatePaymentRejection(
+            'ADD_ITEMS_PAYMENT_AMOUNT_MISMATCH',
+            'Prepaid payment amount does not match the updated order total; reserved stock was safely released',
+          );
+        }
+        paymentAmountPaisa = payment.amountPaisa;
       }
+
       mutation = await repo.updateAddItemsMutationState(mutation.id, 'PAYMENT_UPDATED', {
         paymentAmountPaisa,
       });
