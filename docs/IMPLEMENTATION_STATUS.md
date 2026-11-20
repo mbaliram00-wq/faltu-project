@@ -1,3 +1,18 @@
+## Current execution update — 2026-11-20
+
+**Exact inspected master:** `176a4eb9ed4a7ae9dc2c6829425e8d4dfe89b2c7`. This is a GitHub source/metadata reconciliation, not a local build or runtime audit.
+
+- **CI retry:** The latest retry attempts for PR #283 were accepted, but CI [#44519389320](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44519389320), Mobile CI [#44519389435](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44519389435), and Security [#44519389353](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44519389353) again have empty step lists for applicable jobs. Representative log downloads return `BlobNotFound`. No install, typecheck, test, lint, build, migration, dependency audit or Android build is evidenced. These are runner/startup failures, not code-test results. Issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) remains open.
+- **Governance:** GitHub reports `master.protected=false`. The available connection cannot change/read the required branch-protection or repository Actions settings (branch-protection API read returned 403). Owner action remains required under [#154](https://github.com/mbaliram00-wq/faltu-project/issues/154); keep master private and do not weaken CI.
+- **Authentication:** PR [#276](https://github.com/mbaliram00-wq/faltu-project/pull/276) is merged at `7d963d9c251c0b4160e6e64d59fdd3cebd278464`. PR [#277](https://github.com/mbaliram00-wq/faltu-project/pull/277) remains a draft; its outlet-switch/session-scope changes and tests are not merged or runtime-verified.
+- **Open feature work:** PRs #283 (buyer), #284 (inventory/order reliability), #285 (rider operational gates), #278/#281 (dark-store), #279/#280 (restaurant partner) and #282 (rider mobile) remain drafts/open. Coordinate overlapping files and do not merge without exact-head checks.
+- **Source-level issue reconciliation:** Current master supplier routes include DB-backed store authorization for replenishment reads/creation and receipt processing (#124). Dispatch manual assignment/offers include target-order store entitlement checks (#129). Keep both issues open until focused route tests, integration and exact-head verification pass.
+- **Release blockers:** Rider eligibility (#98), private KYC storage (#99), and verified payout beneficiaries (#31) remain open. Current source keeps unverified payout destinations rejected and PSP payout execution disabled. Do not enable rider eligibility or live money movement based on source presence alone.
+
+**Verification boundary:** GitHub source, issue, PR and workflow metadata were inspected; no local checkout commands, PostgreSQL/Redis suite, browser automation, provider delivery test or physical-device tests were run. Authored tests and source-level fixes are not passing-test or production-readiness evidence.
+
+---
+
 # Implementation Status vs Architecture
 
 **Last Updated:** 2026-11-15
