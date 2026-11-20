@@ -91,7 +91,7 @@ describe('dark-store mobile data and mutation safety contracts', () => {
 
   it('settles order and inventory reads independently and scopes mutations to their source data', async () => {
     const source = await appSource;
-    expect(source).toContain("settleRead(() => activeApi.listOrders({ limit: 200, sort: 'created_desc' }))");
+    expect(source).toContain("settleRead(() => activeApi.listStoreOrderPage({ limit: 200 }))");
     expect(source).toContain('settleRead(() => activeApi.listStoreInventory(sid))');
     expect(source).toContain("scope === 'orders' ? ordersReadAvailability");
     expect(source).toContain("scope === 'inventory' ? inventoryReadAvailability");
