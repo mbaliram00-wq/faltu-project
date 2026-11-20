@@ -51,8 +51,18 @@ describe('buyer-web add-items request identity', () => {
     expect(() => getOrCreateAddItemsRequestKey(storage, 'order-1', 'product-1')).toThrow('storage denied');
   });
 
-  it('only releases keys for terminal server outcomes', () => {
+  it('releases keys only for terminal outcomes, preserving recoverable retries', () => {
     expect(isTerminalAddItemsError({ code: 'CONFLICT', details: { code: 'ADD_ITEMS_PREVIOUSLY_FAILED' } })).toBe(true);
+    expect(isTerminalAddItemsError({
+      code: 'CONFLICT',
+      details: { code: 'ADD_ITEMS_PAYMENT_AMOUNT_MISMATCH', terminal: true, retryWithSameIdempotencyKey: false },
+    })).toBe(true);
+    expect(isTerminalAddItemsError({
+      code: 'CONFLICT',
+      details: { code: 'ADD_ITEMS_INVALID_STATUS', terminal: true, retryWithSameIdempotencyKey: false },
+    })).toBe(true);
+    expect(isTerminalAddItemsError({ code: 'CONFLICT', details: { code: 'ADD_ITEMS_INVALID_STATUS' } })).toBe(false);
+    expect(isTerminalAddItemsError({ code: 'ADD_ITEMS_COMPENSATION_FAILED' })).toBe(false);
     expect(isTerminalAddItemsError({ code: 'ADD_ITEMS_RECOVERY_REQUIRED' })).toBe(false);
     expect(isTerminalAddItemsError(new Error('network timeout'))).toBe(false);
   });

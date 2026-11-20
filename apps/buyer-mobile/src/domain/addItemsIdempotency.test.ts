@@ -56,9 +56,21 @@ describe('post-checkout add-items request identity', () => {
     await expect(getOrCreateAddItemsRequestKey(storage, 'order-1', 'product-1')).rejects.toThrow('storage unavailable');
   });
 
-  it('recognizes only durable terminal rejections', () => {
+  it('clears keys only for terminal outcomes, not recoverable saga states', () => {
     expect(isTerminalAddItemsError({ code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' })).toBe(true);
     expect(isTerminalAddItemsError({ code: 'CONFLICT', details: { code: 'ADD_ITEMS_PREVIOUSLY_FAILED' } })).toBe(true);
+    expect(isTerminalAddItemsError({
+      code: 'CONFLICT',
+      details: { code: 'ADD_ITEMS_PAYMENT_MISSING', terminal: true, retryWithSameIdempotencyKey: false },
+    })).toBe(true);
+    expect(isTerminalAddItemsError({
+      code: 'CONFLICT',
+      details: { code: 'ADD_ITEMS_BASE_TOTAL_CHANGED', terminal: true, retryWithSameIdempotencyKey: false },
+    })).toBe(true);
+    // The same code can originate from a still-recoverable append transaction;
+    // it is terminal only when the server explicitly marks the mutation failed.
+    expect(isTerminalAddItemsError({ code: 'CONFLICT', details: { code: 'ADD_ITEMS_BASE_TOTAL_CHANGED' } })).toBe(false);
+    expect(isTerminalAddItemsError({ code: 'ADD_ITEMS_COMPENSATION_FAILED' })).toBe(false);
     expect(isTerminalAddItemsError({ code: 'ADD_ITEMS_RECOVERY_REQUIRED' })).toBe(false);
     expect(isTerminalAddItemsError(new Error('network timeout'))).toBe(false);
   });

@@ -62,9 +62,19 @@ export function addItemsErrorCode(error: unknown): string | null {
 
 /** These outcomes are durable terminal rejections; a deliberate retry needs a new key. */
 export function isTerminalAddItemsError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const details = (error as { details?: unknown }).details;
+  if (details && typeof details === 'object' && (details as { terminal?: unknown }).terminal === true) {
+    return true;
+  }
   const code = addItemsErrorCode(error);
   return code !== null && new Set([
     'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
+    'ADD_ITEMS_PAYMENT_SYNC_UNAVAILABLE',
+    'ADD_ITEMS_PAYMENT_MISSING',
+    'ADD_ITEMS_PAYMENT_NOT_CONFIRMED',
+    'ADD_ITEMS_PAYMENT_AMOUNT_MISMATCH',
+    'ADD_ITEMS_PAYMENT_REJECTED',
     'ADD_ITEMS_PREVIOUSLY_FAILED',
     'ADD_ITEMS_WINDOW_EXPIRED',
     'FEATURE_DISABLED',

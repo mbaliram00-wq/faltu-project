@@ -47,15 +47,33 @@ export function clearAddItemsRequestKey(
 export function isTerminalAddItemsError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const value = error as { code?: unknown; details?: unknown };
-  const nested = value.details && typeof value.details === 'object'
-    ? (value.details as { code?: unknown }).code
-    : undefined;
-  const code = typeof nested === 'string' ? nested : value.code;
-  return typeof code === 'string' && new Set([
+  if (value.details && typeof value.details === 'object') {
+    const details = value.details as { code?: unknown; terminal?: unknown };
+    if (details.terminal === true) return true;
+    const code = typeof details.code === 'string' ? details.code : value.code;
+    return typeof code === 'string' && new Set([
+      'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
+      'ADD_ITEMS_PAYMENT_SYNC_UNAVAILABLE',
+      'ADD_ITEMS_PAYMENT_MISSING',
+      'ADD_ITEMS_PAYMENT_NOT_CONFIRMED',
+      'ADD_ITEMS_PAYMENT_AMOUNT_MISMATCH',
+      'ADD_ITEMS_PAYMENT_REJECTED',
+      'ADD_ITEMS_PREVIOUSLY_FAILED',
+      'ADD_ITEMS_WINDOW_EXPIRED',
+      'FEATURE_DISABLED',
+      'FEATURE_FLAG_UNAVAILABLE',
+    ]).has(code);
+  }
+  return typeof value.code === 'string' && new Set([
     'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
+    'ADD_ITEMS_PAYMENT_SYNC_UNAVAILABLE',
+    'ADD_ITEMS_PAYMENT_MISSING',
+    'ADD_ITEMS_PAYMENT_NOT_CONFIRMED',
+    'ADD_ITEMS_PAYMENT_AMOUNT_MISMATCH',
+    'ADD_ITEMS_PAYMENT_REJECTED',
     'ADD_ITEMS_PREVIOUSLY_FAILED',
     'ADD_ITEMS_WINDOW_EXPIRED',
     'FEATURE_DISABLED',
     'FEATURE_FLAG_UNAVAILABLE',
-  ]).has(code);
+  ]).has(value.code);
 }

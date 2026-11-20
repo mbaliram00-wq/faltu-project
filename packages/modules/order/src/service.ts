@@ -1023,6 +1023,8 @@ export async function addItemsToPaidOrder(
   if (existing?.state === 'FAILED') {
     throw conflict('This add-items request was rejected and compensated; use a new key for a new attempt', {
       code: existing.lastErrorCode ?? 'ADD_ITEMS_PREVIOUSLY_FAILED',
+      terminal: true,
+      retryWithSameIdempotencyKey: false,
     });
   }
 
@@ -1074,6 +1076,8 @@ export async function addItemsToPaidOrder(
     if (mutation?.state === 'FAILED') {
       throw conflict('This add-items request was rejected and compensated; use a new key for a new attempt', {
         code: mutation.lastErrorCode ?? 'ADD_ITEMS_PREVIOUSLY_FAILED',
+        terminal: true,
+        retryWithSameIdempotencyKey: false,
       });
     }
 
@@ -1180,6 +1184,8 @@ export async function addItemsToPaidOrder(
       });
       throw conflict('Payment validation failed for this add-items request; reserved stock was safely released', {
         code: mutation.lastErrorCode ?? 'ADD_ITEMS_PAYMENT_REJECTED',
+        terminal: true,
+        retryWithSameIdempotencyKey: false,
       });
     }
 
@@ -1203,7 +1209,8 @@ export async function addItemsToPaidOrder(
         code: 'ADD_ITEMS_BASE_TOTAL_CHANGED',
         expectedTotalPaisa: mutation.baseTotalPaisa,
         actualTotalPaisa: currentOrder.totalPaisa,
-        retryWithSameIdempotencyKey: true,
+        terminal: true,
+        retryWithSameIdempotencyKey: false,
       });
     }
     if (currentOrder.status !== 'PAYMENT_CONFIRMED' && currentOrder.status !== 'STORE_ACCEPTED') {
@@ -1211,7 +1218,8 @@ export async function addItemsToPaidOrder(
       throw conflict('Order left the add-items window while mutation was pending', {
         code: 'ADD_ITEMS_INVALID_STATUS',
         status: currentOrder.status,
-        retryWithSameIdempotencyKey: true,
+        terminal: true,
+        retryWithSameIdempotencyKey: false,
       });
     }
 
@@ -1267,7 +1275,11 @@ export async function addItemsToPaidOrder(
             });
           }
           await repo.updateAddItemsMutationState(mutation.id, 'FAILED', { lastErrorCode: code });
-          throw conflict(message, { code });
+          throw conflict(message, {
+            code,
+            terminal: true,
+            retryWithSameIdempotencyKey: false,
+          });
         };
 
         if (!deps.onOrderTotalIncreased) {
