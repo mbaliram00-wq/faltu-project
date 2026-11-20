@@ -4,6 +4,12 @@
  */
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  clearAddItemsRequestKey,
+  getOrCreateAddItemsRequestKey,
+  isTerminalAddItemsError,
+} from '../domain/addItemsIdempotency.js';
 import { useTheme } from '../theme/ThemeProvider';
 import { useBuyerApi, errorMessage, normalizeError } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
@@ -138,6 +144,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const [selectedStore, setSelectedStore] = useState<any>(null);
 
   const api = useBuyerApi();
+  const addItemsInFlight = useRef(new Set<string>());
   const { loadProducts, loadStores } = useCatalog();
 
   const load = useCallback(async () => {
@@ -416,17 +423,43 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const addOrderItems = useCallback(
     async (productId: string) => {
       const requestScope = buyerScope;
-      const open = visibleRecentOrders.find((o) => String(o.status) === 'PAYMENT_CONFIRMED');
+      const open = visibleRecentOrders.find((order) =>
+        ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED'].includes(String(order.status)),
+      );
       if (!requestScope || !open) return;
+      const orderId = String(open.id);
+      const inFlightKey = `${requestScope}:${orderId}:${productId}:1`;
+      if (addItemsInFlight.current.has(inFlightKey)) return;
+      addItemsInFlight.current.add(inFlightKey);
       setLoading(true);
       try {
-        const o = await api.addOrderItems(String(open.id), [{ productId, quantity: 1 }]);
+        // Persist before sending stock/payment-affecting work. Ambiguous
+        // timeouts must replay the same server mutation, not create a new one.
+        const idempotencyKey = await getOrCreateAddItemsRequestKey(
+          AsyncStorage,
+          orderId,
+          productId,
+          1,
+        );
+        // The buyer may sign out while SecureStore/AsyncStorage is resolving.
+        // Never send an old buyer's order mutation using the next buyer's token.
         if (!isCurrentBuyerScope(requestScope)) return;
+        const o = await api.addOrderItems(
+          orderId,
+          [{ productId, quantity: 1 }],
+          { idempotencyKey },
+        );
+        // Server success is durable even if the user switched accounts while
+        // the request was in flight, so clean up the exact request key first.
+        await clearAddItemsRequestKey(AsyncStorage, orderId, productId, 1).catch(() => undefined);
+        if (!isCurrentBuyerScope(requestScope)) return;
+
         const pendingRecord = { scope: requestScope, order: o };
         pendingOrderRef.current = pendingRecord;
         setRecentOrdersScope(requestScope);
         setRecentOrders((current) => [o, ...current.filter((order: any) => String(order.id) !== String(o.id))]);
         setLastOrder(o);
+
         const orders = await api.loadOrders().catch(() => null);
         if (!isCurrentBuyerScope(requestScope)) return;
         if (orders !== null) {
@@ -447,9 +480,17 @@ export function HomeProvider({ children }: { children: ReactNode }) {
             ` · ${sec}s left`,
         );
       } catch (e) {
+        if (isTerminalAddItemsError(e)) {
+          await clearAddItemsRequestKey(AsyncStorage, orderId, productId, 1).catch(() => undefined);
+        }
+        // Keep the key on timeout/network/recoverable saga failures. Retry the
+        // same idempotent request when the buyer explicitly taps again.
         if (isCurrentBuyerScope(requestScope)) setStatus(errorMessage(e));
       } finally {
-        if (isCurrentBuyerScope(requestScope)) setLoading(false);
+        addItemsInFlight.current.delete(inFlightKey);
+        if (isCurrentBuyerScope(requestScope)) {
+          setLoading(addItemsInFlight.current.size > 0);
+        }
       }
     },
     [api, visibleRecentOrders, buyerScope, isCurrentBuyerScope],
