@@ -21,7 +21,15 @@ vi.mock('@faltu/db', () => {
   const picklist = { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() };
   const deliveryProof = { findUnique: vi.fn() };
   const returnRequest = { findUnique: vi.fn() };
-  const mutationRows = new Map<string, Record<string, unknown>>();
+  type MockAddItemsMutationRow = {
+    id: string;
+    orderId: string;
+    buyerId: string;
+    key: string;
+    state: string;
+    [field: string]: unknown;
+  };
+  const mutationRows = new Map<string, MockAddItemsMutationRow>();
   let nextMutationId = 0;
   const orderMutationIdempotency = {
     findUnique: vi.fn(async (args: { where: { id?: string; orderId_buyerId_key?: { orderId: string; buyerId: string; key: string } } }) => {
@@ -38,7 +46,17 @@ vi.mock('@faltu/db', () => {
       ) ?? null;
     }),
     create: vi.fn(async (args: { data: Record<string, unknown> }) => {
-      const row = { id: `order-mutation-${++nextMutationId}`, ...args.data };
+      // Keep the fields used by the fake Prisma unique key explicitly typed.
+      // A generic Record<string, unknown> spread does not preserve those keys
+      // under the strict TypeScript compiler used by the workspace.
+      const row: MockAddItemsMutationRow = {
+        ...args.data,
+        id: `order-mutation-${++nextMutationId}`,
+        orderId: String(args.data.orderId),
+        buyerId: String(args.data.buyerId),
+        key: String(args.data.key),
+        state: String(args.data.state ?? 'PREPARED'),
+      };
       const composite = `${row.orderId}:${row.buyerId}:${row.key}`;
       mutationRows.set(composite, row);
       return row;
@@ -46,14 +64,14 @@ vi.mock('@faltu/db', () => {
     update: vi.fn(async (args: { where: { id: string }; data: Record<string, unknown> }) => {
       const entry = [...mutationRows.entries()].find(([, row]) => row.id === args.where.id);
       if (!entry) throw new Error('mutation row missing');
-      const row = { ...entry[1], ...args.data };
+      const row = { ...entry[1], ...args.data } as MockAddItemsMutationRow;
       mutationRows.set(entry[0], row);
       return row;
     }),
     updateMany: vi.fn(async (args: { where: { id: string; state?: string }; data: Record<string, unknown> }) => {
       const entry = [...mutationRows.entries()].find(([, row]) => row.id === args.where.id);
       if (!entry || (args.where.state && entry[1].state !== args.where.state)) return { count: 0 };
-      mutationRows.set(entry[0], { ...entry[1], ...args.data });
+      mutationRows.set(entry[0], { ...entry[1], ...args.data } as MockAddItemsMutationRow);
       return { count: 1 };
     }),
   };
