@@ -1184,10 +1184,11 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
 
   it('advances CREATED → PAYMENT_CONFIRMED', async () => {
     vi.mocked(prisma.order.findUnique)
-      .mockResolvedValueOnce(orderRow('CREATED') as never)
-      .mockResolvedValueOnce(orderRow('CREATED') as never)
-      .mockResolvedValueOnce(orderRow('PENDING_PAYMENT') as never)
-      .mockResolvedValueOnce(orderRow('PENDING_PAYMENT') as never);
+      .mockResolvedValueOnce(orderRow('CREATED') as never) // advanceToPaymentConfirmed initial read
+      .mockResolvedValueOnce(orderRow('CREATED') as never) // first transition preflight
+      .mockResolvedValueOnce(orderRow('CREATED') as never) // locked repository re-read
+      .mockResolvedValueOnce(orderRow('PENDING_PAYMENT') as never) // second transition preflight
+      .mockResolvedValueOnce(orderRow('PENDING_PAYMENT') as never); // locked repository re-read
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
 
     const order = await advanceToPaymentConfirmed(orderId, buyerId);
