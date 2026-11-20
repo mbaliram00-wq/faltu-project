@@ -1092,10 +1092,6 @@ export async function addItemsToPaidOrder(
     }
 
     if (!mutation) {
-      // Recheck at the durable admission boundary: a feature can be disabled
-      // while this request waits for its order lease or catalog pricing.
-      await assertNewMutationAllowed();
-
       // Re-read under the per-order lease. The pre-lease snapshot can be stale
       // if another add-items request or order transition completed meanwhile.
       const order = await repo.findOrderById(orderId);
@@ -1134,6 +1130,9 @@ export async function addItemsToPaidOrder(
         }),
       );
       const addTotalPaisa = priced.reduce((sum, item) => sum + item.unitPricePaisa * item.quantity, 0);
+      // Check again immediately before committing the durable intent. A kill
+      // switch may change while this request waits for the lease or catalog.
+      await assertNewMutationAllowed();
       mutation = await repo.createAddItemsMutation({
         orderId,
         buyerId: actorId,
