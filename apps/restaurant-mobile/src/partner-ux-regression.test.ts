@@ -32,7 +32,7 @@ describe('restaurant partner menu failure states', () => {
   it('does not present settlement summaries as itemised financial statements', () => {
     expect(web).toContain('itemised fee/tax adjustments are not available in this view');
     expect(web).toContain('this is not confirmation that no payout is due');
-    expect(web).toContain(".join('\\n')");
+    expect(web).toContain('Settlement summary');
   });
 });
 
