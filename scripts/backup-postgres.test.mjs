@@ -89,6 +89,15 @@ describe('backup-postgres.sh', () => {
     await expect(readdir(backupDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('rejects identical upload and backup directories before dumping', async () => {
+    const shared = join(root, 'shared');
+    await mkdir(shared, { recursive: true });
+    const result = run({ BACKUP_DIR: shared, UPLOAD_DIR: shared });
+    expect(result.status).toBe(4);
+    expect(result.stderr).toContain('BACKUP_DIR and UPLOAD_DIR must be different directories');
+    expect(result.stdout).not.toContain('creating consistent PostgreSQL dump');
+  });
+
   it('rejects an invalid local retention count', () => {
     const result = run({ BACKUP_KEEP: '0' });
     expect(result.status).toBe(2);
