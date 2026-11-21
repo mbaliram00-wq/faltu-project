@@ -41,7 +41,8 @@ describe('app coverage policy', () => {
 
   it('reports stale policy entries after an app workspace is removed', () => {
     expect(getCoveragePolicyGaps(clientApps.filter((name) => name !== 'support-web')).stale).toEqual([
-        ]);
+      'support-web',
+    ]);
   });
 
   it('aggregates absolute POSIX and Windows paths while ignoring declarations', () => {
