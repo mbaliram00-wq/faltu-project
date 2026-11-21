@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Regenerate docs/TEST_CATALOG.md unit + integration tables from the actual
- * test files in the workspace. Prose sections (1, 4, 5, 6) are preserved
+ * test files in apps/, packages/, scripts/ and docs/scripts/ covered by
+ * root Vitest patterns; external agent-skill Node tests are excluded.
+ * Prose sections (1, 4, 5, 6) are preserved
  * verbatim from this template.
  *
  *   node scripts/sync-test-catalog.mjs          # rewrite in place
@@ -18,7 +20,7 @@ import ts from 'typescript';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CATALOG = join(ROOT, 'docs', 'TEST_CATALOG.md');
 
-function collectTests(dir, out, depth = 0) {
+function collectTests(dir, out, depth = 0, includeMjs = false) {
   if (depth > 6) return;
   let entries;
   try {
@@ -29,8 +31,8 @@ function collectTests(dir, out, depth = 0) {
   for (const e of entries) {
     if (e.name === 'node_modules' || e.name === 'dist') continue;
     const p = join(dir, e.name);
-    if (e.isDirectory()) collectTests(p, out, depth + 1);
-    else if (e.name.endsWith('.test.ts')) out.push(p);
+    if (e.isDirectory()) collectTests(p, out, depth + 1, includeMjs);
+    else if (e.name.endsWith('.test.ts') || (includeMjs && e.name.endsWith('.test.mjs'))) out.push(p);
   }
 }
 
@@ -69,6 +71,8 @@ function countTests(file) {
 }
 
 function areaOf(rel) {
+  if (rel.startsWith('docs/scripts/')) return 'repo-checks';
+  if (rel.startsWith('scripts/')) return 'repo-tooling';
   const m = rel.match(/^packages\/modules\/([^/]+)\//);
   if (m) return m[1];
   const m2 = rel.match(/^packages\/([^/]+)\//);
@@ -84,6 +88,8 @@ function render() {
   const files = [];
   collectTests(join(ROOT, 'packages'), files);
   collectTests(join(ROOT, 'apps'), files);
+  collectTests(join(ROOT, 'scripts'), files);
+  collectTests(join(ROOT, 'docs', 'scripts'), files, 0, true);
   const rels = files
     .map((f) => relative(ROOT, f).replaceAll('\\', '/'))
     .sort();
