@@ -92,7 +92,7 @@ Commands:
   status            Workspace integrity + package list
   workspace         Workspace package conventions only
   monorepo          workspace + api-contract + env-docs + docs
-  health            Curl /health on monolith + ws-gateway
+  health            Check /health on monolith + ws-gateway (non-zero on failure)
   logs <svc>        Tail logs (e.g. monolith, ws-gateway)
   e2e               Integration tests
   check:api-contract  OpenAPI ↔ routes ↔ matrix
