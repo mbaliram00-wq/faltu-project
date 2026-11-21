@@ -16,6 +16,7 @@ import './style.css';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
 import { clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession, sendLoginOtp, verifyLoginOtp, type OtpPolicy } from '@faltu/utils/login-otp';
 import { connectOpsSocket } from '@faltu/utils/ws';
+import { canConfirmReceipt } from './replenishment-guards';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -291,12 +292,8 @@ function render() {
       // separate local key only for a new attempt whose response may be lost
       // before the server claim becomes visible.
       const retryReceiptId = (btn as HTMLElement).dataset['receiptId'];
-      const request = replenishments.find((row) => row.id === requestId && row.storeId === storeId());
-      const pending = retryReceiptId
-        ? request?.pendingReceipts.find((row) => row.id === retryReceiptId && row.quantity === qty)
-        : null;
-      if (!request || request.status !== 'OPEN'
-        || (retryReceiptId ? !pending : qty > request.remainingQuantity)) {
+      const request = replenishments.find((row) => row.id === requestId);
+      if (!canConfirmReceipt(request, storeId(), qty, retryReceiptId)) {
         setStatus('This receipt is no longer available. Reload the queue before receiving stock.');
         return;
       }
