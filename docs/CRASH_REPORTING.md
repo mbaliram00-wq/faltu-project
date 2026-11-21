@@ -6,7 +6,7 @@
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-Cross-cutting crash reporting framework for all 9 mobile apps. Uses Sentry (`@sentry/react-native`) for error tracking,
+Crash reporting design for the five retained mobile apps. Uses Sentry (`@sentry/react-native`) for error tracking,
 symbolication, and release health monitoring.
 
 ---

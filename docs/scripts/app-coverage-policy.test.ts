@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   APP_COVERAGE_EXEMPTIONS,
@@ -7,22 +8,10 @@ import {
   getLineCoverage,
 } from './app-coverage-policy.mjs';
 
-const clientApps = [
-  'admin-web',
-  'buyer-app',
-  'buyer-mobile',
-  'buyer-web',
-  'dark-store-mobile',
-  'dark-store-web',
-  'delivery-app',
-  'delivery-mobile',
-  'manager-web',
-  'picker-mobile',
-  'restaurant-mobile',
-  'restaurant-web',
-  'supplier-web',
-  'support-web',
-];
+const appsRoot = new URL('../../apps/', import.meta.url);
+const clientApps = readdirSync(appsRoot, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && existsSync(new URL(entry.name + '/package.json', appsRoot)))
+  .map((entry) => entry.name);
 
 describe('app coverage policy', () => {
   it('classifies every current app workspace as enforced or explicitly exempt', () => {
@@ -30,8 +19,8 @@ describe('app coverage policy', () => {
       unclassified: [],
       stale: [],
     });
-    expect(Object.keys(APP_COVERAGE_FLOORS)).toHaveLength(10);
-    expect(Object.keys(APP_COVERAGE_EXEMPTIONS)).toHaveLength(6);
+    const overlapping = Object.keys(APP_COVERAGE_FLOORS).filter((app) => Object.hasOwn(APP_COVERAGE_EXEMPTIONS, app));
+    expect(overlapping).toEqual([]);
   });
 
   it('reports a newly added app without silently omitting it', () => {

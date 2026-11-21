@@ -87,15 +87,13 @@ Runtime / Security, Service Ports & URLs
 | `DISPATCH_SERVICE_URL` | No | .env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example | `http://localhost:3007` |
 | `DPOP_ENABLED` | No | .env.example | `false` |
 | `DPOP_PROOF_TTL_SECONDS` | No | .env.example | `60` |
-| `EXPO_PUBLIC_API_URL` | No | .env.example, apps/admin-app/.env.example, apps/buyer-app/.env.example, apps/dark-store/.env.example, apps/delivery-app/.env.example, apps/partner-app/.env.example | `http://localhost:3000` |
+| `EXPO_PUBLIC_API_URL` | No | .env.example, apps/buyer-app/.env.example, apps/buyer-mobile/.env.example, apps/dark-store-mobile/.env.example, apps/delivery-app/.env.example, apps/delivery-mobile/.env.example, apps/picker-mobile/.env.example, apps/restaurant-mobile/.env.example | `http://localhost:3000` |
 | `EXPO_PUBLIC_DEMO_PASSWORD` | No | .env.example | `<set in CI/CD — do not commit actual values>` |
 | `EXPO_PUBLIC_DEMO_VENDOR_ID` | No | .env.example | `<set in CI/CD>` |
-| `EXPO_PUBLIC_FIREBASE_PROJECT_ID` | Yes | .env.example, apps/backend/catalog/.env.example | `faltu-dev` |
-| `EXPO_PUBLIC_GEMINI_API_KEY` | Yes | .env.example, apps/buyer-app/.env.example, apps/support-agent-app/.env.example | `...` |
-| `EXPO_PUBLIC_GEMINI_KEY` | Deprecated | .env.example | `...` (Legacy — use EXPO_PUBLIC_GEMINI_API_KEY) |
-| `EXPO_PUBLIC_SENTRY_DSN` | No | .env.example, apps/buyer-app/.env.example, apps/delivery-app/.env.example, apps/picker-packer-app/.env.example, apps/kitchen-app/.env.example, apps/support-agent-app/.env.example, apps/manager-app/.env.example, apps/partner-app/.env.example, apps/admin-app/.env.example | `""` (Optional Sentry DSN for all 9 Expo apps) |
-| `EXPO_PUBLIC_SOCKET_URL` | No | .env.example, apps/buyer-app/.env.example, apps/delivery-app/.env.example | `http://localhost:3000` |
-| `EXPO_PUBLIC_USE_MOCK` | No | .env.example, apps/admin-app/.env.example, apps/buyer-app/.env.example, apps/dark-store/.env.example, apps/delivery-app/.env.example, apps/partner-app/.env.example | `false` |
+| `EXPO_PUBLIC_FIREBASE_PROJECT_ID` | Yes | .env.example | `faltu-dev` |
+| `EXPO_PUBLIC_SENTRY_DSN` | No | .env.example, apps/buyer-mobile/.env.example | `""` (Optional Sentry DSN) |
+| `EXPO_PUBLIC_SOCKET_URL` | No | .env.example | `http://localhost:3000` |
+| `EXPO_PUBLIC_USE_MOCK` | No | .env.example, apps/dark-store-mobile/.env.example | `false` |
 | `EXPO_PUBLIC_VAPID_KEY` | Yes | .env.example | `...` |
 | `EXPO_PUBLIC_ENABLE_COD_PROOF` | No | .env.example | `false` (Rider app: show proof-of-delivery + COD surfaces) |
 | `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` | No | apps/buyer-mobile/.env.example | `""` (buyer-mobile live rider map and native address-pin adjustment — Google Maps Android tiles injected by `app.config.ts` at prebuild; iOS uses Apple Maps, no key. If missing on Android, address pin adjustment shows an explicit unavailable state and GPS/manual entry remains usable). **Create it restricted:** Google Cloud → enable *Maps SDK for Android* only → API restriction "Maps SDK for Android" → Application restriction "Android apps" with package `app.faltu.buyer` + SHA-1 of the signing cert (`./gradlew signingReport` in `apps/buyer-mobile/android` or Play App Signing). `apps/buyer-mobile/android/` is committed, so run `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=<key> npx expo prebuild -p android` once and commit the regenerated manifest — a restriction key is a public client id, safe to commit. Never ship the key unrestricted; without restrictions it is a billable secret. |

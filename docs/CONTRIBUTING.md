@@ -122,7 +122,7 @@ graph TB
 | `packages/modules/*` | Mounted HTTP domain | Tests + OpenAPI/matrix/API.md if routes change |
 | `apps/backend/monolith` | Public HTTP edge | Integration path + contract checks |
 | `apps/backend/ws-gateway` | Realtime fan-out | Health + Redis pub/sub smoke |
-| Existing app workspaces | 9 web, 9 mobile and 2 TypeScript domain shells | Presence in the workspace does not prove screen, build, role or production readiness; check implementation status and app-specific tests |
+| Existing app workspaces | 7 web, 5 mobile and 2 TypeScript domain shells | Presence in the workspace does not prove screen, build, role or production readiness; check implementation status and app-specific tests |
 
 ---
 

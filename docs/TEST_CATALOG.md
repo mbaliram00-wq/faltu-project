@@ -181,7 +181,7 @@
 | `apps/delivery-mobile/src/api.test.ts` | delivery-mobile | 4 tests |
 | `apps/delivery-mobile/src/backgroundLocation.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/backgroundLocationStart.test.ts` | delivery-mobile | 4 tests |
-| `apps/delivery-mobile/src/backgroundLocationTask.test.ts` | delivery-mobile | 6 tests |
+| `apps/delivery-mobile/src/backgroundLocationTask.test.ts` | delivery-mobile | 7 tests |
 | `apps/delivery-mobile/src/cod-attempt-storage.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/gps.test.ts` | delivery-mobile | 13 tests |
 | `apps/delivery-mobile/src/notificationPermissions.test.ts` | delivery-mobile | 10 tests |

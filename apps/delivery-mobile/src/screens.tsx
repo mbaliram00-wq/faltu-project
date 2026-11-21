@@ -52,7 +52,7 @@ import {
   type OperationalState,
 } from '@faltu/delivery-app';
 import type { RiderData } from './useRiderData';
-import { APP_VERSION, ENABLE_COD_PROOF, createClient, openLocationSettings, requestRiderOtp, verifyRiderOtp } from './api';
+import { APP_VERSION, ENABLE_COD_PROOF, VEHICLES, createClient, openLocationSettings, requestRiderOtp, verifyRiderOtp } from './api';
 import { toPhoneE164 } from './phone';
 import { GLASS, MIN_TAP, TYPE, useAppTheme } from './theme';
 import * as ImagePicker from 'expo-image-picker';
@@ -1581,6 +1581,7 @@ export function ProfileScreen({
 }) {
   const t = useAppTheme();
   const i18n = data.t;
+  const [vehicleOpen, setVehicleOpen] = useState(false);
   const [showSignOut, setShowSignOut] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -1810,6 +1811,21 @@ export function ProfileScreen({
 
           {/* ── Availability & device: one summary + link to the real control ── */}
           <SectionTitle>{i18n('profile.availability')}</SectionTitle>
+          <Card>
+            <ListRow icon="truck" title={i18n('vehicle.title')}
+              subtitle={i18n(`vehicle.${data.vehicle ?? 'none'}`)}
+              onPress={() => setVehicleOpen(!vehicleOpen)}
+            />
+            {vehicleOpen && [undefined, ...VEHICLES].map((option) => (
+              <TouchableOpacity key={option ?? 'none'} accessibilityRole="radio"
+                accessibilityState={{ checked: data.vehicle === option }}
+                style={{ minHeight: MIN_TAP, justifyContent: 'center', paddingHorizontal: t.space.sm }}
+                onPress={() => { data.setVehicle(option); setVehicleOpen(false); }}
+              >
+                <Body strong={data.vehicle === option}>{i18n(`vehicle.${option ?? 'none'}`)}</Body>
+              </TouchableOpacity>
+            ))}
+          </Card>
           <Card>
             <ListRow
               icon={summary.needsAttention ? 'alert-triangle' : 'check-circle'}

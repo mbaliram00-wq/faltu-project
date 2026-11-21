@@ -47,7 +47,7 @@ import {
   type OperationalEvent,
   type OperationalSnapshot,
 } from '@faltu/delivery-app';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import {
   canUseDeviceLocation,
   checkLocationReadiness,
@@ -60,7 +60,10 @@ import {
   getDevicePosition,
   logGps,
   loadLocalePref,
-  loadToken,
+  loadRiderSession,
+  loadVehicle,
+  saveVehicle,
+  type RiderVehicle,
   loadActiveOrder,
   openLocationSettings,
   saveLocalePref,
@@ -149,6 +152,8 @@ export interface RiderData {
   submitPhotoProof(orderId: string, photoId: string): Promise<boolean>;
   collectCod(orderId: string, amountPaisa?: number): Promise<boolean>;
   failCod(orderId: string): Promise<boolean>;
+  vehicle?: RiderVehicle;
+  setVehicle(value?: RiderVehicle): void;
   pingLocation(requestIfDenied?: boolean): Promise<void>;
   /** Android "Allow all the time" state for background tracking. */
   backgroundPermission: BackgroundPermission;
@@ -202,10 +207,18 @@ export function useRiderData(): RiderData {
   );
 
   const [token, setToken] = useState<string>(tokenRef.current);
+  const [vehicle, setVehicleState] = useState<RiderVehicle>();
+  const vehicleRef = useRef<RiderVehicle | undefined>(undefined);
+  const [riderId, setRiderId] = useState('');
+  const setVehicle = useCallback((value?: RiderVehicle) => {
+    if (!tokenRef.current || !riderId) return;
+    vehicleRef.current = value;
+    setVehicleState(value);
+    void saveVehicle(riderId, value);
+  }, [riderId]);
   const [authed, setAuthed] = useState(false);
   const [photoProofEnabled, setPhotoProofEnabled] = useState(false);
   const [booting, setBooting] = useState(false);
-  const [riderId, setRiderId] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [status, setStatus] = useState<RiderStatus>({ copy: null });
   const [availability, setAvailabilityState] = useState<AvailabilityState>({
@@ -393,7 +406,7 @@ export function useRiderData(): RiderData {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const [stored, savedLocale] = await Promise.all([loadToken(), loadLocalePref()]);
+      const [{ token: stored, riderId: storedRider }, savedLocale] = await Promise.all([loadRiderSession(), loadLocalePref()]);
       if (cancelled) return;
       if (isLocale(savedLocale)) setLocaleState(savedLocale);
       else
@@ -406,7 +419,14 @@ export function useRiderData(): RiderData {
       setBooting(true);
       try {
         const me = await client.me();
-        if (cancelled) return;
+        const storedVehicle = await loadVehicle(me.sub);
+        if (cancelled || tokenRef.current !== stored) return;
+        if (Platform.OS !== 'web' && storedRider !== me.sub) {
+          // Migrate the native headless credential after the server identifies the rider.
+          void saveToken(stored, me.sub);
+        }
+        vehicleRef.current = storedVehicle;
+        setVehicleState(storedVehicle);
         setRiderId(me.sub);
         setProfileName(me.name ?? null);
         setProfilePhone(me.phone ?? null);
@@ -450,9 +470,12 @@ export function useRiderData(): RiderData {
       try {
         const probe = createClient(() => next);
         const me = await probe.me();
+        const storedVehicle = await loadVehicle(me.sub);
+        vehicleRef.current = storedVehicle;
+        setVehicleState(storedVehicle);
         tokenRef.current = next;
         setToken(next);
-        void saveToken(next);
+        void saveToken(next, me.sub);
         setRiderId(me.sub);
         setAuthed(true);
         await reload();
@@ -483,6 +506,8 @@ export function useRiderData(): RiderData {
     // device action — a failed network call must not trap the rider in-app.
     void serverLogout(tokenRef.current);
     tokenRef.current = '';
+    vehicleRef.current = undefined;
+    setVehicleState(undefined);
     setToken('');
     void clearToken();
     confirmedOnlineRef.current = null;
@@ -491,6 +516,10 @@ export function useRiderData(): RiderData {
     operationalRef.current = OPERATIONAL_INITIAL;
     setUnreadFromServer(null);
     setGpsEnabled(true);
+    setPinging(false);
+    pingRef.current = { pinging: false, permission: 'undetermined', lastPingAt: null };
+    setLastPingAt(null);
+    setPermission('undetermined');
     setCanAskAgain(null);
     queue.clear();
     setOptimisticStatus({});
@@ -527,6 +556,8 @@ export function useRiderData(): RiderData {
 
   const toggleAvailability = useCallback(
     async (online: boolean) => {
+      const session = tokenRef.current;
+      if (!session) return;
       intentRef.current = online;
       if (online) {
         // Readiness gate: online is a contract — permission + GPS + a fresh
@@ -553,10 +584,12 @@ export function useRiderData(): RiderData {
             const pos = await getDevicePosition();
             const fixAgeMs = Date.now() - Date.parse(pos.capturedAt);
             // Server acceptance is the point at which the fix becomes live.
-            await client.updateDispatchLocation(pos.lat, pos.lng, undefined, {
-        at: pos.capturedAt,
-        accuracy: pos.accuracyM ?? undefined,
-      });
+            if (tokenRef.current !== session) return;
+            await createClient(() => session).updateDispatchLocation(pos.lat, pos.lng, vehicleRef.current, {
+              at: pos.capturedAt,
+              accuracy: pos.accuracyM ?? undefined,
+            });
+            if (tokenRef.current !== session) return;
             const at = Date.now();
             pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
             setLastPingAt(at);
@@ -904,15 +937,18 @@ export function useRiderData(): RiderData {
   );
 
   const pingLocation = useCallback(async (requestIfDenied = false) => {
-    if (pingRef.current.pinging) return;
+    const session = tokenRef.current;
+    if (!session || pingRef.current.pinging) return;
     pingRef.current = { ...pingRef.current, pinging: true };
     setPinging(true);
     try {
       const pos = await getDevicePosition({ requestIfDenied });
-      await client.updateDispatchLocation(pos.lat, pos.lng, undefined, {
-              at: pos.capturedAt,
-              accuracy: pos.accuracyM ?? undefined,
-            });
+      if (tokenRef.current !== session) return;
+      await createClient(() => session).updateDispatchLocation(pos.lat, pos.lng, vehicleRef.current, {
+        at: pos.capturedAt,
+        accuracy: pos.accuracyM ?? undefined,
+      });
+      if (tokenRef.current !== session) return;
       const at = Date.now();
       pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
       setLastPingAt(at);
@@ -921,6 +957,7 @@ export function useRiderData(): RiderData {
       setLastFix(pos);
       setStatus({ copy: null });
     } catch (e) {
+      if (tokenRef.current !== session) return;
       const msg = errorMessage(e);
       const denied = /denied|permission/i.test(msg);
       const eCode = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : undefined;
@@ -945,9 +982,9 @@ export function useRiderData(): RiderData {
       if (eCode) fail({ code: eCode, message: msg });
       else fail({ message: msg });
     } finally {
-      setPinging(false);
+      if (tokenRef.current === session) setPinging(false);
     }
-  }, [client, fail]);
+  }, [fail]);
 
   const markArrived = useCallback((kind: 'pickup' | 'customer') => {
     if (kind === 'pickup') setArrivedPickup(true);
@@ -1431,6 +1468,8 @@ export function useRiderData(): RiderData {
     unreadCount,
     pendingSync,
     socketStatus,
+    vehicle,
+    setVehicle,
     locale,
     setLocale,
     t,

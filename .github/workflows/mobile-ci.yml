@@ -49,6 +49,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Build workspace dependencies
+        run: pnpm --filter "@faltu/${{ matrix.app }}^..." build
       - name: Typecheck
         run: cd apps/${{ matrix.app }} && pnpm build
       - name: Unit tests

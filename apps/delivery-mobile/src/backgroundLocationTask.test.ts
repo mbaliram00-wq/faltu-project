@@ -7,14 +7,21 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 vi.mock('expo-task-manager', () => ({ defineTask: () => {}, isTaskDefined: () => true }));
-vi.mock('expo-secure-store', () => ({ getItemAsync: async () => 'test-token' }));
+const stored = vi.hoisted(() => new Map<string, string>());
+vi.mock('expo-secure-store', () => ({
+  getItemAsync: async (key: string) => stored.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => { stored.set(key, value); },
+  deleteItemAsync: async (key: string) => { stored.delete(key); },
+}));
 
 import { handleBackgroundLocationUpdate } from './backgroundLocation';
-import { API_BASE } from './api';
+import { API_BASE, clearToken, saveToken, saveVehicle } from './api';
 
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  stored.clear();
+  stored.set('faltu_rider_token', 'test-token');
   fetchMock.mockReset();
   fetchMock.mockResolvedValue({ ok: true, status: 200 });
   (globalThis as { fetch: unknown }).fetch = fetchMock;
@@ -39,6 +46,25 @@ describe('handleBackgroundLocationUpdate', () => {
       accuracy: 15.9,
       at: '2026-10-31T03:00:00.000Z',
     });
+  });
+
+  it('uses only the vehicle of the current session and clears it on request', async () => {
+    const fix = { coords: { latitude: 1, longitude: 2 } };
+    await saveToken('test-token', 'rider-1');
+    await saveVehicle('rider-1', 'ev-scooter');
+    await handleBackgroundLocationUpdate(fix);
+    const body = () => JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
+    expect(body()).toMatchObject({ vehicleType: 'ev-scooter' });
+    await saveVehicle('rider-1', undefined);
+    await handleBackgroundLocationUpdate(fix);
+    expect(body()).not.toHaveProperty('vehicleType');
+
+    await Promise.all([
+      saveVehicle('rider-1', 'car'), clearToken(), saveToken('next-token', 'rider-2'), saveVehicle('rider-1', 'bike'),
+    ]);
+    await handleBackgroundLocationUpdate(fix);
+    expect(fetchMock.mock.lastCall?.[1]?.headers.authorization).toBe('Bearer next-token');
+    expect(body()).not.toHaveProperty('vehicleType');
   });
 
   it('still accepts the legacy flat coords shape', async () => {

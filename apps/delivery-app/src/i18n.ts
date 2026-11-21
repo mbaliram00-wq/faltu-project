@@ -136,6 +136,14 @@ const EN: Dict = {
 
   'profile.account': 'ACCOUNT',
   'profile.language': 'Language',
+  'vehicle.title': 'Delivery vehicle (optional)',
+  'vehicle.none': 'Unspecified',
+  'vehicle.bike': 'Motorbike',
+  'vehicle.ev-bike': 'Electric motorbike',
+  'vehicle.scooter': 'Scooter',
+  'vehicle.ev-scooter': 'Electric scooter',
+  'vehicle.car': 'Car',
+  'vehicle.ev-car': 'Electric car',
   'profile.signOut': 'Sign out',
 
   'support.heading': 'SUPPORT',
@@ -538,6 +546,14 @@ const HI: Dict = {
 
   'profile.account': 'खाता',
   'profile.language': 'भाषा',
+  'vehicle.title': 'डिलीवरी वाहन (वैकल्पिक)',
+  'vehicle.none': 'निर्दिष्ट नहीं',
+  'vehicle.bike': 'मोटरसाइकिल',
+  'vehicle.ev-bike': 'इलेक्ट्रिक मोटरसाइकिल',
+  'vehicle.scooter': 'स्कूटर',
+  'vehicle.ev-scooter': 'इलेक्ट्रिक स्कूटर',
+  'vehicle.car': 'कार',
+  'vehicle.ev-car': 'इलेक्ट्रिक कार',
   'profile.signOut': 'साइन आउट',
 
   'support.heading': 'सपोर्ट',
