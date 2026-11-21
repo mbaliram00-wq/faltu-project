@@ -17,7 +17,7 @@ describe('tracked repository hygiene', () => {
       'apps/restaurant-mobile/.env.local',
       'Thumbs.db',
     ];
-    expect(findTrackedHygieneViolations(files).map(({ path }) => path)).toEqual([...files].sort());
+    expect(findTrackedHygieneViolations(files).map(({ path }) => path)).toEqual([...files].sort((a, b) => a.localeCompare(b)));
   });
 
   it('preserves documentation evidence, native Gradle input, migration history and safe examples', () => {
