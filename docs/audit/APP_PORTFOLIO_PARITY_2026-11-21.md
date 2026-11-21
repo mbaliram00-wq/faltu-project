@@ -17,7 +17,7 @@ The original cleanup removed `apps/supplier-web`, but its `src/main.ts` calls `c
 
 **Correction:** restore the complete supplier-web workspace from pre-cleanup `master`, its pnpm lockfile importer, dev target (port 5181), test catalog entry, design-token coverage and app-policy floor. Keep it until a reviewed replacement provides receipt identity, retries, authorization and physical-stock reconciliation. The native `supplier-mobile` remains proposed for removal.
 
-Existing supplier route guards distinguish **partner/admin** request creation from **admin/partner/manager/supplier** receiving. The web UI supports a supplier token and displays a request-creation action; the server may reject that action for a supplier-role session. Do not broaden role permissions or pretend that UI affordance proves permission. Product/Auth must specify whether to hide that control for supplier accounts, route them to a partner/admin, or change policy under explicit approval.
+Existing supplier route guards distinguish **partner/admin** request creation from **admin/partner/manager/supplier** receiving. The original web UI displayed an unconditional create-request action, even for supplier-role sessions. The draft now disables it unless the authenticated role is partner/admin, and also removes the implicit demo-store fallback plus direct +10/+50 stock adjustment buttons. The server remains authoritative. Product/Auth must still validate the real session, authorization-denial and expired/removed-store behavior before release.
 
 ## Removal-to-retained-workflow matrix
 
@@ -39,7 +39,7 @@ Source method overlap is **not** behavioral parity; a retained frontend may use 
 - Shared web-token test no longer reads deleted `picker-web` or `rider-web`; it includes retained `restaurant-web` and `supplier-web`.
 - App-coverage test roster, policy floors and `docs/scripts/app-portfolio.test.mjs` now reflect the intended inventory.
 - Agent profiles, package comments and active setup/stage references updated to point to retained clients.
-- Supplier-web importer and generated test catalog entry restored; no business schema, routes, money, order or inventory implementation deleted.
+- Supplier-web importer and generated test catalog entry restored; the retained supplier UI now fails closed for missing store scope, disables unauthorized request creation and removes direct restock shortcuts. No business schema, routes, money, order or inventory implementation was modified.
 
 ## Release gates — all must pass at exact final head
 
