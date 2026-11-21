@@ -291,10 +291,28 @@ function render() {
       // separate local key only for a new attempt whose response may be lost
       // before the server claim becomes visible.
       const retryReceiptId = (btn as HTMLElement).dataset['receiptId'];
+      const request = replenishments.find((row) => row.id === requestId && row.storeId === storeId());
+      const pending = retryReceiptId
+        ? request?.pendingReceipts.find((row) => row.id === retryReceiptId && row.quantity === qty)
+        : null;
+      if (!request || request.status !== 'OPEN'
+        || (retryReceiptId ? !pending : qty > request.remainingQuantity)) {
+        setStatus('This receipt is no longer available. Reload the queue before receiving stock.');
+        return;
+      }
+      if (!window.confirm(`Confirm physical receipt of ${qty} unit(s) for ${productName(request.productId)}? This updates store stock.`)) {
+        return;
+      }
       const receiptStorageKey = retryReceiptId
         ? null
         : `faltu:supplier:receipt:new:${storeId()}:${requestId}:${qty}`;
-      const storedReceiptId = receiptStorageKey ? localStorage.getItem(receiptStorageKey) : null;
+      let storedReceiptId: string | null = null;
+      try {
+        storedReceiptId = receiptStorageKey ? localStorage.getItem(receiptStorageKey) : null;
+      } catch {
+        setStatus('Browser storage is unavailable. Receiving paused to preserve safe retry IDs.');
+        return;
+      }
       const storedClaimIsVisible = storedReceiptId
         ? replenishments.some((request) =>
             request.id === requestId && request.pendingReceipts.some((receipt) => receipt.id === storedReceiptId),
@@ -303,14 +321,21 @@ function render() {
       const receiptId = retryReceiptId ?? (
         storedReceiptId && !storedClaimIsVisible ? storedReceiptId : crypto.randomUUID()
       );
-      if (receiptStorageKey) localStorage.setItem(receiptStorageKey, receiptId);
+      try {
+        if (receiptStorageKey) localStorage.setItem(receiptStorageKey, receiptId);
+      } catch {
+        setStatus('Could not persist the receipt retry ID. No inventory write was sent.');
+        return;
+      }
       loading = true;
       render();
       void client()
         .receiveReplenishment({ requestId, quantity: qty, receiptId })
         .then(() => loadReplenishments())
         .then(() => {
-          if (receiptStorageKey) localStorage.removeItem(receiptStorageKey);
+          if (receiptStorageKey) {
+            try { localStorage.removeItem(receiptStorageKey); } catch { /* Server already confirmed receipt. */ }
+          }
           setStatus(`Received ${qty} × ${short(requestId)}`);
         })
         .catch((e) => setStatus(String(e)))
