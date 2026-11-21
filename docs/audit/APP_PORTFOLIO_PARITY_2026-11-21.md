@@ -56,6 +56,18 @@ The repository defines the specialist profiles above, plus `mobile-platform-engi
 
 **Residual blockers:** Actions runner-allocation issue #54, frozen install/build/integration not executed, role-parity acceptance unverified, device/browser testing not run, and supplier web role-specific create-request affordance requiring Product/Auth review.
 
+## Supplier console and developer workflow refinement — 2026-11-21
+
+**GitHub source change only; no browser, Node, integration or native execution was possible here.**
+
+- The retained supplier console previously displayed a “Supplier JWT” box even though `createApiClient({ getToken: () => null })` deliberately uses HttpOnly browser session cookies. It now invokes the existing shared OTP send/verify client for one of four server-checked staff roles (supplier, manager, partner, admin), keeps the WebSocket access token in memory, and uses cookie+CSRF logout. OTP phone and role must match the server database; the client never grants a role.
+- Replenishment creation remains restricted to partner/admin; receiving remains server authorized. An extracted UI guard rejects different-store, closed, missing, invalid-quantity or unmatched pending retry receipts. A human confirmation precedes stock mutation. New receipts persist their retry ID before the HTTP request; storage-denied browsers fail closed.
+- Reload, WebSocket and polling paths now request the replenishment queue; failed refresh disables subsequent UI writes rather than misreporting a stale queue as empty. Notification mark-read handlers are rebound after each render, fixing buttons that previously became inert after navigation.
+- Added authored supplier OTP and receipt-gate regressions, wired the existing `scripts/eco.js` to the documented `pnpm eco` command, made `eco health` nonzero on either failed service and added a no-service fake-curl regression suite.
+- Dated [Swiggy/Faltu workflow benchmark](SWIGGY_FALTU_ECOSYSTEM_REFINEMENT_2026-11-21.md) includes public sources and adopt/test/ignore priorities.
+
+**Unverified risks:** OTP/cookie/CSRF browser topology, session revocation races, persisted receipt IDs under storage failures, supplier-role denial, refund and staff-client parity after deletion, native handoff, CI and API integration. Web/source changes cannot substitute for a verified receipt in Postgres and its exact inventory credit.
+
 ## Retained mobile workflows
 
 Picker Alerts reads the latest 50 notifications and supports acknowledging one or all. Rider Earnings reads the authenticated rider’s welfare entries, quarterly totals and recent fees, with English and Hindi labels and an explicit retry. Browser and physical-device acceptance remain open. The retired rider web dispatch board also showed a read-only store queue. Mobile emphasizes the rider’s offers and assignments, while store operators retain their dispatch consoles.
