@@ -39,7 +39,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        app: [buyer-mobile, delivery-mobile, restaurant-mobile, dark-store-mobile, picker-mobile, admin-mobile, support-mobile, manager-mobile, supplier-mobile]
+        app: [buyer-mobile, delivery-mobile, restaurant-mobile, dark-store-mobile, picker-mobile]
     steps:
       - name: Checkout source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

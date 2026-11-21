@@ -1,4 +1,4 @@
-# Mobile CI — non-destructive build/typecheck/test verification for the nine apps.
+# Mobile CI — build/typecheck/test verification for the five retained mobile apps.
 # Path-aware: docs-only changes skip the heavy native jobs.
 name: Mobile CI
 
@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Shared install + typecheck + unit tests for all nine apps.
+  # Shared install + typecheck + unit tests for all five retained apps.
   mobile-typecheck-test:
     name: Mobile typecheck + tests
     runs-on: ubuntu-24.04
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [admin-mobile, buyer-mobile, dark-store-mobile, delivery-mobile, manager-mobile, picker-mobile, restaurant-mobile, supplier-mobile, support-mobile]
+        app: [buyer-mobile, dark-store-mobile, delivery-mobile, picker-mobile, restaurant-mobile]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
       - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
@@ -54,7 +54,7 @@ jobs:
         if: matrix.app == 'buyer-mobile'
         run: pnpm exec eslint apps/buyer-mobile
 
-  # Native Gradle debug builds for the seven apps that ship an android/ project.
+  # Native Gradle debug builds for the five retained apps.
   mobile-native-build:
     name: Native Android debug build
     runs-on: ubuntu-24.04
@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [admin-mobile, buyer-mobile, dark-store-mobile, delivery-mobile, picker-mobile, restaurant-mobile, support-mobile]
+        app: [buyer-mobile, dark-store-mobile, delivery-mobile, picker-mobile, restaurant-mobile]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
       - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
@@ -85,25 +85,3 @@ jobs:
           path: apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: ignore
           retention-days: 7
-
-  # Managed Expo apps: validate config + Android export (no native gradle project).
-  mobile-expo-export:
-    name: Managed Expo Android export
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [manager-mobile, supplier-mobile]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Expo config validation
-        run: cd apps/${{ matrix.app }} && npx expo config --type public >/dev/null
-      - name: Android export
-        run: cd apps/${{ matrix.app }} && npx expo export --platform android --output-dir "$RUNNER_TEMP/expo-${{ matrix.app }}"

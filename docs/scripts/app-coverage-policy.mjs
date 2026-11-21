@@ -14,31 +14,20 @@ export const APP_COVERAGE_FLOORS = Object.freeze({
   'buyer-web': 15,
   'manager-web': 15,
   'dark-store-web': 15,
-  'picker-web': 15,
-  'rider-web': 15,
-  'supplier-web': 15,
   'support-web': 15,
 });
 
 export const APP_COVERAGE_EXEMPTIONS = Object.freeze({
-  'admin-mobile':
-    'Native React Native UI is TSX; current V8 coverage includes TypeScript files only. Keep behavioral tests and Expo/Android build checks; add a floor after compatible coverage instrumentation.',
   'buyer-mobile':
     'Native React Native UI and the separate TSX test suite are not represented by the current V8 line-coverage report. Add a floor after compatible instrumentation and a stable baseline.',
   'dark-store-mobile':
     'Native React Native UI is TSX and does not have a comparable app-wide V8 coverage baseline. Keep behavioral tests and Expo/Android build checks.',
   'delivery-mobile':
     'Explicitly excluded from the current V8 coverage include because it is a native Expo shell. Testable rider domain logic is covered in delivery-app; add native coverage only with a compatible instrumenter.',
-  'manager-mobile':
-    'Native React Native UI is TSX; current V8 coverage does not represent the complete app. Add a floor after compatible instrumentation and a stable baseline.',
   'picker-mobile':
     'Native React Native UI is TSX; current V8 coverage does not represent the complete app. Keep picker workflow tests and native build checks; add a floor after compatible instrumentation.',
   'restaurant-mobile':
     'Native React Native UI is TSX; current V8 coverage does not represent the complete app. Keep partner workflow tests and native build checks.',
-  'supplier-mobile':
-    'Native React Native UI is TSX; current V8 coverage does not represent the complete app. Add a floor after compatible instrumentation and a stable baseline.',
-  'support-mobile':
-    'Native React Native UI is TSX; current V8 coverage does not represent the complete app. Keep behavioral tests and native build checks.',
   'restaurant-web':
     'No per-app line floor was previously established. Capture a successful CI coverage artifact before selecting a ratcheting threshold.',
 });

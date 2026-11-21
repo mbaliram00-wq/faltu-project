@@ -14,7 +14,7 @@ The backend is currently composed as a modular monolith plus a separate WebSocke
 | Local development setup | [Setup guide](docs/SETUP.md) |
 | Live vs planned capabilities | [Implementation status](docs/IMPLEMENTATION_STATUS.md) |
 | Current HTTP contract | [API reference](docs/API.md) · [OpenAPI](docs/openapi.yml) · [API contract matrix](docs/API_CONTRACT_MATRIX.md) |
-| Workspace and package map | [Monorepo guide](docs/MONOREPO.md) · [Module inventory](docs/modules/README.md) |
+| Workspace and package map | [Monorepo guide](docs/MONOREPO.md) · [Application portfolio](docs/APP_PORTFOLIO.md) · [Module inventory](docs/modules/README.md) |
 | Contributing | [Contributing guide](docs/CONTRIBUTING.md) |
 | Documentation index | [docs/README.md](docs/README.md) |
 | Agent instructions | [AGENTS.md](AGENTS.md) |
@@ -32,9 +32,9 @@ The backend is currently composed as a modular monolith plus a separate WebSocke
 
 **Source inventory:** 24 directories exist under `packages/modules/*`; 22 package namespaces are imported by the monolith composition root. Of these, 19 packages provide HTTP routers; `eta`, `event-bus` and `risk-engine` are imported capabilities, not standalone HTTP routers. `rider-onboarding` is an unwired scaffold and `web-tokens` is a frontend token package. See [the module inventory](docs/modules/README.md). Importing a package does not establish feature completion.
 
-**Application workspaces:** 20 direct application workspaces are present: 9 web, 9 mobile and 2 TypeScript domain shells (`buyer-app`, `delivery-app`). Workspace presence is not proof of screen completeness, successful builds, role acceptance or production readiness.
+**Application workspaces:** 13 direct application workspaces remain: 6 web, 5 mobile and 2 shared TypeScript domain packages (`buyer-app`, `delivery-app`). The smaller portfolio keeps the actual buyer, partner, rider and fulfilment workflows while removing thin duplicate clients. Workspace presence is not proof of screen completeness, successful builds, role acceptance or production readiness.
 
-**Web UI ports:** Buyer 5173 · Admin 5174 · Dark Store 5175 · Support 5176 · Picker 5177 · Rider 5178 · Manager 5180 · Supplier 5181 · Restaurant Partner 5182. Port 5179 is not assigned by the current Vite configurations. See [the full workspace map](docs/MONOREPO.md).
+**Web UI ports:** Buyer 5173 · Admin 5174 · Dark Store 5175 · Support 5176 · Manager 5180 · Restaurant Partner 5182. Port 5179 is not assigned by the current Vite configurations. See [the full workspace map](docs/MONOREPO.md).
 
 ## Quick start
 
@@ -78,8 +78,8 @@ Use `make <role>-web` or `make <role>-mobile` to start the matching app where a 
 ```text
 apps/backend/monolith/      # Express HTTP composition root
 apps/backend/ws-gateway/    # WebSocket gateway
-apps/*-web/                 # Nine Vite web workspaces
-apps/*-mobile/              # Nine Expo mobile workspaces
+apps/*-web/                 # Six retained Vite web workspaces
+apps/*-mobile/              # Five retained Expo mobile apps
 apps/buyer-app/             # TypeScript domain shell
 apps/delivery-app/          # TypeScript domain shell
 packages/modules/           # Domain modules and shared capabilities

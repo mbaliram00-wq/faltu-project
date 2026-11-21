@@ -66,14 +66,6 @@
       "@faltu/dark-store-mobile>react-dom": "19.3.0",
       "@faltu/restaurant-mobile>react": "19.3.0",
       "@faltu/restaurant-mobile>react-dom": "19.3.0",
-      "@faltu/support-mobile>react": "19.3.0",
-      "@faltu/support-mobile>react-dom": "19.3.0",
-      "@faltu/admin-mobile>react": "19.3.0",
-      "@faltu/admin-mobile>react-dom": "19.3.0",
-      "@faltu/manager-mobile>react": "19.3.0",
-      "@faltu/manager-mobile>react-dom": "19.3.0",
-      "@faltu/supplier-mobile>react": "19.3.0",
-      "@faltu/supplier-mobile>react-dom": "19.3.0"
     }
   },
   "devDependencies": {

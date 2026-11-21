@@ -111,10 +111,7 @@ make buyer-web
 make admin-web
 make dark-store-web
 make support-web
-make picker-web
-make rider-web
 make manager-web
-make supplier-web
 make restaurant-web
 ```
 
@@ -126,10 +123,7 @@ The current Vite port configuration is:
 | Admin | 5174 |
 | Dark Store | 5175 |
 | Support | 5176 |
-| Picker | 5177 |
-| Rider | 5178 |
 | Manager | 5180 |
-| Supplier | 5181 |
 | Restaurant Partner | 5182 |
 
 Port 5179 is not assigned by these Vite configurations. The Buyer Vite configuration proxies `/api` to the local monolith; other workspaces may have different API wiring.
@@ -144,10 +138,6 @@ make delivery-mobile
 make picker-mobile
 make dark-store-mobile
 make restaurant-mobile
-make manager-mobile
-make support-mobile
-make supplier-mobile
-make admin-mobile
 ```
 
 You can also use pnpm filters, for example:

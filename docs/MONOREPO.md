@@ -1,7 +1,7 @@
 # Monorepo Layout (Stage 1)
 
 **Last Updated:** 2026-11-14
-**Status: Partial** — backend live; 9 Vite web UIs + Expo mobile (buyer-mobile is a real app; other `*-mobile` shells); only `buyer-app`/`delivery-app` TS domain shells remain
+**Status: Partial** — backend live; 6 Vite web UIs + 5 Expo mobile apps; buyer and delivery domain packages remain shared client libraries
 
 > Canonical workspace map. Live HTTP: [API.md](./API.md). Backend mounts: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
 > Naming: [NAMING.md](./NAMING.md) · Reading list: [STAGE1_READING_LIST.md](./STAGE1_READING_LIST.md)
@@ -19,8 +19,8 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/ws-gateway` | `apps/backend/ws-gateway` | WebSocket + `GET /health` `:3001` |
 | `@faltu/api-client` | `packages/api-client` | Stage 1 fetch client for all apps |
 | `@faltu/buyer-app` / `@faltu/delivery-app` | `apps/buyer-app`, `apps/delivery-app` | Client domain shells — `createApp()` + Stage 1 API (only 2 remaining) |
-| `@faltu/*-web` | `apps/*-web` (9) | Vite role UIs; exact ports are listed below |
-| `@faltu/*-mobile` | `apps/*-mobile` (9) | Expo; **buyer-mobile is a real app**, others shells |
+| `@faltu/*-web` | `apps/*-web` (6) | Buyer, admin, dark-store, manager, restaurant-partner and support web UIs |
+| `@faltu/*-mobile` | `apps/*-mobile` (5) | Buyer, delivery/rider, restaurant-partner, dark-store and picker apps |
 | `@faltu/db` | `packages/db` | Prisma schema + client — [modules/db.md](./modules/db.md) |
 | `@faltu/types` | `packages/types` | Shared types — [modules/types.md](./modules/types.md) |
 | `@faltu/utils` | `packages/utils` | Subpath exports — [modules/utils.md](./modules/utils.md) |
@@ -29,7 +29,7 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/ai-gateway` | `packages/ai-gateway` | Cross-cutting seam (prototype-grade); `session-manager`, `feature-flags` + `mcp-gateway` never shipped/removed (zero consumers) |
 | `@faltu/modules/*` (24 directories) | `packages/modules/*` | 22 package namespaces are imported by the monolith composition root; two directories are `rider-onboarding` (unwired lifecycle scaffold) and `web-tokens` (frontend tokens). See [modules/README.md](./modules/README.md). |
 
-**Client workspaces:** 20 direct `apps/*` package manifests are present: 9 `*-web`, 9 `*-mobile`, and the `buyer-app` / `delivery-app` TypeScript domain shells. Workspace presence does not certify screen completeness, build success, role acceptance or release readiness.
+**Client workspaces:** 13 direct `apps/*` package manifests remain: 6 `*-web`, 5 `*-mobile`, and the `buyer-app` / `delivery-app` TypeScript domain libraries. Thin standalone surfaces were removed; their supported workflows stay in the retained role consoles. Workspace presence does not certify screen completeness, build success, role acceptance or release readiness.
 
 **Vite web ports (verified from each workspace's `vite.config.ts`):**
 
@@ -39,10 +39,7 @@ Defined in `pnpm-workspace.yaml`:
 | Admin | 5174 |
 | Dark Store | 5175 |
 | Support | 5176 |
-| Picker | 5177 |
-| Rider | 5178 |
 | Manager | 5180 |
-| Supplier | 5181 |
 | Restaurant Partner | 5182 |
 
 Port 5179 is unused by the current web workspace Vite configurations.

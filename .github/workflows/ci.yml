@@ -30,7 +30,7 @@ jobs:
         if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'chore/expo-sdk58-upgrade-')
         run: |
           set -euo pipefail
-          for app in buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile support-mobile admin-mobile manager-mobile supplier-mobile; do
+          for app in buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile; do
             (
               cd "apps/$app"
               pnpm dlx expo-doctor
@@ -60,7 +60,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        app: [buyer-mobile, delivery-mobile, picker-mobile, dark-store-mobile, restaurant-mobile, support-mobile, admin-mobile, manager-mobile, supplier-mobile]
+        app: [buyer-mobile, delivery-mobile, picker-mobile, dark-store-mobile, restaurant-mobile]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
         with:
@@ -79,10 +79,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Generate Android project for managed apps
-        if: matrix.app == 'manager-mobile' || matrix.app == 'supplier-mobile'
-        working-directory: apps/${{ matrix.app }}
-        run: pnpm exec expo prebuild --platform android --no-install
       - name: Install Android 37 toolchain
         run: |
           set -euo pipefail
