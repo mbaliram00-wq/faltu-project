@@ -41,7 +41,7 @@ describe('getEnv', () => {
     const { getEnv, getCorsOrigins, resetEnvCache } = await import('./env.js');
     const example = await import('node:fs');
     const envExample = example.readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
-    const corsSetting = envExample.split(/\\r?\\n/).find((line) => line.startsWith('CORS_ORIGINS='));
+    const corsSetting = envExample.split('\n').find((line) => line.startsWith('CORS_ORIGINS='));
     if (!corsSetting) throw new Error('.env.example is missing CORS_ORIGINS');
     const previous = process.env['CORS_ORIGINS'];
     try {
