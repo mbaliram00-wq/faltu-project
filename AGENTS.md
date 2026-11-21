@@ -42,6 +42,7 @@ make dev              # monolith :3000 + WebSocket gateway :3001
 pnpm test             # unit tests
 pnpm test:integration # PostgreSQL/Redis integration against guarded disposable DB
 pnpm check:monorepo   # workspace, API, env, docs, migration and agent-policy checks
+pnpm check:repo-hygiene # reject tracked build outputs, root screenshots and private env files
 pnpm check:agents      # agent inventory, frontmatter, permission and documentation consistency
 pnpm check:agent-instructions # agent profile inventory and least-privilege policy checks
 pnpm verify           # full repository gate: typecheck, tests/coverage, lint, build and checks
