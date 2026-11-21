@@ -55,7 +55,7 @@ services:
       - LOG_LEVEL=info
       - NODE_ENV=development
       - PORT=3000
-      - UPLOAD_DIR=/uploads
+      - UPLOAD_DIR=/app/uploads
       - RATE_LIMIT_MAX=${RATE_LIMIT_MAX:-200}
       - AUTH_DEV_LOGIN=${AUTH_DEV_LOGIN:-0}
       # Razorpay webhook HMAC — mock PSP demo signs x-razorpay-signature with
@@ -70,7 +70,7 @@ services:
       - METRICS_TOKEN_FILE=/run/secrets/metrics-token
     volumes:
       - ./infra/secrets:/run/secrets:ro
-      - uploaded-images:/uploads
+      - uploaded-images:/app/uploads
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
