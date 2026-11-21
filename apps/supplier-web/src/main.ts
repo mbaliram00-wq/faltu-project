@@ -58,6 +58,26 @@ let replenishQty = 10;
 let statusMsg = '';
 let activeTab: Tab = 'stock';
 let loading = false;
+let authEpoch = 0;
+
+function scopeOf(user: AuthUser): string {
+  return [user.sub, user.role, user.storeId ?? ''].join(':');
+}
+
+function clearOperationalData(): void {
+  store = null;
+  products = [];
+  inventory = [];
+  replenishments = [];
+  supplyOrders = [];
+  statements = [];
+  notifications = [];
+  replenishProductId = '';
+  replenishQty = 10;
+  q = '';
+  replenishmentsUnavailable = true;
+  supplyUnavailable = true;
+}
 
 function client() {
   return createApiClient({ baseUrl: API_BASE, getToken: () => null });
@@ -118,6 +138,12 @@ async function refresh() {
     render();
     throw new Error('This account does not have access to supplier operations.');
   }
+  if (!me || scopeOf(me) !== scopeOf(session)) {
+    // A browser can change staff identity between requests: discard every
+    // previous tenant snapshot and invalidate in-flight data loaders.
+    authEpoch += 1;
+    clearOperationalData();
+  }
   me = session;
   const sid = storeId();
   if (!sid) {
@@ -131,6 +157,7 @@ async function refresh() {
     render();
     throw new Error('No store is assigned to this account. Contact an administrator before using supplier operations.');
   }
+  const expectedEpoch = authEpoch;
   try {
     // Commit a complete store snapshot only after all three reads succeed.
     const [nextStore, nextProducts, nextInventory] = await Promise.all([
@@ -138,12 +165,14 @@ async function refresh() {
       api.listStoreProducts(sid, q ? { q } : undefined),
       api.listStoreInventory(sid),
     ]);
+    if (expectedEpoch !== authEpoch) return; // Superseded account/session.
     if (storeId() !== sid) throw new Error('Store scope changed; reload the console.');
     store = nextStore;
     products = nextProducts;
     inventory = nextInventory;
     render();
   } catch (error) {
+    if (expectedEpoch !== authEpoch) return; // A newer session owns the UI.
     store = null;
     products = [];
     inventory = [];
