@@ -33,7 +33,8 @@ export function findTrackedHygieneViolations(paths) {
     if (GENERATED_FILE.test(path) || TEMP_EXTENSION.test(path)) {
       reasons.push('generated, temporary or diagnostic output');
     }
-    if (/(?:^|\/)\.env(?:$|\.local$|\.production$)/.test(path)) {
+    const filename = path.split('/').at(-1);
+    if (filename === '.env' || (filename?.startsWith('.env.') && !filename.endsWith('.example'))) {
       reasons.push('private runtime environment file');
     }
     if (reasons.length) violations.push({ path, reason: reasons.join('; ') });
