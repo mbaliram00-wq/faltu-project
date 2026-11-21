@@ -11,10 +11,9 @@
  *
  * Wired into `pnpm check:docs` so a stale catalog fails the verify gate.
  */
-import { readdirSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tmpdir } from 'node:os';
 import ts from 'typescript';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -161,10 +160,10 @@ const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(imp
 if (isMain) {
   const checkMode = process.argv.includes('--check');
   if (checkMode) {
-    const tmp = join(mkdtempSync(join(tmpdir(), 'catalog-')), 'TEST_CATALOG.md');
-    writeFileSync(tmp, render());
+    // A check must be read-only: compare the rendered catalog in memory.
+    // Avoid accumulating forgotten temporary directories in CI and locally.
     const actualText = readFileSync(CATALOG, 'utf8');
-    const expectedText = readFileSync(tmp, 'utf8');
+    const expectedText = render();
 
     // The date records when the catalog was regenerated, not when CI ran.
     // Ignore only this generated field so crossing UTC midnight cannot fail an
