@@ -1,6 +1,6 @@
 # Local development setup
 
-**Last Updated:** 2026-11-14  
+**Last Updated:** 2026-11-21  
 **Status: Implemented** — describes the current monorepo setup flow; optional integrations and production deployment are outside this guide.
 
 > Short path: [ONBOARDING.md](./ONBOARDING.md) · Environment reference: [ENV.md](./ENV.md) · Troubleshooting: [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) · Current implementation: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
@@ -112,6 +112,7 @@ make admin-web
 make dark-store-web
 make support-web
 make manager-web
+make supplier-web
 make restaurant-web
 ```
 
@@ -124,6 +125,7 @@ The current Vite port configuration is:
 | Dark Store | 5175 |
 | Support | 5176 |
 | Manager | 5180 |
+| Supplier Receiving | 5181 |
 | Restaurant Partner | 5182 |
 
 Port 5179 is not assigned by these Vite configurations. The Buyer Vite configuration proxies `/api` to the local monolith; other workspaces may have different API wiring.
