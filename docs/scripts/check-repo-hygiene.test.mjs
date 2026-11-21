@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { findTrackedHygieneViolations } from './check-repo-hygiene.mjs';
 
@@ -35,6 +36,18 @@ describe('tracked repository hygiene', () => {
       'docs/audit/lessons-ledger.md',
     ];
     expect(findTrackedHygieneViolations(allowed)).toEqual([]);
+  });
+
+
+  it('keeps agent archives and audit screenshots outside backend Docker images, but preserves API specs', () => {
+    const patterns = readFileSync(new URL('../../.dockerignore', import.meta.url), 'utf8')
+      .split(/\r?\n/);
+    for (const dir of ['.agents/', '.opencode/', '.github/', 'docs/assets/', 'docs/audit/', 'docs/research/']) {
+      expect(patterns).toContain(dir);
+    }
+    expect(patterns).not.toContain('docs/');
+    expect(patterns).not.toContain('docs/openapi.json');
+    expect(patterns).not.toContain('docs/openapi.yml');
   });
 
   it('reports deterministic paths and does not modify the input list', () => {
