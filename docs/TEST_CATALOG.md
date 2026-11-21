@@ -220,7 +220,7 @@
 | `apps/restaurant-web/src/outlets.test.ts` | restaurant-web | 3 tests |
 | `apps/restaurant-web/src/owner-hub.test.ts` | restaurant-web | 7 tests |
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
-| `apps/supplier-web/src/main.test.ts` | supplier-web | 3 tests |
+| `apps/supplier-web/src/main.test.ts` | supplier-web | 4 tests |
 | `apps/support-web/src/lib/action-safety.test.ts` | support-web | 7 tests |
 | `apps/support-web/src/lib/case-timeline.test.ts` | support-web | 6 tests |
 | `apps/support-web/src/lib/refund-case.test.ts` | support-web | 8 tests |
@@ -353,6 +353,7 @@
 | `packages/utils/src/ws.test.ts` | utils | 8 tests |
 | `scripts/check-migration-chains.test.ts` | repo-tooling | 10 tests |
 | `scripts/db-deploy.test.ts` | repo-tooling | 65 tests |
+| `scripts/eco-cli.test.ts` | repo-tooling | 3 tests |
 | `scripts/local-test-target-guard.test.ts` | repo-tooling | 7 tests |
 | `scripts/setup-integration.test.ts` | repo-tooling | 4 tests |
 | `scripts/sync-test-catalog.test.ts` | repo-tooling | 4 tests |
