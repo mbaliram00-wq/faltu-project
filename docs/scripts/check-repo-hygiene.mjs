@@ -51,16 +51,16 @@ if (isMain) {
     }).split('\0').filter(Boolean);
     const violations = findTrackedHygieneViolations(paths);
     for (const { path, reason } of violations) {
-      console.error(\`FAIL  \${path}: \${reason}\`);
+      console.error(`FAIL  ${path}: ${reason}`);
     }
     if (violations.length) {
-      console.error(\`Repository hygiene failed: \${violations.length} tracked artifact(s).\`);
+      console.error(`Repository hygiene failed: ${violations.length} tracked artifact(s).`);
       process.exitCode = 1;
     } else {
-      console.log(\`Repository hygiene OK (\${paths.length} tracked files scanned).\`);
+      console.log(`Repository hygiene OK (${paths.length} tracked files scanned).`);
     }
   } catch (error) {
-    console.error(\`Repository hygiene scan could not read tracked files: \${String(error)}\`);
+    console.error(`Repository hygiene scan could not read tracked files: ${String(error)}`);
     process.exitCode = 1;
   }
 }
