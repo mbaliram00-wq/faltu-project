@@ -18,7 +18,6 @@ import { clearLegacyAuthStorage, restoreBrowserSession } from '@faltu/utils/logi
 import { connectOpsSocket } from '@faltu/utils/ws';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
-const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
@@ -58,7 +57,11 @@ function client() {
 
 
 function storeId(): string {
-  return (me?.storeId as string | undefined) || DEMO_STORE;
+  return (me?.storeId as string | undefined) || '';
+}
+
+function canRequestReplenishment(): boolean {
+  return me?.role === 'partner' || me?.role === 'admin';
 }
 
 function setStatus(msg: string) {
@@ -74,6 +77,14 @@ async function refresh() {
   const api = client();
   me = await api.me();
   const sid = storeId();
+  if (!sid) {
+    store = null;
+    products = [];
+    inventory = [];
+    replenishProductId = '';
+    render();
+    throw new Error('No store is assigned to this account. Contact an administrator before using supplier operations.');
+  }
   store = await api.getStore(sid);
   products = await api.listStoreProducts(sid, q ? { q } : undefined);
   inventory = await api.listStoreInventory(sid);
@@ -109,6 +120,7 @@ function render() {
             : ''
         }
       </section>
+      ${me && !storeId() ? '<p class="card" role="alert">No store is assigned to this account. Supplier operations are unavailable.</p>' : ''}
 
       <nav class="tabs" style="display:flex;gap:.5rem;margin:1rem 0;flex-wrap:wrap">
         ${TABS.map((t) => `<button type="button" data-tab="${t}" class="${t === activeTab ? '' : 'ghost'}" style="padding:.4rem .8rem">${TAB_LABELS[t]}</button>`).join('')}
@@ -164,20 +176,6 @@ function render() {
         .finally(() => { loading = false; render(); });
     });
   });
-  document.querySelectorAll('[data-restock]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      if (loading) return;
-      const productId = (btn as HTMLElement).dataset['restock']!;
-      const qty = Number((btn as HTMLElement).dataset['qty'] ?? '10');
-      loading = true; render();
-      void client()
-        .restockInventory(storeId(), productId, qty)
-        .then(() => refresh())
-        .then(() => setStatus(`Restocked +${qty} ${short(productId)}`))
-        .catch((e) => setStatus(String(e)))
-        .finally(() => { loading = false; render(); });
-    });
-  });
   bindEvent(document.querySelector('#replen-product'), 'change', () => {
     replenishProductId = (document.querySelector('#replen-product') as HTMLSelectElement).value;
     render();
@@ -187,7 +185,7 @@ function render() {
   });
   document.querySelectorAll('[data-receive]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      if (loading) return;
+      if (loading || !storeId() || !['admin', 'partner', 'manager', 'supplier'].includes(me?.role ?? '')) return;
       const requestId = (btn as HTMLElement).dataset['receive']!;
       const qty = Number((btn as HTMLElement).dataset['qty'] ?? '0');
       // A pending server claim already has its own retry button/id. Keep a
@@ -221,7 +219,7 @@ function render() {
     });
   });
   bindEvent(document.querySelector('#raise-replenishment'), 'click', () => {
-    if (loading) return;
+    if (loading || !canRequestReplenishment() || !storeId()) return;
     loading = true;
     render();
     void client()
@@ -259,7 +257,7 @@ function renderStock() {
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Catalog / stock (${products.length})</h2>
       <table>
-        <thead><tr><th>Product</th><th>Price</th><th>Avail</th><th>Rsvd</th><th></th></tr></thead>
+        <thead><tr><th>Product</th><th>Price</th><th>Avail</th><th>Rsvd</th></tr></thead>
         <tbody>
           ${
             products.length
@@ -271,14 +269,10 @@ function renderStock() {
               <td>${p.pricePaisa}</td>
               <td>${inv?.available ?? 0}</td>
               <td>${inv?.reserved ?? 0}</td>
-              <td class="row">
-                <button type="button" data-restock="${p.id}" data-qty="10" ${loading ? 'disabled' : ''}>+10</button>
-                <button type="button" class="ghost" data-restock="${p.id}" data-qty="50" ${loading ? 'disabled' : ''}>+50</button>
-              </td>
             </tr>`;
                   })
                   .join('')
-              : '<tr><td colspan="5" class="muted">No products</td></tr>'
+              : '<tr><td colspan="4" class="muted">No products</td></tr>'
           }
         </tbody>
       </table>
@@ -418,9 +412,9 @@ function renderReplenish() {
           ${products.map((p) => `<option value="${p.id}" ${String(p.id) === replenishProductId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
         </select>
         <input id="replen-qty" type="number" min="1" value="${replenishQty}" style="width:5rem" />
-        <button type="button" id="raise-replenishment" ${loading || !replenishProductId ? 'disabled' : ''}>Request</button>
+        <button type="button" id="raise-replenishment" ${loading || !replenishProductId || !canRequestReplenishment() || !storeId() ? 'disabled' : ''}>Request</button>
       </div>
-      <p class="muted" style="margin:.4rem 0 0">Receiving is the only writer of retail stock — use <strong>Receive</strong> to add inventory.</p>
+      <p class="muted" style="margin:.4rem 0 0">Receiving is the only supported supplier flow for adding retail stock. Only partner/admin users can raise a request; authorized supplier operators can receive existing requests.</p>
     </section>
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Requests (${replenishments.length})</h2>
