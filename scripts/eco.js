@@ -46,13 +46,17 @@ const commands = {
 
   health() {
     const urls = ['http://localhost:3000/health', 'http://localhost:3001/health']
+    let failed = false
     for (const url of urls) {
       try {
         execSync(`curl -sf ${url} && echo " OK: ${url}"`, { stdio: 'inherit', shell: true })
       } catch {
+        failed = true
         console.error(`FAIL: ${url}`)
       }
     }
+    // A green process exit after a failed health probe hides broken services.
+    if (failed) exit(1)
   },
 
   logs() {
