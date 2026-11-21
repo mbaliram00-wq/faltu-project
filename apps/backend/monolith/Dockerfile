@@ -12,6 +12,8 @@ FROM node:26-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder --chown=node:node /app .
+# The named upload volume is initialized with ownership for the non-root app user.
+RUN mkdir -p /uploads && chown node:node /uploads
 USER node
 EXPOSE 3000
 CMD ["node", "apps/backend/monolith/node_modules/tsx/dist/cli.mjs", "apps/backend/monolith/dist/server.js"]
