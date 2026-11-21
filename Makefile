@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web dark-store-web support-web manager-web restaurant-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile
+.PHONY: setup dev gate verify db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web dark-store-web support-web manager-web restaurant-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile
 
 help:
 	@echo "Faltu Development Commands"
@@ -20,14 +20,14 @@ help:
 	@echo "  make picker-mobile — Expo picker shell (pnpm --filter @faltu/picker-mobile start)"
 	@echo "  make dark-store-mobile — Faltu Dark Store (pnpm --filter @faltu/dark-store-mobile start)"
 	@echo "  make restaurant-mobile — Faltu Partner partner console (pnpm --filter @faltu/restaurant-mobile start)"
-	@echo "  make health    — Curl monolith + ws-gateway /health"
+	@echo "  make health    — Check monolith and WebSocket gateway health (non-zero on failure)"
 	@echo "  make check-docs — Docs Status labels, links, fences, API contract"
 	@echo "  make check-api-contract — OpenAPI ↔ routes ↔ matrix"
 	@echo "  make check-workspace — Package naming, exports, no cross-module deps"
 	@echo "  make check-monorepo — workspace + api + env + docs"
 	@echo "  make lint|test|typecheck|build"
-	@echo "  make db-reset  — Wipe volumes, recreate DB, re-seed"
-	@echo "  make clean     — Remove node_modules, dist files, docker volumes"
+	@echo "  make db-reset  — DANGER: destroys local Docker volumes and re-seeds; never run on shared data"
+	@echo "  make clean     — Remove local node_modules and dist only; preserve databases/volumes"
 
 setup:
 	@echo "==> Checking prerequisites..."
@@ -73,6 +73,11 @@ manager-web:
 
 restaurant-web:
 	pnpm --filter @faltu/restaurant-web dev
+
+verify:
+	pnpm verify
+
+gate: verify
 
 demo-e2e:
 	pnpm demo:e2e
