@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { execSync, spawn } from 'node:child_process'
 import { argv, exit } from 'node:process'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const [, , cmd, ...args] = argv
 
@@ -46,13 +48,7 @@ const commands = {
 
   health() {
     const urls = ['http://localhost:3000/health', 'http://localhost:3001/health']
-    for (const url of urls) {
-      try {
-        execSync(`curl -sf ${url} && echo " OK: ${url}"`, { stdio: 'inherit', shell: true })
-      } catch {
-        console.error(`FAIL: ${url}`)
-      }
-    }
+    return runHealthCheck(urls)
   },
 
   logs() {
@@ -116,6 +112,52 @@ const builtin = [
   'check:api-contract', 'check:docs', 'openapi:json',
   'db:push', 'db:seed', 'db:studio', 'db:migrate', 'db:status', 'help',
 ]
-if (cmd && commands[cmd]) commands[cmd]()
-else if (cmd && !builtin.includes(cmd)) execSync(`pnpm ${cmd} ${args.join(' ')}`, { stdio: 'inherit', shell: true })
-else commands.help()
+const isMain = process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+
+/**
+ * Check every required service endpoint and fail the command if any service
+ * is unavailable or returns a non-2xx response.
+ */
+export async function runHealthCheck(
+  urls,
+  { fetchImpl = globalThis.fetch, logger = console, timeoutMs = 5000 } = {},
+) {
+  let healthy = true
+  for (const url of urls) {
+    try {
+      const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) })
+      if (!response.ok) {
+        logger.error(`FAIL: ${url} (HTTP ${response.status})`)
+        healthy = false
+        continue
+      }
+      const body = await response.text()
+      if (body) logger.log(body)
+      logger.log(` OK: ${url}`)
+    } catch (error) {
+      const detail = error instanceof Error ? ` (${error.message})` : ''
+      logger.error(`FAIL: ${url}${detail}`)
+      healthy = false
+    }
+  }
+  if (!healthy) process.exitCode = 1
+  return healthy
+}
+
+async function main() {
+  if (cmd && commands[cmd]) await commands[cmd]()
+  else if (cmd && !builtin.includes(cmd)) {
+    execSync(`pnpm ${cmd} ${args.join(' ')}`, { stdio: 'inherit', shell: true })
+  } else {
+    commands.help()
+  }
+}
+
+// Importing this module for tests must not execute the CLI.
+if (isMain) {
+  main().catch((error) => {
+    console.error(error)
+    process.exitCode = 1
+  })
+}
