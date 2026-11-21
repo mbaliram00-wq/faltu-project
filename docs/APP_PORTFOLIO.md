@@ -35,6 +35,7 @@ The public sources above do not establish Swiggy's full internal app count, code
 | Support | `apps/support-web` | Substantive support case console; support staff do not need a second thin native shell today. |
 | Manager | `apps/manager-web` | Existing facility-level manager console. This remains separate from the central admin surface. |
 | Admin | `apps/admin-web` | Existing central operations and privileged administration console. |
+| Supplier receiving | `apps/supplier-web` | Retain until a reviewed replacement exists: its `createReplenishment` and `receiveReplenishment` flows are absent from the other retained client entry points inspected. Supplier supply is a supporting grocery operation, not an additional buyer vertical. |
 
 Shared code, not deployable apps: `apps/buyer-app` and `apps/delivery-app` remain domain packages used by client surfaces.
 
@@ -45,15 +46,14 @@ Shared code, not deployable apps: `apps/buyer-app` and `apps/delivery-app` remai
 | `apps/admin-mobile` | Remove conditionally | This is a real privileged native operations client with order, refund, dispatch and configuration actions—not merely a placeholder. Admin Web exposes overlapping APIs; validate action-level parity and safe access before merge. |
 | `apps/manager-mobile` | Remove conditionally | Five-tab facility operations UI without a committed Android project. Manager Web has overlapping order, stock, dispatch and configuration actions; confirm no unique staff flow is lost. |
 | `apps/support-mobile` | Remove conditionally | This client contains substantive order, refund, case, welfare and alert screens. Support Web covers related core actions, but parity of escalation, refund safety and offline/retry behavior requires explicit acceptance. |
-| `apps/supplier-mobile` | Remove for now | Thin Phase-3/B2B intake surface. Supplier workflow is not part of the launch buyer product. |
+| `apps/supplier-mobile` | Remove conditionally | Standalone native supplier surface is deferred. Essential supplier receiving stays available through the retained `supplier-web` until its authenticated operational parity is tested. |
 | `apps/picker-web` | Remove conditionally | A working picker web client exists, but handheld picking and scanning are prioritized in the richer picker mobile client. Confirm all critical fallback, substitution and scan/reconciliation workflows. |
 | `apps/rider-web` | Remove | Thin viewer duplicating the actual rider workflow in `delivery-mobile`; shared domain logic remains. |
-| `apps/supplier-web` | Remove for now | Thin supplier intake surface; defer both supplier UIs until the B2B workflow has a complete product, operations and authorization plan. |
 
 ## What this change does not remove
 
 - No backend module, HTTP route, database table, API contract, inventory logic, supplier capability or role is deleted.
-- The supplier backend module remains available for controlled internal workflows and a later supplier portal project.
+- The supplier backend module and supplier-web receiving console both remain. Replacing the console requires reviewed request/receipt idempotency, stock reconciliation and role authorization, not a direct stock adjustment shortcut.
 - The manager, admin, support, partner, picker and rider responsibilities remain distinct. Their screens are not collapsed into one broad staff application.
 - No user, order, financial or operational data migration is required by this client-workspace reduction.
 
@@ -68,6 +68,6 @@ Required before merge/release:
 3. `pnpm verify` and the PostgreSQL/Redis integration suite
 4. Build all five retained Android debug APKs and inspect artifacts
 5. Install and verify buyer, partner, rider, dark-store and picker apps on representative Android devices
-6. Prove that eliminated web/mobile clients do not contain unique launch-critical workflows: compare privileged admin/refund guards, manager inventory actions, support case resolution, supplier receiving, rider offers and picker scan/reconciliation against retained clients and API controls
+6. Prove that eliminated web/mobile clients do not contain unique launch-critical workflows: compare privileged admin/refund guards, manager inventory actions, support case resolution, rider offers and picker scan/reconciliation. Independently test supplier-web replenishment creation, receipt retries/deduplication, stock reconciliation and supplier-role isolation against retained clients and API controls
 
 A generated workflow, an authored test or a source diff is not a successful execution result. Record the exact commit SHA and runner logs before calling any gate passed.
