@@ -1,8 +1,8 @@
 /**
  * Shared incident derivation for the admin command centre.
  *
- * Extracted from apps/admin-mobile/src/lib/health.ts so admin-web and
- * admin-mobile share one set of thresholds and one judgement function.
+ * Originally extracted from the historical admin-mobile health helpers.
+ * The retained admin-web consumes the shared thresholds and judgement logic.
  * Structural types keep this module free of an @faltu/api-client dependency.
  *
  * TRUTHFULNESS: every incident is derived from data the backend actually
