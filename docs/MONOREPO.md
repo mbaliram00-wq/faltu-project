@@ -1,6 +1,6 @@
 # Monorepo Layout (Stage 1)
 
-**Last Updated:** 2026-11-14
+**Last Updated:** 2026-11-21
 **Status: Partial** — backend live; 9 Vite web UIs + Expo mobile (buyer-mobile is a real app; other `*-mobile` shells); only `buyer-app`/`delivery-app` TS domain shells remain
 
 > Canonical workspace map. Live HTTP: [API.md](./API.md). Backend mounts: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
@@ -76,7 +76,7 @@ Rules of thumb:
 | --- | --- |
 | `make setup` | First-time: install, docker, schema, seed, build packages |
 | `make dev` / `pnpm eco dev` | Build packages + monolith + WS gateway |
-| `pnpm verify` | build packages → typecheck → unit coverage → buyer-mobile TSX tests → app coverage → lint → build → workspace/API/hook/migration/docs checks (see root `package.json`) |
+| `pnpm verify` | Exact chain is defined in the root `package.json`: package builds, typecheck, unit coverage, buyer-mobile TSX tests, app coverage, lint, workspace build and repository integrity checks. Inspect the script on the target branch before relying on this summary. |
 | `pnpm check:workspace` | Package naming, private/module, exports→dist, no cross-module deps |
 | `pnpm check:monorepo` | workspace + API contract + env docs + hook order + docs + migration-chain checks |
 | `pnpm check:api-contract` | OpenAPI ↔ routes ↔ matrix ↔ API.md |
@@ -89,7 +89,7 @@ Rules of thumb:
 | `pnpm db:seed` / `pnpm eco db:seed` | Demo seed (fixed UUIDs) |
 | `make db-reset` | Wipe volumes, push schema, re-seed |
 
-CI (`.github/workflows/ci.yml`) defines a full `pnpm verify` gate, a PostgreSQL + Redis integration job, Docker builds and a required aggregate; the Expo Android matrix is conditional on SDK58 upgrade PRs. Workflow definitions are not execution evidence. Current runner allocation and exact-head results must be checked separately.
+CI (`.github/workflows/ci.yml`) defines a `pnpm verify` gate, a separate PostgreSQL + Redis integration job, Docker builds and a required aggregate. The Expo Android matrix runs only for pull requests whose head branch starts with `chore/expo-sdk58-upgrade-`. Workflow definitions are not execution evidence: check the exact-head run, job steps and artifacts before reporting a pass. The workflow currently targets Node 24; the root engine declaration and lockfile package-manager version are defined in `package.json`.
 
 ---
 
