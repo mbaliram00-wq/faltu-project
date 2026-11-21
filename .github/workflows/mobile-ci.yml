@@ -73,15 +73,34 @@ jobs:
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # pinned
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # pinned
+        with:
+          packages: platform-tools
+      - name: Install Android 37 toolchain
+        run: |
+          set -euo pipefail
+          sdkmanager --channel=3 --install "platforms;android-37.0" "build-tools;37.0.0"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?ANDROID_HOME must be set}}"
+          platform_root="$sdk_root/platforms"
+          test -d "$platform_root/android-37.0"
+          if [[ ! -e "$platform_root/android-37" ]]; then
+            ln -s android-37.0 "$platform_root/android-37"
+          fi
+          test -d "$platform_root/android-37"
       - run: pnpm install --frozen-lockfile
+      - name: Build required workspace dependencies
+        run: pnpm --filter "@faltu/${{ matrix.app }}^..." build
       - name: Gradle assembleDebug
-        run: cd apps/${{ matrix.app }}/android && ./gradlew assembleDebug --no-daemon
+        run: |
+          set -euo pipefail
+          chmod +x "apps/${{ matrix.app }}/android/gradlew"
+          (cd "apps/${{ matrix.app }}/android" && ./gradlew --no-daemon :app:assembleDebug)
+          test -s "apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/app-debug.apk"
       - name: Upload APK
-        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: ${{ matrix.app }}-debug-apk
-          path: apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: ignore
+          path: apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 7
