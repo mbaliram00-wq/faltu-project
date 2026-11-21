@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeAll } from 'vitest';
 
 describe('getEnv', () => {
@@ -17,7 +18,6 @@ describe('getEnv', () => {
     expect(origins).toContain(env.API_URL);
     expect(origins.some((o) => o.includes('5173'))).toBe(true);
   });
-
 
   it('includes every assigned local web workspace in default CORS origins', async () => {
     const { getEnv, getCorsOrigins, resetEnvCache } = await import('./env.js');
@@ -39,8 +39,7 @@ describe('getEnv', () => {
 
   it('parses every assigned local web workspace origin from .env.example', async () => {
     const { getEnv, getCorsOrigins, resetEnvCache } = await import('./env.js');
-    const example = await import('node:fs');
-    const envExample = example.readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
+    const envExample = readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
     const corsSetting = envExample.split('\n').find((line) => line.startsWith('CORS_ORIGINS='));
     if (!corsSetting) throw new Error('.env.example is missing CORS_ORIGINS');
     const previous = process.env['CORS_ORIGINS'];
