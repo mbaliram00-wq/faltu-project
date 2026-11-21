@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web dark-store-web support-web   manager-web restaurant-web  demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile dark-store-mobile  restaurant-mobile
+.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web dark-store-web support-web manager-web restaurant-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile
 
 help:
 	@echo "Faltu Development Commands"
@@ -9,11 +9,8 @@ help:
 	@echo "  make admin-web — Vite admin ops UI on :5174"
 	@echo "  make dark-store-web — Faltu Dark Store (Vite) on :5175"
 	@echo "  make support-web — Vite support CS UI on :5176"
-	@echo "  make  — Vite picker UI on :5177"
-	@echo "  make  — Vite rider UI on :5178"
 	@echo "  make manager-web — Vite manager UI on :5180"
 	@echo "  make restaurant-web — Faltu Partner partner console (Vite) on :5182"
-	@echo "  make  — Vite supplier restock UI on :5181"
 	@echo "  make demo-e2e  — API happy-path smoke (needs make dev)"
 	@echo "  make ws-smoke  — WebSocket subscribe + Redis fanout smoke (needs make dev)"
 	@echo "  make typesense-up — Start Typesense (docker compose --profile search)"
@@ -23,10 +20,6 @@ help:
 	@echo "  make picker-mobile — Expo picker shell (pnpm --filter @faltu/picker-mobile start)"
 	@echo "  make dark-store-mobile — Faltu Dark Store (pnpm --filter @faltu/dark-store-mobile start)"
 	@echo "  make restaurant-mobile — Faltu Partner partner console (pnpm --filter @faltu/restaurant-mobile start)"
-	@echo "  make  — Expo manager shell (pnpm --filter @faltu/ start)"
-	@echo "  make  — Expo support CS shell (pnpm --filter @faltu/ start)"
-	@echo "  make  — Expo supplier restock shell (pnpm --filter @faltu/ start)"
-	@echo "  make  — Expo admin ops shell (pnpm --filter @faltu/ start)"
 	@echo "  make health    — Curl monolith + ws-gateway /health"
 	@echo "  make check-docs — Docs Status labels, links, fences, API contract"
 	@echo "  make check-api-contract — OpenAPI ↔ routes ↔ matrix"
@@ -38,7 +31,7 @@ help:
 
 setup:
 	@echo "==> Checking prerequisites..."
-	@node --version | grep -q "v24" || (echo "Node.js 24 required"; exit 1)
+	@node -e 'const [major, minor] = process.versions.node.split(".").map(Number); if (!((major === 24 && minor >= 3) || major >= 26)) { console.error("Node.js 24.3+ (24.x) or Node.js 26+ required"); process.exit(1); }'
 	@pnpm --version 2>/dev/null | grep -q "10.33" || (echo "Installing pnpm..."; corepack enable && corepack prepare pnpm@10.33.0 --activate)
 	@docker info >/dev/null 2>&1 || (echo "Docker required"; exit 1)
 	@echo "==> Configuring environment..."
@@ -75,20 +68,11 @@ dark-store-web:
 support-web:
 	pnpm --filter @faltu/support-web dev
 
-:
-	pnpm --filter @faltu/ dev
-
-:
-	pnpm --filter @faltu/ dev
-
 manager-web:
 	pnpm --filter @faltu/manager-web dev
 
 restaurant-web:
 	pnpm --filter @faltu/restaurant-web dev
-
-:
-	pnpm --filter @faltu/ dev
 
 demo-e2e:
 	pnpm demo:e2e
@@ -117,18 +101,6 @@ dark-store-mobile:
 
 restaurant-mobile:
 	pnpm --filter @faltu/restaurant-mobile start
-
-:
-	pnpm --filter @faltu/ start
-
-:
-	pnpm --filter @faltu/ start
-
-:
-	pnpm --filter @faltu/ start
-
-:
-	pnpm --filter @faltu/ start
 
 health:
 	pnpm eco health
@@ -165,9 +137,8 @@ db-reset:
 
 clean:
 	rm -rf node_modules
-	rm -rf apps/backend/*/node_modules apps/*-app/node_modules apps/ad-platform/node_modules
+	rm -rf apps/backend/*/node_modules apps/*/node_modules
 	rm -rf packages/*/node_modules packages/modules/*/node_modules
-	rm -rf apps/backend/*/dist apps/*-app/dist apps/ad-platform/dist
+	rm -rf apps/backend/*/dist apps/*/dist
 	rm -rf packages/*/dist packages/modules/*/dist
-	docker compose down -v
-	@echo "==> Clean. Run 'make setup' to rebuild."
+	@echo "==> Workspace build artifacts removed. Database and Docker volumes preserved."
