@@ -23,7 +23,7 @@ The cohort is based on each order's first PAYMENT_CONFIRMED event within the con
 
 ## How to run
 
-Run only with an authorised, read-only PostgreSQL role against a sanitised staging copy or approved analytics read replica. Do not use the production primary for an exploratory baseline.
+Run only with an authorised, read-only PostgreSQL role against a sanitised staging copy or approved analytics read replica. Do not use the production primary for an exploratory baseline. The script defaults to a 10-row minimum cohort threshold and suppresses smaller metric/status groups; that is an interim technical floor, not a substitute for a formally approved privacy/small-cell suppression policy.
 
 \`\`\`bash
 psql "$READONLY_DATABASE_URL" -v ON_ERROR_STOP=1 -v lookback_days=90 \\
