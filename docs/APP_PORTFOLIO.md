@@ -35,7 +35,7 @@ The public sources above do not establish Swiggy's full internal app count, code
 | Support | `apps/support-web` | Substantive support case console; support staff do not need a second thin native shell today. |
 | Manager | `apps/manager-web` | Existing facility-level manager console. This remains separate from the central admin surface. |
 | Admin | `apps/admin-web` | Existing central operations and privileged administration console. |
-| Supplier receiving | `apps/supplier-web` | Retain until a reviewed replacement exists: its `createReplenishment` and `receiveReplenishment` flows are absent from the other retained client entry points inspected. Supplier supply is a supporting grocery operation, not an additional buyer vertical. |
+| Supplier receiving | `apps/supplier-web` | Retain until a reviewed replacement exists: its replenishment request/receipt flows are absent from other retained clients. This PR removes unsafe demo-store fallback and direct restock buttons and gates request creation to partner/admin at the UI; backend role checks remain authoritative. |
 
 Shared code, not deployable apps: `apps/buyer-app` and `apps/delivery-app` remain domain packages used by client surfaces.
 
@@ -46,9 +46,9 @@ Shared code, not deployable apps: `apps/buyer-app` and `apps/delivery-app` remai
 | `apps/admin-mobile` | Remove conditionally | This is a real privileged native operations client with order, refund, dispatch and configuration actions—not merely a placeholder. Admin Web exposes overlapping APIs; validate action-level parity and safe access before merge. |
 | `apps/manager-mobile` | Remove conditionally | Five-tab facility operations UI without a committed Android project. Manager Web has overlapping order, stock, dispatch and configuration actions; confirm no unique staff flow is lost. |
 | `apps/support-mobile` | Remove conditionally | This client contains substantive order, refund, case, welfare and alert screens. Support Web covers related core actions, but parity of escalation, refund safety and offline/retry behavior requires explicit acceptance. |
-| `apps/supplier-mobile` | Remove conditionally | Standalone native supplier surface is deferred. Essential supplier receiving stays available through the retained `supplier-web` until its authenticated operational parity is tested. |
+| `apps/supplier-mobile` | Remove conditionally | A functional native supplier surface with orders/pricing/statements; its supporting web client is retained because it includes the essential replenishment and receiving operations. Validate role-parity and device usage before retiring native. |
 | `apps/picker-web` | Remove conditionally | A working picker web client exists, but handheld picking and scanning are prioritized in the richer picker mobile client. Confirm all critical fallback, substitution and scan/reconciliation workflows. |
-| `apps/rider-web` | Remove | Thin viewer duplicating the actual rider workflow in `delivery-mobile`; shared domain logic remains. |
+| `apps/rider-web` | Remove conditionally | Existing web offers/earnings/welfare UI is superseded by the retained rider mobile client. Verify offer actions, earnings provenance, GPS, and welfare/notification coverage before retiring web. |
 
 ## What this change does not remove
 
