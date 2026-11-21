@@ -42,11 +42,11 @@ Shared code, not deployable apps: `apps/buyer-app` and `apps/delivery-app` remai
 
 | Removed workspace | Decision | Evidence-based reason |
 |---|---|---|
-| `apps/admin-mobile` | Remove | Thin admin shell; the substantive admin console is `admin-web`. |
-| `apps/manager-mobile` | Remove | Thin shell, no committed Android project and no distinct mobile-only manager value demonstrated; retain `manager-web`. |
-| `apps/support-mobile` | Remove | Thin, unintegrated shell; support case operations already have a substantive web console. |
+| `apps/admin-mobile` | Remove conditionally | This is a real privileged native operations client with order, refund, dispatch and configuration actions—not merely a placeholder. Admin Web exposes overlapping APIs; validate action-level parity and safe access before merge. |
+| `apps/manager-mobile` | Remove conditionally | Five-tab facility operations UI without a committed Android project. Manager Web has overlapping order, stock, dispatch and configuration actions; confirm no unique staff flow is lost. |
+| `apps/support-mobile` | Remove conditionally | This client contains substantive order, refund, case, welfare and alert screens. Support Web covers related core actions, but parity of escalation, refund safety and offline/retry behavior requires explicit acceptance. |
 | `apps/supplier-mobile` | Remove for now | Thin Phase-3/B2B intake surface. Supplier workflow is not part of the launch buyer product. |
-| `apps/picker-web` | Remove | Thin web twin of the handheld picker workflow. Keep the mobile-first picker client. |
+| `apps/picker-web` | Remove conditionally | A working picker web client exists, but handheld picking and scanning are prioritized in the richer picker mobile client. Confirm all critical fallback, substitution and scan/reconciliation workflows. |
 | `apps/rider-web` | Remove | Thin viewer duplicating the actual rider workflow in `delivery-mobile`; shared domain logic remains. |
 | `apps/supplier-web` | Remove for now | Thin supplier intake surface; defer both supplier UIs until the B2B workflow has a complete product, operations and authorization plan. |
 
