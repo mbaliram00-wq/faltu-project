@@ -205,7 +205,7 @@ function render() {
         authCode = '';
         statusMsg = 'Signed in.';
       })
-      .catch((error) => { statusMsg = String(error); })
+      .catch((error) => { token = ''; statusMsg = String(error); })
       .finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#auth-back'), 'click', () => {
@@ -249,8 +249,8 @@ function render() {
     if (loading) return;
     loading = true; render();
     void refresh()
-      .then(() => loadSupply())
-      .then(() => setStatus('Reloaded'))
+      .then(() => Promise.all([loadSupply(), loadReplenishments()]))
+      .then(() => setStatus(replenishmentsUnavailable ? 'Receipt status unavailable. Retry reload.' : 'Reloaded'))
       .catch((e) => setStatus(String(e)))
       .finally(() => { loading = false; render(); });
   });
@@ -415,7 +415,7 @@ function renderOrders() {
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Supply orders (${supplyOrders.length})</h2>
-      ${supplyUnavailable ? '<p class="muted" role="note">Supply endpoints unavailable on this API</p>' : ''}
+      ${supplyUnavailable ? '<p role="alert">Supply order status could not be refreshed. Changes are disabled until reload succeeds.</p>' : ''}
       <table>
         <thead><tr><th>Order</th><th>Store</th><th>Gross</th><th>Commission</th><th>Net</th><th>Status</th><th></th></tr></thead>
         <tbody>
@@ -432,9 +432,9 @@ function renderOrders() {
               <td><span class="badge">${o.status}</span></td>
               <td class="row">${
                 o.status === 'CREATED'
-                  ? `<button type="button" data-so="${o.id}" data-so-to="ACCEPTED" ${loading ? 'disabled' : ''}>Accept</button><button type="button" class="ghost" data-so="${o.id}" data-so-to="REJECTED" ${loading ? 'disabled' : ''}>Reject</button>`
+                  ? `<button type="button" data-so="${o.id}" data-so-to="ACCEPTED" ${loading || supplyUnavailable ? 'disabled' : ''}>Accept</button><button type="button" class="ghost" data-so="${o.id}" data-so-to="REJECTED" ${loading || supplyUnavailable ? 'disabled' : ''}>Reject</button>`
                   : o.status === 'ACCEPTED'
-                    ? `<button type="button" data-so="${o.id}" data-so-to="FULFILLED" ${loading ? 'disabled' : ''}>Fulfil</button>`
+                    ? `<button type="button" data-so="${o.id}" data-so-to="FULFILLED" ${loading || supplyUnavailable ? 'disabled' : ''}>Fulfil</button>`
                     : '<span class="muted">—</span>'
               }</td>
             </tr>`,
@@ -637,8 +637,9 @@ connectOpsSocket({
   getToken: () => token || null,
   onEvent: () => {
     if (token) {
-      void refresh().catch(() => undefined);
-      void loadSupply();
+      void refresh()
+        .then(() => Promise.all([loadSupply(), loadReplenishments()]))
+        .catch(() => { replenishmentsUnavailable = true; render(); });
     }
   },
 });
@@ -646,6 +647,6 @@ setInterval(() => {
   if (token) {
     void refresh()
       .then(() => Promise.all([loadSupply(), loadReplenishments()]))
-      .catch(() => { token = ''; me = null; render(); });
+      .catch(() => { replenishmentsUnavailable = true; supplyUnavailable = true; render(); });
   }
 }, 120_000);
