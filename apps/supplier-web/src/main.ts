@@ -109,32 +109,18 @@ async function refresh() {
     session = await api.me();
   } catch (error) {
     // Never expose another account's previous store data after session loss.
+    authEpoch += 1;
     token = '';
     me = null;
-    store = null;
-    products = [];
-    inventory = [];
-    replenishments = [];
-    supplyOrders = [];
-    statements = [];
-    notifications = [];
-    replenishmentsUnavailable = true;
-    supplyUnavailable = true;
+    clearOperationalData();
     render();
     throw error;
   }
   if (!STAFF_ROLES.some((role) => role === session.role)) {
+    authEpoch += 1;
     token = '';
     me = null;
-    store = null;
-    products = [];
-    inventory = [];
-    replenishments = [];
-    supplyOrders = [];
-    statements = [];
-    notifications = [];
-    replenishmentsUnavailable = true;
-    supplyUnavailable = true;
+    clearOperationalData();
     render();
     throw new Error('This account does not have access to supplier operations.');
   }
@@ -303,15 +289,10 @@ function render() {
     })
       .then((response) => {
         if (!response.ok) throw new Error('Sign out failed; retry while connected.');
+        authEpoch += 1;
         token = '';
         me = null;
-        store = null;
-        products = [];
-        inventory = [];
-        replenishments = [];
-        supplyOrders = [];
-        statements = [];
-        notifications = [];
+        clearOperationalData();
         authStage = 'phone';
         authCode = '';
         otpPolicy = null;
@@ -621,16 +602,21 @@ function renderNotifications() {
 
 /** Receiving is the only writer of retail stock (ETERNAL_SPLIT supply). */
 async function loadReplenishments() {
-  if (!me || !storeId()) {
+  const sid = storeId();
+  const epoch = authEpoch;
+  if (!me || !sid) {
     replenishments = [];
     replenishmentsUnavailable = true;
     render();
     return;
   }
   try {
-    replenishments = await client().listReplenishments({ storeId: storeId() });
+    const next = await client().listReplenishments({ storeId: sid });
+    if (epoch !== authEpoch || storeId() !== sid) return;
+    replenishments = next;
     replenishmentsUnavailable = false;
   } catch {
+    if (epoch !== authEpoch || storeId() !== sid) return;
     // Do not mislabel stale records as an empty queue or allow an unsafe receipt.
     replenishmentsUnavailable = true;
     statusMsg = 'Receipt status unavailable. Reload before attempting inventory writes.';
@@ -681,18 +667,26 @@ function renderReplenish() {
 }
 
 async function loadSupply() {
+  const epoch = authEpoch;
+  const sid = storeId();
+  if (!me || !sid) {
+    supplyUnavailable = true;
+    return;
+  }
   try {
     const [orders, stmts, notifs] = await Promise.all([
       client().listSupplyOrders(),
       client().listSupplierStatements(),
       client().listNotifications(),
     ]);
+    if (epoch !== authEpoch || storeId() !== sid) return;
     supplyOrders = orders;
     statements = stmts;
     notifications = notifs;
     supplyUnavailable = false;
     render();
   } catch {
+    if (epoch !== authEpoch || storeId() !== sid) return;
     supplyUnavailable = true;
     render();
   }
@@ -708,13 +702,11 @@ void restoreBrowserSession(API_BASE)
       await Promise.all([loadSupply(), loadReplenishments()]);
     } catch {
       // An expired or revoked cookie is not a staff session.
+      authEpoch += 1;
       token = '';
       me = null;
-      store = null;
-      products = [];
-      inventory = [];
-      replenishments = [];
-      statusMsg = 'Your staff session has expired. Sign in to continue.';
+      clearOperationalData();
+      statusMsg = 'Your staff session has expired or its store is unavailable. Sign in to continue.';
       render();
     }
   })
