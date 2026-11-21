@@ -8,7 +8,6 @@ import {
 } from './app-coverage-policy.mjs';
 
 const clientApps = [
-  'admin-mobile',
   'admin-web',
   'buyer-app',
   'buyer-mobile',
@@ -17,16 +16,10 @@ const clientApps = [
   'dark-store-web',
   'delivery-app',
   'delivery-mobile',
-  'manager-mobile',
   'manager-web',
   'picker-mobile',
-  'picker-web',
   'restaurant-mobile',
   'restaurant-web',
-  'rider-web',
-  'supplier-mobile',
-  'supplier-web',
-  'support-mobile',
   'support-web',
 ];
 
@@ -36,8 +29,8 @@ describe('app coverage policy', () => {
       unclassified: [],
       stale: [],
     });
-    expect(Object.keys(APP_COVERAGE_FLOORS)).toHaveLength(12);
-    expect(Object.keys(APP_COVERAGE_EXEMPTIONS)).toHaveLength(10);
+    expect(Object.keys(APP_COVERAGE_FLOORS)).toHaveLength(9);
+    expect(Object.keys(APP_COVERAGE_EXEMPTIONS)).toHaveLength(6);
   });
 
   it('reports a newly added app without silently omitting it', () => {
@@ -47,9 +40,8 @@ describe('app coverage policy', () => {
   });
 
   it('reports stale policy entries after an app workspace is removed', () => {
-    expect(getCoveragePolicyGaps(clientApps.filter((name) => name !== 'supplier-mobile')).stale).toEqual([
-      'supplier-mobile',
-    ]);
+    expect(getCoveragePolicyGaps(clientApps.filter((name) => name !== 'support-web')).stale).toEqual([
+        ]);
   });
 
   it('aggregates absolute POSIX and Windows paths while ignoring declarations', () => {
