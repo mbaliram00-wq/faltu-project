@@ -425,7 +425,7 @@ function PickerApp() {
         ) : tab === 'stock' ? (
           <StockScreen state={state} actions={actions} theme={theme} />
         ) : tab === 'alerts' ? (
-          <AlertsScreen state={state} theme={theme} />
+          <AlertsScreen state={state} actions={actions} theme={theme} />
         ) : (
           <ProfileScreen state={state} theme={theme} />
         )}

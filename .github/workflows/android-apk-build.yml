@@ -18,6 +18,9 @@ on:
     branches: [master]
     paths:
       - 'apps/*-mobile/**'
+      - 'apps/buyer-app/**'
+      - 'apps/delivery-app/**'
+      - 'package.json'
       - 'packages/**'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'

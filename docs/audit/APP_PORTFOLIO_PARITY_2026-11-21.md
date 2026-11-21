@@ -55,3 +55,7 @@ Source method overlap is **not** behavioral parity; a retained frontend may use 
 The repository defines the specialist profiles above, plus `mobile-platform-engineer`, `test-automation-engineer` and `qa-reliability`. The profiles were **not executed as agents** in this GitHub-only session; these are ownership assignments for verification, not delegated results. The REA harness was not run (no local runtime/MCP authorization). Do not label the app portfolio as merged or released.
 
 **Residual blockers:** Actions runner-allocation issue #54, frozen install/build/integration not executed, role-parity acceptance unverified, device/browser testing not run, and supplier web role-specific create-request affordance requiring Product/Auth review.
+
+## Retained mobile workflows
+
+Picker Alerts reads the latest 50 notifications and supports acknowledging one or all. Rider Earnings reads the authenticated rider’s welfare entries, quarterly totals and recent fees, with English and Hindi labels and an explicit retry. Browser and physical-device acceptance remain open. The retired rider web dispatch board also showed a read-only store queue. Mobile emphasizes the rider’s offers and assignments, while store operators retain their dispatch consoles.

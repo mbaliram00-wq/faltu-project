@@ -114,6 +114,7 @@ export interface PickerActions {
   connect: (jwt: string) => void;
   disconnect: () => void;
   refresh: () => void;
+  markAlertsRead: (id?: string) => Promise<void>;
   loadSurface: (surface: Surface) => void;
   request: (kind: PickerActionKind, target: ConfirmTarget, exec: PendingConfirmation['exec']) => void;
   confirm: () => void;
@@ -193,6 +194,16 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     [token],
   );
 
+  const alertReadVersion = useRef(0);
+  const session = useRef(token);
+  const loadAlerts = useCallback(async () => {
+    const version = ++alertReadVersion.current;
+    const alerts = await api.listNotifications({ limit: 50 });
+    if (session.current === token && version === alertReadVersion.current) {
+      setNotifications(alerts);
+    }
+  }, [api, token]);
+
   const inFlight = useRef(false);
   const wsDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const knownStartable = useRef<Set<string>>(new Set());
@@ -244,6 +255,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   /** Clear all cached operational data after auth is revoked or the user signs out. */
   const disconnect = useCallback(() => {
     void saveSetting(KEYS.token, null);
+    session.current = '';
     setToken('');
     setMe(null);
     setStore(null);
@@ -313,11 +325,11 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         const runOptional = async <T>(
           surface: 'stock' | 'alerts' | 'profile',
           fn: () => Promise<T>,
-          apply: (value: T) => void,
+          apply?: (value: T) => void,
         ) => {
           try {
             const value = await fn();
-            apply(value);
+            apply?.(value);
             setErrors((prev) => ({ ...prev, [surface]: null }));
           } catch (e) {
             if (isUnauthorized(e)) {
@@ -332,7 +344,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         await Promise.all([
           runOptional('stock', () => api.listStoreProducts(sid), setProducts),
           runOptional('stock', () => api.listStoreInventory(sid), setInventory),
-          runOptional('alerts', () => api.listNotifications({ limit: 30 }), setNotifications),
+          runOptional('alerts', loadAlerts),
           runOptional('profile', () => api.getStore(sid), setStore),
         ]).catch(() => {
           // Unauthorized errors already triggered disconnect().
@@ -378,8 +390,19 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         setRefreshing(false);
       }
     },
-    [api, token, disconnect, readPicklist],
+    [api, token, disconnect, loadAlerts, readPicklist],
   );
+
+  const markAlertsRead = useCallback(async (id?: string) => {
+    try {
+      if (id === undefined) await api.markAllNotificationsRead();
+      else await api.markNotificationRead(id);
+      if (session.current === token) await loadAlerts();
+    } catch (error) {
+      if (session.current === token && isUnauthorized(error)) disconnect();
+      throw error;
+    }
+  }, [api, token, loadAlerts, disconnect]);
 
   const loadSurface = useCallback(
     async (surface: Surface) => {
@@ -391,6 +414,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
 
   const connect = useCallback((jwt: string) => {
     const trimmed = jwt.trim();
+    session.current = trimmed;
     setToken(trimmed);
     void saveSetting(KEYS.token, trimmed);
   }, []);
@@ -400,7 +424,10 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   useEffect(() => {
     void (async () => {
       const saved = await loadSetting(KEYS.token);
-      if (saved) setToken(saved);
+      if (saved) {
+        session.current = saved;
+        setToken(saved);
+      }
       setHydrated(true);
     })();
   }, []);
@@ -698,6 +725,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     connect,
     disconnect,
     refresh: () => void refresh(),
+    markAlertsRead,
     loadSurface: (s) => void loadSurface(s),
     request,
     confirm: () => void confirm(),
