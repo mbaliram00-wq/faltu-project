@@ -1,6 +1,6 @@
 # Expo SDK 58 migration
 
-**Status: Partial** — SDK 58 migration history and current retained-app verification guide. Exact-head builds and device acceptance are pending.
+**Status:** Partial — SDK 58 migration history and current retained-app verification guide. Exact-head builds and device acceptance are pending.
 
 ## Scope
 
