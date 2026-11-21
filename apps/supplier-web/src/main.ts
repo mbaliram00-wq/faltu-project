@@ -50,6 +50,7 @@ let supplyOrders: { id: string; storeId: string; status: string; grossPaisa: num
 let statements: { id: string; cycleStart: string; cycleEnd: string; grossPaisa: number; commissionPaisa: number; deductionsPaisa: number; netPaisa: number; status: string }[] = [];
 let notifications: Notification[] = [];
 let supplyUnavailable = false;
+let replenishmentsUnavailable = false;
 let replenishments: { id: string; storeId: string; productId: string; quantity: number; receivedQuantity: number; pendingQuantity: number; remainingQuantity: number; pendingReceipts: { id: string; quantity: number; coldChain: boolean }[]; status: string; createdAt: string }[] = [];
 let replenishProductId = '';
 let replenishQty = 10;
@@ -261,7 +262,7 @@ function render() {
   });
   document.querySelectorAll('[data-so]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      if (loading) return;
+      if (loading || supplyUnavailable || !me) return;
       const id = (btn as HTMLElement).dataset['so']!;
       const to = (btn as HTMLElement).dataset['soTo'] as 'ACCEPTED' | 'REJECTED' | 'FULFILLED';
       loading = true; render();
@@ -278,13 +279,14 @@ function render() {
     render();
   });
   bindEvent(document.querySelector('#replen-qty'), 'input', () => {
-    replenishQty = Number((document.querySelector('#replen-qty') as HTMLInputElement).value) || 1;
+    replenishQty = Number((document.querySelector('#replen-qty') as HTMLInputElement).value);
   });
   document.querySelectorAll('[data-receive]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      if (loading || !storeId() || !['admin', 'partner', 'manager', 'supplier'].includes(me?.role ?? '')) return;
+      if (loading || replenishmentsUnavailable || !storeId() || !STAFF_ROLES.some((role) => role === me?.role)) return;
       const requestId = (btn as HTMLElement).dataset['receive']!;
       const qty = Number((btn as HTMLElement).dataset['qty'] ?? '0');
+      if (!Number.isSafeInteger(qty) || qty <= 0) { setStatus('Invalid receipt quantity. Refresh the request.'); return; }
       // A pending server claim already has its own retry button/id. Keep a
       // separate local key only for a new attempt whose response may be lost
       // before the server claim becomes visible.
@@ -316,17 +318,24 @@ function render() {
     });
   });
   bindEvent(document.querySelector('#raise-replenishment'), 'click', () => {
-    if (loading || !canRequestReplenishment() || !storeId()) return;
+    if (loading || replenishmentsUnavailable || !canRequestReplenishment() || !storeId()) return;
+    const productId = replenishProductId;
+    const quantity = replenishQty;
+    const sid = storeId();
+    if (!productId || !Number.isSafeInteger(quantity) || quantity <= 0) {
+      setStatus('Select a product and a positive whole-number quantity.');
+      return;
+    }
     loading = true;
     render();
     void client()
       .createReplenishment({
-        storeId: storeId(),
-        productId: replenishProductId,
-        quantity: replenishQty,
+        storeId: sid,
+        productId,
+        quantity,
       })
       .then(() => loadReplenishments())
-      .then(() => setStatus(`Requested ${replenishQty} × ${productName(replenishProductId)}`))
+      .then(() => setStatus(`Requested ${quantity} × ${productName(productId)}`))
       .catch((e) => setStatus(String(e)))
       .finally(() => { loading = false; render(); });
   });
@@ -491,10 +500,19 @@ function renderNotifications() {
 
 /** Receiving is the only writer of retail stock (ETERNAL_SPLIT supply). */
 async function loadReplenishments() {
+  if (!me || !storeId()) {
+    replenishments = [];
+    replenishmentsUnavailable = true;
+    render();
+    return;
+  }
   try {
     replenishments = await client().listReplenishments({ storeId: storeId() });
+    replenishmentsUnavailable = false;
   } catch {
-    replenishments = [];
+    // Do not mislabel stale records as an empty queue or allow an unsafe receipt.
+    replenishmentsUnavailable = true;
+    statusMsg = 'Receipt status unavailable. Reload before attempting inventory writes.';
   }
   render();
 }
@@ -509,12 +527,13 @@ function renderReplenish() {
           ${products.map((p) => `<option value="${p.id}" ${String(p.id) === replenishProductId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
         </select>
         <input id="replen-qty" type="number" min="1" value="${replenishQty}" style="width:5rem" />
-        <button type="button" id="raise-replenishment" ${loading || !replenishProductId || !canRequestReplenishment() || !storeId() ? 'disabled' : ''}>Request</button>
+        <button type="button" id="raise-replenishment" ${loading || replenishmentsUnavailable || !replenishProductId || !Number.isSafeInteger(replenishQty) || replenishQty <= 0 || !canRequestReplenishment() || !storeId() ? 'disabled' : ''}>Request</button>
       </div>
       <p class="muted" style="margin:.4rem 0 0">Receiving is the only supported supplier flow for adding retail stock. Only partner/admin users can raise a request; authorized supplier operators can receive existing requests.</p>
     </section>
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Requests (${replenishments.length})</h2>
+      ${replenishmentsUnavailable ? '<p role="alert">Unable to refresh receipt status. Receiving and requests are paused until data can be reloaded.</p>' : ''}
       <table>
         <thead><tr><th>Product</th><th>Qty</th><th>Status</th><th></th></tr></thead>
         <tbody>
@@ -527,7 +546,7 @@ function renderReplenish() {
               <td><span class="badge">${r.status}</span></td>
               <td class="row">${
                 r.status === 'OPEN'
-                  ? r.pendingReceipts.map((receipt) => `<button type="button" data-receive="${r.id}" data-qty="${receipt.quantity}" data-receipt-id="${escapeHtml(receipt.id)}" ${loading ? 'disabled' : ''}>Retry ${receipt.quantity}</button>`).join('') + (r.remainingQuantity > 0 ? `<button type="button" data-receive="${r.id}" data-qty="${r.remainingQuantity}" ${loading ? 'disabled' : ''}>Receive ${r.remainingQuantity}</button>` : '')
+                  ? r.pendingReceipts.map((receipt) => `<button type="button" data-receive="${r.id}" data-qty="${receipt.quantity}" data-receipt-id="${escapeHtml(receipt.id)}" ${loading || replenishmentsUnavailable ? 'disabled' : ''}>Retry ${receipt.quantity}</button>`).join('') + (r.remainingQuantity > 0 ? `<button type="button" data-receive="${r.id}" data-qty="${r.remainingQuantity}" ${loading || replenishmentsUnavailable ? 'disabled' : ''}>Receive ${r.remainingQuantity}</button>` : '')
                   : '<span class="muted">—</span>'
               }</td>
             </tr>`)
