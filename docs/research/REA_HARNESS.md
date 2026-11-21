@@ -25,6 +25,16 @@ Select only the agent clients you actually use, inspect the planned files, and a
 
 The repository's `.mcp.json` launch uses `npx` as documented by upstream. On some setups, npm workspace resolution can block an npx-launched MCP server; use REA's reviewed local/global direct-launcher setup if that occurs. Do not mark integration working without an MCP handshake and at least one supported, authorized test target.
 
+## Before enabling the harness
+
+1. Confirm the coding agent reads the intended project configuration. `opencode.json` declares REA **disabled**; `.mcp.json` registers it for clients that load this file. These have different opt-in behavior. Check client-side MCP discovery instead of assuming both are active.
+2. Run `node --version` in the **same shell/environment the agent uses**. REA's engine range must be satisfied; Faltu's looser Node engine range is not sufficient evidence.
+3. Review the package source, license, npm publisher and requested local permissions before the first installation or update. Pin changes in a separate PR; do not use a floating `@latest` launcher in committed agent configuration.
+4. Inspect existing global/user REA registrations before running setup. If a project and user registration both appear, resolve conflicts explicitly rather than enabling duplicate MCP servers.
+5. Keep target artifacts, runtime logs, extracted assets, personal data and any tool-generated output outside Git tracking. Never commit third-party APKs, recovered code, credentials, unredacted screenshots or customer data.
+
+**Smallest useful smoke test:** after local setup and client restart, record the Node version, REA package version, client/tool discovery result and one permitted *owned* JavaScript test artifact's evidence output. A configured JSON entry alone is **not** an installation or working MCP connection.
+
 ## REA workflow for Swiggy comparisons
 
 1. **Scope & permission:** specify target app/web surface, installed version, date, legitimate access and intended question. Public sources and consented app artifacts only. Do not bypass login, DRM, protections or access controls; do not intercept private traffic or extract credentials, personal data, signing keys or proprietary code.
