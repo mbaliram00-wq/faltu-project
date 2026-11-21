@@ -4,7 +4,7 @@
 
 ## Scope
 
-The five retained Expo workspaces target Expo SDK 58, React 19.3.0 and React Native 0.88.1. The original migration covered nine apps; four retired app workspaces remain only in Git history:
+The five retained Expo workspaces target Expo SDK 58 and React Native 0.88.1. Each application declares React 19.3.1 and is subject to the React 19.3.0 pnpm override; resolve and verify the effective React version from a frozen install. The original migration covered nine apps; the list below contains only the five retained apps:
 
 - buyer-mobile
 - delivery-mobile
