@@ -25,11 +25,27 @@ if [ -n "$AGE_RECIPIENTS" ] && ! command -v age >/dev/null 2>&1; then
   exit 2
 fi
 
-mkdir -p "$BACKUP_DIR"
-BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd)"
 if [ -n "$UPLOAD_DIR" ] && [ ! -d "$UPLOAD_DIR" ]; then
   echo "refusing to run: UPLOAD_DIR is configured but is not a directory" >&2
   exit 4
+fi
+
+mkdir -p "$BACKUP_DIR"
+BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd -P)"
+if [ -n "$UPLOAD_DIR" ]; then
+  UPLOAD_DIR="$(cd "$UPLOAD_DIR" && pwd -P)"
+  case "$BACKUP_DIR/" in
+    "$UPLOAD_DIR/"*)
+      echo "refusing to run: BACKUP_DIR must not be inside UPLOAD_DIR" >&2
+      exit 4
+      ;;
+  esac
+  case "$UPLOAD_DIR/" in
+    "$BACKUP_DIR/"*)
+      echo "refusing to run: UPLOAD_DIR must not be inside BACKUP_DIR" >&2
+      exit 4
+      ;;
+  esac
 fi
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -88,9 +104,14 @@ if [ -n "$UPLOAD_ARCHIVE" ]; then upload_artifact "$UPLOAD_ARCHIVE"; fi
 ls -1t "$BACKUP_DIR"/faltu-*.dump* 2>/dev/null |
   tail -n +$((KEEP + 1)) |
   while IFS= read -r old; do echo "[backup] pruning old database dump $old"; rm -f "$old"; done
-ls -1t "$BACKUP_DIR"/faltu-uploads-*.tar.gz* 2>/dev/null |
-  tail -n +$((KEEP + 1)) |
-  while IFS= read -r old; do echo "[backup] pruning old uploaded-file archive $old"; rm -f "$old"; done
+if compgen -G "$BACKUP_DIR/faltu-uploads-*.tar.gz*" >/dev/null; then
+  ls -1t "$BACKUP_DIR"/faltu-uploads-*.tar.gz* |
+    tail -n +$((KEEP + 1)) |
+    while IFS= read -r old; do
+      echo "[backup] pruning old uploaded-file archive $old"
+      rm -f "$old"
+    done
+fi
 
 printf '{"file":"%s","bytes":%s,"sha256":"%s","at":"%s","keep":%s}\n' \
   "$DUMP" "$(stat -c%s "$DUMP")" "$DUMP_CHECKSUM" \
