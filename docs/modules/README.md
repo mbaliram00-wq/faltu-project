@@ -57,18 +57,19 @@ The `rider-onboarding` package is a policy-neutral lifecycle scaffold only. The 
 
 ## Application surfaces
 
-The repository tree contains 20 non-backend application workspaces:
+The active portfolio contains **13 non-backend workspaces**: six web clients, five mobile clients and two shared domain libraries. The evidence and rationale for each retain/remove decision are in [APP_PORTFOLIO.md](../APP_PORTFOLIO.md).
 
-- Buyer: `buyer-mobile`, `buyer-web`, `buyer-app`.
-- Restaurant partner: `restaurant-mobile`, `restaurant-web`.
-- Delivery partner: `delivery-mobile`, `delivery-app`.
-- Store operations: `picker-mobile`, `picker-web`, `dark-store-mobile`, `dark-store-web`, `manager-mobile`, `manager-web`.
-- Administration: `admin-mobile`, `admin-web`.
-- Support: `support-mobile`, `support-web`.
-- Supplier: `supplier-mobile`, `supplier-web`.
-- Additional surface: `rider-web`.
+- Buyer: `buyer-mobile`, `buyer-web`, `buyer-app` (shared domain library).
+- Restaurant partner / kitchen: `restaurant-mobile`, `restaurant-web`.
+- Delivery partner: `delivery-mobile`, `delivery-app` (shared rider domain library). A separate rider web client is not retained.
+- Store fulfilment: `picker-mobile`, `dark-store-mobile`, `dark-store-web`.
+- Facility manager: `manager-web`.
+- Administration: `admin-web`.
+- Support: `support-web`.
+- Supplier: no standalone client currently; the backend supplier module remains for controlled internal receiving and future B2B workflows.
 
-This is an inventory, not a recommendation to keep every surface. See [Ecosystem cleanup plan](../cleanup/ECOSYSTEM_CLEANUP_PLAN.md) for the evidence gates and proposed dispositions. Do not delete a workspace based on file count alone.
+The portfolio intentionally does not create separate customer apps for grocery and food, separate food and grocery rider apps, or web twins for handheld picking. Manager, admin and support remain distinct permissions and workflows even when delivered through browser consoles.
+
 
 ## Product boundary
 

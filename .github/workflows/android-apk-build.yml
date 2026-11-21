@@ -67,10 +67,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build required workspace dependencies
         run: pnpm --filter "@faltu/${{ matrix.app }}^..." build
-      - name: Generate Android project for managed Expo apps
-        if: matrix.app == 'manager-mobile' || matrix.app == 'supplier-mobile'
-        working-directory: apps/${{ matrix.app }}
-        run: pnpm exec expo prebuild --platform android --no-install
       - name: Verify Android project exists
         run: test -f "apps/${{ matrix.app }}/android/gradlew"
       - name: Assemble installable debug APK

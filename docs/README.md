@@ -14,8 +14,7 @@
 
 | Priority | Document | Use for |
 | --- | --- | --- |
-| 1 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | What is live vs planned |
-| 1a | [APP_PORTFOLIO.md](APP_PORTFOLIO.md) | Current buyer and operational app portfolio |
+| 1 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) · [APP_PORTFOLIO.md](APP_PORTFOLIO.md) | Live/planned status and current buyer/operations app portfolio |
 | 2 | [API.md](API.md) + [openapi.yml](openapi.yml) | Public HTTP contract |
 | 3 | [BACKEND_CANONICAL.md](BACKEND_CANONICAL.md) | Where backend code lives |
 | 4 | [ARCHITECTURE.md](ARCHITECTURE.md) | System design (**Partial** — mix of Stage 1 + Stage 2+) |
