@@ -5154,7 +5154,8 @@ paths:
                   format: uuid
       responses:
         '200':
-          description: New token scoped to that store
+          description: Active session store scope updated in place; bearer callers
+            receive the same token and cookie callers receive no token.
           content:
             application/json:
               schema:
@@ -5162,6 +5163,8 @@ paths:
                 properties:
                   token:
                     type: string
+                    description: Same opaque bearer session token; omitted for
+                      cookie-authenticated callers.
                   storeId:
                     type: string
                   storeName:
