@@ -84,7 +84,7 @@ function areaOf(rel) {
   return 'other';
 }
 
-function render() {
+export function render() {
   const files = [];
   collectTests(join(ROOT, 'packages'), files);
   collectTests(join(ROOT, 'apps'), files);
