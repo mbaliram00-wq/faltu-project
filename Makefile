@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: setup dev gate verify db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web dark-store-web support-web manager-web restaurant-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile
+.PHONY: setup dev gate verify db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web dark-store-web support-web manager-web restaurant-web supplier-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile
 
 help:
 	@echo "Faltu Development Commands"
@@ -11,6 +11,7 @@ help:
 	@echo "  make support-web — Vite support CS UI on :5176"
 	@echo "  make manager-web — Vite manager UI on :5180"
 	@echo "  make restaurant-web — Faltu Partner partner console (Vite) on :5182"
+	@echo "  make supplier-web — Supplier replenishment and receiving UI on :5181"
 	@echo "  make demo-e2e  — API happy-path smoke (needs make dev)"
 	@echo "  make ws-smoke  — WebSocket subscribe + Redis fanout smoke (needs make dev)"
 	@echo "  make typesense-up — Start Typesense (docker compose --profile search)"
@@ -73,6 +74,9 @@ manager-web:
 
 restaurant-web:
 	pnpm --filter @faltu/restaurant-web dev
+
+supplier-web:
+	pnpm --filter @faltu/supplier-web dev
 
 verify:
 	pnpm verify
