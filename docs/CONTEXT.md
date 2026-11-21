@@ -1,9 +1,9 @@
 # Context — Ubiquitous Language
 
-**Last Updated:** 2026-07-24
+**Last Updated:** 2026-11-21
 **Status: Implemented** (glossary) — terms apply project-wide; not every term has a live subsystem yet
 
-> Canonical glossary for the FaltU q-commerce platform. Every term here is the single source of truth. Alternative names
+ > Canonical glossary for Faltu's grocery / quick-commerce and restaurant-delivery product. This file standardizes domain language; code, API contracts and `IMPLEMENTATION_STATUS.md` remain authoritative for live behavior. Alternative names
 > found in docs or code are listed as _Deprecated aliases_ — do not use them in new work.
 
 ---
@@ -216,13 +216,11 @@ _Deprecated aliases:_ `MFC` (micro-fulfillment center)
 
 ### Restaurant Kitchen
 
-A food-preparation facility operating under a single brand. May have dine-in as a non-platform concern, but the platform
-only models the delivery surface.
+A food-preparation facility operating under a single brand. Faltu models the restaurant's delivery-ordering and fulfilment surface only. Dine-in and table-service workflows are outside product scope.
 
 ### Cloud Kitchen
 
-A multi-brand food-preparation facility, delivery-only (no dine-in). Multiple brands share the same kitchen
-infrastructure.
+A multi-brand food-preparation facility used to prepare Faltu delivery orders. Multiple brands may share kitchen infrastructure; the platform models ordering and delivery fulfilment, not dine-in.
 
 _Deprecated aliases:_ `dark kitchen`
 
