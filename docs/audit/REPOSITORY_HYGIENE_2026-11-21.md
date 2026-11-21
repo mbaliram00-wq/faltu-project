@@ -56,3 +56,13 @@ These images remain retrievable from Git history. This was **not** a history rew
 3. Complete independent security/QA review, supplier receipt parity and five-app native/mobile checks from [APP_PORTFOLIO_PARITY_2026-11-21.md](APP_PORTFOLIO_PARITY_2026-11-21.md). Keep PR draft until the evidence exists.
 
 **Ownership:** backend/DevOps for Docker context and frozen builds; QA for hygiene tests and acceptance; security for env/secret boundaries; Mobile Platform for native-asset preservation. Specialist agent profiles were reviewed but no agents were independently executed in this GitHub-only session. The REA harness was not run.
+
+
+## Follow-up: complete test catalog and zero-write freshness checks
+
+A further source review found `scripts/sync-test-catalog.mjs` was excluding all tests under `scripts/` and `docs/scripts/` despite Vitest collecting them. The generator now collects the corresponding `.test.ts` and documentation-tooling `.test.mjs` files, without incorrectly including the externally managed `.agents/skills/archify/test/*.test.mjs` Node tests.
+
+- Audited GitHub tree against `docs/TEST_CATALOG.md`: **357 catalog rows = 357 matching discovered test files**; **336 unit** and **21 integration** paths, each section exactly source-sorted with no omissions/duplicates. This compares file paths and newly added suite declarations, **not actual test success**.
+- Added a regression assertion around `render()` to verify tooling-suite discovery and the agent-skill exclusion; adjusted source catalog counts to reflect AST-recognized declarations rather than naïve regex matches inside test strings.
+- Replaced `--check`'s temporary-directory/write/read sequence with a direct in-memory `render()` comparison, so ordinary freshness checks no longer leave local temporary files.
+- The generator itself still writes `docs/TEST_CATALOG.md` only when explicitly invoked **without** `--check`. Real `pnpm check:docs`, Vitest and CI remain unexecuted.
