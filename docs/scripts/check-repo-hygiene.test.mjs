@@ -13,6 +13,7 @@ describe('tracked repository hygiene', () => {
       'src/old.ts.orig',
       'src/cache.tsbuildinfo',
       '.env',
+      '.env.staging',
       'apps/restaurant-mobile/.env.local',
       'Thumbs.db',
     ];
@@ -30,6 +31,7 @@ describe('tracked repository hygiene', () => {
       'pnpm-lock.yaml',
       '.env.example',
       '.env.production.example',
+      '.env.staging.example',
       'docs/audit/lessons-ledger.md',
     ];
     expect(findTrackedHygieneViolations(allowed)).toEqual([]);
