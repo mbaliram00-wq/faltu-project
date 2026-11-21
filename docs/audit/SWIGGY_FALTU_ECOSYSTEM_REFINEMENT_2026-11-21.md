@@ -76,6 +76,8 @@ Every flow needs *loading, empty, failure, permission denied, offline/recovery, 
 4. The supplier's notification action handlers are reattached after each re-render. Source-authored regression cases cover unauthed UI, OTP request and store/quantity/pending-retry receipt constraints.
 5. The generated `docs/TEST_CATALOG.md` is updated for these suites.
 
+6. An additional source-level account isolation pass added `authEpoch` to reject in-flight supplier, supply order and receipt queue responses belonging to an earlier staff session or store. On an expired/unrecognized session and successful sign-out the UI clears its operational state; the server still controls authorization.
+
 These are **proposed source changes**, not runtime-verified behavior. The frontend checks are affordances; backend store authorization, Postgres receipt locks and idempotent stock posting remain the authority.
 
 ## Release owners, test plan and blockers
