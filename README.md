@@ -32,7 +32,7 @@ The backend is currently composed as a modular monolith plus a separate WebSocke
 
 **Source inventory:** 24 directories exist under `packages/modules/*`; 22 package namespaces are imported by the monolith composition root. Of these, 19 packages provide HTTP routers; `eta`, `event-bus` and `risk-engine` are imported capabilities, not standalone HTTP routers. `rider-onboarding` is an unwired scaffold and `web-tokens` is a frontend token package. See [the module inventory](docs/modules/README.md). Importing a package does not establish feature completion.
 
-**Application workspaces:** 14 direct application workspaces remain: 7 web, 5 mobile and 2 shared TypeScript domain packages (`buyer-app`, `delivery-app`). The smaller portfolio keeps the actual buyer, partner, rider and fulfilment workflows while removing thin duplicate clients. Workspace presence is not proof of screen completeness, successful builds, role acceptance or production readiness.
+**Application workspaces:** 14 direct application workspaces remain: 7 web, 5 mobile and 2 shared TypeScript domain packages (`buyer-app`, `delivery-app`). The smaller portfolio keeps the actual buyer, partner, rider and fulfilment workflows while retiring redundant clients only after role-parity acceptance. Workspace presence is not proof of screen completeness, successful builds, role acceptance or production readiness.
 
 **Web UI ports:** Buyer 5173 · Admin 5174 · Dark Store 5175 · Support 5176 · Manager 5180 · Supplier Receiving 5181 · Restaurant Partner 5182. Port 5179 is not assigned by the current Vite configurations. See [the full workspace map](docs/MONOREPO.md).
 
