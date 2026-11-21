@@ -20,6 +20,7 @@ const clientApps = [
   'picker-mobile',
   'restaurant-mobile',
   'restaurant-web',
+  'supplier-web',
   'support-web',
 ];
 
@@ -29,7 +30,7 @@ describe('app coverage policy', () => {
       unclassified: [],
       stale: [],
     });
-    expect(Object.keys(APP_COVERAGE_FLOORS)).toHaveLength(9);
+    expect(Object.keys(APP_COVERAGE_FLOORS)).toHaveLength(10);
     expect(Object.keys(APP_COVERAGE_EXEMPTIONS)).toHaveLength(6);
   });
 
