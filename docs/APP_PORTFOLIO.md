@@ -1,7 +1,7 @@
 # Faltu application portfolio
 
 **Last Updated:** 2026-11-21  
-**Status: Implemented** — portfolio decision recorded; builds, tests and device acceptance remain pending.
+**Status:** Partial — consolidation is proposed in a draft PR; builds, tests and device acceptance remain pending.
 
 ## Product boundary
 
@@ -9,15 +9,18 @@ Faltu serves two buyer-facing verticals only: restaurant food delivery and groce
 
 ## What is publicly observable about Swiggy
 
-| Fact | Public evidence | Faltu implication |
+**Source review date: 2026-11-21.** These are public product/listing observations, not Swiggy's private system architecture.
+
+| Observed or documented fact | Public evidence | Faltu implication / design choice |
 |---|---|---|
-| The Swiggy customer product exposes food delivery and Instamart grocery/quick-commerce within its customer app. | [Swiggy — Our Businesses](https://www.swiggy.com/corporate/our-business/) | Keep one Faltu buyer app and one customer account/cart/checkout experience with clearly separated food and grocery fulfilment rules. |
-| Swiggy publishes a dedicated Restaurant Partner App for business management, menu maintenance, performance insights and kitchen operations. | [Swiggy Partner App — Google Play](https://play.google.com/store/apps/details?id=in.swiggy.partnerapp&hl=en_IN) | Keep a dedicated Faltu Partner experience; do not mix kitchen work into the buyer app. |
-| Swiggy publishes a Delivery Partner App which serves delivery work across food and Instamart. | [Swiggy Delivery Partner App — Google Play](https://play.google.com/store/apps/details?id=in.swiggy.deliveryapp&hl=en_IN) | Keep one Faltu rider app for restaurant and grocery deliveries, not separate food-rider and grocery-rider clients. |
+| Swiggy presents food delivery and Instamart within its main buyer product, **and also markets a standalone Instamart app**. | [Swiggy — Our Businesses](https://www.swiggy.com/corporate/our-business/); [Swiggy — standalone Instamart announcement](https://www.swiggy.com/corporate/press-release/swiggy-instamart-expands-to-75-cities-to-launch-a-parallel-standalone-app/) | Keep **one Faltu buyer app** initially to reduce acquisition, engineering and maintenance cost. This is a Faltu launch choice, not a claim that Swiggy has no separate Instamart app. |
+| Swiggy publishes a dedicated restaurant partner app for restaurant operations. | [Swiggy Partner App — Google Play](https://play.google.com/store/apps/details?id=in.swiggy.partnerapp&hl=en_IN) | Keep dedicated Faltu restaurant partner experiences; do not mix kitchen work into buyer screens. |
+| Swiggy publishes both a general Delivery Partner App **and a separate Instamart Delivery Partner App**. The public listings do not prove identical dispatch or onboarding workflows. | [Delivery Partner — Google Play](https://play.google.com/store/apps/details?id=in.swiggy.deliveryapp&hl=en_IN); [Instamart Delivery Partner — Google Play](https://play.google.com/store/apps/details?id=in.swiggy.deliveryapp.instamart&hl=en_IN) | Keep **one Faltu rider app for both verticals** only while its actual dispatch, pickup, COD and proof-of-delivery flows are verified for both order types. This is a deliberate low-cost Faltu simplification. |
+| Swiggy publicly lists an Instamart dark-store operations app, and publicly describes the picker role. | [IM Retails Tasks — Google Play](https://play.google.com/store/apps/details?id=com.swiggy.swiggyvendorapp); [Swiggy Instamart store jobs](https://storejobs.swiggy.com/) | Preserve dark-store and picker operations in Faltu. The listings do not establish how Swiggy divides all internal picker/packer/manager functions across apps. |
 
-### What is not established by public evidence
+### What is unknown or inferred
 
-The sources above do not reveal Swiggy's internal application topology for dark-store associates, pickers, packers, support, managers or administrators. Faltu's role separation below is based on its own source code, operational requirements and app-maturity evidence—not on an assertion that Swiggy uses the same internal apps.
+The public sources above do not establish Swiggy's full internal app count, codebase boundaries, privileged admin and support tools, or database/deployment topology. No such private internals are inferred here. Faltu's retained roles are selected based on Faltu's own code, operational workflows, security separation and launch economics. Research does **not** authorize copying Swiggy assets, exact screens, source code or branding.
 
 ## Retained Faltu applications
 
@@ -65,5 +68,6 @@ Required before merge/release:
 3. `pnpm verify` and the PostgreSQL/Redis integration suite
 4. Build all five retained Android debug APKs and inspect artifacts
 5. Install and verify buyer, partner, rider, dark-store and picker apps on representative Android devices
+6. Prove that eliminated web/mobile clients do not contain unique launch-critical workflows: compare privileged admin/refund guards, manager inventory actions, support case resolution, supplier receiving, rider offers and picker scan/reconciliation against retained clients and API controls
 
 A generated workflow, an authored test or a source diff is not a successful execution result. Record the exact commit SHA and runner logs before calling any gate passed.
