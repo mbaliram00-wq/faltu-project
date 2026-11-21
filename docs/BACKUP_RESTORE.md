@@ -134,6 +134,8 @@ Two scripts and two compose services exist so the job can be armed without touch
 
 - `DATABASE_URL` for the target environment (compose profile already carries the compose credentials — override for production).
 - A destination: `BACKUP_DIR` (volume) **and/or** `BACKUP_UPLOAD_CMD` — the owner’s upload command; each artifact path is passed as `$1`. The command must write into a bucket directory/prefix so the dump and image archive do not overwrite one fixed object key. The script **refuses to run** with no destination (exit 2) and never invents one.
+
+  Example command value for a prefix-based S3 upload: `aws s3 cp --sse aws:kms "$1" "s3://APPROVED-BUCKET/faltu-backups/"`. Use the approved bucket name and encryption policy; this example is a template, not a configured destination.
 - Optional `UPLOAD_DIR` — when configured, it must exist. The script archives regular files only; symlink targets, sockets, FIFOs and devices are excluded. Local Compose sets `/uploads` and mounts the same named volume read-write into the monolith and read-only into the backup container.
 - If `AGE_RECIPIENTS` is set but `age` is not installed, the script now fails closed instead of silently leaving a plaintext artifact.
 - Optional `AGE_RECIPIENTS` for client-side encryption; prefer storage-side encryption (bucket policy) and keep the key in the platform secret store.
