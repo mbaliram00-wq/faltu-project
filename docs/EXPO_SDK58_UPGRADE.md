@@ -4,7 +4,7 @@
 
 ## Scope
 
-The five retained Expo workspaces target Expo SDK 58, React 19.3.0 and React Native 0.88.1. Before application portfolio consolidation, this migration also covered four now-removed clients; those historical targets must not be built:
+The five retained Expo workspaces target Expo SDK 58, React 19.3.0 and React Native 0.88.1. The original migration covered nine apps; four retired app workspaces remain only in Git history:
 
 - buyer-mobile
 - delivery-mobile
@@ -56,7 +56,7 @@ Extracting a shared helper would save ~15 lines while coupling the three apps (d
 
 Run from the repository root after dependency installation:
 
-\`\`\`sh
+```sh
 pnpm install --frozen-lockfile
 
 for app in buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile; do
@@ -67,9 +67,8 @@ for app in buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaura
 done
 
 pnpm verify
-\`\`\`
+```
 
 iOS prebuild/config parity checks, when needed, must run in a disposable worktree. Never use `rm -rf ios` on an active working tree with potentially committed or manually edited native files. See [APP_PORTFOLIO.md](APP_PORTFOLIO.md) for the supported application inventory.
-
 
 Before production rollout, run EAS development builds and physical-device smoke tests for login, location permission/background location, barcode/camera scanning, notification permission and tap routing, audio alert start/stop, checkout and Razorpay payment, order status transitions, and offline/reconnect recovery. Validate a signed release build before enabling R8/minification.
