@@ -25,6 +25,19 @@ describe('countTestDeclarations', () => {
     expect(countTestDeclarations(source)).toBe(4);
   });
 
+  it('counts conditional Vitest declarations without counting modifier configuration calls', () => {
+    const source = [
+      "it.skipIf(process.platform === 'win32')('windows-specific case', () => {});",
+      "test.runIf(!!process.env.CI)('CI-only test', () => {});",
+      "it.only('focused test', () => {});",
+      "test.skip('disabled test', () => {});",
+      "test.todo('pending coverage');",
+      "test.fails('known regression', () => {});",
+      "test.each([1, 2])('parameterized', () => {});",
+      "const notATest = it.skipIf(false);",
+    ].join('\n');
+    expect(countTestDeclarations(source)).toBe(7);
+  });
   it('does not count matcher and regular-expression methods', () => {
     const source = `
       const pattern = /it\\(/;
