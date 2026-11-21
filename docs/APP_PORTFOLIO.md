@@ -59,6 +59,8 @@ Shared code, not deployable apps: `apps/buyer-app` and `apps/delivery-app` remai
 
 ## Verification and acceptance
 
+The per-role evidence and unresolved parity checks are recorded in [the application portfolio acceptance audit](audit/APP_PORTFOLIO_PARITY_2026-11-21.md).
+
 This consolidation updates workspace manifests, lockfile importers, Make targets, current setup/workspace documentation, coverage policy, test catalog and GitHub Actions app matrices. It does not prove the resulting code has built.
 
 Required before merge/release:
