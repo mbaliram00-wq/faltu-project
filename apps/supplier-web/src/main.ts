@@ -84,13 +84,37 @@ function setStatus(msg: string) {
 
 async function refresh() {
   const api = client();
-  const session = await api.me();
-  if (!STAFF_ROLES.some((role) => role === session.role)) {
+  let session: AuthUser;
+  try {
+    session = await api.me();
+  } catch (error) {
+    // Never expose another account's previous store data after session loss.
+    token = '';
     me = null;
     store = null;
     products = [];
     inventory = [];
     replenishments = [];
+    supplyOrders = [];
+    statements = [];
+    notifications = [];
+    replenishmentsUnavailable = true;
+    supplyUnavailable = true;
+    render();
+    throw error;
+  }
+  if (!STAFF_ROLES.some((role) => role === session.role)) {
+    token = '';
+    me = null;
+    store = null;
+    products = [];
+    inventory = [];
+    replenishments = [];
+    supplyOrders = [];
+    statements = [];
+    notifications = [];
+    replenishmentsUnavailable = true;
+    supplyUnavailable = true;
     render();
     throw new Error('This account does not have access to supplier operations.');
   }
@@ -101,13 +125,34 @@ async function refresh() {
     products = [];
     inventory = [];
     replenishProductId = '';
+    replenishments = [];
+    replenishmentsUnavailable = true;
+    supplyUnavailable = true;
     render();
     throw new Error('No store is assigned to this account. Contact an administrator before using supplier operations.');
   }
-  store = await api.getStore(sid);
-  products = await api.listStoreProducts(sid, q ? { q } : undefined);
-  inventory = await api.listStoreInventory(sid);
-  render();
+  try {
+    // Commit a complete store snapshot only after all three reads succeed.
+    const [nextStore, nextProducts, nextInventory] = await Promise.all([
+      api.getStore(sid),
+      api.listStoreProducts(sid, q ? { q } : undefined),
+      api.listStoreInventory(sid),
+    ]);
+    if (storeId() !== sid) throw new Error('Store scope changed; reload the console.');
+    store = nextStore;
+    products = nextProducts;
+    inventory = nextInventory;
+    render();
+  } catch (error) {
+    store = null;
+    products = [];
+    inventory = [];
+    replenishments = [];
+    replenishmentsUnavailable = true;
+    supplyUnavailable = true;
+    render();
+    throw error;
+  }
 }
 
 function invFor(productId: string) {
