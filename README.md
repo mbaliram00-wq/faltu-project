@@ -66,6 +66,7 @@ Full setup, environment and app commands are in [docs/SETUP.md](docs/SETUP.md). 
 | `pnpm test:integration` | Run PostgreSQL/Redis integration tests; requires a separate disposable `TEST_DATABASE_URL` |
 | `pnpm verify` | Full repository gate: build, typecheck, unit coverage, buyer-mobile TSX tests, lint and integrity checks |
 | `pnpm check:monorepo` | Workspace, API, environment-doc, hook-order, docs and migration-chain checks |
+| `pnpm check:repo-hygiene` | Check tracked files for root screenshots, local secrets and generated build artifacts |
 | `pnpm check:api-contract` | Compare OpenAPI, routes, matrix and API reference |
 | `pnpm check:docs` | Documentation integrity and consistency checks |
 | `pnpm ws:smoke` | WebSocket + Redis smoke test; requires running services |
