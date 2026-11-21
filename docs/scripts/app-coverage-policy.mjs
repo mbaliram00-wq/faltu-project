@@ -14,6 +14,7 @@ export const APP_COVERAGE_FLOORS = Object.freeze({
   'buyer-web': 15,
   'manager-web': 15,
   'dark-store-web': 15,
+  'supplier-web': 15,
   'support-web': 15,
 });
 
