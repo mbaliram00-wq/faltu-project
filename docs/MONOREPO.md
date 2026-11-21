@@ -29,7 +29,7 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/ai-gateway` | `packages/ai-gateway` | Cross-cutting seam (prototype-grade); `session-manager`, `feature-flags` + `mcp-gateway` never shipped/removed (zero consumers) |
 | `@faltu/modules/*` (24 directories) | `packages/modules/*` | 22 package namespaces are imported by the monolith composition root; two directories are `rider-onboarding` (unwired lifecycle scaffold) and `web-tokens` (frontend tokens). See [modules/README.md](./modules/README.md). |
 
-**Client workspaces:** 14 direct `apps/*` package manifests remain: 7 `*-web`, 5 `*-mobile`, and the `buyer-app` / `delivery-app` TypeScript domain libraries. Thin standalone surfaces were removed; their supported workflows stay in the retained role consoles. Workspace presence does not certify screen completeness, build success, role acceptance or release readiness.
+**Client workspaces:** 14 direct `apps/*` package manifests remain: 7 `*-web`, 5 `*-mobile`, and the `buyer-app` / `delivery-app` TypeScript domain libraries. Six standalone clients were retired on the draft branch; launch-critical workflows require parity verification in retained clients. Supplier-web remains for replenishment receiving. Workspace presence does not certify screen completeness, build success, role acceptance or release readiness.
 
 **Vite web ports (verified from each workspace's `vite.config.ts`):**
 
