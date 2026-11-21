@@ -6,10 +6,10 @@ import { describe, expect, it } from 'vitest';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const APPS = join(ROOT, 'apps');
 const mobile = ['buyer-mobile', 'delivery-mobile', 'restaurant-mobile', 'dark-store-mobile', 'picker-mobile'];
-const web = ['buyer-web', 'admin-web', 'restaurant-web', 'dark-store-web', 'manager-web', 'support-web'];
+const web = ['buyer-web', 'admin-web', 'restaurant-web', 'dark-store-web', 'manager-web', 'support-web', 'supplier-web'];
 const removed = [
   'admin-mobile', 'manager-mobile', 'support-mobile', 'supplier-mobile',
-  'picker-web', 'rider-web', 'supplier-web',
+  'picker-web', 'rider-web',
 ];
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
 
