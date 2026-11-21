@@ -1,6 +1,7 @@
 \pset pager off
 \set ON_ERROR_STOP on
 \set lookback_days 90
+\set minimum_cohort_size 10
 
 -- Read-only historical baseline. Run against an approved read replica or
 -- sanitized staging copy, never the production primary.
@@ -35,7 +36,6 @@ cohort AS (
     o.id AS order_id,
     pc.payment_confirmed_at,
     o.status AS current_order_status,
-    o."deliveredAt" AS first_delivered_at,
     COALESCE(NULLIF(trim(s."citySlug"), ''), 'UNMAPPED_LEGACY') AS city_slug,
     CASE
       WHEN NULLIF(trim(COALESCE(s.cuisine, '')), '') IS NULL THEN 'Mode Q'
@@ -76,7 +76,9 @@ accepted AS (
     e.order_id,
     e.created_at AS accepted_at
   FROM ordered_events e
+  JOIN cohort c ON c.order_id = e.order_id
   WHERE e.to_status = 'STORE_ACCEPTED'
+    AND e.created_at >= c.payment_confirmed_at
   ORDER BY e.order_id, e.created_at, e.id
 ),
 packed AS (
@@ -84,8 +86,10 @@ packed AS (
     e.order_id,
     e.created_at AS packed_at
   FROM ordered_events e
+  JOIN accepted a ON a.order_id = e.order_id
   WHERE e.to_status = 'PACKED'
     AND e.from_status IN ('PICKING', 'PACKING')
+    AND e.created_at > a.accepted_at
   ORDER BY e.order_id, e.created_at, e.id
 ),
 initial_last_mile AS (
@@ -209,6 +213,7 @@ SELECT
 FROM stage_samples
 WHERE duration_seconds >= 0
 GROUP BY city_slug, fulfilment_mode, stage, outcome
+HAVING COUNT(*) >= :minimum_cohort_size
 ORDER BY city_slug, fulfilment_mode, stage, outcome;
 
 \echo
@@ -247,6 +252,7 @@ FROM paid_cohort pc
 JOIN "Order" o ON o.id = pc."orderId"
 JOIN "Store" s ON s.id = o."storeId"
 GROUP BY city_slug, fulfilment_mode, o.status
+HAVING COUNT(*) >= :minimum_cohort_size
 ORDER BY city_slug, fulfilment_mode, o.status;
 
 ROLLBACK;
